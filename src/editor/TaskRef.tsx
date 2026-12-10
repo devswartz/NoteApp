@@ -1,21 +1,47 @@
 // "taskRef" — a block node that embeds a live task inside a note.
 // The node stores only the task id; the task itself lives in the database and
 // the app store, so it stays in sync with the Tasks dashboard everywhere.
-import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
+import { Extension, Node, mergeAttributes, type Editor, type JSONContent } from '@tiptap/core';
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
 import { Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, GripVertical, ListPlus, Maximize2, FileX2, Flag, SquareCheck } from 'lucide-react';
-import { canRestoreDeletedFromPage, deletedHere, deletedTitles, restoreDeletedFromPage, UNDO_WINDOW_MS } from '../store/tasks.ts';
-import { deleteTask, newTaskId, toggleTask, ui, updateTask, useStore, createTask } from '../store.ts';
+import {
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  CornerDownRight,
+  GripVertical,
+  Link2,
+  Link2Off,
+  ListChecks,
+  ListPlus,
+  ListTree,
+  Maximize2,
+  FileX2,
+  Flag,
+  MoreHorizontal,
+  Scissors,
+  SquareCheck,
+  SquareCheckBig,
+  Trash2,
+  ArrowUpLeft,
+} from 'lucide-react';
+import { canRestoreDeletedFromPage, restoreDeletedFromPage } from '../store/tasks.ts';
+import { deleteTask, newTaskId, toggleTask, ui, updateTask, useStore, createTask, toast as toastLocal } from '../store.ts';
 import { useAnyTask } from '../components/sharing/sharedPages.ts';
 import { AssigneeChip, DueChip, PRIORITY_COLORS, PriorityMenu, TaskCheckbox } from '../components/TaskControls.tsx';
-import { Dropdown } from '../components/ui.tsx';
+import { Dropdown, MenuItem, MOD, SHIFT, keyLabel } from '../components/ui.tsx';
+import { useIsCut, readClipboardEvent, cutTasks, copyTasks, copyTaskLinks, pasteTasks } from '../store/taskClipboard.ts';
+import { detachTasks, promoteTasks } from '../store/taskPlacement.ts';
+import { deleteTasksWithUndo } from '../store/tasks.ts';
+import { noteSelection, startDragSelect, useIsPicked, useNoteSelection } from './noteTaskSelection.ts';
+import { clipboardOptionsOf } from './taskClipboard.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from '../components/TaskRow.tsx';
 import type { Priority, Task, TaskPatch } from '../../shared/types.ts';
+import type { TaskClipPayload } from '../lib/taskClip.ts';
 import { markCreatedHere } from './undoTasks.ts';
 import { canInsertTask, pageIdOf, tasksAllowedOn } from './taskGate.ts';
 import { listItemAt } from './smartLists.ts';
@@ -26,6 +52,8 @@ import {
   firstLineOfTask,
   indentIntoTask,
   liftOutOfTask,
+  indentTask,
+  outdentTask,
   shiftTabBlock,
   tabBlock,
   unwrapTask,
@@ -226,6 +254,25 @@ export function focusTaskTitle(view: EditorView, taskPos: number): boolean {
   return true;
 }
 
+/** After its line moved (Tab, Shift+Tab, Backspace at its start): the caret back in the task's title, where it was. */
+function refocusTitle(view: EditorView, taskId: string, caret: number) {
+  const place = () => {
+    const input = view.dom.querySelector<HTMLTextAreaElement>(`[data-task-id="${CSS.escape(taskId)}"] textarea.task-ref-title`);
+    if (!input) return false;
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    return true;
+  };
+  // The moved line's view is drawn again by React: once it is there, the title gets the caret.
+  let tries = 0;
+  const again = () => {
+    if (!place() || (document.activeElement?.closest('[data-task-id]') as HTMLElement | null)?.dataset.taskId !== taskId) {
+      if (++tries < 10) requestAnimationFrame(again);
+    }
+  };
+  requestAnimationFrame(again);
+}
+
 /**
  * Keys for the notes under tasks (./taskChildren.ts). Ahead of smartLists (priority 200), which keeps Tab and
  * Shift+Tab inside lists: Tab on the first line of a list right below a task moves the list in.
@@ -312,27 +359,33 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
     setCollapsedState(v);
     rememberCollapsed(id, v);
   };
+  useEffect(() => {
+    const onUnfold = (e: Event) => (e as CustomEvent<string>).detail === id && setCollapsedState(false);
+    window.addEventListener(UNFOLD_EVENT, onUnfold);
+    return () => window.removeEventListener(UNFOLD_EVENT, onUnfold);
+  }, [id]);
   const hasNotes = node.childCount > 0;
+  // Task model phase 3: a cut line fades until pasted; bulk selection of lines (./noteTaskSelection.ts).
+  const pageHere = pageIdOf(editor);
+  const cut = useIsCut(id);
+  const picked = useIsPicked(id);
+  const selecting = useNoteSelection((s) => s.pageId === pageHere && (s.ids.size > 0 || s.mode));
+  const selectMode = useNoteSelection((s) => s.pageId === pageHere && s.mode);
+  const subIds = subtaskIdsOf(node);
+  const subsDone = useStore((s) => subIds.filter((x) => s.tasks[x]?.status === 'done').length);
+  const press = useRef<{ timer: number; fired: boolean } | null>(null);
 
-  // A task deleted here (task panel, bulk bar) leaves its line in the page; it goes once the Undo window has passed.
-  // Its notes stay on the page, where the task was: deleting a task never deletes what was written under it.
+  // A task deleted anywhere else takes its line off the page itself (on the server, server/taskTrash.ts). A line
+  // left for a task this user can't see (or an old client's leftover) can be removed by hand; its notes stay.
   const removeLine = () => {
     const p = (typeof getPos === 'function' ? getPos() : undefined);
     if (p === undefined || !editor.isEditable || editor.state.doc.nodeAt(p)?.attrs.taskId !== id) return;
-    const gone = (tid: string) => (useStore.getState().tasks[tid] ? undefined : deletedTitles.get(tid));
-    editor.view.dispatch(unwrapTask(editor.state.tr, p, [], gone));
+    editor.view.dispatch(unwrapTask(editor.state.tr, p, []));
   };
-  // Its line was deleted (which deleted the task) and has come back (Ctrl+Z, a text box's Undo): so does the task.
+  // Its line was deleted (which moved the task to Trash) and has come back (Ctrl+Z, a text box's Undo): so does the task.
   useEffect(() => {
     if (!task && editor.isEditable && canRestoreDeletedFromPage(id)) restoreDeletedFromPage(id);
   }, [task, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (task || !loaded || !editor.isEditable || !deletedHere.has(id)) return;
-    const t = setTimeout(() => {
-      if (!useStore.getState().tasks[id] && deletedHere.has(id)) removeLine();
-    }, UNDO_WINDOW_MS);
-    return () => clearTimeout(t);
-  }, [task, loaded, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!task) {
     return (
@@ -428,22 +481,28 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
       const newId = newTask(editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId);
       pendingFocus = newId;
       editor.chain().insertContentAt(p + node.nodeSize, { type: 'taskRef', attrs: { taskId: newId } }).run();
+    } else if (e.key === 'Backspace' && p !== undefined && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0 && outdentTask(editor.state, p)) {
+      // Backspace at the start of a nested task's title: one level out (never deletes it), like Shift+Tab.
+      e.preventDefault();
+      commit();
+      outdentTask(editor.state, p, editor.view.dispatch);
+      refocusTitle(editor.view, id, 0);
     } else if (e.key === 'Backspace' && !title && p !== undefined) {
       e.preventDefault();
       // Backspace in an empty task turns it into an ordinary empty line in its place (like a
       // checklist item), so you can switch between tasks and text without leaving the spot.
       toPlainLine(p);
     } else if (e.key === 'Tab' && editable && p !== undefined && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      // Tab makes this task a subtask of the task just above it; Shift+Tab takes it back out.
+      // Tab: one level in, under the line above (a subtask of the task just above it; under a bullet list's last
+      // item). Shift+Tab: one level out (out of a task's notes or a bullet's item). Same from a task nested in a bullet.
       const { state } = editor;
-      const block = { pos: p, node: state.doc.nodeAt(p)!, $pos: state.doc.resolve(p) };
-      const ok = e.shiftKey ? liftOutOfTask(state, block) : indentIntoTask(state, block);
+      const move = e.shiftKey ? outdentTask : indentTask;
       e.preventDefault(); // stays in the title even when there's nothing to do (no jump out of the page)
-      if (!ok) return;
+      if (!move(state, p)) return;
       commit();
-      pendingFocus = id;
-      if (e.shiftKey) liftOutOfTask(state, block, editor.view.dispatch);
-      else indentIntoTask(state, block, editor.view.dispatch);
+      const caret = e.currentTarget.selectionStart ?? 0;
+      move(state, p, editor.view.dispatch);
+      refocusTitle(editor.view, id, caret);
     } else if (e.key === 'ArrowDown' || (e.key === 'Escape' && !e.defaultPrevented)) {
       e.preventDefault();
       commit();
@@ -464,12 +523,69 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   };
 
   const done = task.status === 'done';
+  /** This line's notes and place, for a cut or copy from its menu. */
+  const lineClip = () => lineClipOf(editor, node, id);
+  const toChecklistItem = () => {
+    const p = pos();
+    if (p !== undefined) makeChecklistItemAt(editor, p);
+  };
   return (
     <NodeViewWrapper
-      className={`task-ref ${done ? 'is-done' : ''} ${selected ? 'is-selected' : ''} ${hasNotes ? 'has-notes' : ''} ${hasNotes && collapsed ? 'is-collapsed' : ''}`}
+      className={`task-ref ${done ? 'is-done' : ''} ${selected ? 'is-selected' : ''} ${hasNotes ? 'has-notes' : ''} ${hasNotes && collapsed ? 'is-collapsed' : ''} ${cut ? 'is-cut' : ''} ${picked ? 'is-picked' : ''} ${selecting ? 'is-selecting' : ''} ${task.parentId ? 'is-subtask' : ''} ${selectMode ? 'is-select-mode' : ''}`}
       data-task-id={id}
     >
-      <div contentEditable={false} className="task-ref-inner" role="group" aria-label={`Task: ${task.title || 'untitled'}${done ? ', done' : ''}`}>
+      <div
+        contentEditable={false}
+        className="task-ref-inner"
+        role="group"
+        aria-label={`Task: ${task.title || 'untitled'}${done ? ', done' : ''}${cut ? ', cut' : ''}${picked ? ', selected' : ''}`}
+        onPointerDownCapture={(e) => {
+          // Ctrl/Cmd or Shift on the tick box selects instead of completing; dragging from there selects the lines passed over.
+          const el = e.target as HTMLElement;
+          if (e.button === 0 && el.closest('.task-check') && (e.ctrlKey || e.metaKey || e.shiftKey)) startDragSelect(pageHere, id, e);
+        }}
+        onClickCapture={(e) => {
+          const el = e.target as HTMLElement;
+          if (el.closest('.task-ref-pick, .popover')) return;
+          if (press.current?.fired) {
+            press.current = null;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          const onTick = !!el.closest('.task-check');
+          if ((onTick && (e.ctrlKey || e.metaKey || e.shiftKey)) || selectMode) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey) noteSelection.extendTo(pageHere, id);
+            else noteSelection.toggle(pageHere, id);
+          }
+        }}
+        onTouchStart={(e) => {
+          // Phone: long-press a line to start selecting lines (round checks; taps toggle).
+          if (e.touches.length !== 1 || (e.target as HTMLElement).closest('.task-ref-meta')) return;
+          const timer = window.setTimeout(() => {
+            if (!press.current) return;
+            press.current.fired = true;
+            (document.activeElement as HTMLElement | null)?.blur?.();
+            navigator.vibrate?.(10);
+            if (!selectMode) noteSelection.enterMode(pageHere, id);
+          }, 480);
+          press.current = { timer, fired: false };
+        }}
+        onTouchMove={() => {
+          if (press.current && !press.current.fired) {
+            clearTimeout(press.current.timer);
+            press.current = null;
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (!press.current) return;
+          clearTimeout(press.current.timer);
+          if (press.current.fired) e.preventDefault(); // no click, no keyboard: the line is selected
+          else press.current = null;
+        }}
+      >
         {editable && (
           <span className="drag-handle" data-drag-handle title="Drag to move" aria-hidden="true">
             <GripVertical size={14} />
@@ -489,6 +605,32 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
             {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
           </button>
         )}
+        {selecting && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={picked}
+            aria-label={picked ? 'Unselect task' : 'Select task'}
+            title="Select (Shift-click for a range, drag down for more)"
+            className={`task-ref-pick ${picked ? 'is-on' : ''}`}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.shiftKey) noteSelection.extendTo(pageHere, id);
+              else noteSelection.toggle(pageHere, id);
+              if (!picked) startDragSelect(pageHere, id, e);
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
+              <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
         <TaskCheckbox task={task} onToggle={() => toggleTask(id)} disabled={!editable} />
         <textarea
           ref={inputRef}
@@ -498,7 +640,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           aria-label="Task title"
           value={title}
           placeholder="Task name — e.g. “Draft agenda tomorrow p2 @sam”"
-          readOnly={!editable}
+          readOnly={!editable || selectMode}
+          // Selection mode: a press on the title picks the line (the click handler above), it doesn't start typing.
+          onMouseDown={(e) => selectMode && e.preventDefault()}
           onChange={(e) => setTitle(e.target.value)}
           onFocus={() => (focused.current = true)}
           onBlur={() => {
@@ -507,6 +651,12 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           }}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
+            // Tasks cut or copied (ours): they go right after this line (moved or copied), not into the title.
+            const clip = readClipboardEvent(e.clipboardData);
+            if (clip && clip.op !== 'link' && editable && pasteAfterLine(editor, task, clip)) {
+              e.preventDefault();
+              return;
+            }
             // Pasting several lines: the first goes here, each other line becomes a task below.
             const lines = e.clipboardData.getData('text/plain').split(/\r?\n/).map((l) => l.replace(/^\s*([-*•]|\[[ x]?\]|\d+[.)])\s+/i, '').trim()).filter(Boolean);
             const p = pos();
@@ -527,6 +677,12 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
             <button type="button" className="chip chip-btn task-ref-fold-count" title="Show notes" onClick={() => setCollapsed(false)}>
               {noteCount(node)}
             </button>
+          )}
+          {subIds.length > 0 && (
+            <span className={`chip task-ref-subs ${subsDone === subIds.length ? 'is-complete' : ''}`} title={`${subsDone} of ${subIds.length} subtasks done`} aria-label={`Subtasks ${subsDone} of ${subIds.length} done`}>
+              <CornerDownRight size={12} aria-hidden="true" />
+              {subsDone}/{subIds.length}
+            </span>
           )}
           {(() => {
             const c = checklistCount(node);
@@ -555,23 +711,88 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
                 const p = pos();
                 if (p === undefined) return;
                 if (collapsed) setCollapsed(false);
-                const tr = editor.state.tr;
-                if (addChecklistToTask(tr, p)) editor.view.dispatch(tr.scrollIntoView());
-                editor.view.focus();
+                addChecklistAt(editor, p);
               }}
             >
               <ListPlus size={13} aria-hidden="true" />
               <span className="task-ref-add-label">Add checklist</span>
             </button>
           )}
+          {editable && !task.parentId && (
+            <button
+              type="button"
+              className="icon-btn btn-ghost task-ref-open task-ref-add-subtask"
+              title="Add subtask (a task of its own, with a due date and assignee)"
+              aria-label="Add subtask under this task"
+              onClick={() => {
+                const p = pos();
+                if (p === undefined) return;
+                if (collapsed) setCollapsed(false);
+                addSubtaskAt(editor, p);
+              }}
+            >
+              <ListTree size={13} aria-hidden="true" />
+            </button>
+          )}
           <button className="icon-btn btn-ghost task-ref-open" title="Open task details" aria-label="Open task details" onClick={() => ui.openTask(id)}>
             <Maximize2 size={13} />
           </button>
+          <Dropdown trigger={<MoreHorizontal size={14} />} buttonClass="icon-btn btn-ghost task-ref-open task-ref-more" title="More: cut, copy, link, select, break free…" placement="bottom-end">
+            <div className="menu" role="menu" aria-label="Task line">
+              {editable && (
+                <MenuItem icon={<Scissors size={15} />} hint={keyLabel(MOD, 'X')} onSelect={() => cutTasks([id], lineClip())}>
+                  Cut
+                </MenuItem>
+              )}
+              <MenuItem icon={<Copy size={15} />} hint={keyLabel(MOD, 'C')} onSelect={() => copyTasks([id], lineClip())}>
+                Copy
+              </MenuItem>
+              <MenuItem icon={<Link2 size={15} />} onSelect={() => copyTaskLinks([id])}>
+                Copy link
+              </MenuItem>
+              <MenuItem icon={<SquareCheckBig size={15} />} hint={keyLabel(MOD, SHIFT, 'A')} onSelect={() => noteSelection.toggle(pageHere, id)}>
+                Select
+              </MenuItem>
+              {editable && (
+                <MenuItem icon={<Link2Off size={15} />} onSelect={() => void detachTasks([id])}>
+                  Break free from page
+                </MenuItem>
+              )}
+              {editable && task.parentId && (
+                <MenuItem icon={<ArrowUpLeft size={15} />} onSelect={() => void promoteTasks([id])}>
+                  Promote to a task
+                </MenuItem>
+              )}
+              {editable && task.parentId && (
+                <MenuItem icon={<ListChecks size={15} />} onSelect={toChecklistItem}>
+                  Make checklist item
+                </MenuItem>
+              )}
+              {editable && (
+                <MenuItem icon={<Trash2 size={15} />} danger onSelect={() => void deleteTasksWithUndo([id])}>
+                  Delete
+                </MenuItem>
+              )}
+            </div>
+          </Dropdown>
         </div>
       </div>
       <NodeViewContent className="task-ref-children" />
     </NodeViewWrapper>
   );
+}
+
+/** The subtask lines in a task's notes (direct ones: a subtask's own notes hold no tasks). */
+export function subtaskIdsOf(node: PMNode): string[] {
+  const out: string[] = [];
+  node.forEach(function visit(c: PMNode) {
+    if (c.type.name === 'taskRef') {
+      if (c.attrs.taskId) out.push(c.attrs.taskId as string);
+      return;
+    }
+    if (!c.isTextblock) c.forEach(visit);
+  });
+  return out;
 }
 
 /** Ticked / all checklist items (plain checklists, not tasks) in a task's own notes (not in its subtasks' notes). */
@@ -626,6 +847,70 @@ function rememberCollapsed(id: string, collapsed: boolean) {
   } catch {
     // storage full or blocked: folding just isn't remembered
   }
+}
+
+// ── Line actions, shared by a line's own buttons and ⋯ menu and the ribbon's Task menu (./TaskMenu.tsx) ──
+
+/** Sent on window (detail: task id) to unfold a task's notes from outside its line (the Task menu adds under it). */
+const UNFOLD_EVENT = 'noteapp:task-unfold';
+const unfold = (id: string) => {
+  rememberCollapsed(id, false);
+  window.dispatchEvent(new CustomEvent(UNFOLD_EVENT, { detail: id }));
+};
+
+/** A task line's notes and place, for a cut or copy of it. */
+export function lineClipOf(editor: Editor, node: PMNode, id: string) {
+  const o = clipboardOptionsOf(editor);
+  const notes = new Map<string, JSONContent[]>([[id, (node.content.toJSON() as JSONContent[] | null) ?? []]]);
+  return { notes, from: { pageId: pageIdOf(editor), box: o?.field ?? null } };
+}
+
+/** A new, focused subtask at the end of the notes of the task line at `pos`. */
+export function addSubtaskAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'taskRef' || !editor.isEditable) return false;
+  unfold(node.attrs.taskId as string);
+  const sub = newTask(pageIdOf(editor));
+  pendingFocus = sub;
+  return editor.chain().insertContentAt(pos + node.nodeSize - 1, { type: 'taskRef', attrs: { taskId: sub } }).run();
+}
+
+/** A checklist (light lines, not tasks) under the task line at `pos`, with the caret in its first item. */
+export function addChecklistAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'taskRef' || !editor.isEditable) return false;
+  unfold(node.attrs.taskId as string);
+  const tr = editor.state.tr;
+  const ok = addChecklistToTask(tr, pos);
+  if (ok) editor.view.dispatch(tr.scrollIntoView());
+  editor.view.focus();
+  return ok;
+}
+
+/** A subtask line becomes a light checklist line in its parent's notes (its row goes to Trash; its notes stay below it). */
+export function makeChecklistItemAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  const { schema } = editor.state;
+  if (!node || node.type.name !== 'taskRef' || !schema.nodes.taskList || !schema.nodes.taskItem) return false;
+  const id = node.attrs.taskId as string;
+  const task = useStore.getState().tasks[id];
+  const title = task?.title ?? '';
+  const item = schema.nodes.taskItem.create({ checked: task?.status === 'done' }, schema.nodes.paragraph.create(null, title ? schema.text(title) : null));
+  const blocks: PMNode[] = [schema.nodes.taskList.create(null, item)];
+  node.forEach((c) => blocks.push(c));
+  const tr = editor.state.tr.replaceWith(pos, pos + node.nodeSize, blocks).setMeta('uiEvent', 'drop');
+  editor.view.dispatch(tr.scrollIntoView());
+  void deleteTask(id);
+  toastLocal('Now a checklist item (not a task)');
+  return true;
+}
+
+/** Paste cut or copied tasks right after a task's line (as subtasks after it, for a subtask). False: not here. */
+export function pasteAfterLine(editor: Editor, task: Pick<Task, 'id' | 'parentId'>, clip: TaskClipPayload | null): boolean {
+  const o = clipboardOptionsOf(editor);
+  if (!clip || clip.op === 'link' || !o) return false;
+  void pasteTasks(clip, task.parentId ? { parentTaskId: task.parentId, afterTaskId: task.id } : { pageId: o.pageId, boxId: o.field.startsWith('box:') ? o.field.slice(4) : null, afterTaskId: task.id });
+  return true;
 }
 
 /** Append a new, focused task at the end of the note. */

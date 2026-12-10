@@ -2,6 +2,325 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.67
+
+### Added
+- **Clear notifications.** In the bell's **For you** tab, read notifications are now hidden, so the list empties as you go. Each unread one has a **×** (on hover; always shown on touch) that marks just it read; **Mark all read** clears the lot. **Show read (N)** below the list brings read ones back (**Hide read** hides them again). Clearing is marking read: no server change, no migration.
+
+## v1.5.66
+
+### Added
+- **Manual order in the Tasks lists.** Drag a task up or down by the grip on its left (or press Alt+↑/↓, or click the grip for Move up / Move down). The view's sort becomes **Manual** and keeps your order: a saved view stores it (for everyone, if it's shared), and the built-in views remember it on this device.
+- **Manage workspaces…** at the bottom of the notebook dropdown opens Settings → Workspaces.
+
+### Fixed
+- **Web sign-in: one core token refresh at a time per session.** Before the core's refresh-token reuse detection (core v1.5) goes live: a request that had read its session just before another request refreshed it could present the old, already rotated refresh token again, which the core treats as reuse and answers by revoking the grant (signing the user out). The refresh now re-reads the session inside the single flight, so parallel API calls, several tabs, the events socket and the collab socket all share one `/token` call. A shutdown (SIGTERM) waits up to 3 s for a refresh in flight to store its new token before closing the database; a hard kill in that window still ends that one session cleanly (sign in again). In-process locking is enough because production runs one container. No database migration.
+
+## v1.5.65
+
+### Added
+- **Catch up (#276, #277).** The bell has two tabs, **For you** and **Catch up**. Catch up lists what changed in your notebooks and shared pages since you last looked, grouped by notebook and page, with counts and a snippet; mark a page, a notebook or everything read. A notebook's menu has **Follow ▸** (All activity, Catch-up only, Muted). After 8 hours away a return summary shows what changed. **Settings → Notifications → Catch up** turns it off (then nothing is collected or shown), turns the summary off, and sets push for @mentions and for notebooks on All activity. Catch up never counts toward the bell badge. Opening, editing or commenting on a page marks it seen.
+- **Database migration 036** (SQLite and Postgres, additive only): four new tables (`follow_levels`, `catchup_cursors`, `page_seen`, `page_clients`), `activity.page_id` and four settings columns. Applied at startup. The cutover tool's copy, verify, reverse and smoke handle it.
+
+### Fixed
+- **No overlapping boxes in a narrow window (#281).** A wide box squeezed by a narrow window no longer runs over the boxes below it: they are drawn lower (view only; saved positions never change).
+
+## v1.5.64
+
+### Added
+- **Task rows act in place.** On a task row the due chip opens the date menu right there; priority, tags and the assignee open small menus at the chip; the page link goes to the page; a click on the title renames it in place. Only the row's empty space, or the open button at its end, opens the task panel.
+- **Select tasks.** The Tasks ribbon (and the phone's ⋯ menu) has **Select tasks**, like a page's select mode: every row shows its box, clicks pick rows, the bulk bar stays (with nothing picked: "Click tasks to select them", Select all, Done) and **Done** or **Esc** ends it.
+- **Reopens where you left off.** The app reopens the view you used last: Tasks on the last task view (with its filters), Notes on the last page. Each notebook opens to the last page you had open in it, or, per **Settings → Opening → When opening a notebook**, its overview or its first page. Kept on this device; no server change, no migration.
+
+## v1.5.63
+
+### Fixed
+- **Notebook switcher indent (#284).** In the notebook dropdown, each workspace header now sits at the left edge and its notebooks and "New notebook" are indented under it. Before, the header sat further in than its own rows. The grip for reordering workspaces moved to the right end of the header. No database migration.
+
+## v1.5.62
+
+### Fixed
+- **Postgres search like SQLite (#279).** On Postgres, workspace search now matches the same pages and tasks as SQLite. It uses the original Porter stemmer, as FTS5 does ("news", "has" and "generously" were stemmed differently), folds accents ("cafe" finds "café"), keeps stop words and one-letter words, matches every term as a prefix while you type, and finds terms with punctuation ("1.5.59", "foo@bar.com"). One difference remains: a word inside a URL or e-mail address ("bar" in foo@bar.com) is found only on SQLite. Ranking stays deterministic (rank, then last edit, then id). This is a Postgres-only change to the search config and functions in `server/migrations/pg/000-sqlite-compat.sql`, with no table changes and no SQLite migration. At the first start, existing search vectors are recomputed and the `unaccent` extension is installed.
+- **Postgres restart without `CREATE` on the database.** Startup and the cutover tool's `copy` skip `CREATE SCHEMA` when the schema already exists. Before, a restart without that grant crash-looped.
+
+### Changed
+- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate. Backup folders (`$BK`, `$DRY`, `$RB`) now go on the DAS (`/mnt/noteapp-backups/prod/`). The 2026-12-09 cutover backup is in `cutover-20261209/`. Restoring a dump also needs `unaccent`, and there is a note on `docker image prune -f`.
+
+## v1.5.61
+
+### Added
+- **Old Windows desktop app: "install the new app" banner.** In the old Tauri desktop app on Windows only, a banner says a new Notivelo app for Windows is here, with an **Install** button that opens it in the Microsoft Store. Closing it hides it for a day. Not shown on the web, on Mac or in the new apps.
+- **Which apps sign in (admin).** Sign-ins and token refreshes record the kind of app (old Tauri app on Windows or Mac, native apps, mobile app, web), and `GET /api/admin/stats` lists per kind the accounts, refreshes and last use in the last 7 days (`clients7d`), so the instance admin can see when the old Windows app is no longer used (docs/DESKTOP.md). No database migration.
+
+### Fixed
+- **Notification bell respects current access (#273).** Notifications about a page, task or workspace you can no longer see (access removed, moved to the Trash, locked by someone else, workspace left) are no longer listed or counted as unread. No database migration.
+
+## v1.5.60
+
+### Changed
+- **Core sign-in: the web client secret from a file (#274).** `OIDC_CLIENT_SECRET_FILE` (first line, trimmed, like `DATABASE_URL_FILE`; prod: `/etc/notivelo/oidc-client-secret`) supplies the `notivelo-web` secret. If `OIDC_CLIENT_SECRET` is also set and differs, the server refuses to start. The value is never logged. Design doc §5.1/§9.3 list the production env (`OIDC_PROVIDER_NAME="Notivelo account"`). Sign-in is unchanged (`AUTH_MODE` stays `local`). Server-only, no database migration.
+
+## v1.5.59
+
+### Fixed
+- **Same order on SQLite and Postgres.** Lists with tied rows (tasks created or completed in the same millisecond, tags on a task, search hits, trashed pages, Flow layout and search, trash, teams, comments, notifications and others) now break ties on a unique key, so both databases, and every reload, show the same order. Tags on a task are listed by name. The cutover check found 46 such differences on prod data with v1.5.58; its CI rehearsal now seeds tied rows so it would catch them. Server-only, no database migration.
+
+### Changed
+- **Postgres cutover runbook** matches the prod host: `docker-compose.yml`, image `${NOTEAPP_TAG:-prod}`, port 3100, the `./data` bind mount, `-T </dev/null` for piped `docker compose` commands, the pg-prod prerequisites already done, and the temporary `CREATE` grant for the check's scratch schema.
+
+## v1.5.58
+
+### Added
+- **Postgres option for the server (#270).** `DB_DRIVER=postgres` (with `DATABASE_URL` or `DATABASE_URL_FILE`; TLS `sslmode=verify-full` and `sslrootcert` honoured) runs the server on Postgres; the default stays SQLite, so nothing changes until the flag is set. The image ships the cutover tool (`node scripts/pg-cutover/cutover.mjs`: check, snapshot, copy, verify with per-user API equivalence, smoke, reverse copy for rollback); runbook in docs/design/postgres-cutover-runbook.md. CI runs the whole test suite on Postgres too.
+
+### Changed
+- **Postgres groundwork, parts 8–13** (#257–#266, #268): uploads, reminders, notifications, comments, activity, templates, page locks, the change feed, Flow, OAuth, export and account deletion go through the new data layer (still the same SQLite database). Nothing changes for users.
+- **Core sign-in groundwork (#241).** Migration 035 adds identity columns (users.external_sub and related). Sign-in is unchanged: `AUTH_MODE` stays `local` (email and password).
+
+## v1.5.56
+
+### Changed
+- **Postgres groundwork, part 7.** The Trash (listing, restoring, deleting forever, emptying, the 60-day cleanup, and deleting notebooks and sections) goes through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.55
+
+### Changed
+- **Postgres groundwork, part 6.** Tasks (create, edit, complete, move, detach, duplicate, bulk actions, task notes, delete and restore) go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.53
+
+### Changed
+- **Postgres groundwork, part 5.** Notebooks, sections, the sidebar tree, new-workspace onboarding content and the staging demo seed go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.51
+
+### Changed
+- **Postgres groundwork, part 4.** Workspaces, members, invites, access requests, notebook sharing and page shares go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.50
+
+### Changed
+- **Postgres groundwork, part 3.** Tags, teams and saved task views go through the new data layer, and the access checks have data-layer versions for the parts still to move. Nothing changes for users. No database migration.
+
+## v1.5.49
+
+### Added
+- **Push notifications for @mentions.** Being @mentioned on a page or in a comment now also sends a push (browser push, iPhone/iPad, Android, Windows) wherever push is set up, with a short preview; tapping it opens the page or the comment thread. Same rules as the bell: only people who can see the page, no repeat when a mention is re-added, rate-limited. Replies stay in the bell only.
+- **Missed-mention notice.** When the app opens or comes back to the front, unread mentions you haven’t seen on this device show a small notice (“You were mentioned in …” / “N new mentions”) that opens them; the bell keeps its unread badge until they’re read, on every device.
+
+### Fixed
+- A mention no longer breaks the line in a page’s search text and plain-text export.
+
+No database migration.
+
+## v1.5.48
+
+### Changed
+- **Postgres groundwork, part 2.** Sign-up, sign-in, sessions, password changes and email confirmation now go through the new data layer (still the same SQLite database), with the access scopes the move to Postgres needs. Nothing changes for users. No database migration.
+
+## v1.5.47
+
+### Added
+- **Settings → About → Third-party notices**: the licences and attributions of the open-source packages the app ships with, generated from the dependency tree at build time (loaded only when you open it).
+
+### Changed
+- **Open-source licence check in CI.** Shipped npm packages are checked against the open-source policy (`docs/licences.md`); a banned licence (GPL, AGPL, LGPL-3, source-available) fails the build. elkjs (EPL-2.0) and the DejaVu fonts are recorded as approved named exceptions.
+- **New ids are UUIDv7** (time-ordered) on the server and for tasks made in the web app; existing ids stay valid.
+- **String catalog**: new user-facing text in the web app goes through `t()` and `src/i18n/en.json`; CI fails on new hard-coded strings (`docs/i18n.md`). Settings → About uses it.
+- **Feature registry** (`shared/features.ts`): every feature and limit under an entitlement key, all granted on the free plan.
+- **The product name is one config value** (`APP_NAME`, default Notivelo): emails, the AI connector's name and texts, page titles. Nothing changes for users. No database migration.
+
+## v1.5.46
+
+### Changed
+- **Groundwork for moving the server to Postgres.** The server gets a new data layer (Kysely repositories) that still runs on the same SQLite database; the health check is the first part to use it. Nothing changes for users. No database migration.
+
+## v1.5.45
+
+### Changed
+- **Today, Upcoming and My Tasks now each show their own tasks.** Today is what's overdue or due today. Upcoming is your tasks due from tomorrow through the next two weeks, a section per day with a strip of the 14 days on top (click a day to jump to it); it no longer repeats Overdue or Today. My Tasks is everything assigned to you, dated or not, grouped by workspace and then by notebook and page (tasks on no page under Standalone), with collapsible groups and the due date on each task. All three only show your tasks (the Me chip is locked), and the counts in the Tasks panel match what each view lists. No database migration.
+
+## v1.5.44
+
+### Fixed
+- **Tab with a menu open.** While the / command menu, a [[ page-link list or an @ mention list is open, Tab picks the highlighted item just like Enter instead of indenting the line; Shift+Tab does nothing. With no menu open, Tab and Shift+Tab indent and outdent as before.
+- **Tab, Shift+Tab and Backspace at the start of a task.** Tab moves a task one level in under the line above (under a task it becomes that task's subtask; under a bulleted list it goes under the last bullet), Shift+Tab moves it one level out, also for a task sitting under a bullet. Backspace at the start of a nested task's name moves it one level out; at the top level it does what it did before and never deletes a named task. The cursor stays in the task's name. No database migration.
+
+## v1.5.42
+
+### Added
+- **Import → PDF…** next to Import → Markdown (also in a section's menu, the page ⋯ menu and the command palette): makes a new page titled after the file, holding just the PDF as a printout.
+- **Settings → Printing → Page titles** (per device): Print page titles (the default), Don't print page titles, or Ask me every time (an "Include page title" box in the Print and Export dialog).
+
+### Fixed
+- **Inserting a PDF on an empty page** no longer leaves a large empty text box above it: the empty box goes and the printout sits at the top. Pages with printouts never show the "Type '/' for commands" hint.
+- **Print and Export as PDF on pages with printouts.** A page with notes prints them first, then each PDF page on a sheet of its own at its original size and orientation, with your ink and text on it. A page with only a title and a printout prints just the PDF's pages: no title sheet, no blank sheet. Export as PDF gives the same result as Print. No database migration.
+
+## v1.5.41
+
+### Added
+- **Groundwork for faster syncing in the apps.** The server now keeps an account-wide list of what changed (workspaces, notebooks, sections, pages and tasks, across every workspace you are in, including access you gained or lost), so the apps can fetch just the changes instead of reloading everything (`GET /api/changes`, #238). Nothing changes on screen yet. Database migration 034.
+
+## v1.5.40
+### Added
+- **Request access.** When you meet a notebook you can't open (a link to one of its pages, or, for owners and admins, a notebook you see by name only), ask for it. Its owner and everyone who manages it get a notification (and an email if email notifications are on) and can approve with View, Edit or Manage, or decline; you are told either way. Asking twice keeps one request, and requests are rate limited.
+- **Your workspace order is kept with your account**, so every device shows the same order (it was kept per device).
+- **Workspace icons.** Give each workspace an icon (home, briefcase, church, school, team, heart, star, folder, or any emoji) and a colour, when you create it or in Settings → Workspaces → General. Notebooks now look like notebooks (a binder in the notebook's colour), so a workspace is never mistaken for one.
+
+## v1.5.39
+
+### Added
+- **Insert a PDF as a printout, to sign it or fill it in** (like OneNote's File Printout). Insert → *Insert PDF* on the ribbon, `/PDF printout`, or drop or paste a PDF onto a page: the PDF is attached and each of its pages is placed on the page at its real size, stacked and locked in place, with a chip above it that opens the original. Write on it with the pen (pages with a printout always show the pen tools) or click anywhere on it to type in a text box. **Export as PDF…** (page ⋯ menu) then gives you the original pages, at their original size, with your ink and text on them, ready to send. Unlock a printout from its chip to move or remove it. Up to 50 pages and 25 MB per PDF. No database migration.
+
+## v1.5.38
+
+### Fixed
+- **Task lists that show more than one workspace no longer flood the server.** The reminder bells on task rows kept reloading, one workspace after the other, thousands of times a second, which could make the Tasks page slow and saved views or filters seem not to apply. Each workspace's reminders now load once; the first task list of a session also makes one request where it made one per row.
+
+## v1.5.37
+
+### Changed
+- **A new Task menu in notes.** The arrow beside the ribbon's Task button now holds everything for tasks on the page, in groups: Make task (Ctrl/Cmd+Enter) and New task (Plain checkbox stays here); **Select tasks** (a selection mode: a box beside every task line, a click or tap on a line picks it, the bulk bar offers Complete, Due, Assign, Priority, Move, Cut, Copy and Delete; Done or Esc ends it) and Select all tasks on page (Ctrl/Cmd+Shift+A); Add subtask and Add checklist (Make checklist item for a subtask); Cut, Copy, Paste task and Copy link (Ctrl/Cmd+X/C/V), for the selected lines or the task you're in, greyed out when there's nothing to act on; Break free from page and Move to page…; **Show completed tasks** (turn it off to hide this page's finished tasks; remembered per page on this device); and **Open in Tasks** (All tasks filtered to this page, with a new Page filter). On phones the same items are at the top of the page's ⋯ menu.
+
+## v1.5.36
+
+### Changed
+- **Put your workspaces in your own order.** Drag a workspace by the grip left of its name in the notebook dropdown, or by the grip at the start of its row in Settings → Workspaces (on phones the grip is always shown; drag it with a finger). Settings → Workspaces also has Move up / Move down in each workspace's menu, and Alt+↑/↓ moves a focused grip. The order is used in the notebook dropdown, Settings → Workspaces, the phone's Notes screen and the task workspace chips. For now it is kept on each device; a later release keeps it with your account.
+
+## v1.5.35
+
+### Fixed
+- **Pages no longer look blank in the native apps when their text sat outside the page's text boxes** (left there by the AI connector or an older app). That text moves into a real box the next time the page is opened, or read or written through the AI connector; the page as it was is kept in Version history. The connector now always writes into real boxes and `read_page` lists only real box ids; an old `box_id: "default"` means the page's first box. Server only, no database migration (#229).
+
+## v1.5.34
+
+### Changed
+- **Cut, copy and paste tasks, Excel-style.** Cut a task line (Ctrl/Cmd+X, or the line's ⋯ menu): it stays on the page, faded, until you paste it, here, in another box or on another page, and then it moves with its notes and subtasks. Esc cancels. Copy then paste makes a copy (a new task, notes and subtasks included). **Copy link** pastes a small chip with the task's tick and title instead of a new task. Other apps get readable lines ("- [ ] Title (due 12 Dec)").
+- **Select several task lines in a note.** Ctrl/Cmd-click or Shift-click a task's tick, drag down the select boxes, or Ctrl/Cmd+Shift+A for every task in the box (again for the whole page); on phones, long-press a line. A bar offers Complete, Due, Assign, Priority, Move to page…, Cut, Copy, Copy link, Break free and Delete, each in one step with one Undo.
+- **Break free from page** (a line's ⋯ menu, the task's details, the bars): the task leaves the page and keeps its notes. **Place on page…** puts a task without a page onto one.
+- **Subtasks and checklists look different.** Subtasks are tasks (round tick, dates, assignee; "↳ 1/3" on the parent's line); checklist items are light lines with small square boxes ("☑ 2/5"). New "Add subtask" button on a task's line; a subtask's menu can promote it or make it a checklist item.
+- **Tasks page: Clipboard and Place.** The ribbon gets Paste, Cut, Copy, Copy link, and Move to page…, Detach, Workspace, Make subtask of…, Promote; the bulk bar gets Move… and Cut, with the rest under ⋯. Keys: Ctrl/Cmd+X/C/V, Ctrl/Cmd+Shift+C (link), M (move), Tab / Shift+Tab (make subtask / promote), Delete. Cut rows fade until pasted; pasting a cut task into the list takes it off its page.
+- **Subtasks in task views**: a subtask without a date sits under its parent, folded ("▸ 2 subtasks"); a dated one also gets its own row in its date group with "↳ Parent".
+- Deleting several tasks at once is one request, one Trash entry per workspace and one Undo.
+
+## v1.5.32
+
+### Changed
+- **Completing a task completes its open subtasks** (recurring subtasks are left alone) (#226).
+- **The AI connector can move, detach and duplicate tasks, and change several at once**: new `move_task`, `detach_task`, `duplicate_task` and `update_tasks` tools (#226).
+- Groundwork for moving tasks between pages and workspaces (server only; the apps don't use it yet): tasks can be moved, attached to and detached from pages, duplicated and changed in batches, and a task without a page keeps its notes. Existing tasks and pages are unchanged (#226).
+
+## v1.5.31
+
+### Changed
+- **A filter bar under every task view.** Today, Upcoming, My Tasks, All tasks and Team share one bar: the workspace chips, a search box (search now works in every view), the Me chip (locked in Today and My Tasks), one chip per filter and "+ Filter". Once something narrows the view, the right end says "9 of 21 · Reset"; Reset puts the view back to how it opens. Leaving a view clears its filters and search; the workspace chips stay.
+- **The Tasks ribbon does things.** New · Task (Complete, Due, Assign, Priority, Tags, Delete, for the selected tasks or the one you clicked) · View (Group, Sort, Completed, Compact) · Filter (one Filter menu, Me, Reset) · Views (Saved views, Save, Print). Group and Sort work in every view.
+- **Saved views from any view.** A saved view keeps the view it started from, its filters, search, sort, grouping and Completed, and (if you tick "Remember workspaces") the workspace chips. Change one and its title says "modified" with Save and Reset beside it; others' shared views offer "Save as new".
+- **Team is All tasks grouped by person**, with each person's open, overdue and done-this-week numbers in their header.
+- **Completed is a toggle.** Turn it on in the ribbon (or the ⋯ menu on phones) to get a "Completed" section at the bottom of the view. "Status: Completed" in the Filter menu still lists only finished tasks.
+- **Today's progress is one line** beside the title ("3 done · 5 left · 🔥 4 days"); click it for the last 7 days.
+- **Compact rows**, one line per task, from the ribbon's Compact button (remembered on this device; phones stay comfortable).
+- **Selecting tasks is easier.** A box left of each task (on hover) and on each group's header; Shift+↑/↓ extends the selection, Shift+G selects a group, Delete moves tasks to Trash. The bulk bar adds Tags.
+- **On phones**, the view's name in the top bar opens a list of views and saved views (and "Save this view"); search and a ⋯ menu (Group, Sort, Completed, Reset, Print) sit beside it, and the filters are one strip that scrolls sideways with "9 of 21 tasks · Reset" under it.
+
+## v1.5.30
+### Changed
+- **Leaving a saved view clears its filters.** Opening My Tasks, Today, Upcoming, Team or plain All tasks from a saved view starts from that view's own defaults, and the workspace chips the saved view set go back to what you had.
+- **Upcoming only lists days that have tasks.** No more empty day headers; Overdue and Later still show when they have tasks.
+- **The Tasks ribbon no longer repeats the Tasks panel.** The Show group (Today, Upcoming, My Tasks, All tasks) is gone; those switches are in the panel.
+- **Saved views can be reordered.** Drag a view in the Tasks panel, or use Move up / Move down in its menu (the ⋯ button, right-click or long-press). The order is kept with the view, so for a shared view it is the same for everyone.
+
+## v1.5.29
+
+### Changed
+- **One link editor for web links and page links.** Ctrl/Cmd+K, the Link button and the new "Make link" in the right-click menu open the same editor: paste a web address, or type a page's name to pick from matching pages (with their notebook and section) or create one. The selected text becomes a link to that page, the same as `[[`; with nothing selected the page's title goes in. With the caret beside a page link, the same editor opens with Open and Remove. `[[` still works.
+
+## v1.5.28
+
+### Changed
+- **Dragging lines in a page drops where you point.** The pointer's height picks the gap between two lines anywhere across the box (the left margin and right of short lines too), and moving left or right only snaps the indent among the levels that fit there. A clear line shows the exact place and indent, with a hint when the line becomes a subtask or goes under a list line. A task dropped in the middle of a bullet list goes under the bullet above and the list stays intact; dropped under a task it becomes a subtask, on the server too. Tasks can be dragged by their grip on touch screens. The rules are in `docs/design/drag-drop-rules.md`.
+
+## v1.5.27
+
+### Changed
+- **A section shows its subsections' pages.** In the pages column (and on phones), a section lists its own pages first, then each subsection's pages under a header with its name and colour, nested levels too. A header folds away (remembered), and its name opens the subsection. "No pages in this section yet" only shows when there are none anywhere under it.
+
+## v1.5.26
+
+### Changed
+- **Deleted tasks go to the Trash.** Every way of deleting a task (Backspace in a note, the task panel, the Tasks view, bulk delete, AI apps) moves it, its subtasks and its notes to the workspace's Trash for 60 days. Undo or Restore puts the task and its line back where it was on its page (#221).
+- **A page's tasks go to the Trash with it** and come back when it is restored; deleting a page with open tasks offers to keep them in your task list instead. The Trash (Settings → Workspaces → Trash) lists tasks next to pages, sections and notebooks, and only the tasks you can see (#221).
+- AI apps: `delete_task` moves the task to the Trash, and the new `restore_task` brings it back (#221).
+
+## v1.5.25
+
+### Changed
+- **All your workspaces in one place.** No more workspace switcher: the notebook menu lists every workspace's notebooks, grouped by workspace, and tasks, Completed and search span all workspaces with workspace chips to narrow them down (#214).
+- **Notebook sharing with View / Edit / Manage.** Share a notebook with people, Teams or everyone in a workspace. New notebooks start private and open the Share step straight away. Owners and admins see other people's notebooks by name and owner and can take over orphaned ones (#214).
+- **Settings → Workspaces** replaces Workspace settings: People (invites can include Teams and notebooks), Teams, Tags, Notebooks, General, Activity and Trash per workspace, and a default workspace for new tasks and notebooks (#214).
+- Everyone keeps exactly the access they had: existing notebooks, pages and tasks are moved over to the new sharing as they were. AI apps: `list_sections` and `list_tasks` cover all workspaces, and `create_task` uses your default workspace (#214).
+
+## v1.5.24
+
+### Changed
+- **Flow: Undo, Redo and History, for people and AI apps.** Every change to a graph (cards, relationships, layout, card sizes, grid, auto layout) is kept as a version: Undo/Redo buttons and Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, and a History panel showing who changed what and when, where any version can be restored (a restore can itself be undone). You're asked before undoing someone else's or an AI app's change. AI apps get `flow_history` and `flow_restore`, and `flow_arrange` reports how to undo it.
+- **Flow: tighter auto layout.** A Compact / Normal / Roomy choice next to Auto layout (Compact by default, remembered per graph); spacing follows what the relationship labels need, and long chains wrap into rows to fit the screen. `flow_arrange` auto takes `density`, `aspect_ratio` and `wrap`; the quality report includes the aspect ratio.
+- **Flow: "Show all connections" stays on.** It used to show the labels for a moment and then turn them into dots; now it's a real toggle that looks pressed, keeps every label visible, and is remembered per graph.
+
+## v1.5.23
+
+### Changed
+- **Flow: Reverse direction.** Select a relationship and press "Reverse direction" in its side panel, or right-click the line, to swap its source and target. Label, type, description, metadata and status stay.
+
+## v1.5.22
+
+### Changed
+- **Flow: agents lay graphs out by intent, see how good the result is, and can look at it.** `flow_arrange` gains an `auto` mode: the server runs the layered elkjs layout with crossing minimisation on the cards' real sizes, steered by hints (direction, same layer, order, left of / above, centre, pin, spacing). Every arrange call returns a quality report (overlapping cards, edge crossings, edges under cards, edge lengths, bounding box, verdict), also on `flow_get_graph` with `include_quality`. New read-only `flow_snapshot` returns a PNG of the graph as laid out. The web Auto layout button uses the same server layout.
+
+## v1.5.21
+
+### Changed
+- Flow: the pencil next to a graph's title now edits its name and description. The description shows under the title and in the graph list, and agent changes appear live.
+
+## v1.5.20
+
+### Changed
+- **Flow: resizing snaps to the grid so card edges line up.** With snap to grid on, resizing a card (from any side) gives whole grid steps and cards that size to their text round up to the grid.
+- Flow: lines entering the same side of a card keep the order of the cards they come from, so they no longer cross, and every relationship is drawn in the same curve style.
+
+## v1.5.19
+
+### Changed
+- AI connector: the server instructions now explain Notivelo Flow to every AI app (open graphs with flow_list_graphs / flow_get_graph, flow_batch is atomic, flow_arrange is layout only, structure comes from relationships). The ChatGPT directory package mentions Flow and has two Flow review cases.
+
+## v1.5.18
+
+### Changed
+- **Flow: connections leave from the side facing their target.** Edges leave the side of a card that faces their target, on separate points, with a short perpendicular stub (#211).
+
+## v1.5.17
+
+### Changed
+- **Flow: snap to grid, floating connections, cards fit their text, smarter labels; groups replaced by free layout (row/column/grid/circle).** Snap to grid with a grid size per graph (migration 027); edges attach where cards face each other; cards size to their text and can be resized; edge labels and bundle chips avoid cards and each other. Groups are gone: migration 028 keeps each grouped node where the group layout put it, `flow_arrange` now only lays nodes out, and `PUT /api/flow/graphs/:gid/groups` and `PATCH /api/flow/groups/:id` are removed (#209).
+
+## v1.5.16
+
+### Added
+- **Flow: groups agents can arrange, bundled overview, focus mode.** Nodes can be grouped (migration 026, `PUT /api/flow/graphs/:gid/groups`, `PATCH /api/flow/groups/:id`); the new `flow_arrange` connector tool lets agents arrange them, and `flow_get_graph` returns nodes by group with a reading-order outline. On the canvas groups draw as aligned clusters you can regroup by dragging, the overview bundles links between groups, and focus mode shows a node's or bundle's relationships with labels and dims the rest (#207).
+
+## v1.5.15
+
+### Added
+- **Notivelo Flow: architecture maps at flow.notiveloapp.com.** Draw systems as nodes and relationships on a canvas at `/flow` in the web app, with filters, a side panel and live updates. Backed by new tables (migration 025), a REST API under `/api/flow/*` and 13 `flow_*` tools in the AI connector. With `FLOW_HOST` set, requests to that host redirect to `/flow` on the app (#205).
+
+## v1.5.14
+
+The first release of the new native Windows app's installer. The web, Mac, Android and App Store apps are unchanged.
+
+### Added
+- **Native Windows installer.** Each release now also builds the new native Windows app (Notivelo-Setup-<version>-x64.exe and -arm64.exe), signed for the updater and listed in `latest.json` as `windows-native-x86_64` / `windows-native-aarch64`, next to the existing desktop app (#201).
+- **Server: Windows push reminders and app links.** The server serves `/.well-known/windows-app-web-link` and can send reminder toasts, with snooze, to the Windows app through WNS. Off until the WNS credentials are set (#198).
+
 ## v1.5.13
 
 ### Added

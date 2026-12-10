@@ -10,6 +10,22 @@ A [Tauri 2](https://v2.tauri.app) app around the same React build as the web app
 | `src/platform/tauri.ts`, `src/platform/tauri/` | The desktop implementation of the platform adapter, plus the internal builds' server switch, the quick-capture window, the dock badge, the menu bridge and the updater UI |
 | `.github/workflows/desktop.yml` | Builds macOS (universal) and Windows on tags `v*.*.*` or by hand → draft GitHub Release |
 
+## Retiring the Tauri app on Windows (since v1.5.61)
+
+Windows users move to the native WinUI app (Microsoft Store, Store ID 9P4N50QX0D51; or the native installer in
+`latest.json` under `windows-native-*`). Inside the Tauri app on Windows only (`src/components/NewWindowsAppBanner.tsx`:
+platform kind `tauri` and a Windows user agent), a banner at the bottom says "A new Notivelo app for Windows is here.
+Install it to keep signing in." with an **Install** button that opens the Store page in the browser. Closing it hides it for
+a day. It never shows on the web, in the Tauri Mac build, the Capacitor apps or the native apps. The Tauri updater
+(`windows-x86_64` in `latest.json`) delivers it, so the Tauri Windows bundle must be built and the release published.
+
+**Is anyone still on the old app?** Every sign-in and token refresh records the app kind at the front of
+`refresh_tokens.user_agent` (`[tauri-windows] Mozilla/5.0 ...`; `server/clientKind.ts`: by Origin `http(s)://tauri.localhost`).
+As the instance admin, `GET /api/admin/stats` returns `clients7d`: per kind (`tauri-windows`, `tauri-mac`, `native`,
+`capacitor`, `web`) the refreshes, distinct accounts and last time seen in the last 7 days. A Tauri app that is open refreshes
+its token about every 15 minutes, so `clients7d["tauri-windows"].users` reaching 0 (and staying there a week) means nobody uses
+it any more. The server log also has a line per Tauri sign-in or refresh: `docker compose logs app | grep 'legacy desktop client'`.
+
 ## Running it
 
 Prerequisites: Node 22 and Rust (stable, via [rustup](https://rustup.rs)). On macOS, the Xcode command-line tools; on Windows, the MSVC build tools and WebView2 (preinstalled on Windows 11). On Linux (development only), `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`.
@@ -69,11 +85,11 @@ Installs from unsigned builds have no updater. Replace them once by hand with th
 
 ## Releasing
 
-1. Bump `version` in `package.json` (optional: CI uses the tag's version anyway), then tag: `git tag v0.2.0 && git push origin v0.2.0`.
-2. **Desktop** workflow builds both platforms and creates a **draft** release `v0.2.0` with the installers (`.dmg`, `-setup.exe`, `.msi`), the update bundles + `.sig` files, and `latest.json`.
+1. Release as in `docs/RELEASING.md` (`scripts/release.sh <PR>`). The Release workflow starts **Desktop** on the tag only when desktop code or the web UI it bundles changed since the last release (or with `--apps all`); otherwise there is no desktop build and the previous release stays *Latest*. A tag pushed by hand always starts Desktop.
+2. **Desktop** builds both platforms (and the native Windows installers) into the **draft** release `v0.2.0` with the installers (`.dmg`, `-setup.exe`, `.msi`), the update bundles + `.sig` files, and `latest.json`.
 3. Check the draft, then **publish** it. Only published releases count as "latest", so publishing is what ships the update to existing installs.
 
-Manual run: Actions → Desktop → Run workflow. It builds the selected branch and keeps the installers as workflow artifacts. With "Upload to a draft release" ticked, it also makes a draft release `desktop-<run number>`. Tags also run the main CI workflow (image publish); the two are independent.
+Manual run: Actions → Desktop → Run workflow. It builds the selected branch and keeps the installers as workflow artifacts. With "Upload to a draft release" ticked, it also makes a draft release `desktop-<run number>`. The image release (Release workflow, or CI on a hand-pushed tag) is independent of it.
 
 ## Secrets to add (Settings → Secrets and variables → Actions)
 

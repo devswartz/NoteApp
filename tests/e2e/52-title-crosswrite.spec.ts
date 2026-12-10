@@ -3,6 +3,9 @@
 // nothing typed in one page's field may be saved to the other.
 import { expect, test } from '@playwright/test';
 import { api, createPage, createUser, signInContext } from './helpers.ts';
+// page.route() can't see requests from a page a service worker controls (Chromium sends them through the worker),
+// and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
+test.use({ serviceWorkers: 'block' });
 
 test('a new page opened from a shared page never shows or saves the shared page\'s title; going back leaves it untouched', async ({ page, context, request }) => {
   const scott = await createUser(request, 'Scott Sharer');

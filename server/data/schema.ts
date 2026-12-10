@@ -1,0 +1,288 @@
+// Table types for the repositories (server/data/<domain>/repo.ts). Added domain by domain as each moves
+// behind a repository; the SQL schema itself still lives in server/migrations/. A table lists the columns the
+// repositories use so far, not necessarily all of them.
+//
+// Column types follow what SQLite returns today: ISO-8601 strings for times, 0/1 integers for flags,
+// JSON as text. Repositories convert at their boundary, so callers see the same shapes on Postgres.
+
+/** ISO-8601 UTC timestamp stored as text (timestamptz on Postgres). */
+type Iso = string;
+
+export interface UsersTable {
+  id: string;
+  /** COLLATE NOCASE: equality is case-insensitive (citext on Postgres). */
+  email: string;
+  name: string;
+  password_hash: string;
+  color: string;
+  created_at: Iso;
+  email_verified_at: Iso | null;
+  default_workspace_id: string | null;
+  workspace_order: string | null;
+  /** The Universal Core's `sub` once linked (migration 035); unique when set. */
+  external_sub: string | null;
+  external_linked_at: Iso | null;
+}
+
+export interface RefreshTokensTable {
+  id: string;
+  user_id: string;
+  family_id: string;
+  token_hash: string;
+  created_at: Iso;
+  expires_at: Iso;
+  used_at: Iso | null;
+  revoked_at: Iso | null;
+  user_agent: string | null;
+  replacement_enc: string | null;
+}
+
+export interface EmailVerificationsTable {
+  user_id: string;
+  email: string;
+  token_hash: string;
+  created_at: Iso;
+  expires_at: Iso;
+}
+
+export interface WorkspaceMembersTable {
+  workspace_id: string;
+  user_id: string;
+  role: string;
+  joined_at: Iso;
+  /** The core org a membership came from (migration 035); null = added inside Notivelo. */
+  via_org: string | null;
+}
+
+export interface WorkspaceInvitesTable {
+  workspace_id: string;
+  /** COLLATE NOCASE. */
+  email: string;
+  role: string;
+  invited_by: string;
+  created_at: Iso;
+  token_hash: string | null;
+  expires_at: Iso | null;
+  grants: string | null;
+}
+
+export interface PageInvitesTable {
+  page_id: string;
+  /** COLLATE NOCASE. */
+  email: string;
+  can_edit: number;
+  invited_by: string;
+  token_hash: string;
+  expires_at: Iso | null;
+  created_at: Iso;
+}
+
+export interface NotebooksTable {
+  id: string;
+  workspace_id: string;
+}
+
+export interface SectionsTable {
+  id: string;
+  notebook_id: string;
+}
+
+export interface PagesTable {
+  id: string;
+  section_id: string;
+}
+
+export interface LockUnlocksTable {
+  family_id: string;
+  user_id: string;
+  created_at: Iso;
+  expires_at: Iso;
+}
+
+export interface LockDevicesTable {
+  id: string;
+  user_id: string;
+  family_id: string;
+}
+
+export interface OAuthGrantsTable {
+  id: string;
+  user_id: string;
+  revoked_at: Iso | null;
+}
+
+export interface OAuthTokensTable {
+  id: string;
+  grant_id: string;
+  revoked_at: Iso | null;
+}
+
+// ── Core identity (migration 035, server/data/identity, server/data/webhooks) ──
+
+export interface OrgWorkspacesTable {
+  org_id: string;
+  workspace_id: string;
+  org_name: string | null;
+  created_at: Iso;
+}
+
+export interface OidcLoginStatesTable {
+  state_hash: string;
+  browser_hash: string;
+  verifier: string;
+  nonce: string;
+  return_to: string;
+  created_at: Iso;
+  expires_at: Iso;
+}
+
+export interface BffSessionsTable {
+  id: string;
+  token_hash: string;
+  user_id: string;
+  core_sub: string;
+  core_sid: string | null;
+  refresh_enc: string | null;
+  id_token_enc: string | null;
+  access_expires_at: Iso;
+  /** JSON text. */
+  claims: string | null;
+  user_agent: string | null;
+  created_at: Iso;
+  last_seen_at: Iso;
+  expires_at: Iso;
+  revoked_at: Iso | null;
+}
+
+export interface CoreRevocationsTable {
+  /** Autoincrement (bigserial / identity on Postgres). */
+  id: number;
+  sub: string;
+  sid: string | null;
+  revoked_at: Iso;
+}
+
+export interface CoreMembershipsTable {
+  sub: string;
+  org_id: string;
+  org_kind: string | null;
+  org_name: string | null;
+  status: string;
+  org_role: string;
+  /** JSON array text. */
+  roles: string;
+  membership_version: number;
+  synced_at: Iso;
+}
+
+export interface CoreMembershipSyncsTable {
+  sub: string;
+  synced_at: Iso;
+}
+
+export interface CoreEntitlementsTable {
+  org_id: string;
+  plan: string | null;
+  version: number;
+  /** JSON object text. */
+  ent_values: string;
+  synced_at: Iso;
+}
+
+export interface CoreWebhookEventsTable {
+  id: string;
+  type: string;
+  received_at: Iso;
+}
+
+export interface WebhookSubscriptionsTable {
+  id: string;
+  workspace_id: string;
+  url: string;
+  secret_enc: string;
+  /** JSON array text. */
+  events: string;
+  description: string | null;
+  active: number;
+  created_by: string | null;
+  created_at: Iso;
+  disabled_reason: string | null;
+}
+
+export interface WebhookDeliveriesTable {
+  id: string;
+  subscription_id: string;
+  event_id: string;
+  event_type: string;
+  payload: string;
+  status: 'pending' | 'delivered' | 'failed';
+  attempts: number;
+  next_attempt_at: Iso | null;
+  last_status: number | null;
+  last_error: string | null;
+  created_at: Iso;
+  delivered_at: Iso | null;
+}
+
+// ── Catch up (migration 036, server/data/catchup/repo.ts) ──
+export interface FollowLevelsTable {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  notebook_id: string | null;
+  page_id: string | null;
+  level: 'all' | 'catchup' | 'muted';
+  updated_at: Iso;
+}
+export interface CatchupCursorsTable {
+  user_id: string;
+  workspace_id: string;
+  scope_id: string;
+  caught_up_at: Iso;
+  caught_up_id: string;
+  updated_at: Iso;
+}
+export interface PageSeenTable {
+  user_id: string;
+  workspace_id: string;
+  page_id: string;
+  seen_at: Iso;
+  marker: Buffer | null;
+}
+export interface PageClientsTable {
+  page_id: string;
+  client_id: number;
+  user_id: string;
+  workspace_id: string;
+  first_seen_at: Iso;
+}
+
+export interface Schema {
+  users: UsersTable;
+  refresh_tokens: RefreshTokensTable;
+  email_verifications: EmailVerificationsTable;
+  workspace_members: WorkspaceMembersTable;
+  workspace_invites: WorkspaceInvitesTable;
+  page_invites: PageInvitesTable;
+  notebooks: NotebooksTable;
+  sections: SectionsTable;
+  pages: PagesTable;
+  lock_unlocks: LockUnlocksTable;
+  lock_devices: LockDevicesTable;
+  oauth_grants: OAuthGrantsTable;
+  oauth_tokens: OAuthTokensTable;
+  bff_sessions: BffSessionsTable;
+  core_entitlements: CoreEntitlementsTable;
+  core_membership_syncs: CoreMembershipSyncsTable;
+  core_memberships: CoreMembershipsTable;
+  core_revocations: CoreRevocationsTable;
+  core_webhook_events: CoreWebhookEventsTable;
+  oidc_login_states: OidcLoginStatesTable;
+  org_workspaces: OrgWorkspacesTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  webhook_subscriptions: WebhookSubscriptionsTable;
+  catchup_cursors: CatchupCursorsTable;
+  follow_levels: FollowLevelsTable;
+  page_clients: PageClientsTable;
+  page_seen: PageSeenTable;
+}

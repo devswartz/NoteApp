@@ -16,6 +16,7 @@ import {
   PanelLeft,
   Plus,
   Printer,
+  FileUp,
   Search,
   Settings,
   SunMoon,
@@ -25,10 +26,12 @@ import {
 import { createPageIn } from '../../editor/defaultTemplates.ts';
 import { canEditWorkspace, errorToast, toast, ui, useStore } from '../../store.ts';
 import { cycleTheme } from '../../store/ui.ts';
+import { useUnified } from '../../store/unified.ts';
 import { useCommands, type Command } from '../../hooks/useShortcuts.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openFeedback } from './FeedbackDialog.tsx';
 import { useRibbon } from '../../editor/ribbonState.ts';
+import { importPdfAsPage } from '../../printout/importPdf.ts';
 
 const currentPageId = () => location.pathname.match(/\/p\/([^/?#]+)/)?.[1];
 
@@ -113,6 +116,20 @@ export function useShellCommands(wsId: string) {
         when: () => !useRibbon.getState().page,
         run: () => void import('../../print/print.ts').then((m) => m.printView()),
       },
+      {
+        id: 'pages.importPdf',
+        title: 'Import PDF…',
+        group: 'Create',
+        keywords: 'printout form sign file new page',
+        icon: <FileUp size={16} />,
+        when: canEditWorkspace,
+        run: () => {
+          const s = useStore.getState();
+          const pid = currentPageId();
+          const sectionId = (pid ? s.tree.pages.find((p) => p.id === pid)?.sectionId : undefined) ?? s.tree.sections[0]?.id;
+          void importPdfAsPage(sectionId, (id) => navigate(`/w/${wsId}/p/${id}`));
+        },
+      },
       { id: 'pages.new', title: 'New page', group: 'Create', keys: 'n', keywords: 'page note canvas', icon: <FilePlus size={16} />, when: canEditWorkspace, run: () => newPage() },
       nav('today', 'Today', 't', 'tasks/today', <Sun size={16} />),
       nav('my', 'My Tasks', 'm', 'tasks/my', <Inbox size={16} />),
@@ -130,7 +147,11 @@ export function useShellCommands(wsId: string) {
         group: 'Navigation',
         keywords: 'members teams tags general invite',
         icon: <Settings size={16} />,
-        run: go('settings?scope=workspace'),
+        // Unified workspaces: Settings → Workspaces, opened on this workspace (chunk B's route).
+        run: () =>
+          useUnified.getState().unified === true
+            ? navigate(`/w/${wsId}/settings?scope=workspaces&ws=${encodeURIComponent(wsId)}`)
+            : navigate(`/w/${wsId}/settings?scope=workspace`),
       },
     ];
   }, [wsId, navigate]);

@@ -212,6 +212,7 @@ One transaction, in this order: private notebooks the user created and the tasks
 | `tasks.assigned_by` | ON DELETE SET NULL: "assigned by" unknown |
 | `team_members.user_id`, `task_views.owner_id` | ON DELETE CASCADE: they leave their teams; their personal and shared views are deleted |
 | `tags.created_by` | tags are shared by the workspace and stay, re-pointed |
+| `flow_graphs.created_by`, `flow_nodes.updated_by`, `flow_edges.updated_by` | ON DELETE SET NULL: Flow graphs are the workspace's and stay; creator / last editor unknown |
 | `notifications.actor_id`, `activity.actor_id`, `page_versions.author_id` | ON DELETE SET NULL: entries stay, author unknown. Private-notebook activity by the user is deleted instead |
 | `workspaces.created_by` | workspace continues: re-pointed to `deleted-user` |
 | `workspace_invites.invited_by` | their pending invites are deleted (invites to their email too) |
@@ -307,6 +308,10 @@ The document schema is ProseMirror's, stored in the Yjs `XmlFragment` named `def
 - top-level blocks use `content-visibility: auto`. The outline re-jumps over a few frames because off-screen blocks use estimated heights.
 
 The remaining per-keystroke cost scales with document size inside y-prosemirror (Yjs sync and cursor mapping) and ProseMirror's view update.
+
+## Notivelo Flow (`server/flow/`, `/flow`)
+
+Architecture maps inside a workspace (design: `docs/flow/DESIGN.md`). Four tables (migration 025: `flow_graphs`, `flow_nodes`, `flow_edges`, `flow_layout`), all cascading from the workspace. **One service, two front doors:** `server/flow/service.ts` holds all validation (zod), permissions (`graphAccess` → `requireRole`: viewers read, members write, non-members 404) and SQL; the REST routes (`server/routes/flow.ts`, `/api/workspaces/:id/flow/…`, `/api/flow/…`) and the AI connector's `flow_*` tools (`server/mcp/flowTools.ts`) only translate arguments. Every committed write bumps the graph's `version` once (a batch counts once) and publishes a `flow` event on `/api/events`; writes may send `expectedVersion` (409 `version_conflict` on mismatch). Canvas positions live in `flow_layout`, bump only `layoutVersion`, and are never shown to agents. `POST /flow/graphs/:gid/batch` applies up to 500 ops in one SQLite transaction with `"$ref"` temp ids; a failing op rolls everything back (400 with `opIndex`). Contract types: `shared/flow.ts`. The web UI is the lazy `/flow/*` route (`src/flow/`); `FLOW_HOST` (`server/flowHost.ts`) 302s page loads on `flow.notiveloapp.com` to it. Demo data: `scripts/flow-seed.ts`.
 
 ## Real-time sync
 

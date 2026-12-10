@@ -1,6 +1,6 @@
 // Priority 7: recurring task completion creates the next occurrence; reminder settings UI.
 import { expect, test } from '@playwright/test';
-import { api, createTask, createUser, eventually, isoDay, listTasks, setStatus, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { api, createTask, createUser, eventually, isoDay, listTasks, setStatus, signInContext, taskRow, tasksUrl, openTaskRow } from './helpers.ts';
 
 type FullTask = Awaited<ReturnType<typeof listTasks>>[number] & { recurrence: unknown; completedAt: string | null };
 
@@ -45,7 +45,7 @@ test('set "Repeat" from task details; weekly task moves a week ahead on completi
   const t = await createTask(request, user, user.wsId, { title: 'Weekly review', dueDate: isoDay(0) });
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'today'));
-  await taskRow(page, 'Weekly review').click();
+  await openTaskRow(page, 'Weekly review');
   const detail = page.getByRole('dialog', { name: 'Task details' });
   await detail.getByRole('button', { name: 'Does not repeat' }).click();
   // RecurrencePicker (Reminders agent, #4): presets are menu items such as "Every week on Thu".
@@ -68,7 +68,7 @@ test('reminder can be set in task details and shows the bell on the row', async 
   const t = await createTask(request, user, user.wsId, { title: 'Call the dentist', dueDate: isoDay(0) });
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'today'));
-  await taskRow(page, 'Call the dentist').click();
+  await openTaskRow(page, 'Call the dentist');
   const detail = page.getByRole('dialog', { name: 'Task details' });
   await detail.getByRole('button', { name: 'Add reminder' }).click();
   await detail.getByRole('button', { name: 'At a time' }).click();

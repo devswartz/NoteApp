@@ -1,49 +1,165 @@
 # Releasing NoteApp
 
-Images live at `ghcr.io/devswartz/noteapp` and are built by
-`.github/workflows/publish.yml`. The homelab pulls them itself (see `deploy/README.md`).
+Images live at `ghcr.io/devswartz/noteapp`. The homelab pulls them itself (see `deploy/README.md`).
 
-| Event | Tags pushed | Who runs it |
+| Event | Image tags | Who runs it |
 |---|---|---|
-| Merge to `main` | `:staging`, `:sha-<7-char sha>` | staging (auto, within ~5 min) |
-| Push tag `vX.Y.Z` | `:vX.Y.Z`, `:prod` | prod |
-| Push tag `vX.Y.Z-rc.N` | `:vX.Y.Z-rc.N` only (never `:prod`) | nobody, unless pinned |
+| Merge to `main` (CI `check` + `docker` pass) | `:staging`, `:sha-<7-char sha>` | staging (homelab timer) |
+| **Release** workflow (`scripts/release.sh`) | `:vX.Y.Z`, `:prod` = the same digest as `:sha-<sha>` | prod (homelab timer) |
+| Tag `vX.Y.Z` pushed by hand (fallback) | `:vX.Y.Z`, `:prod`, rebuilt by CI | prod |
+| Tag `vX.Y.Z-rc.N` pushed by hand | `:vX.Y.Z-rc.N` only (never `:prod`) | nobody, unless pinned |
 
 `GET /api/health` reports the git SHA the running image was built from.
 
-Images are published by the `publish` job in the **CI** workflow
-(`.github/workflows/ci.yml`, which calls `publish.yml`), and only after `check`,
-`docker` and `e2e` pass. To re-publish `:staging` by hand, run **Publish image**
-from the Actions tab on `main`. Note that this skips CI, and runs on any other
-branch do nothing.
+## How a release works
 
-A version tag `vX.Y.Z` also starts the **Desktop** workflow (macOS/Windows
-installers in a draft GitHub Release; see `docs/DESKTOP.md`) and the **Mobile**
-workflow (Android build, iOS build, TestFlight when its secrets exist; see
-`docs/MOBILE.md`). They run independently of the image and don't block it.
-Pre-release tags (`vX.Y.Z-rc.N`) start them too. `mobile-vX.Y.Z` builds only
-the mobile apps.
+One pull request per release, one command after it:
 
-## Staging
-Merge a PR into `main`. CI publishes `:staging`, and the homelab timer
-(`noteapp-update@staging.timer`) pulls it within about 5 minutes.
+```sh
+# 1. In the PR that ships the change (or the last of several already on main):
+node scripts/release-prep.mjs patch      # or minor / major / 1.6.0
+#    -> bumps package.json + package-lock.json, adds "## vX.Y.Z" to CHANGELOG.md (fill in its TODO,
+#       or name an existing "## Unreleased" section; that section becomes the release notes)
+git commit -am "Release vX.Y.Z" && git push
+
+# 2. With the owner's OK to merge and release:
+scripts/release.sh <PR number>            # ordinary release: web + whatever changed, native builds to TestFlight
+scripts/release.sh <PR number> --store    # STORE release: also App Store (iOS + Mac) and Microsoft Store
+```
+
+`scripts/release.sh` waits for the PR's required checks (`check`, `docker`, `e2e`), merges it (a normal merge: the
+ruleset applies, never `--admin`), starts the **Release** workflow (`.github/workflows/release.yml`) for the merge commit
+and follows it. `scripts/release.sh` with no PR releases `main`'s HEAD. Options: `--store`, `--targets
+auto|all|none|web,windows,apple,android` (override the automatic choice), `--no-watch`.
+Without the script: merge, then `gh workflow run release.yml -f store=false` (optional `-f sha=<commit> -f targets=...`).
+
+### Targets: only what changed is built
+
+Each target is decided on its own (`scripts/release-plan.mjs`; the plan is the first thing in the run summary):
+
+| Target | Builds when, since what | Workflow | Ships |
+|---|---|---|---|
+| **web** | always promoted (the plan says whether `src/`, `server/`, `shared/` … changed) | release.yml `promote` | prod image |
+| **windows** | `apps/windows/` or `crates/` of the native source changed since the native commit the last Windows build shipped (tag `native-windows-vX.Y.Z`); or `apps/desktop/`, `desktop.yml` on main | `desktop.yml` | native Windows installer (x64, arm64) + portable, the Tauri macOS/Windows bundles, `latest.json` (auto-update) |
+| **apple** | `apps/apple/` or `crates/` of the native source since tag `native-apple-vX.Y.Z`; or `apple-release.yml` on main | `apple-release.yml` | native iPhone/iPad + Mac to TestFlight at the release version |
+| **android** | `apps/android-native/` or `crates/` of the native source since tag `native-android-vX.Y.Z`; or the Android app that ships today (Capacitor: the web UI, `apps/mobile/`, `mobile.yml`) on main | `mobile.yml` (Android only) | `Notivelo.apk` |
+
+- The **native source** is `rewrite/native` (repository variable `NATIVE_REF`) until it is merged into `main`, then the
+  release commit itself. The plan pins its commit (`native_sha`) and every native build of the release uses exactly that
+  commit; when a build succeeds, **Release results** records it as the tag `native-<target>-vX.Y.Z`, so the next release compares exactly.
+  A target without such a tag yet: Apple builds; Windows and Android fall back to "native commits since the previous
+  release's date".
+- `crates/` changes count for every native target.
+- Web UI changes (`src/`) no longer rebuild Windows: the native Windows app doesn't contain the web UI. The old Tauri bundles
+  (macOS `.dmg`, Tauri Windows) that `desktop.yml` still builds alongside do, so they only pick up web changes when Windows
+  builds for another reason; use `--targets windows` to force it. Android still ships the Capacitor app (web UI inside), so its
+  rule includes the web UI.
+- A **server-only** fix only promotes the image: no Windows, Apple or Android build, and the GitHub release is published at once
+  (not "Latest", so downloads don't change). An **Apple-only** change builds TestFlight only; a **Windows-only** change builds
+  Windows only.
+- `--targets` overrides the choice (`all`, `none`, or a list). Web is promoted either way.
+
+### Store releases
+
+A release run with `--store` (`release.yml` input `store: true`) is a STORE release. The owner decides which releases are
+store releases (every few days, or for an important fix). On a store release:
+
+- **App Store (iOS + Mac)**: `apple-release.yml` uploads the native builds and then submits both versions for review
+  (`store-submit.yml`), released automatically after approval. See `docs/STORE_RELEASES.md`.
+- **Microsoft Store**: `desktop.yml` builds the Store MSIX and `microsoft-store.yml` makes the submission and **commits** it
+  (sends it to certification), following it to PreProcessing. A failure shows in the run summary.
+- **What's New** for each store is every CHANGELOG section since that store's last submission (tag `store-<target>-vX.Y.Z`),
+  combined (same headings merged, duplicates dropped) and cut to the store's limit (App Store 4000, Microsoft Store 1500
+  characters; `scripts/store-whats-new.mjs --since`). A `## vX.Y.Z` section in `docs/store/whats-new.md` wins when there is one.
+- A store target that didn't change in this release is still built and submitted if it changed since its last store
+  submission (so the store catches up with TestFlight / the website); unchanged since then: not submitted.
+- When a submission succeeds, **Release results** records `store-<target>-vX.Y.Z`.
+
+Ordinary releases never submit to any store. A Microsoft Store draft without committing it (prepare-only) is still possible
+by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`docs/store/windows-store-updates.md`).
+
+### The Release workflow, step by step
+
+1. **plan**: reads the version from `package.json` at the commit, refuses if `vX.Y.Z` already exists on another commit
+   or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and decides the targets (above).
+2. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
+   copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt or
+   re-tested: prod runs exactly the image staging ran.
+3. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes:
+   a **draft** when Windows or Android builds (they upload into it), otherwise published at once, not marked Latest.
+4. **start builds**: dispatches `desktop.yml`, `apple-release.yml` and `mobile.yml` on the tag for the planned targets,
+   pinned to the native commit (and with the store inputs on a store release).
+5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
+6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
+   run ids, so this run ends in minutes and the next release isn't held up. That run (`scripts/release-finish.sh`) follows the
+   builds for up to 5 hours; once the installers are in, **publishes the release as
+   Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
+   Latest release first, so downloads and the updater always see a full set); records the `native-*`/`store-*` tags; and adds
+   a **results table** to the summary: web, Windows installer + portable, desktop auto-update, Microsoft Store, TestFlight iOS
+   and Mac, App Store iOS and Mac, Android, GitHub release + downloads. It fails if a planned target failed.
+
+The tag is pushed with `GITHUB_TOKEN`, which starts **no** tag-triggered workflow: no second CI run, no
+duplicate app builds. Builds can be started later by hand on the tag:
+`gh workflow run desktop.yml --ref vX.Y.Z -f native_ref=<sha>`, `gh workflow run apple-release.yml --ref vX.Y.Z`
+(store: `-f submit=true -f since=vA.B.C`), `gh workflow run mobile.yml --ref vX.Y.Z`. A build started by hand does not record
+`native-*` tags (create one with `gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/native-apple-vX.Y.Z -f sha=<native sha>`
+if the next plan should compare against it).
+
+### Expected time per target
+
+From the merge; the targets run in parallel after the ~5 minutes of plan + promote + tag.
+
+| Target | Time | Measured on |
+|---|---|---|
+| Web / server (prod) | ~5–6 min (main CI ~3.5, promote <1, homelab pickup ≤1) | v1.5.17 and later |
+| Windows (installer, portable, Tauri bundles, auto-update) | ~15 min after the start (native installer ~14, draft ~1) | desktop.yml v1.5.32 |
+| Microsoft Store (store releases) | +~15 min for the Store package, then the commit reaches PreProcessing in minutes; certification hours to 3 days | desktop.yml / microsoft-store.yml |
+| Apple TestFlight (iOS + Mac) | ~30–55 min (xcode-27 runner queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08 |
+| App Store (store releases) | + Apple's build processing (10–30 min), then submitted; review usually within 1–2 days, released on approval | store-submit.yml |
+| Android | ~10 min | mobile.yml |
+| Website downloads | the homelab's sync after the release is published as Latest (= when Windows/Android finished) | — |
+
+A web-only release is done in ~6 minutes; a release with Windows ~20 minutes; with Apple ~35–60 minutes to TestFlight.
+
+### Website downloads
+
+The site's download mirror (homelab `sync-downloads.sh`, hourly) copies the installers of the **Latest** GitHub release.
+**Release results** publishes the release as Latest as soon as the Windows (or Android) build is in; its log then says
+`RELEASE PUBLISHED: vX.Y.Z is Latest` and GitHub sends the repository's `release` webhook with action `published` at that
+moment (a release published with `GITHUB_TOKEN` still fires webhooks; it only starts no workflows). That is the hook for an
+immediate sync: a webhook (or a poll of `releases/latest`) on the homelab can run `sync-downloads.sh` right away instead of
+waiting for the hour. Releases without installers are never Latest, so they don't change the downloads.
+
+Re-running: the workflow can be run again for the same commit (an existing tag on that commit is fine; the image is
+re-promoted). A release whose `promote` failed left nothing behind.
+
+### Fallback: tag by hand
+The old way still works and is the fallback if the Release workflow can't run:
+```sh
+git fetch origin main
+git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
+git push origin v1.2.3
+```
+CI then rebuilds the image for the tag (`docker` -> `publish` -> `verify deploy`) and the tag-triggered workflows run
+(`desktop.yml`: installers + an uncommitted Microsoft Store draft; `mobile.yml`: Android). Apple builds, store submissions,
+publishing and the `native-*` records are NOT done on this path: start `apple-release.yml` by hand and publish the draft.
+
+### Staging
+Merge a PR into `main`. CI publishes `:staging`, and the homelab timer (`noteapp-update@staging.timer`) pulls it.
 Check: `curl -s https://staging.notiveloapp.com/api/health`.
 
-## Cut a production release
-1. Check that staging is healthy and the build you want is on it. `version` in `/api/health` should match the `main` commit.
-2. Tag that commit and push the tag:
-   ```sh
-   git fetch origin main
-   git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
-   git push origin v1.2.3
-   ```
-3. Wait for the **CI** run for the tag to finish (Actions tab): `check` → `docker` → `e2e` → `publish`. The `publish` job pushes `:v1.2.3` and moves `:prod`; if any check fails, nothing is published.
-4. Prod picks it up on the next timer run, or right away with:
-   `sudo systemctl start noteapp-update@prod.service`
-5. Check: `curl -s https://app.notiveloapp.com/api/health`.
+### Pull requests: what CI runs
+`check` ∥ `docker` ∥ `e2e` (four Playwright shards). A docs-only PR (only `docs/`, `site/`, `deploy/` or Markdown
+outside the app's folders) skips all three; skipped counts as passed for the required checks. Rust, Mobile and the
+site have their own path-filtered workflows.
 
-6. Desktop: check the **Desktop** run, review its draft release, and **publish** it. That's what ships the update to installed apps.
-7. App Store (iOS and macOS): if the tagged commit has a `## v1.2.3` section in `docs/store/whats-new.md`, **Store submit** submits both for review and they release automatically once Apple approves. No section, no store release. See `docs/STORE_RELEASES.md`.
+### After the release
+- Prod: `curl -s https://app.notiveloapp.com/api/health` (the Release run's **verify prod** job does this).
+  Faster than the timer: `sudo systemctl start noteapp-update@prod.service` on the homelab.
+- The plan is in the Release run's summary; the results per target are in the **Release results** run it links to.
+  Nothing needs publishing by hand: that run publishes the release when its installers are in.
+- Store releases: App Review questions and rejections, and Microsoft Store certification failures, still need a person
+  (`docs/STORE_RELEASES.md`, `docs/store/windows-store-updates.md`).
 
 Versions follow semver: `vMAJOR.MINOR.PATCH`. Never re-push an existing tag.
 The first release, with every one-time setup step, is walked through in `docs/LAUNCH_CHECKLIST.md`.

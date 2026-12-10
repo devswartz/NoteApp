@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { bootstrap, errorToast, loadWorkspaces, markEmailUnverified, signOut, useStore } from './store.ts';
 import { fileUrl, post, setEmailUnverifiedHandler, setUnauthorizedHandler } from './api.ts';
 import { CheckEmail } from './pages/CheckEmail.tsx';
@@ -7,7 +7,9 @@ import { VerifyEmail } from './pages/VerifyEmail.tsx';
 import { AppShell } from './components/AppShell.tsx';
 import { Toasts } from './components/Overlays.tsx';
 import { DeepLinks } from './components/DeepLinks.tsx';
+import { MentionCatchUp } from './components/sharing/MentionCatchUp.tsx';
 import { AppUpdates } from './components/AppUpdates.tsx';
+import { NewWindowsAppBanner } from './components/NewWindowsAppBanner.tsx';
 import { Login } from './pages/Login.tsx';
 import { LegalPage } from './pages/Legal.tsx';
 import { InvitePage, takePendingInvite } from './components/sharing/InvitePage.tsx';
@@ -18,9 +20,18 @@ import { ResetPassword } from './pages/ResetPassword.tsx';
 import { OAuthConsent, takePendingOAuth } from './pages/OAuthConsent.tsx';
 import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
-import { DialogHost, promptDialog } from './components/shell/dialogs.tsx';
+import { useSidebar } from './components/shell/sidebarState.ts';
+import { viewTarget } from './components/shell/navState.ts';
+import { DialogHost, workspaceDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
+import { defaultWorkspaceId, useUnified } from './store/unified.ts';
+import { LAST_NOTEBOOK_WS_KEY } from './components/Sidebar.tsx';
 import { startLockWatch } from './lib/lockedNotes.ts';
+import { hasPendingInvite } from './components/sharing/InvitePage.tsx';
+import { hasPendingOAuth } from './pages/OAuthConsent.tsx';
+
+// Notivelo Flow (docs/flow/DESIGN.md) is its own chunk: React Flow and elkjs never load with the notes.
+const FlowApp = lazy(() => import('./flow/FlowApp.tsx'));
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -52,13 +63,14 @@ export function App() {
         </Routes>
         <Toasts />
         <AppUpdates />
+        <NewWindowsAppBanner />
       </BrowserRouter>
     );
 
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/login" element={user ? <AfterLogin /> : <Login />} />
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
         <Route path="/terms" element={<LegalPage doc="terms" />} />
@@ -70,6 +82,16 @@ export function App() {
           <>
             <Route path="/" element={<Home />} />
             <Route path="/shared/:pageId" element={<SharedPageRedirect />} />
+            <Route
+              path="/flow/*"
+              element={
+                <RouteBoundary>
+                  <Suspense fallback={<div className="splash" />}>
+                    <FlowApp />
+                  </Suspense>
+                </RouteBoundary>
+              }
+            />
             <Route path="/open-file/:name" element={<OpenFile />} />
             <Route path="/w/:wsId" element={<AppShell />}>
               <Route index element={<WorkspaceIndex />} />
@@ -81,24 +103,39 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </>
         ) : (
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<ToLogin />} />
         )}
       </Routes>
       <Toasts />
       {user && <DeepLinks />}
+      {user && <MentionCatchUp />}
       <AppUpdates />
+      <NewWindowsAppBanner />
       {user && <ShareDialogHost />}
     </BrowserRouter>
   );
 }
 
+/** Signed out on a page that needs an account (e.g. /flow): sign in, then come back to it. */
+function ToLogin() {
+  const loc = useLocation();
+  return <Navigate to="/login" replace state={{ from: `${loc.pathname}${loc.search}${loc.hash}` }} />;
+}
+
+/** The sign-in page once signed in: back to the page that asked for it (a plain in-app path), else home. */
+function AfterLogin() {
+  const from = (useLocation().state as { from?: unknown } | null)?.from;
+  const ok = typeof from === 'string' && /^\/(?!\/|login)/.test(from) && !hasPendingInvite() && !hasPendingOAuth();
+  return <Navigate to={ok ? (from as string) : '/'} replace />;
+}
+
 /** Signed in with no workspace (the only one was deleted): without a way to make one this is a dead end. */
 function NoWorkspace() {
   const create = async () => {
-    const name = await promptDialog({ title: 'New workspace', label: 'Name', confirmLabel: 'Create' });
-    if (!name) return;
+    const draft = await workspaceDialog({ title: 'New workspace', confirmLabel: 'Create' });
+    if (!draft) return;
     try {
-      await post<{ id: string }>('/workspaces', { name });
+      await post<{ id: string }>('/workspaces', draft);
       await loadWorkspaces(); // Home then redirects into it
     } catch (e) {
       errorToast(e);
@@ -117,12 +154,15 @@ function NoWorkspace() {
 
 function Home() {
   const workspaces = useStore((s) => s.workspaces);
+  const unified = useUnified((s) => s.unified) === true;
   const [connect] = useState(takePendingOAuth); // signed in to connect an AI app: back to its consent page
   const [invite] = useState(() => (connect ? null : takePendingInvite())); // signed in from an invite link: finish joining
   if (connect) return <Navigate to={connect} replace />;
   if (invite) return <Navigate to={invite} replace />;
-  const last = platform.kv.get('noteapp.lastWs');
-  const ws = workspaces.find((w) => w.id === last) ?? workspaces[0];
+  // Unified workspaces: the workspace of the notebook last opened, else the default workspace. Older servers: the
+  // workspace last switched to.
+  const last = platform.kv.get(unified ? LAST_NOTEBOOK_WS_KEY : 'noteapp.lastWs');
+  const ws = workspaces.find((w) => w.id === last) ?? (unified ? workspaces.find((w) => w.id === defaultWorkspaceId()) : undefined) ?? workspaces[0];
   if (!ws) return <NoWorkspace />;
   return <Navigate to={`/w/${ws.id}`} replace />;
 }
@@ -140,12 +180,18 @@ function OpenFile() {
   return ok ? <div className="splash" /> : <Navigate to="/" replace />;
 }
 
-/** Desktop opens the last page you were on; mobile opens Today. */
+/**
+ * The app reopens where you left off on this device: the rail view you used last (Notes, Tasks or Calendar) at the
+ * place you were in it (the task view with its filters, the page). First run: desktop opens the last page you were on,
+ * mobile opens Today.
+ */
 function WorkspaceIndex() {
   const { wsId } = useParams();
   const isMobile = useIsMobile();
   const pages = useStore((s) => s.tree.pages);
   const loaded = useStore((s) => s.treeLoaded);
+  const lastView = useSidebar((s) => s.lastView);
+  if (lastView && wsId && (lastView !== 'notes' || loaded)) return <Navigate to={viewTarget(wsId, lastView)} replace />;
   if (isMobile) return <Navigate to="tasks/today" replace />;
   if (!loaded) return null;
   const last = platform.kv.get(`noteapp.lastPage.${wsId}`);

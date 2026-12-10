@@ -111,10 +111,24 @@ test('fast typing with Markdown shortcuts in the middle of a long page lands in 
       )
       .toBe('Section 15@10');
   }).toPass({ timeout: 10_000 });
+  // Typed fast, but each Markdown shortcut is checked before the next key: on a long page a block that settles its
+  // size can re-render under the caret, and keys sent into that gap landed in the wrong block.
   await page.keyboard.press('Enter');
   await page.keyboard.type('## Inserted heading');
+  await expect(editor.locator('h2:has-text("Section 15") + h2')).toHaveText('Inserted heading');
   await page.keyboard.press('Enter');
+  // The caret is in the new block right under the inserted heading.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const n = getSelection()?.anchorNode;
+        const block = (n instanceof Element ? n : n?.parentElement)?.closest('.ProseMirror > *');
+        return block?.previousElementSibling?.textContent ?? '';
+      }),
+    )
+    .toBe('Inserted heading');
   await page.keyboard.type('- first item');
+  await expect(editor.locator('h2:has-text("Inserted heading") + ul li')).toHaveText(['first item']);
   await page.keyboard.press('Enter');
   await page.keyboard.type('second item');
   await expect(editor.locator('h2', { hasText: 'Inserted heading' })).toHaveText('Inserted heading');

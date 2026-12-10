@@ -1,10 +1,11 @@
-// Right-click on a selection: a small menu with "Print selection" (and Copy). It only takes the right-click over
+// Right-click on a selection: a small menu with "Make link" (text in an editable box), "Print selection" and Copy. It only takes the right-click over
 // something selected: picked text, picked boxes, or a text selection of more than one word. Everywhere else the
 // browser's own menu stays, so spelling suggestions still work: a web page can't add to the browser's menu, so
 // right-clicking a single selected word (the usual way to correct it) is left alone too.
 import { useEffect, useRef } from 'react';
-import { Copy, Printer } from 'lucide-react';
-import { MenuItem, useContextMenu } from '../components/ui.tsx';
+import { Copy, Link2, Printer } from 'lucide-react';
+import { MOD, MenuItem, keyLabel, useContextMenu } from '../components/ui.tsx';
+import { openLinkEditor } from './LinkEditor.tsx';
 import { toast } from '../store.ts';
 import { printSelectionOnly } from './exportPage.ts';
 import { selectionEditor, useBoxSelection } from './boxSelection.ts';
@@ -49,9 +50,21 @@ function onSelection(e: MouseEvent, pageId: string): boolean {
   return /\s/.test(ed.state.doc.textBetween(from, to, '\n', ' ').trim());
 }
 
+/** A text selection in an editable box (not picked lines or boxes): "Make link" can link it to a web address or a page. */
+function linkable(pageId: string): boolean {
+  if (linePicks.count(pageId)) return false;
+  const ed = selectionEditor(pageId);
+  return !!ed && !ed.isDestroyed && ed.isEditable && !ed.state.selection.empty;
+}
+
 export function PrintSelectionMenu({ pageId }: { pageId: string }) {
   const menu = useContextMenu(() => (
     <div className="menu" role="menu" aria-label="Selection">
+      {linkable(pageId) && (
+        <MenuItem icon={<Link2 size={15} />} hint={keyLabel(MOD, 'K')} onSelect={() => openLinkEditor(selectionEditor(pageId)!, { insert: true })}>
+          Make link
+        </MenuItem>
+      )}
       <MenuItem icon={<Printer size={15} />} onSelect={() => printSelectionOnly()}>
         Print selection
       </MenuItem>

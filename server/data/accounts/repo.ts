@@ -1,0 +1,130 @@
+// Account deletion (domain 13d): the plan for owned workspaces, the preview, and the rows deleteAccount removes.
+// Rules and after-commit work (files, sockets, events) stay in server/accounts.ts. Same SQL and order as before.
+import { all, column, first, run } from '../../platform/db/index.ts';
+import type { Db } from '../db.ts';
+
+const marks = (n: number) => Array(n).fill('?').join(',') || 'NULL';
+
+export interface OwnedPlan {
+  id: string;
+  name: string;
+  /** keep: another owner exists. promote: the longest-standing admin becomes owner. delete: nobody to hand it to. */
+  outcome: 'keep' | 'promote' | 'delete';
+  newOwnerId?: string;
+  newOwnerName?: string;
+}
+
+export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> {
+  const owned = await all<{ id: string; name: string }>(
+    exec,
+    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role = 'owner' ORDER BY w.created_at, w.id",
+    [userId],
+  );
+  const out: OwnedPlan[] = [];
+  for (const w of owned) {
+    if (await first(exec, "SELECT 1 FROM workspace_members WHERE workspace_id = ? AND role = 'owner' AND user_id <> ?", [w.id, userId])) {
+      out.push({ ...w, outcome: 'keep' });
+      continue;
+    }
+    const admin = await first<{ id: string; name: string }>(
+      exec,
+      `SELECT m.user_id AS id, u.name FROM workspace_members m JOIN users u ON u.id = m.user_id
+       WHERE m.workspace_id = ? AND m.role = 'admin' AND m.user_id <> ? ORDER BY m.joined_at, m.user_id LIMIT 1`,
+      [w.id, userId],
+    );
+    out.push(admin ? { ...w, outcome: 'promote', newOwnerId: admin.id, newOwnerName: admin.name } : { ...w, outcome: 'delete' });
+  }
+  return out;
+}
+
+export const workspacesNotOwned = (exec: Db, userId: string) =>
+  all<{ id: string; name: string }>(
+    exec,
+    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role <> 'owner' ORDER BY w.name, w.id",
+    [userId],
+  );
+
+export const privateNotebookCount = async (exec: Db, userId: string) =>
+  (await first<{ n: number }>(exec, "SELECT COUNT(*) AS n FROM notebooks WHERE created_by = ? AND visibility = 'private'", [userId]))!.n;
+
+export const userEmail = async (exec: Db, userId: string) => (await first<{ email: string }>(exec, 'SELECT email FROM users WHERE id = ?', [userId]))?.email;
+
+/** Create the stand-in user if needed. It can't sign in (the hash isn't bcrypt), is never verified, and sorts last by created_at. */
+export async function ensureTombstone(exec: Db, deletedUserId: string) {
+  await run(
+    exec,
+    `INSERT INTO users (id, email, name, password_hash, color, created_at, email_verified_at)
+     VALUES (?, 'deleted-user@invalid.invalid', 'Deleted user', '!', '#9ca3af', '9999-12-31T23:59:59.999Z', NULL) ON CONFLICT DO NOTHING`,
+    [deletedUserId],
+  );
+}
+
+export const memberWorkspaceIds = (exec: Db, userId: string) => column<string>(exec, 'SELECT workspace_id FROM workspace_members WHERE user_id = ?', [userId]);
+
+export const otherMembersOf = (exec: Db, workspaceIds: string[], userId: string) =>
+  column<string>(exec, `SELECT DISTINCT user_id FROM workspace_members WHERE workspace_id IN (${marks(workspaceIds.length)}) AND user_id <> ?`, [...workspaceIds, userId]);
+
+export const privateNotebooksOf = (exec: Db, userId: string) =>
+  all<{ id: string; workspace_id: string }>(exec, "SELECT id, workspace_id FROM notebooks WHERE created_by = ? AND visibility = 'private'", [userId]);
+
+export const pagesInNotebooks = (exec: Db, notebookIds: string[]): Promise<string[]> =>
+  notebookIds.length
+    ? column<string>(exec, `SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id IN (${marks(notebookIds.length)})`, notebookIds)
+    : Promise.resolve([]);
+
+export const notebooksInWorkspaces = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
+  workspaceIds.length ? column<string>(exec, `SELECT id FROM notebooks WHERE workspace_id IN (${marks(workspaceIds.length)})`, workspaceIds) : Promise.resolve([]);
+
+export const pagesLockedBy = (exec: Db, userId: string) =>
+  all<{ id: string; workspace_id: string }>(
+    exec,
+    'SELECT p.id, n.workspace_id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE p.locked_by = ?',
+    [userId],
+  );
+
+export const ownOnlyTasks = (exec: Db, userId: string) =>
+  column<string>(exec, 'SELECT id FROM tasks WHERE private_owner_only = 1 AND created_by = ? AND (assignee_id IS NULL OR assignee_id = ?)', [userId, userId]);
+
+export const tasksOnPages = (exec: Db, pageIds: string[]): Promise<string[]> =>
+  pageIds.length ? column<string>(exec, `SELECT id FROM tasks WHERE page_id IN (${marks(pageIds.length)})`, pageIds) : Promise.resolve([]);
+
+export const childTasks = (exec: Db, taskId: string) => column<string>(exec, 'SELECT id FROM tasks WHERE parent_id = ?', [taskId]);
+
+export const taskWorkspace = async (exec: Db, taskId: string) => (await first<{ workspace_id: string }>(exec, 'SELECT workspace_id FROM tasks WHERE id = ?', [taskId]))!.workspace_id;
+
+export const tasksAssignedTo = (exec: Db, userId: string) => column<string>(exec, 'SELECT id FROM tasks WHERE assignee_id = ?', [userId]);
+
+export const deleteTask = (exec: Db, id: string) => run(exec, 'DELETE FROM tasks WHERE id = ?', [id]);
+
+export const privateTemplatesOf = (exec: Db, userId: string) => column<string>(exec, "SELECT id FROM templates WHERE created_by = ? AND visibility = 'private'", [userId]);
+
+type FileRef = { id: string; ext: string };
+export const filesInWorkspaces = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE workspace_id IN (${marks(ids.length)})`, ids);
+export const filesOnPages = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE page_id IN (${marks(ids.length)})`, ids);
+export const filesOfTemplates = (exec: Db, ids: string[]) => all<FileRef>(exec, `SELECT id, ext FROM files WHERE template_id IN (${marks(ids.length)})`, ids);
+export const detachedFilesOf = (exec: Db, userId: string) => all<FileRef>(exec, 'SELECT id, ext FROM files WHERE created_by = ? AND workspace_id IS NULL', [userId]);
+export const deleteFile = (exec: Db, id: string) => run(exec, 'DELETE FROM files WHERE id = ?', [id]);
+
+export const deletePageFts = (exec: Db, pageId: string) => run(exec, 'DELETE FROM pages_fts WHERE page_id = ?', [pageId]);
+export const deleteNotebookActivity = (exec: Db, notebookId: string) => run(exec, 'DELETE FROM activity WHERE notebook_id = ?', [notebookId]);
+export const deletePrivateActivity = (exec: Db, userId: string) => run(exec, 'DELETE FROM activity WHERE private = 1 AND actor_id = ?', [userId]);
+export const deleteTemplate = (exec: Db, id: string) => run(exec, 'DELETE FROM templates WHERE id = ?', [id]);
+export const deletePage = (exec: Db, id: string) => run(exec, 'DELETE FROM pages WHERE id = ?', [id]);
+export const deleteNotebook = (exec: Db, id: string) => run(exec, 'DELETE FROM notebooks WHERE id = ?', [id]);
+export const deleteWorkspace = (exec: Db, id: string) => run(exec, 'DELETE FROM workspaces WHERE id = ?', [id]);
+export const makeOwner = (exec: Db, workspaceId: string, userId: string) =>
+  run(exec, "UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ? AND user_id = ?", [workspaceId, userId]);
+
+export async function deleteInvitesOf(exec: Db, userId: string, email: string) {
+  await run(exec, 'DELETE FROM workspace_invites WHERE invited_by = ? OR email = ?', [userId, email]);
+  await run(exec, 'DELETE FROM page_invites WHERE email = ?', [email]); // those they sent cascade
+}
+
+export const clearAssignedBy = (exec: Db, userId: string) => run(exec, 'UPDATE tasks SET assigned_by = NULL WHERE assignee_id = ?', [userId]);
+
+/** Re-point one user column (from USER_FK_DECISIONS: fixed table and column names, never input). */
+export const repointUser = (exec: Db, table: string, col: string, to: string, from: string) => run(exec, `UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`, [to, from]);
+
+export const deleteUser = (exec: Db, userId: string) => run(exec, 'DELETE FROM users WHERE id = ?', [userId]);
+
+export const taskRow = (exec: Db, id: string) => first<Record<string, unknown>>(exec, 'SELECT * FROM tasks WHERE id = ?', [id]);

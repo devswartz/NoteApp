@@ -114,3 +114,38 @@ test('notification bell in the app header shows unread mentions', async ({ page,
   await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
 });
+
+test('clearing notifications: × marks one read and hides it; Show read brings read ones back', async ({ page, context, request }) => {
+  const alice = await createUser(request, 'Alice Clearer');
+  const bob = await createUser(request, 'Bob Clears');
+  const teamId = await createTeam(request, alice, [{ user: bob, role: 'member' }]);
+  // Two pages: mentions on the same page fold into one notification.
+  for (const title of ['Weekly notes', 'Retro']) {
+    const { pageId } = await createPage(request, alice, { wsId: teamId, notebook: title, page: title });
+    await api(request, 'POST', `/pages/${pageId}/comments`, alice.token, { body: `@[${bob.name}](${bob.id}) have a look`, quote: '' });
+  }
+
+  await signInContext(context, bob);
+  await page.goto(`/w/${teamId}/tasks/today`);
+  await page.getByRole('button', { name: 'Notifications, 2 unread' }).click();
+  const pop = page.locator('.inbox-pop');
+  const rows = pop.locator('.inbox-item');
+  await expect(rows).toHaveCount(2);
+  await rows.first().hover();
+  await rows.first().getByRole('button', { name: 'Mark read' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Notifications, 1 unread' })).toBeVisible();
+  await pop.getByRole('button', { name: 'Show read (1)' }).click();
+  await expect(rows).toHaveCount(2);
+  await pop.getByRole('button', { name: 'Hide read' }).click();
+  await expect(rows).toHaveCount(1);
+  await pop.getByRole('button', { name: 'Mark all read' }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(pop).toContainText('You’re all caught up.');
+  await expect(pop.getByRole('button', { name: 'Show read (2)' })).toBeVisible();
+  await eventually(
+    async () => (await api<{ unread: number }>(request, 'GET', '/notifications', bob.token)).unread,
+    (n) => n === 0,
+    'server has them all read',
+  );
+});

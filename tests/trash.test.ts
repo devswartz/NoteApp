@@ -38,7 +38,7 @@ const search = async (u: TestUser, ws: string, q: string) => ((await app.call('G
 const tasks = async (u: TestUser, ws: string) => (await app.call('GET', `/workspaces/${ws}/tasks`, u.token)).data as { id: string; pageId: string | null }[];
 const dbm = async () => (await import('../server/db.ts')).db;
 
-test('deleting a page moves it to Trash: gone from the tree and search, listed in Trash, its tasks stay; restore brings the page back', async () => {
+test('deleting a page moves it to Trash: gone from the tree and search, listed in Trash, its tasks with it; restore brings the page and its tasks back', async () => {
   const t = await team();
   const p = await newPage(t.owner, t.general, 'Zanzibar notes');
   const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'On the page', pageId: p })).data;
@@ -46,17 +46,18 @@ test('deleting a page moves it to Trash: gone from the tree and search, listed i
 
   const del = await app.call('DELETE', `/pages/${p}`, t.member.token);
   assert.equal(del.status, 200);
-  assert.equal(del.data.tasks, 1, 'the delete says how many tasks are on it');
+  assert.equal(del.data.tasks, 1, 'the delete says how many tasks went with it');
 
   assert.ok(!(await tree(t.owner, t.ws)).pages.some((x) => x.id === p), 'not in the tree');
   assert.deepEqual(await search(t.owner, t.ws, 'zanzibar'), [], 'not in search');
-  assert.equal((await tasks(t.owner, t.ws)).find((x) => x.id === task.id)?.pageId, p, 'its task stays in the task list, still on its page');
+  assert.ok(!(await tasks(t.owner, t.ws)).some((x) => x.id === task.id), 'its task went to Trash with it');
   const items = await trash(t.owner, t.ws);
   assert.equal(items.length, 1);
   assert.equal(items[0].kind, 'page');
   assert.equal(items[0].name, 'Zanzibar notes');
   assert.equal(items[0].path, 'Handbook › General');
   assert.equal(items[0].deletedByName, 'Trash Member');
+  assert.equal(items[0].tasks, 1, 'the entry counts the tasks in it');
   assert.ok(items[0].daysLeft >= 59 && items[0].daysLeft <= 60, `60 days to go: ${items[0].daysLeft}`);
 
   // It opens read-only for the people who could restore it, and can't be changed.
@@ -149,23 +150,23 @@ test('restoring when the parent is gone: a page goes to the first section, a sec
   assert.equal((await app.call('POST', `/trash/page/${p3}/restore`, t.owner.token)).status, 409);
 });
 
-test('delete forever removes the item and its tasks become standalone; items older than 60 days are removed by the daily job (injected clock)', async () => {
+test('delete forever removes the item and the tasks that went with it; items older than 60 days are removed by the daily job (injected clock)', async () => {
   const t = await team();
   const db = await dbm();
   const { purgeExpired } = await import('../server/trash.ts');
   const p = await newPage(t.owner, t.general, 'Short lived');
-  const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Outlives the page', pageId: p })).data;
+  const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Goes with the page', pageId: p })).data;
   await app.call('DELETE', `/pages/${p}`, t.owner.token);
   const old = await newPage(t.owner, t.general, 'Old news');
   await app.call('DELETE', `/pages/${old}`, t.owner.token);
 
-  // 59 days on: still there. 61 days on: removed, with its task standalone and visible.
+  // 59 days on: still there. 61 days on: removed, with its task.
   assert.equal(purgeExpired(new Date(Date.now() + 59 * DAY)), 0);
   assert.equal((await trash(t.owner, t.ws)).length, 2);
   assert.ok(purgeExpired(new Date(Date.now() + 61 * DAY)) >= 2, 'the daily job removes what is past 60 days (including other tests trash)');
   assert.equal(db.prepare('SELECT 1 FROM pages WHERE id IN (?, ?)').get(p, old), undefined, 'gone from the database');
   assert.deepEqual(await trash(t.owner, t.ws), []);
-  assert.equal((await tasks(t.owner, t.ws)).find((x) => x.id === task.id)?.pageId, null, 'the task is standalone and visible');
+  assert.equal(db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(task.id), undefined, 'its task is gone for good with it');
 
   // Delete forever by hand; only for what is in the Trash.
   const q = await newPage(t.owner, t.general, 'Delete me');
@@ -206,16 +207,16 @@ test('permissions: viewers and page-share holders see nothing; a private noteboo
   assert.ok((await trash(t.member, t.ws)).some((i) => i.id === pp), 'the private notebook\'s Trash is untouched');
 });
 
-test('search and links leave a trashed page out, its tasks stay; the tasks stay visible to the right people', async () => {
+test('search and links leave a trashed page and its tasks out', async () => {
   const t = await team();
   const p = await newPage(t.owner, t.general, 'Quokka report');
   const linker = await newPage(t.owner, t.general, 'Linker');
   const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Quokka task', pageId: p, dueDate: '2026-12-01' })).data;
   await app.call('DELETE', `/pages/${p}`, t.owner.token);
-  assert.ok((await tasks(t.owner, t.ws)).some((x) => x.id === task.id), 'its task is still in the list');
+  assert.ok(!(await tasks(t.owner, t.ws)).some((x) => x.id === task.id), 'its task is in the Trash with it');
   const found = await app.call('GET', `/workspaces/${t.ws}/search?q=quokka`, t.owner.token);
   assert.equal(found.data.pages.length, 0, 'the page is not found');
-  assert.equal(found.data.tasks.length, 1, 'its task still is');
+  assert.equal(found.data.tasks.length, 0, 'nor is its task');
   assert.equal((await app.call('GET', `/pages/${linker}/backlinks`, t.owner.token)).status, 200);
   // Notebook trash hides everything in it from the tree.
   await app.call('DELETE', `/notebooks/${t.nb}`, t.owner.token);
@@ -257,40 +258,65 @@ test('trashed and live rows stay consistent: nothing in a batch is left half-fla
   assert.deepEqual((await trash(t.owner, t.ws)).map((i) => i.id), [own]);
 });
 
-test('tasks on a trashed page or notebook stay visible to workspace members (not only the assignee), and to nobody outside it; the tree lists the trashed page for the task chip', async () => {
+test('tasks on a trashed page or notebook are hidden from everyone while in Trash and come back with it; the tree still lists the trashed page', async () => {
   const t = await team();
   const p = await newPage(t.owner, t.general, 'Chip page');
-  const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Stays listed', pageId: p })).data;
+  const task = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Goes with it', pageId: p })).data;
+  const sub = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Its subtask', parentId: task.id })).data;
   const outsider = await app.signUp('Trash Chip Outsider');
   await app.call('POST', `/pages/${p}/shares`, t.owner.token, { email: outsider.user.email, canEdit: false });
-  const shared = async () => app.call('GET', `/pages/${p}/tasks`, outsider.token);
-  assert.ok(((await shared()).data as { id: string }[]).some((x) => x.id === task.id), 'a page-share holder sees the task while the page is live');
   await app.call('DELETE', `/pages/${p}`, t.owner.token);
-  assert.ok((await tasks(t.member, t.ws)).some((x) => x.id === task.id), 'a member who is not the assignee still sees it');
-  assert.ok([403, 404].includes((await shared()).status), 'the page share ends with the page going to Trash: its tasks are no longer theirs to see');
-  assert.deepEqual((await tree(t.member, t.ws)).trashedPages?.filter((x) => x.id === p), [{ id: p, title: 'Chip page' }], 'the tree names the trashed page (for the "in Trash" chip)');
+  for (const u of [t.owner, t.member]) assert.ok(!(await tasks(u, t.ws)).some((x) => x.id === task.id || x.id === sub.id), 'hidden, subtask too');
+  assert.equal((await app.call('PATCH', `/tasks/${task.id}`, t.owner.token, { status: 'done' })).status, 404, 'not editable while in Trash');
+  assert.ok([403, 404].includes((await app.call('GET', `/pages/${p}/tasks`, outsider.token)).status));
+  assert.deepEqual((await tree(t.member, t.ws)).trashedPages?.filter((x) => x.id === p), [{ id: p, title: 'Chip page' }], 'the tree names the trashed page');
   assert.deepEqual((await tree(t.viewer, t.ws)).trashedPages, [], 'viewers get no trashed pages');
-  // A trashed notebook keeps its tasks listed for the other members too.
+  await app.call('POST', `/trash/page/${p}/restore`, t.member.token);
+  const back = await tasks(t.member, t.ws);
+  assert.equal(back.find((x) => x.id === task.id)?.pageId, p, 'back on its page');
+  assert.ok(back.some((x) => x.id === sub.id), 'with its subtask');
+  // A notebook takes its pages' tasks too.
   const nb = (await app.call('POST', `/workspaces/${t.ws}/notebooks`, t.owner.token, { name: 'Gone notebook' })).data as { id: string; sectionId: string };
   const q = await newPage(t.owner, nb.sectionId, 'In gone notebook');
   const task2 = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Notebook task', pageId: q })).data;
-  await app.call('DELETE', `/notebooks/${nb.id}`, t.owner.token);
-  assert.ok((await tasks(t.member, t.ws)).some((x) => x.id === task2.id), 'still listed for another member');
+  assert.equal((await app.call('DELETE', `/notebooks/${nb.id}`, t.owner.token)).data.tasks, 1);
+  assert.ok(!(await tasks(t.admin, t.ws)).some((x) => x.id === task2.id));
+  await app.call('POST', `/trash/notebook/${nb.id}/restore`, t.owner.token);
   assert.ok((await tasks(t.admin, t.ws)).some((x) => x.id === task2.id));
 });
 
-test('tasks on a trashed page can still be completed, edited and deleted by members; viewers still cannot', async () => {
+test('deleting a page with "keep the open tasks": its open tasks stay (without a page), done ones go with it; restoring the page puts the kept ones back on it', async () => {
   const t = await team();
-  const p = await newPage(t.owner, t.general, 'Workable in Trash');
-  const make = async (title: string) => (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title, pageId: p })).data.id as string;
-  const a = await make('Tick me');
-  const b = await make('Delete me');
-  const c = await make('Viewer cannot');
-  await app.call('DELETE', `/pages/${p}`, t.owner.token);
-  const done = await app.call('PATCH', `/tasks/${a}`, t.member.token, { status: 'done', title: 'Ticked' });
-  assert.equal(done.status, 200, 'a member (not the assignee) completes and renames it');
-  assert.equal(done.data.status, 'done');
-  assert.equal((await app.call('DELETE', `/tasks/${b}`, t.member.token)).status, 200, 'a member deletes it');
-  assert.ok(!(await tasks(t.owner, t.ws)).some((x) => x.id === b), 'deleted');
-  assert.equal((await app.call('PATCH', `/tasks/${c}`, t.viewer.token, { status: 'done' })).status, 403, 'viewers stay read-only');
+  const db = await dbm();
+  const p = await newPage(t.owner, t.general, 'Keep some');
+  const make = async (title: string, extra: Record<string, unknown> = {}) => (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title, pageId: p, ...extra })).data.id as string;
+  const open = await make('Still to do');
+  const openSub = (await app.call('POST', `/workspaces/${t.ws}/tasks`, t.owner.token, { title: 'Sub', parentId: open })).data.id as string;
+  const done = await make('Finished');
+  await app.call('PATCH', `/tasks/${done}`, t.owner.token, { status: 'done' });
+  // The page's lines, as the editor writes them: the kept task's line stays in the page while it's in Trash.
+  const { editPageDoc } = await import('../server/collab.ts');
+  const Y = await import('yjs');
+  editPageDoc(p, (doc) => {
+    const frag = doc.getXmlFragment('default');
+    for (const id of [open, done]) {
+      const el = new Y.XmlElement('taskRef');
+      el.setAttribute('taskId', id);
+      frag.push([el]);
+    }
+  });
+  const r = await app.call('DELETE', `/pages/${p}?keepOpenTasks=1`, t.member.token);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.kept, 1);
+  assert.equal(r.data.tasks, 1);
+  const list = await tasks(t.owner, t.ws);
+  assert.equal(list.find((x) => x.id === open)?.pageId, null, 'kept, without a page');
+  assert.ok(list.some((x) => x.id === openSub), 'its subtask kept with it');
+  assert.ok(!list.some((x) => x.id === done), 'the done task went to Trash with the page');
+  assert.equal(db.prepare('SELECT trash_id FROM tasks WHERE id = ?').pluck().get(done), p);
+  await app.call('POST', `/trash/page/${p}/restore`, t.member.token);
+  const after = await tasks(t.owner, t.ws);
+  assert.equal(after.find((x) => x.id === open)?.pageId, p, 'the kept task is back on its page');
+  assert.equal(after.find((x) => x.id === openSub)?.pageId, p);
+  assert.equal(after.find((x) => x.id === done)?.pageId, p, 'and the done one is back from Trash');
 });

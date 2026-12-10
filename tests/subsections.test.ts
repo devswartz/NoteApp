@@ -115,7 +115,7 @@ test('moving sections: nest, un-nest, cycles and depth checked, subtree follows 
   assert.equal((await app.call('PATCH', `/sections/${e}`, u.token, { parentId: u.c })).status, 400);
 });
 
-test('deleting a section deletes its subsections and pages; their tasks become standalone', async () => {
+test('deleting a section deletes its subsections and pages; their tasks go with them', async () => {
   const u = await setup('Del Dee');
   const page = (await app.call('POST', `/sections/${u.c}/pages`, u.token, { title: 'Bottom' })).data.id as string;
   const task = (await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title: 'Keep me', pageId: page })).data;
@@ -125,11 +125,11 @@ test('deleting a section deletes its subsections and pages; their tasks become s
   assert.ok(!t.pages.some((p) => p.id === page));
   assert.ok(t.sections.some((s) => s.id === u.d));
   const tasksNow = async () => (await app.call('GET', `/workspaces/${u.wsId}/tasks`, u.token)).data as { id: string; pageId: string | null }[];
-  assert.equal((await tasksNow()).find((x) => x.id === task.id)?.pageId, page, 'the task stays in the list, on its page, while in the Trash');
-  // Deleted for good: the tasks are standalone.
+  assert.ok(!(await tasksNow()).some((x) => x.id === task.id), 'the task is in the Trash with its section');
+  // Deleted for good: the task goes too.
   assert.equal((await app.call('DELETE', `/trash/section/${u.a}`, u.token)).status, 200);
-  assert.equal((await tasksNow()).find((x) => x.id === task.id)!.pageId, null);
   const { db } = await import('../server/db.ts');
+  assert.equal(db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(task.id), undefined);
   assert.equal(db.prepare('SELECT 1 FROM pages_fts WHERE page_id = ?').get(page), undefined, 'out of the search index');
 });
 

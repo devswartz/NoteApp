@@ -5,9 +5,20 @@ interface SelectionState {
   ids: Set<string>;
   /** Last row clicked without Shift: the anchor for Shift-click ranges. */
   anchor: string | null;
+  /** The row last focused or clicked: the ribbon's task actions apply to it when nothing is selected. */
+  focus: string | null;
+  /** "Select tasks" mode: every row shows its select box, a click anywhere on a row toggles it, and the bulk bar
+   *  stays (with nothing picked: "Click tasks to select them") until Done or Esc. */
+  mode: boolean;
 }
 
-export const useSelection = create<SelectionState>(() => ({ ids: new Set(), anchor: null }));
+export const useSelection = create<SelectionState>(() => ({ ids: new Set(), anchor: null, focus: null, mode: false }));
+
+/** What the ribbon's task actions apply to: the selection, else the focused row (still on screen), else nothing. */
+export function actionTargets(s: Pick<SelectionState, 'ids' | 'focus'> = useSelection.getState()): string[] {
+  if (s.ids.size) return [...s.ids];
+  return s.focus ? [s.focus] : [];
+}
 
 /** Task ids in on-screen order. */
 function visibleIds(): string[] {
@@ -34,17 +45,43 @@ export const selection = {
     for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(order[i]);
     useSelection.setState({ ids: next });
   },
+  /** Select these rows (a group's box): all of them, or none when they all are. */
+  toggleMany(ids: string[]) {
+    useSelection.setState((s) => {
+      const next = new Set(s.ids);
+      const all = ids.every((id) => next.has(id));
+      for (const id of ids) if (all) next.delete(id);
+      else next.add(id);
+      return { ids: next };
+    });
+  },
+  setFocus(id: string | null) {
+    if (useSelection.getState().focus !== id) useSelection.setState({ focus: id });
+  },
   selectAll() {
     useSelection.setState({ ids: new Set(visibleIds()) });
   },
   clear() {
     if (useSelection.getState().ids.size) useSelection.setState({ ids: new Set(), anchor: null });
   },
+  /** Enter "Select tasks" mode (nothing picked yet). */
+  startMode() {
+    useSelection.setState({ mode: true });
+  },
+  /** Leave "Select tasks" mode and let go of the picked rows (Done, Esc). */
+  end() {
+    useSelection.setState({ ids: new Set(), anchor: null, mode: false });
+  },
+  /** A new view: no selection, no focused row, not selecting. */
+  reset() {
+    useSelection.setState({ ids: new Set(), anchor: null, focus: null, mode: false });
+  },
   /** Drop ids that are no longer on screen (filter changed, task deleted, view switched). */
   prune() {
-    const { ids } = useSelection.getState();
-    if (!ids.size) return;
+    const { ids, focus } = useSelection.getState();
     const shown = new Set(visibleIds());
+    if (focus && !shown.has(focus)) useSelection.setState({ focus: null });
+    if (!ids.size) return;
     const next = new Set([...ids].filter((id) => shown.has(id)));
     if (next.size !== ids.size) useSelection.setState({ ids: next });
   },

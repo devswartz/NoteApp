@@ -1,28 +1,47 @@
-# Submits the iOS and macOS App Store versions of a release tag for review. The builds themselves come from mobile.yml
-# (iOS, TestFlight) and mac-app-store.yml (.pkg), which run on the same tag; the submit jobs wait for those builds to
-# finish processing in App Store Connect, then attach them, set What's New, release after approval, and submit. A
-# version already in review is cancelled and replaced by the newer build.
+# Submits the iOS and macOS App Store versions of a release for review. The builds are the NATIVE apps (apps/apple),
+# uploaded by apple-release.yml with CFBundleShortVersionString = the release version; the submit jobs wait for the build
+# of that version to finish processing in App Store Connect, then attach it, set What's New, release automatically after
+# approval, and submit. A version already in review is cancelled and replaced by the newer build.
 #
-# The release notes decide: a tag push is submitted only when docs/store/whats-new.md has a `## vX.Y.Z` section for it.
-# No section: the run succeeds and nothing is sent to Apple. A manual run (older tag) may fall back to CHANGELOG.md or a
-# generic line. Flow and what still needs a person: docs/STORE_RELEASES.md.
+# Only STORE releases submit (release.yml with store=true -> apple-release.yml -> this, via workflow_call). Tags no longer
+# start it (the old Capacitor/Tauri path is retired). What's New: a `## vX.Y.Z` section in docs/store/whats-new.md if
+# there is one, else the CHANGELOG.md sections of every release since the last App Store submission (`since`), combined
+# and cut to 4000 characters. Flow and what still needs a person: docs/STORE_RELEASES.md.
+#
+# By hand (retry, or an older version whose build is already in App Store Connect):
+#   gh workflow run store-submit.yml -f tag=v1.5.36 -f platforms=both [-f since=v1.5.30] [-f dry_run=true]
 name: Store submit
 
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to submit (e.g. v0.5.4); its builds must already be in App Store Connect
+        description: Release tag to submit (e.g. v1.5.36); its native builds must already be in App Store Connect
         required: true
       platforms:
         description: Which App Store versions to submit
         type: choice
         options: [both, ios, macos]
         default: both
+      since:
+        description: 'What''s New combines the CHANGELOG sections after this version (the last App Store submission, e.g. v1.5.30; empty = this version only)'
+        default: ''
       dry_run:
         description: Only read App Store Connect and log what would change
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      platforms:
+        type: string
+        default: both
+      since:
+        type: string
+        default: ''
+      dry_run:
         type: boolean
         default: false
 
@@ -58,8 +77,7 @@ jobs:
         id: text
         env:
           PLATFORMS: ${{ inputs.platforms }}
-          # Tag pushes use only docs/store/whats-new.md; a manual run may fall back to CHANGELOG.md / generic text.
-          SECTION_ONLY: ${{ github.event_name == 'push' && '--section-only' || '' }}
+          SINCE: ${{ inputs.since }}
         run: |
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::'$TAG' is not a release tag like v1.2.3"; exit 1; fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
@@ -70,19 +88,12 @@ jobs:
             macos) echo "matrix=[$mac]" ;;
             *) echo "matrix=[$ios,$mac]" ;;
           esac >> "$GITHUB_OUTPUT"
-          status=0
-          node scripts/store-whats-new.mjs "$TAG" --explain $SECTION_ONLY > "$RUNNER_TEMP/whats-new.txt" || status=$?
-          if [ "$status" = 3 ]; then
-            echo "submit=false" >> "$GITHUB_OUTPUT"
-            echo "No What's New section for $TAG; not submitted to the App Store" >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice::No What's New section for $TAG in docs/store/whats-new.md; not submitted to the App Store."
-            exit 0
-          fi
-          if [ "$status" != 0 ]; then exit "$status"; fi
+          if [ -n "$SINCE" ] && ! [[ "$SINCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::since '$SINCE' is not a version like v1.2.3"; exit 1; fi
+          node scripts/store-whats-new.mjs "$TAG" --explain ${SINCE:+--since "$SINCE"} > "$RUNNER_TEMP/whats-new.txt"
           echo "submit=true" >> "$GITHUB_OUTPUT"
           echo "text_b64=$(base64 -w0 "$RUNNER_TEMP/whats-new.txt")" >> "$GITHUB_OUTPUT"
           {
-            echo "### What's New for $TAG (iOS and macOS)"
+            echo "### What's New for $TAG (iOS and macOS${SINCE:+, every release since $SINCE})"
             echo
             echo '```text'
             cat "$RUNNER_TEMP/whats-new.txt"

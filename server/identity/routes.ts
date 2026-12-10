@@ -1,0 +1,379 @@
+// OIDC relying-party routes (docs/design/core-auth-migration.md §5.3–5.8). All answer 404 unless OIDC is on
+// (AUTH_MODE=oidc|both and CORE_ISSUER set).
+//
+//   GET  /api/auth/oidc/login?return=/path   web: start a core sign-in (BFF, code + PKCE, state + nonce)
+//   GET  /auth/callback                      web: the core's redirect back (also /api/auth/oidc/callback for dev)
+//   POST /api/auth/oidc/logout               web: end the cookie session; answers the core's end-session URL
+//   POST /api/auth/oidc/backchannel-logout   core → us: logout_token (OIDC Back-Channel Logout 1.0)
+//   POST /api/auth/oidc/link                 native: link/create the account for a core sign-in (bearer + ID token)
+//   POST /api/core/webhooks                  core → us: signed membership/account/entitlement events (contract §6)
+import crypto from 'node:crypto';
+import express, { Router, type Request, type Response } from 'express';
+import { now } from '../db.ts';
+import { withSystemScope } from '../data/db.ts';
+import * as repo from '../data/identity/repo.ts';
+import { inTx } from '../platform/db/index.ts';
+import { getUser } from '../auth.ts';
+import { HttpError, h } from '../http.ts';
+import { log } from '../log.ts';
+import { originFor } from '../oauth/config.ts';
+import { localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
+import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
+import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, revokeCore, secureCookies, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
+import { resolveCoreUser } from './users.ts';
+import { refreshEntitlements, storedMembershipVersion, syncMembershipsForSub, trySyncMemberships } from './memberships.ts';
+import { storedEntitlementVersion } from './entitlements.ts';
+import { requestLog } from '../requests.ts';
+
+const LOGIN_TTL_S = 10 * 60;
+const BROWSER_COOKIE = 'nv_oidc';
+const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
+const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+
+function requireOidc(_req: Request, res: Response, next: () => void) {
+  if (!oidcEnabled()) return void res.status(404).json({ error: 'Not found' });
+  next();
+}
+/** Endpoints that keep existing sign-ins honest (sign-out, back-channel logout, core webhooks): on while honoured. */
+function requireHonoured(_req: Request, res: Response, next: () => void) {
+  if (!oidcHonoured()) return void res.status(404).json({ error: 'Not found' });
+  next();
+}
+
+/** A same-site path to go back to after sign-in: "/x?y", never "//host" or an absolute URL. */
+export function safeReturn(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\') || raw.length > 1000) return '/';
+  return raw;
+}
+
+export const callbackPath = '/auth/callback';
+const redirectUri = (req: Request) => `${originFor(req)}${callbackPath}`;
+
+async function beginLogin(req: Request, res: Response) {
+  const s = oidcSettings()!;
+  const d = await getDiscovery(s);
+  const state = crypto.randomBytes(24).toString('base64url');
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  const verifier = crypto.randomBytes(48).toString('base64url');
+  const browser = crypto.randomBytes(24).toString('base64url');
+  const ts = new Date();
+  await withSystemScope('sign-in', (db) =>
+    repo.insertLoginState(db, {
+      state_hash: sha(state),
+      browser_hash: sha(browser),
+      verifier,
+      nonce,
+      return_to: safeReturn(req.query.return),
+      created_at: ts.toISOString(),
+      expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
+    }),
+  );
+  const u = new URL(d.authorization_endpoint);
+  const scope = s.scopes;
+  u.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: s.clientId,
+    redirect_uri: redirectUri(req),
+    scope,
+    state,
+    nonce,
+    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    // RFC 8707: the access token's audience is our API (an absolute URI, contract §3).
+    resource: s.audience,
+    // The core issues refresh tokens (offline_access) only with explicit consent.
+    ...(scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
+    ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
+  }).toString();
+  // Binds the sign-in to this browser (login CSRF): the callback needs the same cookie.
+  res.setHeader('Set-Cookie', `${BROWSER_COOKIE}=${browser}; ${cookieAttrs(LOGIN_TTL_S)}`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.redirect(302, u.toString());
+}
+
+const loginError = (res: Response, code: string) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.redirect(302, `/login?error=${encodeURIComponent(code)}`);
+};
+
+async function completeLogin(req: Request, res: Response) {
+  const s = oidcSettings()!;
+  const q = req.query as Record<string, unknown>;
+  const state = typeof q.state === 'string' ? q.state : '';
+  const browser = parseCookies(req.headers.cookie)[BROWSER_COOKIE] ?? '';
+  // Single use: read and deleted in one transaction.
+  const row = state ? await withSystemScope('sign-in', (db) => inTx(db, (tx) => repo.takeLoginState(tx, sha(state)))) : undefined;
+  const clear = `${BROWSER_COOKIE}=; ${cookieAttrs(0)}`;
+  if (!row || row.expires_at < now() || !browser || sha(browser) !== row.browser_hash) {
+    res.setHeader('Set-Cookie', clear);
+    return loginError(res, 'login_expired');
+  }
+  if (typeof q.error === 'string') {
+    res.setHeader('Set-Cookie', clear);
+    return loginError(res, q.error === 'access_denied' ? 'access_denied' : 'login_failed');
+  }
+  // RFC 9207: when the core sends iss, it must be the issuer we started with (mix-up defence).
+  if (q.iss !== undefined && q.iss !== s.issuer) {
+    res.setHeader('Set-Cookie', clear);
+    return loginError(res, 'login_failed');
+  }
+  if (typeof q.code !== 'string' || !q.code) {
+    res.setHeader('Set-Cookie', clear);
+    return loginError(res, 'login_failed');
+  }
+  try {
+    const tokens = await tokenRequest({ grant_type: 'authorization_code', code: q.code, redirect_uri: redirectUri(req), code_verifier: row.verifier, resource: s.audience }, s);
+    if (!tokens.id_token) throw new CoreError('no id_token');
+    const v = await verifyCoreJwt(tokens.id_token, { audience: s.clientId, typ: 'id' });
+    if (!v.ok) throw new CoreError(`id_token ${v.reason}`);
+    const c = v.claims;
+    if (c.nonce !== row.nonce) throw new CoreError('id_token nonce mismatch');
+    const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
+    await trySyncMemberships(c.sub, userId);
+    const cookie = await createBffSession({ userId, sub: c.sub, sid: c.sid ?? null, tokens, idClaims: c, userAgent: req.get('user-agent') ?? null });
+    log.info('oidc login', { userId, outcome, kind: 'web' });
+    res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, row.return_to);
+  } catch (err) {
+    res.setHeader('Set-Cookie', clear);
+    if (err instanceof HttpError) return loginError(res, err.code ?? 'login_failed');
+    log.warn('oidc login failed', { err: err instanceof Error ? err.message : String(err) });
+    return loginError(res, 'login_failed');
+  }
+}
+
+/** The callback, mounted at /auth by server/app.ts: GET /auth/callback (404 unless OIDC is on). */
+export function oidcCallbackRoutes() {
+  const r = Router();
+  r.get('/callback', requestLog, requireOidc, (req, res, next) => void completeLogin(req, res).catch(next));
+  return r;
+}
+
+/** Public API routes (no token). Mounted in server/routes/index.ts before requireAuth. */
+export const oidcRoutes = Router();
+
+oidcRoutes.get('/auth/oidc/login', requireOidc, (req, res, next) => void beginLogin(req, res).catch(next));
+oidcRoutes.get('/auth/oidc/callback', requireOidc, (req, res, next) => void completeLogin(req, res).catch(next));
+
+oidcRoutes.post(
+  '/auth/oidc/logout',
+  requireHonoured,
+  h(async (req, res) => {
+    const sess = await sessionFromCookieHeader(req.headers.cookie);
+    let endSessionUrl: string | null = null;
+    if (sess) {
+      const idToken = await signOutSession(sess);
+      try {
+        const d = await getDiscovery();
+        if (d.end_session_endpoint) {
+          const u = new URL(d.end_session_endpoint);
+          u.searchParams.set('client_id', oidcSettings()!.clientId);
+          if (idToken) u.searchParams.set('id_token_hint', idToken);
+          u.searchParams.set('post_logout_redirect_uri', `${originFor(req)}/login`);
+          endSessionUrl = u.toString();
+        }
+      } catch {
+        /* the core is unreachable: the local session is over anyway */
+      }
+    }
+    res.setHeader('Set-Cookie', `${sessionCookieName()}=; ${cookieAttrs(0)}`);
+    return { ok: true, endSessionUrl };
+  }),
+);
+
+oidcRoutes.post('/auth/oidc/backchannel-logout', requireHonoured, express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const s = oidcSettings()!;
+  const token = (req.body as { logout_token?: unknown })?.logout_token;
+  if (typeof token !== 'string') return void res.status(400).json({ error: 'invalid_request' });
+  const auds = [...new Set([s.clientId, ...nativeIds(s)])];
+  const v = await verifyCoreJwt(token, { audience: auds as [string], typ: 'logout' });
+  const c = v.ok ? (v.claims as CoreClaims) : null;
+  const valid = c && c.events && typeof c.events === 'object' && BACKCHANNEL_EVENT in c.events && c.nonce === undefined && (c.sub || c.sid);
+  if (!c || !valid) return void res.status(400).json({ error: 'invalid_request', error_description: 'Invalid logout token' });
+  let sub = c.sub;
+  if (!sub && c.sid) sub = (await withSystemScope('core revocation', (db) => repo.subForCoreSid(db, c.sid!))) ?? '';
+  if (sub) await revokeCore(sub, c.sid ?? null, 'back-channel logout');
+  res.status(200).end();
+});
+
+oidcRoutes.post(
+  '/auth/oidc/link',
+  requireOidc,
+  h(async (req) => {
+    const s = oidcSettings()!;
+    const auth = req.headers.authorization;
+    const access = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    const a = access ? await verifyCoreJwt(access, { audience: s.audience, typ: 'access' }) : null;
+    if (!a?.ok || (await coreTokenRevoked(a.claims))) throw new HttpError(401, 'Not signed in');
+    const idToken = (req.body as { idToken?: unknown })?.idToken;
+    if (typeof idToken !== 'string') throw new HttpError(400, 'idToken is required');
+    const auds = [...new Set([...nativeIds(s), s.clientId])];
+    const v = await verifyCoreJwt(idToken, { audience: auds as [string], typ: 'id' });
+    if (!v.ok || v.claims.sub !== a.claims.sub) throw new HttpError(401, 'The ID token does not match this sign-in');
+    const c = v.claims;
+    const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
+    await trySyncMemberships(c.sub, userId);
+    log.info('oidc login', { userId, outcome, kind: 'native' });
+    return { user: await getUser(userId), outcome };
+  }),
+);
+
+// ── Core webhooks (contract §6) ──
+//
+// Envelope (thin, ids and versions only; we re-fetch): { id, type, specversion, source, time, app, org, subject,
+// sequence, data }. Signed `Core-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + raw body)>` (several v1
+// during the core's secret rotation; we may hold two secrets during ours). Refused when |now − t| > 300 s.
+// De-duplicated on `id` (kept 72 h), and only recorded once handled: a failed re-fetch answers 503 so the core retries.
+//
+//   membership.added | membership.role_changed | membership.removed   subject = sub → re-fetch /v1/memberships, reconcile
+//   account.suspended                                                 subject = sub → revoke every sign-in, close sockets
+//   entitlement.changed                                               subject = org → re-fetch /v1/entitlements
+// Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
+// Unknown types: 202, ignored.
+
+const WEBHOOK_TOLERANCE_S = 300;
+
+/** `Core-Signature: t=<unix>,v1=<hex>[,v1=<hex>…]` against any of `secrets`, constant-time, 300 s replay window. */
+export function verifyCoreSignature(secrets: string | string[], header: string | undefined, raw: Buffer, nowS = Math.floor(Date.now() / 1000)): boolean {
+  if (!header) return false;
+  const parts = header.split(',').map((p) => {
+    const i = p.indexOf('=');
+    return i < 0 ? [p.trim(), ''] : [p.slice(0, i).trim(), p.slice(i + 1).trim()];
+  });
+  const ts = parts.filter(([k]) => k === 't');
+  if (ts.length !== 1 || !/^\d{1,12}$/.test(ts[0][1])) return false;
+  const t = Number(ts[0][1]);
+  if (Math.abs(nowS - t) > WEBHOOK_TOLERANCE_S) return false;
+  const sigs = parts.filter(([k, v]) => k === 'v1' && /^[0-9a-f]{64}$/i.test(v)).map(([, v]) => Buffer.from(v, 'hex'));
+  for (const secret of Array.isArray(secrets) ? secrets : [secrets]) {
+    if (!secret) continue;
+    const want = crypto.createHmac('sha256', secret).update(`${t}.`).update(raw).digest();
+    // Check every candidate (no early exit on the secret loop's result) so timing says nothing about which matched.
+    let ok = false;
+    for (const v of sigs) ok = crypto.timingSafeEqual(v, want) || ok;
+    if (ok) return true;
+  }
+  return false;
+}
+
+interface CoreEvent {
+  id: string;
+  type: string;
+  org?: string;
+  subject?: string;
+  sequence?: number;
+  data: Record<string, unknown>;
+}
+
+const MEMBERSHIP_EVENTS = new Set(['membership.added', 'membership.removed', 'membership.role_changed']);
+const KNOWN_EVENTS = new Set([...MEMBERSHIP_EVENTS, 'account.suspended', 'entitlement.changed']);
+const UUIDish = /^[\w.:-]{1,200}$/;
+
+/** Handle one verified event. Throws when the core can't be asked (the caller answers 503 and the core retries). */
+async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
+  const d = ev.data;
+  if (MEMBERSHIP_EVENTS.has(ev.type)) {
+    const sub = ev.subject!;
+    const version = Number(d.membership_version);
+    if (ev.org && Number.isFinite(version) && version <= (await storedMembershipVersion(sub, ev.org))) return 'stale';
+    await syncMembershipsForSub(sub);
+    return 'done';
+  }
+  if (ev.type === 'account.suspended') {
+    await revokeCore(ev.subject!, null, ev.type);
+    return 'done';
+  }
+  if (ev.type === 'entitlement.changed') {
+    const org = ev.subject!;
+    const version = Number(d.version);
+    if (Number.isFinite(version) && version <= (await storedEntitlementVersion(org))) return 'stale';
+    await refreshEntitlements([org]);
+    return 'done';
+  }
+  return 'done';
+}
+
+oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
+  const s = oidcSettings()!;
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (!s.webhookSecrets.length || !verifyCoreSignature(s.webhookSecrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
+  let ev: Partial<CoreEvent>;
+  try {
+    ev = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return void res.status(400).json({ error: 'Invalid JSON' });
+  }
+  if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  if (!KNOWN_EVENTS.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
+  if (typeof ev.subject !== 'string' || !UUIDish.test(ev.subject)) return void res.status(400).json({ error: 'Invalid event: subject' });
+  const data = ev.data && typeof ev.data === 'object' ? ev.data : {};
+  if (await withSystemScope('core webhook', (db) => repo.coreWebhookSeen(db, ev.id!))) return void res.status(200).json({ ok: true, duplicate: true });
+  try {
+    const outcome = await handleCoreEvent({ id: ev.id, type: ev.type, org: typeof ev.org === 'string' ? ev.org : undefined, subject: ev.subject, data });
+    await withSystemScope('core webhook', (db) => repo.recordCoreWebhook(db, ev.id!, ev.type!, now()));
+    res.status(200).json({ ok: true, ...(outcome === 'stale' ? { stale: true } : {}) });
+  } catch (err) {
+    log.warn('core webhook not handled; the core will retry', { type: ev.type, err: err instanceof Error ? err.message : String(err) });
+    res.status(503).json({ error: 'Temporarily unavailable' });
+  }
+});
+
+/** Every client id a native app may use (the default one and any per-platform override). */
+const nativeIds = (s: OidcSettings) => [...new Set([...(s.nativeClientId ? [s.nativeClientId] : []), ...Object.values(s.nativeClients)])];
+
+/** Fixed per app, whatever the core's domain (registered at the core once; docs/design/core-auth-migration.md §3). */
+export const NATIVE_REDIRECTS: Record<NativePlatform, string[]> = {
+  windows: ['http://127.0.0.1/oauth/callback', 'notivelo://oauth/callback'],
+  apple: ['com.devswartz.notivelo:/oauth/callback'],
+  android: ['com.devswartz.notivelo:/oauth/callback'],
+};
+
+/**
+ * GET /.well-known/notivelo-auth: where the apps learn the core (no build hard-codes it). The issuer here is the
+ * one config value (CORE_ISSUER, or the runtime override), so a build made before the production domain is known
+ * keeps working after the swap: it runs OIDC discovery against whatever issuer this says. Platforms not yet rolled
+ * out (OIDC_NATIVE_PLATFORMS) are absent and keep the password form. Short cache: a swap shows within a minute.
+ */
+export function notiveloAuthWellKnown(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!oidcEnabled()) return void res.json({ version: 1, oidc: false, localPasswords: true });
+  const s = oidcSettings()!;
+  res.json({
+    version: 1,
+    oidc: true,
+    issuer: s.issuer,
+    name: s.providerName,
+    scopes: s.scopes,
+    /** Send as RFC 8707 `resource`; the access token's aud. */
+    audience: s.audience,
+    localPasswords: localEnabled(),
+    clients: Object.fromEntries(Object.entries(s.nativeClients).map(([p, id]) => [p, { client_id: id, redirect_uris: NATIVE_REDIRECTS[p as NativePlatform] }])),
+    origin: originFor(req),
+  });
+}
+
+/** What /api/auth/config adds: the sign-in button for the core, and whether passwords still work. */
+export function oidcPublicConfig(req: Request) {
+  if (!oidcEnabled()) return {};
+  const s = oidcSettings()!;
+  return {
+    oidc: {
+      name: s.providerName,
+      issuer: s.issuer,
+      /** Web: navigate here (full page) to sign in. */
+      loginUrl: `/api/auth/oidc/login`,
+      /** Native apps: public client id and scopes for their own code + PKCE flow. */
+      clientId: s.nativeClientId,
+      /** Per platform (windows, apple, android), only where "Sign in with …" is rolled out. */
+      clients: s.nativeClients,
+      scopes: s.scopes,
+      audience: s.audience,
+      origin: originFor(req),
+    },
+  };
+}
+
+export { secureCookies };

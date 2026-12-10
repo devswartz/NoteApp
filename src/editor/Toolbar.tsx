@@ -25,6 +25,7 @@ import {
   Pilcrow,
   Quote,
   FileSymlink,
+  FileText,
   Grid3x3,
   Highlighter,
   ImagePlus,
@@ -33,7 +34,6 @@ import {
   Italic,
   Link2,
   List,
-  ListChecks,
   ListOrdered,
   ListTree,
   Minus,
@@ -53,6 +53,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { canConvert } from './TaskRef.tsx';
+import { RibbonTaskMenu } from './TaskMenu.tsx';
 import { listItemAt } from './smartLists.ts';
 import { indentIntoTask, liftOutOfTask, shiftTabBlock, tabBlock } from './taskChildren.ts';
 import { canInsertTask } from './taskGate.ts';
@@ -60,6 +61,7 @@ import { useActiveEditor } from './activeEditor.ts';
 import { pageUndoOf, type PageUndo } from './pageUndo.ts';
 import { openLinkEditor } from './LinkEditor.tsx';
 import { slashHooks } from './SlashMenu.tsx';
+import { pickPrintout } from '../printout/insert.ts';
 import { printPage, printSelectionOnly } from './exportPage.ts';
 import { usePrintSelection } from './boxSelection.ts';
 import { applyColor, COLOR_LABELS, COLOR_NAMES, currentColor, type ColorKind, type ColorName } from './colors.ts';
@@ -741,26 +743,13 @@ export function Ribbon() {
             { text: 'Task', disabled: s ? !s.taskAllowed : false },
           )}
           <ToolbarMenu
-            label="More list options"
-            title={off ? IDLE_HINT : 'Plain checkbox'}
-            className="rb-split-arrow"
-            disabled={off}
+            label="Task menu"
+            title={locked ? IDLE_HINT : 'More for tasks: select, cut, copy, paste, move, show completed…'}
+            className="rb-split-arrow rb-task-arrow"
+            disabled={locked || !page}
             trigger={<ChevronDown size={14} />}
           >
-            {(close) => (
-              <button
-                type="button"
-                className="tb-pop-item rb-rule-item"
-                title="A plain checkbox item: no due date or assignee, not on the Tasks dashboard"
-                onClick={() => {
-                  close();
-                  chain().toggleTaskList().run();
-                }}
-              >
-                <ListChecks size={16} />
-                Plain checkbox
-              </button>
-            )}
+            {(close) => <RibbonTaskMenu editor={off ? null : editor} pageId={page?.pageId ?? null} canEdit={!!page?.canEdit} close={close} />}
           </ToolbarMenu>
         </span>
       </Group>
@@ -769,6 +758,7 @@ export function Ribbon() {
         {!table && btn('Table', <Table />, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), { text: 'Table' })}
         {btn('Image', <ImagePlus />, () => slashHooks.pickImage(editor!))}
         {btn('File attachment', <Paperclip />, () => slashHooks.pickFile(editor!))}
+        {btn('PDF: put each page of a PDF on this page, to sign or fill in (a printout)', <FileText />, () => void pickPrintout(page?.pageId), { label: 'Insert PDF' })}
         {btn(`Link (${keyLabel(MOD, 'K')})`, <Link2 />, () => insertLink(editor!), { active: s?.link })}
         {btn('Link to page', <FileSymlink />, () => chain().insertContent('[[').run())}
         {btn('Divider', <Minus />, () => chain().setHorizontalRule().run())}

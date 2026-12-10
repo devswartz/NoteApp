@@ -37,7 +37,7 @@ test('⌘/Ctrl+K without a selection opens the palette; on selected text it adds
   // The editor picks up a keyboard selection asynchronously; the bubble menu appearing means it has.
   await expect(page.locator('.bubble-menu')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
-  const input = page.getByPlaceholder('Paste or type a link…');
+  const input = page.getByPlaceholder('Paste a link or type a page name…');
   await expect(input).toBeFocused();
   await input.fill('https://example.com/handbook');
   await input.press('Enter');

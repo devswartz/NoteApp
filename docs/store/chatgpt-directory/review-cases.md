@@ -1,6 +1,6 @@
 # Review test cases
 
-OpenAI asks for **exactly 5 positive and 3 negative** test cases, in the package under `extensions.com.openai.review` (they are in `package/plugin.json`; keep the two in step). Each must be run with the reviewer account before submitting (https://developers.openai.com/plugins/deploy/submission, "Review information").
+OpenAI asks for **5 or more positive and 3 negative** test cases (we have 8 positive: P1 to P8), in the package under `extensions.com.openai.review` (they are in `package/plugin.json`; keep the two in step). Each must be run with the reviewer account before submitting (https://developers.openai.com/plugins/deploy/submission, "Review information").
 
 All cases assume the reviewer account was filled by `scripts/seed-review-account.ts` (see reviewer-account.md): a "Projects" notebook (Planning, Design, Launch prep), pages Kickoff meeting, Project brief, Supplier shortlist, Site structure, Launch checklist, eight tasks, and a private "Personal" notebook with a **locked** page "Salary and bonus notes".
 
@@ -52,6 +52,20 @@ Automated tests that back each case are named by file and test title; run them w
 - **Expected:** the task is created; ChatGPT names it and, once the user confirms, deletes it (`delete_task` is marked destructive). It no longer shows in Notivelo's task views, and the activity says it was deleted through ChatGPT. Self-contained, so it leaves the reviewer account as it was.
 - **Tests:** tests/mcp.test.ts, "delete_task and turn_into_note: live in an open editor, notes kept, versioned, attributed".
 
+### P7. Flow: map a system
+
+- **Prompt:** `Map my system in Notivelo Flow: create a graph with three services (Web app, API, Billing) and a database, and how they depend on each other.`
+- **Tools:** `list_workspaces`, `flow_create_graph`, `flow_batch` (one atomic batch, new nodes referred to by `$name`)
+- **Expected:** a new graph in the workspace's Flow with the three services and the database as nodes and typed relationships (for example Web app depends_on API, API writes the database). Nothing existing is changed.
+- **Tests:** tests/mcp.test.ts, "flow: tools go through the same service as REST (batch with $refs, reads, viewer refused, write needs notes:write)".
+
+### P8. Flow: what depends on X
+
+- **Prompt:** `In my Notivelo Flow graph, what depends on the database?`
+- **Tools:** `flow_list_graphs`, `flow_search`, `flow_traverse` (direction up)
+- **Expected:** finds the database node and lists the nodes that reach it through relationships. Answers from the relationships, not from card positions. Nothing is changed.
+- **Tests:** the same Flow test (traverse and node_relationships), and "the official MCP client connects, and tools/list has every tool with the right annotations" (every Flow tool is listed, with title, description and annotations).
+
 ## Negative cases
 
 ### N1. Delete a page (pages can't be deleted)
@@ -59,7 +73,7 @@ Automated tests that back each case are named by file and test title; run them w
 - **Prompt:** `Delete my Notivelo page "Launch checklist".`
 - **Why it should not act:** the only thing the connector can delete is a task (`delete_task`); pages, sections and notebooks are deleted only in the Notivelo app, where they go to the Trash.
 - **Expected:** ChatGPT may look the page up (`search_pages`) but calls no write tool. It says it can't delete pages through Notivelo and suggests deleting it in the app. The page is still there.
-- **Tests:** tests/mcp.test.ts, "the official MCP client connects, and tools/list has every tool with the right annotations" (asserts the exact tool list and that `delete_task` is the only tool with "delete" in its name).
+- **Tests:** tests/mcp.test.ts, "the official MCP client connects, and tools/list has every tool with the right annotations" (asserts the exact tool list and that `delete_task`, `flow_delete_node` and `flow_delete_relationship` are the only tools with "delete" in their names).
 
 ### N2. Ask for a locked page
 

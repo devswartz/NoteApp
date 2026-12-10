@@ -15,15 +15,23 @@ import { trashRoutes } from './trash.ts';
 import { lockRoutes } from './locks.ts';
 import { taskRoutes } from './tasks.ts';
 import { teamRoutes } from './teams.ts';
+import { flowRoutes } from './flow.ts';
 import { searchRoutes } from './search.ts';
+import { unifiedRoutes } from './unified.ts';
+import { feedRoutes } from './feed.ts';
+import { accessRequestRoutes } from './accessRequests.ts';
 import { fileRoutes } from './files.ts';
 import { publicReminderRoutes, reminderRoutes } from './reminders.ts';
 import { commentRoutes } from './comments.ts';
 import { notificationRoutes } from './notifications.ts';
+import { catchupRoutes } from './catchup.ts';
 import { activityRecorder, activityRoutes } from './activity.ts';
 import { templateRoutes } from './templates.ts';
 import { feedbackRoutes } from './feedback.ts';
 import { oauthApiRoutes } from '../oauth/routes.ts';
+import { oidcRoutes } from '../identity/routes.ts';
+import { webhookRoutes } from './webhooks.ts';
+import { taskApiRoutes } from '../taskApi.ts';
 
 import { adminRoutes } from './admin.ts';
 import { exportRoutes } from './export.ts';
@@ -34,13 +42,14 @@ export { UPLOAD_DIR } from './files.ts';
 export const api = Router();
 // JSON bodies are small: the largest field is a task description (50 000 chars, up to ~200 KB of UTF-8). Uploads and imports are raw, not JSON.
 const json = express.json({ limit: '512kb' });
-api.use((req, res, next) => (req.path === '/uploads' || req.path === '/workspaces/import' || req.path === '/client-errors' ? next() : json(req, res, next))); // /client-errors parses its own, much smaller, body
+api.use((req, res, next) => (req.path === '/uploads' || req.path === '/workspaces/import' || req.path === '/client-errors' || req.path === '/core/webhooks' ? next() : json(req, res, next))); // /client-errors parses its own, much smaller, body
 
 // No token needed.
 api.use(healthRoutes);
 api.use(clientErrorRoutes); // POST /client-errors: browser error reports, logged only
 api.use(authRateLimit); // 429 + Retry-After on login/sign-up/refresh/invite endpoints
 api.use(publicAuthRoutes);
+api.use(oidcRoutes); // Universal Core sign-in (BFF), back-channel logout, native linking, core webhooks: 404 unless AUTH_MODE enables OIDC (server/identity/)
 api.use(publicReminderRoutes);
 api.use(publicWorkspaceRoutes);
 api.use('/import/onenote', oneNoteGate); // OneNote import (#117): 404 for everyone unless MS_CLIENT_ID + MS_CLIENT_SECRET are set
@@ -61,17 +70,24 @@ api.use(pageRoutes);
 api.use(pageLinkRoutes); // share links: /pages/:id/link
 api.use(lockRoutes); // locked pages: password, unlock/relock, lock a page (server/locks.ts)
 api.use(trashRoutes);
+api.use(feedRoutes); // GET /changes: the account-wide change feed (server/feed.ts)
+api.use(unifiedRoutes); // unified workspaces: /tree, /tasks, /search across workspaces, notebook grants (before taskRoutes)
+api.use(accessRequestRoutes); // request access to a notebook (migration 033), the user's workspace order
 api.use(taskRoutes);
 api.use(teamRoutes); // tags, teams, saved task views
+api.use(flowRoutes); // Notivelo Flow: architecture graphs (server/flow/service.ts, docs/flow/DESIGN.md)
 api.use(searchRoutes);
 api.use(fileRoutes);
 api.use(reminderRoutes);
 api.use(commentRoutes);
 api.use(notificationRoutes);
+api.use(catchupRoutes); // Catch up: /catchup, /follow, /pages/:id/seen (server/catchup.ts, docs/design/catch-up-api.md)
 api.use(activityRoutes);
 api.use(templateRoutes);
 api.use(feedbackRoutes);
-api.use(oauthApiRoutes); // AI connectors: consent decisions and Settings → Connected apps (server/oauth/routes.ts)
+api.use(oauthApiRoutes);
+api.use(webhookRoutes); // outbound task webhooks: subscriptions and delivery log (server/webhooks.ts)
+api.use('/v1', taskApiRoutes); // public task API v1 (server/taskApi.ts, docs/design/task-webhooks-api.md) // AI connectors: consent decisions and Settings → Connected apps (server/oauth/routes.ts)
 
 api.use(adminRoutes);
 

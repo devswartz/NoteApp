@@ -9,6 +9,20 @@
 #   - no secrets           → unsigned builds, no auto-update
 #   - TAURI_SIGNING_* + TAURI_UPDATER_PUBKEY → signed update bundles + latest.json
 #   - APPLE_*              → Developer ID signed and notarised .app/.dmg
+#
+# Also builds the NATIVE Windows app's installers (job windows-native, Inno Setup, apps/windows/installer/Notivelo.iss):
+# Notivelo-Setup-<version>-x64.exe / -arm64.exe, minisign-signed with the same TAURI_SIGNING_* key, uploaded to the
+# same release and listed in latest.json as windows-native-x86_64 / windows-native-aarch64 (docs/audit/windows-direct-download.md).
+#
+# Also builds the Microsoft Store MSIX of the same source (job windows-store, version X.Y.Z.0) and makes a NEW Store submission
+# with it (job microsoft-store -> microsoft-store.yml), only for STORE releases: release.yml passes store=true and
+# store_commit=true, and the submission is committed (sent to certification) and followed to PreProcessing. Ordinary releases
+# build no Store package. A manual run with store=true and store_commit=false only prepares the draft (prepare-only).
+# A hand-pushed tag (the fallback in docs/RELEASING.md) prepares the draft without committing it; a draft is submitted later
+# with microsoft-store.yml's commit action, never with Submit in Partner Center (docs/store/windows-store-updates.md).
+#
+# Dry run (builds, signs and writes latest.json as workflow artifacts, uploads nothing to any release):
+#   gh workflow run desktop.yml --ref <branch> -f native_only=true -f version=1.99.999
 name: Desktop
 
 on:
@@ -20,6 +34,30 @@ on:
         description: 'Upload to a draft release (otherwise only workflow artifacts)'
         type: boolean
         default: false
+      native_only:
+        description: 'Build only the native Windows installers (skip the Tauri macOS/Windows bundles)'
+        type: boolean
+        default: false
+      version:
+        description: 'Native installer version for a manual run (numeric, e.g. 1.99.999; tag runs use the tag)'
+        type: string
+        default: '0.0.1'
+      native_ref:
+        description: 'Ref with the native Windows source (apps/windows), overriding the default choice'
+        type: string
+        default: ''
+      store:
+        description: 'Also build the Microsoft Store MSIX (version <version>.0) and prepare a Store submission (store releases pass true)'
+        type: boolean
+        default: false
+      store_commit:
+        description: 'With store: also COMMIT the submission (send it to certification). Off = prepare-only draft.'
+        type: boolean
+        default: false
+      store_since:
+        description: 'With store: "What''s new" combines the CHANGELOG sections after this version (the last Store submission, e.g. v1.5.30)'
+        type: string
+        default: ''
 
 permissions:
   contents: write # create the draft release and upload assets
@@ -32,6 +70,8 @@ env:
   # Old host names of the production server, compiled in (config.rs): a sign-in saved for one of them is
   # kept when an older version upgrades (docs/RELEASING.md). Release builds are locked to app.notiveloapp.com.
   LEGACY_PROD_HOSTS: ${{ vars.LEGACY_PROD_HOSTS || secrets.LEGACY_PROD_HOSTS }}
+  # Native Windows installer version: the tag (the job drops the "v"), or the manual run's input.
+  NATIVE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.version || '0.0.1' }}
 
 concurrency:
   group: desktop-${{ github.ref }}
@@ -40,6 +80,7 @@ concurrency:
 jobs:
   build:
     name: ${{ matrix.name }}
+    if: ${{ !inputs.native_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -143,12 +184,366 @@ jobs:
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi.sig
 
-  # Collects both platforms' bundles into one draft release and writes the
-  # updater manifest (latest.json) when the bundles are signed.
+  # The native Windows app (apps/windows, WinUI 3) as a per-user Inno Setup installer, x64 + arm64: the same unpackaged
+  # self-contained build and Notivelo.iss as windows.yml's "Installer" steps, with the release's version.
+  #
+  # SOURCE (a judgement call): the native app is not on main yet, it lives on rewrite/native. This job builds apps/windows
+  # from the run's own commit when that commit has apps/windows/installer/Notivelo.iss (i.e. automatically once
+  # rewrite/native is merged into main); otherwise from the native_ref input, else the repo variable NATIVE_WINDOWS_REF,
+  # else 'rewrite/native'. The commit actually built goes to the job summary and native-source.txt in the artifact.
+  # Until that merge the tag does not pin the native source: it is rewrite/native's head when the job runs.
+  windows-native:
+    name: Windows native installer (x64 + arm64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_TOOLCHAIN: '1.99.1' # as windows.yml / windows-core.yml
+      UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: run-commit
+          sparse-checkout: apps/windows/installer
+
+      - name: Pick the native source and version
+        id: src
+        env:
+          INPUT_REF: ${{ inputs.native_ref }}
+          VAR_REF: ${{ vars.NATIVE_WINDOWS_REF }}
+        run: |
+          if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/windows/installer/Notivelo.iss ]; then ref="$GITHUB_SHA"
+          else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
+          rm -rf run-commit
+          ver="${NATIVE_VERSION#v}"
+          # Inno's VersionInfoVersion and the assembly version want numbers: 1.99.5 from 1.99.5 or 1.99.5-beta.1.
+          num=$(echo "$ver" | grep -oE '^[0-9]+(\.[0-9]+){0,3}' || true)
+          if [ -z "$num" ]; then echo "::error::No numeric version in '$NATIVE_VERSION'"; exit 1; fi
+          { echo "ref=$ref"; echo "version=$ver"; echo "numeric=$num"; } >> "$GITHUB_OUTPUT"
+          echo "native source ref: $ref, version $ver (numeric $num)"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.src.outputs.ref }}
+
+      - name: Record the source commit
+        env:
+          REF: ${{ steps.src.outputs.ref }}
+          VER: ${{ steps.src.outputs.version }}
+        run: |
+          mkdir -p out
+          echo "native Windows source: $REF @ $(git rev-parse HEAD), version $VER" | tee out/native-source.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64, arm64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      # Unpackaged and self-contained (no MSIX identity), like the portable zip. -p:Version sets the assembly version,
+      # which is what the unpackaged app reports to its updater (UpdateService.CurrentVersion).
+      - name: Publish the app (x64, arm64)
+        env:
+          NUM: ${{ steps.src.outputs.numeric }}
+        run: |
+          dotnet restore apps/windows/Notivelo.Windows.sln
+          for arch in x64 ARM64; do
+            lower=$(echo "$arch" | tr 'A-Z' 'a-z')
+            dotnet publish apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$arch \
+              -p:WindowsPackageType=None -p:Version=$NUM -o "$GITHUB_WORKSPACE/portable-$lower/Notivelo"
+          done
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { throw 'ISCC.exe not found after choco install' }
+
+      # Optional Authenticode signing, as in windows.yml (skipped without secrets; SmartScreen then warns once).
+      - name: Detect signing configuration
+        id: signcfg
+        run: |
+          mode=none
+          if [ -n "$TS_ACCOUNT" ] && [ -n "$AZ_CLIENT" ]; then mode=trusted-signing
+          elif [ -n "$PFX_B64" ]; then mode=pfx; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "installer signing: $mode"
+        env:
+          TS_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+
+      - name: Sign the app files (certificate)
+        if: steps.signcfg.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          try {
+            foreach ($f in Get-ChildItem portable-x64\Notivelo, portable-arm64\Notivelo -Include Notivelo.exe, nv_core.dll -Recurse) {
+              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+            }
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+
+      # Notivelo.iss names its output Notivelo-Setup-<arch>.exe; the release asset carries the version
+      # (Notivelo-Setup-<version>-<arch>.exe) because the app's rollback guard wants it in the signed file name.
+      - name: Build the installers (x64, arm64)
+        shell: pwsh
+        env:
+          NUM: ${{ steps.src.outputs.numeric }}
+          VER: ${{ steps.src.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          foreach ($arch in 'x64', 'arm64') {
+            $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
+            $tmp = Join-Path $env:GITHUB_WORKSPACE "iscc-$arch"
+            & $iscc "/DAppVersion=$env:NUM" "/DArch=$arch" "/DSourceDir=$src" "/DOutDir=$tmp" apps\windows\installer\Notivelo.iss
+            if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $arch" }
+            $dest = Join-Path $env:GITHUB_WORKSPACE "out\Notivelo-Setup-$env:VER-$arch.exe"
+            Move-Item (Join-Path $tmp "Notivelo-Setup-$arch.exe") $dest
+            "{0}: {1:N1} MB" -f $dest, ((Get-Item $dest).Length / 1MB)
+          }
+
+      - name: Sign the setup files (certificate)
+        if: steps.signcfg.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          try {
+            foreach ($f in Get-ChildItem out -Filter Notivelo-Setup-*.exe) {
+              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+            }
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+
+      - name: Sign the setup files (Azure Trusted Signing)
+        if: steps.signcfg.outputs.mode == 'trusted-signing'
+        uses: azure/trusted-signing-action@v0.5.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\out
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Updater signature: minisign (Tauri's scheme, the same key as the Tauri bundles), AFTER any Authenticode signing.
+      # Writes <installer>.sig, whose trusted comment names the file (so the version). Skipped without the key.
+      - name: Minisign the installers (updater signature)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: the native installers are not offered as updates."
+            exit 0
+          fi
+          cd out
+          for f in Notivelo-Setup-*.exe; do
+            npx --yes @tauri-apps/cli@2 signer sign "$f"
+            test -s "$f.sig" || { echo "::error::$f.sig was not written"; exit 1; }
+          done
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-native
+          if-no-files-found: error
+          path: |
+            out/Notivelo-Setup-*.exe
+            out/Notivelo-Setup-*.exe.sig
+            out/native-source.txt
+
+  # The Microsoft Store package of the same native source (docs/store/windows-store-updates.md): the windows-store job of
+  # rewrite/native's windows.yml, i.e. -p:NvStoreBuild=true (the Partner Center identity, unsigned: the Store signs it),
+  # x64 + arm64. Version: the release's X.Y.Z as X.Y.Z.0 (the Store wants the last part 0 and every submission higher than
+  # the one before; ms-store.py checks that against the published packages before it creates anything).
+  # Runs on release tags (not pre-release tags such as v1.2.3-beta.1), or by hand with store=true.
+  windows-store:
+    name: Windows Store package (x64 + arm64)
+    # Store releases (release.yml: store=true), manual runs with store=true, and hand-pushed release tags (draft only).
+    if: ${{ inputs.store || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_TOOLCHAIN: '1.99.1' # as windows.yml / windows-core.yml
+      UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+      CARGO_TERM_COLOR: always
+    outputs:
+      version: ${{ steps.src.outputs.version }}
+      store_version: ${{ steps.src.outputs.store_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: run-commit
+          sparse-checkout: apps/windows/installer
+
+      # The same source choice as windows-native above.
+      - name: Pick the native source and the Store version
+        id: src
+        env:
+          INPUT_REF: ${{ inputs.native_ref }}
+          VAR_REF: ${{ vars.NATIVE_WINDOWS_REF }}
+        run: |
+          if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/windows/installer/Notivelo.iss ]; then ref="$GITHUB_SHA"
+          else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
+          rm -rf run-commit
+          ver="${NATIVE_VERSION#v}"
+          [[ "$ver" =~ ^[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}$ ]] || { echo "::error::Store version needs X.Y.Z with X >= 1, got '$NATIVE_VERSION'"; exit 1; }
+          { echo "ref=$ref"; echo "version=$ver"; echo "store_version=$ver.0"; } >> "$GITHUB_OUTPUT"
+          echo "native source ref: $ref, Store package version $ver.0"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.src.outputs.ref }}
+
+      - name: Record the source commit
+        env:
+          REF: ${{ steps.src.outputs.ref }}
+          VER: ${{ steps.src.outputs.store_version }}
+        run: |
+          mkdir -p store
+          echo "Store package: $REF @ $(git rev-parse HEAD), version $VER" | tee store/store-source.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64, arm64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      - name: Package for the Store (x64, arm64)
+        env:
+          STORE_VERSION: ${{ steps.src.outputs.store_version }}
+        run: |
+          dotnet restore apps/windows/Notivelo.Windows.sln
+          for arch in x64 ARM64; do
+            lower=$(echo "$arch" | tr 'A-Z' 'a-z')
+            dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$arch \
+              -p:NvStoreBuild=true -p:NvPackageVersion="$STORE_VERSION" \
+              -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=StoreUpload \
+              -p:AppxPackageDir="$GITHUB_WORKSPACE/store/$lower/"
+          done
+
+      - name: Check the Store identity in the packages
+        shell: pwsh
+        env:
+          STORE_VERSION: ${{ steps.src.outputs.store_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $packages = Get-ChildItem store -Recurse -Filter *.msix
+          if ($packages.Count -ne 2) { throw "expected 2 .msix (x64, arm64), found $($packages.Count)" }
+          foreach ($m in $packages) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($m.FullName)
+            try { $xml = [xml](New-Object System.IO.StreamReader(($zip.Entries | Where-Object FullName -eq 'AppxManifest.xml').Open())).ReadToEnd() } finally { $zip.Dispose() }
+            $id = $xml.Package.Identity
+            "$($m.Name): $($id.Name) / $($id.Publisher) / $($id.Version) / $($id.ProcessorArchitecture)"
+            if ($id.Name -ne 'DevonSwartzentruber.Notivelo') { throw 'wrong identity name' }
+            if ($id.Publisher -ne 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C') { throw 'wrong publisher' }
+            if ($id.Version -ne $env:STORE_VERSION) { throw 'wrong version' }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-store-msix
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            store/**/*.msix
+            store/store-source.txt
+
+  # A NEW Microsoft Store submission (a clone of the last published one) with these packages instead of the old ones and
+  # "What's new" from CHANGELOG.md (every release since the last Store submission: store_since). Committed (sent to
+  # certification) only with store_commit (store releases); otherwise a draft (docs/store/windows-store-updates.md).
+  # If an uncommitted draft is still there (an earlier prepare-only run), it is updated instead.
+  microsoft-store:
+    name: ${{ inputs.store_commit && 'Microsoft Store submission' || 'Microsoft Store draft' }}
+    needs: windows-store
+    uses: ./.github/workflows/microsoft-store.yml
+    with:
+      artifact: desktop-windows-store-msix
+      notes_version: v${{ needs.windows-store.outputs.version }}
+      notes_since: ${{ inputs.store_since }}
+      reuse_pending: true
+      commit: ${{ inputs.store_commit == true }}
+    secrets: inherit
+    permissions:
+      contents: read
+      actions: read
+
+  # Collects all bundles into one draft release and writes the updater manifest (latest.json) when the bundles are
+  # signed. A manual run without "release" only keeps latest.json as a workflow artifact (dry run: nothing uploaded).
+  # A failed native build does not hold back the Tauri release (its latest.json entries are then missing).
   release:
-    name: Draft release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    name: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release) && 'Draft release' || 'latest.json (dry run)' }}
+    needs: [build, windows-native]
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.native_only && needs.windows-native.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -158,10 +553,22 @@ jobs:
         with:
           path: bundles
 
+      # A manual run's manifest is written for v<version>, so its native entries look exactly like a release's.
       - name: Write latest.json
-        run: node apps/desktop/scripts/latest-json.mjs bundles "${{ github.repository }}" "$TAG" > bundles/latest.json
+        run: |
+          mtag="$TAG"
+          if [[ "$TAG" != v* ]]; then mtag="v${NATIVE_VERSION#v}"; fi
+          node apps/desktop/scripts/latest-json.mjs bundles "${{ github.repository }}" "$mtag" > latest.json
+          cat latest.json
+          mv latest.json bundles/latest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latest-json
+          path: bundles/latest.json
 
       - name: Create or update the draft release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

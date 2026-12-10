@@ -1,0 +1,172 @@
+name: Microsoft Store
+# Talks to the Microsoft Store submission API (Partner Center) for Notivelo, Store ID 9P4N50QX0D51,
+# PFN DevonSwartzentruber.Notivelo_1vp57cdxtr902. Script: scripts/ms-store.py. Docs: docs/store/windows-store-updates.md.
+#
+#   status        read-only: auth, the app, current/pending submission (status, packages, listing languages), flights.
+#   list-flights  read-only: package flights with their submissions.
+#   prepare-draft new submission cloned from the last published one (or, with reuse_pending, the pending draft updated):
+#                 the Store MSIX packages (x64 + arm64), the old packages removed (remove_old_packages), "What's new" from
+#                 the CHANGELOG section of notes_version. NOT submitted unless commit=true.
+#   commit        commits the pending draft as prepared (no new upload) = submits it for certification. Run it after Devon
+#                 approves. Do NOT press Submit in Partner Center: the uploaded packages are only processed by the API commit.
+#
+# Releases: desktop.yml calls this (workflow_call) after its windows-store job built the Store MSIX of the release
+# (version X.Y.Z -> X.Y.Z.0). Only STORE releases build it, and they pass commit=true: the submission is committed and
+# followed to PreProcessing; a failure fails the job and is written to the run summary (release.yml's summary shows it).
+# notes_since makes "What's new" combine every CHANGELOG section since the last Store submission.
+#
+# By hand, with the packages of a windows.yml store_package run or a desktop.yml run:
+#   gh workflow run microsoft-store.yml -f action=status
+#   gh workflow run microsoft-store.yml -f action=prepare-draft -f run_id=<run> -f notes_version=v1.5.30 -f reuse_pending=true
+#   gh workflow run microsoft-store.yml -f action=commit        (after Devon approves the draft)
+#
+# Secrets: MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_APP_ID. Never printed (masked).
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: status and list-flights are read-only; prepare-draft makes a submission (not submitted unless commit); commit submits the pending draft
+        type: choice
+        options: [status, list-flights, prepare-draft, commit]
+        default: status
+      run_id:
+        description: 'prepare-draft: id of a successful windows.yml (store_package) or desktop.yml run whose artifacts hold the Store MSIX'
+        default: ''
+      artifacts:
+        description: 'prepare-draft: comma-separated artifact names of that run (empty = every artifact; only Store packages are used)'
+        default: ''
+      notes_version:
+        description: 'prepare-draft: set "What''s new" from this CHANGELOG.md version (e.g. v1.5.30; empty = leave it as it is)'
+        default: ''
+      flight_id:
+        description: 'prepare-draft / commit: package flight id for a flight draft (empty = app submission)'
+        default: ''
+      remove_old_packages:
+        description: 'prepare-draft: mark the packages already in the submission PendingDelete (replace them)'
+        type: boolean
+        default: true
+      reuse_pending:
+        description: 'prepare-draft: update an existing PendingCommit draft instead of refusing'
+        type: boolean
+        default: false
+      commit:
+        description: 'prepare-draft: ALSO submit for certification (default: leave the draft for review, then the commit action)'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      artifact:
+        description: Artifact of the CALLING run that holds the Store MSIX packages
+        type: string
+        required: true
+      notes_version:
+        description: CHANGELOG.md version for "What's new" (vX.Y.Z)
+        type: string
+        default: ''
+      notes_since:
+        description: '"What''s new" combines the CHANGELOG sections after this version (the last Store submission)'
+        type: string
+        default: ''
+      reuse_pending:
+        type: boolean
+        default: true
+      commit:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read # gh run download / view of the windows.yml run
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One Store API run at a time (only one pending submission can exist), never cancelled half way.
+    concurrency:
+      group: microsoft-store
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.artifact != '' && 'prepare-draft' || inputs.action || 'status' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the Store packages of this run
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: store-packages
+
+      - name: Download the Store packages of run ${{ inputs.run_id }}
+        if: inputs.artifact == '' && env.ACTION == 'prepare-draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACTS: ${{ inputs.artifacts }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id must be the numeric id of a windows.yml or desktop.yml run"; exit 1; }
+          info=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,conclusion,headBranch,headSha \
+                 -q '"\(.workflowName)|\(.conclusion)|\(.headBranch)|\(.headSha)"')
+          IFS='|' read -r wf concl branch sha <<<"$info"
+          echo "run $RUN_ID: workflow='$wf' conclusion=$concl branch=$branch sha=$sha"
+          case "$wf" in "Windows native"|Desktop) ;; *) echo "::error::run $RUN_ID is '$wf', not windows.yml or desktop.yml"; exit 1 ;; esac
+          # desktop.yml may fail elsewhere (e.g. the macOS build) and still have built the Store packages: the script checks them.
+          [ "$concl" = "success" ] || echo "::warning::run $RUN_ID ended '$concl'"
+          mkdir -p store-packages
+          if [ -z "$ARTIFACTS" ]; then
+            names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" -q '.artifacts[].name' | grep -E 'store-submission|store-msix' || true)
+          else
+            names=$(echo "$ARTIFACTS" | tr ',' '\n')
+          fi
+          [ -n "$names" ] || { echo "::error::run $RUN_ID has no Store package artifact (notivelo-windows-store-submission-* / desktop-windows-store-msix)"; exit 1; }
+          while read -r n; do
+            n=$(echo "$n" | xargs)
+            [ -n "$n" ] && gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n "$n" -D "store-packages/$n"
+          done <<<"$names"
+
+      - name: List the packages
+        if: env.ACTION == 'prepare-draft'
+        run: |
+          find store-packages -type f \( -iname '*.msix' -o -iname '*.msixbundle' -o -iname '*.msixupload' \
+               -o -iname '*.appx' -o -iname '*.appxbundle' -o -iname '*.appxupload' \) -printf '%10s  %p\n'
+
+      # Same text rules as the App Store (store-submit.yml): docs/store/whats-new.md's section if there is one, else the
+      # user-facing bullets of CHANGELOG.md's section. The Microsoft Store allows 1500 characters.
+      - name: What's new (${{ inputs.notes_version || 'unchanged' }})
+        if: env.ACTION == 'prepare-draft' && inputs.notes_version != ''
+        env:
+          NOTES_VERSION: ${{ inputs.notes_version }}
+          NOTES_SINCE: ${{ inputs.notes_since }}
+        run: |
+          [[ "$NOTES_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::notes_version must be vX.Y.Z"; exit 1; }
+          [ -z "$NOTES_SINCE" ] || [[ "$NOTES_SINCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::notes_since must be vX.Y.Z"; exit 1; }
+          node scripts/store-whats-new.mjs "$NOTES_VERSION" --limit 1500 ${NOTES_SINCE:+--since "$NOTES_SINCE"} > "$RUNNER_TEMP/release-notes.txt"
+          { echo "### Microsoft Store: What's new (${NOTES_VERSION}${NOTES_SINCE:+, since $NOTES_SINCE})"; echo '```text'; cat "$RUNNER_TEMP/release-notes.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "RELEASE_NOTES_FILE=$RUNNER_TEMP/release-notes.txt" >> "$GITHUB_ENV"
+
+      - name: Microsoft Store API (${{ env.ACTION }})
+        env:
+          MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+          MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+          MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+          MS_STORE_APP_ID: ${{ secrets.MS_STORE_APP_ID }}
+          FLIGHT_ID: ${{ inputs.flight_id }}
+          # A release replaces the packages; a manual run says so with its input.
+          REMOVE_OLD_PACKAGES: ${{ inputs.artifact != '' || inputs.remove_old_packages }}
+          REUSE_PENDING: ${{ inputs.reuse_pending }}
+          COMMIT: ${{ inputs.commit }}
+          PACKAGES_DIR: store-packages
+        run: python3 -I scripts/ms-store.py "$ACTION"
+
+      - name: Report a failed submission
+        if: failure() && env.ACTION == 'prepare-draft'
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          echo "### Microsoft Store: FAILED ($([ "$COMMIT" = true ] && echo 'prepare + commit' || echo 'prepare-only'))" >> "$GITHUB_STEP_SUMMARY"
+          echo "See the log of step 'Microsoft Store API'. Retry: docs/store/windows-store-updates.md (Retrying)." >> "$GITHUB_STEP_SUMMARY"

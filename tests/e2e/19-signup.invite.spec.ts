@@ -1,7 +1,7 @@
 // Invite-only sign-up (#67), against a server in the production default SIGNUP_MODE=invite
 // (`invite-only` project). The owner is bootstrapped through ADMIN_EMAILS, so tests are independent and retry-safe.
 import { expect, test } from '@playwright/test';
-import { PASSWORD, api, uniqueEmail } from './helpers.ts';
+import { PASSWORD, api, expectWorkspaceInPicker, uniqueEmail } from './helpers.ts';
 
 const OWNER_EMAIL = 'gate-owner@e2e.test'; // in ADMIN_EMAILS on the invite-only server (bootstrap)
 
@@ -45,7 +45,7 @@ test('an invited email can sign up through the invite link', async ({ browser, r
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${teamId}`));
-  await expect(page.locator('.ws-switch')).toContainText('Gated Team');
+  await expectWorkspaceInPicker(page, 'Gated Team');
   await ctx.close();
 
   // The invite is used up: a different stranger still can't register.

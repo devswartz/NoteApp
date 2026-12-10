@@ -13,6 +13,7 @@ import {
   CircleCheck,
   Copy,
   FileCog,
+  FileUp,
   FolderInput,
   FolderPlus,
   LayoutDashboard,
@@ -35,9 +36,11 @@ import { errorToast, toast, useStore } from '../../store.ts';
 import { IconButton, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
+import { useUnified } from '../../store/unified.ts';
 import { byPos, dragProps, dropClass, dropProps, movePage, moveSection, useDnd } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
+import { importPdfAsPage } from '../../printout/importPdf.ts';
 import { lockPageFlow, removeLockFlow } from '../LockedNotes.tsx';
 
 const NOT_PRIVATE_HINT = 'Only pages only you can see can be locked. Move it to a private notebook first.';
@@ -45,6 +48,7 @@ import { openShareDialog } from '../sharing/ShareDialog.tsx';
 import { childSections, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
+import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -119,69 +123,86 @@ export function RowMenuButton({ label, openAt }: { label: string; openAt: (x: nu
   );
 }
 
-/** The notebook options menu (right-click on the notebook picker, or its "⋯"). */
+/**
+ * The notebook options menu (right-click on the notebook picker, or its "⋯").
+ * Unified workspaces (`myRole` from GET /tree): "Share…" and "Delete notebook" only with Manage; the Share dialog's
+ * "Everyone in <workspace>" row replaces "Share with workspace / Make private". Older servers: by owner / admin.
+ */
 export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: Notebook; canEdit: boolean; isMine: boolean; isAdmin: boolean; onRename: () => void }) {
+  const unified = useUnified((s) => s.unified === true);
+  const myRole = useUnified((s) => s.tree?.workspaces.find((w) => w.id === nb.workspaceId)?.notebooks.find((n) => n.id === nb.id)?.myRole);
+  const canManage = unified ? myRole === 'manage' : isMine;
+  const canDelete = unified ? myRole === 'manage' : isMine || isAdmin;
   const newSection = async () => {
     const name = await promptDialog({ title: `New section in ${nb.name}`, label: 'Name', confirmLabel: 'Create' });
     if (name) post(`/notebooks/${nb.id}/sections`, { name }).then(() => sidebar.toggleNode(nb.id, false)).catch(errorToast);
   };
   return (
-    <div className="menu" role="menu">
-      {canEdit && (
-        <MenuItem icon={<Plus size={15} />} onSelect={newSection}>
-          New section
-        </MenuItem>
-      )}
-      {canEdit && (
-        <MenuItem icon={<Pencil size={15} />} onSelect={onRename}>
-          Rename
-        </MenuItem>
-      )}
-      {isMine && (
-        <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
-          Share with people…
-        </MenuItem>
-      )}
-      {isMine && (
-        <MenuItem
-          icon={nb.visibility === 'private' ? <Globe size={15} /> : <Lock size={15} />}
-          onSelect={() =>
-            patch<{ removedPageShares?: number }>(`/notebooks/${nb.id}`, { visibility: nb.visibility === 'private' ? 'shared' : 'private' })
-              .then((r) => {
-                const n = r.removedPageShares ?? 0; // single-page shares others granted end (#98)
-                toast(nb.visibility === 'private' ? 'Notebook shared with the workspace' : `Notebook is now private to you${n ? `; ${n} page ${n === 1 ? 'share' : 'shares'} by others ended` : ''}`);
-              })
-              .catch(errorToast)
-          }
-        >
-          {nb.visibility === 'private' ? 'Share with workspace' : 'Make private'}
-        </MenuItem>
-      )}
-      <MenuItem icon={<Printer size={15} />} onSelect={() => void import('../../print/print.ts').then((m) => m.printWithContentsChoice({ kind: 'notebook', id: nb.id }))}>
-        Print…
-      </MenuItem>
-      {canEdit && <ColorRow value={nb.color} onPick={(color) => patch(`/notebooks/${nb.id}`, { color }).catch(errorToast)} />}
-      {(isMine || isAdmin) && (
-        <>
-          <MenuSeparator />
-          <MenuItem
-            icon={<Trash2 size={15} />}
-            danger
-            onSelect={async () => {
-              const ok = await confirmDialog({
-                title: `Delete “${nb.name}”?`,
-                message: 'It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks stay in your task list. You can restore it from the Trash.',
-                confirmLabel: 'Move to Trash',
-                danger: true,
-              });
-              if (ok) void moveToTrash('notebook', nb.id, nb.name);
-            }}
-          >
-            Delete notebook
-          </MenuItem>
-        </>
-      )}
-    </div>
+    <MenuViews>
+      {(view, setView) =>
+        view === 'follow' ? (
+          <FollowMenuItems notebookId={nb.id} onBack={() => setView('main')} />
+        ) : (
+          <div className="menu" role="menu">
+            {canEdit && (
+              <MenuItem icon={<Plus size={15} />} onSelect={newSection}>
+                New section
+              </MenuItem>
+            )}
+            {canEdit && (
+              <MenuItem icon={<Pencil size={15} />} onSelect={onRename}>
+                Rename
+              </MenuItem>
+            )}
+            {canManage && (
+              <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
+                {unified ? 'Share…' : 'Share with people…'}
+              </MenuItem>
+            )}
+            {isMine && !unified && (
+              <MenuItem
+                icon={nb.visibility === 'private' ? <Globe size={15} /> : <Lock size={15} />}
+                onSelect={() =>
+                  patch<{ removedPageShares?: number }>(`/notebooks/${nb.id}`, { visibility: nb.visibility === 'private' ? 'shared' : 'private' })
+                    .then((r) => {
+                      const n = r.removedPageShares ?? 0; // single-page shares others granted end (#98)
+                      toast(nb.visibility === 'private' ? 'Notebook shared with the workspace' : `Notebook is now private to you${n ? `; ${n} page ${n === 1 ? 'share' : 'shares'} by others ended` : ''}`);
+                    })
+                    .catch(errorToast)
+                }
+              >
+                {nb.visibility === 'private' ? 'Share with workspace' : 'Make private'}
+              </MenuItem>
+            )}
+            <FollowMenuEntry notebookId={nb.id} open={() => setView('follow')} />
+            <MenuItem icon={<Printer size={15} />} onSelect={() => void import('../../print/print.ts').then((m) => m.printWithContentsChoice({ kind: 'notebook', id: nb.id }))}>
+              Print…
+            </MenuItem>
+            {canEdit && <ColorRow value={nb.color} onPick={(color) => patch(`/notebooks/${nb.id}`, { color }).catch(errorToast)} />}
+            {canDelete && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  icon={<Trash2 size={15} />}
+                  danger
+                  onSelect={async () => {
+                    const ok = await confirmDialog({
+                      title: `Delete “${nb.name}”?`,
+                      message: 'It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks go to the Trash with it. You can restore it all from the Trash.',
+                      confirmLabel: 'Move to Trash',
+                      danger: true,
+                    });
+                    if (ok) void moveToTrash('notebook', nb.id, nb.name);
+                  }}
+                >
+                  Delete notebook
+                </MenuItem>
+              </>
+            )}
+          </div>
+        )
+      }
+    </MenuViews>
   );
 }
 
@@ -226,6 +247,9 @@ export function SectionNode({ section, selectedId, folded, depth = 0, ...p }: No
       </MenuItem>
       <MenuItem icon={<LayoutTemplate size={15} />} onSelect={() => setView('from-template')} keepOpen hint={<ChevronRight size={13} />}>
         New page from template
+      </MenuItem>
+      <MenuItem icon={<FileUp size={15} />} onSelect={() => void importPdfAsPage(section.id, (id) => navigate(`/w/${p.wsId}/p/${id}`))}>
+        Import PDF…
       </MenuItem>
       <MenuItem icon={<FileCog size={15} />} onSelect={() => setView('default')} keepOpen>
         Default template…
@@ -349,7 +373,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
     for (const t of Object.values(s.tasks)) if (t.pageId === page.id && t.status === 'open') n++;
     return n;
   });
-  const isFav = useSidebar((s) => (s.favorites[p.wsId] ?? []).includes(page.id));
+  const isFav = useSidebar((s) => s.favs.includes(page.id));
   // Only a page nobody else can see may be locked (the server decides; this hides the obvious no's): its own private
   // notebook, or a workspace with nobody else in it.
   const lockable = useStore((s) => {
@@ -362,7 +386,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
   const rowId = favorite ? `fav-${page.id}` : flat ? `recent-${page.id}` : page.id;
   const menu = useContextMenu(() => (
     <div className="menu" role="menu">
-      <MenuItem icon={isFav ? <StarOff size={15} /> : <Star size={15} />} onSelect={() => sidebar.toggleFavorite(p.wsId, page.id)}>
+      <MenuItem icon={isFav ? <StarOff size={15} /> : <Star size={15} />} onSelect={() => sidebar.toggleFavorite(page.id)}>
         {isFav ? 'Remove from favourites' : 'Add to favourites'}
       </MenuItem>
       <MenuItem
@@ -433,11 +457,10 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
               const drag = useDnd.getState().drag;
               if (!drag) return;
               if (favorite) {
-                const list = useSidebar.getState().favorites[p.wsId] ?? [];
-                if (drag.kind === 'page' && !list.includes(drag.id)) sidebar.toggleFavorite(p.wsId, drag.id);
-                const rest = (useSidebar.getState().favorites[p.wsId] ?? []).filter((x) => x !== drag.id);
+                if (drag.kind === 'page' && !sidebar.isFavorite(drag.id)) sidebar.toggleFavorite(drag.id);
+                const rest = useSidebar.getState().favs.filter((x) => x !== drag.id);
                 const i = rest.indexOf(page.id);
-                sidebar.moveFavorite(p.wsId, drag.id, where === 'after' ? i + 1 : i);
+                sidebar.moveFavorite(drag.id, where === 'after' ? i + 1 : i);
               } else if (drag.kind === 'page' || drag.kind === 'favorite') void movePage(drag.id, page.sectionId, page.id, where);
             }))}
       >

@@ -1,7 +1,7 @@
 // Notes under a task (src/editor/taskChildren.ts): a task block holds the bullets, checklists and subtasks written
 // under it, like a OneNote To Do tag. Converting keeps sub-points; Tab / Shift+Tab move lines in and out; a line
-// converted in a task's notes is a subtask; the notes move with the task, stay when the task is deleted from the
-// panel, show read-only in the task panel; a plain checklist's items are never tasks (only their count shows).
+// converted in a task's notes is a subtask; the notes move with the task, go to the Trash with it and come back
+// with it, show read-only in the task panel; a plain checklist's items are never tasks (only their count shows).
 import { expect, test, type Page } from '@playwright/test';
 import { api, createPage, createUser, eventually, firstEditor, focusEnd, listTasks, openPage, ribbon, settleCaret, signInContext, taskRef, taskRow, tasksUrl, addInlineTask } from './helpers.ts';
 
@@ -46,12 +46,12 @@ test('Tab moves a line into the task above, the ribbon checkbox works there, con
   await page.keyboard.press('Tab');
   await expect(plan.locator('.task-ref-children')).toContainText('write the brief');
   // A plain checkbox in the task's notes (ribbon), and back.
-  await ribbon(page).getByRole('button', { name: 'More list options' }).click();
-  await page.getByRole('button', { name: 'Plain checkbox' }).click();
+  await ribbon(page).getByRole('button', { name: 'Task menu' }).click();
+  await page.getByRole('menuitem', { name: 'Plain checkbox' }).click();
   await expect(plan.locator('.task-ref-children ul[data-type="taskList"] li p')).toHaveText(['write the brief']);
   await expect(plan.locator('.task-ref-checks')).toHaveText('0/1');
-  await ribbon(page).getByRole('button', { name: 'More list options' }).click();
-  await page.getByRole('button', { name: 'Plain checkbox' }).click();
+  await ribbon(page).getByRole('button', { name: 'Task menu' }).click();
+  await page.getByRole('menuitem', { name: 'Plain checkbox' }).click();
   await expect(plan.locator('.task-ref-children ul[data-type="taskList"]')).toHaveCount(0);
   // Convert the note line: a real subtask, where it is.
   await caretAtEnd(page, 'write the brief');
@@ -82,7 +82,7 @@ test('the ribbon’s indent buttons move a line into and out of the task above (
   await expect(firstEditor(page)).toContainText('indented by button');
 });
 
-test('a task moves with its notes (Alt+Shift+arrows), and deleting it from the task panel keeps the notes', async ({ page, context, request }) => {
+test('a task moves with its notes (Alt+Shift+arrows); deleting it from the task panel takes its notes along, Undo brings them back', async ({ page, context, request }) => {
   test.setTimeout(45_000);
   const user = await createUser(request, 'Moe Mover');
   const { pageId } = await createPage(request, user);
@@ -102,13 +102,15 @@ test('a task moves with its notes (Alt+Shift+arrows), and deleting it from the t
   expect(order.indexOf('TASK')).toBeLessThan(order.indexOf('Intro line'));
   await expect(task.locator('.task-ref-children')).toContainText('note under it');
 
-  // Delete from the task panel: the line goes after the Undo window, the note stays where it was.
+  // Delete from the task panel: the line and its note go to the Trash with the task at once; Undo puts them back.
   await task.locator('.task-ref-inner').hover();
   await task.getByRole('button', { name: 'Open task details' }).click();
   await page.getByRole('button', { name: 'Delete task' }).click();
-  await expect(page.locator('.task-ref')).toHaveCount(0, { timeout: 15_000 });
-  await expect(firstEditor(page)).toContainText('note under it');
+  await expect(page.locator('.task-ref')).toHaveCount(0);
+  await expect(firstEditor(page)).not.toContainText('note under it');
   await expect(firstEditor(page)).toContainText('Intro line');
+  await page.locator('.toast').filter({ hasText: 'Task moved to Trash' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(taskRef(page, 'Movable task').locator('.task-ref-children')).toContainText('note under it');
 });
 
 test('a page saved before task notes existed loads as it was', async ({ page, context, request }) => {
@@ -161,4 +163,69 @@ test('“Pack for the trip”: a 25-item checklist under a task stays a checklis
   await expect(row.locator('.chip-checklist')).toHaveText('12/25');
   await expect(taskRow(page, 'item 1')).toHaveCount(0);
   void api;
+});
+
+test('caret at the start of a task title: Tab makes it a subtask of the task above, Shift+Tab and Backspace take it out, Backspace at the top never deletes it', async ({ page, context, request }) => {
+  const user = await createUser(request, 'Sol Start');
+  const { pageId } = await createPage(request, user);
+  await signInContext(context, user);
+  await openPage(page, user.wsId, pageId);
+  const parent = await addInlineTask(page, 'Parent task');
+  await page.keyboard.type('/task'); // on the empty line right below it
+  await expect(page.locator('.slash-menu .slash-title').first()).toHaveText('Task');
+  await page.keyboard.press('Enter');
+  await page.locator('.task-ref-title:focus').fill('Child task');
+  const childTitle = page.locator('.task-ref-title[data-value="Child task"]');
+  const startOfChild = async () => {
+    await childTitle.click();
+    await page.keyboard.press('Home');
+  };
+  await startOfChild();
+  await page.keyboard.press('Tab');
+  await expect(parent.locator('.task-ref-children .task-ref-title')).toHaveValue('Child task');
+  await expect(childTitle).toBeFocused();
+  const ids = async () => Object.fromEntries((await tasksOn(request, user, pageId)).map((t) => [t.title, t]));
+  await eventually(ids, (ts) => !!ts['Parent task'] && ts['Child task']?.parentId === ts['Parent task'].id, 'subtask after Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(parent.locator('.task-ref-children .task-ref')).toHaveCount(0);
+  await eventually(ids, (ts) => ts['Child task']?.parentId === null, 'top-level after Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(parent.locator('.task-ref-children .task-ref')).toHaveCount(1);
+  await startOfChild();
+  await page.keyboard.press('Backspace');
+  await expect(parent.locator('.task-ref-children .task-ref')).toHaveCount(0);
+  await eventually(ids, (ts) => ts['Child task']?.parentId === null, 'top-level after Backspace');
+  await startOfChild();
+  await page.keyboard.press('Backspace'); // top level: nothing to take it out of, and the task stays
+  await expect(childTitle).toHaveValue('Child task');
+  await eventually(ids, (ts) => !!ts['Child task'], 'still a task');
+});
+
+test('a task nested under a bullet: Backspace and Shift+Tab at the start of its title take it out of the bullet, Tab puts it back', async ({ page, context, request }) => {
+  const user = await createUser(request, 'Bea Bullet');
+  const { pageId } = await createPage(request, user);
+  await signInContext(context, user);
+  const editor = await openPage(page, user.wsId, pageId);
+  await focusEnd(page);
+  await page.keyboard.type('- Top point');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Nested task');
+  await page.keyboard.press('ControlOrMeta+Enter'); // the sub-bullet becomes a task where it is: under "Top point"
+  const nested = editor.locator('li .task-ref-title[data-value="Nested task"]');
+  await expect(nested).toHaveCount(1);
+  const title = page.locator('.task-ref-title[data-value="Nested task"]');
+  await title.click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  await expect(nested).toHaveCount(0);
+  await expect(title).toHaveValue('Nested task');
+  await expect(title).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab');
+  await expect(nested).toHaveCount(1);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+Tab');
+  await expect(nested).toHaveCount(0);
+  await eventually(() => tasksOn(request, user, pageId), (ts) => ts.length === 1 && ts[0].title === 'Nested task', 'the task is kept');
 });

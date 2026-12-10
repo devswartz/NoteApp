@@ -1,14 +1,23 @@
 // Task state and optimistic task actions.
-import { del, patch, post } from '../api.ts';
+import { useEffect } from 'react';
+import { api, patch, post } from '../api.ts';
 import { cached } from './cache.ts';
 import { describeDue } from '../lib/format.ts';
-import { set, st } from './state.ts';
+import { set, st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
+import { uuidv7 } from '../../shared/uuid.ts';
+import type { TaskLineAnchor } from '../editor/taskRefIds.ts';
+import { subtaskIndex } from '../lib/taskViews.ts';
+import { detectUnified, inTaskFilter, loadAllTasks, loadUnifiedTree, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
 
 /** Orders each task's create / update / delete requests (see taskWrites.ts, BUG-6). */
 const writes = new TaskWrites<Task, TaskPatch>();
+
+// Live echoes into the cross-workspace list get the same treatment as this workspace's (upsertTask):
+// a task deleted here stays deleted, and edits still on their way are laid over the server's copy.
+setUnifiedTaskEcho((t) => (writes.isDeleted(t.id) ? null : withUnsaved(t)));
 
 /**
  * Tasks on pages shared from workspaces I'm not working in (#98) live in their own store
@@ -26,15 +35,113 @@ let foreign: ForeignTasks | null = null;
 export function setForeignTasks(f: ForeignTasks) {
   foreign = f;
 }
-/** A task from the workspace store, or else from a shared page's (with `own` saying which). */
-function lookup(id: string): { t: Task | undefined; own: boolean } {
+/**
+ * Where a task lives on this device (unified workspaces, chunk D): `own` = the current workspace's store
+ * (page task chips, the per-workspace views on older servers), `unified` = only the cross-workspace list
+ * (src/store/unified.ts), `foreign` = a page shared from a workspace I'm not a member of. A task can be in both
+ * `own` and the cross-workspace list; every write goes to each list that holds it.
+ */
+type Home = 'own' | 'unified' | 'foreign';
+
+/** A task from the workspace store, the cross-workspace list, or a shared page's (with `home` saying which). */
+function lookup(id: string): { t: Task | undefined; home: Home } {
   const t = st().tasks[id];
-  return t ? { t, own: true } : { t: foreign?.get(id), own: false };
+  if (t) return { t, home: 'own' };
+  const u = useUnified.getState().tasks[id];
+  if (u) return { t: u, home: 'unified' };
+  return { t: foreign?.get(id), home: 'foreign' };
 }
-function store(t: Task, own: boolean) {
-  if (own) set((s) => ({ tasks: { ...s.tasks, [t.id]: t } }));
-  else foreign?.put(t);
+/** A task from any list this device holds (the workspace's, the cross-workspace list, a shared page's). */
+export const lookupTask = (id: string): Task | undefined => lookup(id).t;
+function store(t: Task, home: Home) {
+  if (home === 'own' || st().tasks[t.id]) set((s) => ({ tasks: { ...s.tasks, [t.id]: t } }));
+  const u = useUnified.getState();
+  if (u.tasks[t.id] || (home !== 'foreign' && u.tasksLoaded && inTaskFilter(t))) useUnified.setState((s) => ({ tasks: { ...s.tasks, [t.id]: t } }));
+  if (home === 'foreign' || foreign?.get(t.id)) foreign?.put(t);
 }
+/**
+ * Tasks as the server returned them from a move, detach, duplicate or batch (task-model phase 3): into whichever lists
+ * hold them, or this workspace's / the cross-workspace list for new ones. Live events bring the same a moment later.
+ */
+export function absorbTasks(list: Task[]) {
+  for (const t of list) {
+    if (writes.isDeleted(t.id)) continue;
+    const { t: had, home } = lookup(t.id);
+    if (had && had.updatedAt > t.updatedAt) continue;
+    store(withUnsaved(t), had ? home : t.workspaceId === st().wsId ? 'own' : 'unified');
+  }
+}
+
+/** Drop a task from every list on this device. */
+function unstore(id: string) {
+  if (st().tasks[id] || st().taskDetailId === id) removeTaskLocal(id);
+  unifiedTaskDeleted(id);
+  if (foreign?.get(id)) foreign.remove(id);
+}
+/** Every task this device holds for the dashboard: the cross-workspace list with the current workspace's laid over it. */
+function allKnown(): Record<string, Task> {
+  return { ...useUnified.getState().tasks, ...st().tasks };
+}
+
+/** Is the dashboard showing tasks across workspaces (the server has unified workspaces)? */
+export function useUnifiedTasks(): boolean {
+  return useUnified((s) => s.unified === true);
+}
+
+/**
+ * The tasks the dashboard and the Tasks/Calendar panels show: across every workspace (narrowed by the workspace
+ * chips) on servers with unified workspaces, else the current workspace's. Loads the cross-workspace list on first use.
+ */
+export function useTasks(): Record<string, Task> {
+  const unified = useUnifiedTasks();
+  const loaded = useUnified((s) => s.tasksLoaded);
+  const all = useUnified((s) => s.tasks);
+  const own = useStore((s) => s.tasks);
+  useEnsureAllTasks();
+  return unified && loaded ? all : own;
+}
+
+/** Whether the list useTasks returns has loaded. */
+export function useTasksLoaded(): boolean {
+  const unified = useUnifiedTasks();
+  const loaded = useUnified((s) => s.tasksLoaded);
+  const own = useStore((s) => s.tasksLoaded);
+  return unified ? loaded : own;
+}
+
+/** One task, wherever this device holds it (current workspace first). */
+export function useTask(id: string | null | undefined): Task | undefined {
+  const own = useStore((s) => (id ? s.tasks[id] : undefined));
+  const other = useUnified((s) => (id ? s.tasks[id] : undefined));
+  return own ?? other;
+}
+
+/** A task's subtasks, from whichever list holds the task. */
+export function useSubtasks(id: string): Task[] | undefined {
+  const own = useStore((s) => subtaskIndex(s.tasks).get(id));
+  const other = useUnified((s) => subtaskIndex(s.tasks).get(id));
+  return own ?? other;
+}
+
+/** Load the cross-workspace task list once it is known the server has it (no-op afterwards). */
+export function useEnsureAllTasks() {
+  const unified = useUnified((s) => s.unified);
+  const loaded = useUnified((s) => s.tasksLoaded);
+  useEffect(() => {
+    if (loaded || unified === false || ensuringAllTasks) return;
+    // Many components (every task row) call this at once: one load for all of them, not one each.
+    ensuringAllTasks = detectUnified()
+      .then((yes) => {
+        if (!yes) return;
+        // Rows name pages in other workspaces from /tree.
+        if (!useUnified.getState().treeLoaded) void loadUnifiedTree().catch(() => {});
+        if (!useUnified.getState().tasksLoaded) return loadAllTasks();
+      })
+      .catch(() => {})
+      .finally(() => (ensuringAllTasks = null));
+  }, [unified, loaded]);
+}
+let ensuringAllTasks: Promise<void> | null = null;
 
 /** The local copy of a task from the server, with edits that are still on their way laid over it. */
 function withUnsaved(t: Task): Task {
@@ -69,17 +176,25 @@ export function removeTaskLocal(id: string) {
   });
 }
 
+/** Task ids are minted here (offline too): UUIDv7, as the server makes them. */
 export function newTaskId(): string {
-  return crypto.randomUUID();
+  return uuidv7();
 }
 
-export async function createTask(input: TaskPatch & { title: string; id?: string }): Promise<Task | null> {
+/**
+ * Create a task, optimistically. `opts.workspaceId` (unified workspaces) creates it in another workspace than the
+ * current one: it then shows only in the cross-workspace list (src/store/unified.ts), not in this workspace's.
+ * New UIs send `input.audience` for standalone tasks (decision 2); without it the server makes them workspace-wide.
+ */
+export async function createTask(input: TaskPatch & { title: string; id?: string }, opts: { workspaceId?: string } = {}): Promise<Task | null> {
   const { wsId: current, user } = st();
-  if (!current || !user) return null;
+  if (!user || (!current && !opts.workspaceId)) return null;
   // On a page shared from another workspace, the task belongs to that workspace (#98).
   const other = input.pageId ? foreign?.workspaceOfPage(input.pageId) : undefined;
-  const wsId = other ?? current;
-  const own = !other;
+  const wsId = other ?? opts.workspaceId ?? current!;
+  // Elsewhere: in a workspace that isn't the current one and isn't a shared page's: only the unified list has it.
+  const elsewhere = !other && wsId !== current;
+  const own = !other && !elsewhere;
   const id = input.id ?? newTaskId();
   const ts = new Date().toISOString();
   const optimistic: Task = {
@@ -98,6 +213,7 @@ export async function createTask(input: TaskPatch & { title: string; id?: string
     pageId: input.pageId ?? null,
     parentId: input.parentId ?? null,
     teamId: input.teamId ?? null,
+    ...(input.audience ? { audience: input.audience } : {}),
     tagIds: input.tagIds ?? [],
     assignedBy: input.assigneeId ? user.id : null,
     completedAt: null,
@@ -105,17 +221,17 @@ export async function createTask(input: TaskPatch & { title: string; id?: string
     createdAt: ts,
     updatedAt: '', // so the server's copy always wins
   };
-  store(optimistic, own);
+  const home: Home = own ? 'own' : elsewhere ? 'unified' : 'foreign';
+  store(optimistic, home);
   try {
     const t = await writes.create(id, () => post<Task>(`/workspaces/${wsId}/tasks`, { ...input, id }));
     if (writes.isDeleted(id)) return null; // deleted while the create was in flight; the DELETE follows
     if (own) upsertTask(t);
-    else foreign?.put(t);
+    if (!own || useUnified.getState().tasks[id]) store(withUnsaved(t), home);
     return t;
   } catch (e) {
     if (writes.isDeleted(id)) return null;
-    if (own) removeTaskLocal(id);
-    else foreign?.remove(id);
+    unstore(id);
     errorToast(e);
     return null;
   }
@@ -123,7 +239,7 @@ export async function createTask(input: TaskPatch & { title: string; id?: string
 
 /** Optimistic update with rollback. */
 export async function updateTask(id: string, p: TaskPatch, opts: { silent?: boolean } = {}) {
-  const { t: prev, own } = lookup(id);
+  const { t: prev, home } = lookup(id);
   if (!prev) return;
   const optimistic: Task = { ...prev, ...p };
   if (p.assigneeId !== undefined && p.assigneeId !== prev.assigneeId) optimistic.assignedBy = p.assigneeId ? (st().user?.id ?? null) : null;
@@ -131,19 +247,19 @@ export async function updateTask(id: string, p: TaskPatch, opts: { silent?: bool
     optimistic.completedAt = new Date().toISOString();
     optimistic.completedBy = st().user?.id ?? null;
   }
-  store(optimistic, own);
+  store(optimistic, home);
   try {
     // Waits behind the task's create (and earlier writes); patches queued meanwhile go as one PATCH.
     const t = await writes.update(id, p, (merged) => patch<Task>(`/tasks/${id}`, merged));
     if (!t || writes.isDeleted(id)) return; // dropped: the task was deleted or never created
-    store(withUnsaved(t), own);
+    store(withUnsaved(t), home);
     if (!opts.silent && p.status === 'done' && prev.recurrence && t.status === 'open') {
       toast(`Recurring task — next due ${describeDue(t.dueDate).toLowerCase()}`);
     }
     return t;
   } catch (e) {
     if (writes.isDeleted(id) || !lookup(id).t) return;
-    store(prev, own);
+    store(prev, home);
     errorToast(e);
   }
 }
@@ -167,29 +283,53 @@ export function toggleTask(id: string) {
   }
 }
 
-export async function deleteTask(id: string) {
-  const { t: prev, own } = lookup(id);
-  if (!own) {
-    foreign?.remove(id);
-    try {
-      await writes.remove(id, () => del(`/tasks/${id}`));
-    } catch (e) {
-      writes.undelete(id);
-      if (prev) foreign?.put(prev);
-      errorToast(e);
-    }
-    return;
-  }
-  const children = Object.values(st().tasks).filter((t) => t.parentId === id);
-  removeTaskLocal(id);
-  for (const c of children) removeTaskLocal(c.id); // the server deletes subtasks with their parent
+/**
+ * Delete a task: it goes to Trash on the server with its subtasks, and its line leaves its page (server/taskTrash.ts).
+ * `anchor` is where its line was, when the editor has already taken it out (the server can't see it any more).
+ * No toast: callers that are a user's delete use deleteTasksWithUndo / deleteTasksRemovedFromPage.
+ */
+export async function deleteTask(id: string, opts: { anchor?: TaskLineAnchor | null } = {}) {
+  const { t: prev, home } = lookup(id);
+  const send = () => api<void>(`/tasks/${id}`, { method: 'DELETE', json: opts.anchor ? { anchor: opts.anchor } : {} });
+  const children = home === 'foreign' ? [] : Object.values(allKnown()).filter((t) => t.parentId === id);
+  trashedWith.set(id, children.map((c) => c.id));
+  unstore(id);
+  for (const c of children) unstore(c.id); // the server trashes subtasks with their parent
   try {
     // Waits for a create still in flight, so the server never sees DELETE before POST.
-    await writes.remove(id, () => del(`/tasks/${id}`));
+    const run = writes.remove(id, send);
+    inFlight.set(id, run);
+    await run;
   } catch (e) {
     writes.undelete(id);
-    if (prev) set((s) => ({ tasks: { ...s.tasks, [id]: prev, ...Object.fromEntries(children.map((c) => [c.id, c])) } }));
+    if (prev) store(prev, home);
+    for (const c of children) store(c, home);
     errorToast(e);
+  }
+}
+
+/** Deletes on their way to the server, so a quick Undo waits for its delete. */
+const inFlight = new Map<string, Promise<void>>();
+/** The subtasks each deleted task took with it (they come back with it). */
+const trashedWith = new Map<string, string[]>();
+
+/**
+ * Bring a task back from Trash (Undo, Restore): the same call wherever it was deleted from. The server puts it, its
+ * subtasks and its line back (`placeLine: false` when the editor's own undo already put the line back) and sends the
+ * tasks as live events.
+ */
+export async function restoreTrashedTask(id: string, opts: { placeLine?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+  await inFlight.get(id)?.catch(() => undefined);
+  inFlight.delete(id);
+  for (const tid of [id, ...(trashedWith.get(id) ?? [])]) writes.undelete(tid);
+  try {
+    const r = await post<{ movedTo: string }>(`/trash/task/${id}/restore`, opts.placeLine === false ? { placeLine: false } : {});
+    trashedWith.delete(id);
+    if (!opts.quiet) toast(r.movedTo ? 'Restored as a task without a page (its page is gone or in the Trash)' : 'Restored');
+    return true;
+  } catch (e) {
+    errorToast(e);
+    return false;
   }
 }
 
@@ -198,7 +338,7 @@ export async function deleteTask(id: string) {
  * optimistically on its own; one toast offers to undo the whole batch.
  */
 export async function bulkUpdate(ids: string[], p: TaskPatch, label: string) {
-  const before = ids.map((id) => st().tasks[id]).filter((t): t is Task => !!t);
+  const before = ids.map((id) => lookup(id).t).filter((t): t is Task => !!t);
   if (!before.length) return;
   await Promise.all(before.map((t) => updateTask(t.id, p, { silent: true })));
   toast(`${label} · ${before.length} task${before.length === 1 ? '' : 's'}`, {
@@ -215,69 +355,54 @@ export async function bulkUpdate(ids: string[], p: TaskPatch, label: string) {
   });
 }
 
-/** Tasks deleted from the task panel or the bulk bar in this tab: their placeholder in a page goes after the Undo window. */
-export const deletedHere = new Set<string>();
-/** Titles of tasks deleted from the task panel or the bulk bar in this tab (their subtasks too), by id. */
-export const deletedTitles = new Map<string, string>();
-/** How long the Undo toast stays (toasts.ts), plus a moment: a page's placeholder for the task is removed after it. */
-export const UNDO_WINDOW_MS = 7000;
-
-/** Delete tasks (and their subtasks) with an Undo toast; Undo brings them back with the same ids, so a page's task line is live again. */
-export async function deleteTasksWithUndo(ids: string[]) {
-  const all = st().tasks;
-  const snap = new Map<string, Task>();
-  for (const id of ids) {
-    const t = all[id];
-    if (!t) continue;
-    snap.set(id, t);
-    for (const c of Object.values(all)) if (c.parentId === id) snap.set(c.id, c);
-  }
-  if (!snap.size) return;
-  ids.forEach((id) => deletedHere.add(id));
-  // Subtasks go with their task. Where one is written in the task's notes, the task's line going leaves it as a
-  // plain line with its title (deletedTitles), so nothing written in the page is lost.
-  for (const t of snap.values()) deletedTitles.set(t.id, t.title);
-  await Promise.all(ids.map((id) => deleteTask(id)));
-  const onPage = [...snap.values()].some((t) => t.pageId && !t.parentId);
+/** One toast for every user delete: the tasks are in Trash, and Undo brings them back (lines included). */
+function trashToast(ids: string[], opts: { placeLine?: boolean } = {}) {
   const n = ids.length;
-  toast(`${n === 1 ? 'Task' : `${n} tasks`} deleted${onPage ? ' (and removed from the page)' : ''}`, {
+  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, {
     action: {
       label: 'Undo',
-      run: () => void restoreTasks([...snap.values()]).then(() => ids.forEach((id) => deletedHere.delete(id))),
+      run: () => {
+        for (const id of ids) {
+          deletedFromPage.delete(id); // the line comes back from the server: not again from the editor's undo
+          void restoreTrashedTask(id, { placeLine: opts.placeLine, quiet: true });
+        }
+      },
     },
   });
 }
 
 /**
- * Tasks deleted in this tab because their line was deleted from a page (a selection deleted, Backspace, a
- * deleted text box), with their subtasks, by id: kept so that bringing the line back (Ctrl+Z, a box's
- * Undo) brings the task back too, with the same id and fields (restoreDeletedFromPage).
+ * Delete tasks (and their subtasks) from the task panel, the Tasks view or the bulk bar: they go to Trash, and the
+ * server takes their lines off their pages. The toast's Undo brings them back, lines and all.
  */
-const deletedFromPage = new Map<string, Task>();
-/** Tasks brought back that way: a redo that removes their line again deletes them again. */
-const restoredFromPage = new Set<string>();
-
-/** The task, and everything under it (subtasks of subtasks too) that this workspace's store holds. */
-function withDescendants(id: string): Task[] {
-  const all = Object.values(st().tasks);
-  const out: Task[] = [];
-  const add = (tid: string) => {
-    const t = lookup(tid).t;
-    if (!t || out.some((x) => x.id === tid)) return;
-    out.push(t);
-    for (const c of all) if (c.parentId === tid) add(c.id);
-  };
-  add(id);
-  return out;
+export async function deleteTasksWithUndo(ids: string[]) {
+  const live = ids.filter((id) => lookup(id).t);
+  if (!live.length) return;
+  // A subtask whose parent goes too goes with it.
+  const roots = live.filter((id) => {
+    const p = lookup(id).t?.parentId;
+    return !p || !live.includes(p);
+  });
+  await Promise.all(roots.map((id) => deleteTask(id)));
+  trashToast(roots);
 }
 
 /**
- * A page edit deleted these tasks' lines: delete the tasks (deleting a task's line from a note deletes the task).
- * Ids this tab doesn't know (already deleted, or never loaded) are skipped, and a subtask whose parent goes too
- * goes with it (the server deletes subtasks with their parent).
+ * Tasks deleted in this tab because their line was deleted from a page (a selection deleted, Backspace, a deleted
+ * text box): bringing the line back (Ctrl+Z, a box's Undo) brings the task back too (restoreDeletedFromPage).
  */
-export function deleteTasksRemovedFromPage(ids: Iterable<string>) {
+const deletedFromPage = new Set<string>();
+/** Tasks brought back that way: a redo that removes their line again deletes them again. */
+const restoredFromPage = new Set<string>();
+
+/**
+ * A page edit deleted these tasks' lines: the tasks go to Trash (deleting a task's line from a note deletes the task),
+ * with where each line was (`anchors`), so Restore in the Trash or the toast's Undo puts the line back. Ids this tab
+ * doesn't know (already deleted, or never loaded) are skipped, and a subtask whose parent goes too goes with it.
+ */
+export function deleteTasksRemovedFromPage(ids: Iterable<string>, anchors?: Map<string, TaskLineAnchor>) {
   const gone = new Set([...ids].filter((id) => lookup(id).t));
+  const roots: string[] = [];
   for (const id of gone) {
     let parent = lookup(id).t?.parentId;
     let underGone = false;
@@ -289,66 +414,61 @@ export function deleteTasksRemovedFromPage(ids: Iterable<string>) {
       parent = lookup(parent).t?.parentId;
     }
     if (underGone) continue;
-    for (const t of withDescendants(id)) deletedFromPage.set(t.id, t);
+    deletedFromPage.add(id);
     restoredFromPage.delete(id);
-    void deleteTask(id);
+    roots.push(id);
+    void deleteTask(id, { anchor: anchors?.get(id) ?? null });
   }
+  if (roots.length) trashToast(roots);
 }
 
 /** Whether a page edit deleted this task in this tab and it can be brought back. */
 export const canRestoreDeletedFromPage = (id: string) => deletedFromPage.has(id) && !lookup(id).t;
 
-/** A deleted task's line is back in its page (undo): recreate the task, and its subtasks, as they were. */
+/** A deleted task's line is back in its page (undo): bring the task back from Trash, leaving the line as it is. */
 export function restoreDeletedFromPage(id: string): boolean {
   if (!canRestoreDeletedFromPage(id)) return false;
-  const group: Task[] = [];
-  const add = (tid: string) => {
-    const t = deletedFromPage.get(tid);
-    if (!t) return;
-    deletedFromPage.delete(tid);
-    group.push(t);
-    for (const c of [...deletedFromPage.values()]) if (c.parentId === tid) add(c.id);
-  };
-  add(id);
+  deletedFromPage.delete(id);
   restoredFromPage.add(id);
-  void restoreTasks(group, { quiet: true });
+  void restoreTrashedTask(id, { placeLine: false, quiet: true });
   return true;
 }
 
 /** Whether this task came back with its line by undo (so a redo that removes the line again deletes it again). */
 export const wasRestoredFromPage = (id: string) => restoredFromPage.has(id);
 
-/** Put deleted tasks back with their old ids (parents first), including done ones. */
-async function restoreTasks(tasks: Task[], opts: { quiet?: boolean } = {}) {
-  const depth = (t: Task) => {
-    let d = 0;
-    for (let p: string | null | undefined = t.parentId; p; p = tasks.find((x) => x.id === p)?.parentId) d++;
-    return d;
-  };
-  for (const t of [...tasks].sort((a, b) => depth(a) - depth(b))) {
-    const back = await createTask({
-      id: t.id,
-      title: t.title,
-      description: t.description,
-      priority: t.priority,
-      dueDate: t.dueDate,
-      dueTime: t.dueTime,
-      recurrence: t.recurrence,
-      reminderAt: t.reminderAt,
-      assigneeId: t.assigneeId,
-      pageId: t.pageId,
-      parentId: t.parentId,
-      teamId: t.teamId,
-      tagIds: t.tagIds,
-    });
-    if (back && t.status === 'done') {
-      if (opts.quiet) await updateTask(t.id, { status: 'done' }, { silent: true });
-      else await toggleTask(t.id);
-    }
-  }
-  if (!opts.quiet) toast('Restored');
-}
-
+/**
+ * Delete many tasks in ONE request (POST /tasks/batch, action delete): one Trash entry per workspace and one Undo that
+ * restores those entries (docs/design/task-model.md §5-§6). The bulk bars in notes and on the Tasks page use it.
+ */
 export async function bulkDelete(ids: string[]) {
-  await deleteTasksWithUndo(ids);
+  const live = ids.filter((id) => lookup(id).t);
+  if (!live.length) return;
+  if (live.length === 1) return deleteTasksWithUndo(live);
+  const all = allKnown();
+  const gone = new Map<string, { t: Task; home: Home }>();
+  for (const id of live) {
+    const { t, home } = lookup(id);
+    if (t) gone.set(id, { t, home });
+    for (const c of Object.values(all)) if (c.parentId === id) gone.set(c.id, { t: c, home });
+  }
+  for (const id of gone.keys()) {
+    writes.markDeleted(id);
+    unstore(id);
+  }
+  try {
+    const r = await post<{ trash?: { trashId: string; ids: string[] }[] }>('/tasks/batch', { action: 'delete', ids: live });
+    const entries = r.trash ?? [];
+    for (const e of entries) trashedWith.set(e.trashId, e.ids.filter((x) => x !== e.trashId));
+    const n = live.length;
+    toast(`${n} tasks moved to Trash`, {
+      action: { label: 'Undo', run: () => void Promise.all(entries.map((e) => restoreTrashedTask(e.trashId, { quiet: true }))) },
+    });
+  } catch (e) {
+    for (const [id, { t, home }] of gone) {
+      writes.undelete(id);
+      store(t, home);
+    }
+    errorToast(e);
+  }
 }

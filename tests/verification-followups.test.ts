@@ -213,7 +213,7 @@ test('cleanup: 7-day boundary; verified, recent and ADMIN_EMAILS accounts are ne
   const verifiedOld = await app.signUp('VerifiedOld');
   db.prepare('UPDATE users SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 400 * DAY).toISOString(), verifiedOld.user.id);
   const admin = await unverified('SiteAdmin', 30 * DAY, SITE_ADMIN.toUpperCase());
-  const r = pruneUnverifiedAccounts();
+  const r = await pruneUnverifiedAccounts();
   assert.equal(r.deleted, 1);
   assert.equal(r.failed, 0);
   assert.equal(exists(old.user.id), false, 'older than 7 days: deleted');
@@ -222,12 +222,12 @@ test('cleanup: 7-day boundary; verified, recent and ADMIN_EMAILS accounts are ne
   assert.equal(exists(verifiedOld.user.id), true, 'verified: kept however old');
   assert.equal(exists(admin.user.id), true, 'ADMIN_EMAILS (case-insensitive): kept');
   // The injectable clock moves the boundary.
-  assert.equal(pruneUnverifiedAccounts({ nowMs: Date.now() + 2 * DAY }).deleted, 1);
+  assert.equal((await pruneUnverifiedAccounts({ nowMs: Date.now() + 2 * DAY })).deleted, 1);
   assert.equal(exists(edge.user.id), false);
   assert.equal(exists(recent.user.id), true);
   // The stand-in user (never verified, created in year 9999) is never a candidate, and a second run does nothing.
   assert.ok(exists('deleted-user'), 'the stand-in exists by now (deleteAccount created it)');
-  assert.deepEqual(pruneUnverifiedAccounts({ nowMs: Date.now() + 2 * DAY }), { deleted: 0, failed: 0 });
+  assert.deepEqual(await pruneUnverifiedAccounts({ nowMs: Date.now() + 2 * DAY }), { deleted: 0, failed: 0 });
   assert.ok(exists('deleted-user'), 'and survives');
 });
 
@@ -235,7 +235,7 @@ test('UNVERIFIED_ACCOUNT_DAYS changes the window', async () => {
   const u = await unverified('Window', 3 * DAY);
   process.env.UNVERIFIED_ACCOUNT_DAYS = '2';
   try {
-    assert.equal(pruneUnverifiedAccounts().deleted, 1);
+    assert.equal((await pruneUnverifiedAccounts()).deleted, 1);
   } finally {
     delete process.env.UNVERIFIED_ACCOUNT_DAYS;
   }
@@ -258,7 +258,7 @@ test('cleanup really calls deleteAccount: workspace, content, files and sockets 
   assert.ok(db.prepare('SELECT 1 FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ?').get(gone.wsId), 'content exists');
   db.prepare('UPDATE users SET email_verified_at = NULL, created_at = ? WHERE id = ?').run(new Date(Date.now() - 8 * DAY).toISOString(), gone.user.id);
 
-  assert.equal(pruneUnverifiedAccounts().deleted, 1);
+  assert.equal((await pruneUnverifiedAccounts()).deleted, 1);
   assert.equal(exists(gone.user.id), false);
   assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(gone.wsId), undefined, 'their own workspace is gone');
   assert.equal(db.prepare('SELECT 1 FROM notebooks WHERE workspace_id = ?').get(gone.wsId), undefined);
@@ -272,11 +272,11 @@ test('the cap limits one run (oldest first) and the rest go on the next', async 
   const a = await unverified('CapA', 20 * DAY);
   const b = await unverified('CapB', 19 * DAY);
   const c = await unverified('CapC', 18 * DAY);
-  assert.deepEqual(pruneUnverifiedAccounts({ cap: 2 }), { deleted: 2, failed: 0 });
+  assert.deepEqual(await pruneUnverifiedAccounts({ cap: 2 }), { deleted: 2, failed: 0 });
   assert.equal(exists(a.user.id), false);
   assert.equal(exists(b.user.id), false);
   assert.equal(exists(c.user.id), true);
-  assert.deepEqual(pruneUnverifiedAccounts({ cap: 2 }), { deleted: 1, failed: 0 });
+  assert.deepEqual(await pruneUnverifiedAccounts({ cap: 2 }), { deleted: 1, failed: 0 });
   assert.equal(exists(c.user.id), false);
 });
 
@@ -290,7 +290,7 @@ test('one failure is logged by id (no email) and does not stop the others', asyn
   process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write;
   let r;
   try {
-    r = pruneUnverifiedAccounts({
+    r = await pruneUnverifiedAccounts({
       remove: (id) => {
         calls.push(id);
         if (id === b.user.id) throw new Error('boom');
@@ -308,7 +308,7 @@ test('one failure is logged by id (no email) and does not stop the others', asyn
   const line = written.join('');
   assert.match(line, new RegExp(b.user.id));
   assert.ok(!line.includes(b.user.email), 'no email in the log');
-  pruneUnverifiedAccounts(); // clean up
+  await pruneUnverifiedAccounts(); // clean up
 });
 
 test('cleanup sends no mail', async () => {
@@ -316,7 +316,7 @@ test('cleanup sends no mail', async () => {
   await unverified('Quiet', 9 * DAY);
   smtpOn();
   const before = mails.length;
-  assert.equal(pruneUnverifiedAccounts().deleted, 1);
+  assert.equal((await pruneUnverifiedAccounts()).deleted, 1);
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(mails.length, before);
   smtpOff();

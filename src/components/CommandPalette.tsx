@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { CircleCheck, Plus, Search } from 'lucide-react';
 import { PageKindIcon } from './PageKindIcon.tsx';
 import { formatKeys, isEnabled, useCommandList } from '../hooks/useShortcuts.ts';
-import { ui, useStore, toggleTask } from '../store.ts';
-import { get } from '../api.ts';
+import { ui, useStore, toggleTask, useTasks, useUnified, loadUnifiedTree } from '../store.ts';
+import { get, unifiedApi } from '../api.ts';
+import { platform } from '../platform/index.ts';
+import { WorkspaceChips } from '../pages/tasks/WorkspaceChips.tsx';
 import { ENTER, Kbd, MOD, Modal, keyLabel } from './ui.tsx';
 import type { SearchResult, Task } from '../../shared/types.ts';
 import { describeDue } from '../lib/format.ts';
 import { sectionPathLabel } from '../../shared/sections.ts';
+import { WorkspaceIcon } from './WorkspaceIcon.tsx';
 
 interface Item {
   key: string;
@@ -30,10 +33,55 @@ function highlightSnippet(s: string) {
   return s.split(/(«[^»]*»)/).map((part, i) => (part.startsWith('«') ? <mark key={i}>{part.slice(1, -1)}</mark> : part));
 }
 
+/** Search's own workspace filter (unified workspaces), remembered per device; [] = every workspace. */
+const SEARCH_WS_KEY = 'noteapp.searchWsFilter';
+function readSearchFilter(): string[] {
+  try {
+    const v = JSON.parse(platform.kv.get(SEARCH_WS_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 function PaletteInner() {
   const wsId = useStore((s) => s.wsId);
-  const tree = useStore((s) => s.tree);
-  const tasks = useStore((s) => s.tasks);
+  const localTree = useStore((s) => s.tree);
+  const allTasks = useTasks();
+  // Unified workspaces: search spans every workspace (narrowed by the chips); pages open in their own workspace.
+  const unified = useUnified((s) => s.unified === true);
+  const utree = useUnified((s) => s.tree);
+  const treeLoaded = useUnified((s) => s.treeLoaded);
+  const myWs = useStore((s) => s.workspaces);
+  const [wsFilter, setWsFilterState] = useState<string[]>(() => readSearchFilter().filter((id) => myWs.some((w) => w.id === id)));
+  const setWsFilter = (ids: string[]) => {
+    platform.kv.set(SEARCH_WS_KEY, JSON.stringify(ids));
+    setWsFilterState(ids);
+  };
+  useEffect(() => {
+    if (unified && !treeLoaded) void loadUnifiedTree().catch(() => {});
+  }, [unified, treeLoaded]);
+  const across = unified && !!utree;
+  // One tree-like view of what search can see: every workspace's notebooks (or only this workspace's on older servers).
+  const { tree, pageWs } = useMemo(() => {
+    if (!across || !utree) return { tree: localTree, pageWs: (_: string) => wsId ?? '' };
+    const nbWs = new Map<string, string>();
+    const notebooks = utree.workspaces.flatMap((w) => w.notebooks.map((n) => (nbWs.set(n.id, w.id), n)));
+    const secWs = new Map(utree.sections.map((s) => [s.id, nbWs.get(s.notebookId) ?? '']));
+    const pWs = new Map(utree.pages.map((p) => [p.id, secWs.get(p.sectionId) ?? '']));
+    const shown = (id: string) => !wsFilter.length || wsFilter.includes(pWs.get(id) ?? '');
+    return {
+      tree: { ...localTree, notebooks, sections: utree.sections, pages: utree.pages.filter((p) => shown(p.id)) },
+      pageWs: (id: string) => pWs.get(id) ?? wsId ?? '',
+    };
+  }, [across, utree, localTree, wsFilter, wsId]);
+  const wsNames = useMemo(() => new Map(myWs.map((w) => [w.id, w.name])), [myWs]);
+  const wsById = useMemo(() => new Map(myWs.map((w) => [w.id, w])), [myWs]);
+  const nameWs = across && myWs.length > 1 && wsFilter.length !== 1;
+  const tasks = useMemo(
+    () => (across && wsFilter.length ? Object.fromEntries(Object.entries(allTasks).filter(([, t]) => wsFilter.includes(t.workspaceId))) : allTasks),
+    [across, wsFilter, allTasks],
+  );
   const commands = useCommandList();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -44,10 +92,12 @@ function PaletteInner() {
   useEffect(() => {
     if (!q.trim()) return setRemote(null);
     const t = setTimeout(() => {
-      get<SearchResult>(`/workspaces/${wsId}/search?q=${encodeURIComponent(q)}`).then(setRemote).catch(() => {});
+      (unified ? unifiedApi.search(q, { workspaceIds: wsFilter.length ? wsFilter : null }) : get<SearchResult>(`/workspaces/${wsId}/search?q=${encodeURIComponent(q)}`))
+        .then(setRemote)
+        .catch(() => {});
     }, 150);
     return () => clearTimeout(t);
-  }, [q, wsId]);
+  }, [q, wsId, unified, wsFilter]);
 
   const go = (path: string) => () => {
     ui.closePalette();
@@ -61,13 +111,25 @@ function PaletteInner() {
       const n = tree.notebooks.find((x) => x.id === s?.notebookId);
       return sectionPathLabel(tree, sectionId, n?.name ?? '');
     };
-    const pageItem = (p: { id: string; title: string }, sub: React.ReactNode): Item => ({
-      key: `p${p.id}`,
-      icon: <PageKindIcon kind={tree.pages.find((x) => x.id === p.id)?.kind} size={16} />,
-      label: p.title || 'Untitled',
-      sub,
-      run: go(`/w/${wsId}/p/${p.id}`),
-    });
+    const pageItem = (p: { id: string; title: string; workspaceId?: string }, sub: React.ReactNode): Item => {
+      const ws = p.workspaceId ?? pageWs(p.id);
+      return {
+        key: `p${p.id}`,
+        icon: <PageKindIcon kind={tree.pages.find((x) => x.id === p.id)?.kind} size={16} />,
+        label: p.title || 'Untitled',
+        sub: nameWs && wsNames.get(ws) ? (
+          <>
+            <span className="palette-ws">
+              <WorkspaceIcon ws={wsById.get(ws)} size={13} /> {wsNames.get(ws)}
+            </span>{' '}
+            · {sub}
+          </>
+        ) : (
+          sub
+        ),
+        run: go(`/w/${ws}/p/${p.id}`),
+      };
+    };
     const taskItem = (t: Task): Item => ({
       key: `t${t.id}`,
       icon: <CircleCheck size={16} className={t.status === 'done' ? 'success' : ''} />,
@@ -134,7 +196,7 @@ function PaletteInner() {
         ],
       },
     ].filter((g) => g.items.length);
-  }, [q, tree, tasks, remote, wsId, commands]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, tree, tasks, remote, wsId, commands, pageWs, nameWs, wsNames, wsById]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flat = items.flatMap((g) => g.items);
   useEffect(() => setIndex(0), [q]);
@@ -168,6 +230,7 @@ function PaletteInner() {
           }}
         />
       </div>
+      {across && <WorkspaceChips value={wsFilter} onChange={setWsFilter} label="Search in" className="palette-ws-chips" />}
       <div className="palette-list" ref={listRef}>
         {items.map((g) => (
           <div key={g.title || 'x'}>

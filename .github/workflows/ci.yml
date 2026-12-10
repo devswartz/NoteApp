@@ -1,11 +1,15 @@
 name: CI
 
 # What runs when:
-#   pull_request   check ∥ docker ∥ e2e (2 shards in parallel) -> "e2e" summary. Nothing is published.
+#   pull_request   check ∥ docker ∥ e2e (4 shards in parallel) -> "e2e" summary. Nothing is published.
+#                  A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see `changes`) skips all
+#                  three; skipped jobs count as passed for the required checks.
 #   push to main   check ∥ docker -> publish :staging -> verify deploy. No e2e: the pull request that produced
 #                  the merge just ran it, so it would only repeat it.
 #   push of a tag  docker -> publish :prod -> verify deploy. No check and no e2e: a release tag points at a commit
 #                  main has already tested (and its docker build still has to pass before anything is published).
+#                  Only a tag pushed BY HAND gets here: release.yml (the normal way to release) promotes main's image
+#                  instead, and the tag it pushes with GITHUB_TOKEN starts no workflow.
 on:
   pull_request:
   push:
@@ -23,11 +27,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Does this pull request change anything but documentation? (Pushes: always "yes".) Docs-only = every changed file is
+  # under docs/, site/ (its own workflow), deploy/, or Markdown outside legal/ and the app's source folders (legal/*.md and
+  # any .md under src/ are bundled into the web app). A workflow change is never docs-only.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
+          # Anything outside docs/, site/ and deploy/ counts as code, except Markdown outside the app's folders.
+          code=$(printf '%s\n' "$files" | awk '/^(docs|site|deploy)\//{next} /^(legal|src|shared|server|public)\//{print;next} /\.md$/{next} NF{print}')
+          if [ -n "$code" ]; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
+          echo "Code changes:"; echo "${code:-  none: docs only, so check, docker and e2e are skipped}"
+
   # Require this job ("check") in branch protection for `main`.
-  # Skipped on tags: main already ran it for the same commit.
+  # Skipped on tags (main already ran it for the same commit) and on docs-only pull requests.
   check:
     name: check
-    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,15 +73,82 @@ jobs:
 
       - run: npm run typecheck
 
+      # Open-source policy (docs/licences.md): fails on a banned or unreviewed licence in shipped packages.
+      - run: npm run licences
+
+      # String catalog rule (docs/i18n.md): no new hard-coded user-facing strings.
+      - run: npm run i18n
+
       - run: npm test
 
       - run: npm run build
 
+  # The same unit/API suite on Postgres (DB_DRIVER=postgres: the better-sqlite3-compatible layer in
+  # server/platform/db/pg/), plus the Postgres cutover tooling (docs/design/postgres-cutover-runbook.md):
+  #   - TLS: sslmode=verify-full + sslrootcert from the URL, DATABASE_URL_FILE (scripts/pg-cutover/ci/tls-check.sh)
+  #   - rehearsal on a seeded database: snapshot → copy → counts + checksums → per-user API equivalence →
+  #     reverse copy to a fresh SQLite file → counts + checksums → API equivalence on that file
+  # Each test process gets its own throwaway schema, so files still run in parallel. Publish waits for it.
+  check-pg:
+    name: check (postgres)
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: pg
+          POSTGRES_DB: nvtest
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_DRIVER: postgres
+      DATABASE_URL: postgres://postgres:pg@127.0.0.1:5432/nvtest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Test suite on Postgres
+        run: npm test
+
+      - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)
+        run: bash scripts/pg-cutover/ci/tls-check.sh 55433
+
+      - name: Cutover rehearsal (copy, verify, API equivalence, reverse)
+        env:
+          T: node scripts/pg-cutover/cutover.mjs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cut"
+          C="$RUNNER_TEMP/cut"
+          DB_DRIVER=sqlite node --import tsx scripts/pg-cutover/seed-test-db.ts "$C/seed.db" | tail -1
+          $T check --schema rehearsal --expect-empty
+          $T snapshot --from "$C/seed.db" --to "$C/snapshot.db"
+          $T copy --sqlite "$C/snapshot.db" --schema rehearsal
+          $T verify --sqlite "$C/snapshot.db" --schema rehearsal --api
+          # A second copy without --replace must refuse (the target has data); with --replace it starts over.
+          if $T copy --sqlite "$C/snapshot.db" --schema rehearsal; then echo "::error::copy into a non-empty schema was not refused"; exit 1; fi
+          $T copy --sqlite "$C/snapshot.db" --schema rehearsal --replace | tail -2
+          $T verify --sqlite "$C/snapshot.db" --schema rehearsal | tail -2
+          $T reverse --schema rehearsal --out "$C/rollback.db"
+          $T api --sqlite "$C/rollback.db" --schema rehearsal
+
   # Builds the production image (no push) so Dockerfile breakage shows up on
   # the PR, not after merge. Layers are cached in the GitHub Actions cache.
-  # Runs on every event, tags included: publish waits for it.
+  # Runs on every event, tags included: publish waits for it. Skipped on docs-only pull requests.
   docker:
     name: docker
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -63,27 +161,39 @@ jobs:
           context: .
           platforms: linux/amd64
           push: false
+          load: true
+          tags: noteapp:ci
           build-args: GIT_SHA=${{ github.sha }}
           cache-from: |
             type=gha,scope=noteapp
             type=gha,scope=noteapp-ci
           cache-to: type=gha,mode=max,scope=noteapp-ci
 
+      # The cutover tool ships in the image and starts there (the runbook runs it with `docker compose run`).
+      - name: Cutover tool runs in the image
+        run: |
+          set -euo pipefail
+          docker run --rm noteapp:ci node scripts/pg-cutover/cutover.mjs > cutover-help.txt
+          head -5 cutover-help.txt
+          docker run --rm noteapp:ci sh -c 'mkdir -p /tmp/x && DB_FILE=/tmp/x/a.db node --import tsx --input-type=module -e "await import(\"./server/db.ts\")" && node scripts/pg-cutover/cutover.mjs snapshot --from /tmp/x/a.db --to /tmp/x/snap.db'
+
   # ---------------------------------------------------------------------------
-  # E2E — the Playwright suite (tests/e2e/), pull requests only, in two shards that run in
+  # E2E — the Playwright suite (tests/e2e/), pull requests only, in four shards that run in
   # parallel with `check` (it builds the app itself: playwright.config.ts' webServer runs
   # `npm run build && npm start`, so it doesn't wait for `check`). The "e2e" job below is the
-  # one status to require: it passes only if both shards did.
+  # one status to require: it passes only if every shard did. Four shards (two workers each) keep the slowest one near
+  # `check`'s length; with two, e2e was the PR's critical path (about 4 of its 5 minutes).
   # ---------------------------------------------------------------------------
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shard finish: a failure in one shouldn't hide the other's
       matrix:
-        shard: ['1/2', '2/2']
+        shard: ['1/4', '2/4', '3/4', '4/4']
     steps:
       - uses: actions/checkout@v4
 
@@ -130,27 +240,44 @@ jobs:
           done
           exit 1
 
-      - run: npx playwright test --shard=${{ matrix.shard }}
+      # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
+      - id: e2e
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
+        run: npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,github,json
+
+      # A test that failed and then passed on its retry (retries: 1 in CI) is "flaky": the shard stays green, but it is
+      # named in the job summary and as a warning, and its report (with the failed try's trace) is kept, so it gets fixed.
+      - name: Flaky tests
+        id: flaky
+        if: always() && steps.e2e.outcome != 'skipped'
+        run: node tests/e2e/flaky-summary.mjs e2e-results.json
 
       - name: Upload Playwright report
-        if: failure()
+        if: failure() || steps.flaky.outputs.flaky == 'true'
         uses: actions/upload-artifact@v4
         with:
           # Artifact names can't contain "/": one report per shard.
           name: playwright-report-shard-${{ strategy.job-index }}
-          path: playwright-report/
+          path: |
+            playwright-report/
+            e2e-results.json
           retention-days: 7
 
-  # The single "e2e" status (what branch protection can require): green only if every shard passed.
+  # The single "e2e" status (what branch protection can require): green only if every shard passed, or if the shards
+  # were skipped because the pull request changes only documentation.
   e2e:
     name: e2e
-    needs: e2e-shards
+    needs: [changes, e2e-shards]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: All shards passed
         run: |
+          if [ "${{ needs.changes.outputs.code }}" = "false" ] && [ "${{ needs.e2e-shards.result }}" = "skipped" ]; then
+            echo "Docs-only pull request: e2e skipped"; exit 0
+          fi
           if [ "${{ needs.e2e-shards.result }}" != "success" ]; then
             echo "::error::e2e shards: ${{ needs.e2e-shards.result }}"
             exit 1
@@ -158,22 +285,23 @@ jobs:
 
   # Publishes to GHCR only after the checks passed. main -> :staging + :sha-<short>;
   # tag vX.Y.Z -> :vX.Y.Z + :prod. See .github/workflows/publish.yml.
-  # On a tag `check` is skipped on purpose (main tested that commit), so skipped counts as passed there only;
+  # On a tag `check` and `check-pg` are skipped on purpose (main tested that commit), so skipped counts as passed there only;
   # on main it must have succeeded. There is no e2e on pushes.
   publish:
     name: publish
-    needs: [check, docker]
+    needs: [check, check-pg, docker]
     if: >-
       github.event_name == 'push' && !cancelled() &&
       needs.docker.result == 'success' &&
-      (needs.check.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check.result == 'skipped'))
+      (needs.check.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check.result == 'skipped')) &&
+      (needs.check-pg.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check-pg.result == 'skipped'))
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/publish.yml
 
-  # After an image is published, the homelab's update timer (deploy/systemd) should pull it
-  # within about 5 minutes. Fail loudly if the server doesn't report the new build, so a
+  # After an image is published, the homelab's update timer (deploy/systemd, every minute) should pull it
+  # within a minute or two. Fail loudly if the server doesn't report the new build, so a
   # release can't quietly leave prod (or staging) behind the apps.
   verify-deploy:
     name: verify deploy

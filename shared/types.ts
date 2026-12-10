@@ -79,6 +79,129 @@ export interface Workspace {
   name: string;
   role: Role;
   createdAt: string;
+  /** Where new notebooks and standalone tasks land by default (servers with the "unified" feature). */
+  isDefault?: boolean;
+  /**
+   * The workspace's icon (migration 033, shared/workspaceIcons.ts): a preset id ("folder", "home", "briefcase",
+   * "church", "school", "team", "heart", "star") or "emoji:<emoji>". null or absent (older servers) = "folder".
+   */
+  icon?: string | null;
+  /** The icon's colour, "#rrggbb"; null or absent = neutral (no colour). */
+  iconColor?: string | null;
+}
+
+// ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──
+
+/** A notebook grant role (migration 029): view < edit < manage. */
+export type GrantRole = 'view' | 'edit' | 'manage';
+/** Who a notebook grant is for: a person, a team (and its subteams' members), or everyone in the workspace. */
+export type GrantPrincipalKind = 'user' | 'team' | 'workspace';
+
+export interface NotebookGrant {
+  principalKind: GrantPrincipalKind;
+  principalId: string;
+  role: GrantRole;
+  /** The person's, team's or workspace's name (GET responses only). */
+  name?: string | null;
+}
+
+/** GET/PUT/POST/DELETE /notebooks/:id/grants. */
+export interface NotebookGrants {
+  notebookId: string;
+  workspaceId: string;
+  createdBy: string;
+  /** The stored compatibility flag old clients read. */
+  visibility: Visibility;
+  grants: NotebookGrant[];
+}
+
+/** A notebook in GET /tree: a Notebook plus the caller's effective role and whether anyone else can see it. */
+export interface TreeNotebook extends Notebook {
+  myRole: GrantRole;
+  /** Nobody else in the workspace can open it (the "only you" icon). */
+  onlyMe: boolean;
+}
+
+/** Owners and admins only: a notebook of the workspace they have no grant on. Name and owner, never content (decision 3). */
+export interface OtherNotebook {
+  id: string;
+  name: string;
+  color: string;
+  createdBy: string;
+  createdByName: string | null;
+}
+
+/** GET /tree: everything the user can see, across all their workspaces, grouped by workspace. */
+export interface UnifiedTree {
+  defaultWorkspaceId: string | null;
+  /** The user's own order of their workspaces (ids; null = never set: clients keep the device's order). Migration 033. */
+  workspaceOrder?: string[] | null;
+  /** In the order of GET /workspaces. */
+  workspaces: (Workspace & { notebooks: TreeNotebook[]; otherNotebooks?: OtherNotebook[] })[];
+  /** Sections and pages of every notebook above (each carries its notebookId / sectionId). */
+  sections: Section[];
+  pages: PageMeta[];
+  trashedPages: { id: string; title: string }[];
+}
+
+// ── Account-wide change feed: GET /api/changes (docs/design/account-feed.md, server/feed.ts) ──
+
+/** A workspace as the feed carries it: the header of one GET /tree workspace, without its notebooks. */
+export type FeedWorkspace = Workspace & { isDefault: boolean };
+
+/** One record that changed, as it is now for the caller. */
+export type FeedEntry = { seq: number; workspaceId: string } & (
+  | { kind: 'workspace'; id: string; op: 'upsert'; data: FeedWorkspace }
+  | { kind: 'notebook'; id: string; op: 'upsert'; data: TreeNotebook }
+  | { kind: 'section'; id: string; op: 'upsert'; data: Section }
+  | { kind: 'page'; id: string; op: 'upsert'; data: PageMeta }
+  | { kind: 'task'; id: string; op: 'upsert'; data: Task }
+  | { kind: FeedKind; id: string; op: 'remove'; data?: undefined }
+);
+export type FeedKind = 'workspace' | 'notebook' | 'section' | 'page' | 'task';
+
+/** One page of GET /api/changes. */
+export interface FeedPage {
+  /** Opaque: pass as `since` next time. */
+  cursor: string;
+  /** More waits: ask again at once with `cursor`. Loop on this, not on the number of entries. */
+  hasMore: boolean;
+  /** In ascending seq; each record at most once per page. */
+  changes: FeedEntry[];
+}
+
+/** GET /workspaces/:id/notebooks/all (owners/admins): every notebook, its owner and grants; never content (decision 3). */
+export interface AdminNotebook {
+  id: string;
+  name: string;
+  color: string;
+  createdBy: string;
+  /** The caller has a grant (can open it). */
+  mine: boolean;
+  inTrash: boolean;
+  grants: NotebookGrant[];
+}
+
+/** POST /workspaces/:id/members: who to add, plus Teams and notebooks to give on joining (unified workspaces). */
+export interface WorkspaceInviteInput {
+  email: string;
+  role?: Role;
+  teamIds?: string[];
+  notebooks?: { id: string; role: GrantRole }[];
+}
+
+/** POST /workspaces/:id/members result. */
+export interface WorkspaceInviteResult {
+  status: 'added' | 'invited';
+  emailed: boolean;
+  inviteUrl?: string;
+}
+
+/** GET /api/health. `features` lists optional server capabilities ("unified": the account-wide calls). */
+export interface Health {
+  ok: boolean;
+  version: string;
+  features?: string[];
 }
 
 /** A workspace member as other members see them (verification status is private to the account). */
@@ -240,6 +363,11 @@ export interface Task {
   parentId: string | null;
   /** The task's team (independent of the assignee's teams). */
   teamId: string | null;
+  /**
+   * Who sees it while it is standalone (no page): the whole workspace, its team ('team', subteams included), or
+   * only its creator and assignee ('private'). A task on a page follows the page. Absent from older servers.
+   */
+  audience?: TaskAudience;
   /** Tag ids, in no particular order. */
   tagIds: string[];
   /** Who last set the assignee; null while unassigned. Set by the server. */
@@ -250,6 +378,15 @@ export interface Task {
    * from older servers.
    */
   checklist?: { done: number; total: number } | null;
+  /**
+   * The canvas box its line is in on its page (migration 032, docs/design/task-model.md §1); null when it has no
+   * line there or no page. The page document is the truth; this is a cache for the Tasks views. Absent from older servers.
+   */
+  boxId?: string | null;
+  /** A task without a line on a page that has notes of its own (GET /tasks/:id/notes). Absent from older servers. */
+  hasNotes?: boolean;
+  /** The task a duplicate was made from (POST /tasks/duplicate). Absent from older servers. */
+  copiedFrom?: string | null;
   completedAt: string | null;
   completedBy: string | null;
   createdAt: string;
@@ -258,9 +395,12 @@ export interface Task {
   locked?: boolean;
 }
 
+export type TaskAudience = 'workspace' | 'team' | 'private';
+
 export type TaskPatch = Partial<
   Pick<
     Task,
+    | 'audience'
     | 'title'
     | 'description'
     | 'status'
@@ -304,9 +444,17 @@ export interface TaskViewQuery {
   filters: Record<string, unknown>;
   sort: string;
   group: string;
+  /** The view it starts from: today, upcoming, my, all or team (absent: all). */
+  base?: string;
+  /** list (calendar comes later). */
+  layout?: string;
+  /** Finished tasks are listed too. */
+  showCompleted?: boolean;
+  /** The manual order (sort "manual"): top-level task ids, at most 1500. */
+  order?: string[];
 }
 
-/** A saved view of All Tasks (GET /workspaces/:id/task-views): the caller's own plus shared ones. */
+/** A saved task view (GET /workspaces/:id/task-views): the caller's own plus shared ones. */
 export interface TaskView {
   id: string;
   workspaceId: string;
@@ -333,6 +481,8 @@ export interface SearchResult {
     sectionName: string;
     /** Full location, e.g. "Notebook › Section › Subsection". */
     path: string;
+    /** The page's workspace (servers with the "unified" feature; absent before). */
+    workspaceId?: string;
   }[];
   tasks: (Task & { snippet?: string })[];
 }
@@ -411,7 +561,37 @@ export interface CommentThread {
   comments: Comment[];
 }
 
-export type NotificationKind = 'mention' | 'assigned' | 'shared' | 'comment' | 'reminder' | 'invite' | 'other';
+export type NotificationKind = 'mention' | 'assigned' | 'shared' | 'comment' | 'reminder' | 'invite' | 'access_request' | 'other';
+
+export type AccessRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
+
+/** A request to open a notebook (POST /access-requests; migration 033). */
+export interface AccessRequest {
+  id: string;
+  notebookId: string;
+  notebookName: string;
+  notebookColor: string | null;
+  workspaceId: string;
+  workspaceName: string;
+  requesterId: string;
+  requesterName: string;
+  /** For the people deciding (not sent back to the requester). */
+  requesterEmail?: string;
+  /** The role asked for (optional), then the role given on approval. */
+  role: 'view' | 'edit' | 'manage' | null;
+  message: string;
+  status: AccessRequestStatus;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  /** The caller can approve or decline it now (pending, and they hold Manage). */
+  canDecide: boolean;
+  /** The caller asked for it. */
+  mine: boolean;
+  /** POST /access-requests: an open request already existed and was returned (nobody notified again). */
+  deduped?: boolean;
+}
 
 /** An in-app notification (the bell inbox). */
 export interface AppNotification {
@@ -465,7 +645,15 @@ export type ServerEvent =
   /** The server can't replay what was missed: reload tree, tasks and members. */
   | { type: 'resync' }
   /** A page was locked (server/locks.ts): drop every copy of it on this device (offline cache, open editor). */
-  | { type: 'page-locked'; workspaceId: string; pageId: string };
+  | { type: 'page-locked'; workspaceId: string; pageId: string }
+  /** A Flow graph changed (server/flow/service.ts): refetch it if open and `version`/`layoutVersion` is newer. */
+  | { type: 'flow'; workspaceId: string; graphId: string; version: number; layoutVersion: number; deleted?: true }
+  /** Someone's access to a notebook changed (grants API): refetch the tree. Sent only to the people affected. */
+  | { type: 'grants'; workspaceId: string; notebookId: string }
+  /** An access request (migration 033) was approved, declined or withdrawn. Sent to its requester and deciders only. */
+  | { type: 'access-request'; id: string; status: AccessRequestStatus }
+  /** The user's own workspace order changed on another device (PUT /me/workspace-order). Sent to that user only. */
+  | { type: 'workspace-order'; order: string[] };
 
 /**
  * Envelope on the /api/events WebSocket. `seq` increases per server process;
@@ -506,6 +694,14 @@ export interface NotificationSettings {
   digestEnabled: boolean;
   /** HH:mm local time to send the digest. */
   digestTime: string;
+  /** Push for @mentions (migration 036). */
+  pushMentions: boolean;
+  /** Push for notebooks and pages set to "All activity" (migration 036). Off by level too: only 'all' ever pushes. */
+  pushFollowed: boolean;
+  /** Catch up on/off (migration 036). Off: nothing collected or shown, no return summary, nothing counted. */
+  catchUp: boolean;
+  /** The return summary toast ("2 mentions · 14 changes in 3 notebooks") on/off, on every device (migration 036). */
+  catchUpToast: boolean;
 }
 
 /** Quiet hours for one workspace: reminders inside the window wait until it ends. HH:mm local; start > end wraps midnight. */
@@ -522,7 +718,8 @@ export interface PushSubscriptionInput {
 }
 
 /** One entry of a workspace's Trash (GET /workspaces/:id/trash): a page, section or notebook that was deleted. */
-export type TrashKind = 'page' | 'section' | 'notebook';
+/** 'task': a task deleted on its own (with its subtasks); tasks on a trashed page go with the page's entry. */
+export type TrashKind = 'page' | 'section' | 'notebook' | 'task';
 
 export interface TrashItem {
   kind: TrashKind;
@@ -541,6 +738,8 @@ export interface TrashItem {
   /** How many pages and (sub)sections went with it. */
   pages: number;
   sections: number;
+  /** How many tasks went with it: a page's (or section's, notebook's) tasks, or a task's subtasks. */
+  tasks?: number;
 }
 
 /** AI connector permissions (server/oauth/). notes:write implies notes:read. */

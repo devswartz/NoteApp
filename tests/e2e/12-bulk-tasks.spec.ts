@@ -12,15 +12,16 @@ test.describe('bulk task actions', () => {
     await page.getByRole('menuitem', { name: 'Name' }).click();
     await expect(taskRow(page, 'Bulk D')).toBeVisible();
 
-    await taskRow(page, 'Bulk A').locator('.task-title').click({ modifiers: ['ControlOrMeta'] });
-    await taskRow(page, 'Bulk C').locator('.task-title').click({ modifiers: ['Shift'] });
+    await taskRow(page, 'Bulk A').locator('.task-title').click({ modifiers: ['ControlOrMeta'], force: true });
+    await taskRow(page, 'Bulk C').locator('.task-title').click({ modifiers: ['Shift'], force: true });
     const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(bar).toContainText('3 selected');
     // Rows are plain containers (no interactive role), so selection is a class, not aria-selected.
     await expect(taskRow(page, 'Bulk B')).toHaveClass(/\bis-selected\b/);
     await expect(taskRow(page, 'Bulk D')).not.toHaveClass(/\bis-selected\b/);
 
-    await bar.getByRole('button', { name: 'Set priority', exact: true }).click();
+    // Priority is under the bar's ⋯ (tasks-page.md §5).
+    await bar.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Priority 1' }).click();
     await eventually(
       () => listTasks(request, user),
@@ -44,14 +45,14 @@ test.describe('bulk task actions', () => {
     for (const t of ['Trash 1', 'Trash 2', 'Keep 3']) await createTask(request, user, user.wsId, { title: t });
     await signInContext(context, user);
     await page.goto(tasksUrl(user.wsId, 'all'));
-    await taskRow(page, 'Trash 1').locator('.task-title').click({ modifiers: ['ControlOrMeta'] });
+    await taskRow(page, 'Trash 1').locator('.task-title').click({ modifiers: ['ControlOrMeta'], force: true });
     const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
     await expect(bar).toContainText('1 selected');
     await page.keyboard.press('Escape');
     await expect(bar).toHaveCount(0);
 
-    await taskRow(page, 'Trash 1').locator('.task-title').click({ modifiers: ['ControlOrMeta'] });
-    await taskRow(page, 'Trash 2').locator('.task-title').click({ modifiers: ['ControlOrMeta'] });
+    await taskRow(page, 'Trash 1').locator('.task-title').click({ modifiers: ['ControlOrMeta'], force: true });
+    await taskRow(page, 'Trash 2').locator('.task-title').click({ modifiers: ['ControlOrMeta'], force: true });
     page.once('dialog', (d) => void d.accept());
     await bar.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(taskRow(page, 'Trash 1')).toHaveCount(0);

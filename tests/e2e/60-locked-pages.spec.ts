@@ -1,7 +1,7 @@
 // Locked pages (server/locks.ts, src/components/LockedNotes.tsx): set the locked-notes password while locking a page,
 // relock, unlock from the lock screen, remove the lock; another member never sees the page while it is locked.
 import { expect, test, type Page } from '@playwright/test';
-import { api, createPage, createTeam, createUser, firstEditor, openPage, pageUrl, signInContext } from './helpers.ts';
+import { api, createPage, createTeam, createUser, firstEditor, getGrants, openNotebookShare, openPage, pageUrl, signInContext } from './helpers.ts';
 
 const LOCK_PW = 'locked-e2e-pw';
 
@@ -16,7 +16,7 @@ test('set password → lock → relock → unlock → remove lock; another membe
   const ws = await createTeam(request, owner, [{ user: other, role: 'admin' }], 'Lock Team');
   // Only a page nobody else can see can be locked: a page in a shared notebook offers it disabled, with the reason.
   const team = await createPage(request, owner, { wsId: ws, notebook: 'Team notes', page: 'Team page' });
-  const { pageId } = await createPage(request, owner, { wsId: ws, notebook: 'Journal', page: 'Secret plans', visibility: 'private' });
+  const { pageId, notebookId } = await createPage(request, owner, { wsId: ws, notebook: 'Journal', page: 'Secret plans', visibility: 'private' });
   await signInContext(context, owner);
 
   await openPage(page, ws, team.pageId);
@@ -48,6 +48,15 @@ test('set password → lock → relock → unlock → remove lock; another membe
   await op.goto(pageUrl(ws, pageId));
   await expect(op.getByRole('heading', { name: 'Page not found' })).toBeVisible();
   await expect(op.locator('.sb-row.page-row', { hasText: 'Secret plans' })).toHaveCount(0);
+
+  // While it holds a locked page, the notebook can't be shared: the Share dialog says why and nothing changes.
+  const share = await openNotebookShare(page);
+  await share.getByRole('combobox', { name: 'Add people or Teams' }).fill('Max');
+  await share.getByRole('option', { name: /Max Member/ }).click();
+  await share.getByRole('button', { name: 'Save' }).click();
+  await expect(share.getByRole('alert')).toContainText('locked page');
+  await share.getByRole('button', { name: 'Cancel' }).click();
+  expect((await getGrants(request, owner, notebookId)).grants).toHaveLength(1);
 
   // Lock now: the lock screen, with the title and nothing of the content.
   await (await pageMenu(page)).getByRole('menuitem', { name: 'Lock now' }).click();

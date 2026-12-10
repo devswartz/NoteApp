@@ -189,3 +189,38 @@ test('notifications per recipient are capped per minute', async () => {
   assert.equal(delivered, MAX_PER_MINUTE);
   assert.equal((await inbox(bob)).items.length, MAX_PER_MINUTE);
 });
+
+test('the bell re-checks access when read: revoked grants, Trash and leaving the workspace hide old notifications', async () => {
+  const { ann, bob, cat, pageId, notebookId } = await team();
+  const say = (page: string) => app.call('POST', `/pages/${page}/comments`, ann.token, { threadId: crypto.randomUUID(), quote: 'q', body: `secret ${mention(bob)} ${mention(cat)}` });
+  await say(pageId);
+  const sec2 = (await app.call('POST', `/notebooks/${notebookId}/sections`, ann.token, { name: 'S2' })).data.id;
+  const page2 = (await app.call('POST', `/sections/${sec2}/pages`, ann.token, { title: 'Second' })).data.id as string;
+  await say(page2);
+  assert.equal((await inbox(bob)).unread, 2);
+
+  // Bob's grant goes (the notebook turns private): both old notifications go, items and count.
+  await app.call('PATCH', `/notebooks/${notebookId}`, ann.token, { visibility: 'private' });
+  let b = await inbox(bob);
+  assert.deepEqual([b.items.length, b.unread], [0, 0]);
+  assert.ok(!JSON.stringify(b).includes('secret'));
+  await app.call('PATCH', `/notebooks/${notebookId}`, ann.token, { visibility: 'shared' });
+  assert.equal((await inbox(bob)).unread, 2, 'back once access is back');
+
+  // The page goes to Trash; then its section.
+  assert.equal((await app.call('DELETE', `/pages/${pageId}`, ann.token)).status, 200);
+  b = await inbox(bob);
+  assert.deepEqual([b.items.length, b.unread], [1, 1]);
+  assert.equal((await app.call('DELETE', `/sections/${sec2}`, ann.token)).status, 200);
+  b = await inbox(bob);
+  assert.deepEqual([b.items.length, b.unread], [0, 0]);
+
+  // Removed from the workspace: nothing about its pages.
+  const c0 = (await inbox(cat)).items.length;
+  assert.equal(c0, 0, 'both pages are in Trash for Cat too');
+  const { ann: a2, bob: b2, pageId: p2 } = await team();
+  await app.call('POST', `/pages/${p2}/comments`, a2.token, { threadId: crypto.randomUUID(), body: `hi ${mention(b2)}` });
+  assert.equal((await inbox(b2)).unread, 1);
+  assert.equal((await app.call('DELETE', `/workspaces/${a2.wsId}/members/${b2.user.id}`, a2.token)).status, 200);
+  assert.equal((await inbox(b2)).unread, 0);
+});

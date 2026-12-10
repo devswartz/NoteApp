@@ -3,6 +3,13 @@
 // That server runs with ADMIN_EMAILS=feedback-admin@e2e.test, which is where feedback is delivered.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { PASSWORD, signInContext, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
+// page.route() can't see requests from a page a service worker controls (Chromium sends them through the worker),
+// and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
+test.use({ serviceWorkers: 'block' });
+
+// page.route can't see requests from a page the service worker controls (it claims fresh pages once installed), so
+// a stubbed /api/feedback would race the worker and reach the real server: run these without it.
+test.use({ serviceWorkers: 'block' });
 
 const ADMIN = 'feedback-admin@e2e.test';
 

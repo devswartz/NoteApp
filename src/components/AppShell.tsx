@@ -16,9 +16,13 @@ import { TaskDetail } from './TaskDetail.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { OfflineBanner, ShortcutsHelp } from './Overlays.tsx';
+import { TaskPlaceDialogHost } from './TaskPlaceDialog.tsx';
 import { useIsMobile } from './ui.tsx';
 import { platform } from '../platform/index.ts';
 import { AppRibbon } from './shell/SectionRibbons.tsx';
+import { loadUnifiedTree, useUnified } from '../store/unified.ts';
+import { sidebar } from './shell/sidebarState.ts';
+import { useShared } from './sharing/sharedPages.ts';
 
 /** True while a modal-like overlay is open; plain shortcuts pause then. */
 const overlayOpen = () => {
@@ -26,7 +30,10 @@ const overlayOpen = () => {
   return s.paletteOpen || !!s.quickAdd || !!s.taskDetailId || s.shortcutsOpen;
 };
 
-/** Layout for everything inside a workspace. */
+/**
+ * Layout for everything inside a workspace. With unified workspaces `:wsId` is the workspace of what is open (a
+ * notebook or page of another workspace simply opens under its own route; there is no switching).
+ */
 export function AppShell() {
   const { wsId } = useParams() as { wsId: string };
   const workspaces = useStore((s) => s.workspaces);
@@ -39,6 +46,7 @@ export function AppShell() {
     if (valid) selectWorkspace(wsId).catch(errorToast);
   }, [wsId, valid]);
 
+  useUnifiedTree();
   useShellCommands(wsId);
   useEffect(syncThemePref, []); // the shell's storage is ready now (see store/ui.ts)
   useShortcutListener(overlayOpen);
@@ -68,6 +76,7 @@ export function AppShell() {
       </div>
       {isMobile && <MobileTabBar wsId={wsId} />}
       <TaskDetail />
+      <TaskPlaceDialogHost />
       <QuickAdd />
       <CommandPalette />
       <ShortcutsHelp />
@@ -76,6 +85,24 @@ export function AppShell() {
       <FeedbackHost />
     </div>
   );
+}
+
+/**
+ * Unified workspaces: load GET /tree (every notebook in every workspace) for the notebook dropdown, cross-workspace
+ * favourites and recents; live events keep it current (src/store/events.ts). Favourites and recent pages that are
+ * gone from it (deleted, access removed, left the workspace) are dropped.
+ */
+function useUnifiedTree() {
+  const userId = useStore((s) => s.user?.id);
+  const tree = useUnified((s) => s.tree);
+  const shared = useShared((s) => (s.loaded ? s.pages : null));
+  useEffect(() => {
+    if (userId) void loadUnifiedTree().catch(() => {});
+  }, [userId]);
+  useEffect(() => {
+    if (!tree || !shared) return;
+    sidebar.prune(new Set([...tree.pages.map((p) => p.id), ...shared.map((p) => p.id)]));
+  }, [tree, shared]);
 }
 
 /**

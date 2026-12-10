@@ -46,6 +46,23 @@
 .block-handle-grip:active { cursor: grabbing; }
 .ProseMirror .ProseMirror-selectednode:not(img):not(.task-ref) { outline: 2px solid var(--accent-soft); border-radius: 4px; }
 .ProseMirror-dropcursor, .prosemirror-dropcursor-block { background: var(--accent) !important; }
+/* Dragging a line (lineDrop.ts): one indicator at the exact place and indent, with a hint when the line goes under another. */
+.line-drop-indicator {
+  position: fixed; z-index: 1000; height: 2px; margin-top: -1px; pointer-events: none;
+  background: var(--accent); border-radius: 1px;
+}
+.line-drop-indicator::before {
+  content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--bg-elevated, #fff); box-sizing: border-box;
+}
+.line-drop-hint {
+  position: absolute; right: 0; bottom: 5px; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; line-height: 18px; color: #fff; background: var(--accent); box-shadow: var(--shadow-sm);
+}
+.is-line-dragging .ProseMirror-dropcursor, .is-line-dragging .prosemirror-dropcursor-block { display: none !important; }
+/* Touch: a task's grip is always there to drag (no hover), and dragging it never scrolls the page. */
+@media (hover: none) { .task-ref-inner > .drag-handle { opacity: 0.45; touch-action: none; } }
+.ProseMirror.is-touch-dragging { touch-action: none; user-select: none; }
 /* The taskRef node has its own grip; hide its inline one when the block handle is active. */
 @media (hover: none) { .block-handle { display: none; } }
 
@@ -208,6 +225,10 @@
 .link-field { display: flex; align-items: center; gap: 4px; }
 .link-label { flex: 0 0 56px; font-size: 12px; opacity: 0.7; }
 .link-input { flex: 1; min-width: 0; }
+.link-field[hidden] { display: none; }
+.link-current { padding: 2px 4px 4px; }
+.link-pages { display: flex; flex-direction: column; max-height: min(264px, 40vh); overflow-y: auto; margin-top: 2px; border-top: 1px solid var(--border); padding-top: 4px; }
+.link-pages .page-link-item { padding: 5px 8px; }
 
 /* ───────── Tables ───────── */
 .table-bar .bm-sep { align-self: center; }
@@ -467,3 +488,82 @@
   .page-panel.is-sheet .panel-tabs button { min-height: 44px; padding: 0 14px; }
   .page-panel.is-sheet .panel-head .icon-btn { min-width: 44px; min-height: 44px; }
 }
+
+/* ───────── Task model phase 3: cut, bulk selection, link chips, subtasks vs checklists ───────── */
+/* Cut (Excel-style): the line and its notes wait, faded with a dashed outline, until pasted or Esc. */
+.task-ref.is-cut { opacity: 0.45; }
+.task-ref.is-cut > .task-ref-inner { outline: 1.5px dashed var(--text-muted); outline-offset: -1px; }
+/* Picked for the bulk bar. */
+.task-ref.is-picked > .task-ref-inner { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+/* The select box sits in the margin where the drag handle is (hidden while selecting), left of the round tick. */
+.task-ref.is-selecting > .task-ref-inner > .drag-handle { display: none; }
+.task-ref-pick {
+  position: absolute; left: -22px; top: 8px;
+  width: 16px; height: 16px; border-radius: 4px;
+  border: 1.5px solid var(--border-strong); background: var(--bg); color: transparent;
+  display: inline-grid; place-items: center; cursor: pointer; padding: 0; touch-action: none;
+}
+.task-ref-pick:hover { border-color: var(--accent); }
+.task-ref-pick.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* Phones (selection mode): round checks, like the Tasks page. */
+.task-ref.has-notes > .task-ref-inner > .task-ref-pick { left: -44px; }
+/* Phones (selection mode): a round check in place of the tick, like the Tasks page. */
+@media (max-width: 760px) {
+  .task-ref-pick, .task-ref.has-notes > .task-ref-inner > .task-ref-pick { position: static; flex: none; border-radius: 50%; width: 22px; height: 22px; margin-top: 4px; }
+  .task-ref.is-selecting > .task-ref-inner > .task-check { display: none; }
+  .task-ref-inner .task-ref-open.task-ref-add-subtask { display: none; } /* the task panel has Subtasks; the line stays short */
+}
+.task-ref-more, .task-ref-add-subtask { opacity: 0; }
+.task-ref-inner:hover :is(.task-ref-more, .task-ref-add-subtask), .task-ref-inner:focus-within :is(.task-ref-more, .task-ref-add-subtask) { opacity: 1; }
+@media (hover: none) { .task-ref-more { opacity: 1; } }
+.task-ref-subs { font-size: var(--text-xs, 12px); color: var(--text-2); font-variant-numeric: tabular-nums; gap: 3px; }
+.task-ref-subs.is-complete { color: var(--success, var(--text-2)); }
+
+/* Subtasks are tasks: the round tick, chips, their own line. Checklist items are light lines in the notes: a small square
+   box, smaller muted text, no chips. The two must never look alike. */
+.task-ref.is-subtask > .task-ref-inner { min-height: 32px; }
+.task-ref.is-subtask > .task-ref-inner > .task-check { width: 16px; height: 16px; margin-top: 4px; }
+.task-ref-children ul[data-type='taskList'] li { gap: 6px; font-size: 0.92em; color: var(--text-2); }
+.task-ref-children ul[data-type='taskList'] li > label { margin-top: 0.28em; }
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox'] {
+  appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; border-radius: 3px;
+  border: 1.5px solid var(--text-muted); background: transparent; display: inline-grid; place-items: center; cursor: pointer;
+}
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox']:checked { background: var(--text-muted); border-color: var(--text-muted); }
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox']:checked::after {
+  content: ''; width: 6px; height: 3px; border: solid #fff; border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg);
+}
+
+/* "Copy link" chips: the task's tick and title inline, like a page link. */
+.ProseMirror .task-link { display: inline; }
+.task-link-inner {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 5px 0 3px; border-radius: 999px; vertical-align: baseline;
+  background: var(--bg-subtle); border: 1px solid var(--border); line-height: 1.5; font-size: 0.95em;
+}
+.task-link.is-selected .task-link-inner { background: var(--accent-soft); border-color: var(--accent); }
+.task-link-check {
+  width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--text-muted); background: transparent; color: transparent;
+  display: inline-grid; place-items: center; padding: 0; cursor: pointer;
+}
+.task-link-check.is-done { background: var(--accent); border-color: var(--accent); color: #fff; }
+.task-link-title { border: 0; background: none; padding: 0; color: var(--text); cursor: pointer; font: inherit; }
+.task-link-title:hover { text-decoration: underline; }
+.task-link.is-done .task-link-title { text-decoration: line-through; color: var(--text-muted); }
+.task-link.is-missing .task-link-title { color: var(--text-muted); cursor: default; }
+
+/* The note's bulk bar: one line on desktop; on a phone it sits above the tab bar and drops the words. */
+.note-bulk-all { margin-left: 6px; }
+.note-bulk-done { margin-left: 6px; }
+.note-bulk-bar.is-empty .bulk-count { font-weight: 500; color: var(--text-2); }
+
+/* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line has its select box; a click or
+   tap anywhere on the line toggles it (its title, tick and chips don't take the press: TaskRef.tsx). */
+.task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner .task-ref-title { cursor: pointer; }
+.task-ref.is-select-mode > .task-ref-inner .task-ref-title { user-select: none; -webkit-user-select: none; caret-color: transparent; }
+@media (hover: none), (max-width: 760px) {
+  .task-ref.is-select-mode > .task-ref-inner { min-height: 44px; -webkit-tap-highlight-color: transparent; }
+}
+
+/* "Show completed tasks" off for this page (the Task menu): completed lines (and their notes) are hidden. */
+.hide-done-tasks .ProseMirror .task-ref.is-done { display: none; }
+/* Phones: the Tasks page's bar (src/styles/tasks.css): Complete · Due · Assign · Move · More, icons over words. */

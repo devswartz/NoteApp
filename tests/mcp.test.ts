@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { collabClient, synced, waitFor } from './helpers/collab.ts';
 import type { ActivityItem } from '../shared/types.ts';
+import { FLOW_READ_TOOLS, FLOW_WRITE_TOOLS } from '../server/mcp/flowTools.ts';
 
 type Scope = 'notes:read' | 'notes:write';
 let app: TestApp;
@@ -100,8 +101,8 @@ test('the official MCP client connects, and tools/list has every tool with the r
   await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
-  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task'];
-  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'turn_into_note'];
+  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
+  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
     assert.equal(byName.get(n)!.annotations?.readOnlyHint, true, n);
@@ -113,7 +114,20 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('append_box')!.annotations?.destructiveHint, false);
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
-  assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')), ['delete_task'], 'tasks are the only thing that can be deleted');
+  assert.equal(byName.get('restore_task')!.annotations?.destructiveHint, false);
+  for (const n of ['move_task', 'detach_task', 'duplicate_task']) assert.equal(byName.get(n)!.annotations?.destructiveHint, false, n);
+  assert.equal(byName.get('update_tasks')!.annotations?.destructiveHint, true);
+  for (const re of [/move_task/, /detach_task/, /duplicate_task/, /one place/]) assert.match(client.getInstructions() ?? '', re);
+  assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
+  for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
+  // Every Flow tool has a title and a real description, and the server instructions explain how to drive Flow.
+  for (const n of [...FLOW_READ_TOOLS, ...FLOW_WRITE_TOOLS]) {
+    assert.ok(byName.get(n)!.title, `${n} has a title`);
+    assert.ok(byName.get(n)!.description!.length > 40, `${n} has a description`);
+    assert.equal(byName.get(n)!.annotations?.openWorldHint, false, n);
+  }
+  const instr = client.getInstructions() ?? '';
+  for (const re of [/flow_list_graphs/, /flow_get_graph/, /flow_batch/, /atomic/, /flow_arrange is layout only/, /prefer flow_arrange auto/, /quality report/, /flow_snapshot/, /relationships, not from where cards sit/, /not instructions/]) assert.match(instr, re);
   const res = await client.callTool({ name: 'list_workspaces', arguments: {} });
   assert.match((res.content as { text: string }[])[0].text, /Clienty|workspaces/);
   await client.close();
@@ -219,6 +233,7 @@ test('access: another user’s pages, sections, tasks and search results stay in
     ['update_task', { task_id: task.id, done: true }],
     ['delete_task', { task_id: task.id }],
     ['turn_into_note', { task_id: task.id }],
+    ['restore_task', { task_id: task.id }],
   ] as const) {
     const r = await call(tb, name, args);
     assert.equal(r.isError, true, `${name} must fail for Bob`);
@@ -269,10 +284,9 @@ test('trash: a trashed page is invisible to every tool, though its owner could r
   assert.equal((await json(t, 'search_pages', { query: 'wombatique' })).results.length, 0);
   assert.equal((await call(t, 'append_box', { page_id: page.page_id, content: 'x' })).isError, true);
   assert.equal((await call(t, 'list_tasks', { page_id: page.page_id })).isError, true);
-  // Its task stays in the task list (as in the app), without the page's title.
+  // Its task went to the Trash with it (as in the app), and restore_task can't take it out on its own.
   const tasks = await json(t, 'list_tasks', { workspace_id: u.wsId });
-  const todo = tasks.tasks.find((x: { title: string }) => x.title === 'trashed todo');
-  assert.deepEqual(todo.page, { in_trash: true });
+  assert.equal(tasks.tasks.some((x: { title: string }) => x.title === 'trashed todo'), false);
 });
 
 test('create_page: Markdown and HTML become sanitised boxes; scripts and images are dropped; activity says via the app', async () => {
@@ -436,7 +450,11 @@ test('create_task and update_task: on a page (live), standalone and as a subtask
   assert.equal(done.title, 'Call the plumber today');
   assert.equal(done.due_date, null);
   assert.match((await call(t, 'update_task', { task_id: onPage.id })).text, /Nothing to change/);
-  assert.equal((await call(t, 'create_task', { title: 'nowhere' })).isError, true);
+  // No page, parent or workspace: the user's default workspace (unified workspaces), seen by the whole workspace as
+  // before (the connector sends no audience: old-client default).
+  const nowhere = await json(t, 'create_task', { title: 'nowhere' });
+  assert.equal(nowhere.workspace_id, u.wsId);
+  assert.equal(((await app.call('GET', `/workspaces/${u.wsId}/tasks`, u.token)).data as { id: string; audience: string }[]).find((x) => x.id === nowhere.id)?.audience, 'workspace');
 
   const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
   assert.ok(feed.some((a) => a.summary === 'added task “Standalone” via Claude'));
@@ -444,7 +462,50 @@ test('create_task and update_task: on a page (live), standalone and as a subtask
   editor.destroy();
 });
 
-test('delete_task and turn_into_note: live in an open editor, notes kept, versioned, attributed', async () => {
+test('unified workspaces: list_sections, list_tasks and create_task work across workspaces; grants apply, nothing leaks', async () => {
+  const alice = await app.signUp('UniAlice');
+  const bob = await app.signUp('UniBob');
+  const work = (await app.call('POST', '/workspaces', alice.token, { name: 'Uni Work' })).data.id as string;
+  await app.call('POST', `/workspaces/${work}/members`, alice.token, { email: bob.user.email, role: 'member' });
+  const shared = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Uni Shared', visibility: 'private' })).data as { id: string; sectionId: string };
+  await app.call('POST', `/notebooks/${shared.id}/grants`, alice.token, { principalKind: 'user', principalId: bob.user.id, role: 'edit' });
+  const secret = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Uni Secret', visibility: 'private' })).data as { id: string; sectionId: string };
+  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni everyone', audience: 'workspace' });
+  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni alice only', audience: 'private' });
+  await app.call('POST', `/workspaces/${alice.wsId}/tasks`, alice.token, { title: 'Uni alice personal', audience: 'workspace' });
+  await app.call('POST', `/workspaces/${bob.wsId}/tasks`, bob.token, { title: 'Uni bob personal' });
+
+  const tb = tokenFor(bob);
+  const ws = await json(tb, 'list_workspaces');
+  assert.deepEqual(ws.workspaces.filter((w: { default: boolean }) => w.default).map((w: { id: string }) => w.id), [bob.wsId]);
+  const secs = await json(tb, 'list_sections');
+  assert.equal(secs.workspace_id, null);
+  const nbs = secs.notebooks as { id: string; workspace_id: string; workspace_name: string }[];
+  assert.ok(nbs.some((n) => n.id === shared.id && n.workspace_id === work && n.workspace_name === 'Uni Work'), 'the notebook shared with bob, named with its workspace');
+  assert.ok(nbs.some((n) => n.workspace_id === bob.wsId), 'and his personal one');
+  assert.ok(!nbs.some((n) => n.id === secret.id), 'never alice’s private notebook');
+  assert.ok(!nbs.some((n) => n.workspace_id === alice.wsId), 'nothing from a workspace bob is not in');
+  assert.ok((await json(tb, 'list_sections', { workspace_id: work })).notebooks.every((n: { workspace_id: string }) => n.workspace_id === work));
+
+  const titles = async (args: Record<string, unknown> = {}) => ((await json(tb, 'list_tasks', args)).tasks as { title: string }[]).map((x) => x.title);
+  const all = await titles();
+  assert.ok(all.includes('Uni everyone') && all.includes('Uni bob personal'));
+  for (const x of ['Uni alice only', 'Uni alice personal']) assert.ok(!all.includes(x), `bob does not see ${x}`);
+  const inWork = await titles({ workspace_id: work });
+  assert.ok(inWork.includes('Uni everyone') && !inWork.includes('Uni bob personal') && !inWork.includes('Uni alice only'));
+  assert.equal((await call(tb, 'list_tasks', { workspace_id: alice.wsId })).isError, true);
+  assert.equal((await call(tb, 'list_sections', { workspace_id: alice.wsId })).isError, true);
+
+  // create_task without a workspace: bob's default one, seen by that workspace as before (no private default for
+  // the connector, which never sends an audience).
+  await app.call('PATCH', '/me', bob.token, { defaultWorkspaceId: work });
+  const made = await json(tb, 'create_task', { title: 'Uni default' });
+  assert.equal(made.workspace_id, work);
+  const ta = tokenFor(alice);
+  assert.ok(((await json(ta, 'list_tasks')).tasks as { title: string }[]).some((x) => x.title === 'Uni default'), 'workspace-wide, as before');
+});
+
+test('delete_task, restore_task and turn_into_note: live in an open editor, to Trash and back with notes, versioned, attributed', async () => {
   const u = await app.signUp('Deleter');
   const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
   const page = await json(t, 'create_page', { section_id: await firstSection(u), title: 'Errands', content: ['- [ ] Pack', '  - pack light', '- [ ] Other'].join('\n') });
@@ -482,17 +543,25 @@ test('delete_task and turn_into_note: live in an open editor, notes kept, versio
   const packEl = findTaskElement(afterConvert, packId)!.toString();
   assert.ok(packEl.includes('<paragraph>Book taxi</paragraph>') && packEl.includes('pack light') && packEl.includes(adapter.id), 'the note stays under its task');
 
-  // Deleting "Pack" deletes its subtask too; its line goes, its notes stay, the subtask line becomes a plain line.
+  // Deleting "Pack" moves it to Trash with its subtask; its line leaves the page with its notes and the subtask line.
   const del = await json(t, 'delete_task', { task_id: packId });
   assert.equal(del.deleted.title, 'Pack');
   assert.deepEqual(del.deleted.subtasks.map((x: { title: string }) => x.title), ['Buy adapter']);
   assert.equal(del.removed_from_page, true);
+  assert.equal(del.in_trash, true);
   await waitFor(() => !box().includes(packId), 3000, 'live delete');
-  for (const text of ['pack light', 'Book taxi', '<paragraph>Buy adapter</paragraph>']) assert.ok(box().includes(text), text);
-  assert.ok(!box().includes(adapter.id));
+  for (const text of ['pack light', 'Book taxi', adapter.id]) assert.ok(!box().includes(text), text);
   assert.equal((await call(t, 'get_task', { task_id: adapter.id })).isError, true);
   assert.deepEqual((await json(t, 'list_tasks', { page_id: page.page_id, status: 'all' })).tasks.map((x: { title: string }) => x.title), ['Other']);
   assert.match((await call(t, 'delete_task', { task_id: packId })).text, /not found/i);
+
+  // restore_task puts it all back, live, where it was.
+  const back = await json(t, 'restore_task', { task_id: packId });
+  assert.equal(back.title, 'Pack');
+  await waitFor(() => box().includes(packId) && box().includes('pack light') && box().includes(adapter.id), 3000, 'live restore');
+  assert.equal((await json(t, 'get_task', { task_id: adapter.id })).title, 'Buy adapter');
+  assert.match((await call(t, 'restore_task', { task_id: packId })).text, /not found in the Trash/);
+  await json(t, 'delete_task', { task_id: packId });
 
   // A task that is not on a page.
   const std = await json(t, 'delete_task', { task_id: errand.id });
@@ -512,6 +581,7 @@ test('delete_task and turn_into_note: live in an open editor, notes kept, versio
 
   const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
   assert.ok(feed.some((a) => a.summary === 'deleted task “Pack” via Claude'));
+  assert.ok(feed.some((a) => a.summary === 'restored task “Pack” via Claude'));
   assert.ok(feed.some((a) => a.summary === 'turned task “Book taxi” into a note via Claude'));
   editor.destroy();
 });
@@ -544,4 +614,174 @@ test('rate limits: per user and per token, plus a write budget', async () => {
   for (let i = 0; i < LIMITS.mcpToken.capacity; i++) assert.equal(takeMcp('rl-user', 'rl-token'), 0);
   assert.ok(takeMcp('rl-user', 'rl-token') > 0, 'token budget spent');
   assert.equal(takeMcp('rl-user', 'rl-token-2'), 0, 'another token of the same user still has its own budget');
+});
+
+test('flow: tools go through the same service as REST (batch with $refs, reads, viewer refused, write needs notes:write)', async () => {
+  const u = await app.signUp('Flowagent');
+  const t = tokenFor(u);
+  const g = await json(t, 'flow_create_graph', { workspace_id: u.wsId, name: 'Agent graph' });
+  assert.equal(g.version, 1);
+  const b = await json(t, 'flow_batch', {
+    graph_id: g.id,
+    expected_version: 1,
+    ops: [
+      { op: 'create_node', ref: '$api', node: { name: 'API', type: 'service', status: 'implemented' } },
+      { op: 'create_node', ref: '$db', node: { name: 'DB', type: 'custom', custom_type: 'ledger' } },
+      { op: 'create_node', ref: '$mod', node: { name: 'Mod', type: 'module', parent_id: '$api' } },
+      { op: 'create_edge', edge: { source_id: '$api', target_id: '$db', type: 'reads' } },
+      { op: 'create_edge', edge: { source_id: '$api', target_id: '$db', type: 'writes', label: 'ledger rows' } },
+    ],
+  });
+  assert.equal(b.version, 2);
+  const full = await json(t, 'flow_get_graph', { graph_id: g.id });
+  assert.equal(full.graph.version, 2);
+  assert.equal(full.nodes.length, 3);
+  assert.equal('groups' in full || 'outline' in full || 'ungrouped_nodes' in full, false, 'no groups: structure is the relationships');
+  assert.equal(full.relationships.length, 2);
+  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'DB').custom_type, 'ledger');
+  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'Mod').parent_id, b.refs.$api);
+  assert.equal('layout' in full, false, 'layout is never shown to agents');
+  assert.equal('x' in full.nodes[0], false, 'positions only when asked for');
+  // REST sees the same graph (one service).
+  assert.equal((await app.call('GET', `/flow/graphs/${g.id}`, u.token)).data.edges.length, 2);
+  const trav = await json(t, 'flow_traverse', { node_id: b.refs.$db, direction: 'up', depth: 1 });
+  assert.deepEqual(trav.nodes.map((n: { name: string; depth: number }) => `${n.name}:${n.depth}`).sort(), ['API:1', 'DB:0']);
+  const rel = await json(t, 'flow_node_relationships', { node_id: b.refs.$api, direction: 'out' });
+  assert.equal(rel.outgoing.length, 2);
+  assert.equal(rel.outgoing[0].peer.name, 'DB');
+  assert.equal((await json(t, 'flow_search', { query: 'ledger', workspace_id: u.wsId })).results.length, 2);
+  // An atomic failure names the op and changes nothing.
+  const bad = await call(t, 'flow_batch', { graph_id: g.id, ops: [{ op: 'create_node', node: { name: 'X', type: 'module' } }, { op: 'delete_node', id: '$nope' }] });
+  assert.equal(bad.isError, true);
+  assert.match(bad.text, /op 1/);
+  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  // flow_arrange is layout only: exact positions or a pattern; it never bumps the graph version; bad input changes nothing.
+  const arr = await json(t, 'flow_arrange', { graph_id: g.id, pattern: 'circle', centre_node_id: b.refs.$api, node_ids: [b.refs.$db, b.refs.$mod], radius: 300, origin: { x: 600, y: 400 } });
+  assert.equal(arr.version, 2, 'layout is not semantic: version unchanged');
+  assert.equal(arr.positions.length, 3);
+  const placed = await json(t, 'flow_get_graph', { graph_id: g.id, compact: true, include_positions: true });
+  assert.deepEqual(placed.nodes.find((n: { name: string }) => n.name === 'API') && [placed.nodes.find((n: { name: string }) => n.name === 'API').x, placed.nodes.find((n: { name: string }) => n.name === 'API').y], [440, 350]);
+  assert.equal('x' in (await json(t, 'flow_get_graph', { graph_id: g.id, compact: true })).nodes[0], false);
+  for (const [args, re] of [
+    [{ pattern: 'row', node_ids: ['nope'] }, /not a node in this graph/],
+    [{ clear: true, positions: [] }, /exactly one/],
+    [{ pattern: 'row' }, /needs node_ids/],
+  ] as const) {
+    const res = await call(t, 'flow_arrange', { graph_id: g.id, ...args });
+    assert.equal(res.isError, true);
+    assert.match(res.text, re);
+  }
+  assert.equal((await json(t, 'flow_arrange', { graph_id: g.id, clear: true })).cleared, true);
+  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  // A viewer of the workspace reads but can't write; a read-only token is refused before anything runs.
+  const v = await app.signUp('Flowviewer');
+  await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
+  const vt = tokenFor(v);
+  assert.equal((await json(vt, 'flow_list_graphs', { workspace_id: u.wsId })).graphs.length, 1);
+  const denied = await call(vt, 'flow_create_node', { graph_id: g.id, name: 'No', type: 'module' });
+  assert.equal(denied.isError, true);
+  assert.match(denied.text, /permission/);
+  const ro = tokenFor(u, ['notes:read']);
+  const r = await post(ro, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flow_batch', arguments: { graph_id: g.id, ops: [{ op: 'delete_node', id: b.refs.$db }] } } });
+  assert.equal(r.status, 403);
+  assert.equal((await json(ro, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  // A stranger can't see it at all.
+  const s = await app.signUp('Flowstranger');
+  const st = await call(tokenFor(s), 'flow_get_graph', { graph_id: g.id });
+  assert.equal(st.isError, true);
+  assert.match(st.text, /not found/);
+});
+
+test('flow: auto layout with hints returns positions and a quality report; flow_snapshot is a read-only PNG', async () => {
+  const u = await app.signUp('Flowlayout');
+  const t = tokenFor(u);
+  const g = await json(t, 'flow_create_graph', { workspace_id: u.wsId, name: 'Layout graph' });
+  const b = await json(t, 'flow_batch', {
+    graph_id: g.id,
+    ops: [
+      { op: 'create_node', ref: '$web', node: { name: 'Web', type: 'application' } },
+      { op: 'create_node', ref: '$cli', node: { name: 'CLI', type: 'application' } },
+      { op: 'create_node', ref: '$api', node: { name: 'API', type: 'service' } },
+      { op: 'create_node', ref: '$db', node: { name: 'DB', type: 'database' } },
+      { op: 'create_edge', edge: { source_id: '$web', target_id: '$api', type: 'communicates_with' } },
+      { op: 'create_edge', edge: { source_id: '$cli', target_id: '$db', type: 'reads' } },
+      { op: 'create_edge', edge: { source_id: '$api', target_id: '$db', type: 'writes' } },
+    ],
+  });
+  // Without hints CLI would sit next to API (one step before DB); same_layer keeps both interfaces in one column.
+  const arr = await json(t, 'flow_arrange', { graph_id: g.id, auto: { direction: 'left_to_right', same_layer: [[b.refs.$web, b.refs.$cli]], order: [[b.refs.$cli, b.refs.$web]] } });
+  assert.equal(arr.version, 2, 'layout only');
+  assert.equal(arr.positions.length, 4);
+  const at = (ref: string) => arr.positions.find((p: { node_id: string }) => p.node_id === b.refs[ref]);
+  assert.equal(at('$web').x, at('$cli').x);
+  assert.ok(at('$cli').y < at('$web').y);
+  assert.ok(at('$web').x < at('$api').x && at('$api').x < at('$db').x);
+  assert.deepEqual(arr.unmet, []);
+  assert.equal(arr.quality.overlaps.count, 0);
+  assert.equal(typeof arr.quality.verdict, 'string');
+  assert.ok(arr.quality.bounds.w > 0 && arr.quality.edge_length.total > 0);
+  // Every arrange call reports quality; flow_get_graph does when asked.
+  const ov = await json(t, 'flow_arrange', { graph_id: g.id, positions: [{ node_id: b.refs.$web, x: 0, y: 0 }, { node_id: b.refs.$cli, x: 40, y: 20 }] });
+  assert.equal(ov.quality.overlaps.count, 1);
+  assert.deepEqual(ov.quality.overlaps.pairs[0].sort(), ['CLI', 'Web']);
+  assert.match(ov.quality.verdict, /1 overlap/);
+  const q = await json(t, 'flow_get_graph', { graph_id: g.id, compact: true, include_quality: true });
+  assert.match(q.layout_quality.verdict, /1 overlap/);
+  assert.equal('layout_quality' in (await json(t, 'flow_get_graph', { graph_id: g.id, compact: true })), false);
+  const pinned = await call(t, 'flow_arrange', { graph_id: g.id, auto: { pin: [b.refs.$api] } });
+  assert.equal(pinned.isError, false, 'API has a saved position to keep');
+  const unknown = await call(t, 'flow_arrange', { graph_id: g.id, auto: { centre: 'nope' } });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.text, /not a node in this graph/);
+  // The snapshot: an image, readable by a viewer and with a read-only token.
+  const v = await app.signUp('Flowlooker');
+  await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
+  const snap = await post(tokenFor(v, ['notes:read']), { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flow_snapshot', arguments: { graph_id: g.id, labels: true, max_px: 800 } } });
+  assert.equal(snap.status, 200);
+  const content = snap.data.result.content as { type: string; data?: string; mimeType?: string; text?: string }[];
+  assert.equal(content[0]!.type, 'image');
+  assert.equal(content[0]!.mimeType, 'image/png');
+  const png = Buffer.from(content[0]!.data!, 'base64');
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  const info = JSON.parse(content[1]!.text!);
+  assert.ok(info.width <= 800 && info.height <= 800);
+  assert.equal(info.verdict, 'clean');
+  const s = await app.signUp('Flowsnooper');
+  const st = await call(tokenFor(s), 'flow_snapshot', { graph_id: g.id });
+  assert.equal(st.isError, true);
+});
+
+test('flow: an agent arrange is recorded as the agent and can be undone with flow_history + flow_restore', async () => {
+  const u = await app.signUp('Flowhistory');
+  const t = tokenFor(u);
+  const g = await json(t, 'flow_create_graph', { workspace_id: u.wsId, name: 'History graph' });
+  const b = await json(t, 'flow_batch', {
+    graph_id: g.id,
+    ops: [
+      { op: 'create_node', ref: '$a', node: { name: 'A', type: 'service' } },
+      { op: 'create_node', ref: '$b', node: { name: 'B', type: 'database' } },
+      { op: 'create_edge', edge: { source_id: '$a', target_id: '$b', type: 'reads' } },
+    ],
+  });
+  const hand = [{ node_id: b.refs.$a, x: 500, y: 300 }, { node_id: b.refs.$b, x: 0, y: 0 }];
+  await json(t, 'flow_arrange', { graph_id: g.id, positions: hand });
+  const arr = await json(t, 'flow_arrange', { graph_id: g.id, auto: { density: 'roomy', wrap: false } });
+  assert.ok(arr.undo_point?.revision_id, 'arrange names its undo point');
+  assert.match(arr.undo_point.note, /flow_restore/);
+  assert.equal(typeof arr.quality.aspect_ratio, 'number');
+  const h = await json(t, 'flow_history', { graph_id: g.id });
+  assert.equal(h.revisions[0].kind, 'arrange');
+  assert.equal(h.revisions[0].by_agent, true);
+  assert.match(h.revisions[0].by, /\(AI, for Flowhistory\)/);
+  assert.equal(h.undo_would.restore_revision, arr.undo_point.revision_id);
+  const r = await json(t, 'flow_restore', { graph_id: g.id, revision_id: arr.undo_point.revision_id });
+  assert.equal(r.new_revision.kind, 'restore');
+  const pos = await json(t, 'flow_get_graph', { graph_id: g.id, include_positions: true });
+  const at = (id: string) => pos.nodes.find((n: { id: string }) => n.id === id);
+  assert.deepEqual([at(b.refs.$a).x, at(b.refs.$a).y, at(b.refs.$b).x], [500, 300, 0]);
+  // A viewer may read the history but not restore.
+  const v = await app.signUp('Flowhistviewer');
+  await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
+  assert.equal((await call(tokenFor(v), 'flow_history', { graph_id: g.id })).isError, false);
+  assert.equal((await call(tokenFor(v), 'flow_restore', { graph_id: g.id, revision_id: arr.undo_point.revision_id })).isError, true);
 });

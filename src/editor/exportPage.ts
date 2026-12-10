@@ -9,6 +9,7 @@ import { sanitizeContent } from './urls.ts';
 import { resolveListStarts } from '../../shared/listMarker.ts';
 import { canvasMarkdownBody, withHeadlessEditor, type CanvasHandle } from './canvasDoc.ts';
 import { editorIsEmpty } from './taskGate.ts';
+import { hasPrintouts } from '../../shared/printout.ts';
 
 /**
  * Hand a generated file to the user. The platform adapter has no "save file" yet,
@@ -57,6 +58,26 @@ export async function exportMarkdown(source: Editor | CanvasHandle, pageId: stri
  */
 export function printPage() {
   void import('../print/print.ts').then((m) => m.printWithChoice());
+}
+
+/**
+ * Export → PDF, the same output as Print (Settings → Printing → Page titles applies to both). A page holding only
+ * PDF printouts (docs/design/pdf-printout.md) downloads them flattened, ready to send: exactly the imported pages at
+ * their original sizes with the ink and text on them, no title. A page with text opens the print dialog ("Save as
+ * PDF"): its text first, then each printout page on a sheet of its own size.
+ */
+export async function exportPdf(canvas: CanvasHandle | null, pageId: string) {
+  const m = await import('../print/print.ts');
+  if (!canvas || !hasPrintouts(canvas.doc) || m.openPageHasText()) {
+    const show = await m.chooseTitles('Export');
+    if (show !== null) await m.printCurrentPage(show);
+    return;
+  }
+  const title = useStore.getState().tree.pages.find((p) => p.id === pageId)?.title || 'Untitled';
+  toast('Preparing the PDF…');
+  const { exportPrintoutPdf } = await import('../printout/exportPage.ts');
+  const bytes = await exportPrintoutPdf(canvas.doc, title, canvas.placedSurface?.() ?? null);
+  await platform.saveFile(fileName(title, 'pdf'), new Blob([bytes as BlobPart], { type: 'application/pdf' }));
 }
 
 /** Print only the selected text or the picked boxes, with the page's title on top. */

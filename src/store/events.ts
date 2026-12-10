@@ -7,13 +7,18 @@ import { set, st } from './state.ts';
 import { loadMembers, loadTags, loadTeams, loadTree, loadWorkspaces } from './workspace.ts';
 import { savedViewsChanged } from '../pages/tasks/savedViews.ts';
 import { loadTasks, removeTaskLocal, upsertTask } from './tasks.ts';
+import { unifiedResync, unifiedTaskChanged, unifiedTaskDeleted, unifiedTreeChanged } from './unified.ts';
 import type { EventMessage, ServerEvent } from '../../shared/types.ts';
 import { commentsChanged } from '../editor/collabComments.ts';
 import { loadUserTemplates } from '../editor/userTemplates.ts';
 import { receiveNotification } from '../components/sharing/inbox.ts';
+import { refreshCatchUpCount, useCatchUp } from '../components/sharing/catchup.ts';
 import { activityChanged } from '../components/sharing/ActivityFeed.tsx';
 import { isSharedPage, loadSharedPages, sharedTaskDeleted, sharedTaskEvent } from '../components/sharing/sharedPages.ts';
 import { toast } from './toasts.ts';
+import { accessRequestEvent } from './accessRequests.ts';
+import { applyServerWorkspaceOrder } from './workspaceOrder.ts';
+import { sidebar } from '../components/shell/sidebarState.ts';
 
 let socket: WebSocket | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -25,9 +30,18 @@ let cursor: { boot: string; seq: number } | null = null;
 let healthyTimer: ReturnType<typeof setTimeout> | null = null;
 const HEALTHY_AFTER_MS = 10_000;
 const debounced = new Map<string, ReturnType<typeof setTimeout>>();
+/** Catch up's count refresh after `activity` events: once per 30 s at most (a throttle, so steady activity still refreshes). */
+let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
 function debounce(key: string, fn: () => void, ms = 250) {
   clearTimeout(debounced.get(key));
   debounced.set(key, setTimeout(fn, ms));
+}
+
+/** Notivelo Flow (src/flow/events.ts) listens here; Flow loads lazily, so nothing is imported for it. */
+type FlowEvent = Extract<ServerEvent, { type: 'flow' }>;
+let flowListener: ((ev: FlowEvent | { type: 'resync' }) => void) | null = null;
+export function setFlowListener(fn: typeof flowListener) {
+  flowListener = fn;
 }
 
 export function disconnectEvents() {
@@ -103,6 +117,8 @@ function schedule() {
 
 /** Reload everything the event channel feeds (after a gap we can't replay). */
 function resync() {
+  flowListener?.({ type: 'resync' });
+  unifiedResync(); // the cross-workspace tree and task list, when in use (src/store/unified.ts)
   void loadWorkspaces();
   void loadSharedPages();
   if (!st().wsId) return;
@@ -117,6 +133,7 @@ function resync() {
 
 function handle(ev: ServerEvent) {
   const { wsId } = st();
+  unifiedEvent(ev);
   switch (ev.type) {
     case 'resync':
       resync();
@@ -152,10 +169,12 @@ function handle(ev: ServerEvent) {
       break;
     case 'activity':
       if (ev.workspaceId === wsId) debounce('activity', activityChanged, 500);
+      // Catch up's quiet tab count: at most every 30 s, never on each event.
+      if (useCatchUp.getState().enabled && !catchUpTimer) catchUpTimer = setTimeout(() => ((catchUpTimer = undefined), void refreshCatchUpCount()), 30_000);
       break;
     case 'notification':
       receiveNotification(ev.notification);
-      if (ev.notification.kind === 'mention' || ev.notification.kind === 'shared' || ev.notification.kind === 'assigned')
+      if (ev.notification.kind === 'mention' || ev.notification.kind === 'shared' || ev.notification.kind === 'assigned' || ev.notification.kind === 'access_request')
         toast(ev.notification.title);
       break;
     case 'page-locked':
@@ -169,6 +188,49 @@ function handle(ev: ServerEvent) {
       break;
     case 'workspaces':
       debounce('ws', () => void loadWorkspaces());
+      break;
+    case 'flow':
+      flowListener?.(ev);
+      break;
+    case 'grants':
+      // My access to a notebook changed (unified workspaces): the per-workspace tree too.
+      if (ev.workspaceId === wsId) debounce('tree', () => void loadTree(), 400);
+      break;
+    case 'access-request':
+      accessRequestEvent(ev.id);
+      break;
+    case 'workspace-order':
+      applyServerWorkspaceOrder(ev.order);
+      break;
+  }
+}
+
+/**
+ * Unified workspaces: the socket carries events from every workspace the user is in. The handlers above apply the
+ * open workspace's (the workspace of what is open, src/components/AppShell.tsx); an event of another workspace never
+ * touches the open view (its notebooks, tree and members stay as they are), while the cross-workspace state below
+ * takes events from every workspace, so the notebook dropdown, favourites and recents update without a reload.
+ * Losing the open workspace (`workspaces` → loadWorkspaces) sends AppShell back to `/`, which opens the default one.
+ *
+ * Events from every workspace the user is in keep the cross-workspace state current
+ * (src/store/unified.ts; each is a no-op until that state is loaded). Unknown event types stay ignored.
+ */
+function unifiedEvent(ev: ServerEvent) {
+  switch (ev.type) {
+    case 'task':
+      unifiedTaskChanged(ev.task);
+      break;
+    case 'task-deleted':
+      unifiedTaskDeleted(ev.id);
+      break;
+    case 'tree':
+    case 'grants':
+    case 'workspaces':
+      unifiedTreeChanged();
+      break;
+    case 'page-locked':
+      unifiedTreeChanged(100);
+      sidebar.forgetRecent(ev.pageId); // recents span every workspace: a locked page leaves them wherever it is
       break;
   }
 }

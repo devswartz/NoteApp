@@ -1,0 +1,2 @@
+# The root .gitignore ignores every "data" folder (local databases); server/data/ is source: the repositories.
+!/data/

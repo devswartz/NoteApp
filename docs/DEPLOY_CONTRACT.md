@@ -5,7 +5,8 @@ This is the fixed interface between the code in this repo and the homelab that r
 ## Images
 - Registry: `ghcr.io/devswartz/noteapp`
 - `:staging` (and `:sha-<shortsha>`) is published by CI on every merge to `main`.
-- `:vX.Y.Z` and `:prod` are published by CI when a `vX.Y.Z` git tag is pushed.
+- `:vX.Y.Z` and `:prod` are published by the **Release** workflow, which copies the already-tested `:sha-<shortsha>` image (same digest as `:staging` at that commit; `docs/RELEASING.md`), or by CI when a `vX.Y.Z` git tag is pushed by hand. Either way `:prod` moves and `/api/health` reports the commit SHA, as before.
+- The homelab polls GHCR (`noteapp-update@<env>.timer`: every minute in the template since 2026-12-07, was 5 minutes; the homelab applies it, `deploy/README.md`). Nothing in GitHub calls into the homelab.
 - The package may be private; the homelab pulls using a GitHub token that has `read:packages`.
 - Single image, `linux/amd64`. One container runs everything: the API, the real-time collaboration server, the static web app and the reminder worker.
 
@@ -25,7 +26,9 @@ This is the fixed interface between the code in this repo and the homelab that r
 | `NODE_ENV` | yes | `production` |
 | `PUBLIC_URL` | yes | `https://app.notiveloapp.com` (staging: `https://staging.notiveloapp.com`) |
 | `REDIRECT_HOSTS` | no | Old host names of this server, comma-separated (no scheme). A browser page load (GET/HEAD of an app page) arriving on one gets a `301` to the same path on `PUBLIC_URL`; `/api`, the WebSockets, `/uploads`, `/mcp`, `/oauth`, `/.well-known` and static files keep working there, for app builds that still call the old host. Use after a domain move (`docs/DOMAIN_MOVE.md`). |
+| `FLOW_HOST` | no | Host name for Notivelo Flow (e.g. `flow.notiveloapp.com`; no scheme). A browser page load arriving on it gets a `302` to `PUBLIC_URL/flow/<path>` (Flow is the `/flow` route of the web app, so sign-in is shared); `/api`, the WebSockets, `/mcp` and static files keep working there. Unset = no redirect (`/flow` works on the app host regardless). Needs a tunnel ingress for the host pointing at the same service as the app host, Access off (`server/flowHost.ts`, `docs/flow/DESIGN.md` §8). |
 | `DATA_DIR` | no | default `/data` |
+| `APP_NAME` | no | Product name, default `Notivelo` (`shared/config.ts`). At run time it names the server's side: emails, the MCP server's name and title, the public page footer, the OAuth User-Agent. The web bundle takes it at build time (`APP_NAME=… npm run build`, passed on as `VITE_APP_NAME`), as do the page title and the desktop app's product name. |
 | `JWT_SECRET` | yes | 64+ random bytes, different per environment |
 | `SMTP_HOST` | yes for email | `email-smtp.<region>.amazonaws.com` (AWS SES SMTP interface) |
 | `SMTP_PORT` | no | `587` (STARTTLS) |
@@ -52,6 +55,7 @@ If email or push settings are missing, the app still starts and logs a warning; 
 ## Hostnames
 - Production: `app.notiveloapp.com`
 - Staging: `staging.notiveloapp.com`
+- Flow (optional, `FLOW_HOST`): `flow.notiveloapp.com` (staging: `flow-staging.notiveloapp.com`), same container as the app host; it only redirects page loads to `/flow`.
 - Both go through a Cloudflare Tunnel. **The app's port must not be reachable any other way** (bind it to localhost or the Docker network, or publish it only to the cloudflared host behind a host firewall; never open to the LAN or internet), because rate limiting trusts `CF-Connecting-IP` when `TRUST_PROXY_HEADER=cf`.
 - **Cloudflare Access must be off**, because the desktop and mobile apps call the API directly; the app does its own auth.
 
@@ -62,4 +66,5 @@ If email or push settings are missing, the app still starts and logs a warning; 
 - These and the auth rate limits (`server/ratelimit.ts`) are in-memory, per process, and reset on restart. `RATE_LIMIT=off` disables them all: **for local testing only, never on a real environment**.
 
 ## Backups
-- The SQLite DB is backed up with `sqlite3 .backup` or Litestream (never by copying the file while the app is running), together with `/data/files/`, to a destination off the box.
+- **Prod** runs on Postgres (pg-prod CT119, database `productivity`, schema `notivelo`, since 2026-12-09). Two backups: the pg-prod host dump (nightly 02:30, `/mnt/storage/proxmox-backups/pg-prod/`, kept 14 days) and CT115's `noteapp_backup.sh` (04:20: `pg_dump -Fc -n notivelo` plus `files/`, `/mnt/noteapp-backups/prod/daily/`, kept 14 daily / 8 weekly). Restore steps: `docs/design/postgres-cutover-runbook.md`, *Backups and restore*.
+- **Staging** still runs on SQLite. Its DB is backed up with `sqlite3 .backup` or Litestream (never by copying the file while the app is running), together with `/data/files/`, to a destination off the box.

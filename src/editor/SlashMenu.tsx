@@ -25,6 +25,7 @@ import {
   ListOrdered,
   Minus,
   Paperclip,
+  FileText,
   Quote,
   Table,
   Type,
@@ -169,9 +170,20 @@ export const SLASH_ITEMS: SlashItem[] = [
     },
   },
   {
+    title: 'PDF printout',
+    description: 'Put the pages of a PDF on the page, to sign or fill in',
+    keywords: 'pdf printout print form sign signature document insert file',
+    icon: <FileText size={18} />,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      // Loaded on use: this menu's items are also read by Node tests, which can't load the app's store.
+      void import('../printout/insert.ts').then((m) => m.pickPrintout());
+    },
+  },
+  {
     title: 'Link',
-    description: `Link to a web page (or select text and press ${keyLabel(MOD, 'K')})`,
-    keywords: 'url href hyperlink web',
+    description: `Link to a web address or a page (or select text and press ${keyLabel(MOD, 'K')})`,
+    keywords: 'url href hyperlink web page',
     icon: <Link2 size={18} />,
     run: (e, r) => {
       e.chain().focus().deleteRange(r).run();
@@ -245,6 +257,9 @@ export function filterSlash(query: string, items: SlashItem[] = SLASH_ITEMS): Sl
 
 export const SlashCommand = Extension.create({
   name: 'slashCommand',
+  // Ahead of the list-indent keymaps (smartLists 200, task notes 300): with the menu open, Tab picks (like Enter) and
+  // must not indent; Shift+Tab does nothing.
+  priority: 1000,
   addProseMirrorPlugins() {
     return [
       Suggestion<SlashItem>({
@@ -281,10 +296,11 @@ export const SlashCommand = Extension.create({
               useSlash.setState({ index: (s.index - 1 + s.items.length) % Math.max(1, s.items.length) });
               return true;
             }
+            if (event.key === 'Tab' && event.shiftKey) return true; // Shift+Tab: nothing while the menu is open
             if (event.key === 'Enter' || event.key === 'Tab') {
               const item = s.items[s.index];
               if (item && s.pick) s.pick(item);
-              return !!item;
+              return !!item || event.key === 'Tab'; // Tab never indents while the menu is open
             }
             if (event.key === 'Escape') {
               useSlash.setState({ open: false });

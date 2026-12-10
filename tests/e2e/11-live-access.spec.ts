@@ -1,6 +1,6 @@
 // Access changes take effect live for someone who is already looking at the content.
 import { expect, test } from '@playwright/test';
-import { api, createPage, createTeam, createUser, focusEnd, openPage, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { api, createPage, createTeam, createUser, focusEnd, openNotebookPicker, openPage, signInContext, taskRow, tasksUrl, workspaceGroup } from './helpers.ts';
 
 async function demoteWhileOpen(browser: import('@playwright/test').Browser, request: import('@playwright/test').APIRequestContext) {
   const alice = await createUser(request, 'Alice Demoter');
@@ -80,12 +80,13 @@ test('member removed while the app is open loses the workspace live', async ({ b
   await openPage(b, teamId, pageId);
   await api(request, 'DELETE', `/workspaces/${teamId}/members/${bob.id}`, alice.token);
   await expect(b.locator('.sync-live')).toHaveCount(0, { timeout: 10_000 });
-  // The workspace disappears from the switcher (re-open it until the list has refreshed; the app may also navigate away).
+  // The workspace's group disappears from the notebook dropdown (re-open it until the list has refreshed; the app
+  // also navigates away from the workspace it lost).
   await expect(async () => {
     await b.keyboard.press('Escape');
-    await b.locator('.ws-switch').click();
-    await expect(b.locator('.menu').first()).toBeVisible({ timeout: 1_000 });
-    await expect(b.locator('.menu').first()).not.toContainText('Leaving Team', { timeout: 1_000 });
+    const menu = await openNotebookPicker(b);
+    await expect(menu.locator('.nb-ws-group').first()).toBeVisible({ timeout: 1_000 });
+    await expect(workspaceGroup(b, 'Leaving Team')).toHaveCount(0, { timeout: 1_000 });
   }).toPass({ timeout: 10_000 });
   await bc.close();
 });

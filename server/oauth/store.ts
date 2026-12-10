@@ -1,7 +1,11 @@
 // Database side of the OAuth server: authorization requests and codes, grants (connections) and tokens.
-// Codes and tokens are random, opaque and stored only as SHA-256 hashes.
+// Codes and tokens are random, opaque and stored only as SHA-256 hashes. The SQL is in server/data/oauth/repo.ts;
+// every function takes the caller's scoped handle (server/data/db.ts) first.
 import crypto from 'node:crypto';
-import { db, newId, now } from '../db.ts';
+import { newId, now } from '../db.ts';
+import { inTx } from '../platform/db/index.ts';
+import * as repo from '../data/oauth/repo.ts';
+import { withSystemScope, type Db } from '../data/db.ts';
 import {
   ACCESS_PREFIX,
   ACCESS_TOKEN_TTL_S,
@@ -18,72 +22,54 @@ import {
 } from './config.ts';
 import { OAuthError } from './clients.ts';
 
-export interface PendingRequest {
-  id: string;
-  client_id: string;
-  redirect_uri: string;
-  scopes: string;
-  state: string | null;
-  code_challenge: string;
-  resource: string;
-  created_at: string;
-  expires_at: string;
-  user_id: string | null;
-  code_hash: string | null;
-  code_expires_at: string | null;
-  grant_id: string | null;
-  used_at: string | null;
-}
+export type PendingRequest = repo.OAuthRequestRow;
 
 const later = (s: number) => new Date(Date.now() + s * 1000).toISOString();
 
-export function createRequest(r: { clientId: string; redirectUri: string; scopes: Scope[]; state: string | null; codeChallenge: string; resource: string }): string {
+export async function createRequest(
+  exec: Db,
+  r: { clientId: string; redirectUri: string; scopes: Scope[]; state: string | null; codeChallenge: string; resource: string },
+): Promise<string> {
   const id = crypto.randomBytes(24).toString('base64url');
-  db.prepare(
-    `INSERT INTO oauth_requests (id, client_id, redirect_uri, scopes, state, code_challenge, resource, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, r.clientId, r.redirectUri, scopeString(r.scopes), r.state, r.codeChallenge, r.resource, now(), later(REQUEST_TTL_S));
+  await repo.insertRequest(exec, {
+    id,
+    clientId: r.clientId,
+    redirectUri: r.redirectUri,
+    scopes: scopeString(r.scopes),
+    state: r.state,
+    codeChallenge: r.codeChallenge,
+    resource: r.resource,
+    createdAt: now(),
+    expiresAt: later(REQUEST_TTL_S),
+  });
   return id;
 }
 
 /** A request still waiting for the user's decision. */
-export function openRequest(id: unknown): PendingRequest | null {
+export async function openRequest(exec: Db, id: unknown): Promise<PendingRequest | null> {
   if (typeof id !== 'string' || !id || id.length > 100) return null;
-  const r = db.prepare('SELECT * FROM oauth_requests WHERE id = ?').get(id) as PendingRequest | undefined;
+  const r = await repo.requestById(exec, id);
   if (!r || r.code_hash || r.used_at || r.expires_at < now()) return null;
   return r;
 }
 
 /** The user allowed the request with `scopes` (a subset of what was asked): create the grant and a one-time code. */
-export function approveRequest(req: PendingRequest, userId: string, scopes: Scope[]): string {
+export function approveRequest(exec: Db, req: PendingRequest, userId: string, scopes: Scope[]): Promise<string> {
   const code = randomToken();
-  return db.transaction(() => {
+  return inTx(exec, async (tx) => {
     // Single decision per request: refuse if it was decided meanwhile (another tab).
-    const fresh = openRequest(req.id);
+    const fresh = await openRequest(tx, req.id);
     if (!fresh) throw new OAuthError('invalid_request', 'This request was already answered or has expired', 409);
     const grantId = newId();
-    db.prepare('INSERT INTO oauth_grants (id, user_id, client_id, scopes, resource, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-      grantId,
-      userId,
-      req.client_id,
-      scopeString(scopes),
-      req.resource,
-      now(),
-    );
-    db.prepare('UPDATE oauth_requests SET user_id = ?, code_hash = ?, code_expires_at = ?, grant_id = ? WHERE id = ?').run(
-      userId,
-      hashToken(code),
-      later(CODE_TTL_S),
-      grantId,
-      req.id,
-    );
+    await repo.insertGrant(tx, { id: grantId, userId, clientId: req.client_id, scopes: scopeString(scopes), resource: req.resource, createdAt: now() });
+    await repo.setRequestCode(tx, req.id, userId, hashToken(code), later(CODE_TTL_S), grantId);
     return code;
-  })();
+  });
 }
 
 /** The user said no (or the request is abandoned): it can't be answered again. */
-export function denyRequest(id: string) {
-  db.prepare('UPDATE oauth_requests SET used_at = ? WHERE id = ? AND used_at IS NULL').run(now(), id);
+export async function denyRequest(exec: Db, id: string) {
+  await repo.closeRequest(exec, id, now());
 }
 
 export interface TokenSet {
@@ -94,12 +80,27 @@ export interface TokenSet {
   scope: string;
 }
 
-function issue(grantId: string, accessScopes: Scope[], refreshScopes: Scope[]): TokenSet {
+async function issue(exec: Db, grantId: string, accessScopes: Scope[], refreshScopes: Scope[]): Promise<TokenSet> {
   const access = randomToken(ACCESS_PREFIX);
   const refresh = randomToken(REFRESH_PREFIX);
-  const ins = db.prepare('INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scopes, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  ins.run(newId(), grantId, 'access', hashToken(access), scopeString(accessScopes), now(), later(ACCESS_TOKEN_TTL_S));
-  ins.run(newId(), grantId, 'refresh', hashToken(refresh), scopeString(refreshScopes), now(), later(REFRESH_TOKEN_TTL_DAYS * 86_400));
+  await repo.insertToken(exec, {
+    id: newId(),
+    grantId,
+    kind: 'access',
+    tokenHash: hashToken(access),
+    scopes: scopeString(accessScopes),
+    createdAt: now(),
+    expiresAt: later(ACCESS_TOKEN_TTL_S),
+  });
+  await repo.insertToken(exec, {
+    id: newId(),
+    grantId,
+    kind: 'refresh',
+    tokenHash: hashToken(refresh),
+    scopes: scopeString(refreshScopes),
+    createdAt: now(),
+    expiresAt: later(REFRESH_TOKEN_TTL_DAYS * 86_400),
+  });
   return { access_token: access, token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_S, refresh_token: refresh, scope: scopeString(accessScopes) };
 }
 
@@ -112,11 +113,11 @@ class ReplayError extends OAuthError {
     super('invalid_grant', description);
   }
 }
-function revokingOnReplay<T>(fn: () => T): T {
+async function revokingOnReplay<T>(exec: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   try {
-    return db.transaction(fn)();
+    return await inTx(exec, fn);
   } catch (e) {
-    if (e instanceof ReplayError) revokeGrant(e.grantId);
+    if (e instanceof ReplayError) await revokeGrant(exec, e.grantId);
     throw e;
   }
 }
@@ -124,19 +125,18 @@ function revokingOnReplay<T>(fn: () => T): T {
 const s256 = (verifier: string) => crypto.createHash('sha256').update(verifier).digest('base64url');
 const safeEqual = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export function revokeGrant(grantId: string) {
+export function revokeGrant(exec: Db, grantId: string): Promise<void> {
   const ts = now();
-  db.prepare('UPDATE oauth_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?').run(ts, grantId);
-  db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL').run(ts, grantId);
+  return inTx(exec, (tx) => repo.revokeGrantRows(tx, grantId, ts));
 }
 
 /** authorization_code grant. The code is single use: presenting it twice revokes everything issued from it (RFC 6749 §4.1.2). */
-export function exchangeCode(p: { code: unknown; clientId: unknown; redirectUri: unknown; verifier: unknown; resource: string | null }): TokenSet {
+export async function exchangeCode(exec: Db, p: { code: unknown; clientId: unknown; redirectUri: unknown; verifier: unknown; resource: string | null }): Promise<TokenSet> {
   const bad = (msg: string) => new OAuthError('invalid_grant', msg);
   if (typeof p.code !== 'string' || !p.code) throw new OAuthError('invalid_request', 'code is required');
   if (typeof p.verifier !== 'string' || !/^[A-Za-z0-9\-._~]{43,128}$/.test(p.verifier)) throw new OAuthError('invalid_request', 'A valid code_verifier is required (PKCE)');
-  return revokingOnReplay(() => {
-    const r = db.prepare('SELECT * FROM oauth_requests WHERE code_hash = ?').get(hashToken(p.code as string)) as PendingRequest | undefined;
+  return revokingOnReplay(exec, async (tx) => {
+    const r = await repo.requestByCodeHash(tx, hashToken(p.code as string));
     if (!r || !r.grant_id) throw bad('Invalid authorization code');
     if (r.used_at) throw new ReplayError(r.grant_id, 'Authorization code already used');
     if (r.client_id !== p.clientId) throw bad('The code was issued to another client');
@@ -144,23 +144,14 @@ export function exchangeCode(p: { code: unknown; clientId: unknown; redirectUri:
     if (!r.code_expires_at || r.code_expires_at < now()) throw bad('Authorization code expired');
     if (p.resource !== null && p.resource !== r.resource) throw new OAuthError('invalid_target', 'resource does not match the authorization request');
     if (!safeEqual(s256(p.verifier as string), r.code_challenge)) throw bad('PKCE verification failed');
-    db.prepare('UPDATE oauth_requests SET used_at = ? WHERE id = ?').run(now(), r.id);
-    const grant = db.prepare('SELECT scopes, revoked_at FROM oauth_grants WHERE id = ?').get(r.grant_id) as { scopes: string; revoked_at: string | null } | undefined;
+    await repo.markRequestUsed(tx, r.id, now());
+    const grant = await repo.grantScopes(tx, r.grant_id);
     if (!grant || grant.revoked_at) throw bad('This authorization was revoked');
     const scopes = scopeList(grant.scopes);
-    return issue(r.grant_id, scopes, scopes);
+    return issue(tx, r.grant_id, scopes, scopes);
   });
 }
 
-interface TokenRow {
-  id: string;
-  grant_id: string;
-  kind: 'access' | 'refresh';
-  scopes: string;
-  expires_at: string;
-  used_at: string | null;
-  revoked_at: string | null;
-}
 
 /**
  * refresh_token grant with rotation: the old refresh token is retired and a new pair issued. Presenting a
@@ -168,13 +159,13 @@ interface TokenRow {
  * the whole connection (it may have been stolen). `scope` may narrow the
  * new access token, never widen it; the new refresh token keeps the old one's scopes (RFC 6749 §6).
  */
-export function refresh(p: { token: unknown; clientId: unknown; scope: unknown; resource: string | null }): TokenSet {
+export async function refresh(exec: Db, p: { token: unknown; clientId: unknown; scope: unknown; resource: string | null }): Promise<TokenSet> {
   const bad = (msg: string) => new OAuthError('invalid_grant', msg);
   if (typeof p.token !== 'string' || !p.token) throw new OAuthError('invalid_request', 'refresh_token is required');
-  return revokingOnReplay(() => {
-    const t = db.prepare("SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'").get(hashToken(p.token as string)) as TokenRow | undefined;
+  return revokingOnReplay(exec, async (tx) => {
+    const t = await repo.refreshTokenByHash(tx, hashToken(p.token as string));
     if (!t) throw bad('Invalid refresh token');
-    const g = db.prepare('SELECT * FROM oauth_grants WHERE id = ?').get(t.grant_id) as { client_id: string; resource: string; revoked_at: string | null } | undefined;
+    const g = await repo.grantById(tx, t.grant_id);
     if (!g || g.revoked_at || t.revoked_at) throw bad('Refresh token revoked');
     if (g.client_id !== p.clientId) throw bad('The refresh token was issued to another client');
     // Reuse within the grace window (a retry after a lost response) gets a fresh pair; later reuse looks like theft.
@@ -190,22 +181,22 @@ export function refresh(p: { token: unknown; clientId: unknown; scope: unknown; 
       accessScopes = scopeList(p.scope);
     }
     // The first use starts the grace window; a retry inside it doesn't extend it.
-    if (!t.used_at) db.prepare('UPDATE oauth_tokens SET used_at = ? WHERE id = ?').run(now(), t.id);
-    return issue(t.grant_id, accessScopes, held);
+    if (!t.used_at) await repo.markTokenUsed(tx, t.id, now());
+    return issue(tx, t.grant_id, accessScopes, held);
   });
 }
 
 /** RFC 7009. A refresh token ends the whole connection; an access token only itself. Unknown tokens are ignored. */
-export function revokeToken(token: unknown, clientId: unknown) {
+export async function revokeToken(exec: Db, token: unknown, clientId: unknown): Promise<void> {
   if (typeof token !== 'string' || !token) throw new OAuthError('invalid_request', 'token is required');
-  const t = db.prepare('SELECT t.*, g.client_id FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?').get(hashToken(token)) as
-    | (TokenRow & { client_id: string })
-    | undefined;
-  if (!t) return;
-  // Public clients identify themselves only by client_id; a token presented by another client is left alone.
-  if (t.client_id !== clientId) return;
-  if (t.kind === 'refresh') revokeGrant(t.grant_id);
-  else db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now(), t.id);
+  await inTx(exec, async (tx) => {
+    const t = await repo.tokenWithClientByHash(tx, hashToken(token));
+    if (!t) return;
+    // Public clients identify themselves only by client_id; a token presented by another client is left alone.
+    if (t.client_id !== clientId) return;
+    if (t.kind === 'refresh') await revokeGrant(tx, t.grant_id);
+    else await repo.revokeTokenRow(tx, t.id, now());
+  });
 }
 
 export interface ConnectedAppRow {
@@ -219,16 +210,8 @@ export interface ConnectedAppRow {
 }
 
 /** Live connections of a user, one row per app (a live connection has an unrevoked, unexpired refresh token). */
-export function connectedApps(userId: string): ConnectedAppRow[] {
-  const rows = db
-    .prepare(
-      `SELECT g.client_id, c.name, c.client_uri, c.kind, g.scopes, g.created_at, g.last_used_at
-         FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
-        WHERE g.user_id = ? AND g.revoked_at IS NULL
-          AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?)
-        ORDER BY g.created_at`,
-    )
-    .all(userId, now()) as { client_id: string; name: string; client_uri: string | null; kind: 'dcr' | 'cimd'; scopes: string; created_at: string; last_used_at: string | null }[];
+export async function connectedApps(exec: Db, userId: string): Promise<ConnectedAppRow[]> {
+  const rows = await repo.connectedAppRows(exec, userId, now());
   const byClient = new Map<string, ConnectedAppRow>();
   for (const r of rows) {
     const prev = byClient.get(r.client_id);
@@ -244,22 +227,18 @@ export function connectedApps(userId: string): ConnectedAppRow[] {
 }
 
 /** Settings → Connected apps → Revoke: end every connection between this user and this app. */
-export function revokeClientForUser(userId: string, clientId: string): number {
-  const grants = db.prepare('SELECT id FROM oauth_grants WHERE user_id = ? AND client_id = ? AND revoked_at IS NULL').all(userId, clientId) as { id: string }[];
-  db.transaction(() => grants.forEach((g) => revokeGrant(g.id)))();
-  return grants.length;
+export function revokeClientForUser(exec: Db, userId: string, clientId: string): Promise<number> {
+  return inTx(exec, async (tx) => {
+    const grants = await repo.liveGrantIds(tx, userId, clientId);
+    for (const g of grants) await revokeGrant(tx, g);
+    return grants.length;
+  });
 }
 
 /** Housekeeping: finished requests, expired or long-revoked tokens, and connections with nothing left. */
-export function pruneOAuth() {
+export function pruneOAuth(): Promise<void> {
   const ts = now();
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   const dayAgo = new Date(Date.now() - 864e5).toISOString();
-  db.prepare('DELETE FROM oauth_requests WHERE expires_at < ? AND (code_expires_at IS NULL OR code_expires_at < ?)').run(ts, ts);
-  db.prepare('DELETE FROM oauth_tokens WHERE expires_at < ? OR revoked_at < ?').run(ts, weekAgo);
-  db.prepare(
-    `DELETE FROM oauth_grants WHERE (revoked_at < ? OR created_at < ?)
-       AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = oauth_grants.id)
-       AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.grant_id = oauth_grants.id)`,
-  ).run(weekAgo, dayAgo);
+  return withSystemScope('housekeeping', (db) => inTx(db, (tx) => repo.pruneOAuthRows(tx, ts, weekAgo, dayAgo)));
 }

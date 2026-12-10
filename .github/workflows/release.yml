@@ -1,0 +1,353 @@
+# One-command production release (docs/RELEASING.md):
+#
+#   gh workflow run release.yml                      # releases main's HEAD as v<package.json version>
+#   gh workflow run release.yml -f store=true        # ... and submits to the App Store and the Microsoft Store
+#
+# It promotes the image main's CI already built and tested (:sha-<short>, the same digest as :staging) to :vX.Y.Z and
+# :prod. Nothing is rebuilt and no check runs again. Then it tags the commit, writes the GitHub release from CHANGELOG.md,
+# and starts only the builds of the targets that changed (scripts/release-plan.mjs, each target on its own):
+#   windows  desktop.yml        native Windows installer + portable + auto-update (and the Tauri bundles)
+#   apple    apple-release.yml  native iPhone/iPad + Mac to TestFlight at the release version
+#   android  mobile.yml         Android APK (the iOS job there is retired)
+# Every native build is pinned to the same native commit (native_sha). A STORE release (store=true) also submits the App
+# Store (iOS + Mac) and the Microsoft Store, with What's New combined from every release since the last store submission.
+# The last job hands over to release-finish.yml ("Release vX.Y.Z results"), which follows the builds, publishes the GitHub
+# release once its installers are in (the website's downloads follow it), records what each target shipped (tags
+# native-<target>-vX.Y.Z / store-<target>-vX.Y.Z) and writes one summary row per target.
+#
+# Before: the pull request that is released carries the version bump and its CHANGELOG section
+# (`node scripts/release-prep.mjs patch`). Run this right after merging: it waits for main's CI to publish the image.
+#
+# The tag is pushed with GITHUB_TOKEN, so it starts NO tag-triggered workflow (ci.yml, desktop.yml, mobile.yml, ...).
+# The app workflows this release needs are started here with workflow_dispatch on the tag instead. Pushing a vX.Y.Z tag
+# by hand still works the old way (CI rebuilds :prod, every app workflow runs): that is the fallback, see RELEASING.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit on main to release (default: main HEAD). Its package.json version is the release version.'
+        type: string
+        default: ''
+      targets:
+        description: 'Builds: auto (each target only if it changed), all, none, or a list such as windows,apple (web is always promoted)'
+        type: string
+        default: auto
+      store:
+        description: 'STORE release: also submit to the App Store (iOS + Mac) and the Microsoft Store'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled half way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/devswartz/noteapp
+
+jobs:
+  # Validate and decide. Writes nothing.
+  plan:
+    name: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      short: ${{ steps.v.outputs.short }}
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prev: ${{ steps.v.outputs.prev }}
+      tag_exists: ${{ steps.v.outputs.tag_exists }}
+      windows: ${{ steps.apps.outputs.windows }}
+      apple: ${{ steps.apps.outputs.apple }}
+      android: ${{ steps.apps.outputs.android }}
+      store_windows: ${{ steps.apps.outputs.store_windows }}
+      store_apple: ${{ steps.apps.outputs.store_apple }}
+      since_windows: ${{ steps.apps.outputs.whats_new_since_windows }}
+      since_apple: ${{ steps.apps.outputs.whats_new_since_apple }}
+      native_sha: ${{ steps.apps.outputs.native_sha }}
+      installers: ${{ steps.apps.outputs.installers }}
+      any_apps: ${{ steps.apps.outputs.any_apps }}
+      prev_latest: ${{ steps.apps.outputs.prev_latest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history for the diff since the last release
+
+      - name: Version, tag and changelog
+        id: v
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse --verify "${INPUT_SHA:-origin/main}^{commit}")
+          if ! git merge-base --is-ancestor "$sha" origin/main; then echo "::error::$sha is not on main"; exit 1; fi
+          version=$(git show "$sha:package.json" | jq -r .version)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::package.json version '$version' is not X.Y.Z"; exit 1; fi
+          tag="v$version"
+          # Re-running a release that stopped half way is fine; reusing a version for another commit is not.
+          tag_exists=false
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            at=$(git rev-parse "$tag^{commit}")
+            if [ "$at" != "$sha" ]; then
+              echo "::error::$tag already exists (at ${at::7}). Bump the version in a pull request first: node scripts/release-prep.mjs patch"
+              exit 1
+            fi
+            tag_exists=true
+          fi
+          # Release notes: the CHANGELOG.md section of this version, which must exist and be finished.
+          # Via a file, not a pipe: awk stops at the next heading, and under pipefail git show then dies of SIGPIPE (141)
+          # once CHANGELOG.md is bigger than the pipe buffer (64 KB).
+          git show "$sha:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+          awk -v h="## $tag" '$0==h{f=1;next} f&&/^## /{exit} f' "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "::error::CHANGELOG.md has no '## $tag' section at ${sha::7}"; exit 1; fi
+          if grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then echo "::error::The '## $tag' section of CHANGELOG.md still has a TODO"; exit 1; fi
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude "$tag" "$sha" 2>/dev/null || true)
+          { echo "sha=$sha"; echo "short=${sha::7}"; echo "version=$version"; echo "tag=$tag"; echo "prev=$prev"; echo "tag_exists=$tag_exists"; } >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag = ${sha::7} (previous release: ${prev:-none})"
+
+      # The plan goes to the top of the run summary; finish adds the results per target at the end.
+      - name: Which targets to build
+        id: apps
+        env:
+          TARGETS: ${{ inputs.targets || 'auto' }}
+          STORE: ${{ inputs.store == true }}
+          NATIVE_REF: ${{ vars.NATIVE_REF || vars.NATIVE_WINDOWS_REF || 'rewrite/native' }}
+          SHA: ${{ steps.v.outputs.sha }}
+          PREV: ${{ steps.v.outputs.prev }}
+          VERSION: ${{ steps.v.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "$NATIVE_REF:refs/remotes/origin/$NATIVE_REF" || echo "::warning::could not fetch $NATIVE_REF"
+          node scripts/release-plan.mjs --base "$PREV" --head "$SHA" --version "$VERSION" --targets "$TARGETS" --store "$STORE" \
+            --native-ref "$NATIVE_REF" 2> "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+          echo "prev_latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/plan.txt"
+          grep -v '^::' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          retention-days: 7
+
+  # Retag the image main's CI built for this commit. Same digest as :staging; no rebuild.
+  promote:
+    name: promote image
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    steps:
+      # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
+      - uses: imjasonh/setup-crane@v0.4
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Run right after a merge, main's CI may still be testing and publishing this commit: wait for it.
+      - name: Wait for main's CI to publish ${{ needs.plan.outputs.short }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 80); do
+            if crane digest "$SRC" >/dev/null 2>&1; then echo "$SRC is published"; exit 0; fi
+            state=$(gh run list --workflow ci.yml --commit "$SHA" --event push --limit 1 --json status,conclusion -q '.[0] | "\(.status) \(.conclusion)"' || true)
+            case "$state" in
+              "completed success"|"") ;; # just published (the next check sees it), or CI not started yet
+              completed*) echo "::error::main's CI for ${SHA::7} ended '$state' without publishing $SRC; nothing to release"; exit 1 ;;
+            esac
+            echo "[$i] waiting for $SRC (CI: ${state:-not started})"
+            sleep 15
+          done
+          echo "::error::$SRC did not appear within 20 minutes"
+          exit 1
+
+      - name: Tag ${{ needs.plan.outputs.tag }} and prod
+        env:
+          SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          want=$(crane digest "$SRC")
+          crane tag "$SRC" "$TAG"
+          crane tag "$SRC" prod
+          for t in "$TAG" prod; do
+            got=$(crane digest "$IMAGE:$t")
+            if [ "$got" != "$want" ]; then echo "::error::$IMAGE:$t is $got, expected $want"; exit 1; fi
+          done
+          echo "### Promoted \`$SRC\` ($want) to \`:$TAG\` and \`:prod\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Git tag + GitHub release. The tag is pushed with GITHUB_TOKEN, so it starts no tag-triggered workflow.
+  tag:
+    name: tag and release
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}
+
+      - name: Push ${{ needs.plan.outputs.tag }}
+        if: needs.plan.outputs.tag_exists != 'true'
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+
+      # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
+      # "Latest", which the desktop updater (releases/latest/download/latest.json), README and the site's download mirror
+      # follow. Releases without installers (server, Apple): published at once but never "Latest", so downloads don't change.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          INSTALLERS: ${{ needs.plan.outputs.installers }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists"; exit 0; fi
+          if [ "$INSTALLERS" = true ]; then
+            gh release create "$TAG" --draft --title "$TAG" --notes-file "$notes" --target "$SHA"
+            echo "Draft release $TAG created; the builds upload into it and job finish publishes it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$notes" --target "$SHA" --latest=false
+            echo "Release $TAG published (no installers: not marked Latest, downloads unchanged)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Starts the builds this release needs, on the tag (github.ref = refs/tags/vX.Y.Z, as with a tag push), every native one
+  # pinned to the plan's native commit. Outputs the run ids for finish.
+  apps:
+    name: start builds
+    needs: [plan, tag]
+    if: needs.plan.outputs.any_apps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    outputs:
+      desktop: ${{ steps.desktop.outputs.run }}
+      apple: ${{ steps.apple.outputs.run }}
+      mobile: ${{ steps.mobile.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      NATIVE_SHA: ${{ needs.plan.outputs.native_sha }}
+    steps:
+      # start <workflow> <args...>: dispatches it on the tag and prints run=<id> of the run it started.
+      - name: Helper
+        run: |
+          cat > "$RUNNER_TEMP/start.sh" <<'SH'
+          wf="$1"; shift
+          since=$(date -u -d '-20 sec' +%Y-%m-%dT%H:%M:%SZ) # a little early: GitHub's clock vs the runner's
+          gh workflow run "$wf" --ref "$TAG" "$@"
+          for _ in $(seq 1 75); do
+            # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group
+            # (apple-release.yml's v1.5.38 run was never found that way).
+            id=$(gh run list --workflow "$wf" --event workflow_dispatch --limit 30 --json databaseId,createdAt,headBranch \
+                 -q "[.[] | select(.headBranch == \"$TAG\" and .createdAt >= \"$since\")][0].databaseId // empty")
+            if [ -n "$id" ]; then echo "run=$id" >> "$GITHUB_OUTPUT"; echo "$wf: run $id"; exit 0; fi
+            sleep 4
+          done
+          echo "::warning::started $wf but could not find its run"
+          SH
+      - name: Windows (desktop.yml)
+        id: desktop
+        if: needs.plan.outputs.windows == 'true'
+        run: |
+          args=(-f native_ref="$NATIVE_SHA")
+          if [ "${{ needs.plan.outputs.store_windows }}" = true ]; then
+            args+=(-f store=true -f store_commit=true -f store_since="${{ needs.plan.outputs.since_windows }}")
+          fi
+          bash "$RUNNER_TEMP/start.sh" desktop.yml "${args[@]}"
+      - name: Apple (apple-release.yml)
+        id: apple
+        if: needs.plan.outputs.apple == 'true'
+        run: |
+          args=(-f native_ref="$NATIVE_SHA")
+          if [ "${{ needs.plan.outputs.store_apple }}" = true ]; then
+            args+=(-f submit=true -f since="${{ needs.plan.outputs.since_apple }}")
+          fi
+          bash "$RUNNER_TEMP/start.sh" apple-release.yml "${args[@]}"
+      - name: Android (mobile.yml)
+        id: mobile
+        if: needs.plan.outputs.android == 'true'
+        run: bash "$RUNNER_TEMP/start.sh" mobile.yml
+
+  # Prod pulls :prod itself (homelab noteapp-update@prod.timer). Informational: the release is done once promoted.
+  verify:
+    name: verify prod
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for prod to run ${{ needs.plan.outputs.short }}
+        env:
+          URL: https://app.notiveloapp.com
+          WANT: ${{ needs.plan.outputs.short }}
+        run: |
+          for i in $(seq 1 120); do
+            got=$(curl -fsS -m 10 "$URL/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
+            if [ "${got::7}" = "$WANT" ]; then echo "$URL runs $WANT after ~$((i * 10))s"; echo "### Prod runs $WANT" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            echo "[$i] $URL runs '${got:-unreachable}', waiting for $WANT"
+            sleep 10
+          done
+          echo "::error::$URL still runs '${got:-unreachable}' 20 minutes after :prod moved to $WANT. Check noteapp-update@prod.timer on the homelab (deploy/README.md)."
+          exit 1
+
+  # Hands over to release-finish.yml, which follows the builds (up to 5 hours: App Review submission waits for Apple's
+  # processing), publishes the release when its installers are in, records what each target shipped and writes the results
+  # per target. A separate run, so this one ends in minutes and the next release isn't held up (concurrency group above).
+  finish:
+    name: hand over to Release results
+    needs: [plan, promote, tag, apps]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start release-finish.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: >-
+            {"tag":"${{ needs.plan.outputs.tag }}","native_sha":"${{ needs.plan.outputs.native_sha }}",
+            "windows":"${{ needs.plan.outputs.windows }}","apple":"${{ needs.plan.outputs.apple }}","android":"${{ needs.plan.outputs.android }}",
+            "store":"${{ inputs.store == true }}","store_windows":"${{ needs.plan.outputs.store_windows }}","store_apple":"${{ needs.plan.outputs.store_apple }}",
+            "run_desktop":"${{ needs.apps.outputs.desktop }}","run_apple":"${{ needs.apps.outputs.apple }}","run_mobile":"${{ needs.apps.outputs.mobile }}",
+            "run_release":"${{ github.run_id }}","prev_latest":"${{ needs.plan.outputs.prev_latest }}"}
+        run: |
+          echo "$STATE" | jq . >/dev/null
+          gh workflow run release-finish.yml --ref main -f state="$STATE"
+          sleep 5
+          url=$(gh run list --workflow release-finish.yml --limit 1 --json url -q '.[0].url')
+          echo "### Results per target: [Release results run]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release results: $url"

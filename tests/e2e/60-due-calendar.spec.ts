@@ -1,7 +1,7 @@
 // The due-date menu's built-in month calendar (replaced <input type="date">, whose native picker
 // changed the value on each month step, which set the due date and closed the menu).
 import { expect, test, type Page } from '@playwright/test';
-import { api, createTask, createUser, eventually, isoDay, listTasks, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { api, createTask, createUser, eventually, isoDay, listTasks, signInContext, taskRow, tasksUrl, openTaskRow } from './helpers.ts';
 
 /** YYYY-MM-DD for day `day` of the month `months` after the current (UTC) one. */
 function dayInMonth(months: number, day: number) {
@@ -63,7 +63,7 @@ test('a repeating task\'s end date uses the same calendar; days before the due d
   const t = await createTask(request, user, user.wsId, { title: 'Water the garden', dueDate: due });
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'all'));
-  await taskRow(page, 'Water the garden').click();
+  await openTaskRow(page, 'Water the garden');
   const detail = page.getByRole('dialog', { name: 'Task details' });
   await detail.getByRole('button', { name: 'Does not repeat' }).click();
   await page.getByRole('menuitem', { name: 'Custom…' }).click();

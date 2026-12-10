@@ -25,6 +25,8 @@
 // router hands pen and mouse input (a finger only with finger drawing on) to the ink layer
 // (src/ink/InkSurface.tsx); strokes sit above the boxes, highlighters under them, and undo takes
 // back strokes and erases with the box changes. Ink isn't shown in the stacked phone layout.
+// PDF printouts (src/printout/, docs/design/pdf-printout.md): pages of a PDF as images under the
+// boxes and ink. A page with a printout gets the pen toolbar even with the ink flag off (signing).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EditorContent, type Editor } from '@tiptap/react';
 import { Extension, type JSONContent } from '@tiptap/core';
@@ -46,6 +48,7 @@ import {
   CANVAS_SCALE,
   canvasView,
   clampPos,
+  pushDown,
   clampWidth,
   deltaToPage,
   frontZ,
@@ -72,8 +75,10 @@ import { PrintSelectionMenu } from './PrintSelectionMenu.tsx';
 import { toast } from '../store.ts';
 import { deleteTasksRemovedFromPage } from '../store/tasks.ts';
 import { taskRefIds } from './taskRefIds.ts';
+import { pasteTasks, readClipboardEvent } from '../store/taskClipboard.ts';
+import { hasContent, withoutTaskLines, type TaskClipPayload } from '../lib/taskClip.ts';
 import { pageUndoFor, pageUndoOf } from './pageUndo.ts';
-import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
+import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, registerReadyBox, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
 import { headingsOf } from './Outline.tsx';
 import { MOD, MenuItem, MenuSeparator, keyLabel, useContextMenu, useIsMobile } from '../components/ui.tsx';
 import { boxSelection, useBoxSelection } from './boxSelection.ts';
@@ -84,6 +89,9 @@ import { flag } from '../lib/flags.ts';
 import { InkSurface, type InkHandle } from '../ink/InkSurface.tsx';
 import { InkToolbar } from '../ink/InkToolbar.tsx';
 import { useInkTool } from '../ink/inkTool.ts';
+import { PrintoutLayer, usePrintouts } from '../printout/PrintoutLayer.tsx';
+import { insertPrintouts, isPdf, registerPrintoutTarget } from '../printout/insert.ts';
+import { printoutExtent } from '../../shared/printout.ts';
 
 /** Read once: the flag changes with a reload (src/lib/flags.ts). */
 const INK_FLAG = flag('ink');
@@ -256,7 +264,8 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   // Ink needs the placed layout: none in the stacked phone layout.
   const inkTool = useInkTool((s) => s.tool);
   const fingerDrawing = useInkTool((s) => s.fingerDrawing);
-  const inkOn = INK_FLAG && canEdit && !isMobile;
+  const printouts = usePrintouts(doc);
+  const inkOn = (INK_FLAG || printouts.length > 0) && canEdit && !isMobile;
   const canvasTool: CanvasTool = inkOn && inkTool !== 'select' ? 'ink' : 'select';
   const inkRef = useRef<InkHandle>(null);
   const [penNear, setPenNear] = useState(false);
@@ -289,6 +298,8 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   const pending = useRef<Pending | null>(null);
   const reported = useRef(false);
   const boxesRef = useRef(boxes);
+  /** The boxes where they are drawn (pushDown may move some down in a narrow window). */
+  const drawnRef = useRef<BoxGeom[]>([]);
   boxesRef.current = boxes;
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
@@ -374,7 +385,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
 
   // A blank page: its first box, offered for typing but not stored until something is typed.
   // (Shown read-only to viewers too, so a blank page looks the same to everyone.)
-  const ready = session.synced && boxes.length === 0;
+  const ready = session.synced && boxes.length === 0 && printouts.length === 0;
   const readyFocused = useRef(false);
   const autoFocusRef = useRef(autoFocus && !isMobile);
   useEffect(() => {
@@ -391,8 +402,16 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
       });
     };
     doc.on('afterTransaction', onTr);
-    return () => doc.off('afterTransaction', onTr);
-  }, [ready, canEdit, doc, mount]);
+    // Tasks pasted into it go there on the server: it is stored first (taskClipboard.ts).
+    const unregister = registerReadyBox(pageId, boxField(FIRST_BOX_ID), () => {
+      const map = doc.getMap<unknown>(BOXES_KEY);
+      if (!map.size) doc.transact(() => map.set(FIRST_BOX_ID, newBoxMap(FIRST_BOX)), READY_ORIGIN);
+    });
+    return () => {
+      doc.off('afterTransaction', onTr);
+      unregister();
+    };
+  }, [ready, canEdit, doc, mount, pageId]);
 
   const runPending = (id: string, editor: Editor) => {
     const p = pending.current;
@@ -474,9 +493,27 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
         }
       },
       boxElement: (id: string) => elements.current.get(id) ?? null,
+      placedSurface: () => (surfaceRef.current?.closest('.is-stacked') ? null : surfaceRef.current),
     });
     return () => onCanvas(null);
   }, [doc, pageId, onCanvas, undo, mount]);
+
+  // Insert → PDF printout (src/printout/insert.ts): pages go under everything on the page.
+  const placeRef = useRef(() => ({ x: 0, y: 0 }));
+  placeRef.current = () => {
+    let bottom = 0;
+    for (const b of boxesRef.current) bottom = Math.max(bottom, b.y + (heightsRef.current[b.id] ?? UNMEASURED_H));
+    bottom = Math.max(bottom, printoutExtent(printoutsRef.current).h, inkExtentRef.current.h);
+    return { x: 0, y: bottom ? Math.round(bottom + 24) : 0 };
+  };
+  const printoutsRef = useRef(printouts);
+  printoutsRef.current = printouts;
+  const inkExtentRef = useRef(inkExtent);
+  inkExtentRef.current = inkExtent;
+  useEffect(() => {
+    if (!canEdit) return;
+    return registerPrintoutTarget({ pageId, workspaceId, doc, placeAt: () => placeRef.current(), stopCapturing: () => undo.stopCapturing() });
+  }, [canEdit, pageId, workspaceId, doc, undo]);
 
   // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) outside a box's text: the page's undo / redo (in a box's text, PageUndoKeys).
   useEffect(() => {
@@ -638,12 +675,34 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     boxSelection.set(pageId, [id!]);
     requestAnimationFrame(() => selectBox(id!));
   };
+  /**
+   * Tasks cut or copied (task-model §3) pasted onto the empty canvas: a new box with the text that came with them, then
+   * the server moves (a cut) or copies them into it once the box has reached it. Links: a box of link chips.
+   */
+  const pasteTaskClip = (p: TaskClipPayload) => {
+    if (!canEdit || isMobile) return;
+    const rest = p.fragment ? withoutTaskLines(p.fragment) : [];
+    const content: JSONContent[] =
+      p.op === 'link'
+        ? [{ type: 'paragraph', content: p.tasks.flatMap((t) => [{ type: 'taskLink', attrs: { taskId: t.id } }, { type: 'text', text: ' ' }]) }]
+        : hasContent(rest)
+          ? rest
+          : [{ type: 'paragraph' }];
+    const g = onGrid(below());
+    undo.stopCapturing();
+    const [id] = writeBoxes(doc, pageSchema(pageId), [{ x: g.x, y: g.y, w: g.w, z: 0, content }]);
+    undo.stopCapturing();
+    mount(id!);
+    boxSelection.set(pageId, [id!]);
+    requestAnimationFrame(() => selectBox(id!));
+    if (p.op !== 'link') void pasteTasks(p, { pageId, boxId: id!, ...(hasContent(rest) ? {} : { index: 0 }) }, { waitForBox: true });
+  };
   const duplicateBoxes = (ids: string[]) => {
     const clip = makeClip(ids, false);
     if (clip) pasteBoxes(clip);
   };
-  const clipActions = useRef({ selectedIds, copyBoxes, pasteBoxes, pasteText });
-  clipActions.current = { selectedIds, copyBoxes, pasteBoxes, pasteText };
+  const clipActions = useRef({ selectedIds, copyBoxes, pasteBoxes, pasteText, pasteTaskClip });
+  clipActions.current = { selectedIds, copyBoxes, pasteBoxes, pasteText, pasteTaskClip };
   useEffect(() => {
     if (isMobile) return;
     const inField = (t: HTMLElement | null) => !!t?.closest?.('input, textarea, select, [role="dialog"]');
@@ -665,6 +724,18 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || !canEdit) return;
       if ((e.target as HTMLElement | null)?.closest?.('.ProseMirror, input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      const pdfs = [...(e.clipboardData?.files ?? [])].filter(isPdf);
+      if (pdfs.length) {
+        e.preventDefault();
+        void insertPrintouts(pdfs, pageId);
+        return;
+      }
+      const tasks = readClipboardEvent(e.clipboardData);
+      if (tasks) {
+        e.preventDefault();
+        clipActions.current.pasteTaskClip(tasks);
+        return;
+      }
       const clip = useBoxClipboard.getState().clip;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       const html = e.clipboardData?.getData('text/html') ?? '';
@@ -683,7 +754,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('paste', onPaste);
     };
-  }, [canEdit, isMobile]);
+  }, [canEdit, isMobile, pageId]);
 
   // Right-click a box's top edge: its options. Right-click empty canvas: paste here.
   const menuBox = useRef<string | null>(null);
@@ -828,7 +899,9 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const handle = e.currentTarget;
     handle.setPointerCapture?.(e.pointerId);
     // A wide box is resized from the width it is drawn at, and keeps the width you give it.
-    const start = { px: e.clientX, py: e.clientY, x: b.x, y: b.y, w: b.wide ? (elements.current.get(id)?.offsetWidth ?? b.w) : b.w };
+    // A box drawn pushed down (pushDown) moves from where it is drawn.
+    const shown = drawnRef.current.find((x) => x.id === id);
+    const start = { px: e.clientX, py: e.clientY, x: b.x, y: mode === 'move' && shown ? shown.y : b.y, w: b.wide ? (elements.current.get(id)?.offsetWidth ?? b.w) : b.w };
     const view = { scale: CANVAS_SCALE }; // a drag only needs the scale
     // The whole drag is one undo step, however long it takes.
     undo.stopCapturing();
@@ -929,27 +1002,34 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
 
   // The visible area in page pixels (the viewport is measured on screen).
   const pageView = { w: lengthToPage({ scale: CANVAS_SCALE }, viewport.w), h: lengthToPage({ scale: CANVAS_SCALE }, viewport.h) };
-  // Wide boxes as drawn: the page's full width, right of where they start.
-  const drawn = useMemo(
-    () =>
-      (ready ? [FIRST_BOX] : boxes).map((b) => {
-        const g = b.wide ? { ...b, w: wideWidth(b.x, pageView.w, READABLE_BOX_W) } : b;
-        return ruled && g.y !== snapY(g.y) ? { ...g, y: snapY(g.y) } : g;
-      }),
-    [ready, boxes, pageView.w, ruled],
-  );
+  // Wide boxes as drawn: the page's full width, right of where they start. In a window too
+  // narrow for a wide box, it wraps taller and the boxes under it are drawn pushed down (pushDown).
+  const drawn = useMemo(() => {
+    const saved = ready ? [FIRST_BOX] : boxes;
+    const stored = new Map(saved.map((b) => [b.id, b.w]));
+    const g = saved.map((b) => {
+      const d = b.wide ? { ...b, w: wideWidth(b.x, pageView.w, READABLE_BOX_W) } : b;
+      return ruled && d.y !== snapY(d.y) ? { ...d, y: snapY(d.y) } : d;
+    });
+    return isMobile ? g : pushDown(g, heights, (b) => stored.get(b.id) ?? b.w); // phones stack them anyway
+  }, [ready, boxes, pageView.w, ruled, heights, isMobile]);
+  drawnRef.current = drawn;
   // A blank page: the template picker sits on the surface right under the first box, and the
   // surface stops short of the window's bottom so "Add a task" is in view and nothing scrolls.
   // Empty canvas around the picker still takes a click to start a box there.
   const firstH = heights[FIRST_BOX_ID] ?? UNMEASURED_H;
   const boxSize = surfaceSize(drawn, heights, pageView.w, ready ? Math.max(firstH + BLANK_SLOT_H, pageView.h - BLANK_TRIM) : pageView.h);
-  const size = { w: Math.max(boxSize.w, inkExtent.w ? inkExtent.w + SURFACE_PAD_X : 0), h: Math.max(boxSize.h, inkExtent.h ? inkExtent.h + SURFACE_PAD_Y : 0) };
+  const printed = printoutExtent(printouts);
+  const size = {
+    w: Math.max(boxSize.w, inkExtent.w ? inkExtent.w + SURFACE_PAD_X : 0, printed.w ? printed.w + SURFACE_PAD_X : 0),
+    h: Math.max(boxSize.h, inkExtent.h ? inkExtent.h + SURFACE_PAD_Y : 0, printed.h ? printed.h + SURFACE_PAD_Y : 0),
+  };
   const stacked = isMobile;
   const list = stacked ? readingOrder(drawn) : drawn;
   const single = stacked && list.length === 1;
 
   return (
-    <div className={`editor-wrap canvas-wrap ${session.synced ? '' : 'is-loading'} ${stacked ? 'is-stacked' : ''} ${single ? 'is-single' : ''} ${ready ? 'is-blank' : ''}`}>
+    <div className={`editor-wrap canvas-wrap ${session.synced ? '' : 'is-loading'} ${stacked ? 'is-stacked' : ''} ${single ? 'is-single' : ''} ${ready ? 'is-blank' : ''} ${printouts.length ? 'has-printouts' : ''}`}>
       {inkOn && <InkToolbar />}
       <div className="canvas-viewport">
         <div
@@ -967,8 +1047,18 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               linePicks.clear(pageId);
             }
           }}
+          onDragOver={(e) => {
+            if (canEdit && [...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const pdfs = [...e.dataTransfer.files].filter(isPdf);
+            if (!canEdit || !pdfs.length || e.defaultPrevented) return;
+            e.preventDefault();
+            void insertPrintouts(pdfs, pageId);
+          }}
           data-testid="canvas-surface"
         >
+          {!stacked && <PrintoutLayer doc={doc} pageId={pageId} pages={printouts} canEdit={canEdit} stacked={false} undo={undo} />}
           {list.map((b) => (
             <CanvasBox
               key={b.id}
@@ -997,6 +1087,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               onHandleMenu={onHandleMenu}
             />
           ))}
+          {stacked && <PrintoutLayer doc={doc} pageId={pageId} pages={printouts} canEdit={canEdit} stacked undo={undo} />}
           {!stacked && <InkSurface ref={inkRef} doc={doc} surface={surfaceRef} wanted={canvasTool === 'ink'} onWrite={() => undo.stopCapturing()} onExtent={setInkExtent} />}
           {ready && blankSlot && !stacked && (
             <div className="canvas-blank-slot" style={{ top: firstH + 4 }}>

@@ -39,6 +39,8 @@ async function fixture() {
 }
 
 const share = (page: string, body: object, token = owner.token) => app.call('POST', `/pages/${page}/shares`, token, body);
+/** Sharing pages needs Manage on their notebook (migration 029). */
+const grantManage = async (nb: string, userId: string) => (await import('../server/grants.ts')).putGrant(nb, 'user', userId, 'manage', null);
 
 test('a teammate with an edit share opens and edits only that page', async () => {
   const f = await fixture();
@@ -343,7 +345,7 @@ test('an email invite with edit becomes an edit share on sign-up, or through its
 
   const linkUser = await app.signUp('PsEditorLink');
   const { upsertPageInvite } = await import('../server/workspaces.ts');
-  const t2 = upsertPageInvite(f.page, linkUser.user.email, true, owner.user.id);
+  const t2 = await upsertPageInvite(f.page, linkUser.user.email, true, owner.user.id);
   assert.equal((await app.call('POST', `/invites/${t2}/accept`, linkUser.token)).status, 200);
   assert.equal((await app.call('GET', `/pages/${f.page}`, linkUser.token)).data.canEdit, true);
 });
@@ -465,14 +467,17 @@ test('in invite-only mode, a page invite lets that address sign up', async () =>
   }
 });
 
-test('who may share: the private notebook’s creator; for a shared notebook, its editors, with members only unless admin', async () => {
+test('who may share: Manage holders on the notebook (migration 029), with members only unless admin', async () => {
   const f = await fixture();
   // Teammate can't see the private notebook at all.
   assert.equal((await share(f.page, { userId: viewer.user.id }, teammate.token)).status, 404);
   // Even with the notebook shared with them, only its creator shares single pages from it.
   await app.call('PUT', `/notebooks/${f.nb}/shares`, owner.token, { userIds: [teammate.user.id] });
   assert.equal((await share(f.page, { userId: viewer.user.id }, teammate.token)).status, 403);
-  // In a shared notebook: members may share with members, not outside the workspace; viewers not at all.
+  // In a shared notebook: Edit (the workspace grant) isn't enough any more (migration 029).
+  assert.equal((await share(f.openPage, { userId: viewer.user.id }, teammate.token)).status, 403, 'Edit only');
+  // With Manage: members may share with members, not outside the workspace; viewers not at all.
+  await grantManage(f.openNb, teammate.user.id);
   assert.equal((await share(f.openPage, { userId: viewer.user.id }, teammate.token)).status, 200);
   assert.equal((await share(f.openPage, { email: viewer.user.email }, teammate.token)).status, 200, 'by email, but a member');
   assert.equal((await share(f.openPage, { email: outsider.user.email }, teammate.token)).status, 403, 'an account outside the workspace');
@@ -588,7 +593,7 @@ test('an invite accepted through its link records who sent it, so the share surv
   const f = await fixture();
   const invitee = await app.signUp('PsLinkInvitee');
   const { upsertPageInvite } = await import('../server/workspaces.ts');
-  const token = upsertPageInvite(f.openPage, invitee.user.email, false, owner.user.id);
+  const token = await upsertPageInvite(f.openPage, invitee.user.email, false, owner.user.id);
   assert.equal((await app.call('POST', `/invites/${token}/accept`, invitee.token)).status, 200);
   const { db } = await import('../server/db.ts');
   assert.equal((db.prepare('SELECT created_by FROM page_shares WHERE page_id = ? AND user_id = ?').get(f.openPage, invitee.user.id) as { created_by: string }).created_by, owner.user.id);
@@ -598,6 +603,7 @@ test('an invite accepted through its link records who sent it, so the share surv
 
 test('making a notebook private ends page shares others granted on its pages', async () => {
   const f = await fixture();
+  await grantManage(f.openNb, teammate.user.id);
   await share(f.openPage, { userId: viewer.user.id }, teammate.token); // granted by a member
   await share(f.openPage, { userId: teammate.user.id }); // granted by the creator: stays
   const r = await app.call('PATCH', `/notebooks/${f.openNb}`, owner.token, { visibility: 'private' });
@@ -613,6 +619,7 @@ test('invite-only sign-up counts a page invite only while its sender is an owner
   const f = await fixture();
   const admin = await app.signUp('PsAdmin');
   await app.call('POST', `/workspaces/${f.ws}/members`, owner.token, { email: admin.user.email, role: 'admin' });
+  await grantManage(f.openNb, admin.user.id); // joined after the notebook was made: no Manage of their own (migration 029)
   const email = `ps-demoted-${++seq}@example.com`;
   assert.equal((await share(f.openPage, { email }, admin.token)).data.status, 'invited');
   await app.call('PATCH', `/workspaces/${f.ws}/members/${admin.user.id}`, owner.token, { role: 'member' });

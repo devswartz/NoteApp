@@ -4,7 +4,8 @@
 //   /api/events   WebSocket: live task/tree/member events (server/events.ts)
 //   /collab/<id>  WebSocket: Yjs sync for one page (server/collab.ts)
 //   /uploads/*    uploaded files
-//   /oauth/*      OAuth authorization server for AI connectors (server/oauth/routes.ts)
+//   /oauth/*      OAuth authorization server for AI connectors (server/oauth/routes.ts); AUTH_MODE local/both only
+//   /auth/callback  the Universal Core's redirect after a web sign-in (server/identity/routes.ts); OIDC only
 //   /mcp          the AI connector: a remote MCP server (server/mcp/)
 //   everything else: the web app (dist/), with index.html as the SPA fallback
 // server/index.ts starts it; tests start it on a random port.
@@ -23,11 +24,13 @@ import { attachEvents } from './events.ts';
 import { handleProtocols } from './auth.ts';
 import { securityHeaders } from './security.ts';
 import { redirectOldHosts } from './redirectHosts.ts';
+import { flowHostRedirect } from './flowHost.ts';
 import { requestLog } from './requests.ts';
 import { testHookRoutes } from './testHooks.ts';
 import { testHooksEnabled } from './verification.ts';
 import { mcpRoutes } from './mcp/index.ts';
 import { publicPageRoutes } from './publicPage.ts';
+import { oidcCallbackRoutes } from './identity/routes.ts';
 
 export function createServer(opts: { serveWeb?: boolean } = {}) {
   const app = express();
@@ -35,6 +38,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   app.set('trust proxy', 'loopback'); // behind the Cloudflare tunnel / reverse proxy
   app.use(securityHeaders); // CSP, HSTS, framing, referrer, permissions (server/security.ts)
   app.use(redirectOldHosts); // REDIRECT_HOSTS: page loads on an old host name → PUBLIC_URL (server/redirectHosts.ts)
+  app.use(flowHostRedirect); // FLOW_HOST: page loads on the Flow host → PUBLIC_URL/flow/… (server/flowHost.ts)
 
   // The API uses bearer tokens, never cookies, so any origin may call it
   // (native shells run on tauri:// and capacitor:// origins).
@@ -51,6 +55,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   if (testHooksEnabled()) app.use('/api/__test', testHookRoutes); // e2e only; never in production (server/verification.ts)
   app.use('/api', api);
   app.use('/.well-known', wellKnownRoutes()); // universal / app links for the mobile apps (docs/MOBILE.md), OAuth metadata
+  app.use('/auth', oidcCallbackRoutes()); // GET /auth/callback: the core's redirect after a web sign-in (server/identity/routes.ts); 404 unless OIDC is on
   app.use('/oauth', requestLog, oauthRoutes(), errorHandler); // AI connector authorization server (server/oauth/routes.ts); /oauth/consent is a web app page
   app.use('/uploads', serveUploads); // nosniff + sandbox CSP + attachment disposition (routes/files.ts)
   app.use('/mcp', requestLog, mcpRoutes); // AI connector: OAuth bearer tokens only (server/mcp/index.ts)

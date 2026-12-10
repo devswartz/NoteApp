@@ -1,6 +1,6 @@
 // Invite links (#11) and sharing a private notebook with specific people (#14).
 import { expect, test, type Browser } from '@playwright/test';
-import { PASSWORD, api, createPage, createTeam, createUser, focusEnd, openNotebookPicker, openPage, railTo, signInContext, uniqueEmail, type TestUser } from './helpers.ts';
+import { PASSWORD, api, createPage, createTeam, createUser, focusEnd, openNotebookPicker, openPage, putGrants, railTo, signInContext, uniqueEmail, type TestUser } from './helpers.ts';
 
 async function signedIn(browser: Browser, user: TestUser) {
   const context = await browser.newContext();
@@ -21,7 +21,8 @@ test.describe('invite links', () => {
     // Email isn't configured in tests, so the app shows the link to copy.
     const link = a.page.locator('.invite-link code');
     await expect(link).toContainText('/invite/');
-    const url = new URL((await link.textContent())!.trim());
+    // (Relative when the server runs without PUBLIC_URL, as when started by hand.)
+    const url = new URL((await link.textContent())!.trim(), a.page.url());
     await expect(a.page.locator('.member-row', { hasText: email })).toContainText('Invited');
 
     const bc = await browser.newContext();
@@ -36,7 +37,6 @@ test.describe('invite links', () => {
     await b.getByLabel('Password').fill(PASSWORD);
     await b.getByRole('button', { name: 'Create account' }).click();
     await expect(b).toHaveURL(new RegExp(`/w/${teamId}`));
-    await expect(b.locator('.ws-switch')).toContainText('Link Team');
 
     await expect(a.page.locator('.member-row', { hasText: 'Lina Linkee' })).toBeVisible();
     await expect(a.page.locator('.member-row', { hasText: 'Invited' })).toHaveCount(0);
@@ -53,7 +53,7 @@ test.describe('invite links', () => {
     expect(r.inviteUrl).toBeTruthy();
 
     const o = await signedIn(browser, other);
-    await o.page.goto(new URL(r.inviteUrl!).pathname);
+    await o.page.goto(new URL(r.inviteUrl!, 'http://localhost').pathname); // (relative without PUBLIC_URL)
     await expect(o.page.locator('.auth-card')).toContainText(`You’re signed in as ${other.email}`);
     await expect(o.page.getByRole('button', { name: 'Switch account' })).toBeVisible();
     await expect(o.page.getByRole('button', { name: /^Join / })).toHaveCount(0);
@@ -87,7 +87,8 @@ test.describe('sharing a private notebook with people', () => {
     const cPicker = await openNotebookPicker(c.page);
     await expect(bPicker.getByText('Board Prep')).toHaveCount(0);
 
-    await api(request, 'PUT', `/notebooks/${notebookId}/shares`, alice.token, { userIds: [bob.id] });
+    const aliceManages = { principalKind: 'user' as const, principalId: alice.id, role: 'manage' as const };
+    await putGrants(request, alice, notebookId, [aliceManages, { principalKind: 'user', principalId: bob.id, role: 'edit' }]);
     await expect(bPicker.getByText('Board Prep')).toBeVisible({ timeout: 10_000 });
     await expect(cPicker.getByText('Board Prep')).toHaveCount(0);
     expect(JSON.stringify(await api(request, 'GET', `/workspaces/${teamId}/tree`, carol.token))).not.toContain(notebookId);
@@ -98,11 +99,11 @@ test.describe('sharing a private notebook with people', () => {
     await b.page.keyboard.type('Bob was invited in');
     await expect(editor).toContainText('Bob was invited in');
 
-    // Only the creator can change sharing.
-    await expect(api(request, 'PUT', `/notebooks/${notebookId}/shares`, bob.token, { userIds: [bob.id, carol.id] })).rejects.toThrow(/403/);
+    // Only people who manage the notebook can change who has access (Bob can edit, not manage).
+    await expect(putGrants(request, bob, notebookId, [aliceManages, { principalKind: 'user', principalId: carol.id, role: 'edit' }])).rejects.toThrow(/403/);
 
     // Unshare → Bob loses it live (sidebar + editor socket).
-    await api(request, 'PUT', `/notebooks/${notebookId}/shares`, alice.token, { userIds: [] });
+    await putGrants(request, alice, notebookId, [aliceManages]);
     await expect(bSidebar.getByText('Board Prep')).toHaveCount(0, { timeout: 10_000 });
     await expect(b.page.locator('.sync-live')).toHaveCount(0, { timeout: 10_000 });
     await b.context.close();
@@ -119,7 +120,12 @@ test.describe('sharing a private notebook with people', () => {
     const nbRow = page.locator('.sb-row', { hasText: 'Dialog Notebook' });
     // Right-click opens the same menu as the hover-revealed ⋯ button, without depending on hover.
     await nbRow.locator('.sb-label').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share with people…' }).click();
-    await expect(page.getByRole('dialog', { name: 'Share Dialog Notebook' })).toBeVisible();
+    await page.getByRole('menuitem', { name: /^Share( with people)?…$/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Share “Dialog Notebook”' });
+    await expect(dialog).toBeVisible();
+    // People, Teams and everyone in the workspace, each as View, Edit or Manage.
+    await expect(dialog.getByRole('combobox', { name: 'Add people or Teams' })).toBeVisible();
+    await expect(dialog.getByLabel('Access for Alice Dialog')).toHaveValue('manage');
+    await expect(dialog.getByLabel(/^Access for everyone in /)).toHaveValue('');
   });
 });

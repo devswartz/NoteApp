@@ -19,8 +19,9 @@ import { linePicks } from '../editor/linePicks.ts';
 import { useShared } from '../components/sharing/sharedPages.ts';
 import { useLockedNotes } from '../lib/lockedNotes.ts';
 import { selectionBlocks } from './selectionContent.ts';
-import { chooseDialog } from '../components/shell/dialogs.tsx';
-import { clearPrintRoot, imagesReady, mountPrintRoot, renderContents, renderPrintPage, type PrintContext, type PrintPageInput } from './printDoc.ts';
+import { chooseDialog, confirmWithCheck } from '../components/shell/dialogs.tsx';
+import { clearPrintRoot, hasTextBesidePrintouts, imagesReady, mountPrintRoot, renderContents, renderPrintPage, type PrintContext, type PrintPageInput } from './printDoc.ts';
+import { hasPrintouts } from '../../shared/printout.ts';
 import { contentsOf, type ContentsTarget } from './contents.ts';
 
 const PAGE_COLOUR_KEY = 'noteapp.printPageColour';
@@ -39,6 +40,81 @@ export function setPrintPageColour(on: boolean) {
   } catch {
     // storage unavailable: lasts for this visit only
   }
+}
+
+const TITLES_KEY = 'noteapp.printTitles';
+const TITLES_LAST_KEY = 'noteapp.printTitlesLast';
+
+/** Settings → Printing → Page titles (per device): print them (default), leave them out, or ask every time. */
+export type PrintTitles = 'print' | 'skip' | 'ask';
+export function printTitles(): PrintTitles {
+  try {
+    const v = platform.kv.get(TITLES_KEY);
+    return v === 'skip' || v === 'ask' ? v : 'print';
+  } catch {
+    return 'print';
+  }
+}
+export function setPrintTitles(v: PrintTitles) {
+  try {
+    platform.kv.set(TITLES_KEY, v);
+  } catch {
+    // storage unavailable: lasts for this visit only
+  }
+}
+/** "Ask me every time": the last answer, the box's next default. */
+function lastTitlesChoice(): boolean {
+  try {
+    return platform.kv.get(TITLES_LAST_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether this print or export prints page titles: the setting, or (Ask me every time) the person's answer.
+ * Null when they cancelled. `what` names the action on the dialog's button.
+ */
+export async function chooseTitles(what: 'Print' | 'Export'): Promise<boolean | null> {
+  const mode = printTitles();
+  if (mode !== 'ask') return mode === 'print';
+  const r = await confirmWithCheck({
+    title: what === 'Print' ? 'Print' : 'Export as PDF',
+    confirmLabel: what,
+    check: { label: 'Include page title', initial: lastTitlesChoice() },
+  });
+  if (!r) return null;
+  try {
+    platform.kv.set(TITLES_LAST_KEY, r.checked ? '1' : '0');
+  } catch {
+    // storage unavailable
+  }
+  return r.checked;
+}
+
+/** The surface of the open canvas when its boxes are placed on screen (null in the stacked phone layout). */
+function placedSurface(): HTMLElement | null {
+  const s = document.querySelector<HTMLElement>('[data-testid="canvas-surface"]');
+  return s && !s.closest('.is-stacked') ? s : null;
+}
+
+/**
+ * What one page prints: its text (title on top, unless left out), then each page of its PDF printouts on a
+ * sheet of its own at the PDF page's size (./printoutSheets.ts). A page with only printouts prints just them:
+ * no title, no blank sheet. `live`: the open page's doc and canvas (text placed as on screen).
+ */
+async function pageParts(input: PrintPageInput, ctx: PrintContext, live: { doc: Y.Doc; surface: HTMLElement | null } | null, alone: boolean): Promise<(PrintPageInput | HTMLElement)[]> {
+  if (!hasPrintouts(input.doc)) return [input];
+  const text = hasTextBesidePrintouts(input.doc, input.heights, ctx.ink);
+  const { printoutSheets } = await import('./printoutSheets.ts');
+  const sheets = await printoutSheets(live?.doc ?? input.doc, openPageTitle(input.pageId) || input.title || 'Untitled', live?.surface ?? null, alone && !text);
+  return text ? [input, ...sheets] : sheets;
+}
+
+/** Will the open page print any text (so a title would print)? False for a page holding only printouts. */
+export function openPageHasText(): boolean {
+  const page = openPage();
+  return !page || hasTextBesidePrintouts(page.doc, measuredHeights(page.doc), inkEngine());
 }
 
 function context(extraTasks: Record<string, Task> = {}): PrintContext {
@@ -124,15 +200,22 @@ async function run(pages: (PrintPageInput | HTMLElement)[], title: string, ctx: 
 export const openPage = () => useRibbon.getState().page;
 
 /** Print the open page. Returns false when no page is open. */
-export async function printCurrentPage(): Promise<boolean> {
+export async function printCurrentPage(titles?: boolean): Promise<boolean> {
   const page = openPage();
   if (!page) return false;
   if (busy) return true;
+  // A page holding only printouts prints exactly them: no title, so nothing to ask.
+  const show = titles ?? (openPageHasText() ? await chooseTitles('Print') : true);
+  if (show === null) return true;
   busy = true;
   try {
     const title = openPageTitle(page.pageId);
     const doc = snapshotDoc(page.doc);
-    await run([{ pageId: page.pageId, doc, title, heights: measuredHeights(page.doc) }], title, context());
+    let ctx = context();
+    if (!ctx.ink && hasInk(doc)) ctx = { ...ctx, ink: await loadInk().catch(() => null) };
+    const input: PrintPageInput = { pageId: page.pageId, doc, title, heights: measuredHeights(page.doc), noTitle: !show };
+    if (hasPrintouts(doc)) toast('Preparing the printout pages…');
+    await run(await pageParts(input, ctx, { doc: page.doc, surface: placedSurface() }, true), title, ctx);
   } catch (e) {
     errorToast(e);
   } finally {
@@ -171,11 +254,13 @@ export async function printSelection(sel = pageSelection()): Promise<boolean> {
   const page = openPage();
   if (!page || !sel) return false;
   if (busy) return true;
+  const show = await chooseTitles('Print');
+  if (show === null) return true;
   busy = true;
   try {
     const title = openPageTitle(page.pageId);
     const doc = snapshotDoc(page.doc);
-    await run([{ pageId: page.pageId, doc, title, heights: measuredHeights(page.doc), ...sel }], title, context());
+    await run([{ pageId: page.pageId, doc, title, heights: measuredHeights(page.doc), ...sel, noTitle: !show }], title, context());
   } catch (e) {
     errorToast(e);
   } finally {
@@ -266,6 +351,8 @@ async function printPages(all: string[], name: string, empty: string) {
     toast(empty);
     return;
   }
+  const show = await chooseTitles('Print');
+  if (show === null) return;
   busy = true;
   try {
     const docs = new Map<string, Y.Doc>();
@@ -287,11 +374,14 @@ async function printPages(all: string[], name: string, empty: string) {
       );
       if (i + PARALLEL < ids.length) report();
     }
-    await run(
-      ids.map((id) => ({ pageId: id, doc: docs.get(id)! })),
-      name,
-      context(extraTasks),
-    );
+    let ctx = context(extraTasks);
+    if (!ctx.ink && [...docs.values()].some(hasInk)) ctx = { ...ctx, ink: await loadInk().catch(() => null) };
+    const parts: (PrintPageInput | HTMLElement)[] = [];
+    for (const id of ids) {
+      const live = openPage()?.pageId === id ? { doc: openPage()!.doc, surface: placedSurface() } : null;
+      parts.push(...(await pageParts({ pageId: id, doc: docs.get(id)!, noTitle: !show }, ctx, live, ids.length === 1)));
+    }
+    await run(parts, name, ctx);
   } catch (e) {
     errorToast(e);
   } finally {
@@ -373,7 +463,10 @@ export function installPrintHandlers() {
       clearPrintRoot();
       return;
     }
-    mountPrintRoot([renderPrintPage({ pageId: page.pageId, doc: snapshotDoc(page.doc), title: openPageTitle(page.pageId), heights: measuredHeights(page.doc) }, context())]);
+    // Printing from the browser's menu can't wait for the printout sheets or ask: the page's text, titled as last chosen.
+    const mode = printTitles();
+    const noTitle = mode === 'skip' || (mode === 'ask' && !lastTitlesChoice());
+    mountPrintRoot([renderPrintPage({ pageId: page.pageId, doc: snapshotDoc(page.doc), title: openPageTitle(page.pageId), heights: measuredHeights(page.doc), noTitle }, context())]);
   };
   // The job has gone to the printer: the next print starts afresh. (While the app's own
   // job is still in print(), the root stays: some browsers lay out again after afterprint.)

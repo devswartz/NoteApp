@@ -1,0 +1,52 @@
+/* PDF printouts on the canvas (src/printout/PrintoutLayer.tsx). Pages sit under the text boxes
+   and the ink (they come first in the surface); a page is paper: white in every theme. */
+.printout-page {
+  position: absolute;
+  display: block;
+  max-width: none;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 4px rgb(0 0 0 / 0.08);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* Locked: the pointer goes through to the canvas (a click starts a text box, the pen draws). */
+.printout-page.is-locked { pointer-events: none; }
+.printout-page.is-unlocked { cursor: move; outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+.printout-chip {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 560px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  z-index: 0;
+}
+.printout-chip a { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.printout-chip a:hover { text-decoration: underline; }
+.printout-chip-meta { flex-shrink: 0; }
+.printout-chip .icon-btn { width: 22px; height: 22px; min-width: 22px; padding: 0; }
+.printout-chip.is-unlocked { border-color: var(--accent); }
+.printout-chip.is-pending { padding-right: 10px; }
+
+/* Phones: pages in the flow, full width, under the text boxes. */
+.canvas-wrap.is-stacked .printout-stack { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.canvas-wrap.is-stacked .printout-chip { position: static; align-self: flex-start; max-width: 100%; }
+.canvas-wrap.is-stacked .printout-page { position: static; width: 100%; height: auto; }
+
+@media print {
+  .printout-chip { display: none; }
+  .printout-page { box-shadow: none; }
+}
+
+/* A page with a printout never shows the "Type '/' for commands…" hint: an empty box over (or above) a
+   form would read as part of it. Typing still works as usual. */
+.canvas-wrap.has-printouts .ProseMirror :is(p, h1, h2, h3).is-empty::before { content: none; }

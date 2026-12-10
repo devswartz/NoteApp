@@ -8,9 +8,9 @@ process.env.JWT_SECRET = 'test-secret';
 const { db } = await import('../server/db.ts');
 const { createWorkspace } = await import('../server/workspaces.ts');
 
-test('onboarding page: formatting applies only to the marked words', () => {
+test('onboarding page: formatting applies only to the marked words', async () => {
   db.prepare("INSERT INTO users (id, email, name, password_hash, color, created_at) VALUES ('u1', 'a@b.c', 'A', 'x', '#000', '2026-01-01')").run();
-  const ws = createWorkspace('u1', 'W', true);
+  const ws = await createWorkspace('u1', 'W', true);
   const row = db
     .prepare('SELECT p.ydoc FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ?')
     .get(ws) as { ydoc: Buffer };

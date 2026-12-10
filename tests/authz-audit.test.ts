@@ -28,6 +28,9 @@ before(async () => {
   // OneNote import (#117) is hidden without these; turn it on so its routes are audited (no Graph call is made here).
   process.env.MS_CLIENT_ID = 'audit-client-id';
   process.env.MS_CLIENT_SECRET = 'audit-client-secret';
+  // The personas sign in once, here; on a slow runner (Postgres in CI) this file runs past the default
+  // 15-minute access token and every later cell fails with 401. Read when the server modules load.
+  process.env.ACCESS_TOKEN_TTL_S = String(6 * 3600);
   app = await startTestApp();
   [owner, stranger, viewer, member, target, sharee, editee] = await Promise.all(
     ['Owner', 'Stranger', 'Viewer', 'Member', 'Target', 'Sharee', 'Editee'].map((n) => app.signUp(`Az${n}`)),
@@ -50,6 +53,8 @@ interface Fx {
   sec: string;
   page: string;
   task: string;
+  /** A task on `page` the owner deleted: in Trash (migration 031). */
+  trashedTask: string;
   file: string;
   target: string;
   email: string;
@@ -58,6 +63,15 @@ interface Fx {
   tag: string;
   team: string;
   view: string;
+  /** Notivelo Flow (migration 025): a graph made by the owner, two nodes and an edge between them. Graphs are workspace-wide. */
+  graph: string;
+  node: string;
+  node2: string;
+  edge: string;
+  /** A revision in the graph's history (migration 030): the oldest one, "Created the graph". */
+  revision: string;
+  /** A pending access request (migration 033) by `target` for the PRIVATE notebook (the same id in both fixtures). */
+  request: string;
 }
 
 let seq = 0;
@@ -85,6 +99,8 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const sec = (await app.call('POST', `/notebooks/${nb}/sections`, o, { name: 'Sec' })).data.id;
     const page = (await app.call('POST', `/sections/${sec}/pages`, o, { title: 'Page' })).data.id;
     const task = (await app.call('POST', `/workspaces/${ws}/tasks`, o, { title: 'Task', pageId: page })).data.id;
+    const trashedTask = (await app.call('POST', `/workspaces/${ws}/tasks`, o, { title: 'Trashed task', pageId: page })).data.id;
+    await app.call('DELETE', `/tasks/${trashedTask}`, o);
     const file = (await upload(o, ws, page)).data.id;
     let thread = 'no-comments-route';
     let comment = 'no-comments-route';
@@ -122,9 +138,41 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const tag = (await app.call('POST', `/workspaces/${ws}/tags`, o, { name: `Tag ${visibility}` })).data?.id ?? 'no-tag';
     const team = (await app.call('POST', `/workspaces/${ws}/teams`, o, { name: `Team ${visibility}` })).data?.id ?? 'no-team';
     const view = (await app.call('POST', `/workspaces/${ws}/task-views`, o, { name: `View ${visibility}`, shared: true, query: { filters: {}, sort: 'due', group: 'none' } })).data?.id ?? 'no-view';
-    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view };
+    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route', revision = '0';
+    if ((await registeredRoutes()).has('POST /workspaces/:id/flow/graphs')) {
+      graph = (await app.call('POST', `/workspaces/${ws}/flow/graphs`, o, { name: `Graph ${visibility}` })).data.id;
+      const refs = (
+        await app.call('POST', `/flow/graphs/${graph}/batch`, o, {
+          ops: [
+            { op: 'create_node', ref: '$a', node: { name: 'A', type: 'service' } },
+            { op: 'create_node', ref: '$b', node: { name: 'B', type: 'database' } },
+            { op: 'create_edge', ref: '$e', edge: { sourceId: '$a', targetId: '$b', type: 'reads' } },
+          ],
+        })
+      ).data.refs;
+      [node, node2, edge] = [refs.$a, refs.$b, refs.$e];
+      const revs = (await app.call('GET', `/flow/graphs/${graph}/history`, o)).data?.revisions as { id: number }[] | undefined;
+      if (revs?.length) revision = String(revs[revs.length - 1]!.id);
+    }
+    return { ws, nb, sec, page, task, trashedTask, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision, request: '' };
   };
-  return { shared: await make('shared'), priv: await make('private') };
+  const shared = await make('shared');
+  const priv = await make('private');
+  // `target` (a member without a grant on the private notebook) asked to open it. Inserted directly: the API's
+  // per-person rate limit would stop a fixture made for every cell.
+  let request = 'no-access-requests-table';
+  const { db } = await import('../server/db.ts');
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'access_requests'").get()) {
+    request = crypto.randomUUID();
+    db.prepare("INSERT INTO access_requests (id, notebook_id, workspace_id, requester_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(
+      request,
+      priv.nb,
+      ws,
+      target.user.id,
+      new Date().toISOString(),
+    );
+  }
+  return { shared: { ...shared, request }, priv: { ...priv, request } };
 }
 
 type Expect = Partial<Record<Who, number>>;
@@ -147,6 +195,8 @@ interface Row {
 const READ: Expect = { viewer: 200, member: 200 };
 const WRITE: Expect = { viewer: 403, member: 200 };
 const ADMIN: Expect = { viewer: 403, member: 403 };
+/** Needs Manage on the notebook (migration 029): the owner has it, the member (Edit through the workspace grant) not. */
+const MANAGE: Expect = { viewer: 403, member: 403 };
 const inPrivate = (e: Expect, p = 404): Expect => ({ ...e, private: p });
 /**
  * For a page-scoped row: what the view-only page share (outside the workspace) gets, and what an
@@ -187,6 +237,12 @@ const ROWS: Row[] = [
   // ── Site admin (ADMIN_EMAILS): nobody in this table is one ──
   { method: 'GET', route: '/admin/stats', path: () => '/admin/stats', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'GET', route: '/admin/me', path: () => '/admin/me', expect: { stranger: 403, viewer: 403, member: 403 } },
+  // Universal Core cutover switch (server/routes/admin.ts): site admins only.
+  { method: 'GET', route: '/admin/auth-mode', path: () => '/admin/auth-mode', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/auth-mode', path: () => '/admin/auth-mode', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'POST', route: '/admin/core-links', path: () => '/admin/core-links', body: () => ({ accounts: [] }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'GET', route: '/admin/core-issuer', path: () => '/admin/core-issuer', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/core-issuer', path: () => '/admin/core-issuer', body: () => ({ issuer: null }), expect: { stranger: 403, viewer: 403, member: 403 } },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
@@ -208,6 +264,10 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/workspaces/:id/trash', path: (f) => `/workspaces/${f.ws}/trash`, expect: READ },
   { method: 'POST', route: '/trash/:kind/:id/restore', path: (f) => `/trash/page/${f.page}/restore`, expect: { viewer: 404, member: 404 } },
   { method: 'DELETE', route: '/trash/:kind/:id', path: (f) => `/trash/page/${f.page}`, expect: { viewer: 404, member: 404 } },
+  // A task in Trash (server/taskTrash.ts): whoever could change it before it went may restore it or delete it forever:
+  // members (not viewers) where they can see it, and an edit page share on its page; nobody else learns it exists.
+  { method: 'POST', route: '/trash/:kind/:id/restore', path: (f) => `/trash/task/${f.trashedTask}/restore`, expect: shared(inPrivate({ viewer: 404, member: 200 }), 404, 200) },
+  { method: 'DELETE', route: '/trash/:kind/:id', path: (f) => `/trash/task/${f.trashedTask}`, expect: shared(inPrivate({ viewer: 404, member: 200 }), 404, 200) },
   { method: 'DELETE', route: '/workspaces/:id/trash', path: (f) => `/workspaces/${f.ws}/trash`, expect: ADMIN },
   { method: 'GET', route: '/workspaces/:id/search', path: (f) => `/workspaces/${f.ws}/search?q=page`, expect: READ },
   { method: 'GET', route: '/workspaces/:id/tasks', path: (f) => `/workspaces/${f.ws}/tasks`, expect: READ },
@@ -227,15 +287,71 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/workspaces/:id/task-views', path: (f) => `/workspaces/${f.ws}/task-views`, body: () => ({ name: 'Mine', query: { filters: {}, sort: 'due', group: 'none' } }), expect: READ },
   { method: 'PATCH', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
   { method: 'DELETE', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, expect: ADMIN },
+  // Unified workspaces (migration 029): owners and admins list every notebook's name, creator and grants, never content.
+  { method: 'GET', route: '/workspaces/:id/notebooks/all', path: (f) => `/workspaces/${f.ws}/notebooks/all`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/notebooks', path: (f) => `/workspaces/${f.ws}/notebooks`, body: () => ({ name: 'New' }), expect: WRITE },
+  // Unified workspaces, phase 2: account-wide calls. Everyone signed in gets their own (the content checks are in
+  // tests/unified-phase2.test.ts); a ?workspace= they are not in is a 404.
+  { method: 'GET', route: '/tree', path: () => '/tree', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/tasks', path: () => '/tasks', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/tasks/completed', path: () => '/tasks/completed', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/search', path: () => '/search?q=page', expect: { stranger: 200, ...READ } },
+  // The account-wide change feed (migration 034): everyone signed in reads their own; what it carries is checked in
+  // 'authz: GET /changes only carries what each user may read' below and in tests/feed.test.ts.
+  { method: 'GET', route: '/changes', path: () => '/changes?since=head', expect: { stranger: 200, pageshare: 200, pageedit: 200, ...READ } },
+  { method: 'GET', route: '/tasks', path: (f) => `/tasks?workspace=${f.ws}`, expect: READ }, // with a workspace filter
+  // Notebook grants: Manage only (the member edits the shared notebook through the workspace grant, without Manage).
+  { method: 'GET', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, expect: inPrivate(MANAGE) },
+  { method: 'PUT', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, body: () => ({ grants: [{ principalKind: 'user', principalId: member.user.id, role: 'manage' }] }), expect: inPrivate(MANAGE) },
+  { method: 'POST', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, body: () => ({ principalKind: 'user', principalId: member.user.id, role: 'manage' }), expect: inPrivate(MANAGE) },
+  { method: 'DELETE', route: '/notebooks/:id/grants/:kind/:principalId', path: (f) => `/notebooks/${f.nb}/grants/user/${owner.user.id}`, expect: inPrivate(MANAGE) },
+  // Take-over: owners and admins, of a notebook nobody can manage (the fixture's have a manager: 409 even for them).
+  { method: 'POST', route: '/notebooks/:id/take-over', path: (f) => `/notebooks/${f.nb}/take-over`, expect: ADMIN },
+  // Request access (migration 033). Asking: a member of the workspace who can't open the notebook (the member against
+  // the private one); those who can already open it get 409, everyone else 404 (as if it didn't exist).
+  { method: 'POST', route: '/access-requests', path: () => '/access-requests', body: (f) => ({ notebookId: f.nb }), expect: inPrivate({ viewer: 409, member: 409 }, 200) },
+  // Your own requests and those you can decide: everyone signed in gets their own lists.
+  { method: 'GET', route: '/access-requests', path: () => '/access-requests', expect: { stranger: 200, ...READ } },
+  // One request (by `target`, for the private notebook): its requester and its notebook's Manage holders only.
+  { method: 'GET', route: '/access-requests/:id', path: (f) => `/access-requests/${f.request}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/access-requests/:id/approve', path: (f) => `/access-requests/${f.request}/approve`, body: () => ({ role: 'manage' }), expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/access-requests/:id/decline', path: (f) => `/access-requests/${f.request}/decline`, expect: { viewer: 404, member: 404 } },
+  { method: 'DELETE', route: '/access-requests/:id', path: (f) => `/access-requests/${f.request}`, expect: { viewer: 404, member: 404 } },
+  // The user's own workspace order (stored with the account).
+  { method: 'PUT', route: '/me/workspace-order', path: () => '/me/workspace-order', body: () => ({ order: [] }), expect: { stranger: 200, viewer: 200, member: 200 } },
+  // Notivelo Flow (server/flow/service.ts): workspace-wide graphs, viewers read, members write (details: tests/flow.test.ts).
+  { method: 'GET', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, expect: READ },
+  { method: 'POST', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, body: () => ({ name: 'New graph' }), expect: WRITE },
+  { method: 'GET', route: '/workspaces/:id/flow/search', path: (f) => `/workspaces/${f.ws}/flow/search?q=A`, expect: READ },
+  { method: 'GET', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, expect: READ },
+  { method: 'GET', route: '/flow/graphs/:gid/version', path: (f) => `/flow/graphs/${f.graph}/version`, expect: READ },
+  { method: 'PATCH', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, body: () => ({ name: 'Renamed' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, expect: { viewer: 403, member: 204 } },
+  { method: 'POST', route: '/flow/graphs/:gid/nodes', path: (f) => `/flow/graphs/${f.graph}/nodes`, body: () => ({ name: 'N', type: 'module' }), expect: WRITE },
+  { method: 'PATCH', route: '/flow/nodes/:nid', path: (f) => `/flow/nodes/${f.node}`, body: () => ({ status: 'implemented' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/nodes/:nid', path: (f) => `/flow/nodes/${f.node}`, expect: { viewer: 403, member: 204 } },
+  { method: 'GET', route: '/flow/nodes/:nid/relationships', path: (f) => `/flow/nodes/${f.node}/relationships`, expect: READ },
+  { method: 'GET', route: '/flow/nodes/:nid/traverse', path: (f) => `/flow/nodes/${f.node}/traverse?direction=both`, expect: READ },
+  { method: 'POST', route: '/flow/graphs/:gid/edges', path: (f) => `/flow/graphs/${f.graph}/edges`, body: (f) => ({ sourceId: f.node, targetId: f.node2, type: 'writes' }), expect: WRITE },
+  { method: 'PATCH', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, body: () => ({ label: 'L' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, expect: { viewer: 403, member: 204 } },
+  { method: 'PUT', route: '/flow/graphs/:gid/layout', path: (f) => `/flow/graphs/${f.graph}/layout`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
+  { method: 'PUT', route: '/flow/graphs/:gid/arrange', path: (f) => `/flow/graphs/${f.graph}/arrange`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
+  // History (server/flow/history.ts): viewers see it, members restore / undo / redo (each a new revision).
+  { method: 'GET', route: '/flow/graphs/:gid/history', path: (f) => `/flow/graphs/${f.graph}/history`, expect: READ },
+  { method: 'POST', route: '/flow/graphs/:gid/history/:rid/restore', path: (f) => `/flow/graphs/${f.graph}/history/${f.revision}/restore`, expect: WRITE },
+  { method: 'POST', route: '/flow/graphs/:gid/undo', path: (f) => `/flow/graphs/${f.graph}/undo`, body: () => ({}), expect: WRITE },
+  // A fresh graph has nothing undone, so a member gets 409 nothing_to_redo (past the permission check).
+  { method: 'POST', route: '/flow/graphs/:gid/redo', path: (f) => `/flow/graphs/${f.graph}/redo`, body: () => ({}), expect: { viewer: 403, member: 409 } },
+  { method: 'POST', route: '/flow/graphs/:gid/batch', path: (f) => `/flow/graphs/${f.graph}/batch`, body: () => ({ ops: [{ op: 'create_node', node: { name: 'N', type: 'process' } }] }), expect: WRITE },
 
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──
   { method: 'PATCH', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
-  { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(ADMIN) }, // creator or admin only
+  { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
   { method: 'POST', route: '/notebooks/:id/move', path: (f) => `/notebooks/${f.nb}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/notebooks/:id/sections', path: (f) => `/notebooks/${f.nb}/sections`, body: () => ({ name: 'S2' }), expect: inPrivate(WRITE) },
   { method: 'GET', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, expect: inPrivate(READ) },
-  { method: 'PUT', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, body: () => ({ userIds: [] }), expect: inPrivate(ADMIN) }, // creator only
+  { method: 'PUT', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, body: () => ({ userIds: [] }), expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
   { method: 'PATCH', route: '/sections/:id', path: (f) => `/sections/${f.sec}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
   { method: 'DELETE', route: '/sections/:id', path: (f) => `/sections/${f.sec}`, expect: inPrivate(WRITE) },
   { method: 'POST', route: '/sections/:id/move', path: (f) => `/sections/${f.sec}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
@@ -256,6 +372,19 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/tasks/:id', path: (f) => `/tasks/${f.task}`, body: () => ({ title: 'Renamed' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'DELETE', route: '/tasks/:id', path: (f) => `/tasks/${f.task}`, expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'GET', route: '/tasks/:id/notes', path: (f) => `/tasks/${f.task}/notes`, expect: shared(inPrivate(READ), 200) }, // the notes under it in its (shared) page
+  // Task placement (server/taskPlacement.ts, migration 032). Notes on the row are only for tasks off any page: `task` is on
+  // `page`, so even its editors get 409 (the check after the permission checks).
+  { method: 'PUT', route: '/tasks/:id/notes', path: (f) => `/tasks/${f.task}/notes`, body: () => ({ notes: [] }), expect: shared(inPrivate({ viewer: 403, member: 409 }), 403, 409) },
+  // Moving / detaching are for workspace members who can edit where the task is and where it goes; page shares from
+  // outside never move tasks (as canMoveTask). Here: `task` to the end of its own page.
+  { method: 'POST', route: '/tasks/move', path: () => '/tasks/move', body: (f) => ({ ids: [f.task], to: { pageId: f.page } }), expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/tasks/attach', path: () => '/tasks/attach', body: (f) => ({ ids: [f.task], to: { pageId: f.page } }), expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/tasks/detach', path: () => '/tasks/detach', body: (f) => ({ ids: [f.task] }), expect: shared(inPrivate(WRITE), 403) },
+  // A copy needs to see the source and be a member who can edit where the copy goes (next to it, on `page`).
+  { method: 'POST', route: '/tasks/duplicate', path: () => '/tasks/duplicate', body: (f) => ({ ids: [f.task] }), expect: shared(inPrivate(WRITE), 403) },
+  // Bulk field changes follow PATCH /tasks/:id (an edit page share may tick tasks on its page); all or nothing.
+  { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'complete' }), expect: shared(inPrivate(WRITE), 403, 200) },
+  { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'delete' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/workspaces/:id/files', path: (f) => `/workspaces/${f.ws}/files?pageId=${f.page}`, raw: true, expect: shared(inPrivate(WRITE), 403, 200) },
   // ── Reminders & notification settings (#4). Reminders and settings are personal. ──
   { method: 'POST', route: '/reminders/snooze', path: () => '/reminders/snooze', body: () => ({ token: 'not-a-token', option: '1h' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // public: the token is the credential
@@ -286,6 +415,15 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/workspaces/:id/activity', path: (f) => `/workspaces/${f.ws}/activity`, expect: READ },
   { method: 'GET', route: '/notifications', path: () => '/notifications', expect: { stranger: 200, ...READ } },
   { method: 'POST', route: '/notifications/read-all', path: () => '/notifications/read-all', expect: { stranger: 200, ...READ } },
+  // ── Catch up (account-wide lists; page routes need read access to the page) ──
+  { method: 'GET', route: '/catchup', path: () => '/catchup', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/catchup/count', path: () => '/catchup/count', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/follow', path: () => '/follow', expect: { stranger: 200, ...READ } },
+  { method: 'PUT', route: '/follow/:id', path: (f) => `/follow/${f.nb}`, body: () => ({ level: 'catchup' }), expect: { ...READ, private: 404 } },
+  { method: 'POST', route: '/catchup/read', path: () => '/catchup/read', body: () => ({ scope: 'all', upTo: new Date().toISOString() }), expect: { stranger: 200, ...READ } },
+  { method: 'POST', route: '/catchup/seen', path: () => '/catchup/seen', body: (f) => ({ items: [{ pageId: f.page, seenAt: new Date().toISOString() }] }), expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/catchup/pages/:id/edits', path: (f) => `/catchup/pages/${f.page}/edits`, expect: shared(inPrivate(READ), 200) },
+  { method: 'GET', route: '/pages/:id/seen', path: (f) => `/pages/${f.page}/seen`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/notifications/:id/read', path: () => `/notifications/${crypto.randomUUID()}/read`, expect: { stranger: 200, ...READ } }, // only ever touches your own
   { method: 'GET', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, body: () => ({ threadId: crypto.randomUUID(), body: 'Hi' }), expect: shared(inPrivate(WRITE), 403, 200) },
@@ -306,18 +444,19 @@ const ROWS: Row[] = [
   // Section default template: editors of the notebook only. Claiming a page's pending template: editors with notebook access, never a page share.
   { method: 'PUT', route: '/sections/:id/default-template', path: (f) => `/sections/${f.sec}/default-template`, body: () => ({ templateId: null }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/pages/:id/pending-template', path: (f) => `/pages/${f.page}/pending-template`, expect: shared(inPrivate(WRITE), 403) },
-  // Sharing one page (#98). Managing shares needs edit access to the page's notebook (creator only for a private
-  // one); `target` holds a share on both fixture pages. /shared-pages is the caller's own list.
-  { method: 'GET', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, expect: shared(inPrivate(WRITE), 403) },
+  // Sharing one page (#98). Managing shares needs Manage on the page's notebook (migration 029; before it any member
+  // could in a shared notebook): the fixture's member only has Edit. `target` holds a share on both fixture pages.
+  // /shared-pages is the caller's own list.
+  { method: 'GET', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, expect: shared(inPrivate(MANAGE), 403) },
   // Members share with members (sharing outside the workspace is for admins: tests/page-shares.test.ts).
-  { method: 'POST', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, body: (f) => ({ userId: f.target, canEdit: false }), expect: shared(inPrivate(WRITE), 403) },
-  { method: 'PATCH', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, body: () => ({ canEdit: false }), expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, body: (f) => ({ userId: f.target, canEdit: false }), expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'PATCH', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, body: () => ({ canEdit: false }), expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, expect: shared(inPrivate(MANAGE), 403) },
   // Share links ("anyone with the link can view"): the same people who may share the page with others.
-  { method: 'GET', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'PUT', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/invites/:email', path: (f) => `/pages/${f.page}/invites/${encodeURIComponent(f.email)}`, expect: shared(inPrivate(WRITE), 403) },
+  { method: 'GET', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'PUT', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/invites/:email', path: (f) => `/pages/${f.page}/invites/${encodeURIComponent(f.email)}`, expect: shared(inPrivate(MANAGE), 403) },
   { method: 'GET', route: '/pages/:id/tasks', path: (f) => `/pages/${f.page}/tasks`, expect: shared(inPrivate(READ), 200) },
   { method: 'GET', route: '/shared-pages', path: () => '/shared-pages', expect: { stranger: 200, ...READ, pageshare: 200 } },
   { method: 'GET', route: '/pages/:id/people', path: (f) => `/pages/${f.page}/people`, expect: shared(inPrivate(READ), 200) },
@@ -338,6 +477,23 @@ const ROWS: Row[] = [
   // random ids (anyone signed in who has the link may answer one, like an /oauth/authorize link); full flow in tests/oauth.test.ts.
   { method: 'GET', route: '/oauth/requests/:id', path: () => `/oauth/requests/${crypto.randomUUID()}`, expect: { stranger: 404, viewer: 404, member: 404 } },
   { method: 'POST', route: '/oauth/requests/:id', path: () => `/oauth/requests/${crypto.randomUUID()}`, body: () => ({ allow: true }), expect: { stranger: 404, viewer: 404, member: 404 } },
+  // Universal Core sign-in (server/identity/routes.ts): 404 for everyone while AUTH_MODE=local (the default, and this
+  // file); with OIDC on, the flows and their refusals are in tests/core-auth.test.ts and tests/core-auth-mcp.test.ts.
+  ...(['GET /auth/oidc/login', 'GET /auth/oidc/callback', 'POST /auth/oidc/logout', 'POST /auth/oidc/backchannel-logout', 'POST /auth/oidc/link', 'POST /core/webhooks'].map((mr) => {
+    const [method, route] = mr.split(' ');
+    return { method, route, path: () => route, body: method === 'POST' ? () => ({}) : undefined, expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } } satisfies Row;
+  })),
+  // Outbound webhooks (server/routes/webhooks.ts): workspace owners and admins only; full flow in tests/webhooks.test.ts.
+  { method: 'GET', route: '/workspaces/:id/webhooks', path: (f) => `/workspaces/${f.ws}/webhooks`, expect: ADMIN },
+  { method: 'POST', route: '/workspaces/:id/webhooks', path: (f) => `/workspaces/${f.ws}/webhooks`, body: () => ({ url: 'https://hooks.example.org/x' }), expect: ADMIN },
+  { method: 'PATCH', route: '/webhooks/:id', path: () => `/webhooks/${crypto.randomUUID()}`, body: () => ({ active: false }), expect: { viewer: 404, member: 404 } },
+  { method: 'DELETE', route: '/webhooks/:id', path: () => `/webhooks/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/webhooks/:id/rotate-secret', path: () => `/webhooks/${crypto.randomUUID()}/rotate-secret`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/webhooks/:id/deliveries', path: () => `/webhooks/${crypto.randomUUID()}/deliveries`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/webhooks/:id/deliveries/:deliveryId/redeliver', path: () => `/webhooks/${crypto.randomUUID()}/deliveries/${crypto.randomUUID()}/redeliver`, expect: { viewer: 404, member: 404 } },
+  // Public task API v1 (server/taskApi.ts, mounted at /api/v1): the same rules as the app's task routes (tests/webhooks.test.ts).
+  { method: 'GET', route: '/tasks/:id', path: (f) => `/v1/tasks/${f.task}`, expect: shared(inPrivate(READ), 200) }, // the task is on the shared page
+  { method: 'POST', route: '/tasks', path: (f) => `/v1/tasks`, body: (f) => ({ workspace_id: f.ws, title: 'Via API' }), expect: { viewer: 403, member: 201 } },
   { method: 'GET', route: '/me/connected-apps', path: () => '/me/connected-apps', expect: { stranger: 200, viewer: 200, member: 200 } },
   { method: 'DELETE', route: '/me/connected-apps/:clientId', path: () => `/me/connected-apps/${crypto.randomUUID()}`, expect: { stranger: 404, viewer: 404, member: 404 } },
   // Locked pages (server/locks.ts; the content gate itself: tests/locked-pages.test.ts). The locked-notes password and
@@ -520,12 +676,14 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   // OAuth server (register, authorize, token, revoke): only a code the user approved through /api yields a token
   // (tests/oauth.test.ts). /mcp takes only OAuth access tokens, refuses unverified users and checks every tool
   // through server/access.ts (tests/mcp.test.ts). /s/<token> serves only a page whose share link is live and whose
-  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts).
+  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts).
   const { createServer } = await import('../server/app.ts');
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'requestLog', '<anonymous>', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    // The third 'router' is /auth (GET /auth/callback only: the Universal Core's redirect after a web sign-in; 404 unless
+    // AUTH_MODE enables OIDC; it creates a session only for a valid, browser-bound, single-use login state: tests/core-auth.test.ts).
+    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }
@@ -595,6 +753,50 @@ test('authz: /api/events socket only delivers what each user may see', async () 
   for (const l of listeners) l.ws.terminate();
 });
 
+test('authz: GET /changes only carries what each user may read', async () => {
+  const heads = Object.fromEntries(
+    await Promise.all(WHO.filter((w) => w !== 'anon').map(async (w) => [w, (await app.call('GET', '/changes?since=head', tokenOf(w))).data.cursor as string])),
+  );
+  const { shared, priv } = await fixture();
+  await app.call('PATCH', `/tasks/${priv.task}`, owner.token, { title: 'Private edit' });
+  await app.call('PATCH', `/pages/${priv.page}`, owner.token, { title: 'Private page renamed' });
+  await app.call('DELETE', `/pages/${shared.page}`, owner.token);
+  await app.call('POST', `/trash/page/${shared.page}/restore`, owner.token);
+  for (const who of WHO.filter((w) => w !== 'anon' && w !== 'private')) {
+    const token = tokenOf(who);
+    const entries: { kind: string; id: string; op: string; workspaceId: string; data?: Record<string, unknown> }[] = [];
+    let cursor = heads[who];
+    for (;;) {
+      const r = await app.call('GET', `/changes?since=${encodeURIComponent(cursor)}&limit=7`, token);
+      assert.equal(r.status, 200, `feed as ${who}`);
+      entries.push(...r.data.changes);
+      cursor = r.data.cursor;
+      if (!r.data.hasMore) break;
+    }
+    // Every record it hands out is one GET /tree or GET /tasks hands this user too, field for field.
+    const tree = (await app.call('GET', '/tree', token)).data;
+    const tasks = (await app.call('GET', '/tasks', token)).data as { id: string }[];
+    const readable = new Map<string, unknown>([
+      ...tree.workspaces.map((w: { id: string; notebooks: unknown; otherNotebooks?: unknown }) => {
+        const { notebooks: _n, otherNotebooks: _o, ...head } = w;
+        return [`workspace:${w.id}`, head] as [string, unknown];
+      }),
+      ...tree.workspaces.flatMap((w: { notebooks: { id: string }[] }) => w.notebooks.map((n) => [`notebook:${n.id}`, n] as [string, unknown])),
+      ...tree.sections.map((x: { id: string }) => [`section:${x.id}`, x] as [string, unknown]),
+      ...tree.pages.map((x: { id: string }) => [`page:${x.id}`, x] as [string, unknown]),
+      ...tasks.map((x) => [`task:${x.id}`, x] as [string, unknown]),
+    ]);
+    const last = new Map(entries.map((e) => [`${e.kind}:${e.id}`, e]));
+    for (const [key, e] of last) if (e.op === 'upsert') assert.deepEqual(e.data, readable.get(key), `${who}: ${key} as the feed has it`);
+    const text = JSON.stringify(entries);
+    if (who === 'stranger' || who === 'pageshare' || who === 'pageedit') assert.ok(!text.includes(shared.ws), `${who} hears nothing of a workspace they are not in`);
+    if (who !== 'pageshare' && who !== 'pageedit') {
+      for (const id of [priv.nb, priv.sec]) assert.ok(!text.includes(id), `${who}: nothing of the private notebook`);
+      assert.ok(!text.includes('Private page renamed') && !text.includes('Private edit'), `${who}: no private titles`);
+    }
+  }
+});
+
 test('authz: a member with a view-only page share cannot change, delete or take over tasks on that page', async () => {
   // #98 review: seeing a task through a view-only share isn't edit access to it.
   const { priv } = await fixture();
@@ -615,4 +817,6 @@ test('authz: the configured site admin can use the admin routes', async () => {
   const admin = await app.signUp('SiteAdmin', 'site-admin@example.com');
   assert.equal((await app.call('GET', '/admin/me', admin.token)).status, 200);
   assert.equal((await app.call('GET', '/admin/stats', admin.token)).status, 200);
+  assert.equal((await app.call('GET', '/admin/auth-mode', admin.token)).data.mode, 'local');
+  assert.equal((await app.call('PUT', '/admin/auth-mode', admin.token, { mode: 'oidc' })).status, 409, 'OIDC not configured here');
 });

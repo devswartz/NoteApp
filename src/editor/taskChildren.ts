@@ -319,3 +319,81 @@ export function convertTransaction(state: EditorState, makeTask: MakeTask): { tr
   const tr = state.tr.replaceWith(from, to, real.out);
   return { tr: tr.scrollIntoView(), ids: real.ids };
 }
+
+/** The selection follows the moved task when it was in it (or on it); otherwise it stays where it was. */
+function placeSelection(tr: Transaction, sel: Selection, oldStart: number, size: number, newStart: number) {
+  if (sel.from >= oldStart && sel.to <= oldStart + size) moveSelection(tr, sel, oldStart, newStart);
+  else tr.setSelection(Selection.near(tr.doc.resolve(Math.min(tr.mapping.map(sel.head), tr.doc.content.size))));
+}
+
+/**
+ * Tab in a task's title: one level in, under the line just above. Below a task it becomes that task's last child (a
+ * subtask); below a list it goes under the list's last item. False when there's nothing above to go under (the first
+ * line, or right under the text of the bullet it is already in).
+ */
+export function indentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void): boolean {
+  const block = blockAt(state, pos);
+  if (block.node?.type.name !== TASK) return false;
+  const { $pos, node } = block;
+  const index = $pos.index();
+  if (index === 0) return false;
+  const prev = $pos.parent.child(index - 1);
+  if (prev.type.name === TASK) return indentIntoTask(state, block, dispatch);
+  if (!LISTS.has(prev.type.name) || !prev.lastChild) return false;
+  const item = prev.lastChild;
+  if (!item.type.validContent(item.content.append(Fragment.from(node)))) return false;
+  if (!dispatch) return true;
+  const insertAt = pos - 2; // the end of the list's last item (before its closing token and the list's)
+  const tr = state.tr.delete(pos, pos + node.nodeSize).insert(insertAt, node);
+  placeSelection(tr, state.selection, pos, node.nodeSize, insertAt);
+  dispatch(tr.scrollIntoView());
+  return true;
+}
+
+/**
+ * Shift+Tab (and Backspace at the start of its title) in a nested task: one level out. Out of a task's notes it goes
+ * just below that task; out of a bullet's item it goes just below the item, splitting the list there (the lines that
+ * were under it in the item come along as its notes). False at the top level.
+ */
+export function outdentTask(state: EditorState, pos: number, dispatch?: (tr: Transaction) => void): boolean {
+  const block = blockAt(state, pos);
+  if (block.node?.type.name !== TASK) return false;
+  const { $pos, node } = block;
+  const parent = $pos.parent;
+  if (parent.type.name === TASK) return liftOutOfTask(state, block, dispatch);
+  if (!ITEMS.has(parent.type.name) || $pos.depth < 2) return false;
+  const itemDepth = $pos.depth;
+  const listDepth = itemDepth - 1;
+  const list = $pos.node(listDepth);
+  const container = $pos.node(listDepth - 1);
+  const i = $pos.index();
+  const k = $pos.index(listDepth);
+  const keepItem = parent.copy(parent.content.cut(0, $pos.parentOffset));
+  const tail: PMNode[] = [];
+  parent.forEach((c, _o, j) => j > i && tail.push(c));
+  const task = node.copy(node.content.append(Fragment.fromArray(tail)));
+  const before: PMNode[] = [];
+  const after: PMNode[] = [];
+  list.forEach((it, _o, j) => (j < k ? before.push(it) : j > k ? after.push(it) : undefined));
+  before.push(keepItem);
+  const out: PMNode[] = [list.copy(Fragment.fromArray(before)), task];
+  if (after.length) {
+    const attrs = list.type.name === 'orderedList' && 'continued' in list.attrs ? { ...list.attrs, start: 1, continued: true } : list.attrs;
+    out.push(list.type.create(attrs, after));
+  }
+  const li = $pos.index(listDepth - 1);
+  const frag = Fragment.fromArray(out);
+  if (!container.canReplace(li, li + 1, frag)) return false;
+  try {
+    for (const n of out) n.check();
+  } catch {
+    return false;
+  }
+  if (!dispatch) return true;
+  const listPos = $pos.before(listDepth);
+  const tr = state.tr.replaceWith(listPos, listPos + list.nodeSize, frag);
+  const newTaskPos = listPos + out[0].nodeSize;
+  placeSelection(tr, state.selection, pos, node.nodeSize, newTaskPos);
+  dispatch(tr.scrollIntoView());
+  return true;
+}

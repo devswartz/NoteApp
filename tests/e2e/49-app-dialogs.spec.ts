@@ -12,8 +12,7 @@ test('removing a member asks in the app\'s own dialog; cancelling keeps them, co
     native++;
     void d.dismiss();
   });
-  await page.goto(`/w/${ws}/settings?scope=workspace`);
-  await page.getByRole('button', { name: 'Members', exact: true }).click();
+  await page.goto(`/w/${ws}/settings?scope=workspaces&ws=${ws}&tab=people`);
   const remove = page.getByRole('button', { name: 'Remove Mel Member' });
   await remove.click();
   const dialog = page.getByRole('dialog', { name: 'Remove Mel Member?' });
@@ -37,8 +36,7 @@ test('deleting a workspace needs its name typed into the app\'s dialog', async (
     native++;
     void d.dismiss();
   });
-  await page.goto(`/w/${ws}/settings?scope=workspace`);
-  await page.getByRole('button', { name: 'General', exact: true }).click();
+  await page.goto(`/w/${ws}/settings?scope=workspaces&ws=${ws}&tab=general`);
   await page.getByRole('button', { name: 'Delete workspace' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete this workspace?' });
   await dialog.getByLabel('Workspace name').fill('Wrong name');

@@ -83,7 +83,7 @@ test('anyone who can edit creates tags; only owners and admins rename or delete 
 });
 
 test('assigned by is set by the server when the assignee changes and cleared when unassigned', async () => {
-  const created = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Assign me', assigneeId: member.user.id })).data;
+  const created = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Assign me', assigneeId: member.user.id, audience: 'workspace' })).data;
   assert.equal(created.assignedBy, owner.user.id);
   const unassigned = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Nobody' })).data;
   assert.equal(unassigned.assignedBy, null);
@@ -94,6 +94,25 @@ test('assigned by is set by the server when the assignee changes and cleared whe
   assert.equal(t.assignedBy, admin.user.id);
   t = (await app.call('PATCH', `/tasks/${created.id}`, member.token, { assigneeId: null })).data;
   assert.equal(t.assignedBy, null);
+});
+
+test('a saved view keeps its manual order (query.order), validated', async () => {
+  const query = { filters: { status: 'open' }, sort: 'manual', group: 'none', order: ['t1', 't2', 't1'] };
+  const v = await app.call('POST', `/workspaces/${ws}/task-views`, member.token, { name: 'Ordered', query });
+  assert.equal(v.status, 200);
+  assert.deepEqual(v.data.query.order, ['t1', 't2']);
+  assert.equal(v.data.query.sort, 'manual');
+  const p = await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: ['t2', 't1', 't3'] } });
+  assert.deepEqual(p.data.query.order, ['t2', 't1', 't3']);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: 'nope' } })).status, 400);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: [1, 2] } })).status, 400);
+  const big = Array.from({ length: 1500 }, (_, i) => `0193a1b2-c3d4-7e5f-8a9b-${String(i).padStart(12, '0')}`);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: big } })).status, 200);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: [...big, 'one-more'] } })).status, 400);
+  // Without an order, none is kept.
+  const q2 = await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { filters: {}, sort: 'due', group: 'none' } });
+  assert.equal(q2.data.query.order, undefined);
+  await app.call('DELETE', `/task-views/${v.data.id}`, member.token);
 });
 
 test('saved views are personal unless an owner or admin shares them', async () => {
@@ -137,7 +156,7 @@ test('export and import keep tags, teams, task tags, assigned by and saved views
   await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Exported', teamId: sub.id, tagIds: [tag.id], assigneeId: owner.user.id });
   await app.call('POST', `/workspaces/${ws}/task-views`, owner.token, { name: 'Staff view', query: { filters: { teamId: team.id, tagsAny: [tag.id] }, sort: 'due', group: 'none' } });
 
-  const { zip } = exportWorkspace(ws, owner.user.id);
+  const { zip } = await exportWorkspace(ws, owner.user.id);
   const { workspaceId } = await importWorkspace(zip, owner.user.id);
   const teams = (await app.call('GET', `/workspaces/${workspaceId}/teams`, owner.token)).data as { id: string; name: string; parentId: string | null; memberIds: string[] }[];
   const staff = teams.find((t) => t.name === 'Staff')!;

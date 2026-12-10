@@ -1,11 +1,13 @@
 // Tree helpers (notebooks / sections / pages) used by more than one route module.
+// The tree's repository versions are in server/data/tree/repo.ts (Postgres migration, domain 4). The synchronous
+// helpers left here are for code not ported yet (pages, trash, search, the AI connector, OneNote import); delete each
+// with its last caller. copyPage belongs to the pages domain.
 import * as Y from 'yjs';
 import { HttpError } from './access.ts';
 import { db, newId, now } from './db.ts';
 import { publish } from './events.ts';
-import { keepPrivateWhenDetaching, rowToTask } from './tasks.ts';
-import { closeRoom, flushAll } from './collab.ts';
-import { MAX_SECTION_DEPTH } from '../shared/sections.ts';
+import { rowToTask } from './tasks.ts';
+import { flushAll } from './collab.ts';
 import { pageFragments } from '../shared/pageDoc.ts';
 import { unwrapTaskElement } from './taskNotes.ts';
 
@@ -15,40 +17,6 @@ type TaskRow = Parameters<typeof rowToTask>[0];
 export const nextPos = (table: 'notebooks' | 'sections' | 'pages', col: string, id: string) =>
   ((db.prepare(`SELECT MAX(position) AS m FROM ${table} WHERE ${col} = ?`).get(id) as { m: number | null }).m ?? 0) + 1;
 
-/** Re-broadcast tasks whose visibility may have changed. */
-export function refreshTasksForNotebook(notebookId: string) {
-  const rows = db
-    .prepare('SELECT t.* FROM tasks t JOIN pages p ON p.id = t.page_id JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?')
-    .all(notebookId) as TaskRow[];
-  for (const r of rows) publish({ type: 'task', task: rowToTask(r) });
-}
-
-/**
- * Deleting notes never deletes their tasks: they become standalone tasks. Their files become
- * private to the uploader. `del` runs the actual DELETE.
- */
-export function detachPagesTasks(pageIds: string[], del: () => void) {
-  const affected: string[] = [];
-  db.transaction(() => {
-    for (const id of pageIds) {
-      affected.push(...(db.prepare('SELECT id FROM tasks WHERE page_id = ?').all(id) as { id: string }[]).map((r) => r.id));
-      db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(id);
-      keepPrivateWhenDetaching('page_id = ?', id); // tasks from a private notebook stay private
-      // Files attached to a deleted page must not become visible to the whole workspace
-      // (pages.id → files.page_id is ON DELETE SET NULL). Without a workspace, a file's
-      // metadata is visible only to its uploader (GET /files/:id). The bytes stay at their
-      // capability URL, so copies of the page that embed them keep working.
-      db.prepare('UPDATE files SET workspace_id = NULL WHERE page_id = ?').run(id);
-    }
-    del();
-  })();
-  for (const id of pageIds) closeRoom(id);
-  for (const id of affected) {
-    const r = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow | undefined;
-    if (r) publish({ type: 'task', task: rowToTask(r) });
-  }
-}
-
 type Table = 'notebooks' | 'sections' | 'pages';
 
 /**
@@ -56,7 +24,7 @@ type Table = 'notebooks' | 'sections' | 'pages';
  * the item itself. Positions are REAL, so inserting between two items averages them.
  */
 export function positionAt(table: Table, col: string, parentId: string, index: number, selfId?: string): number {
-  const sibs = (db.prepare(`SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position`).all(parentId) as {
+  const sibs = (db.prepare(`SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position, id`).all(parentId) as {
     id: string;
     position: number;
   }[]).filter((s) => s.id !== selfId);
@@ -117,7 +85,7 @@ export function copyPage(pageId: string, sectionId: string, userId: string, opts
       // left in place, where the copy's next save would claim that task. The notes under it stay.
       const row =
         typeof oldId === 'string'
-          ? (db.prepare('SELECT * FROM tasks WHERE id = ? AND page_id = ? AND occurrence_of IS NULL').get(oldId, pageId) as Record<string, unknown> | undefined)
+          ? (db.prepare('SELECT * FROM tasks WHERE id = ? AND page_id = ? AND occurrence_of IS NULL AND deleted_at IS NULL').get(oldId, pageId) as Record<string, unknown> | undefined)
           : undefined;
       if (!row) {
         drop.push(el);
@@ -125,7 +93,7 @@ export function copyPage(pageId: string, sectionId: string, userId: string, opts
       }
       // A subtask in its task's notes is a subtask of that task's copy (or of nothing, when that wasn't copied).
       const parent = typeof row.parent_id === 'string' ? (copied.get(row.parent_id) ?? null) : null;
-      const copy: Record<string, unknown> = { ...row, id: newId(), page_id: id, parent_id: parent, occurrence_of: null, created_by: userId, created_at: ts, updated_at: ts };
+      const copy: Record<string, unknown> = { ...row, id: newId(), page_id: id, parent_id: parent, occurrence_of: null, trash_id: null, trash_anchor: null, created_by: userId, created_at: ts, updated_at: ts };
       copied.set(oldId as string, copy.id as string);
       const cols = Object.keys(copy);
       db.prepare(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map((c) => '@' + c).join(', ')})`).run(copy);
@@ -185,51 +153,14 @@ export function sectionChain(sectionId: string): SectionLink[] {
   return out;
 }
 
-/** Levels in the subtree rooted at `sectionId` (1 when it has no subsections). */
-export function sectionHeight(sectionId: string): number {
-  return (
-    db
-      .prepare(
-        `WITH RECURSIVE sub(id, lvl) AS (SELECT ?, 1 UNION SELECT s.id, sub.lvl + 1 FROM sections s JOIN sub ON s.parent_id = sub.id WHERE sub.lvl < 20)
-         SELECT MAX(lvl) AS h FROM sub`,
-      )
-      .get(sectionId) as { h: number }
-  ).h;
-}
-
 /** Section names from the top level down, e.g. ["Projects", "Alpha"]. */
 export const sectionPathNames = (sectionId: string) => sectionChain(sectionId).map((s) => s.name);
 
 type Sib = { id: string; position: number };
 const sectionSiblings = (notebookId: string, parentId: string | null): Sib[] =>
   (parentId
-    ? db.prepare('SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position').all(parentId)
-    : db.prepare('SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position').all(notebookId)) as Sib[];
+    ? db.prepare('SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, id').all(parentId)
+    : db.prepare('SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position, id').all(notebookId)) as Sib[];
 
 /** Position at the end of a section's siblings (the top level of a notebook, or inside a parent section). */
 export const nextSectionPos = (notebookId: string, parentId: string | null) => (sectionSiblings(notebookId, parentId).at(-1)?.position ?? 0) + 1;
-
-/** Like positionAt, among a section's siblings. */
-export function sectionPositionAt(notebookId: string, parentId: string | null, index: number, selfId?: string): number {
-  const sibs = sectionSiblings(notebookId, parentId).filter((s) => s.id !== selfId);
-  if (!sibs.length) return 1;
-  if (!Number.isFinite(index) || index >= sibs.length) return sibs[sibs.length - 1].position + 1;
-  if (index <= 0) return sibs[0].position - 1;
-  return (sibs[index - 1].position + sibs[index].position) / 2;
-}
-
-/**
- * Check that a section may live under `parentId` (null = the top level of `notebookId`): the parent
- * is in that notebook, isn't the section itself or one of its subsections, and the result stays
- * within MAX_SECTION_DEPTH levels. `sectionId` is null for a new section.
- */
-export function checkSectionParent(sectionId: string | null, notebookId: string, parentId: string | null) {
-  if (!parentId) return;
-  const parent = db.prepare('SELECT notebook_id FROM sections WHERE id = ? AND deleted_at IS NULL').get(parentId) as { notebook_id: string } | undefined;
-  if (!parent) throw new HttpError(404, 'That section no longer exists');
-  if (parent.notebook_id !== notebookId) throw new HttpError(400, 'A subsection must be in the same notebook as its parent');
-  if (sectionId && sectionSubtree(sectionId).includes(parentId))
-    throw new HttpError(400, 'A section cannot be moved into itself or one of its subsections');
-  if (sectionChain(parentId).length + (sectionId ? sectionHeight(sectionId) : 1) > MAX_SECTION_DEPTH)
-    throw new HttpError(400, `Sections can be nested at most ${MAX_SECTION_DEPTH} levels deep`);
-}

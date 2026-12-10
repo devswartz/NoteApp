@@ -1,0 +1,488 @@
+// Trash: deleting a page, section, notebook or task moves it here for 60 days (see migrations 019-trash.sql and
+// 031-task-trash.sql for how it is stored; tasks trashed on their own: server/taskTrash.ts). A page's tasks go to Trash
+// with it, in its batch. Everything that reads the tree, search, tasks or exports filters trashed rows out through the shared
+// predicates in access.ts (NOTEBOOK_VISIBLE, PAGE_VISIBLE, TASK_VISIBLE) or an explicit "deleted_at IS NULL"; this
+// module is where rows enter and leave Trash, and where the Trash view's list and its permissions live.
+//
+// Dual-mode (server/platform/db/dual.ts; Postgres migration domain 7): written once, run synchronously by
+// server/trash.ts for code not ported yet (the page routes, housekeeping) and asynchronously by the Trash and tree
+// routes. Collab rooms (closeRoom, extractPage: domain 5) are still called synchronously.
+import * as Y from 'yjs';
+import { HttpError, accessChanged, atLeast } from '../../access.ts';
+import { notebookAccessAny, roleIn } from '../access/core.ts';
+import { now } from '../../db.ts';
+import { publish } from '../../events.ts';
+import { closeRoom, extractPage } from '../../collab.ts';
+import { getTask, keepPrivateWhenDetaching, rowToTask, type TaskRow } from '../tasks/core.ts';
+import { mayActOnTrashedTask, purgeTask, restoreTask, taskTrashRoot } from '../tasks/trash.ts';
+import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
+import type { TrashItem, TrashKind } from '../../../shared/types.ts';
+
+/** How long trashed items are kept before the daily job removes them for good. */
+export const TRASH_DAYS = 60;
+const DAY_MS = 86_400_000;
+
+export type { TrashKind };
+const TABLE = { page: 'pages', section: 'sections', notebook: 'notebooks', task: 'tasks' } as const;
+
+const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
+
+/**
+ * The live tasks on these pages (with their subtasks and recurring history) go to Trash in the pages' batch: hidden while
+ * there, back with a restore, gone with a purge (Devon, 2026-12-07; docs/design/task-model.md §6). Tasks already in
+ * Trash on their own keep their own entry. Returns how many tasks (top-level ones) went.
+ */
+function* trashPagesTasks(pageIds: string[], trashId: string, userId: string, at: string): Q<string[]> {
+  if (!pageIds.length) return [];
+  const ids = (
+    (yield* all(`SELECT id FROM tasks WHERE page_id IN (${placeholders(pageIds.length)}) AND deleted_at IS NULL`, [...pageIds])) as { id: string }[]
+  ).map((r) => r.id);
+  if (ids.length)
+    (yield* run(`UPDATE tasks SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE page_id IN (${placeholders(pageIds.length)}) AND deleted_at IS NULL`, [at, userId, trashId, ...pageIds]));
+  return ids;
+}
+
+function* topLevelCount(ids: string[]): Q<number> {
+  return ids.length ? ((yield* value(`SELECT COUNT(*) FROM tasks WHERE id IN (${placeholders(ids.length)}) AND parent_id IS NULL AND occurrence_of IS NULL`, [...ids])) as number) : 0;
+}
+
+/**
+ * "Keep the open tasks" when trashing a page: its open top-level tasks (with all their subtasks and history) leave the
+ * page first and stay in the task list as standalone tasks. Their lines stay in the page, so restoring the page puts
+ * them back on it (reattachPagesTasks). Returns their ids.
+ */
+function* detachOpenTasks(pageId: string): Q<string[]> {
+  const open = (
+    (yield* all(`SELECT id FROM tasks WHERE page_id = ? AND status = 'open' AND parent_id IS NULL AND occurrence_of IS NULL AND deleted_at IS NULL`, [pageId])) as { id: string }[]
+  ).map((r) => r.id);
+  if (!open.length) return [];
+  const list = placeholders(open.length);
+  const where = `page_id = ? AND deleted_at IS NULL AND (id IN (${list}) OR parent_id IN (${list}) OR occurrence_of IN (${list}) OR occurrence_of IN (SELECT id FROM tasks WHERE parent_id IN (${list})))`;
+  const args = [pageId, ...open, ...open, ...open, ...open];
+  const moved = ((yield* all(`SELECT id FROM tasks WHERE ${where}`, [...args])) as { id: string }[]).map((r) => r.id);
+  yield* keepPrivateWhenDetaching(where, ...args);
+  (yield* run(`UPDATE tasks SET page_id = NULL, updated_at = ? WHERE ${where}`, [now(), ...args]));
+  return moved;
+}
+
+/** A restored page's lines for tasks that are standalone now (kept when it was trashed): they go back on the page. */
+function* reattachPagesTasks(pageIds: string[]): Q<string[]> {
+  const back: string[] = [];
+  for (const pid of pageIds) {
+    const row = (yield* first('SELECT ydoc FROM pages WHERE id = ?', [pid])) as { ydoc: Buffer | null } | undefined;
+    if (!row?.ydoc) continue;
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, new Uint8Array(row.ydoc));
+      const ws = (yield* value('SELECT n.workspace_id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE p.id = ?', [pid])) as string;
+      for (const id of extractPage(doc).taskIds) {
+        const changes = yield* run(
+          'UPDATE tasks SET page_id = ?, private_owner_only = 0, updated_at = ? WHERE id = ? AND workspace_id = ? AND page_id IS NULL AND parent_id IS NULL AND occurrence_of IS NULL AND deleted_at IS NULL',
+          [pid, now(), id, ws],
+        );
+        if (!changes) continue;
+        back.push(id);
+        (yield* run('UPDATE tasks SET page_id = ?, private_owner_only = 0 WHERE (parent_id = ? OR occurrence_of = ?) AND page_id IS NULL AND deleted_at IS NULL', [pid, id, id]));
+      }
+    } finally {
+      doc.destroy();
+    }
+  }
+  return back;
+}
+
+/** Tell clients about tasks that left or came back (trashed ones reach members as task-deleted: events.ts). */
+function* publishTasks(ids: string[]): Q<void> {
+  for (const id of ids) {
+    const t = yield* getTask(id);
+    if (t) publish({ type: 'task', task: t });
+  }
+}
+
+/** What a trash action did, for the toast: how many tasks went to Trash with it, and how many were kept. */
+export interface Trashed {
+  trashId: string;
+  tasks: number;
+  kept?: number;
+}
+
+/** Flag these live sections and their live pages (and the pages' tasks) as one batch. */
+function* trashSections(sectionIds: string[], trashId: string, userId: string, at: string): Q<string[]> {
+  let pageIds: string[] = [];
+  if (sectionIds.length) {
+    pageIds = (
+      (yield* all(`SELECT id FROM pages WHERE section_id IN (${placeholders(sectionIds.length)}) AND deleted_at IS NULL`, [...sectionIds])) as { id: string }[]
+    ).map((r) => r.id);
+    (yield* run(`UPDATE sections SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE id IN (${placeholders(sectionIds.length)})`, [at, userId, trashId, ...sectionIds]));
+    (yield* run(`UPDATE pages SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE section_id IN (${placeholders(sectionIds.length)}) AND deleted_at IS NULL`, [at, userId, trashId, ...sectionIds]));
+  }
+  return pageIds;
+}
+
+function* afterTrash(workspaceId: string, pageIds: string[]): Q<void> {
+  for (const id of pageIds) {
+    (yield* run('DELETE FROM pages_fts WHERE page_id = ?', [id])); // out of search while in Trash (restored on restore)
+    closeRoom(id); // anyone editing it is let go; they can still open it read-only
+  }
+  accessChanged();
+  publish({ type: 'tree', workspaceId });
+}
+
+/** Move a page to Trash with its tasks; with `keepOpenTasks`, its open tasks stay (as standalone tasks). */
+export function* trashPage(pageId: string, workspaceId: string, userId: string, at = now(), opts: { keepOpenTasks?: boolean } = {}): Q<Trashed> {
+  let trashed: string[] = [];
+  let kept: string[] = [];
+  yield* tx(function* () {
+    (yield* run('UPDATE pages SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE id = ? AND deleted_at IS NULL', [at, userId, pageId, pageId]));
+    if (opts.keepOpenTasks) kept = yield* detachOpenTasks(pageId);
+    trashed = yield* trashPagesTasks([pageId], pageId, userId, at);
+  });
+  yield* afterTrash(workspaceId, [pageId]);
+  yield* publishTasks([...kept, ...trashed]);
+  return { trashId: pageId, tasks: yield* topLevelCount(trashed), kept: yield* topLevelCount(kept) };
+}
+
+/** Move a section, its subsections and their pages to Trash. */
+export function* trashSection(sectionId: string, workspaceId: string, userId: string, at = now()): Q<Trashed> {
+  let pageIds: string[] = [];
+  let trashed: string[] = [];
+  yield* tx(function* () {
+    // Subsections already in Trash on their own keep their own entry (and their own 60 days).
+    const live: string[] = [];
+    for (const id of yield* sectionSubtree(sectionId)) if (!(yield* value('SELECT deleted_at FROM sections WHERE id = ?', [id]))) live.push(id);
+    pageIds = yield* trashSections(live, sectionId, userId, at);
+    trashed = yield* trashPagesTasks(pageIds, sectionId, userId, at);
+  });
+  yield* afterTrash(workspaceId, pageIds);
+  yield* publishTasks(trashed);
+  return { trashId: sectionId, tasks: yield* topLevelCount(trashed) };
+}
+
+/** Move a notebook, with its sections and pages, to Trash. */
+export function* trashNotebook(notebookId: string, workspaceId: string, userId: string, at = now()): Q<Trashed> {
+  let pageIds: string[] = [];
+  let trashed: string[] = [];
+  yield* tx(function* () {
+    const sections = ((yield* all('SELECT id FROM sections WHERE notebook_id = ? AND deleted_at IS NULL', [notebookId])) as { id: string }[]).map((r) => r.id);
+    pageIds = yield* trashSections(sections, notebookId, userId, at);
+    (yield* run('UPDATE notebooks SET deleted_at = ?, deleted_by = ?, trash_id = ? WHERE id = ?', [at, userId, notebookId, notebookId]));
+    trashed = yield* trashPagesTasks(pageIds, notebookId, userId, at);
+  });
+  yield* afterTrash(workspaceId, pageIds);
+  yield* publishTasks(trashed);
+  return { trashId: notebookId, tasks: yield* topLevelCount(trashed) };
+}
+
+// ───────── Who may see and act on what is in Trash ─────────
+
+interface Root {
+  kind: TrashKind;
+  id: string;
+  workspaceId: string;
+  notebookId: string;
+  deletedAt: string;
+  deletedBy: string | null;
+  name: string;
+  /** Pages only: who locked it (server/locks.ts). */
+  lockedBy?: string | null;
+}
+
+/** The item at the top of a trash batch (the one the Trash lists), or null if there is no such entry. */
+function* rootOf(kind: TrashKind, id: string): Q<Root | null> {
+  if (kind === 'task') {
+    const t = yield* taskTrashRoot(id);
+    return t ? { kind, id, workspaceId: t.workspaceId, notebookId: '', deletedAt: t.deletedAt, deletedBy: t.deletedBy, name: t.title } : null;
+  }
+  const common = `deleted_at AS deletedAt, deleted_by AS deletedBy`;
+  const row =
+    kind === 'notebook'
+      ? yield* first<Root>(`SELECT 'notebook' AS kind, id, workspace_id AS workspaceId, id AS notebookId, ${common}, name FROM notebooks WHERE id = ? AND trash_id = id AND deleted_at IS NOT NULL`, [id])
+      : kind === 'section'
+        ? yield* first<Root>(
+            `SELECT 'section' AS kind, s.id, n.workspace_id AS workspaceId, s.notebook_id AS notebookId, s.deleted_at AS deletedAt, s.deleted_by AS deletedBy, s.name
+             FROM sections s JOIN notebooks n ON n.id = s.notebook_id WHERE s.id = ? AND s.trash_id = s.id AND s.deleted_at IS NOT NULL`,
+            [id],
+          )
+        : yield* first<Root>(
+            `SELECT 'page' AS kind, p.id, n.workspace_id AS workspaceId, s.notebook_id AS notebookId, p.deleted_at AS deletedAt, p.deleted_by AS deletedBy, p.title AS name, p.locked_by AS lockedBy
+             FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE p.id = ? AND p.trash_id = p.id AND p.deleted_at IS NOT NULL`,
+            [id],
+          );
+  return row ?? null;
+}
+
+/**
+ * May `userId` see this trash entry and restore or delete it? The same people who could delete it: members who can see
+ * its notebook (a private notebook's trash is visible only to people who could see the notebook), and for a notebook
+ * its creator or a workspace admin. Viewers and page-share holders see nothing.
+ */
+function* canActOn(root: Root, userId: string): Q<boolean> {
+  if (root.kind === 'task') return yield* mayActOnTrashedTask(root.id, userId);
+  if (root.lockedBy && root.lockedBy !== userId) return false; // someone else's locked page doesn't exist for anyone else (server/locks.ts)
+  const a = yield* notebookAccessAny(root.notebookId, userId);
+  if (!a || !a.canEdit) return false;
+  if (root.kind === 'notebook') return a.manage; // Manage on it (migration 029), as for deleting it
+  return true;
+}
+
+function* mustActOn(kind: TrashKind, id: string, userId: string): Q<Root> {
+  const root = yield* rootOf(kind, id);
+  if (!root || !(yield* canActOn(root, userId))) throw new HttpError(404, 'That is not in the Trash');
+  return root;
+}
+
+/** The workspace's Trash as `userId` may see it, newest first. */
+export function* listTrash(workspaceId: string, userId: string, at = new Date()): Q<TrashItem[]> {
+  const role = yield* roleIn(workspaceId, userId);
+  if (!role || !atLeast(role, 'member')) return [];
+  type R = { kind: TrashKind; id: string };
+  const rows = [
+    ...(yield* all<R>(`SELECT 'notebook' AS kind, n.id FROM notebooks n WHERE n.workspace_id = ? AND n.trash_id = n.id AND n.deleted_at IS NOT NULL ORDER BY n.id`, [workspaceId])),
+    ...(yield* all<R>(
+      `SELECT 'section' AS kind, s.id FROM sections s JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND s.trash_id = s.id AND s.deleted_at IS NOT NULL ORDER BY s.id`,
+      [workspaceId],
+    )),
+    ...(yield* all<R>(
+      `SELECT 'page' AS kind, p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND p.trash_id = p.id AND p.deleted_at IS NOT NULL ORDER BY p.id`,
+      [workspaceId],
+    )),
+    ...(yield* all<R>(`SELECT 'task' AS kind, t.id FROM tasks t WHERE t.workspace_id = ? AND t.trash_id = t.id AND t.deleted_at IS NOT NULL ORDER BY t.id`, [workspaceId])),
+  ];
+  const out: TrashItem[] = [];
+  for (const r of rows) {
+    const root = yield* rootOf(r.kind, r.id);
+    if (!root || !(yield* canActOn(root, userId))) continue;
+    const by = root.deletedBy ? ((yield* value('SELECT name FROM users WHERE id = ?', [root.deletedBy])) as string | undefined) : undefined;
+    const pages = root.kind === 'page' ? 0 : ((yield* value('SELECT COUNT(*) FROM pages WHERE trash_id = ?', [root.id])) as number);
+    const sections = root.kind === 'notebook' ? ((yield* value('SELECT COUNT(*) FROM sections WHERE trash_id = ?', [root.id])) as number) : root.kind === 'section' ? ((yield* value('SELECT COUNT(*) FROM sections WHERE trash_id = ?', [root.id])) as number) - 1 : 0;
+    const where = yield* trashPath(root);
+    // A task's subtasks; the top-level tasks that went with a page, section or notebook.
+    const tasks = (yield* value<number>(
+      `SELECT COUNT(*) FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL AND occurrence_of IS NULL AND ${root.kind === 'task' ? 'id != trash_id' : 'parent_id IS NULL'}`,
+      [root.id],
+    ))!;
+    const expires = new Date(new Date(root.deletedAt).getTime() + TRASH_DAYS * DAY_MS);
+    out.push({
+      kind: root.kind,
+      id: root.id,
+      name: root.name,
+      icon: root.kind === 'page' ? (((yield* value('SELECT icon FROM pages WHERE id = ?', [root.id])) as string | null) ?? null) : null,
+      deletedAt: root.deletedAt,
+      deletedBy: root.deletedBy,
+      deletedByName: by ?? null,
+      expiresAt: expires.toISOString(),
+      daysLeft: Math.max(0, Math.ceil((expires.getTime() - at.getTime()) / DAY_MS)),
+      path: where,
+      pages,
+      sections: Math.max(0, sections),
+      tasks,
+    });
+  }
+  return out.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+/** Where a trashed item used to be: "Notebook › Section" (for a page or section); a task's page, "Notebook › Section › Page". */
+function* trashPath(root: Root): Q<string> {
+  if (root.kind === 'task') {
+    const pageId = (yield* getTask(root.id))?.pageId;
+    if (!pageId) return '';
+    const p = yield* first<{ title: string; locked_by: string | null; nb: string }>(
+      'SELECT p.title, p.locked_by, s.notebook_id AS nb FROM pages p JOIN sections s ON s.id = p.section_id WHERE p.id = ?',
+      [pageId],
+    );
+    if (!p) return '';
+    return [yield* trashPath({ ...root, kind: 'page', id: pageId, notebookId: p.nb }), p.title || 'Untitled'].filter(Boolean).join(' › ');
+  }
+  const nb = (yield* value('SELECT name FROM notebooks WHERE id = ?', [root.notebookId])) as string | undefined;
+  if (root.kind === 'notebook') return '';
+  const parts: string[] = [];
+  let sectionId = root.kind === 'page' ? ((yield* value('SELECT section_id FROM pages WHERE id = ?', [root.id])) as string) : ((yield* value('SELECT parent_id FROM sections WHERE id = ?', [root.id])) as string | null);
+  for (let i = 0; sectionId && i < 20; i++) {
+    const s = (yield* first('SELECT name, parent_id FROM sections WHERE id = ?', [sectionId])) as { name: string; parent_id: string | null } | undefined;
+    if (!s) break;
+    parts.unshift(s.name);
+    sectionId = s.parent_id as string;
+  }
+  return [nb, ...parts].filter(Boolean).join(' › ');
+}
+
+// ───────── Restore ─────────
+
+export interface Restored {
+  /** It could not go back where it was (its section or parent is gone) and went here instead; "" when it went back as it was. */
+  movedTo: string;
+}
+
+/**
+ * Put a trashed item (with everything that was trashed with it) back. A page goes back to its section, a section to its
+ * parent section, a notebook as it was. If the parent is gone, a page goes to the first section of its notebook and a
+ * section to the top of its notebook, and the result says so. If the notebook is in Trash too, restore that first.
+ */
+export function* restoreItem(kind: TrashKind, id: string, userId: string, opts: { placeLine?: boolean } = {}): Q<Restored> {
+  if (kind === 'task') return { movedTo: (yield* restoreTask(userId, id, opts)).movedTo };
+  const root = yield* mustActOn(kind, id, userId);
+  let movedTo = '';
+  let restoredTasks: string[] = [];
+  const restoredPages = ((yield* all('SELECT id FROM pages WHERE trash_id = ?', [id])) as { id: string }[]).map((r) => r.id);
+  yield* tx(function* () {
+    if (kind !== 'notebook') {
+      const nbLive = (yield* first('SELECT 1 FROM notebooks WHERE id = ? AND deleted_at IS NULL', [root.notebookId]));
+      if (!nbLive) throw new HttpError(409, 'Its notebook is in the Trash too. Restore the notebook first.');
+    }
+    if (kind === 'page') {
+      const sectionId = (yield* value('SELECT section_id FROM pages WHERE id = ?', [id])) as string;
+      const ok = (yield* first('SELECT 1 FROM sections WHERE id = ? AND deleted_at IS NULL', [sectionId]));
+      if (!ok) {
+        const firstSection = yield* first<{ id: string; name: string }>(
+          'SELECT id, name FROM sections WHERE notebook_id = ? AND deleted_at IS NULL ORDER BY (parent_id IS NOT NULL), position LIMIT 1',
+          [root.notebookId],
+        );
+        if (!firstSection) throw new HttpError(409, 'Its notebook has no section to put it in. Add a section, or restore the one it was in.');
+        (yield* run('UPDATE pages SET section_id = ? WHERE id = ?', [firstSection.id, id]));
+        movedTo = firstSection.name;
+      }
+    } else if (kind === 'section') {
+      const parentId = (yield* value('SELECT parent_id FROM sections WHERE id = ?', [id])) as string | null;
+      if (parentId && !(yield* first('SELECT 1 FROM sections WHERE id = ? AND deleted_at IS NULL', [parentId]))) {
+        (yield* run('UPDATE sections SET parent_id = NULL WHERE id = ?', [id]));
+        movedTo = ((yield* value('SELECT name FROM notebooks WHERE id = ?', [root.notebookId])) as string) ?? '';
+      }
+    }
+    (yield* run('UPDATE pages SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL WHERE trash_id = ?', [id]));
+    (yield* run('UPDATE sections SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL WHERE trash_id = ?', [id]));
+    (yield* run('UPDATE notebooks SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL WHERE trash_id = ?', [id]));
+    restoredTasks = ((yield* all('SELECT id FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL', [id])) as { id: string }[]).map((r) => r.id);
+    (yield* run('UPDATE tasks SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL, updated_at = ? WHERE trash_id = ? AND deleted_at IS NOT NULL', [now(), id]));
+    restoredTasks.push(...(yield* reattachPagesTasks(restoredPages)));
+    for (const pid of restoredPages) {
+      const p = (yield* first('SELECT title, text, locked_by FROM pages WHERE id = ?', [pid])) as { title: string; text: string; locked_by: string | null };
+      (yield* run('DELETE FROM pages_fts WHERE page_id = ?', [pid]));
+      (yield* run('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)', [pid, p.title, p.locked_by ? '' : p.text])); // a locked page's body is never searchable
+    }
+  });
+  accessChanged();
+  publish({ type: 'tree', workspaceId: root.workspaceId });
+  yield* publishTasks(restoredTasks);
+  return { movedTo };
+}
+
+// ───────── Delete forever ─────────
+
+/**
+ * Remove a trash entry for good: the item and everything in it, with its versions, comments, shares and Yjs docs (they
+ * cascade). Its files become private to the uploader and its tasks standalone, as deleting always did: that is the
+ * point where that happens now.
+ */
+export function* purgeItem(kind: TrashKind, id: string, userId: string | null): Q<void> {
+  const root = userId ? yield* mustActOn(kind, id, userId) : yield* rootOf(kind, id);
+  if (!root) return;
+  yield* purgeRoot(root);
+}
+
+function* purgeRoot(root: Root): Q<void> {
+  if (root.kind === 'task') return yield* purgeTask(root.id, null);
+  const pageIds = ((yield* all('SELECT id FROM pages WHERE trash_id = ?', [root.id])) as { id: string }[]).map((r) => r.id);
+  // A section or page trashed on its own earlier, inside a notebook trashed later, goes with the notebook (it cascades).
+  const inside =
+    root.kind === 'notebook'
+      ? ((yield* all('SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?', [root.id])) as { id: string }[]).map((r) => r.id)
+      : root.kind === 'section'
+        ? yield* column<string>(`SELECT id FROM pages WHERE section_id IN (${placeholders((yield* sectionSubtreeAll(root.id)).length)})`, [...(yield* sectionSubtreeAll(root.id))])
+        : pageIds;
+  const allPages = [...new Set([...pageIds, ...inside])];
+  // Tasks that went to Trash with these pages go with them for good (their history too). Tasks trashed on their own keep
+  // their own entry (restoring one then gives a standalone task); live tasks (on pages trashed before tasks went with
+  // their page) become standalone, as deleting always did.
+  (yield* run('DELETE FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL', [root.id]));
+  if (allPages.length)
+    (yield* run(`DELETE FROM tasks WHERE page_id IN (${placeholders(allPages.length)}) AND deleted_at IS NOT NULL AND trash_id IN (SELECT trash_id FROM pages WHERE id IN (${placeholders(allPages.length)}) AND trash_id IS NOT NULL)`, [...allPages, ...allPages]));
+  const standalone = allPages.length ? ((yield* all(`SELECT id FROM tasks WHERE page_id IN (${placeholders(allPages.length)}) AND deleted_at IS NULL`, [...allPages])) as { id: string }[]).map((r) => r.id) : [];
+  yield* detachPagesTasks(allPages, function* () {
+    yield* run(`DELETE FROM ${TABLE[root.kind]} WHERE id = ?`, [root.id]);
+  });
+  for (const tid of standalone) {
+    const r = (yield* first('SELECT * FROM tasks WHERE id = ?', [tid])) as TaskRow | undefined;
+    if (r) publish({ type: 'task', task: yield* rowToTask(r) });
+  }
+  accessChanged();
+  publish({ type: 'tree', workspaceId: root.workspaceId });
+}
+
+/** A section and everything nested under it, trashed or not. */
+function* sectionSubtreeAll(sectionId: string): Q<string[]> {
+  return yield* column<string>(
+    `WITH RECURSIVE sub(id, lvl) AS (SELECT ?, 0 UNION SELECT s.id, sub.lvl + 1 FROM sections s JOIN sub ON s.parent_id = sub.id WHERE sub.lvl < 20) SELECT id FROM sub`,
+    [sectionId],
+  );
+}
+
+/** Ids of `sectionId` and all sections nested under it, parents first (server/tree.ts sectionSubtree). */
+function* sectionSubtree(sectionId: string): Q<string[]> {
+  return yield* column<string>(
+    `WITH RECURSIVE sub(id, lvl) AS (SELECT ?, 0 UNION SELECT s.id, sub.lvl + 1 FROM sections s JOIN sub ON s.parent_id = sub.id WHERE sub.lvl < 20)
+     SELECT id FROM sub ORDER BY lvl`,
+    [sectionId],
+  );
+}
+
+/**
+ * Deleting notes never deletes their tasks: they become standalone tasks. Their files become private to the uploader.
+ * `del` runs the actual DELETE. (Was server/tree.ts detachPagesTasks; only the Trash purge uses it.)
+ */
+function* detachPagesTasks(pageIds: string[], del: () => Q<void>): Q<void> {
+  const affected: string[] = [];
+  yield* tx(function* () {
+    for (const id of pageIds) {
+      affected.push(...(yield* column<string>('SELECT id FROM tasks WHERE page_id = ?', [id])));
+      yield* run('DELETE FROM pages_fts WHERE page_id = ?', [id]);
+      yield* keepPrivateWhenDetaching('page_id = ?', id); // tasks from a private notebook stay private
+      // Files attached to a deleted page must not become visible to the whole workspace
+      // (pages.id → files.page_id is ON DELETE SET NULL). Without a workspace, a file's
+      // metadata is visible only to its uploader (GET /files/:id). The bytes stay at their
+      // capability URL, so copies of the page that embed them keep working.
+      yield* run('UPDATE files SET workspace_id = NULL WHERE page_id = ?', [id]);
+    }
+    yield* del();
+  });
+  for (const id of pageIds) closeRoom(id);
+  for (const id of affected) {
+    const r = yield* first<TaskRow>('SELECT * FROM tasks WHERE id = ?', [id]);
+    if (r) publish({ type: 'task', task: yield* rowToTask(r) });
+  }
+}
+
+/** Delete forever everything in a workspace's Trash that `userId` can see. Returns how many entries went. */
+export function* emptyTrash(workspaceId: string, userId: string): Q<number> {
+  const role = yield* roleIn(workspaceId, userId);
+  if (!role || !atLeast(role, 'admin')) throw new HttpError(403, 'Only workspace owners and admins can empty the Trash');
+  const items = yield* listTrash(workspaceId, userId);
+  for (const it of items) {
+    const root = yield* rootOf(it.kind, it.id);
+    if (root) yield* purgeRoot(root); // an earlier one may have taken it with it
+  }
+  return items.length;
+}
+
+/** The daily job: delete forever whatever has been in Trash longer than TRASH_DAYS. `at` is injectable for tests. */
+export function* purgeExpired(at = new Date()): Q<number> {
+  const cutoff = new Date(at.getTime() - TRASH_DAYS * DAY_MS).toISOString();
+  const expired: Root[] = [];
+  for (const kind of ['notebook', 'section', 'page', 'task'] as const) {
+    const t = TABLE[kind];
+    const ids = (yield* all(`SELECT id FROM ${t} WHERE trash_id = id AND deleted_at IS NOT NULL AND deleted_at < ?`, [cutoff])) as { id: string }[];
+    for (const r of ids) {
+      const root = yield* rootOf(kind, r.id);
+      if (root) expired.push(root);
+    }
+  }
+  // Notebooks first: they take their separately trashed sections and pages with them.
+  const order = { notebook: 0, section: 1, page: 2, task: 3 } as const;
+  expired.sort((a, b) => order[a.kind] - order[b.kind]);
+  let n = 0;
+  for (const root of expired) {
+    if (!(yield* rootOf(root.kind, root.id))) continue; // already taken by one above
+    yield* purgeRoot(root);
+    n++;
+  }
+  return n;
+}

@@ -22,7 +22,7 @@ Rules from the guidelines that this copy follows: no "MCP" or "plugin" in the na
 | `brandColorDark` | #818CF8 | contrast vs #212121 5.4:1 (needs 2:1) |
 | `capabilities` | Read, Write | (Codex field; harmless for ChatGPT) |
 | `logo` | `./assets/logo.png` (1024 x 1024) | square, at least 48 px, at most 5 MiB |
-| `longDescription` | below | 1,915 / 4,000 |
+| `longDescription` | below | see below / 4,000 |
 | `defaultPrompt` | below, 3 prompts | at most 3, each at most 128 |
 
 Keywords: the package format has no keyword field for the directory. The portable manifest has `keywords`, so they are there: `notes, tasks, to-do, notebook, meeting notes, project planning, onenote`.
@@ -36,13 +36,14 @@ Your notes and tasks in chat
 ## Long description
 
 ```
-Notivelo is a notes and tasks app: workspaces, notebooks, sections and pages, with tasks that live inside your notes. Connect your Notivelo account to ChatGPT to find, read and write your notes from a conversation.
+Notivelo is a notes and tasks app: workspaces, notebooks, sections and pages, with tasks that live inside your notes, plus Flow maps for software architecture. Connect your Notivelo account to ChatGPT to find, read and write your notes, and map your software architecture, from a conversation.
 
 What you can ask ChatGPT to do
 - Find notes: search page titles and text across your workspaces, or browse your notebooks, sections and pages.
 - Read a page: get a page's text box by box, with the tasks on it and their notes.
 - Write notes: create a page in a section, add text to the end of a page or of one text box, or rewrite one text box. Headings, lists, tables and "- [ ]" to-do lines become Notivelo formatting and real tasks.
 - Manage tasks: list open or completed tasks, see one task with its subtasks, create a task (on a page, in a workspace, or as a subtask), tick, reopen, rename, reschedule, reprioritise or reassign it, delete it, or turn a subtask into a plain note line.
+- Map software architecture (Notivelo Flow): create a graph of services, databases and other parts with typed relationships between them, change several things at once, ask what depends on what, and tidy the layout.
 
 Who it is for
 People and small teams who keep meeting notes, project plans and to-do lists in Notivelo and want ChatGPT to summarise them, draft new pages, tidy up a page or turn a conversation into tasks.
@@ -50,7 +51,7 @@ People and small teams who keep meeting notes, project plans and to-do lists in 
 You stay in control
 - You sign in to Notivelo and choose what ChatGPT may do: read only, or read and edit. You can disconnect at any time in Notivelo, Settings > Connected apps.
 - ChatGPT acts as you and sees only what you can see in Notivelo.
-- It cannot delete pages, sections or notebooks. It can delete a task, or turn a subtask into a note line, when you ask it to.
+- It cannot delete pages, sections or notebooks. It can delete a task, turn a subtask into a note line, or delete a Flow node or relationship, when you ask it to.
 - Locked pages are never shown to ChatGPT, not even their titles.
 - Every change shows in the page's activity as made through ChatGPT, and the page keeps a version from before the change, so you can restore it from Version history.
 

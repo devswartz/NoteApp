@@ -7,7 +7,25 @@
 // - The access token lives only in memory. The refresh token is persisted
 //   (tokenStore) and rotated on every refresh. Refreshes are single-flight per
 //   tab and serialized across tabs, each reading the latest stored token.
-import type { AuthSession } from '../shared/types.ts';
+import type {
+  AdminNotebook,
+  AuthSession,
+  GrantPrincipalKind,
+  GrantRole,
+  Health,
+  NotebookGrant,
+  NotebookGrants,
+  SearchResult,
+  Task,
+  TaskAudience,
+  TaskPatch,
+  Team,
+  UnifiedTree,
+  User,
+  Visibility,
+  WorkspaceInviteInput,
+  WorkspaceInviteResult,
+} from '../shared/types.ts';
 import { EMAIL_UNVERIFIED } from '../shared/config.ts';
 import { signUploadPath, type FileKey } from '../shared/fileLinks.ts';
 import { detectPlatform, platform } from './platform/index.ts';
@@ -26,6 +44,8 @@ const API_BASE = (shellApiUrl ?? import.meta.env.VITE_API_URL ?? '').replace(/\/
 
 /** Absolute or same-origin URL for an API path ("/me" → ".../api/me"). */
 export const apiUrl = (path: string) => `${API_BASE}/api${path}`;
+/** The web app is served by the API's own origin: the Universal Core sign-in (a same-origin cookie session) works here. */
+export const sameOriginApi = () => API_BASE === '';
 
 /**
  * URL to show or open a file the API returned ("/uploads/…"): on the API's origin, signed for the
@@ -106,8 +126,42 @@ export async function startSession(s: AuthSession) {
   refreshTimer = setTimeout(() => void refreshSession(), Math.max(5_000, (s.expiresIn - 60) * 1000));
 }
 
+// ───────────── Universal Core sign-in (web) ─────────────
+// With the core on, the web signs in through the server (BFF, docs/design/core-auth-migration.md §5.3): the server
+// keeps an HttpOnly session cookie and the browser never holds a token. Same-origin requests and sockets carry the
+// cookie on their own, so nothing else here changes: no Authorization header is sent while `access` is null.
+let cookieSession = false;
+let endSessionUrl: string | null = null;
+export const inCookieSession = () => cookieSession;
+/** After sign-out of a core session: where to end the core's own session (RP-initiated logout), once. */
+export function takeEndSessionUrl(): string | null {
+  const u = endSessionUrl;
+  endSessionUrl = null;
+  return u;
+}
+
+/** The signed-in user of a cookie session, or null. Only tried on the API's own origin and without a stored refresh token. */
+async function cookieUser(): Promise<AuthSession | null> {
+  if (!sameOriginApi()) return null;
+  const res = await fetch(apiUrl('/me'), { credentials: 'same-origin' });
+  if (res.status === 401 || res.status === 404) {
+    cookieSession = false;
+    return null;
+  }
+  if (!res.ok) throw new ApiError(res.status, `Session check failed (${res.status})`);
+  cookieSession = true;
+  access = null;
+  const user = (await res.json()) as AuthSession['user'];
+  return { user, accessToken: '', refreshToken: '', expiresIn: 300 } as AuthSession;
+}
+
 /** Forget the session locally and revoke it on the server (best effort). */
 export async function endSession() {
+  if (cookieSession) {
+    cookieSession = false;
+    const r = await fetch(apiUrl('/auth/oidc/logout'), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null);
+    endSessionUrl = r?.ok ? (((await r.json().catch(() => null)) as { endSessionUrl?: string } | null)?.endSessionUrl ?? null) : null;
+  }
   const refreshToken = await tokenStore.get();
   access = null;
   fileKey = null;
@@ -131,7 +185,7 @@ export function refreshSession(): Promise<AuthSession | null> {
   // Serialized across tabs/windows so two never spend the same refresh token.
   refreshing ??= platform.withLock('noteapp-auth-refresh', async () => {
     const refreshToken = await tokenStore.get();
-    if (!refreshToken) return null;
+    if (!refreshToken) return cookieUser();
     const res = await fetch(apiUrl('/auth/refresh'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -281,6 +335,7 @@ export const get = <T,>(p: string) => api<T>(p);
 export const post = <T,>(p: string, json?: unknown) => api<T>(p, { method: 'POST', json: json ?? {} });
 export const patch = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PATCH', json });
 export const del = <T,>(p: string) => api<T>(p, { method: 'DELETE' });
+export const put = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PUT', json });
 
 export async function upload(file: File): Promise<{ url: string; name: string; size: number }> {
   return api('/uploads', {
@@ -289,3 +344,87 @@ export async function upload(file: File): Promise<{ url: string; name: string; s
     headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) },
   });
 }
+
+// ───────────── Unified workspaces (docs/design/unified-workspaces-server-notes.md, phase 2) ─────────────
+// Typed calls for the account-wide API. Only use them when the server has the "unified" feature
+// (src/store/unified.ts: detectUnified / useUnified); older servers 404 on most of these.
+
+/** `?workspace=a,b` (none: every workspace the user is in). */
+const wsQuery = (ids?: readonly string[] | null) => (ids?.length ? `workspace=${ids.map(encodeURIComponent).join(',')}` : '');
+const qs = (...parts: string[]) => {
+  const q = parts.filter(Boolean).join('&');
+  return q ? `?${q}` : '';
+};
+
+export const unifiedApi = {
+  /** GET /api/health: `features` includes 'unified' on servers with the account-wide calls. */
+  health: () => get<Health>('/health'),
+
+  /** GET /tree: every notebook the user can see, grouped by workspace, plus their sections and pages. */
+  tree: () => get<UnifiedTree>('/tree'),
+
+  /** GET /tasks: open tasks (+ done in the last 30 days) across workspaces. */
+  tasks: (workspaceIds?: readonly string[] | null) => get<Task[]>(`/tasks${qs(wsQuery(workspaceIds))}`),
+
+  /** GET /tasks/completed: done tasks across workspaces, newest first; `before` = a completedAt cursor. */
+  completedTasks: (o: { workspaceIds?: readonly string[] | null; before?: string | null; limit?: number } = {}) =>
+    get<Task[]>(
+      `/tasks/completed${qs(wsQuery(o.workspaceIds), o.before ? `before=${encodeURIComponent(o.before)}` : '', o.limit ? `limit=${o.limit}` : '')}`,
+    ),
+
+  /** GET /search across workspaces (page hits carry workspaceId). */
+  search: (q: string, o: { workspaceIds?: readonly string[] | null; limit?: number } = {}) =>
+    get<SearchResult>(`/search${qs(`q=${encodeURIComponent(q)}`, wsQuery(o.workspaceIds), o.limit ? `limit=${o.limit}` : '')}`),
+
+  /** PATCH /me {defaultWorkspaceId}: where new notebooks and standalone tasks land by default. */
+  setDefaultWorkspace: (workspaceId: string) => patch<User>('/me', { defaultWorkspaceId: workspaceId }),
+
+  // ── Notebooks and their grants (Manage only; no access is a 404, access without Manage a 403 not_manager) ──
+
+  /**
+   * POST /workspaces/:id/notebooks. New UIs always send visibility (decision 1: 'private', then share);
+   * omitting it means shared (old clients).
+   */
+  createNotebook: (workspaceId: string, body: { name: string; color?: string; visibility: Visibility }) =>
+    post<{ id: string; sectionId: string }>(`/workspaces/${workspaceId}/notebooks`, body),
+  grants: (notebookId: string) => get<NotebookGrants>(`/notebooks/${notebookId}/grants`),
+  /** Replace every grant (400 last_manager / has_locked_page are shown as messages). */
+  putGrants: (notebookId: string, grants: NotebookGrant[]) =>
+    api<NotebookGrants>(`/notebooks/${notebookId}/grants`, {
+      method: 'PUT',
+      json: { grants: grants.map(({ principalKind, principalId, role }) => ({ principalKind, principalId, role })) },
+    }),
+  /** Add or change one grant. */
+  addGrant: (notebookId: string, g: { principalKind: GrantPrincipalKind; principalId: string; role: GrantRole }) =>
+    post<NotebookGrants>(`/notebooks/${notebookId}/grants`, g),
+  removeGrant: (notebookId: string, kind: GrantPrincipalKind, principalId: string) =>
+    del<NotebookGrants>(`/notebooks/${notebookId}/grants/${kind}/${encodeURIComponent(principalId)}`),
+  /** Owners/admins: Manage on a notebook nobody can manage any more (409 has_manager otherwise). */
+  takeOver: (notebookId: string) => post<NotebookGrants>(`/notebooks/${notebookId}/take-over`),
+  /** Owners/admins: every notebook of the workspace with owner and grants, no content. */
+  adminNotebooks: (workspaceId: string) => get<{ notebooks: AdminNotebook[] }>(`/workspaces/${workspaceId}/notebooks/all`),
+
+  // ── Members and invites ──
+
+  /** Add or invite someone, optionally into Teams and with notebooks (only ones the inviter manages). */
+  invite: (workspaceId: string, body: WorkspaceInviteInput) => post<WorkspaceInviteResult>(`/workspaces/${workspaceId}/members`, body),
+
+  // ── Teams (the name stays "Teams", decision 4) ──
+
+  teams: (workspaceId: string) => get<Team[]>(`/workspaces/${workspaceId}/teams`),
+  createTeam: (workspaceId: string, body: { name: string; parentId?: string | null; color?: string; memberIds?: string[] }) =>
+    post<Team>(`/workspaces/${workspaceId}/teams`, body),
+  updateTeam: (teamId: string, body: { name?: string; parentId?: string | null; color?: string; position?: number }) =>
+    patch<Team>(`/teams/${teamId}`, body),
+  deleteTeam: (teamId: string) => del<unknown>(`/teams/${teamId}`),
+  setTeamMembers: (teamId: string, userIds: string[]) => api<unknown>(`/teams/${teamId}/members`, { method: 'PUT', json: { userIds } }),
+
+  // ── Tasks ──
+
+  /**
+   * POST /workspaces/:id/tasks with an explicit audience. New UIs always send one (decision 2: 'private' by
+   * default; 'team' needs teamId); the server treats a missing audience as 'workspace' (old clients).
+   */
+  createTask: (workspaceId: string, input: TaskPatch & { title: string; id?: string; audience: TaskAudience }) =>
+    post<Task>(`/workspaces/${workspaceId}/tasks`, input),
+};

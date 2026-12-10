@@ -104,17 +104,17 @@ test.describe('dashboard', () => {
     await page.goto(tasksUrl(user.wsId, 'all'));
     await expect(taskRow(page, 'Alpha urgent')).toBeVisible();
 
-    await page.getByPlaceholder('Filter tasks…').fill('beta');
+    await page.getByPlaceholder('Search tasks').fill('beta');
     await expect(taskRow(page, 'Beta relaxed')).toBeVisible();
     await expect(taskRow(page, 'Alpha urgent')).toHaveCount(0);
-    await page.getByPlaceholder('Filter tasks…').fill('');
+    await page.getByPlaceholder('Search tasks').fill('');
 
     await addFilter(page, 'Priority', 'Priority 1');
     await expect(taskRow(page, 'Alpha urgent')).toBeVisible();
     await expect(taskRow(page, 'Gamma medium')).toHaveCount(0);
-    // The active filter shows in words next to the count, and on its ribbon button.
-    await expect(page.locator('.filter-summary-part[data-filter="priority"]')).toContainText('Priority 1');
-    await expect(ribbon(page).getByRole('button', { name: 'Priority filter' })).toHaveClass(/is-active/);
+    // The active filter is a chip in the filter bar, and counts on the ribbon's Filter button.
+    await expect(page.locator('.filter-chip[data-filter="priority"]')).toContainText('Priority 1');
+    await expect(ribbon(page).getByRole('button', { name: /^Filter/ })).toHaveClass(/is-active/);
     await removeFilter(page, 'Priority');
     await expect(taskRow(page, 'Gamma medium')).toBeVisible();
 

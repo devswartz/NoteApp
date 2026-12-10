@@ -1,23 +1,31 @@
 // Real-time collaborative editing: a Yjs sync server speaking the y-websocket
 // protocol. One shared Y.Doc per page, persisted to SQLite (debounced), with
 // per-connection permission checks (viewers receive updates but can't send them).
+// The SQL is in server/data/pages/core.ts (dual-mode, Postgres migration domain 5); this module runs it
+// synchronously, so saves keep their timing (one synchronous run each, never two in flight for a page).
 import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
-import { DEFAULT_FIELD, INK_KEY, convertPageDoc, dropInvalidInk, inkSearchText, isStrokeValue, isContentField, mainFragment, observePageContent, pageFragments, upgradePageDoc } from '../shared/pageDoc.ts';
+import { DEFAULT_FIELD, INK_KEY, adoptDefaultContent, convertPageDoc, hasStrayDefault, dropInvalidInk, inkSearchText, isStrokeValue, isContentField, mainFragment, observePageContent, pageFragments, upgradePageDoc } from '../shared/pageDoc.ts';
+import { dropInvalidPrintouts } from '../shared/printout.ts';
 import crypto from 'node:crypto';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { db, now } from './db.ts';
-import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
+import { db } from './db.ts';
+import { runSync } from './platform/db/dual.ts';
+import * as store from './data/pages/core.ts';
+import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import { onAccessChange, pageAccess, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
-import { keepUnlocked, searchableText } from './locks.ts';
+import { keepUnlocked } from './data/locks/repo.ts';
+import { withAccountScope } from './data/db.ts';
 import { canMoveTask, syncPageTasks } from './tasks.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
+import { snapshot } from './versions.ts';
 
 // Notes under a task: subtask parents and checklist counts follow the page (server/taskNotes.ts).
 import { placePageTasks, setChecklistCounts } from './tasks.ts';
@@ -125,7 +133,7 @@ export function sanitizePageDoc(doc: Y.Doc): number {
   for (const root of contentRoots(doc)) stack.push([root, 0]);
   drain(stack, bad);
   // Ink entries must be stroke blobs (docs/PLAN_INK.md); live edits are checked in findOffenders.
-  return removeBad(doc, bad) + dropInvalidInk(doc, SANITIZE_ORIGIN);
+  return removeBad(doc, bad) + dropInvalidInk(doc, SANITIZE_ORIGIN) + dropInvalidPrintouts(doc, SANITIZE_ORIGIN);
 }
 
 /** How many XmlElements `type` is nested in inside a content fragment (0 for the fragment itself); -1 if it is not in one. */
@@ -184,6 +192,8 @@ interface Room {
   /** When the oldest unsaved change arrived (0 = nothing pending). */
   dirtySince: number;
   lastEditor: string | null;
+  /** Everyone who sent an edit since the last save (the activity feed and Catch up's "seen on edit"). */
+  editors: Set<string>;
   /** People @mentioned in the doc as last saved; only new mentions notify. */
   mentioned: Set<string>;
   /** Who inserted each mention since the last save (mentioned user → the user whose socket sent it). */
@@ -205,11 +215,27 @@ export function onPageMentions(fn: typeof pageMentionHook) {
   pageMentionHook = fn;
 }
 
-/** Set by the activity feed: called after a page's content is saved, with who edited it last. */
-let pageSavedHook: ((pageId: string, actorId: string | null) => void) | null = null;
-export function onPageSaved(fn: typeof pageSavedHook) {
-  pageSavedHook = fn;
+/**
+ * Called after a page's content is saved, with who edited it last and everyone who edited it since the previous save
+ * (the activity feed, Catch up).
+ */
+type PageSavedHook = (pageId: string, actorId: string | null, editors: string[]) => void;
+const pageSavedHooks: PageSavedHook[] = [];
+export function onPageSaved(fn: PageSavedHook) {
+  pageSavedHooks.push(fn);
 }
+
+/**
+ * Called once per new Yjs client on a page, with the user whose socket created it (Catch up: highlights leave out
+ * your own edits). Only clients whose first update (clock 0) arrives on a socket are attributed, and only from each
+ * socket's first update, so it costs one decode per editing session.
+ */
+type PageClientHook = (pageId: string, workspaceId: string, clientId: number, userId: string) => void;
+let pageClientHook: PageClientHook | null = null;
+export function onPageClient(fn: PageClientHook | null) {
+  pageClientHook = fn;
+}
+const clientChecked = new WeakSet<WebSocket>();
 
 /** Who is on each socket, until when their token is valid, and whether they may edit. */
 interface ConnAuth {
@@ -286,8 +312,8 @@ function guardPageTasks(room: Room, before: Set<string>) {
   const after = extractPage(room.doc).taskIds;
   const removed = [...before].filter((id) => !after.has(id));
   if (!removed.length) return;
-  const onPage = db.prepare('SELECT 1 FROM tasks WHERE id = ? AND page_id = ? AND parent_id IS NULL AND occurrence_of IS NULL');
-  const hold = removed.filter((id) => onPage.get(id, room.pageId));
+  const onPage = (id: string, pageId: string) => runSync(db, store.taskLivesOnPage(id, pageId));
+  const hold = removed.filter((id) => onPage(id, room.pageId));
   if (!hold.length) return;
   const pageId = room.pageId;
   let set = guarded.get(pageId);
@@ -297,7 +323,7 @@ function guardPageTasks(room: Room, before: Set<string>) {
     const s = guarded.get(pageId);
     for (const id of hold) s?.delete(id);
     if (s && !s.size) guarded.delete(pageId);
-    const restore = hold.filter((id) => onPage.get(id, pageId));
+    const restore = hold.filter((id) => onPage(id, pageId));
     if (!restore.length) return;
     editPageDoc(pageId, (doc) => {
       const present = extractPage(doc).taskIds;
@@ -358,14 +384,19 @@ export function extractDoc(fragment: Y.XmlFragment): { text: string; taskIds: Se
       }
     }
     for (const child of node.toArray()) walk(child as Y.XmlElement | Y.XmlText);
-    if (node instanceof Y.XmlElement) parts.push('\n');
+    // A mention sits inside a line: it must not end the line (search text, mention previews, export).
+    if (node instanceof Y.XmlElement && node.nodeName !== 'mention') parts.push('\n');
   };
   walk(fragment);
   return { text: parts.join('').replace(/\n{3,}/g, '\n\n').trim(), taskIds, mentionIds };
 }
 
-/** Save a room now. A failure is logged (ids only) and retried shortly: it must never throw out of a timer or socket event. */
-function persist(room: Room, notifySaved = true) {
+/**
+ * Save a room now. A failure is logged (ids only) and retried shortly: it must never throw out of a timer or socket event.
+ * Returns whether the save went through. A room nobody has open any more is kept (unsaved edits in memory) until a
+ * retry saves it, then dropped.
+ */
+function persist(room: Room, notifySaved = true): boolean {
   try {
     persistNow(room, notifySaved);
   } catch (err) {
@@ -374,13 +405,22 @@ function persist(room: Room, notifySaved = true) {
       room.saveTimer = setTimeout(() => persist(room), SAVE_RETRY_MS);
       room.saveTimer.unref();
     }
+    return false;
   }
+  if (room.conns.size === 0 && !room.saveTimer) dropRoom(room);
+  return true;
+}
+
+function dropRoom(room: Room) {
+  if (rooms.get(room.pageId) !== room) return;
+  room.doc.destroy();
+  rooms.delete(room.pageId);
 }
 
 function persistNow(room: Room, notifySaved = true) {
   room.saveTimer = null;
   room.dirtySince = 0;
-  const exists = db.prepare('SELECT 1 FROM pages WHERE id = ?').get(room.pageId);
+  const exists = runSync(db, store.pageExists(room.pageId));
   if (!exists) return; // page deleted while open
   const started = process.hrtime.bigint();
   const cleared = clearPositionMigrations(room.doc);
@@ -393,18 +433,7 @@ function persistNow(room: Room, notifySaved = true) {
   }
   const state = Buffer.from(Y.encodeStateAsUpdate(room.doc));
   const { text, taskIds, mentionIds } = extractPage(room.doc);
-  db.transaction(() => {
-    db.prepare('UPDATE pages SET ydoc = ?, text = ?, updated_at = ?, updated_by = COALESCE(?, updated_by) WHERE id = ?').run(
-      state,
-      text,
-      now(),
-      room.lastEditor,
-      room.pageId,
-    );
-    const title = (db.prepare('SELECT title FROM pages WHERE id = ?').get(room.pageId) as { title: string }).title;
-    db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(room.pageId);
-    db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(room.pageId, title, searchableText(room.pageId, text));
-  })();
+  runSync(db, store.saveRoom(room.pageId, state, text, room.lastEditor));
   // Only tasks that whoever inserted the reference may see and edit move onto this page (#98 review).
   const authors = room.taskAuthors;
   room.taskAuthors = new Map();
@@ -432,7 +461,9 @@ function persistNow(room: Room, notifySaved = true) {
   room.mentionAuthors.clear();
   for (const [actor, ids] of byActor) pageMentionHook?.(room.pageId, room.workspaceId, ids, actor);
   try {
-    if (notifySaved) pageSavedHook?.(room.pageId, room.lastEditor);
+    const editors = [...room.editors];
+    room.editors.clear();
+    if (notifySaved) for (const hook of pageSavedHooks) hook(room.pageId, room.lastEditor, editors);
   } catch (e) {
     console.error('page saved hook', e);
   }
@@ -456,7 +487,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
   let room = rooms.get(pageId);
   if (room) return room;
   const doc = new Y.Doc({ gc: true });
-  const row = db.prepare('SELECT ydoc FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null } | undefined;
+  const row = runSync(db, store.roomRow(pageId));
   if (row?.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
   syncMetrics.migrationsCleared += clearPositionMigrations(doc); // saved with the page's next save
   const stored = sanitizePageDoc(doc); // a bad doc stored before this check existed
@@ -465,6 +496,13 @@ function getRoom(pageId: string, workspaceId: string): Room {
     log.warn('removed invalid nodes from a stored page', { pageId, count: stored });
   }
   upgradePageDoc(doc); // page format steps (shared/pageDoc.ts); a no-op for every page today
+  // One-time cleanup: text left in a canvas page's legacy `default` fragment moves into a real box (saved below).
+  let adopted = false;
+  if (row?.kind === 'canvas' && hasStrayDefault(doc)) {
+    snapshot(pageId, 'manual'); // the page as stored, in Version history
+    adopted = !!adoptDefaultContent(doc, newBoxId);
+    log.info('moved default text into a box', { pageId });
+  }
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null);
   const r: Room = {
@@ -476,6 +514,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
     saveTimer: null,
     dirtySince: 0,
     lastEditor: null,
+    editors: new Set(),
     mentioned: extractPage(doc).mentionIds,
     mentionAuthors: new Map(),
     taskAuthors: new Map(),
@@ -542,6 +581,17 @@ function getRoom(pageId: string, workspaceId: string): Room {
       if (r.held) update = Y.mergeUpdates([r.held, update]);
       r.held = null;
     }
+    if (pageClientHook && origin instanceof WebSocket && !clientChecked.has(origin)) {
+      clientChecked.add(origin);
+      const who = connAuth.get(origin)?.userId;
+      if (who) {
+        try {
+          for (const [client, clock] of Y.parseUpdateMeta(update).from) if (clock === 0) pageClientHook(r.pageId, r.workspaceId, client, who);
+        } catch (err) {
+          log.warn('page client attribution failed', { pageId, err: String(err) });
+        }
+      }
+    }
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -567,6 +617,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
   });
 
   rooms.set(pageId, r);
+  if (adopted) scheduleSave(r);
   return r;
 }
 
@@ -583,10 +634,8 @@ function closeConn(room: Room, conn: WebSocket) {
   if (room.conns.size === 0) {
     if (room.saveTimer) {
       clearTimeout(room.saveTimer);
-      persist(room);
-    }
-    room.doc.destroy();
-    rooms.delete(room.pageId);
+      persist(room); // drops the room once saved; a failed save keeps it (and its edits) for the retry
+    } else dropRoom(room);
   }
   conn.close();
 }
@@ -599,11 +648,11 @@ export function closeRoom(pageId: string) {
 }
 
 /** Force-disconnect every collab socket of one user (their account was deleted). */
-export function closeUserCollab(userId: string) {
+export function closeUserCollab(userId: string, reason = 'Account deleted') {
   for (const room of rooms.values()) {
     for (const conn of [...room.conns.keys()]) {
       const a = connAuth.get(conn);
-      if (a?.userId === userId) revoke(conn, a, 4401, 'Account deleted');
+      if (a?.userId === userId) revoke(conn, a, 4401, reason);
     }
   }
 }
@@ -625,19 +674,45 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
   }
   const doc = new Y.Doc();
   try {
-    const row = db.prepare('SELECT ydoc, title FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null; title: string } | undefined;
+    const row = runSync(db, store.storedDocRow(pageId));
     if (!row) return;
     if (row.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
     fn(doc);
     const { text } = extractPage(doc);
-    db.transaction(() => {
-      db.prepare('UPDATE pages SET ydoc = ?, text = ? WHERE id = ?').run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
-      db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
-      db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(pageId, row.title, searchableText(pageId, text));
-    })();
+    runSync(db, store.saveStoredDoc(pageId, Buffer.from(Y.encodeStateAsUpdate(doc)), text, row.title));
+    // The placement cache (box) and checklist counts, as a live room's save would (persistNow).
+    setChecklistCounts(pageId, taskPlaces(doc));
   } finally {
     doc.destroy();
   }
+}
+
+/** Is this page a canvas (`kind = 'canvas'`, every page since 2026-11-11)? Others are classic document pages. */
+export function isCanvasPage(pageId: string): boolean {
+  return runSync(db, store.pageKind(pageId)) === 'canvas';
+}
+
+/**
+ * The one-time cleanup of a canvas page's legacy `default` text (shared/pageDoc.ts adoptDefaultContent),
+ * done now rather than when the page is next opened: the page as it was goes to Version history first.
+ * Idempotent and cheap when there is nothing to move. Returns whether anything moved.
+ */
+export function tidyDefaultText(pageId: string): boolean {
+  if (!isCanvasPage(pageId)) return false;
+  const state = pageDocState(pageId);
+  if (!state) return false;
+  const probe = new Y.Doc();
+  try {
+    Y.applyUpdate(probe, state);
+    if (!hasStrayDefault(probe)) return false;
+  } finally {
+    probe.destroy();
+  }
+  flushAll();
+  snapshot(pageId, 'manual');
+  editPageDoc(pageId, (doc) => adoptDefaultContent(doc, newBoxId), { notifySaved: false });
+  log.info('moved default text into a box', { pageId });
+  return true;
 }
 
 /**
@@ -646,9 +721,17 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
  * Printing a section reads pages this way instead of opening a collab session for each.
  */
 export function pageDocState(pageId: string): Uint8Array | null {
+  return liveDocState(pageId) ?? storedDocState(runSync(db, store.storedDoc(pageId)));
+}
+
+/** The live room's state of an open page (unsaved edits included); null when nobody has it open. */
+export function liveDocState(pageId: string): Uint8Array | null {
   const room = rooms.get(pageId);
-  if (room) return Y.encodeStateAsUpdate(room.doc);
-  const row = db.prepare('SELECT ydoc FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null } | undefined;
+  return room ? Y.encodeStateAsUpdate(room.doc) : null;
+}
+
+/** A stored page row's doc as a Yjs update (an empty doc for a page never written in); null for no row. */
+export function storedDocState(row: { ydoc: Buffer | null } | undefined): Uint8Array | null {
   if (!row) return null;
   return row.ydoc ? new Uint8Array(row.ydoc) : Y.encodeStateAsUpdate(new Y.Doc());
 }
@@ -662,50 +745,86 @@ export const newBoxId = () => crypto.randomBytes(8).toString('hex');
  * (boxes it adds to the doc itself stay as they are).
  */
 export function seedPageDoc(pageId: string, build: (frag: Y.XmlFragment) => void) {
+  const { state, text } = buildSeedDoc(build);
+  runSync(db, store.saveSeededDoc(pageId, state, text));
+}
+
+/** The doc seedPageDoc stores (async callers: server/data/pages/repo.ts seedPageDoc). */
+export function buildSeedDoc(build: (frag: Y.XmlFragment) => void): { state: Buffer; text: string } {
   const doc = new Y.Doc();
   build(doc.getXmlFragment(DEFAULT_FIELD));
   convertPageDoc(doc, 'canvas', newBoxId);
   const { text } = extractPage(doc);
-  db.prepare("UPDATE pages SET ydoc = ?, text = ?, kind = 'canvas' WHERE id = ?").run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
-  const title = (db.prepare('SELECT title FROM pages WHERE id = ?').get(pageId) as { title: string }).title;
-  db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
-  db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(pageId, title, searchableText(pageId, text));
+  return { state: Buffer.from(Y.encodeStateAsUpdate(doc)), text };
 }
 
 export function attachCollab(wss: WebSocketServer) {
-  wss.on('connection', (conn: WebSocket, req: IncomingMessage) => {
+  wss.on('connection', (conn: WebSocket, req: IncomingMessage) => void onCollabConnection(conn, req));
+}
+
+async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
+  {
     // ws emits 'error' for protocol violations (a frame over maxPayload, bad opcodes, invalid UTF-8). With no
     // listener that is an uncaught exception that takes the whole server down, so this comes before auth.
     conn.on('error', () => setTimeout(() => conn.terminate(), 2000).unref()); // ws has already started closing (1009 etc.)
+    // The user lookup below is async: hold incoming messages (the client's first sync step) until the message
+    // handler is attached, so none is dropped. Resumed at the end of setup.
+    conn.pause();
+    // Resume before closing: the closing handshake needs the client's close frame read.
+    const refuse = (code: number, reason: string) => {
+      conn.resume();
+      conn.close(code, reason);
+    };
     const url = new URL(req.url ?? '', 'http://x');
     // y-websocket connects to `${serverUrl}/${roomName}`; room = page id.
     let pageId = '';
     try {
       pageId = decodeURIComponent(url.pathname.split('/').pop() ?? ''); // throws URIError on a bad escape like %E0%A4%A
     } catch {
-      conn.close(4403, 'No access to this page');
+      refuse(4403, 'No access to this page');
       return;
     }
-    const auth = verifyAccessToken(tokenFromUpgrade(req));
+    const auth = await authenticateUpgrade(req);
     if (!auth) {
-      conn.close(4401, 'Unauthorized');
+      refuse(4401, 'Unauthorized');
       return;
     }
+    // Closed while the user was looked up: its 'close' has already fired, so don't register it anywhere.
+    if (conn.readyState !== conn.OPEN) return;
     const user = auth.user;
     if (!user.emailVerified) {
-      conn.close(4403, 'Email not verified');
+      refuse(4403, 'Email not verified');
       return;
     }
     // As this user and sign-in: a locked page opens only for its owner, on a sign-in that unlocked it.
     const access = runAsViewer({ userId: user.id, sid: auth.sid }, () => pageAccess(pageId, user.id));
     if (!access) {
-      conn.close(4403, 'No access to this page');
+      refuse(4403, 'No access to this page');
       return;
     }
     const state: ConnAuth = { userId: user.id, expiresAt: auth.expiresAt, canEdit: access.canEdit, member: access.member, sid: auth.sid, locked: !!access.locked, lastKeepAlive: 0 };
     connAuth.set(conn, state);
     // Close exactly when the token lapses (the 30 s sweep is a backstop).
-    const expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), Math.max(0, auth.expiresAt - Date.now()));
+    let expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(auth.expiresAt));
+    // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
+    const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => revoke(conn, state, 4401, 'Signed out')) : null;
+    /** A text frame {"type":"auth","token":…} (Yjs traffic is binary): a fresh token for the same user moves the expiry. */
+    const reauth = async (text: string) => {
+      let msg: { type?: unknown; token?: unknown };
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (msg?.type !== 'auth' || state.expiresAt === 0) return;
+      const next = await reauthenticate({ userId: user.id }, msg.token).catch(() => null);
+      if (conn.readyState !== WebSocket.OPEN || state.expiresAt === 0) return;
+      if (!next) return revoke(conn, state, 4401, 'Unauthorized');
+      state.expiresAt = next.expiresAt;
+      clearTimeout(expiry);
+      expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(next.expiresAt));
+      if (conn.readyState === WebSocket.OPEN) conn.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
+    };
     conn.binaryType = 'arraybuffer';
     const room = getRoom(pageId, access.workspaceId);
     room.conns.set(conn, new Set());
@@ -718,7 +837,8 @@ export function attachCollab(wss: WebSocketServer) {
       conn.ping();
     }, 30_000);
 
-    conn.on('message', (data: ArrayBuffer) => {
+    conn.on('message', (data: ArrayBuffer, isBinary: boolean) => {
+      if (!isBinary) return void reauth(Buffer.from(data).toString('utf8'));
       try {
         const dec = decoding.createDecoder(new Uint8Array(data));
         const enc = encoding.createEncoder();
@@ -734,11 +854,15 @@ export function attachCollab(wss: WebSocketServer) {
           // Peek at the sync sub-type so read-only users can't push updates.
           const sub = decoding.peekVarUint(dec);
           if (sub !== syncProtocol.messageYjsSyncStep1 && !state.canEdit) return;
-          if (sub !== syncProtocol.messageYjsSyncStep1) room.lastEditor = user.id;
+          if (sub !== syncProtocol.messageYjsSyncStep1) {
+            room.lastEditor = user.id;
+            room.editors.add(user.id);
+          }
           // Typing in an unlocked locked page counts as activity: it stays unlocked (checked at most every 30 s).
           if (sub !== syncProtocol.messageYjsSyncStep1 && state.locked && Date.now() - state.lastKeepAlive > 30_000) {
             state.lastKeepAlive = Date.now();
-            keepUnlocked(user.id, state.sid);
+            const sid = state.sid;
+            withAccountScope(user.id, (db) => keepUnlocked(db, user.id, sid)).catch((err) => log.warn('keep unlocked failed', { err: String(err) }));
           }
           const guard = sub !== syncProtocol.messageYjsSyncStep1 && !state.member ? extractPage(room.doc).taskIds : null;
           const started = process.hrtime.bigint();
@@ -764,6 +888,7 @@ export function attachCollab(wss: WebSocketServer) {
     conn.on('close', () => {
       clearInterval(ping);
       clearTimeout(expiry);
+      stopWatch?.();
       closeConn(room, conn);
     });
 
@@ -779,7 +904,8 @@ export function attachCollab(wss: WebSocketServer) {
       encoding.writeVarUint8Array(a, awarenessProtocol.encodeAwarenessUpdate(room.awareness, [...states.keys()]));
       send(room, conn, encoding.toUint8Array(a));
     }
-  });
+    conn.resume();
+  }
 }
 
 export function flushAll() {
@@ -789,10 +915,35 @@ export function flushAll() {
   }
 }
 
-/** Save every open document and disconnect its clients (on shutdown). 1012 = service restart; clients reconnect. */
-export function shutdownCollab() {
-  flushAll();
+/** Attempts per unsaved page at shutdown, and the pause between them. */
+const SHUTDOWN_SAVE_TRIES = 3;
+const SHUTDOWN_RETRY_MS = 300;
+
+/**
+ * Save every open document and disconnect its clients (on shutdown). 1012 = service restart; clients reconnect.
+ * A failed save is retried a few times (nothing else runs during shutdown, so the pause blocks). Returns false
+ * if any page still couldn't be saved: the caller exits non-zero, so the loss is never silent. Clients that
+ * still have the edits send them again when they reconnect.
+ */
+export function shutdownCollab(): boolean {
+  let ok = true;
+  for (const room of [...rooms.values()]) {
+    if (!room.saveTimer) continue;
+    let saved = false;
+    for (let i = 0; i < SHUTDOWN_SAVE_TRIES && !saved; i++) {
+      if (i) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SHUTDOWN_RETRY_MS);
+      if (room.saveTimer) clearTimeout(room.saveTimer);
+      room.saveTimer = null;
+      saved = persist(room);
+    }
+    if (room.saveTimer) clearTimeout(room.saveTimer);
+    if (!saved) {
+      ok = false;
+      log.error('page not saved at shutdown: unsaved edits lost on the server', { pageId: room.pageId, connections: room.conns.size });
+    }
+  }
   for (const room of rooms.values()) for (const c of room.conns.keys()) c.close(1012, 'Server restarting');
+  return ok;
 }
 
 /** For /api/admin/stats. */

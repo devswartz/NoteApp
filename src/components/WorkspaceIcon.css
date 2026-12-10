@@ -1,0 +1,63 @@
+/* Workspace icons and the notebook glyph (WorkspaceIcon.tsx, docs/design/workspace-icons.md). */
+
+/* A workspace: a line icon on a soft tile. Neutral without a colour; tinted (soft fill, coloured glyph) with one. */
+.ws-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  line-height: 1;
+}
+.ws-icon.has-color {
+  background: color-mix(in srgb, var(--ws-color) 16%, var(--bg));
+  color: var(--ws-color);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ws-color) 30%, transparent);
+}
+.ws-icon.is-emoji { background: var(--bg-hover); }
+.ws-icon.is-emoji.has-color { background: color-mix(in srgb, var(--ws-color) 18%, var(--bg)); }
+.ws-icon > span { display: block; line-height: 1; }
+
+/* A notebook: solid book, spine and rings (rings take the surface's text colour so they read in both themes). */
+.nb-glyph { flex: none; display: inline-block; overflow: visible; }
+.nb-glyph-rings { fill: var(--text-2); }
+.nb-glyph text { font-family: inherit; pointer-events: none; }
+
+/* The picker */
+.ws-icon-picker { display: grid; gap: 10px; }
+.ws-icon-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-icon-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+}
+.ws-icon-opt:hover:not(:disabled) { background: var(--bg-hover); }
+.ws-icon-opt.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.ws-icon-opt:disabled { opacity: 0.6; cursor: default; }
+.ws-icon-emoji-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; border: 1px dashed var(--border-strong, var(--border)); color: var(--text-2); }
+.ws-icon-emoji { display: grid; gap: 4px; }
+.ws-icon-emoji-input { max-width: 220px; font-size: 18px; }
+.ws-icon-colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ws-color-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.ws-color-opt.is-on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-color-opt.is-none { background: var(--bg-hover); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border); }
+.ws-color-opt:disabled { opacity: 0.6; cursor: default; }
+@media (pointer: coarse) {
+  .ws-icon-opt { width: 46px; height: 46px; }
+  .ws-color-opt { width: 30px; height: 30px; }
+  .ws-icon-emoji-hint { display: none; }
+}

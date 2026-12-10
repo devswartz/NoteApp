@@ -1,0 +1,20 @@
+/* Reordering a short list by its grip (useListReorder.tsx): the indicator follows docs/design/drag-drop-rules.md. */
+.list-reorder-grip {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 18px; height: 22px; border-radius: 4px; color: var(--text-muted);
+  cursor: grab; touch-action: none; user-select: none; opacity: 0;
+}
+.list-reorder-grip:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+.list-reorder-grip:hover { color: var(--text); background: var(--hover, rgba(0, 0, 0, 0.05)); }
+.list-reorder-grip[data-dragging='true'] { opacity: 1; cursor: grabbing; }
+/* Touch screens have no hover: the grip is always there. */
+@media (hover: none) { .list-reorder-grip { opacity: 0.55; } }
+.list-reorder-indicator {
+  position: absolute; z-index: 5; height: 2px; margin-top: -1px; pointer-events: none;
+  background: var(--accent); border-radius: 1px;
+}
+.list-reorder-indicator::before {
+  content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--bg-elevated, #fff); box-sizing: border-box;
+}
+html.is-list-reordering, html.is-list-reordering * { cursor: grabbing !important; user-select: none; }

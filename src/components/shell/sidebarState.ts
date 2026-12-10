@@ -1,7 +1,10 @@
 // Sidebar preferences that live on this device: panel widths, collapsed tree
 // nodes, favourite (pinned) pages, recently opened pages, the Notes selection
-// (notebook / section, and the last page opened in each section), the page sort
-// and the last place visited in each rail view, per workspace.
+// (notebook / section, and the last page opened in each section and notebook), the page sort, where opening a
+// notebook goes, and the last place visited in each rail view (per workspace and overall) and the last view used, so
+// the app reopens where you left off. All on this device: there's no per-user settings store on the server. Favourites and
+// recent pages span every workspace (unified workspaces): one list per account
+// on this device, migrated from the older per-workspace lists on first load.
 import { create } from 'zustand';
 import { platform } from '../../platform/index.ts';
 
@@ -16,12 +19,18 @@ const RECENT_MAX = 8;
 
 export type RailView = 'notes' | 'tasks' | 'calendar';
 export type PageSort = 'manual' | 'title' | 'updated';
+export type NotebookOpen = 'last' | 'overview' | 'first';
 
 interface Persisted {
   width: number;
   collapsed: Record<string, boolean>;
-  favorites: Record<string, string[]>; // wsId → page ids
-  recent: Record<string, string[]>; // wsId → page ids, newest first
+  /** Pinned pages across every workspace, in order. */
+  favs: string[];
+  /** Recently opened pages across every workspace, newest first. */
+  recents: string[];
+  /** Before unified workspaces: wsId → page ids (merged into favs / recents on load, then emptied). */
+  favorites?: Record<string, string[]>;
+  recent?: Record<string, string[]>;
   /** Width of the Notes view's second panel (the pages of the selected section). */
   pagesWidth: number;
   /** wsId → the notebook and section last selected in the Notes panel. */
@@ -34,6 +43,14 @@ interface Persisted {
   pagesPanel: boolean;
   /** wsId → view → last path (with query) visited in that view. */
   lastLoc: Record<string, Partial<Record<RailView, string>>>;
+  /** view → last path visited in that view in any workspace (unified workspaces switch workspace as you go). */
+  lastAny?: Partial<Record<RailView, string>>;
+  /** The rail view last used: the app reopens there. */
+  lastView?: RailView;
+  /** notebook id → the page last open in it (any section). */
+  nbPage?: Record<string, string>;
+  /** Where opening a notebook goes: the page last open in it, its overview, or its first page. */
+  notebookOpen?: NotebookOpen;
   /** Bumped when the default widths change, so saved widths from older defaults reset once. */
   layout?: number;
 }
@@ -44,8 +61,8 @@ function load(): Persisted {
   const base: Persisted = {
     width: SIDEBAR_DEFAULT,
     collapsed: {},
-    favorites: {},
-    recent: {},
+    favs: [],
+    recents: [],
     pagesWidth: PAGES_DEFAULT,
     notesSel: {},
     lastSection: {},
@@ -53,6 +70,9 @@ function load(): Persisted {
     pageSort: 'manual',
     pagesPanel: true,
     lastLoc: {},
+    lastAny: {},
+    nbPage: {},
+    notebookOpen: 'last',
     layout: LAYOUT,
   };
   try {
@@ -60,7 +80,7 @@ function load(): Persisted {
     if (v && typeof v === 'object') {
       // Older installs saved the wider v0.2.0 defaults; start them on the narrower ones.
       if ((v.layout ?? 1) < LAYOUT) Object.assign(v, { width: SIDEBAR_DEFAULT, pagesWidth: PAGES_DEFAULT, layout: LAYOUT });
-      return { ...base, ...v };
+      return migrateLists({ ...base, ...v });
     }
     // Migrate the older collapsed-only key.
     const old = JSON.parse(platform.kv.get('noteapp.collapsed') ?? 'null');
@@ -69,6 +89,23 @@ function load(): Persisted {
     /* fall through */
   }
   return base;
+}
+
+/** Merge the older per-workspace favourites and recent pages into the account-wide lists (once). */
+export function migrateLists(v: Persisted): Persisted {
+  const oldFav = v.favorites && typeof v.favorites === 'object' ? Object.values(v.favorites) : [];
+  const oldRecent = v.recent && typeof v.recent === 'object' ? Object.values(v.recent) : [];
+  if (!oldFav.length && !oldRecent.length && Array.isArray(v.favs) && Array.isArray(v.recents)) return v;
+  const flat = (lists: unknown[]) => lists.flatMap((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : []));
+  const favs = [...new Set([...(Array.isArray(v.favs) ? v.favs : []), ...flat(oldFav)])];
+  // Old recents carry no times: interleave the workspaces' lists so each keeps its newest first.
+  const lists = oldRecent.map((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : []));
+  const merged: string[] = [...(Array.isArray(v.recents) ? v.recents : [])];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) merged.push(l[i]);
+  const { favorites: _f, recent: _r, ...rest } = v;
+  void _f;
+  void _r;
+  return { ...rest, favs, recents: [...new Set(merged)].slice(0, RECENT_MAX) };
 }
 
 export const useSidebar = create<Persisted>(load);
@@ -99,38 +136,43 @@ export const sidebar = {
   selectNotes: (wsId: string, nb: string | undefined, sec: string | undefined, page?: string) =>
     useSidebar.setState((s) => {
       const cur = s.notesSel[wsId];
-      const same = cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page);
+      const same =
+        cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page) && (!nb || !page || s.nbPage?.[nb] === page);
       if (same) return s;
       return {
         notesSel: { ...s.notesSel, [wsId]: { nb, sec } },
         lastSection: nb && sec ? { ...s.lastSection, [nb]: sec } : s.lastSection,
         lastPage: sec && page ? { ...s.lastPage, [sec]: page } : s.lastPage,
+        nbPage: nb && page ? { ...s.nbPage, [nb]: page } : s.nbPage,
       };
     }),
+  setNotebookOpen: (notebookOpen: NotebookOpen) => useSidebar.setState({ notebookOpen }),
   rememberLocation: (wsId: string, view: RailView, path: string) =>
     useSidebar.setState((s) => {
-      if (s.lastLoc[wsId]?.[view] === path) return s;
-      return { lastLoc: { ...s.lastLoc, [wsId]: { ...s.lastLoc[wsId], [view]: path } } };
+      if (s.lastLoc[wsId]?.[view] === path && s.lastAny?.[view] === path && s.lastView === view) return s;
+      return { lastLoc: { ...s.lastLoc, [wsId]: { ...s.lastLoc[wsId], [view]: path } }, lastAny: { ...s.lastAny, [view]: path }, lastView: view };
     }),
   toggleNode: (id: string, value?: boolean) =>
     useSidebar.setState((s) => ({ collapsed: { ...s.collapsed, [id]: value ?? !s.collapsed[id] } })),
-  isFavorite: (wsId: string, pageId: string) => (useSidebar.getState().favorites[wsId] ?? []).includes(pageId),
-  toggleFavorite: (wsId: string, pageId: string) =>
+  isFavorite: (pageId: string) => useSidebar.getState().favs.includes(pageId),
+  toggleFavorite: (pageId: string) =>
+    useSidebar.setState((s) => ({ favs: s.favs.includes(pageId) ? s.favs.filter((x) => x !== pageId) : [...s.favs, pageId] })),
+  moveFavorite: (pageId: string, index: number) =>
     useSidebar.setState((s) => {
-      const list = s.favorites[wsId] ?? [];
-      const next = list.includes(pageId) ? list.filter((x) => x !== pageId) : [...list, pageId];
-      return { favorites: { ...s.favorites, [wsId]: next } };
-    }),
-  moveFavorite: (wsId: string, pageId: string, index: number) =>
-    useSidebar.setState((s) => {
-      const list = (s.favorites[wsId] ?? []).filter((x) => x !== pageId);
+      const list = s.favs.filter((x) => x !== pageId);
       list.splice(Math.max(0, Math.min(index, list.length)), 0, pageId);
-      return { favorites: { ...s.favorites, [wsId]: list } };
+      return { favs: list };
     }),
-  visit: (wsId: string, pageId: string) =>
+  visit: (pageId: string) =>
+    useSidebar.setState((s) => (s.recents[0] === pageId ? s : { recents: [pageId, ...s.recents.filter((x) => x !== pageId)].slice(0, RECENT_MAX) })),
+  /** A page that got locked leaves the recent list (it may be gone for everyone but its owner). */
+  forgetRecent: (pageId: string) =>
+    useSidebar.setState((s) => (s.recents.includes(pageId) ? { recents: s.recents.filter((x) => x !== pageId) } : s)),
+  /** Drop favourites and recent pages that no longer exist anywhere the user can see (from GET /tree). */
+  prune: (visible: ReadonlySet<string>) =>
     useSidebar.setState((s) => {
-      const list = s.recent[wsId] ?? [];
-      if (list[0] === pageId) return s;
-      return { recent: { ...s.recent, [wsId]: [pageId, ...list.filter((x) => x !== pageId)].slice(0, RECENT_MAX) } };
+      const favs = s.favs.filter((id) => visible.has(id));
+      const recents = s.recents.filter((id) => visible.has(id));
+      return favs.length === s.favs.length && recents.length === s.recents.length ? s : { favs, recents };
     }),
 };

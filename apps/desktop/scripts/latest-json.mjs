@@ -2,6 +2,9 @@
 // Writes the Tauri updater manifest (latest.json) for a release from the
 // bundles CI built. Only signed bundles (with a .sig next to them) are listed;
 // with no signing key the manifest has no platforms and CI doesn't upload it.
+// Also lists the native Windows app's Inno Setup installers (Notivelo-Setup-<version>-x64.exe / -arm64.exe,
+// built by desktop.yml's windows-native job) under windows-native-x86_64 / windows-native-aarch64: the native
+// app reads only those keys, the Tauri app only windows-x86_64 (docs/audit/windows-direct-download.md).
 //
 //   node apps/desktop/scripts/latest-json.mjs <bundles dir> <owner/repo> <tag>
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -28,6 +31,11 @@ export function manifest(files, repo, tag, now = new Date()) {
   if (mac) platforms['darwin-aarch64'] = platforms['darwin-x86_64'] = entry(mac);
   const win = signed('-setup.exe')[0] ?? signed('.msi')[0];
   if (win) platforms['windows-x86_64'] = entry(win);
+  // Native app: the version must be in the file name (the app checks it against the signed comment).
+  for (const [arch, key] of [['x64', 'x86_64'], ['arm64', 'aarch64']]) {
+    const native = signed(`-${arch}.exe`).find((f) => /^Notivelo-Setup-\d.*\.exe$/.test(basename(f)));
+    if (native) platforms[`windows-native-${key}`] = entry(native);
+  }
   return {
     version: tag.replace(/^v/, ''),
     notes: `See https://github.com/${repo}/releases/tag/${tag}`,

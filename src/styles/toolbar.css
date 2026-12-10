@@ -165,6 +165,11 @@
 .ribbon .rb-split .rb-split-arrow { min-width: 18px; padding: 0 2px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .ribbon .rb-split .rb-split-arrow svg { width: 14px; height: 14px; }
 .rb-split .tb-pop { min-width: 220px; }
+/* The Task menu (./TaskMenu.tsx): groups with separators, a shortcut or a toggle's tick on the right. */
+.tb-pop-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+.rb-task-menu { min-width: 250px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.rb-task-check { margin-left: auto; padding-left: 16px; color: transparent; font-size: 13px; }
+.rb-task-check.is-on { color: var(--accent); }
 .tb-pop-item[aria-disabled='true'] { opacity: 0.45; cursor: default; }
 .tb-pop-item[aria-pressed='true'] .tb-pop-key { color: inherit; }
 .tb-pop-quote { font-style: italic; border-left: 3px solid var(--border-strong); }

@@ -13,10 +13,13 @@ import type { IncomingMessage } from 'node:http';
 import crypto from 'node:crypto';
 import { WebSocket, type WebSocketServer } from 'ws';
 import { db } from './db.ts';
+import { runSync } from './platform/db/dual.ts';
+import * as core from './data/events/core.ts';
 import { pageAccess, pageLockedBy, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { LOCKED_TASK_TITLE } from '../shared/config.ts';
-import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
+import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import type { EventMessage, ServerEvent } from '../shared/types.ts';
 
 /** Identifies this server process; sequence numbers are only comparable within one boot. */
@@ -53,23 +56,53 @@ function parseSince(req: IncomingMessage): { boot: string; seq: number } | null 
 }
 
 export function attachEvents(wss: WebSocketServer) {
-  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-    const auth = verifyAccessToken(tokenFromUpgrade(req));
+  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => void onEventsConnection(ws, req));
+}
+
+async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
+  {
+    // Before the async user lookup, so a protocol error meanwhile can't go unhandled (then set again below, as before).
+    const early = () => ws.terminate();
+    ws.on('error', early);
+    const auth = await authenticateUpgrade(req);
+    ws.off('error', early);
     if (!auth) {
       ws.close(4401, 'Unauthorized');
       return;
     }
+    // Closed while the user was looked up: its 'close' has already fired, so don't register it anywhere.
+    if (ws.readyState !== ws.OPEN) return;
     if (!auth.user.emailVerified) {
       ws.close(4403, 'Email not verified');
       return;
     }
     socketSid.set(ws, auth.sid);
     addClient(auth.user.id, ws);
-    // Close when the access token lapses; the client refreshes, reconnects and catches up.
-    const expiry = setTimeout(() => {
+    // Close when the access token lapses; the client refreshes, reconnects and catches up. A client may instead send
+    // {"type":"auth","token":"<fresh token>"} before then (same user): the socket stays open until the new expiry.
+    const lapse = () => {
       ws.close(4401, 'Token expired');
       setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
-    }, Math.max(0, auth.expiresAt - Date.now()));
+    };
+    let expiry = setTimeout(lapse, untilMs(auth.expiresAt));
+    // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
+    const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => ws.close(4401, 'Signed out')) : null;
+    ws.on('message', async (data, isBinary) => {
+      if (isBinary) return;
+      let msg: { type?: unknown; token?: unknown };
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (msg?.type !== 'auth') return;
+      const next = await reauthenticate({ userId: auth.user.id }, msg.token).catch(() => null);
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!next) return void ws.close(4401, 'Unauthorized');
+      clearTimeout(expiry);
+      expiry = setTimeout(lapse, untilMs(next.expiresAt));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
+    });
     const since = parseSince(req);
     if (since) catchUp(ws, auth.user.id, since);
     // After any replay: the client adopts this as its cursor. If the socket drops before
@@ -86,9 +119,10 @@ export function attachEvents(wss: WebSocketServer) {
     ws.on('close', () => {
       clearInterval(ping);
       clearTimeout(expiry);
+      stopWatch?.();
     });
     ws.on('error', () => ws.terminate());
-  });
+  }
 }
 
 function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: number }) {
@@ -104,9 +138,9 @@ function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: numb
 }
 
 /** Close every event socket of one user (their account was deleted). 4401 = unauthorized: the client can't get a session back. */
-export function closeUserEvents(userId: string) {
+export function closeUserEvents(userId: string, reason = 'Account deleted') {
   for (const ws of [...(clients.get(userId) ?? [])]) {
-    ws.close(4401, 'Account deleted');
+    ws.close(4401, reason);
     setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
   }
 }
@@ -121,7 +155,7 @@ function raw(ws: WebSocket, msg: EventMessage) {
 }
 
 function isMember(workspaceId: string, userId: string): boolean {
-  return !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(workspaceId, userId);
+  return runSync(db, core.isMember(workspaceId, userId));
 }
 
 /** Does what this event carries for `userId` depend on whether their sign-in has their locked pages unlocked? */
@@ -147,7 +181,7 @@ function messageFor(userId: string, e: Entry): EventMessage | null {
   const { ev } = e;
   if (e.userIds) return e.userIds.includes(userId) ? { ...ev, seq: e.seq } : null;
   // User-targeted only: never broadcast (a notification without explicit recipients goes nowhere).
-  if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages') return null;
+  if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages' || ev.type === 'access-request' || ev.type === 'workspace-order') return null;
   const wsId = ev.type === 'task' ? ev.task.workspaceId : ev.workspaceId;
   // Comments go to whoever can see the page (members of its notebook, and page shares, #98);
   // withheld from anyone else, live and on replay.
@@ -168,13 +202,11 @@ function messageFor(userId: string, e: Entry): EventMessage | null {
 /** People holding a page share on `pageId` (they may be outside the workspace). */
 function pageShareHolders(pageId: string | null | undefined): string[] {
   if (!pageId) return [];
-  return (db.prepare('SELECT user_id FROM page_shares WHERE page_id = ?').all(pageId) as { user_id: string }[]).map((r) => r.user_id);
+  return runSync(db, core.pageShareHolders(pageId));
 }
 
 function membersOf(workspaceId: string): string[] {
-  return (
-    db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?').all(workspaceId) as { user_id: string }[]
-  ).map((r) => r.user_id);
+  return runSync(db, core.membersOf(workspaceId));
 }
 
 /**
@@ -182,13 +214,32 @@ function membersOf(workspaceId: string): string[] {
  * per user for tasks), or only to `userIds`. Every publish is buffered with a
  * sequence number for catch-up after a reconnect.
  */
+/** Observers of every published event (outbound webhooks, server/webhooks.ts). They must not throw or block. */
+const listeners: ((ev: ServerEvent) => void)[] = [];
+export function onPublish(fn: (ev: ServerEvent) => void) {
+  listeners.push(fn);
+}
+
 export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
+  if (held) {
+    held.push([ev, opts]);
+    return;
+  }
+  // Events aimed at specific users (userIds) are copies for outsiders; listeners see each change once.
+  if (!opts.userIds)
+    for (const fn of listeners) {
+      try {
+        fn(ev);
+      } catch (err) {
+        console.error('event listener failed', err);
+      }
+    }
   const entry: Entry = { seq: ++seq, ev, userIds: opts.userIds };
   buffer.push(entry);
   if (buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);
   let recipients: string[];
   if (opts.userIds) recipients = opts.userIds;
-  else if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages') recipients = [];
+  else if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages' || ev.type === 'access-request' || ev.type === 'workspace-order') recipients = [];
   else {
     recipients = membersOf(ev.type === 'task' ? ev.task.workspaceId : ev.workspaceId);
     const page = ev.type === 'task' ? ev.task.pageId : ev.type === 'comments' ? ev.pageId : null;
@@ -211,6 +262,27 @@ export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
       }
     }
   }
+}
+
+/** Events published while holdEvents runs: sent when it succeeds, dropped when it throws. */
+let held: [ServerEvent, { userIds?: string[] }][] | null = null;
+
+/**
+ * Run `fn` (typically inside one database transaction) holding back every event it publishes: they go out, in order,
+ * only if it returns, and are dropped if it throws (its changes were rolled back, so they never happened). Nests.
+ */
+export function holdEvents<T>(fn: () => T): T {
+  if (held) return fn();
+  const mine: [ServerEvent, { userIds?: string[] }][] = [];
+  held = mine;
+  let out: T;
+  try {
+    out = fn();
+  } finally {
+    held = null;
+  }
+  for (const [ev, opts] of mine) publish(ev, opts);
+  return out;
 }
 
 /** For /api/admin/stats. */

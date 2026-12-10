@@ -37,6 +37,8 @@ export interface CanvasHandle {
   revealHeading: (boxId: string, index: number) => void;
   /** A box's element on the page (null if it isn't shown). */
   boxElement: (boxId: string) => HTMLElement | null;
+  /** The canvas surface when its boxes are placed on screen (null in the stacked phone layout): the printout export reads text positions from it. */
+  placedSurface?: () => HTMLElement | null;
 }
 
 /** A box as a template stores it: geometry plus its blocks. */
@@ -166,4 +168,25 @@ export function editorDoc(editor: Editor): Y.Doc | null {
   const ext = editor.extensionManager.extensions.find((x) => x.name === 'collaboration');
   const d = (ext?.options as { document?: unknown } | undefined)?.document;
   return d instanceof Y.Doc ? d : null;
+}
+
+/**
+ * A blank page's first box is offered for typing but only stored once something is typed in it. A paste of tasks (moved
+ * or copied there by the server, src/editor/taskClipboard.ts) needs it stored first: CanvasEditor registers how, here.
+ */
+const readyBoxStorers = new Map<string, () => void>();
+export function registerReadyBox(pageId: string, field: string, store: () => void): () => void {
+  const key = `${pageId}
+${field}`;
+  readyBoxStorers.set(key, store);
+  return () => {
+    if (readyBoxStorers.get(key) === store) readyBoxStorers.delete(key);
+  };
+}
+/** Store this box if it is a blank page's offered first box; true if it was. */
+export function storeReadyBox(pageId: string, field: string): boolean {
+  const f = readyBoxStorers.get(`${pageId}
+${field}`);
+  f?.();
+  return !!f;
 }

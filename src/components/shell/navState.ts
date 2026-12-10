@@ -2,16 +2,63 @@
 // derived from the route. The pure rules are in navRules.ts.
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useStore } from '../../store.ts';
+import { unifiedFlatTree, workspaceOfNotebook, workspaceOfPage, workspaceOfSection } from '../../store/unified.ts';
 import { useSidebar, type RailView } from './sidebarState.ts';
 import { byPos } from './treePosition.ts';
 import { childSections, resolveSelection, VIEW_HOME, type NotesSelection } from './navRules.ts';
 
 export * from './navRules.ts';
 
-/** Where a rail button goes: the last place visited in that view, or its home. */
+/**
+ * Where a rail button (and the app at launch) goes: the last place visited in that view, in this workspace or
+ * (unified workspaces, where you move between workspaces as you go) in any. Notes: the last page open, unless you
+ * last stood on a notebook or section screen; the bare overview only when there's no page to go back to.
+ */
 export function viewTarget(wsId: string, view: RailView): string {
-  const last = useSidebar.getState().lastLoc[wsId]?.[view];
-  return last && last.startsWith(`/w/${wsId}/`) ? last : `/w/${wsId}/${VIEW_HOME[view]}`;
+  const s = useSidebar.getState();
+  const own = s.lastLoc[wsId]?.[view];
+  const mine = own && own.startsWith(`/w/${wsId}/`) ? own : undefined;
+  const any = s.lastAny?.[view];
+  const home = `/w/${wsId}/${VIEW_HOME[view]}`;
+  if (view !== 'notes') {
+    // Task views list every workspace's tasks: the last view opens under this workspace.
+    const last = mine ?? (any ? any.replace(/^\/w\/[^/]+\//, `/w/${wsId}/`) : undefined);
+    return last && /^\/w\/[^/]+\/tasks\//.test(last) ? last : home;
+  }
+  const last = [mine, any].find((p) => !!p && notesPlaceExists(p));
+  if (last && !isOverview(last)) return last;
+  const page = lastPagePath(wsId);
+  return page ?? last ?? home;
+}
+
+const isOverview = (path: string) => {
+  const [p, q = ''] = path.split('?');
+  const params = new URLSearchParams(q);
+  return /\/notes\/?$/.test(p) && !params.get('nb') && !params.get('sec');
+};
+
+/** Is the page / notebook / section a remembered Notes path points at still there? */
+function notesPlaceExists(path: string): boolean {
+  const flat = [useStore.getState().tree, unifiedFlatTree()];
+  const page = path.match(/\/p\/([^/?#]+)/)?.[1];
+  if (page) return flat.some((t) => t.pages.some((p) => p.id === page));
+  const q = new URLSearchParams(path.split('?')[1] ?? '');
+  const sec = q.get('sec');
+  if (sec) return flat.some((t) => t.sections.some((x) => x.id === sec));
+  const nb = q.get('nb');
+  if (nb) return flat.some((t) => t.notebooks.some((x) => x.id === nb));
+  return true;
+}
+
+/** The page most recently open on this device that's still there, as a path. */
+function lastPagePath(wsId: string): string | undefined {
+  const { tree } = useStore.getState();
+  for (const id of useSidebar.getState().recents) {
+    if (tree.pages.some((p) => p.id === id)) return `/w/${wsId}/p/${id}`;
+    const ws = unifiedFlatTree().pages.some((p) => p.id === id) ? workspaceOfPage(id) : undefined;
+    if (ws) return `/w/${ws}/p/${id}`;
+  }
+  return undefined;
 }
 
 /**
@@ -29,19 +76,59 @@ export function useNotesSelection(wsId: string): NotesSelection {
   return resolveSelection(tree, me, pathname, params, stored, lastSection);
 }
 
-/** Where opening a section goes: its last opened page, else its first page, else the empty-section screen. */
-export function sectionTarget(wsId: string, sectionId: string): string {
+/** The tree that holds a section / notebook: the current workspace's, else the cross-workspace /tree. */
+function treeWithSection(sectionId: string) {
   const { tree } = useStore.getState();
+  return tree.sections.some((s) => s.id === sectionId) ? tree : unifiedFlatTree();
+}
+function treeWithNotebook(notebookId: string) {
+  const { tree } = useStore.getState();
+  return tree.notebooks.some((n) => n.id === notebookId) ? tree : unifiedFlatTree();
+}
+
+/**
+ * Where opening a section goes: its last opened page, else its first page, else the empty-section screen.
+ * A section of another workspace (unified workspaces) opens under that workspace's route.
+ */
+export function sectionTarget(wsId: string, sectionId: string): string {
+  const tree = treeWithSection(sectionId);
+  if (tree !== useStore.getState().tree) wsId = workspaceOfSection(sectionId) ?? wsId;
   const pages = tree.pages.filter((p) => p.sectionId === sectionId).sort(byPos);
   const last = useSidebar.getState().lastPage[sectionId];
   const page = pages.find((p) => p.id === last) ?? pages[0];
   return page ? `/w/${wsId}/p/${page.id}` : `/w/${wsId}/notes?sec=${encodeURIComponent(sectionId)}`;
 }
 
-/** Where opening a notebook goes: its last section (see sectionTarget), else the notebook screen. */
+/**
+ * Where opening a notebook goes: its last section (see sectionTarget), else the notebook screen. A notebook of
+ * another workspace opens under that workspace's route (the implicit switch).
+ */
 export function notebookTarget(wsId: string, notebookId: string): string {
-  const { tree } = useStore.getState();
+  const tree = treeWithNotebook(notebookId);
+  if (tree !== useStore.getState().tree) wsId = workspaceOfNotebook(notebookId) ?? wsId;
+  const { notebookOpen = 'last', nbPage } = useSidebar.getState();
+  const overview = `/w/${wsId}/notes?nb=${encodeURIComponent(notebookId)}`;
+  if (notebookOpen === 'overview') return overview;
+  const inNotebook = new Set(tree.sections.filter((s) => s.notebookId === notebookId).map((s) => s.id));
+  if (notebookOpen === 'first') {
+    const first = firstPageOf(tree, notebookId, null);
+    return first ? `/w/${wsId}/p/${first}` : overview;
+  }
+  // The page last open in this notebook (any section, nested ones too), while it's still in the notebook.
+  const lastPage = nbPage?.[notebookId];
+  if (lastPage && tree.pages.some((p) => p.id === lastPage && inNotebook.has(p.sectionId))) return `/w/${wsId}/p/${lastPage}`;
   const last = useSidebar.getState().lastSection[notebookId];
   const sec = tree.sections.find((s) => s.id === last && s.notebookId === notebookId) ?? childSections(tree, notebookId, null)[0];
   return sec ? sectionTarget(wsId, sec.id) : `/w/${wsId}/notes?nb=${encodeURIComponent(notebookId)}`;
+}
+
+/** The first page of a notebook in tree order: the first section (or its subsections, depth first) that has pages. */
+function firstPageOf(tree: ReturnType<typeof treeWithNotebook>, notebookId: string, parent: string | null): string | undefined {
+  for (const sec of childSections(tree, notebookId, parent)) {
+    const page = tree.pages.filter((p) => p.sectionId === sec.id).sort(byPos)[0];
+    if (page) return page.id;
+    const nested = firstPageOf(tree, notebookId, sec.id);
+    if (nested) return nested;
+  }
+  return undefined;
 }

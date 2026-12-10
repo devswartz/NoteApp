@@ -1,6 +1,6 @@
 // Priority 2 — the core promise: a task written in a note is a real task, in sync with the dashboard both ways.
 import { expect, test } from '@playwright/test';
-import { addInlineTask, createPage, createUser, eventually, listTasks, openPage, pageUrl, railTo, setStatus, signInContext, taskRef, taskRow, tasksUrl } from './helpers.ts';
+import { addInlineTask, createPage, createUser, eventually, listTasks, openPage, pageUrl, railTo, setStatus, signInContext, taskRef, taskRow, tasksUrl, openTaskRow } from './helpers.ts';
 
 test.describe('inline tasks ↔ dashboard', () => {
   test('an inline task shows up in Today and My Tasks, linked to its note', async ({ page, context, request }) => {
@@ -116,7 +116,7 @@ test.describe('inline tasks ↔ dashboard', () => {
     await expect(taskRow(page, 'Draft Q4 budget')).toBeVisible();
 
     // In the dashboard: open details, edit the title.
-    await taskRow(page, 'Draft Q4 budget').click();
+    await openTaskRow(page, 'Draft Q4 budget');
     const detail = page.getByRole('dialog', { name: 'Task details' });
     await detail.locator('#task-title').fill('Final Q4 budget');
     await detail.locator('#task-title').press('Enter');
@@ -154,7 +154,7 @@ test.describe('inline tasks ↔ dashboard', () => {
     await eventually(() => listTasks(request, user), (ts) => ['First to go', 'Second to go'].every((n) => ts.some((t) => t.title === n && t.pageId === pageId)), 'tasks back');
   });
 
-  test('cutting a task line keeps the task, so it can be pasted', async ({ page, context, request }) => {
+  test('cutting a task line keeps the task: it waits on the page, faded, to be pasted (task-model phase 3)', async ({ page, context, request }) => {
     const user = await createUser(request, 'Kit Cutter');
     const { pageId } = await createPage(request, user);
     await signInContext(context, user);
@@ -166,9 +166,10 @@ test.describe('inline tasks ↔ dashboard', () => {
     await page.locator('.ProseMirror').first().click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('ControlOrMeta+x');
-    await expect(taskRef(page, 'Moving soon')).toHaveCount(0);
-    // Not pasted anywhere: the task is kept, as a standalone task, once the note is saved.
-    await eventually(() => listTasks(request, user), (ts) => ts.some((t) => t.title === 'Moving soon' && t.pageId === null), 'kept, standalone');
+    // Excel-style: the line stays, faded, until it is pasted somewhere (tests/e2e/70-task-clipboard.spec.ts).
+    await expect(taskRef(page, 'Moving soon')).toHaveClass(/is-cut/);
+    await page.waitForTimeout(800);
+    expect((await listTasks(request, user)).find((t) => t.title === 'Moving soon')?.pageId).toBe(pageId);
   });
 
   test('Backspace in a new empty task leaves a normal line under the task', async ({ page, context, request }) => {

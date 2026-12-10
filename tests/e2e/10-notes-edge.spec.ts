@@ -2,6 +2,9 @@
 // live tree updates for another member, and the theme preference.
 import { expect, test } from '@playwright/test';
 import { api, createPage, createTeam, createUser, eventually, focusEnd, isoDay, listTasks, openNotebookPicker, openPage, railTo, signInContext, taskRow, tasksUrl } from './helpers.ts';
+// page.route() can't see requests from a page a service worker controls (Chromium sends them through the worker),
+// and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
+test.use({ serviceWorkers: 'block' });
 
 test('⌘/Ctrl+Enter turns the current line into a task', async ({ page, context, request }) => {
   const user = await createUser(request, 'Cora Convert');
@@ -40,7 +43,7 @@ test('move a page to another notebook: breadcrumb updates and its tasks stay lin
   expect((await listTasks(request, user)).find((t) => t.title === 'Travels with page')?.pageId).toBe(from.pageId);
 });
 
-test('deleting a page or a notebook keeps its tasks listed (on their page in the Trash); deleting forever makes them standalone tasks', async ({ page, context, request }) => {
+test('deleting a page or a notebook takes its tasks to the Trash with it; restoring brings them back', async ({ page, context, request }) => {
   const user = await createUser(request, 'Del Eter');
   const p1 = await createPage(request, user, { notebook: 'Doomed Notebook', page: 'Doomed page' });
   const p2 = await createPage(request, user, { notebook: 'Second Notebook', page: 'Also doomed' });
@@ -52,11 +55,13 @@ test('deleting a page or a notebook keeps its tasks listed (on their page in the
   await page.goto(`/w/${user.wsId}/p/${p1.pageId}`);
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('menuitem', { name: /Delete/ }).click();
+  // The page has an open task: the app asks whether to keep it. Everything goes.
+  await page.getByRole('dialog').getByRole('button', { name: 'Move all to Trash' }).click();
   await expect(page).toHaveURL(/\/notes$/);
-  await expect(page.locator('.toast')).toContainText('Moved to Trash.');
-  await eventually(() => listTasks(request, user), (ts) => ts.find((t) => t.title === 'Survivor one')?.pageId === p1.pageId, 'task still listed, on its page in the Trash');
-  await api(request, 'DELETE', `/trash/page/${p1.pageId}`, user.token);
-  await eventually(() => listTasks(request, user), (ts) => ts.find((t) => t.title === 'Survivor one')?.pageId === null, 'task detached when the page is deleted forever');
+  await expect(page.locator('.toast')).toContainText('Moved to Trash with its 1 task.');
+  await eventually(() => listTasks(request, user), (ts) => !ts.some((t) => t.title === 'Survivor one'), 'task in the Trash with its page');
+  await api(request, 'POST', `/trash/page/${p1.pageId}/restore`, user.token);
+  await eventually(() => listTasks(request, user), (ts) => ts.find((t) => t.title === 'Survivor one')?.pageId === p1.pageId, 'back with the page');
 
   // Select the other notebook in the Notes panel's picker, then open its menu.
   await (await openNotebookPicker(page)).getByRole('menuitem', { name: /Second Notebook/ }).click();
@@ -67,9 +72,9 @@ test('deleting a page or a notebook keeps its tasks listed (on their page in the
   // The sidebar confirms in the app's own dialog (not window.confirm).
   await page.getByRole('dialog', { name: /Delete/ }).getByRole('button', { name: 'Move to Trash' }).click();
   await expect(page.getByRole('navigation', { name: 'Sidebar' }).getByText('Second Notebook')).toHaveCount(0);
+  await eventually(() => listTasks(request, user), (ts) => !ts.some((t) => t.title === 'Survivor two'), 'task in the Trash with its notebook');
   const nbs = await api<{ notebookId: string; kind: string; id: string; name: string }[]>(request, 'GET', `/workspaces/${user.wsId}/trash`, user.token);
-  await api(request, 'DELETE', `/trash/notebook/${nbs.find((i) => i.name === 'Second Notebook')!.id}`, user.token);
-  await eventually(() => listTasks(request, user), (ts) => ts.find((t) => t.title === 'Survivor two')?.pageId === null, 'task detached when the notebook is deleted forever');
+  await api(request, 'POST', `/trash/notebook/${nbs.find((i) => i.name === 'Second Notebook')!.id}/restore`, user.token);
 
   await page.goto(tasksUrl(user.wsId, 'my'));
   await expect(taskRow(page, 'Survivor one')).toBeVisible();
