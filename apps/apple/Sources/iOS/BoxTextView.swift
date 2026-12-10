@@ -646,7 +646,26 @@ final class BoxTextView: UIView, UITextInput {
         // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
         // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }
+        // An iPad pointer (trackpad, mouse) over a drawn control (task circle, fold arrow, chip, checklist box, picture or file
+        // card) isn't over text: it passes to the canvas, which shows the system pointer, not the text interaction's I-beam.
+        if event?.type == .hover, isUserInteractionEnabled, !isHidden, overControl(point) { return nil }
         return super.hitTest(point, with: event)
+    }
+
+    /// Is `p` (view coordinates) over one of the controls drawn into the text (task circle, fold arrow, chip, checklist box,
+    /// picture or file card)? Their clicks are buttons (the canvas's), never a caret.
+    private func overControl(_ p: CGPoint) -> Bool {
+        if taskCircle(at: p) != nil || foldTask(at: p) != nil || mediaItem(at: p) != nil { return true }
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = inset.left + t.x - 26
+            if t.chips.contains(where: { CGRect(x: left + $0.x, y: line.top + 11, width: $0.width, height: 34).insetBy(dx: -2, dy: 0).contains(p) }) { return true }
+        }
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            if CGRect(x: inset.left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15).insetBy(dx: -3, dy: -3).contains(p) { return true }
+        }
+        return false
     }
 
     /// The task whose circle is under `p` (view coordinates): the circle left of the title.
@@ -693,6 +712,11 @@ final class BoxTextView: UIView, UITextInput {
             field = f
         } else {
             field = TaskTitleField()
+            field.titleUndo.isEditing = { [weak field] in field?.isFirstResponder == true }
+            field.titleUndo.onChange = { [weak self, weak field] in
+                guard let self, let field else { return }
+                self.titleChanged(field)
+            }
             field.borderStyle = .none
             field.autocorrectionType = .default
             field.returnKeyType = .next
@@ -728,7 +752,11 @@ final class BoxTextView: UIView, UITextInput {
         if titleTask != id {
             titleTask = id
             field.text = editor?.tasks?.title(id: id) ?? ""
+            // Another task's title: the typing history was the last one's.
+            field.titleUndo.removeAllActions()
         }
+        // Cmd+Z, shake and the three-finger swipe take this title's typing first while it is edited (EditorFocus).
+        EditorFocus.shared.titleUndo = field.titleUndo
         if !field.isFirstResponder { field.becomeFirstResponder() }
     }
 
@@ -737,6 +765,8 @@ final class BoxTextView: UIView, UITextInput {
         titleField = nil
         titleTask = nil
         f.delegate = nil
+        if EditorFocus.shared.titleUndo === f.titleUndo { EditorFocus.shared.titleUndo = nil }
+        f.titleUndo.removeAllActions()
         if f.isFirstResponder { f.resignFirstResponder() }
         f.removeFromSuperview()
     }
@@ -1821,16 +1851,26 @@ final class TaskTitleField: UITextField {
     var onEmptyBackspace: (() -> Void)?
     /// Tab (false) or Shift+Tab (true) from a hardware keyboard.
     var onTab: ((Bool) -> Void)?
+    /// The title's own typing history: titles live in the task store, not in the page, so the page's undo (the box view's
+    /// `undoManager`, which this field would otherwise inherit) never held them.
+    let titleUndo = TitleUndo()
+
+    override var undoManager: UndoManager? { titleUndo }
 
     override var keyCommands: [UIKeyCommand]? {
         let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey))
         let back = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backtabKey))
-        for c in [tab, back] { c.wantsPriorityOverSystemBehavior = true }
-        return [tab, back] + (super.keyCommands ?? [])
+        // Cmd+Z / Shift+Cmd+Z here, ahead of the canvas's (the page's alone): the title's typing first (EditorFocus).
+        let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey))
+        let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey))
+        for c in [tab, back, undo, redo] { c.wantsPriorityOverSystemBehavior = true }
+        return [tab, back, undo, redo] + (super.keyCommands ?? [])
     }
 
     @objc private func tabKey() { onTab?(false) }
     @objc private func backtabKey() { onTab?(true) }
+    @objc private func undoKey() { EditorFocus.shared.undo() }
+    @objc private func redoKey() { EditorFocus.shared.redo() }
 
     /// Backspace with the caret at the start of a named title (a nested task goes one level out).
     var onBackspaceAtStart: (() -> Void)?

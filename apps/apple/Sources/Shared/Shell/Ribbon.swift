@@ -10,8 +10,23 @@ final class EditorFocus {
     private(set) var active = false
     /// The ribbon's Undo and Redo, Cmd-Z, shake, the three-finger swipes: the page's one undo (`PageHistory`, core's
     /// `LivePage.undo()`), whatever the newest change was and whichever box has the keyboard.
-    var canUndo: Bool { PageHistory.shared.canUndo }
-    var canRedo: Bool { PageHistory.shared.canRedo }
+    /// Except while a task title is edited: titles live in the task store, not in the page, so their typing is the title
+    /// field's own history (`TitleUndo`), taken first while it has something (then the page's, as before).
+    var canUndo: Bool {
+        _ = titleUndoRevision
+        return titleUndo?.canUndoTitle == true || PageHistory.shared.canUndo
+    }
+    var canRedo: Bool {
+        _ = titleUndoRevision
+        return titleUndo?.canRedoTitle == true || PageHistory.shared.canRedo
+    }
+    /// The task title field being edited (each platform's box view sets and clears it).
+    @ObservationIgnored weak var titleUndo: TitleUndo? {
+        didSet { titleUndoRevision &+= 1 }
+    }
+    /// Moves when the title's history changes, so the ribbon's Undo and Redo buttons redraw.
+    private(set) var titleUndoRevision = 0
+    func titleUndoChanged() { titleUndoRevision &+= 1 }
     /// The link editor of the canvas showing the focused box.
     @ObservationIgnored var onLink: (() -> Void)?
 
@@ -51,8 +66,56 @@ final class EditorFocus {
 
     func openLinkEditor() { onLink?() }
 
-    func undo() { PageHistory.shared.undo() }
-    func redo() { PageHistory.shared.redo() }
+    func undo() {
+        if let t = titleUndo, t.canUndoTitle {
+            t.undo()
+            return
+        }
+        PageHistory.shared.undo()
+    }
+
+    func redo() {
+        if let t = titleUndo, t.canRedoTitle {
+            t.redo()
+            return
+        }
+        PageHistory.shared.redo()
+    }
+}
+
+/// A task title field's own undo history (the Mac's `TitleTextField`, iOS's `TaskTitleField`). The page's undo can't bring
+/// back text deleted from a title (titles are in the task store), so the field keeps its typing here; `EditorFocus` takes it
+/// first while the title is edited. `onChange` sends the restored title to the task store, as typing does.
+final class TitleUndo: UndoManager {
+    /// The title field has the keyboard (only then does Undo go to its history).
+    var isEditing: () -> Bool = { false }
+    var onChange: (() -> Void)?
+    private var observers: [NSObjectProtocol] = []
+
+    var canUndoTitle: Bool { isEditing() && canUndo }
+    var canRedoTitle: Bool { isEditing() && canRedo }
+
+    override init() {
+        super.init()
+        let names: [Notification.Name] = [.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange]
+        observers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: self, queue: .main) { _ in
+                EditorFocus.shared.titleUndoChanged()
+            }
+        }
+    }
+
+    deinit { for o in observers { NotificationCenter.default.removeObserver(o) } }
+
+    override func undo() {
+        super.undo()
+        onChange?()
+    }
+
+    override func redo() {
+        super.redo()
+        onChange?()
+    }
 }
 
 /// Room for the Mac window's traffic lights at the ribbon's left (the window has no title bar of its own). It is
