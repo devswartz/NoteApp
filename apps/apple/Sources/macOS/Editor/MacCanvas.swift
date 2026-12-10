@@ -620,10 +620,10 @@ final class MacCanvasView: NSView {
 
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
-        guard box.wide || FullWidth.shared.on else { return CGFloat(box.w) }
+        // Full width stretches only wide boxes (as on Windows): a box sized by hand keeps its width.
+        guard box.wide else { return CGFloat(box.w) }
         let w = scroll.contentView.bounds.width
         let visible = w > 1 ? w : 900
-        if !box.wide { return FullWidth.width(of: box, among: boxes, origin: Self.originX, visible: visible) { boxViews[$0.id]?.contentHeight ?? 60 } }
         return max(visible - Self.originX - 40, 120)
     }
 
