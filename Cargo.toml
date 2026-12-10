@@ -24,3 +24,7 @@ panic = "abort"
 inherits = "release"
 opt-level = 3
 panic = "unwind"
+# Explicit, so a later [profile.release] debug setting cannot bloat the static libraries. (Measured: release already has
+# no debug info, so these two lines do not change the size today; the archive is smaller because of xz, notivelo-core.yml.)
+debug = false
+strip = "debuginfo"

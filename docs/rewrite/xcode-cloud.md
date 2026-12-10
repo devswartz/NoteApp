@@ -8,11 +8,11 @@ repo, `devswartz/apple-artifacts`. Xcode Cloud downloads it from there with a to
 devswartz/apple-artifacts (private; the self-hosted runners are registered here, not on NoteApp)
   └─ .github/workflows/notivelo-core.yml  (Mac mini: [self-hosted, macOS, notivelo-rust])
        source copy: NoteApp ci/apple-artifacts/.github/workflows/notivelo-core.yml
-       starts: every 30 min (heads of NoteApp rewrite/native and main), by hand, or dispatched (ref/sha)
+       starts: every 30 min (heads of NoteApp rewrite/native, then main; one missing key built per scheduled run), by hand, or dispatched (ref/sha)
        checks out devswartz/NoteApp at the commit (secret NOTEAPP_READ_TOKEN once NoteApp is private)
        key = scripts/core-hash.sh; already published → done
        builds target/apple/NotiveloCore (crates/nv-core/build-xcframework.sh, all slices, macOS arm64 + x86_64)
-       uploads <key>.tar.gz, then <key>.tar.gz.sha256, to its prerelease "notivelo-core" (keeps the newest 10)
+       uploads <key>.tar.xz (xz -T0 -6), then <key>.tar.xz.sha256, to its prerelease "notivelo-core" (keeps the newest 10)
 
 Xcode Cloud build (workflow "iOS TestFlight" or "Mac TestFlight"; secret env NV_GITHUB_TOKEN)
   └─ apps/apple/ci_scripts/ci_post_clone.sh

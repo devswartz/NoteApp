@@ -8,8 +8,8 @@ name: NotiveloCore package
 # the self-hosted Mac mini, and publishes it for Xcode Cloud, which builds the Apple apps without Rust
 # (NoteApp apps/apple/ci_scripts/ci_post_clone.sh).
 #
-# Storage: one prerelease in THIS repo, tag `notivelo-core`, two assets per package: <key>.tar.gz (target/apple/NotiveloCore)
-# and <key>.tar.gz.sha256, the .sha256 uploaded last (Xcode Cloud waits for it). <key> is NoteApp's scripts/core-hash.sh for
+# Storage: one prerelease in THIS repo, tag `notivelo-core`, two assets per package: <key>.tar.xz (target/apple/NotiveloCore)
+# and <key>.tar.xz.sha256, the .sha256 uploaded last (Xcode Cloud waits for it). <key> is NoteApp's scripts/core-hash.sh for
 # the commit, so commits that leave the core alone share a package. A published key is not built again. The newest KEEP
 # packages stay; older ones are deleted.
 #
@@ -17,8 +17,9 @@ name: NotiveloCore package
 #   - workflow_dispatch: inputs ref (NoteApp branch or tag) and sha (a full commit id; wins over ref). Xcode Cloud's
 #     ci_post_clone.sh starts it this way for a commit whose package is missing, if its token may (Actions: write here).
 #   - repository_dispatch, event type notivelo-core, client_payload {"ref": "...", "sha": "..."}.
-#   - schedule, every 30 min: the current heads of NoteApp's SCHEDULE_REFS (rewrite/native, main). Scheduled runs use this
-#     file on this repo's default branch.
+#   - schedule, every 30 min: the current heads of NoteApp's SCHEDULE_REFS (rewrite/native, main), in that order, and at
+#     most ONE missing key per run: if both heads need a build, rewrite/native goes first and main waits for a later run
+#     (the concurrency group below keeps runs from overlapping). Scheduled runs use this file on this repo's default branch.
 #
 # Access: NoteApp is read with the secret NOTEAPP_READ_TOKEN (fine-grained, Contents: Read-only on devswartz/NoteApp) if it is
 # set; without it anonymously, which works only while NoteApp is public. Publishing uses only this repo's GITHUB_TOKEN.
@@ -134,7 +135,7 @@ jobs:
           published() {
             local n
             n="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" \
-              --jq "[.assets[] | select(.state == \"uploaded\" and .name == \"$1.tar.gz.sha256\")] | length")"
+              --jq "[.assets[] | select(.state == \"uploaded\" and .name == \"$1.tar.xz.sha256\")] | length")"
             [ "$n" -gt 0 ]
           }
 
@@ -175,18 +176,21 @@ jobs:
               check_package
             ) || return 1
             rm -rf "$out" && mkdir -p "$out" || return 1
-            # COPYFILE_DISABLE: no AppleDouble ._ files in the archive.
-            COPYFILE_DISABLE=1 tar -czf "$out/$key.tar.gz" -C "$SRC/target/apple" NotiveloCore || return 1
-            (cd "$out" && shasum -a 256 "$key.tar.gz" > "$key.tar.gz.sha256") || return 1
+            # xz (about 30% smaller than gzip for static libraries; the home uplink is slow). COPYFILE_DISABLE: no
+            # AppleDouble ._ files in the archive. xz -T0 uses every core; Xcode Cloud's bsdtar unpacks it (tar -xJf).
+            COPYFILE_DISABLE=1 tar -cf - -C "$SRC/target/apple" NotiveloCore | xz -T0 -6 > "$out/$key.tar.xz" || return 1
+            [ "${PIPESTATUS[0]}" = 0 ] || return 1
+            (cd "$out" && shasum -a 256 "$key.tar.xz" > "$key.tar.xz.sha256") || return 1
             ls -l "$out"
             # The .sha256 goes last: Xcode Cloud waits for it, so the archive is complete when it appears.
-            gh release upload "$RELEASE_TAG" "$out/$key.tar.gz" --clobber || return 1
-            gh release upload "$RELEASE_TAG" "$out/$key.tar.gz.sha256" --clobber || return 1
+            gh release upload "$RELEASE_TAG" "$out/$key.tar.xz" --clobber || return 1
+            gh release upload "$RELEASE_TAG" "$out/$key.tar.xz.sha256" --clobber || return 1
             rm -rf "$out"
             echo "::notice::Published $key ($NOTEAPP@${sha:0:10})"
           }
 
           FAILED=0
+          BUILT=0 # builds started in this run: a scheduled run builds at most one (a cold build takes ~1 h on the mini)
           SEEN=" "
           for w in "${WANT[@]}"; do
             label="$(printf '%s' "${w%% *}" | tr -cd 'A-Za-z0-9._/-')"
@@ -217,8 +221,11 @@ jobs:
               echo "$key already handled in this run"
             elif [ "$FORCE" != "true" ] && published "$key"; then
               echo "$key is already published"
-            elif ! build "$key" "$sha"; then
-              echo "::error::building $key for $label ($NOTEAPP@${sha:0:10}) failed"; FAILED=1
+            elif [ "$EVENT" = schedule ] && [ "$BUILT" -ge 1 ]; then
+              echo "::notice::$label ($NOTEAPP@${sha:0:10}) needs $key too; left for the next scheduled run (one build per run)"
+            else
+              BUILT=$((BUILT + 1))
+              build "$key" "$sha" || { echo "::error::building $key for $label ($NOTEAPP@${sha:0:10}) failed"; FAILED=1; }
             fi
             SEEN="$SEEN$key "
             echo "::endgroup::"
@@ -232,8 +239,8 @@ jobs:
         run: |
           set -euo pipefail
           NAMES="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" \
-            --jq '.assets | sort_by(.created_at) | reverse | .[].name' 2>/dev/null | grep -E '^core-[0-9a-f]+\.tar\.gz(\.sha256)?$' || true)"
-          KEEP_LIST="$(echo "$NAMES" | grep '\.tar\.gz$' | head -n "$KEEP" || true)"
+            --jq '.assets | sort_by(.created_at) | reverse | .[].name' 2>/dev/null | grep -E '^core-[0-9a-f]+\.tar\.(gz|xz)(\.sha256)?$' || true)"
+          KEEP_LIST="$(echo "$NAMES" | grep -E '\.tar\.(gz|xz)$' | head -n "$KEEP" || true)"
           echo "$NAMES" | while read -r NAME; do
             [ -n "$NAME" ] || continue
             BASE="${NAME%.sha256}"

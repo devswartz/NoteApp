@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.."
 # Keep in step with RUST_TOOLCHAIN in .github/workflows/apple-native.yml and rust.yml.
 RUST_TOOLCHAIN=1.99.1
 # Bump to force a rebuild of every package (e.g. after changing the archive layout in notivelo-core.yml).
-FORMAT=core-v1
+FORMAT=core-v2 # v2: the archive is <key>.tar.xz
 
 inputs() {
   echo "format $FORMAT"

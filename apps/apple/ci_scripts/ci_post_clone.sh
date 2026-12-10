@@ -65,7 +65,7 @@ fi
 
 # ---- 1. The NotiveloCore package. ----
 KEY="$(bash scripts/core-hash.sh)"
-ARCHIVE="$KEY.tar.gz"
+ARCHIVE="$KEY.tar.xz" # xz-compressed; bsdtar on stock macOS reads it without a separate xz binary
 log "core package $KEY"
 
 # The token: required (apple-artifacts is private). Locally, fall back to the GitHub CLI's login.
@@ -159,7 +159,7 @@ fetch "$ARCHIVE" "$WORK/$ARCHIVE" || fail "could not download $ARCHIVE"
 
 rm -rf target/apple/NotiveloCore
 mkdir -p target/apple
-tar -xzf "$WORK/$ARCHIVE" -C target/apple
+tar -xJf "$WORK/$ARCHIVE" -C target/apple
 CORE=target/apple/NotiveloCore
 for f in Package.swift Sources/NotiveloCore/nv_core.swift nv_coreFFI.xcframework/Info.plist; do
   test -e "$CORE/$f" || fail "$CORE/$f is missing from $ARCHIVE"
