@@ -465,7 +465,7 @@ About 1 day per platform, plus 0.5 day for the server.
 - No server change comes with the merge.
 - The server changes this plan needs are all additive and ship **before** 2.0.0 as ordinary server-only releases:
   - `/auth/fork`
-  - the AASA/assetlinks paths
+  - the AASA path `/page/*` (shipped with `/auth/fork`); `/invite/*` and `/shared/*` ship with the App Store 2.0.0 release (§7 step 10a)
   - the Android package and certificate in assetlinks (Play app-signing SHA-256, once known)
 - The web keeps running main's React app.
 - The only web artefact from `rewrite/native` is the ink wasm. rust.yml checks it against the source, and e2e covers ink.
@@ -500,13 +500,14 @@ Day numbers count working days after the manager and Devon say go. **D** = needs
 | 1 | Decisions: v2.0.0; Intel (universal or accept); Mac Tauri option A or B; manual + phased release for 2.0.0; Android applicationId → `com.devswartz.notivelo`; which §1.5 gaps block | **D** | 0 |
 | 2 | PARITY pass against v1.5.66 (§1.5); one build round for the blocker rows; merge `rewrite/apple-task-scroll-cut` | manager + CMD Line | 1–3 |
 | 3 | Offline-audit fixes R3/R4 (core "token rotated" callback; Apple and Windows) | core, apple, windows | 1–2 (parallel with 2) |
-| 4 | `/auth/fork` + AASA/assetlinks paths → **S** release | server | 1 |
+| 4 | `/auth/fork` + AASA path `/page/*` → **S** release (done: `/invite/*` and `/shared/*` wait for step 10a; assetlinks has no paths, Android takes them from its manifest) | server | 1 |
 | 5 | Sign-in import (§5.4) on Apple and Windows; offline-edit rescue (§6.2) if in scope; welcome sheet; ink fallback check (R7); optional universal Mac | apple, windows, core | 2–3 |
 | 6 | RC: ordinary release from `rewrite/native` → TestFlight + native Windows installer. **D**: real-device test on iPhone, iPad, Mac and a Windows PC, including updating *from 1.5.13* and staying signed in | **D** | 1–2 |
 | 7 | Merge PR `release/native-merge` → main (§1.4), CI green. **D: go #1** | manager | 0.5 |
 | 8 | **D**: new screenshots (iPhone 6.9"/6.3", iPad 13", Mac, Windows); App Review notes; check the review account signs in; MS Store listing text | **D** | parallel with 5–7 |
 | 9 | `## v2.0.0` in whats-new.md + CHANGELOG; `scripts/release.sh <PR> --store` at 2.0.0 (App Store manual release + phased; MS Store 20%). **D: go #2** | manager | 0.5 |
 | 10 | Review: Apple 1–3 days, Microsoft hours to 3 days. **D**: press "Release" in App Store Connect after approval | **D** | 1–3 |
+| 10a | **S** release, together with pressing "Release" for 2.0.0: add `/invite/*` and `/shared/*` to `AASA_PATHS` (`server/wellKnown.ts`) and its test. Not earlier: the old Capacitor app (iOS 1.5.13) ignores those links, so claiming them would open the old app and do nothing. 1.5.13 users still in the phased rollout get that until they update | server | 0 (same day) |
 | 11 | Watch for 72 h (§6.4 signals); then phased release continues to 100% | manager | 3–7 |
 | 12 | Windows banner second stage; Mac banner (option A) or native Mac in `latest.json` (option B) in 2.0.x | windows/web | +1–2 weeks |
 | 13 | **D**: Play Console (developer account, app `com.devswartz.notivelo`, app signing with the existing key), Firebase/FCM `google-services.json`; then native Android id change, FCM, parity rounds, internal → closed (12 testers × 14 days) → production | **D** + android | after Devon's setup: 1–2 weeks of work + 14-day closed test |

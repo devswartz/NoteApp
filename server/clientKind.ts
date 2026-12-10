@@ -40,5 +40,11 @@ export function logLegacyClient(req: Request, event: 'sign-in' | 'refresh', user
   if (kind === 'tauri-windows' || kind === 'tauri-mac') log.info('legacy desktop client', { kind, event, userId });
 }
 
+/** The kind in a stored client tag ("[kind] <User-Agent>"); null for rows from before tagging or unknown kinds. */
+export function kindOfTag(tag: string | null | undefined): ClientKind | null {
+  const m = /^\[([a-z-]+)\]/.exec(tag ?? '');
+  return m && (CLIENT_KINDS as readonly string[]).includes(m[1]) ? (m[1] as ClientKind) : null;
+}
+
 /** The LIKE pattern that matches refresh_tokens.user_agent values of one kind. */
 export const clientKindPattern = (kind: ClientKind) => `[${kind}]%`;

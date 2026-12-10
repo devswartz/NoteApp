@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.69
+
+### Added
+- **`POST /api/auth/fork`** (server only, for the 2.0 native apps' sign-in import; docs/rewrite/final-release-plan.md §5.4). Body `{ refreshToken }`; answers like `/auth/refresh` (`accessToken`, `refreshToken`, `expiresIn`, `fileKey`, `user`) but with a **new, independent sign-in**: the presented token is not rotated or revoked, so the old app stays signed in. The new sign-in is tagged with the caller's client kind (`native` for the native apps), so admin stats `clients7d` shows the move. 401 for unknown, expired or revoked tokens and for tokens rotated more than 60 s ago (without signing the old app out); 429 past five forks an hour per user or ten (then one a minute) per IP. Works in every `AUTH_MODE`. Tokens are never logged; the log line `session forked` carries only the user id and the from/to client kinds. No database migration.
+- **iOS universal links for `/page/*`**, next to `/w/*` (`/.well-known/apple-app-site-association`). `/invite/*` and `/shared/*` follow with the App Store 2.0.0 release, since the current iOS app ignores those links.
+
 ## v1.5.68
 
 ### Changed

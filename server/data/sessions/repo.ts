@@ -30,6 +30,12 @@ export async function findRefreshByHash(exec: Db, tokenHash: string): Promise<Re
     .executeTakeFirst();
 }
 
+/** The stored client tag ("[kind] <User-Agent>", server/clientKind.ts) of one refresh token. */
+export async function clientOf(exec: Db, id: string): Promise<string | null | undefined> {
+  const r = await exec.selectFrom('refresh_tokens').select('user_agent').where('id', '=', id).executeTakeFirst();
+  return r?.user_agent;
+}
+
 export async function markRotated(exec: Db, id: string, usedAt: string, replacementEnc: string): Promise<void> {
   await exec.updateTable('refresh_tokens').set({ used_at: usedAt, replacement_enc: replacementEnc }).where('id', '=', id).execute();
 }

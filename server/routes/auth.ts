@@ -7,6 +7,7 @@ import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
 import * as users from '../data/users/repo.ts';
 import * as workspaceRepo from '../data/workspaces/repo.ts';
 import {
+  forkRefreshToken,
   getUser,
   issueSession,
   revokeAllForUser,
@@ -23,10 +24,11 @@ import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
 import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
-import { logLegacyClient, sessionClient } from '../clientKind.ts';
+import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
+import { log } from '../log.ts';
 import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
 import { oidcPublicConfig } from '../identity/routes.ts';
-import { refuse, takeAccountDelete, takeResend } from '../ratelimit.ts';
+import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import { acceptPendingInvites, consumeVerificationToken, markVerifiedByReset, sendVerificationEmail, startsVerified } from '../verification.ts';
 
@@ -166,6 +168,23 @@ publicAuthRoutes.post(
     if (!r) throw new HttpError(401, 'Session expired, please sign in again');
     const { userId, ...tokens } = r;
     logLegacyClient(req, 'refresh', userId);
+    return { ...tokens, user: (await getUser(userId))! } satisfies AuthSession;
+  }),
+);
+
+// Fork a sign-in for another app on this device (docs/rewrite/final-release-plan.md §5.4): the native app imports
+// the old app's refresh token and gets a NEW, independent sign-in, while the old app's sign-in is left untouched and
+// keeps refreshing. Body { refreshToken }; answers like /auth/refresh (AuthSession). The new sign-in is tagged with
+// this request's client kind (server/clientKind.ts), so GET /admin/stats clients7d shows the move. Every AUTH_MODE:
+// like refresh, it only continues a sign-in that already exists. Never logs tokens.
+publicAuthRoutes.post(
+  '/auth/fork',
+  h(async (req, res) => {
+    const r = await forkRefreshToken(req.body?.refreshToken, sessionClient(req), takeFork);
+    if (!r) throw new HttpError(401, 'Session expired, please sign in again');
+    if ('wait' in r) return void refuse(res, r.wait);
+    const { userId, fromClient, ...tokens } = r;
+    log.info('session forked', { userId, from: kindOfTag(fromClient), to: clientKind(req.get('origin'), req.get('user-agent')) });
     return { ...tokens, user: (await getUser(userId))! } satisfies AuthSession;
   }),
 );

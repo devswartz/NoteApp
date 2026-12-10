@@ -94,6 +94,9 @@ export const LIMITS = {
   passwordChecks: { capacity: 30, perMinute: 300 }, // 5/s sustained: under half of what bcrypt can do, so other requests stay responsive
   registerIp: { capacity: 5, perMinute: 0.2 }, // 5 sign-ups, then one per 5 minutes
   refreshIp: { capacity: 60, perMinute: 60 }, // many tabs refreshing at once
+  // POST /auth/fork (a new app importing another app's sign-in, once per install): per IP, and per user (see takeFork).
+  forkIp: { capacity: 10, perMinute: 1 },
+  forkUser: { capacity: 5, perMinute: 5 / 60 }, // five, then five an hour
   resetIp: { capacity: 5, perMinute: 0.2 }, // /auth/forgot per IP
   resetAccount: { capacity: 3, perMinute: 0.1 }, // /auth/forgot per address (no mail-bombing one inbox)
   resetConfirmIp: { capacity: 10, perMinute: 1 }, // /auth/reset per IP (tokens are unguessable; this caps scanning)
@@ -304,6 +307,8 @@ function checksFor(req: Request, ip: string): Check[] {
       return [{ limiter: 'registerIp', key: ip }];
     case '/auth/refresh':
       return [{ limiter: 'refreshIp', key: ip }];
+    case '/auth/fork':
+      return [{ limiter: 'forkIp', key: ip }];
     // Password reset (server/routes/auth.ts): request a link by email, then set a new password with its token.
     case '/auth/forgot': {
       const email = emailKey(body.email);
@@ -374,6 +379,16 @@ export function takeOAuth(req: Request, kind: 'register' | 'authorize' | 'token'
   }
   if (exempt) return 0;
   return (kind === 'authorize' ? limiters.oauthAuthorizeIp : limiters.oauthTokenIp).take(ip);
+}
+
+/**
+ * Per-user rate limit for POST /auth/fork, asked once the token's user is known (before a family is created).
+ * 0 if allowed, else seconds to wait. Always applies, loopback included: forking is rare, and each one makes a
+ * sign-in that outlives the old app's.
+ */
+export function takeFork(userId: string): number {
+  if (process.env.RATE_LIMIT === 'off') return 0;
+  return limiters.forkUser.take(userId);
 }
 
 /** Rate limit for POST /feedback, called by the handler: per user and server-wide. 0 if allowed, else seconds to wait. */

@@ -82,7 +82,10 @@ test('/.well-known: universal-link and app-link files, public JSON, 404 until co
   assert.equal(normalizeFingerprint('AB:CD'), null);
   const c = wellKnownConfig({ APNS_TEAM_ID: 'ABCDE12345', ANDROID_CERT_SHA256: `${fp}, nonsense ,${'CD:'.repeat(31)}CD` });
   assert.deepEqual(appleAppSiteAssociation(c)!.applinks.details[0].appIDs, ['ABCDE12345.com.devswartz.notivelo']);
-  assert.deepEqual(appleAppSiteAssociation(c)!.applinks.details[0].components, [{ '/': '/w/*', comment: 'Workspace pages and tasks' }]);
+  assert.deepEqual(appleAppSiteAssociation(c)!.applinks.details[0].components, [
+    { '/': '/w/*', comment: 'Workspace pages and tasks' },
+    { '/': '/page/*', comment: 'A page by id' },
+  ]);
   assert.equal(assetLinks(c)![0].target.package_name, 'com.devswartz.notivelo');
   assert.equal(assetLinks(c)![0].target.sha256_cert_fingerprints.length, 2, 'invalid fingerprints dropped');
   assert.equal(appleAppSiteAssociation(wellKnownConfig({ APNS_TEAM_ID: 'bad id' })), null);
