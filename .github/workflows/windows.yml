@@ -243,7 +243,9 @@ jobs:
             foreach ($must in 'Notivelo.exe', 'Notivelo.dll', 'nv_core.dll') { if (-not (Test-Path (Join-Path $dir $must))) { throw "$must missing in $dir" } }
             Get-ChildItem $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object {
               $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
-              if ($s.Status -eq 'NotSigned' -or $s.SignatureType -ne 'Authenticode') { $_.FullName }
+              # Only files with no signature at all. A Microsoft file can report SignatureType Catalog (its hash is also in a
+              # Windows catalog) while carrying Microsoft's embedded signature: never re-sign it.
+              if ($s.Status -eq 'NotSigned') { $_.FullName }
               elseif ($s.Status -ne 'Valid') { "::warning::$($_.FullName) carries a third-party signature that is $($s.Status); left as it is" | Write-Host }
             }
           }
