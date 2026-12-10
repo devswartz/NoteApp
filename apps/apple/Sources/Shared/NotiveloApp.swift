@@ -13,6 +13,15 @@ struct NotiveloApp: App {
 
     init() { ErrorReports.shared.start() }
 
+    /// A link into the app. An invite link is kept whole (its `#e=` proof too) until its workspace is open (`KeptInvite`).
+    private func open(_ url: URL) {
+        if let invite = KeptInvite.from(url) {
+            session.receiveInvite(invite)
+        } else if let link = DeepLink.parse(url) {
+            session.pendingLink = link
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -23,28 +32,13 @@ struct NotiveloApp: App {
                 }
                 #endif
                 .onAppear { Push.openLink = { link in session.pendingLink = link } }
-                #if os(iOS)
-                // A universal link (https://app.notiveloapp.com/w/…/p/…) opened from Messages, Mail, Safari.
+                // A universal link (https://app.notiveloapp.com/w/…/p/…, /invite/<token>#e=…) opened from Messages, Mail, Safari.
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     guard let url = activity.webpageURL else { return }
-                    let parts = url.pathComponents.filter { $0 != "/" }
-                    if let i = parts.firstIndex(where: { $0 == "invite" || $0 == "invites" }), i + 1 < parts.count {
-                        session.pendingInvite = parts[i + 1]
-                    } else if let link = DeepLink.parse(url) {
-                        session.pendingLink = link
-                    }
+                    open(url)
                 }
-                #endif
-                .onOpenURL { url in
-                    // https://app.notiveloapp.com/invite/<token> or notivelo://invite/<token>
-                    let parts = ([url.host] + url.pathComponents).compactMap { $0 }.filter { $0 != "/" }
-                    if let i = parts.firstIndex(where: { $0 == "invite" || $0 == "invites" }), i + 1 < parts.count {
-                        session.pendingInvite = parts[i + 1]
-                    } else if let link = DeepLink.parse(url) {
-                        // notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, the same paths on the web address.
-                        session.pendingLink = link
-                    }
-                }
+                // notivelo://invite/<token>, notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, the same paths on the web address.
+                .onOpenURL { url in open(url) }
         }
         #if os(macOS)
         // A link opens in the window that is there, not in a new one.

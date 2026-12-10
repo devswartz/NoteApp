@@ -6,6 +6,12 @@ struct ShellRouting: ViewModifier {
     let shell: Shell
     let session: SessionModel
 
+    /// What `followInvite` depends on: the kept invite, the workspace list, and whether the server's list is still coming.
+    private var inviteWatch: [String] {
+        guard let invite = session.pendingInvite else { return [] }
+        return [invite.token, invite.workspaceId ?? "", invite.pageId ?? "", session.loading ? "loading" : ""] + session.workspaces.map(\.id)
+    }
+
     func body(content: Content) -> some View {
         content
             // Page-link pills in the canvases: Open goes to the page here; Copy link takes its web address.
@@ -25,13 +31,9 @@ struct ShellRouting: ViewModifier {
                 guard let link = session.pendingLink, session.phase == .signedIn else { return }
                 if shell.follow(link, session) { session.pendingLink = nil }
             }
-            // An invite link opened in the app (NotiveloApp.onOpenURL): the join dialog, with the link looked up.
-            .onChange(of: session.pendingInvite, initial: true) { _, token in
-                guard let token, session.phase == .signedIn else { return }
-                session.pendingInvite = nil
-                shell.menu = nil
-                shell.sheet = .joinInvite(token)
-            }
+            // An invite link opened in the app (NotiveloApp.onOpenURL), kept through sign-up and the email check: its workspace
+            // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
+            .onChange(of: inviteWatch, initial: true) { session.followInvite(shell) }
             // The open workspace (where members, tags, templates, trash come from) follows what is open: no switcher, every
             // workspace's notebooks and tasks show together. Saved views are per workspace.
             .onChange(of: session.workspaceId) {
