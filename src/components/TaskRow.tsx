@@ -71,6 +71,8 @@ export const TaskRow = memo(function TaskRow({
   const selected = useSelection((s) => s.ids.has(task.id));
   // Selecting ("Select tasks" mode, or rows already picked): a click anywhere on the row toggles it.
   const selecting = useSelection((s) => !!selectable && (s.mode || s.ids.size > 0));
+  // "Select tasks" mode itself: no select box at all, only the accent wash on picked rows (the round tick stays).
+  const selectMode = useSelection((s) => !!selectable && s.mode);
   // In a list whose rows can be moved by hand (the task views): this row has a grip on its left.
   const reorderable = useContext(ReorderableCtx) && !nested;
   const subs = useSubtasks(task.id);
@@ -90,7 +92,7 @@ export const TaskRow = memo(function TaskRow({
   return (
     <>
     <SwipeRow
-      disabled={!canEdit || editing}
+      disabled={!canEdit || editing || selecting} // selecting: a swipe mustn't complete or move the task
       right={{ label: done ? 'Reopen' : 'Complete', icon: done ? <RotateCcw size={18} /> : <Check size={18} />, tone: 'success', onTrigger: () => toggleTask(task.id) }}
       left={{ label: 'Tomorrow', icon: <CalendarClock size={18} />, tone: 'accent', onTrigger: () => moveToTomorrow(task) }}
     >
@@ -98,7 +100,7 @@ export const TaskRow = memo(function TaskRow({
         ref={rowRef}
         data-task-id={task.id}
         data-reorder-id={reorderable ? task.id : undefined}
-        className={`task-row ${selecting ? 'is-selecting' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
+        className={`task-row ${selecting ? 'is-selecting' : ''} ${selectMode ? 'is-select-mode' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
@@ -166,7 +168,7 @@ export const TaskRow = memo(function TaskRow({
         }}
       >
         {reorderable && <ReorderGrip id={task.id} label={task.title || 'Untitled task'} />}
-        {selectable && canEdit && (
+        {selectable && canEdit && !selectMode && (
           <button
             type="button"
             className={`task-select ${selected ? 'is-on' : ''}`}

@@ -605,7 +605,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
             {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
           </button>
         )}
-        {selecting && (
+        {/* Select mode ("Select tasks", a long-press): no box; the whole line is the target and a picked line shows the
+            accent wash, with its round tick left as it is. A Ctrl/Shift selection outside the mode keeps the box. */}
+        {selecting && !selectMode && (
           <button
             type="button"
             role="checkbox"
