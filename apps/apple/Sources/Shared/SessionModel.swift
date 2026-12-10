@@ -106,6 +106,8 @@ final class SessionModel {
     /// When the last page prefetch ran, per workspace.
     @ObservationIgnored private var prefetchedAt: [String: Date] = [:]
     @ObservationIgnored private var prefetching = false
+    /// The rescue of the old app's unsynced page edits ran this launch (`rescueLegacyEdits`).
+    @ObservationIgnored var rescueTried = false
 
     init() {
         let defaults = UserDefaults.standard
@@ -820,6 +822,7 @@ final class SessionModel {
         if let s = r.summary {
             synced(s)
             if !s.offline, let ws = workspaceId { prefetchPages(ws) }
+            if !s.offline { rescueLegacyEdits() }
         }
     }
 
