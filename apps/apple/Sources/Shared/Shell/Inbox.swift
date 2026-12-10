@@ -195,7 +195,7 @@ struct InboxCard: View {
                     Button { if onCatchUp { catchUp.markRead("all", session) } else { inbox.markAll(session) } } label: {
                         HStack(spacing: 4) {
                             Icon("check-check", 14, p.text2.color)
-                            Text("Mark all read").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                            Text(L10n.inboxMarkAllRead).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
                         }
                         .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
                     }
@@ -261,7 +261,7 @@ struct InboxCard: View {
     /// "Show read (2)" / "Hide read": read notifications are hidden so marking them read clears the list.
     private func showReadButton(_ inbox: InboxModel, _ p: Palette) -> some View {
         Button { inbox.showRead.toggle() } label: {
-            Text(inbox.showRead ? "Hide read" : "Show read (\(inbox.readCount))").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+            Text(inbox.showRead ? L10n.inboxHideRead : L10n.inboxShowRead(count: inbox.readCount)).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
                 .padding(.horizontal, 8).frame(height: phone ? 36 : 30).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
@@ -291,17 +291,17 @@ struct InboxRowView: View {
     var body: some View {
         let p = palette
         let unread = !n.isRead
-        SwipeRow(left: .init(label: "Mark read", icon: "check", run: { inbox.markRead(n.id, session) }), disabled: !unread) {
+        SwipeRow(left: .init(label: L10n.inboxMarkRead, icon: "check", run: { inbox.markRead(n.id, session) }), disabled: !unread) {
             button(p)
                 .onHover { hover = $0 }
                 .overlay(alignment: .topTrailing) {
                     if unread {
-                        CatchUpXButton(palette: p, icon: "x", label: "Mark read", shown: hover) { inbox.markRead(n.id, session) }
+                        CatchUpXButton(palette: p, icon: "x", label: L10n.inboxMarkRead, shown: hover) { inbox.markRead(n.id, session) }
                             .padding(4)
                     }
                 }
         }
-        .accessibilityAction(named: "Mark read") { inbox.markRead(n.id, session) }
+        .accessibilityAction(named: L10n.inboxMarkRead) { inbox.markRead(n.id, session) }
     }
 
     private func button(_ p: Palette) -> some View {
