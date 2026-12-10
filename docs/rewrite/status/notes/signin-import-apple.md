@@ -57,8 +57,7 @@ one password unlock. Say so in What's New.
 
 ## Tests
 
-- Core (`crates/nv-core/tests/offline.rs`, fake server): `import_session_forks_the_old_apps_token_and_keeps_the_new_one_first`,
-  `import_session_with_a_rejected_token_is_signed_out`, `import_session_offline_or_rate_limited_keeps_the_old_token_for_next_launch`.
+- Core (`crates/nv-core/tests/import_session.rs`, fake server; from the Windows import, merged in 4c22f2a3): `import_forks_the_old_token_into_a_new_family`, `both_apps_keep_refreshing_after_an_import`, `a_rejected_old_token_is_signed_out`, `a_proxy_`, `no_network_or_a_rate_limit_can_be_retried_later`.
 - Apple (`apps/apple/UnitTests/LegacySignInTests.swift`): the flow (store-then-delete order, 401 deletes, offline keeps,
   native token present → nothing), the candidate list and value parsing, and a planted Capacitor keychain item (written as
   KeychainSwift writes it) that is found, forked and deleted, or kept when offline. The planted-item tests skip themselves
