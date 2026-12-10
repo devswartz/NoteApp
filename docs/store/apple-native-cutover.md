@@ -39,6 +39,11 @@ Connect any more.
   created by us). The run stops before the archive if `APPLE_DEV_CERTIFICATE` is missing or the allow-listed certificate is
   no longer in the account, instead of letting Xcode create one. **apple-release.yml has no revoke step**: its only certificate
   API call is a read-only list. No certificate was revoked by this change.
+  **The Mac archive is unsigned** (`CODE_SIGNING_ALLOWED=NO`, then ad hoc with `NotiveloMac.entitlements`), as in
+  apple-native.yml: with the push entitlement, automatic Development signing of a Mac archive needs a Mac App Development
+  profile, which Apple only makes when the team has a registered Mac. v1.5.71's Mac archive failed on exactly that ("Your team
+  has no devices from which to generate a provisioning profile"). The export still signs with Apple Distribution and the
+  Mac App Store profile (aps-environment production, checked).
 
 ## Pre-flight checklist for the first native submission
 
