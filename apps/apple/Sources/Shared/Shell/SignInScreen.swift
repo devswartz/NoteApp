@@ -34,6 +34,13 @@ struct SignInScreen: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
+        // From an invite link (InvitePage.tsx's sign-up): most invitees have no account yet, so "Create an account" opens
+        // with the invited address filled in (they can still switch to sign-in).
+        .onChange(of: session.pendingInvite?.email, initial: true) { _, invited in
+            guard let invited, !invited.isEmpty, email.isEmpty || email == invited else { return }
+            email = invited
+            registerMode = true
+        }
     }
 
     private func card(_ p: Palette) -> some View {

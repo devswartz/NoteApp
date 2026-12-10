@@ -119,15 +119,17 @@ public partial class App : Application
         {
             if (Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs() is { Kind: Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol } a
                 && a.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs p
-                && Notivelo.Windows.Text.AppLinkRules.IsOurs(p.Uri.AbsoluteUri)   // notivelo://, or https://app.notiveloapp.com/w/... (uap3:AppUriHandler)
-                && Notivelo.Windows.Text.Left12Rules.ParseLink(p.Uri.AbsoluteUri) is not null)
-                return p.Uri.AbsoluteUri;
+                && p.Uri.OriginalString is { } uri   // the whole link: an emailed invite's proof is in the #e= fragment
+                && Notivelo.Windows.Text.AppLinkRules.IsOurs(uri)   // notivelo://, or https://app.notiveloapp.com/w/... or /invite/... (uap3:AppUriHandler)
+                && (Notivelo.Windows.Text.Left12Rules.ParseLink(uri) is not null || Notivelo.Windows.Text.AppLinkRules.IsInvite(uri)))
+                return uri;
         }
         catch (Exception) { }
         // a tap on a server toast: its in-app path
         if (Data.PushRegistration.LaunchToast() is { Kind: Data.PushToastKind.Open } open && Data.PushRules.LinkOf(open.Url) is { } fromToast
             && Notivelo.Windows.Text.Left12Rules.ParseLink(fromToast) is not null) return fromToast;
-        return Notivelo.Windows.Text.Left12Rules.LinkFromArgs(Environment.GetCommandLineArgs().Skip(1));
+        var args = Environment.GetCommandLineArgs().Skip(1).ToList();
+        return Notivelo.Windows.Text.Left12Rules.LinkFromArgs(args) ?? args.FirstOrDefault(Notivelo.Windows.Text.AppLinkRules.IsInvite);
     }
 
     private const int LinkData = 0x4E4C;   // COPYDATASTRUCT.dwData of a link sent to the running app

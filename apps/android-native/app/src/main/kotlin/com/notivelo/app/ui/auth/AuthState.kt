@@ -11,6 +11,12 @@ data class AuthState(
     val error: String? = null,
     /** Seconds until Resend works again (the web's 60 s). */
     val cooldown: Int = 0,
+    /** The 6-digit code typed so far (digits only). */
+    val code: String = "",
+    /** The code is being checked. */
+    val confirming: Boolean = false,
+    /** The emailed invite link is confirming the address (`verifyInvite`). */
+    val joining: Boolean = false,
 )
 
 /** Sign-up and email confirmation (see [AuthController]). */
@@ -18,6 +24,10 @@ interface AuthActions {
     fun register(server: String, name: String, email: String, password: String) {}
     fun resendVerification() {}
     fun recheckVerified() {}
+    /** The code field changed: digits only, at most 6 kept. */
+    fun setCode(code: String) {}
+    /** Confirm with the 6-digit code from the email (`POST /auth/verify-code`). */
+    fun confirmCode() {}
     /** Drop the sign-in error (switching between Sign in and Create account). */
     fun clearError() {}
 }
@@ -25,6 +35,9 @@ interface AuthActions {
 object NoAuthActions : AuthActions
 
 const val RESEND_COOLDOWN_S = 60
+
+/** What the code field keeps of what was typed or pasted: its digits, at most 6. */
+fun codeDigits(text: String): String = text.filter { it in '0'..'9' }.take(6)
 
 /** The web's register form rules (`Login.tsx`): a name, an address and an 8 to 72 character password. Null when fine. */
 fun registerError(name: String, email: String, password: String): String? = when {

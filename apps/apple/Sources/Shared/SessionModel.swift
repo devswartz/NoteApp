@@ -81,8 +81,13 @@ final class SessionModel {
     @ObservationIgnored private(set) var searchedKey = ""
     /// Pages shared with this person one by one ("Shared with me").
     var sharedPages: [SharedPageEntry] = []
-    /// An invite link (its token) opened in the app: the shell offers to join once signed in.
-    var pendingInvite: String?
+    /// An invite link opened in the app (`KeptInvite`), kept on this device until its workspace is open: sign-up fills in
+    /// the invited address and sends the link's proof, "Check your email" confirms with it, the shell opens the workspace.
+    var pendingInvite: KeptInvite? = KeptInvite.saved {
+        didSet { if pendingInvite != oldValue { KeptInvite.save(pendingInvite) } }
+    }
+    /// The shell is looking the kept invite up (`followInvite`).
+    @ObservationIgnored private var followingInvite = false
     /// A link to a page, task or list opened in the app: the shell goes there once signed in and the workspace is loaded.
     var pendingLink: DeepLink?
     /// What the server says about the locked pages (password set, unlocked, tries).
@@ -124,6 +129,7 @@ final class SessionModel {
             phase = .signedIn
         } else {
             restore()
+            if pendingInvite?.email == nil { lookUpInvite() }
         }
     }
 
@@ -346,8 +352,10 @@ final class SessionModel {
         busy = true
         error = nil
         let core = self.core
+        // From an invite link: its proof goes along, and for the invited address the account starts confirmed and joined.
+        let invite = pendingInvite?.link
         queue.async {
-            let result = Result { try core.register(name: name, email: email, password: password) }
+            let result = Result { try core.registerInvited(name: name, email: email, password: password, invite: invite) }
             let latest = core.refreshToken()
             DispatchQueue.main.async {
                 guard core === self.core else { return }
@@ -762,6 +770,114 @@ final class SessionModel {
                 ShellBridge.shared.shell?.say(SessionModel.plainMessage(e))
             }
         }
+    }
+
+    // MARK: Invite links
+
+    /// An invite link came in (NotiveloApp): kept, then looked up for its workspace and the invited address. The same link
+    /// again keeps what is known (and its proof, when the new copy has none).
+    func receiveInvite(_ invite: KeptInvite) {
+        var invite = invite
+        if let old = pendingInvite, old.token == invite.token {
+            invite.proof = invite.proof ?? old.proof
+            invite.workspaceId = old.workspaceId
+            invite.email = old.email
+            invite.pageId = old.pageId
+        }
+        pendingInvite = invite
+        if invite.email == nil { lookUpInvite() }
+    }
+
+    /// The kept invite's workspace, invited address and page (GET /invites/:token, public: also signed out).
+    private func lookUpInvite() {
+        guard !preview, let token = pendingInvite?.token else { return }
+        let core = self.core
+        queue.async {
+            let result = Result { try core.inviteInfo(token: token) }
+            DispatchQueue.main.async {
+                guard core === self.core, var invite = self.pendingInvite, invite.token == token, case let .success(info) = result else { return }
+                invite.workspaceId = info.workspaceId
+                invite.email = info.email
+                invite.pageId = info.page?.id
+                self.pendingInvite = invite
+            }
+        }
+    }
+
+    /// "Check your email" with a kept invite that has a proof: POST /auth/verify-invite confirms the address and joins in one
+    /// step (then the app takes over and the shell opens the workspace). Calls `done` with nil on success (the session is asked
+    /// again), or the reason. A refusal (400: the link is not for this address, or used) drops the proof; the code and link
+    /// in the email still work. False when there is nothing to try.
+    func confirmWithInvite(then done: @escaping (String?) -> Void) -> Bool {
+        guard let invite = pendingInvite, let proof = invite.proof, phase == .signedIn, !preview else { return false }
+        call({ try $0.verifyInvite(token: invite.token, proof: proof) }) { result in
+            switch result {
+            case let .success(ws):
+                if var kept = self.pendingInvite, kept.token == invite.token {
+                    kept.proof = nil
+                    kept.workspaceId = ws ?? kept.workspaceId
+                    self.pendingInvite = kept
+                }
+                self.recheckEmail { message in done(message) }
+            case let .failure(e):
+                if case let .Server(status, _, _)? = e as? CoreError, status == 400, self.pendingInvite?.token == invite.token {
+                    self.pendingInvite?.proof = nil
+                }
+                done(e is CancellationError ? nil : SessionModel.plainMessage(e))
+            }
+        }
+        return true
+    }
+
+    /// Signed in with a confirmed address and an invite kept (ShellRouting, again when the workspace list changes): a workspace
+    /// already in the list (joined at sign-up or on confirming) opens directly; otherwise the invite is looked up: still open,
+    /// the Join dialog; gone (404, used) counts as joined: the list again, and the workspace opens when it is there.
+    func followInvite(_ shell: Shell) {
+        guard let invite = pendingInvite, phase == .signedIn, !needsEmailCheck, !preview, !followingInvite else { return }
+        if invite.pageId == nil, let ws = invite.workspaceId, workspaces.contains(where: { $0.id == ws }) {
+            openInvitedWorkspace(ws)
+            return
+        }
+        guard !loading else { return } // the server's list may still bring it
+        followingInvite = true
+        call({ try $0.inviteInfo(token: invite.token) }) { result in
+            self.followingInvite = false
+            guard self.pendingInvite?.token == invite.token else { return }
+            switch result {
+            case let .success(info):
+                if info.page == nil, self.workspaces.contains(where: { $0.id == info.workspaceId }) {
+                    self.openInvitedWorkspace(info.workspaceId)
+                    return
+                }
+                self.pendingInvite = nil
+                shell.menu = nil
+                shell.sheet = .joinInvite(invite.token)
+            case let .failure(e):
+                if e is CancellationError { return }
+                self.pendingInvite = nil
+                if case let .Server(status, _, _)? = e as? CoreError, status == 404 {
+                    self.call({ try $0.workspaces() }) { r in
+                        guard case let .success(list) = r else { return }
+                        self.setWorkspaces(list)
+                        self.reload()
+                        if let ws = invite.workspaceId, list.contains(where: { $0.id == ws }) {
+                            self.focusWorkspace(ws)
+                            self.pendingLink = DeepLink(workspaceId: ws, target: .notes)
+                        }
+                    }
+                } else {
+                    shell.menu = nil
+                    shell.sheet = .joinInvite(invite.token) // the dialog says what is wrong
+                }
+            }
+        }
+    }
+
+    /// The invite's workspace is in the list: open it (no Join dialog) and forget the invite.
+    private func openInvitedWorkspace(_ ws: String) {
+        pendingInvite = nil
+        focusWorkspace(ws)
+        pendingLink = DeepLink(workspaceId: ws, target: .notes)
     }
 
     /// An invite was accepted: the workspace list again (its notebooks join the list), opening that workspace.

@@ -29,6 +29,15 @@ extension View {
         #endif
     }
 
+    /// The emailed 6-digit confirmation code: the number pad, and the code offered from Mail above the keyboard.
+    @ViewBuilder func oneTimeCodeKeyboard() -> some View {
+        #if os(iOS)
+        keyboardType(.numberPad).textContentType(.oneTimeCode)
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func emailKeyboard() -> some View {
         #if os(iOS)
         keyboardType(.emailAddress)

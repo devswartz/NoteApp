@@ -263,9 +263,13 @@ internal sealed class AppSession
         var core = _core;
         try
         {
-            var (signedIn, latest) = await RunAsync(core, c => (c.Register(name, email, password), c.RefreshToken()));
+            // From an emailed invite link: its proof goes with the sign-up, and for the invited address the account starts confirmed and has joined.
+            var invite = AppSettings.PendingInvite;
+            var link = invite is { Proof: { } proof } ? new N.InviteLink(invite.Token, proof) : null;
+            var (signedIn, latest) = await RunAsync(core, c => (c.RegisterInvited(name, email, password, link), c.RefreshToken()));
             if (core != _core) return;
             Busy = false;
+            if (invite is { Proof: not null } && AppSettings.PendingInvite?.Token == invite.Token) AppSettings.PendingInvite = invite with { Proof = null };   // used (or not for this address)
             DidSignIn(signedIn.User, latest ?? signedIn.RefreshToken);
         }
         catch (Exception e)
@@ -282,20 +286,122 @@ internal sealed class AppSession
     public async void ResendVerification(Action<Notivelo.Windows.Text.ResendOutcome> done)
     {
         var email = User?.Email ?? "";
-        if (Preview) { await Task.Delay(150); done(new(Info: Notivelo.Windows.Text.ResendRules.Sent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds)); return; }
+        if (Preview) { await Task.Delay(150); done(new(Info: Notivelo.Windows.Text.L10n.CheckEmailResent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds)); return; }
         var core = _core;
         try
         {
             var already = await RunAsync(core, c => c.ResendVerification());
             if (core != _core) return;
             if (already) { RecheckEmail(message => done(new(Info: message, Verified: message is null))); return; }
-            done(new(Info: Notivelo.Windows.Text.ResendRules.Sent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds));
+            done(new(Info: Notivelo.Windows.Text.L10n.CheckEmailResent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds));
         }
         catch (Exception e)
         {
             if (core != _core) return;
             var status = e is N.CoreException.Server s ? (int?)s.status : null;
             done(new(Error: e is N.CoreException.Server { message: { Length: > 0 } m } ? m : ErrorText.Message(e), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownAfterError(status)));
+        }
+    }
+
+    /// <summary>Confirm with the 6-digit code from the email (core <c>VerifyEmailCode</c>), then ask again so the app takes over. Calls <paramref name="done"/> on the UI
+    /// thread with a sentence to show (null: confirmed) and whether the code field should be emptied (too many tries, or expired: a new email brings a new code).</summary>
+    public async void VerifyCode(string code, Action<string?, bool> done)
+    {
+        if (Preview) { await Task.Delay(150); done(null, false); return; }
+        var core = _core;
+        try
+        {
+            await RunAsync(core, c => { c.VerifyEmailCode(code); return true; });
+            if (core != _core) return;
+            RecheckEmail(message => done(message, false));
+        }
+        catch (Exception e)
+        {
+            if (core != _core) return;
+            var server = e as N.CoreException.Server;
+            done(server is { message: { Length: > 0 } m } ? m : ErrorText.Message(e), Notivelo.Windows.Text.InviteRules.ClearsCode(server?.code));
+        }
+    }
+
+    // ---- invite links -----------------------------------------------------------------------------------------
+
+    /// <summary>The invite link waiting to finish (kept across restarts): sign-up opens pre-filled with its address, the check-email screen confirms with its proof,
+    /// and the shell opens its workspace once joined.</summary>
+    public Notivelo.Windows.Text.PendingInvite? Invite => AppSettings.PendingInvite;
+
+    /// <summary>The check-email screen is confirming with the emailed invite link's proof (POST /auth/verify-invite).</summary>
+    public bool JoiningByInvite { get; private set; }
+
+    /// <summary>Raised (UI thread) when the kept invite is ready for the shell: looked up, or confirmed and joined.</summary>
+    public event Action? InviteReady;
+
+    /// <summary>An invite link came in (a protocol or app-link activation, a second launch): keep the whole link's token and proof (the <c>#e=</c> part), look it up for
+    /// its workspace and address (the lookup needs no sign-in), and, signed in but unconfirmed, confirm with the proof.</summary>
+    public async void TakeInviteLink(string link)
+    {
+        N.InviteLink? parsed;
+        try { parsed = N.NvCore.ParseInviteLink(link); } catch (Exception) { parsed = null; }
+        if (parsed is null) return;
+        var p = Notivelo.Windows.Text.InviteRules.Merge(AppSettings.PendingInvite, parsed.Token, parsed.Proof);
+        AppSettings.PendingInvite = p;
+        Raise();
+        if (Phase == SessionPhase.SignedIn && User is { EmailVerified: false }) TryInviteProof();
+        await InviteStatusAsync(p.Token);
+        if (Phase == SessionPhase.SignedIn && User is { EmailVerified: true }) InviteReady?.Invoke();
+    }
+
+    /// <summary>Look the kept invite up (GET /invites/:token, public): fills in its workspace (workspace invites only) and address. Null when found; else the HTTP
+    /// status (404: used, so "already joined"), or -1 without an answer.</summary>
+    public async Task<int?> InviteStatusAsync(string token)
+    {
+        if (Preview) return -1;
+        var core = _core;
+        try
+        {
+            var i = await RunAsync(core, c => c.InviteInfo(token));
+            if (AppSettings.PendingInvite is { } p && p.Token == token)
+            {
+                AppSettings.PendingInvite = p with { WorkspaceId = i.Page is null ? i.WorkspaceId : p.WorkspaceId, Email = i.Email };
+                Raise();
+            }
+            return null;
+        }
+        catch (N.CoreException.Server e) { return e.status; }
+        catch (Exception) { return -1; }
+    }
+
+    /// <summary>The kept invite has done its work (opened, joined, or no longer valid).</summary>
+    public void ClearInvite() { if (AppSettings.PendingInvite is not null) AppSettings.PendingInvite = null; }
+
+    private string? _proofTried;
+
+    /// <summary>Signed in, unconfirmed, holding the emailed invite link's proof: POST /auth/verify-invite confirms the address and joins in one step (once per link).
+    /// Refused (not this address, used, expired): the proof is dropped and the code and link in the confirmation email still work. No answer: tried again next time.</summary>
+    private async void TryInviteProof()
+    {
+        if (Preview || Phase != SessionPhase.SignedIn || User is not { EmailVerified: false } || AppSettings.PendingInvite is not { Proof: { } proof } p) return;
+        var key = p.Token + " " + proof;
+        if (_proofTried == key) return;
+        _proofTried = key;
+        JoiningByInvite = true; Raise();
+        var core = _core;
+        try
+        {
+            var ws = await RunAsync(core, c => c.VerifyInvite(p.Token, proof));
+            if (core != _core) return;
+            AppSettings.PendingInvite = p with { Proof = null, WorkspaceId = ws ?? p.WorkspaceId };
+            RecheckEmail(_ => { JoiningByInvite = false; Raise(); });
+        }
+        catch (N.CoreException.Server)
+        {
+            if (core != _core) return;
+            if (AppSettings.PendingInvite?.Token == p.Token) AppSettings.PendingInvite = p with { Proof = null };
+            JoiningByInvite = false; Raise();
+        }
+        catch (Exception)
+        {
+            if (core != _core) return;
+            _proofTried = null; JoiningByInvite = false; Raise();
         }
     }
 
@@ -369,7 +475,7 @@ internal sealed class AppSession
         User = user; Error = null; CanRetryRestore = false; Unconfirmed = false;
         Phase = SessionPhase.SignedIn;
         Source?.ConfirmUser(user);
-        if (!user.EmailVerified) { Source?.Dispose(); Source = null; Raise(); return; }   // the check-email screen; no data calls until confirmed
+        if (!user.EmailVerified) { Source?.Dispose(); Source = null; Raise(); TryInviteProof(); return; }   // the check-email screen; no data calls until confirmed
         if (Source is not null) { Raise(); return; }
         Source = new CoreNotesSource(this, user);
         Raise();

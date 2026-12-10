@@ -45,6 +45,12 @@ interface Backend {
 
     /** Send the confirmation email again; true when the address was confirmed already (nothing sent). */
     fun resendVerification(): Boolean = throw BackendError.Other("Email confirmation is not available.")
+    /** [register] from an invite link: with its [proof] the invited address starts confirmed and has joined the workspace. */
+    fun registerInvited(server: String, name: String, email: String, password: String, token: String, proof: String?): SignedIn = register(server, name, email, password)
+    /** The 6-digit code from the confirmation email (core `verify_email_code`). */
+    fun verifyEmailCode(code: String): Unit = throw BackendError.Other("Email confirmation is not available.")
+    /** Confirm the address with an emailed invite link's proof and join (core `verify_invite`): the joined workspace's id. */
+    fun verifyInvite(token: String, proof: String): String? = throw BackendError.Other("Email confirmation is not available.")
 
     /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
     fun profile(): User = throw BackendError.Other("The profile is not available.")
@@ -84,6 +90,8 @@ interface Backend {
 
     /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
     fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
+    /** [inviteInfo] before signing in, on [server]. */
+    fun inviteInfoAt(server: String, token: String): com.notivelo.core.InviteInfo = inviteInfo(token)
     fun acceptInvite(token: String): com.notivelo.core.AcceptedInvite = throw BackendError.Other("Invite links are not available.")
 
     /** Pages shared with you one by one, across workspaces (online only). */
@@ -559,7 +567,8 @@ sealed class BackendError(message: String) : Exception(message) {
     /** The server could not be reached. */
     class Offline(message: String) : BackendError(message)
 
-    class Other(message: String) : BackendError(message)
+    /** [status] and [code] are the server's (a 404, `code_wrong`) when it answered. */
+    class Other(message: String, val status: Int? = null, val code: String? = null) : BackendError(message)
 }
 
 /** The Rust core (crates/nv-core) behind [Backend]: one store file in the app's private files. */
@@ -602,6 +611,8 @@ class CoreBackend(private val storePath: String) : Backend {
                 "foreign_clip" -> "These tasks are from another account or server."
                 else -> e.details
             },
+            e.status.toInt(),
+            e.code,
         )
         else -> BackendError.Other(e.message ?: "Something went wrong")
     }
@@ -613,6 +624,10 @@ class CoreBackend(private val storePath: String) : Backend {
         call { core(server).register(name, email, password) }
 
     override fun resendVerification(): Boolean = call { current().resendVerification() }
+    override fun registerInvited(server: String, name: String, email: String, password: String, token: String, proof: String?): SignedIn =
+        call { core(server).registerInvited(name, email, password, com.notivelo.core.InviteLink(token, proof)) }
+    override fun verifyEmailCode(code: String) = call { current().verifyEmailCode(code) }
+    override fun verifyInvite(token: String, proof: String): String? = call { current().verifyInvite(token, proof) }
     override fun profile(): User = call { current().profile() }
     override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
         call { current().reportClientError("error", message, stack, source, version, userAgent) }
@@ -650,6 +665,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
     override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
+    override fun inviteInfoAt(server: String, token: String) = call { core(server).inviteInfo(token) }
     override fun acceptInvite(token: String) = call { current().acceptInvite(token) }
     override fun sharedPages() = call { current().sharedPages() }
     override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }

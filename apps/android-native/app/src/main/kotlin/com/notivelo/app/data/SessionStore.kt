@@ -45,6 +45,11 @@ interface SessionStore {
     fun mentionMarker(userId: String): String? = null
     fun setMentionMarker(userId: String, iso: String) {}
 
+    /** An invite link waiting to be finished ([PendingInvite.encode]): kept through sign-out, restarts and the email confirmation. */
+    var pendingInvite: String?
+        get() = null
+        set(value) {}
+
     /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
     var leftAt: Long?
         get() = null
@@ -91,6 +96,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
         set(v) = put("notebookOpen", v)
     override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
     override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
+    override var pendingInvite: String?
+        get() = prefs.getString("pendingInvite", null)
+        set(v) = put("pendingInvite", v)
     override var leftAt: Long?
         get() = prefs.getString("leftAt", null)?.toLongOrNull()
         set(v) = put("leftAt", v?.toString())

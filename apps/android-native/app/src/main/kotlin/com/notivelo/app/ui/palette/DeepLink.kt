@@ -17,7 +17,8 @@ data class DeepLink(val workspaceId: String?, val target: Target) {
         data class Task(val id: String) : Target
         data object Settings : Target
         data object Trash : Target
-        /** An invite link (`/invite/<token>`, `notivelo://invite/<token>`): opens the Join dialog with the token. */
+        /** An invite link (`/invite/<token>`, `notivelo://invite/<token>`) from inside the app: opens the Join dialog with the token. Links from
+         *  outside are kept and finished by ui/auth/InviteController.kt (MainActivity), through sign-up and confirmation. */
         data class Invite(val token: String) : Target
         /** A page shared with you (`/shared/<pageId>`): opens that page, wherever it lives. */
         data class Shared(val pageId: String) : Target

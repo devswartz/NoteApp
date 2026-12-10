@@ -56,6 +56,18 @@ internal sealed class SignInView : UserControl
 
     private void OnChanged() { if (IsLoaded) Render(); }
 
+    private string? _inviteShown;
+
+    /// <summary>Arriving from an invite link (the web's InvitePage "sign in first"): most invitees have no account yet, so sign-up opens with the invited address filled
+    /// in, once per invite (they can still switch to sign-in). Signing up with that address through the emailed link needs no confirmation email.</summary>
+    private void ApplyInvite()
+    {
+        if (_session.Phase != SessionPhase.SignedOut || _session.Invite is not { Email: { Length: > 0 } email } inv || _inviteShown == inv.Token) return;
+        _inviteShown = inv.Token;
+        _register = true;
+        _email.Text = email;
+    }
+
     private Brush B(string key) => ThemeBrushes.Get(key, this);
 
     private void Submit()
@@ -67,6 +79,7 @@ internal sealed class SignInView : UserControl
 
     private void Render()
     {
+        ApplyInvite();
         foreach (var f in new FrameworkElement[] { _name, _email, _password }) (f.Parent as Panel)?.Children.Remove(f);
         var root = new Grid { Background = B("BgSubtle") };
         var col = new StackPanel { Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(16, 24, 16, 24), MaxWidth = 432 };

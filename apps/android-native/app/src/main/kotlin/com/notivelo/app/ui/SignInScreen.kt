@@ -175,6 +175,9 @@ fun SignInScreen(
     /** Start in "Create your account" (the look states). */
     startRegistering: Boolean = false,
     allowServerChange: Boolean = serverChangeAllowed(),
+    /** Opened from an invite link: "Create your account" with the invited address filled in (sign-in stays a tap away). */
+    invited: Boolean = false,
+    invitedEmail: String? = null,
 ) {
     val p = pal()
     val phone = LocalPhone.current
@@ -187,6 +190,10 @@ fun SignInScreen(
     var serverText by rememberSaveable(server) { mutableStateOf(server) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var registering by rememberSaveable { mutableStateOf(startRegistering) }
+    androidx.compose.runtime.LaunchedEffect(invited, invitedEmail) {
+        if (invited) registering = true
+        if (!invitedEmail.isNullOrBlank() && email.isBlank()) email = invitedEmail
+    }
     val shownServer = if (allowServerChange) serverText else com.notivelo.app.data.DEFAULT_SERVER
     val submit = {
         if (!busy) {

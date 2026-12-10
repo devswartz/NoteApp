@@ -27,6 +27,13 @@
     <string name="catchUp_toast" formatted="false">Show a summary when I come back</string>
     <string name="catchUp_toastDetail" formatted="false">After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</string>
     <string name="catchUp_toggleDetail" formatted="false">Collect others’ changes in notebooks you share</string>
+    <string name="checkEmail_codeHint" formatted="false">The code works for 30 minutes, the link for 24 hours.</string>
+    <string name="checkEmail_codeLabel" formatted="false">Confirmation code</string>
+    <string name="checkEmail_confirm" formatted="false">Confirm</string>
+    <string name="checkEmail_confirming" formatted="false">Confirming…</string>
+    <string name="checkEmail_joining" formatted="false">Confirming with your invite link…</string>
+    <string name="checkEmail_resent">We sent a new code and link to %1$s. Older ones no longer work.</string>
+    <string name="checkEmail_sent">We sent a 6-digit code and a link to %1$s. Type the code here, or open the link, to start using %2$s.</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
     <string name="inbox_hideRead" formatted="false">Hide read</string>
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>

@@ -37,6 +37,17 @@ enum L10n {
     static var catchUpToast: String { NSLocalizedString("catchUp.toast", value: "Show a summary when I come back", comment: "") }
     static var catchUpToastDetail: String { NSLocalizedString("catchUp.toastDetail", value: "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”", comment: "") }
     static var catchUpToggleDetail: String { NSLocalizedString("catchUp.toggleDetail", value: "Collect others’ changes in notebooks you share", comment: "") }
+    static var checkEmailCodeHint: String { NSLocalizedString("checkEmail.codeHint", value: "The code works for 30 minutes, the link for 24 hours.", comment: "") }
+    static var checkEmailCodeLabel: String { NSLocalizedString("checkEmail.codeLabel", value: "Confirmation code", comment: "") }
+    static var checkEmailConfirm: String { NSLocalizedString("checkEmail.confirm", value: "Confirm", comment: "") }
+    static var checkEmailConfirming: String { NSLocalizedString("checkEmail.confirming", value: "Confirming…", comment: "") }
+    static var checkEmailJoining: String { NSLocalizedString("checkEmail.joining", value: "Confirming with your invite link…", comment: "") }
+    static func checkEmailResent(email: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("checkEmail.resent", value: "We sent a new code and link to %1$@. Older ones no longer work.", comment: ""), email.description)
+    }
+    static func checkEmailSent(email: CustomStringConvertible, appName: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("checkEmail.sent", value: "We sent a 6-digit code and a link to %1$@. Type the code here, or open the link, to start using %2$@.", comment: ""), email.description, appName.description)
+    }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
     static var inboxHideRead: String { NSLocalizedString("inbox.hideRead", value: "Hide read", comment: "") }
     static var inboxMarkAllRead: String { NSLocalizedString("inbox.markAllRead", value: "Mark all read", comment: "") }
