@@ -499,7 +499,7 @@ final class SessionModel {
 
     /// Hear the core's token rotations (a live page refreshes on its own thread) and keep each in the keychain at once.
     private func keepTokens() {
-        let keeper = TokenKeeper(account: serverURL, core: core)
+        let keeper = TokenKeeper(account: serverURL)
         tokenKeeper = keeper
         core.setTokenListener(listener: keeper)
     }
@@ -1259,44 +1259,19 @@ extension SessionModel {
     }
 }
 
-/// The core's `TokenListener`: every new refresh token goes to the keychain at once (a live page may rotate it on its own thread,
-/// and the server revokes the sign-in when an old one is used later). Called on the core's threads, possibly while the session is
-/// being refreshed, so it only queues. One queue for every keeper keeps writes and deletes in order; each write takes the core's
-/// current token, so a late write can never put an older token back.
+/// The core's `TokenListener`, writing to the keychain through `TokenWriter` (TokenWriter.swift, where the rules are).
 final class TokenKeeper: TokenListener, @unchecked Sendable {
-    private static let queue = DispatchQueue(label: "com.devswartz.notivelo.keychain", qos: .userInitiated)
-    private let account: String
-    private weak var core: Core?
-    private var written: String?
-    private var stopped = false
+    private let writer: TokenWriter
 
-    init(account: String, core: Core) {
-        self.account = account
-        self.core = core
+    init(account: String) {
+        writer = TokenWriter(write: { Keychain.write($0, account: account) }, delete: { Keychain.delete(account: account) })
     }
 
-    func onTokenRotated(refreshToken: String) { save(refreshToken) }
-
-    func save(_ token: String) {
-        Self.queue.async {
-            guard !self.stopped else { return }
-            let newest = self.core?.refreshToken() ?? token
-            guard newest != self.written else { return }
-            Keychain.write(newest, account: self.account)
-            self.written = newest
-        }
-    }
-
+    func onTokenRotated(refreshToken: String) { writer.rotated(refreshToken) }
+    func save(_ token: String) { writer.save(token) }
     /// The server rejected the sign-in: delete the kept token.
-    func forget() {
-        Self.queue.async {
-            self.written = nil
-            Keychain.delete(account: self.account)
-        }
-    }
-
+    func forget() { writer.forget() }
     /// This core is being replaced: write nothing more.
-    func stop() {
-        Self.queue.async { self.stopped = true }
-    }
+    func stop() { writer.stop() }
 }
+
