@@ -487,6 +487,9 @@ final class BoxTextView: UIView, UITextInput {
         MediaHub.shared.openImage(src: m.src, name: m.name)
     }
 
+    /// The pictures in the box (their sources), for printing.
+    var imageSources: [String] { rendering.media.filter { $0.kind == .image }.map(\.src) }
+
     /// A picture arrived (or failed): draw again if this box shows it.
     @objc private func mediaLoaded(_ note: Notification) {
         guard let src = note.userInfo?["src"] as? String, rendering.media.contains(where: { $0.src == src }) else { return }

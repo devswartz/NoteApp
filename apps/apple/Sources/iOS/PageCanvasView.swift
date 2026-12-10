@@ -2128,9 +2128,16 @@ extension PageScrollView {
 
     /// `body` once every PDF printout page has its picture (they load lazily, near the visible area only), so Print and Save as
     /// PDF show all of them; at once on a page without printouts.
+    /// The boxes' pictures are waited for too (an unseen page has not fetched them yet).
     func withPrintoutsLoaded(_ body: @escaping () -> Void) {
-        printoutLayer.loadAll(then: body)
+        printoutLayer.loadAll(images: boxViews.values.flatMap(\.imageSources)) { [weak self] in
+            self?.layoutIfNeeded()
+            body()
+        }
     }
+
+    /// The box selected as a whole (its outline), for "Print the selected box".
+    var selectedBoxId: String? { selected }
 
     /// The page as a PDF: the canvas (title, boxes, ink) laid on pages 612 × 792 pt with 36 pt margins, scaled down to the page's
     /// width and cut into pages. White paper; with the page colour (or in the dark theme, so the text can be read) on its colour.
@@ -2182,6 +2189,9 @@ extension PageScrollView {
 
 /// Print and Save as PDF of the page on screen (the page menu and the ribbon).
 enum PagePrinter {
+    /// The box selected as a whole on the page on screen.
+    static var selectedBox: String? { PageScrollView.current?.selectedBoxId }
+
     /// The print sheet (AirPrint) for the page. False: no page to print.
     @discardableResult
     static func print(title: String, colour: Bool) -> Bool {

@@ -245,6 +245,9 @@ targets:
         com.apple.security.network.client: true
         # Export as Markdown: the save panel.
         com.apple.security.files.user-selected.read-write: true
+        # Print (NSPrintOperation, also Save as PDF and printing a section): a sandboxed app can't reach the printers without it.
+        # Today's Mac App Store app has it too (apps/desktop/src-tauri/Entitlements.mas.plist).
+        com.apple.security.print: true
         # Pushes (APNs; Push.swift). The Mac key differs from iOS's aps-environment. Development for Debug; Xcode switches it to
         # production when exporting for TestFlight/App Store (the workflow checks the exported app).
         com.apple.developer.aps-environment: development

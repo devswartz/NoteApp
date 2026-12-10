@@ -295,7 +295,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             p.borderStrong.setFill()
             PlatformPath(roundedRect: CGRect(x: box.maxX - 2, y: box.midY - 12, width: 3, height: 24), cornerRadius: 2).fill()
         }
-        if selectedBox {
+        // The selection outline is the screen's only: Print with a box selected prints the page without it.
+        if selectedBox, NSGraphicsContext.currentContextDrawingToScreen() {
             let path = PlatformPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 6)
             p.accent.withAlphaComponent(0.08).setFill()
             path.fill()
@@ -387,6 +388,9 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// A picture arrived (or failed): draw again if this box shows it.
+    /// The pictures in the box (their sources), for printing.
+    var imageSources: [String] { rendering.media.filter { $0.kind == .image }.map(\.src) }
+
     @objc private func mediaLoaded(_ note: Notification) {
         guard let src = note.userInfo?["src"] as? String, rendering.media.contains(where: { $0.src == src }) else { return }
         rerender()

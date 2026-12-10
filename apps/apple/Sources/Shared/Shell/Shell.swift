@@ -128,6 +128,8 @@ final class Shell {
     var sheet: ShellSheet?
     /// What "Print selection" prints (set when the question opens, `PrintSelection.swift`).
     var selectionToPrint: ClipboardData?
+    /// The box selected as a whole when Print asked "the selected box or the whole page" (`PrintSelection.swift`).
+    var boxToPrint: String?
     /// What is typed in "Send feedback": kept when it is closed or the send fails.
     var feedbackDraft = ""
     /// The live page on screen (version history restores into it).

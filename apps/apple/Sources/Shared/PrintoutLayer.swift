@@ -136,12 +136,14 @@ final class PrintoutLayer {
 
     /// Print and Save as PDF: fetch every page's picture (not just those near the visible area), then `body` (at once when
     /// there are no printouts, or every picture is here). A page that doesn't load within 15 s prints as its white sheet.
-    func loadAll(then body: @escaping () -> Void) {
-        guard !pages.isEmpty else { body(); return }
+    /// `images`: the boxes' pictures, waited for too (a page that was never on screen has not fetched them yet).
+    func loadAll(images: [String] = [], then body: @escaping () -> Void) {
+        let images = images.filter { !$0.isEmpty }
+        guard !pages.isEmpty || !images.isEmpty else { body(); return }
         holdAll = true
         var waited: TimeInterval = 0
         func step() {
-            var waiting = false
+            var waiting = images.contains { if case .loading = MediaCache.shared.state($0) { return true } else { return false } }
             for p in pages {
                 guard let view = views[p.id] else { continue }
                 switch MediaCache.shared.state(p.src) {

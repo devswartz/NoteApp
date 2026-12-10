@@ -12,7 +12,7 @@ struct PrintSelectionCard: View {
     @Environment(SessionModel.self) private var session
 
     var body: some View {
-        DialogCard(title: "Print", description: "Print the selected text or the whole page?",
+        DialogCard(title: "Print", description: shell.boxToPrint != nil ? "Print the selected box or the whole page?" : "Print the selected text or the whole page?",
                    width: width, close: { shell.sheet = nil }, hasBody: false) {
             EmptyView()
         } foot: {
@@ -26,13 +26,41 @@ extension Shell {
     func printAfterChoice(selection: Bool, _ session: SessionModel) {
         sheet = nil
         let picked = selectionToPrint
+        let box = boxToPrint
         selectionToPrint = nil
-        let title = openLive?.snapshot?.title ?? ""
-        if selection, let picked {
+        boxToPrint = nil
+        let snapshot = openLive?.snapshot
+        let title = snapshot?.title ?? ""
+        if selection, let box, let only = snapshot?.only(box: box) {
+            // The box whole (pictures, tables, PDF-free), drawn by an unseen read-only canvas under the page's title.
+            say("Preparing to print…")
+            PagePrinter.pdf(of: only) { [self] data in
+                if let data { PagePrinter.printPDF(data, title: title) } else { say("There is nothing to print yet.") }
+            }
+        } else if selection, let picked {
             if !PagePrinter.printSelection(title: title, html: picked.html, text: picked.text) { say("There is nothing to print yet.") }
         } else if !PagePrinter.print(title: title, colour: false) {
             say("There is nothing to print yet.")
         }
+    }
+}
+
+extension PageSnapshot {
+    /// The page with only box `id` on it, moved to the top left (Print selection with a box selected). Nil: no such box.
+    func only(box id: String) -> PageSnapshot? {
+        var info = info
+        switch info.kind {
+        case .canvas:
+            guard var box = info.boxes.first(where: { $0.id == id }) else { return nil }
+            box.x = 0
+            box.y = 0
+            info.boxes = [box]
+            info.content = info.content.filter { $0.boxId == id }
+        case .document:
+            guard id == "default" else { return nil }
+        }
+        info.hasInk = false
+        return PageSnapshot(id: self.id, title: title, info: info, tasks: tasks, pageTitles: pageTitles, document: nil)
     }
 }
 
