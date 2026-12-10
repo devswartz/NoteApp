@@ -60,6 +60,11 @@ struct MacCanvas: NSViewRepresentable {
 /// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin; and the title.
 final class MacSurfaceView: NSView {
     static let rule: CGFloat = 28
+
+    /// No pointer of the page's (resize handles past the boxes) under a menu or sheet over it (`CanvasCover`).
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
     var onMouseDown: ((NSEvent) -> Void)?
     var ruleColor = Palette.light.pageRule
     var title = NSAttributedString()

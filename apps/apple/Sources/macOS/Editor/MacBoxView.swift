@@ -698,13 +698,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
-    /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls. Under a menu, sheet or
-    /// popup over the page (`CanvasCover`), the box's tracking still sees the pointer: that view's cursor, never the box's.
+    /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls.
     private func ownCursor(at p: CGPoint) -> NSCursor? {
-        if let window {
-            let w = convert(p, to: nil)
-            if CanvasCover.covers(w, in: window) { return CanvasCover.cursor(at: w, in: window) }
-        }
         if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
         return overControl(p) ? .arrow : nil
     }
@@ -729,13 +724,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if self.visibleRect.contains(p), self.ownCursor(at: p) === cursor { cursor.set() }
+            if self.visibleRect.contains(p), self.pointerCursor(at: p) === cursor { cursor.set() }
         }
+    }
+
+    /// Under a menu, sheet or popup over the page (`CanvasCover`) the box's tracking still sees the pointer: that view's
+    /// cursor (the arrow, the I-beam over its text fields), never the box's. Elsewhere the box's own (`ownCursor`).
+    private func pointerCursor(at p: CGPoint) -> NSCursor? {
+        if let window {
+            let w = convert(p, to: nil)
+            if CanvasCover.covers(w, in: window) { return CanvasCover.cursor(at: w, in: window) }
+        }
+        return ownCursor(at: p)
     }
 
     override func mouseMoved(with event: NSEvent) {
         followCovers()
-        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
             hold(c)
             return
         }
@@ -744,7 +749,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func cursorUpdate(with event: NSEvent) {
         followCovers()
-        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
             hold(c)
             return
         }
