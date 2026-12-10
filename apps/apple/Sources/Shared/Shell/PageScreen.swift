@@ -17,10 +17,13 @@ struct TaskDecor: Equatable {
     var selecting = false
     /// Completed, on a page whose "Show completed tasks" is off: the line and its notes are hidden.
     var hiddenDone = false
+    /// Flashed after going to the line from the Tasks view (`TaskFlash`): how strong the yellow wash is, 0 for none.
+    var flash: CGFloat = 0
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
             && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
+            && a.flash == b.flash
     }
 }
 
@@ -242,6 +245,7 @@ struct PageScreen: View {
         let picks = Set(nt.picks(on: pageId))
         let selecting = nt.selectMode(on: pageId)
         let hideDone = HideDoneTasks.shared.isOn(pageId)
+        let flash = TaskFlash.shared.flashing
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
             if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
@@ -254,6 +258,7 @@ struct PageScreen: View {
             d.subtask = t.parentId != nil
             d.selecting = selecting
             d.hiddenDone = hideDone && session.isDone(t)
+            if flash?.id == t.id { d.flash = flash?.level ?? 0 }
             out[t.id] = d
         }
         // The page's task lines whose task is not in the task list (another workspace's, a shared notebook's, or not loaded
@@ -263,6 +268,7 @@ struct PageScreen: View {
             d.cut = nt.cut.contains(id)
             d.picked = picks.contains(id)
             d.selecting = selecting
+            if flash?.id == id { d.flash = flash?.level ?? 0 }
             out[id] = d
         }
         if session.preview {

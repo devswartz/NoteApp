@@ -264,7 +264,7 @@ struct TaskSheet: View {
                 chip("file-text", name.isEmpty ? "Untitled" : name, p) {
                     if page != nil {
                         shell.taskDetailId = nil
-                        shell.open(page: pid)
+                        shell.open(page: pid, task: task.id)
                     } else {
                         soon("Opening that page")
                     }

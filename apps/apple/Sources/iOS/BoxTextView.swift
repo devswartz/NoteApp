@@ -1736,6 +1736,12 @@ final class BoxTextView: UIView, UITextInput {
     @discardableResult
     func taskCall<T>(_ work: (EditorSession) -> T) -> T? { engine(fromProtocol: false, work) }
 
+    /// The row of a task line drawn in this box (view coordinates), nil when it isn't drawn here (`TaskFlash`).
+    func taskRowRect(_ id: String) -> CGRect? {
+        guard let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset) else { return nil }
+        return CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34)
+    }
+
     /// The task lines drawn in this box, in order.
     func taskIds() -> [String] { rendering.taskTitles.map(\.id) }
 

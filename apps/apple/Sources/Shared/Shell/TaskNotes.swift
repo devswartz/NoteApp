@@ -23,7 +23,7 @@ struct TaskNotesSection: View {
                         if let pid = task.pageId, session.shownTree?.pages.contains(where: { $0.id == pid }) == true {
                             Button {
                                 shell.taskDetailId = nil
-                                shell.open(page: pid)
+                                shell.open(page: pid, task: task.id)
                             } label: {
                                 Text("Open page").font(.web(12.5, 500)).foregroundStyle(p.accent.color)
                             }
