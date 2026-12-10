@@ -17,7 +17,5 @@ a | b
 
 c
 
-Hi @Devon
- and 
-, see 
+Hi @Devon and , see 
 .

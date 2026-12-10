@@ -34,7 +34,10 @@ fn walk(n: &Node, out: &mut Extracted, parts: &mut String) {
             for c in &el.children {
                 walk(c, out, parts);
             }
-            parts.push('\n');
+            // A mention sits inside a line: it must not end the line (search text, mention previews, export).
+            if el.tag != "mention" {
+                parts.push('\n');
+            }
         }
         Node::Other => {}
     }
