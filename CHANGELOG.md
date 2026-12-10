@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.73
+
+### Changed
+- **Old Windows desktop app: Install now downloads the new app from the website, not the Microsoft Store.** In the old Tauri app on Windows, the banner's **Install** button opens the website's download of the newest native Windows installer for this PC (x64 or ARM64, `notiveloapp.com/download/Notivelo-Setup-<arch>.exe`), the same file as the download page. The Store is often behind the website, and every copy of the old app came from the website. Banner text and timing are unchanged. Existing old-app users get this with the old app's next automatic update.
+
+No database migration.
+
 ## v1.5.72
 
 ### Changed

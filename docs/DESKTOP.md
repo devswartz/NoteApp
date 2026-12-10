@@ -15,7 +15,10 @@ A [Tauri 2](https://v2.tauri.app) app around the same React build as the web app
 Windows users move to the native WinUI app (Microsoft Store, Store ID 9P4N50QX0D51; or the native installer in
 `latest.json` under `windows-native-*`). Inside the Tauri app on Windows only (`src/components/NewWindowsAppBanner.tsx`:
 platform kind `tauri` and a Windows user agent), a banner at the bottom says "A new Notivelo app for Windows is here.
-Install it to keep signing in." with an **Install** button that opens the Store page in the browser. Closing it hides it for
+Install it to keep signing in." with an **Install** button that downloads the newest native installer for this PC's
+architecture from the website in the browser (`https://notiveloapp.com/download/Notivelo-Setup-x64.exe` or `-arm64.exe`, the
+download page's files; arm64 when WebView2's `architecture` client hint says `arm`). Never the Store: it is often behind, and the
+Tauri app was never in the Store (every copy came from the website / GitHub). Closing it hides it for
 a day. It never shows on the web, in the Tauri Mac build, the Capacitor apps or the native apps. The Tauri updater
 (`windows-x86_64` in `latest.json`) delivers it, so the Tauri Windows bundle must be built and the release published.
 
