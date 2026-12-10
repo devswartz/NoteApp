@@ -788,7 +788,7 @@ final class MacCanvasView: NSView {
     @objc func printBox(_ sender: Any?) {
         guard let id = selected, let view = boxViews[id] else { return }
         let text = view.shownText.replacingOccurrences(of: "\u{FFFC}", with: "")
-        if !Self.printSelection(title: shownTitle, html: "", text: text) { notify?("There is nothing to print yet.") }
+        if !PagePrinter.printSelection(title: shownTitle, html: "", text: text) { notify?("There is nothing to print yet.") }
     }
 
     override func keyDown(with event: NSEvent) {
