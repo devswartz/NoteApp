@@ -51,6 +51,11 @@ public static class L10n
     public static string CatchUpToast => Get("catchUp_toast", "Show a summary when I come back");
     public static string CatchUpToastDetail => Get("catchUp_toastDetail", "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”");
     public static string CatchUpToggleDetail => Get("catchUp_toggleDetail", "Collect others’ changes in notebooks you share");
+    public static string InboxAllCaughtUp => Get("inbox_allCaughtUp", "You’re all caught up.");
+    public static string InboxHideRead => Get("inbox_hideRead", "Hide read");
+    public static string InboxMarkAllRead => Get("inbox_markAllRead", "Mark all read");
+    public static string InboxMarkRead => Get("inbox_markRead", "Mark read");
+    public static string InboxShowRead(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("inbox_showRead", "Show read ({0})"), count);
     public static string OpeningDefault => Get("opening_default", "(default)");
     public static string OpeningDescription => Get("opening_description", "Where notebooks open on this device.");
     public static string OpeningDeviceNote => Get("opening_deviceNote", "Kept on this device.");

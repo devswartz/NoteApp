@@ -31,6 +31,18 @@ public class AuditRulesTests
     }
 
     [Fact]
+    public void Read_notifications_are_hidden_unless_shown()
+    {
+        var items = new[] { N("a", false), N("b", true), N("c", true) };
+        Assert.Equal(new[] { "a" }, AuditRules.Visible(items, false).Select(x => x.Id).ToArray());
+        Assert.Same(items, AuditRules.Visible(items, true));
+        Assert.Equal(2, AuditRules.ReadCount(items));
+        var (after, _) = AuditRules.MarkRead(items, 1, "a");             // the row's ×: it leaves the list
+        Assert.Empty(AuditRules.Visible(after, false));
+        Assert.Equal(3, AuditRules.ReadCount(after));
+    }
+
+    [Fact]
     public void The_bell_says_how_many_are_unread()
     {
         Assert.Equal("Notifications", AuditRules.BellLabel(0));
