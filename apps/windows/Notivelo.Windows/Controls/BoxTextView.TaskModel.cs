@@ -14,6 +14,16 @@ namespace Notivelo.Windows.Controls;
 /// task lines show the ⋯ menu, "Add subtask", the cut fade and the pick wash.</summary>
 internal sealed partial class BoxTextView
 {
+    /// <summary>The drawn task rows by task id (laid out again with the box), for going to a line from the Tasks view (<see cref="TaskFlash"/>).</summary>
+    private readonly Dictionary<string, Grid> _taskRowEls = new();
+
+    /// <summary>A task line's row once it is drawn and arranged, else null.</summary>
+    public FrameworkElement? TaskRowElement(string taskId) =>
+        _taskRowEls.TryGetValue(taskId, out var g) && g.ActualHeight > 0 && g.XamlRoot is not null ? g : null;
+
+    /// <summary>The flash starts on a row already drawn.</summary>
+    public void FlashTaskRow(string taskId) { if (_taskRowEls.TryGetValue(taskId, out var g)) TaskFlash.Decorate(g, taskId); }
+
     /// <summary>The task lines in this box, in order.</summary>
     public IReadOnlyList<string> TaskLineIds()
     {

@@ -435,7 +435,7 @@ internal sealed class TaskSheet
     {
         if (_d is null) return;
         if (_d.ParentId is { } parent) { _layer?.Close(); _h.OpenTask(parent); }
-        else if (_d.PageId is { } page) { _layer?.Close(); _h.OpenPage(page); }
+        else if (_d.PageId is { } page) { _layer?.Close(); _h.OpenPage(page); TaskFlash.Start(_d.Id); }
     }
 
     private UIElement Chip(UIElement? icon, string text, bool muted)
