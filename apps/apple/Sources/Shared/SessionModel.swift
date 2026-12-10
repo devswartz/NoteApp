@@ -403,7 +403,7 @@ final class SessionModel {
             if case .success = result {
                 self.forgetToken()
                 let defaults = UserDefaults.standard
-                for key in ["recentPages", "favouritePages", TreeExpansion.sectionsKey, TreeExpansion.workspacesKey, self.workspaceKey, "lastUser \(self.serverURL)"] { defaults.removeObject(forKey: key) }
+                for key in ["recentPages", "favouritePages", TreeExpansion.sectionsKey, TreeExpansion.workspacesKey, self.workspaceKey, "lastUser \(self.serverURL)"] + NavMemory.allKeys { defaults.removeObject(forKey: key) }
                 MediaCache.shared.clearAll()
                 self.endSession(message: nil)
             }

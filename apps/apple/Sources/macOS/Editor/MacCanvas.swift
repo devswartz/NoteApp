@@ -33,7 +33,7 @@ struct MacCanvas: NSViewRepresentable {
     /// A click on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
     /// A click on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
-    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
     var onTaskMenu: ((String, CGRect) -> Void)?
 
@@ -156,7 +156,7 @@ final class MacCanvasView: NSView {
     /// Ticks or unticks the task whose circle was clicked (nil: circles are not clickable).
     var onTaskToggle: ((String) -> Void)?
     /// Opens the task sheet for a chip on a task line (Add checklist is the canvas's own).
-    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
     var onTaskMenu: ((String, CGRect) -> Void)?
     private var shownID: String?
@@ -955,7 +955,9 @@ final class MacCanvasView: NSView {
                 onTaskMenu?(chip.id, CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height))
                 return true
             }
-            taskChipClicked(box, chip.id, chip.kind)
+            let r = box.convert(chip.rect, to: nil)
+            let h = window?.contentView?.bounds.height ?? 0
+            taskChipClicked(box, chip.id, chip.kind, rect: CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height))
             return true
         }
         if linkEditorShown { hideLinkEditor(refocus: false) }
@@ -988,8 +990,9 @@ final class MacCanvasView: NSView {
     }
 
     /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
-    /// the other chips open the task sheet (on their picker).
-    private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind) {
+    /// the checklist count folds or unfolds the task's notes; the date, flag and avatar open their picker at the chip and the
+    /// expand icon opens the task's panel (`PageScreen`; Devon's task-row spec: only the expand icon opens the panel).
+    private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind, rect: CGRect) {
         if kind == .addSubtask {
             // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
             guard host != nil, onTaskToggle != nil else { return }
@@ -1000,8 +1003,13 @@ final class MacCanvasView: NSView {
             }
             return
         }
+        if kind == .checklist {
+            BoxTextRenderer.toggleCollapsed(id)
+            box.rerender()
+            return
+        }
         guard kind == .addChecklist else {
-            onTaskChip?(id, kind)
+            onTaskChip?(id, kind, rect)
             return
         }
         // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).

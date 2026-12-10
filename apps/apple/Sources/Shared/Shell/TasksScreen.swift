@@ -178,7 +178,7 @@ struct TasksScreen: View {
             if tv.base != l && shell.views.openedId == nil { shell.openTaskView(l, session) }
         }
         // The view on screen is remembered on this device (switching back, and the next launch, reopen it).
-        .onChange(of: TaskViewMemory.snapshot(shell, session)) { _, snap in TaskViewMemory.save(snap) }
+        .onChange(of: TaskViewMemory.snapshot(shell, session)) { _, snap in TaskViewMemory.save(snap, user: session.shownUser?.id) }
     }
 
     @ViewBuilder
@@ -364,29 +364,28 @@ struct TaskRowView: View {
             .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
             .onHover { hovering = $0 }
             .modifier(SelectHandCursor(on: shell.bulk.active && !task.locked))
-            // Only empty row space gets here (the tick, title and chips act in place): the task's panel, or a select toggle.
+            // Only empty row space gets here (the tick, title and chips act in place): a select toggle while selecting. The panel
+            // opens only from the expand button (`TaskRowOpenButton`) or Return.
             .onTapGesture { rowTap() }
             #if os(iOS)
             .onLongPressGesture(minimumDuration: 0.45) { startSelecting() }
             #endif
     }
 
-    /// A click or tap on the row's empty space: while selecting (or with Cmd / Shift on the Mac) it toggles the row; else the
-    /// task's panel (sheet on a phone) opens.
+    /// A click or tap on the row's empty space: while selecting (or with Cmd / Shift on the Mac) it toggles the row; else
+    /// nothing (Devon's task-row spec, 2026-12-10: the side panel opens only from the row's expand button).
     private func rowTap() {
         if task.locked || renaming { return }
         if shell.bulk.active || TaskRowView.modifierSelects() {
             shell.bulk.active = true
             if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
-        } else {
-            shell.openTask(task.id)
         }
     }
 
-    /// The title: edits in place for people who can edit (Return or leaving saves, Esc cancels); viewers get the panel.
+    /// The title: edits in place for people who can edit (Return or leaving saves, Esc cancels); for viewers it does nothing.
     private func titleTap() {
         if task.locked || renaming { return }
-        if shell.bulk.active || TaskRowView.modifierSelects() { rowTap() } else if canEditTitle { startRename() } else { shell.openTask(task.id) }
+        if shell.bulk.active || TaskRowView.modifierSelects() { rowTap() } else if canEditTitle { startRename() }
     }
 
     /// Row items act only outside selection mode (there a tap anywhere on the row toggles it).
@@ -847,11 +846,23 @@ private struct TaskRowChrome: ViewModifier {
     func body(content: Content) -> some View {
         let p = palette
         let cut = NoteTasks.shared.cut.contains(task.id)
+        let picked = shell.bulk.ids.contains(task.id)
+        // Select mode (Devon's task-row spec, 2026-12-10): every row is a selectable card, a rounded 2 pt accent outline
+        // around the whole row, a picked one tinted inside it.
+        let card = shell.bulk.active && !task.locked
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         content
             .padding(.vertical, compact ? 6 : (phone ? 12 : 13)).padding(.horizontal, phone ? 12 : 6)
-            .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1).opacity(card ? 0 : 1) }
             .contentShape(Rectangle())
-            .background(shell.bulk.ids.contains(task.id) ? p.accentSoft.color : Color.clear)
+            .background {
+                if card {
+                    shape.fill(picked ? p.accentSoft.color : Color.clear).padding(.vertical, 2)
+                } else if picked {
+                    p.accentSoft.color
+                }
+            }
+            .overlay { if card { shape.strokeBorder(p.accent.color, lineWidth: 2).padding(.vertical, 2) } }
             // A pending cut (task model): faded, dashed, until pasted.
             .opacity(cut ? 0.45 : 1)
             .overlay {
@@ -895,7 +906,8 @@ private struct TaskRowFocusKeys: ViewModifier {
     }
 }
 
-/// Selecting (the Tasks pane's Select): the pointing hand over the whole row on the Mac, showing it can be picked.
+/// Selecting (the Tasks pane's Select): the arrow over the whole row on the Mac (Devon's task-row spec: nothing in the row
+/// acts, so no I-beam over the title and no hand over its chips).
 private struct SelectHandCursor: ViewModifier {
     let on: Bool
 
@@ -903,7 +915,7 @@ private struct SelectHandCursor: ViewModifier {
         #if os(macOS)
         content.onContinuousHover { phase in
             guard on else { return }
-            if case .active = phase { NSCursor.pointingHand.set() }
+            if case .active = phase { NSCursor.arrow.set() }
         }
         #else
         content

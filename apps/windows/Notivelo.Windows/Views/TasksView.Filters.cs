@@ -119,7 +119,14 @@ internal sealed partial class TasksView
 
     // ---- how the view opens, Reset, the open saved view ----
 
-    private string? _openedViewId;
+    /// <summary>The saved view open on All tasks, kept per account on this device (AppSettings.LastSavedView) so it reopens after a restart, not only while the app runs.</summary>
+    private string? _openedViewId
+    {
+        get { if (!_openedViewRead) { _openedViewRead = true; _openedViewIdValue = AppSettings.LastSavedView; } return _openedViewIdValue; }
+        set { _openedViewRead = true; _openedViewIdValue = value; AppSettings.LastSavedView = value; }
+    }
+    private string? _openedViewIdValue;
+    private bool _openedViewRead;
 
     /// <summary>The saved view open on All tasks: the one opened (or saved) last, or one whose conditions are exactly these; null on the built-in views.</summary>
     public SavedView? OpenView => View != TaskViewKind.All ? null

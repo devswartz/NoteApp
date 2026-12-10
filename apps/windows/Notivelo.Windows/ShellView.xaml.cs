@@ -57,6 +57,7 @@ public sealed partial class ShellView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_trayProbe, "tray-state");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_trayProbe, "Tray");
         _pageId = source.InitialPageId;
+        AppSettings.Account = source.UserId ?? "";   // where this account left off (AppSettings.Place)
         RestoreStart();   // the last area, Tasks view and page on this device (ShellView.Opening)
         _rail = new RailView(source, signOut);
         _sidebar = new SidebarView(source);

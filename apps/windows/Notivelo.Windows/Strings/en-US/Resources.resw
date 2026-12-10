@@ -73,10 +73,13 @@
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
+  <data name="taskRow_assignedNamed" xml:space="preserve"><value>Assigned: {0}</value></data>
   <data name="taskRow_clickToRename" xml:space="preserve"><value>Click to rename</value></data>
+  <data name="taskRow_dueNamed" xml:space="preserve"><value>Due {0}</value></data>
   <data name="taskRow_openDetails" xml:space="preserve"><value>Open task details</value></data>
   <data name="taskRow_openNamed" xml:space="preserve"><value>Open “{0}”</value></data>
   <data name="taskRow_openPage" xml:space="preserve"><value>Open page {0}</value></data>
+  <data name="taskRow_priorityNamed" xml:space="preserve"><value>Priority {0}</value></data>
   <data name="taskRow_setDue" xml:space="preserve"><value>Set due date</value></data>
   <data name="taskRow_setPriority" xml:space="preserve"><value>Set priority</value></data>
   <data name="taskSelect_all" xml:space="preserve"><value>All</value></data>

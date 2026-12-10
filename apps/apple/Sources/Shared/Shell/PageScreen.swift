@@ -13,7 +13,7 @@ struct TaskDecor: Equatable {
     var picked = false
     /// A subtask: no "Add subtask" chip (subtasks are one level deep).
     var subtask = false
-    /// Selection mode is on (the Task menu's "Select tasks"): the line shows its select box instead of the tick.
+    /// Selection mode is on (the Task menu's "Select tasks"): the line is drawn as a card to pick (an accent outline).
     var selecting = false
     /// Completed, on a page whose "Show completed tasks" is off: the line and its notes are hidden.
     var hiddenDone = false
@@ -296,7 +296,18 @@ struct PageScreen: View {
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
-                       onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) },
+                       onTaskChip: session.preview ? nil : { (id: String, kind: BoxTaskChip.Kind, rect: CGRect) in
+                           // The line's date, flag and avatar act in place (their picker at the chip, as on a Tasks row);
+                           // only the expand icon opens the task's panel (Devon's task-row spec, 2026-12-10).
+                           if let pick = TaskPick(chip: kind) {
+                               // A viewer's chips show, they don't change anything.
+                               guard onTaskToggle != nil, let task = session.shownTasks.first(where: { $0.id == id }), !task.locked else { return }
+                               shell.frames[Shell.rowAnchor(id, pick)] = rect
+                               shell.openRowPick(task, pick, session)
+                           } else if kind == .open {
+                               shell.openTask(id)
+                           }
+                       },
                        onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
                            shell.frames["task-line-menu"] = rect
                            shell.menu = .taskLine(id, pageId)

@@ -56,7 +56,7 @@ internal sealed partial class BoxTextView
 
     /// <summary>Selection mode (the Task menu's "Select tasks"): a press anywhere on the line picks it or lets it go (Shift: every line from the last one
     /// toggled, in page order); the title doesn't open, the tick doesn't complete, the chips don't open (they stop taking the pointer). The press never reaches
-    /// the box, so no caret goes into the line and nothing of it is selected; the pointer is the arrow-hand (UpdateCursor).</summary>
+    /// the box, so no caret goes into the line and nothing of it is selected; the pointer is the arrow (UpdateCursor).</summary>
     private void TaskSelectRow(Grid row, string taskId)
     {
         if (!NoteTasks.SelectMode(PageId) || PageId is not { } page) return;
@@ -126,10 +126,19 @@ internal sealed partial class BoxTextView
         return true;
     }
 
-    /// <summary>The cut fade (45 %, dashed outline: `.task-ref.is-cut`) and the pick wash (accent soft with a 3 pt accent bar: `.task-ref.is-picked`).</summary>
+    /// <summary>The cut fade (45 %, dashed outline: `.task-ref.is-cut`) and the pick wash (accent soft with a 3 pt accent bar: `.task-ref.is-picked`). In selection
+    /// mode every line is a card to pick (Devon's task-row spec, 2026-12-10): a rounded 2 px accent outline round the whole line, a picked one tinted inside it.</summary>
     private UIElement DecorateTaskRow(Grid row, string taskId, Func<string, Brush> b)
     {
-        if (PageId is { } page && NoteTasks.IsPicked(page, taskId))
+        if (NoteTasks.SelectMode(PageId))
+        {
+            row.BorderBrush = b("Accent");
+            row.BorderThickness = new Thickness(2);
+            row.CornerRadius = new CornerRadius(8);
+            row.Margin = new Thickness(0, 1, 0, 1);
+            if (PageId is { } pg && NoteTasks.IsPicked(pg, taskId)) row.Background = b("AccentSoft");
+        }
+        else if (PageId is { } page && NoteTasks.IsPicked(page, taskId))
         {
             row.Background = b("AccentSoft");
             row.BorderBrush = b("Accent");

@@ -792,10 +792,11 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
-    /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls.
+    /// over text): the arrow over task lines in selection mode (they are cards to pick; Devon's task-row spec), the arrow over
+    /// drawn controls.
     private func ownCursor(at p: CGPoint) -> NSCursor? {
         if let h = resizeHandle(at: p) { return Self.cursor(for: h) }
-        if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
+        if inSelectMode { return taskLine(at: p) != nil ? .arrow : nil }
         return overControl(p) ? .arrow : nil
     }
 

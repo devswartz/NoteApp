@@ -331,7 +331,7 @@ internal sealed partial class BoxTextView
     private void UpdateCursor(Point p)
     {
         // selection mode: the whole task line is a pick target, so the pointer is the hand, never the I-beam
-        var want = Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && TaskLineAtPoint(p) ? InputSystemCursorShape.Hand
+        var want = Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && TaskLineAtPoint(p) ? InputSystemCursorShape.Arrow
             : HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast
             // controls on the page, not text: a task line (its circle, chips and buttons; the title opens the task), a checklist box, a toggle's arrow,
             // a picture or file card, a code block's copy and language buttons get the arrow (the box's I-beam would show through the row's buttons)

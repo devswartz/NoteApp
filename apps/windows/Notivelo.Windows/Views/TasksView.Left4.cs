@@ -137,7 +137,8 @@ internal sealed partial class TasksView
 
     private static bool KeyDownNow(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-    /// <summary>A click on a task row: with Shift it picks the range from the last pick, with Ctrl (or while selecting) it picks or unpicks the row, else it opens the task.</summary>
+    /// <summary>A click on a task row: with Shift it picks the range from the last pick, with Ctrl (or while selecting) it picks or unpicks the row, else the row takes the
+    /// keyboard (it doesn't open the task: only the open button does, Devon's task-row spec, 2026-12-10).</summary>
     private void RowTapped(string id)
     {
         var shift = KeyDownNow(VirtualKey.Shift); var ctrl = KeyDownNow(VirtualKey.Control);
@@ -150,7 +151,7 @@ internal sealed partial class TasksView
             Focus(FocusState.Programmatic);
             return;
         }
-        Host?.OpenTask(id);
+        Focus(FocusState.Programmatic);
     }
 
     /// <summary>The list's keys (the web's task keyboard): J / K or Down / Up move the row (Shift extends the pick), X or Space picks it, 1-4 set the priority and D opens the date

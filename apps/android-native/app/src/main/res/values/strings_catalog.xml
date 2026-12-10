@@ -69,10 +69,13 @@
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
+    <string name="taskRow_assignedNamed">Assigned: %1$s</string>
     <string name="taskRow_clickToRename" formatted="false">Click to rename</string>
+    <string name="taskRow_dueNamed">Due %1$s</string>
     <string name="taskRow_openDetails" formatted="false">Open task details</string>
     <string name="taskRow_openNamed">Open “%1$s”</string>
     <string name="taskRow_openPage">Open page %1$s</string>
+    <string name="taskRow_priorityNamed">Priority %1$s</string>
     <string name="taskRow_setDue" formatted="false">Set due date</string>
     <string name="taskRow_setPriority" formatted="false">Set priority</string>
     <string name="taskSelect_all" formatted="false">All</string>

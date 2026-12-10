@@ -672,7 +672,8 @@ internal sealed partial class BoxTextView : UserControl
             g.Children.Add(sp);
             return g;
         }
-        // the circle ticks the task (written through the core's update_task); the open icon and a click on the title open the detail sheet
+        // the circle ticks the task (written through the core's update_task); the date, flag and avatar open their menus in place; only the open icon
+        // opens the detail sheet (Devon's task-row spec, 2026-12-10)
         var taskId = t.Id; var wasDone = t.Done;
         var circle = new Button
         {
@@ -704,13 +705,37 @@ internal sealed partial class BoxTextView : UserControl
             Height = 22, Padding = new Thickness(7, 0, 7, 0), CornerRadius = new CornerRadius(6), Background = B("BgHover"), Child = content,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // where the task may be changed, the date, flag and avatar are buttons that open their menu at the chip (as on a Tasks row)
+        var edit = t.Editable && !ReadOnly;
+        var overlay = Notivelo.Windows.Views.PageView.Current?.Host?.Overlay;
+        UIElement Act(UIElement content, string autoId, string name, Action<FrameworkElement> act, bool plain = false)
+        {
+            if (!edit || overlay is null) return plain ? content : Chip(content);
+            var b = new Button
+            {
+                Style = Ui.Style("GhostButtonStyle"), Height = 22, MinWidth = 0, Padding = plain ? new Thickness(0) : new Thickness(7, 0, 7, 0),
+                CornerRadius = new CornerRadius(plain ? 10 : 6), Background = plain ? null : B("BgHover"), Content = content, VerticalAlignment = VerticalAlignment.Center,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, autoId + taskId);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
+            b.Tapped += (_, e) => e.Handled = true;
+            b.Click += (_, _) => act(b);
+            return b;
+        }
         if (t.ChecklistTotal > 0)
             meta.Children.Add(Chip(TaskParts.IconText("square-check", 12, $"{t.ChecklistDone}/{t.ChecklistTotal}", 11.5, B("Text2"), t.ChecklistDone == t.ChecklistTotal ? B("Success") : B("Text2"), 400)));
         if (t.Priority is >= 1 and <= 3)
-            meta.Children.Add(Chip(new Icon("flag", 13, TaskParts.PriorityBrush(B, t.Priority))));
+            meta.Children.Add(Act(new Icon("flag", 13, TaskParts.PriorityBrush(B, t.Priority)), "task-line-priority-", L10n.TaskRowPriorityNamed(t.Priority.ToString()),
+                a => Notivelo.Windows.Views.TaskPickers.PriorityMenu(overlay!, a, t.Priority, p => _source.UpdateTask(taskId, new TaskPatch(Priority: p)))));
         if (t.DueLabel is { } due)
-            meta.Children.Add(Chip(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400)));
-        if (t.Assignee is { } who) meta.Children.Add(Ui.Avatar(who, 20));
+            meta.Children.Add(Act(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400), "task-line-due-", L10n.TaskRowDueNamed(due),
+                a => Notivelo.Windows.Views.TaskPickers.DueMenu(overlay!, a, _source.GetTaskDetail(taskId)?.DueDate, day => _source.UpdateTask(taskId, day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)))));
+        if (t.Assignee is { } who)
+            meta.Children.Add(Act(Ui.Avatar(who, 20), "task-line-assignee-", L10n.TaskRowAssignedNamed(who), a =>
+            {
+                var d = _source.GetTaskDetail(taskId);
+                Notivelo.Windows.Views.TaskPickers.AssigneeMenu(overlay!, _source, a, d?.AssigneeId, w => _source.UpdateTask(taskId, w is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: w)), d?.TeamId, endAlign: true);
+            }, plain: true));
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
         // the line menu (cut, copy, link, select, break free …), as the web's TaskRef ⋯
         var more = Ui.IconButton("ellipsis", 13, 24, 24, "Task actions", 6);
@@ -729,7 +754,8 @@ internal sealed partial class BoxTextView : UserControl
             addSub.Click += (_, _) => AddSubtaskLine(taskId);
             meta.Children.Add(addSub);
         }
-        title.Tapped += (_, _) => { if (!TaskPickClick(taskId, always: false)) TaskOpened?.Invoke(taskId); };
+        // a click on the title picks the line while lines are picked (Ctrl / Shift, or picks on the page); it doesn't open the task
+        title.Tapped += (_, _) => TaskPickClick(taskId, always: false);
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
         g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };

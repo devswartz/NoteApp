@@ -19,7 +19,7 @@ struct MacPageCanvas: View {
     var onRename: ((String, String) -> Void)?
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
-    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     var onTaskMenu: ((String, CGRect) -> Void)?
     @Environment(Shell.self) private var shell
 
