@@ -41,7 +41,7 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
 
   const [first] = await waitForLinks(request, email, 1);
   await page.getByRole('button', { name: 'Resend email' }).click();
-  await expect(page.getByText(/We sent a new link/)).toBeVisible();
+  await expect(page.getByText(/We sent a new code and link/)).toBeVisible();
   await expect(page.getByRole('button', { name: /Resend email \(\d+s\)/ })).toBeDisabled(); // cooldown
   const all = await waitForLinks(request, email, 2);
   const second = all[1]!;

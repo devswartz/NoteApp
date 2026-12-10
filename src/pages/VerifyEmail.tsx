@@ -19,7 +19,7 @@ export function VerifyEmail() {
   const [error, setError] = useState(() => (token ? '' : 'This link is incomplete. Open the link from your email again.'));
   const target = user ? '/' : '/login';
 
-  const confirm = async () => {
+  const confirmEmail = async () => {
     setState('working');
     const signedIn = !!useStore.getState().user;
     try {
@@ -52,7 +52,7 @@ export function VerifyEmail() {
           <>
             <h1>{t('verify.confirmTitle')}</h1>
             <p className="muted">{user ? `Press Confirm to finish setting up ${user.email}.` : 'Press Confirm to finish setting up your account.'}</p>
-            <Button variant="primary" size="lg" loading={state === 'working'} onClick={() => void confirm()}>
+            <Button variant="primary" size="lg" loading={state === 'working'} onClick={() => void confirmEmail()}>
               {t('verify.confirm')}
             </Button>
           </>
