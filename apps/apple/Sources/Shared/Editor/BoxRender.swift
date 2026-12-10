@@ -783,19 +783,30 @@ struct BoxTextRenderer {
             chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
             cx -= 4
         }
-        let cut = d?.cut ?? false, picked = d?.picked ?? false, flash = d?.flash ?? 0
+        let cut = d?.cut ?? false, picked = d?.picked ?? false, flash = d?.flash ?? 0, selecting = d?.selecting ?? false
         let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
             // Gone to from the Tasks view: a yellow wash that fades (`.task-ref.flash`, rgba(250, 204, 21, 0.35)).
             if flash > 0 {
                 PlatformColor(red: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.35 * flash).setFill()
                 PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
             }
-            // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`).
+            // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`); in select mode the wash
+            // inside the card's outline.
             if picked {
                 p.accentSoft.setFill()
                 PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
-                p.accent.setFill()
-                PlatformPath(rect: CGRect(x: 0, y: 1, width: 3, height: rowHeight - 2)).fill()
+                if !selecting {
+                    p.accent.setFill()
+                    PlatformPath(rect: CGRect(x: 0, y: 1, width: 3, height: rowHeight - 2)).fill()
+                }
+            }
+            // Select mode (Devon's task-row spec, 2026-12-10): every line is a selectable card, a rounded 2 pt accent outline
+            // around the whole line.
+            if selecting {
+                p.accent.setStroke()
+                let outline = PlatformPath(roundedRect: CGRect(x: 1, y: 2, width: rowStart + 4, height: rowHeight - 4), cornerRadius: 7)
+                outline.lineWidth = 2
+                outline.stroke()
             }
             // Cut: faded with a dashed outline until pasted (`.task-ref.is-cut`).
             if cut {

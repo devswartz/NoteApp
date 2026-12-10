@@ -165,19 +165,27 @@ internal sealed partial class TasksView : ThemedControl
         // the row's items act in place, except while selecting: then a click anywhere on the row picks it (TasksView.Inline)
         var live = !_sel.Active;
         var rest = picked ? B("AccentSoft") : normal;
-        // the hand while selecting: a press anywhere on the row picks it
         var row = new CursorGrid
         {
             Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = rest,
             BorderBrush = cursor ? B("Accent") : B("Border"), BorderThickness = cursor ? new Thickness(2, 0, 0, 1) : new Thickness(0, 0, 0, 1),
         };
+        // selecting (Devon's task-row spec, 2026-12-10): every row is a card to pick, a rounded 2 px accent outline round the whole row (the keyboard's row a
+        // thicker left edge), a picked one tinted inside it; the arrow pointer, as nothing in the row acts
+        if (_sel.Active)
+        {
+            row.BorderBrush = B("Accent");
+            row.BorderThickness = cursor ? new Thickness(4, 2, 2, 2) : new Thickness(2);
+            row.CornerRadius = new CornerRadius(8);
+            row.Margin = new Thickness(0, 2, 0, 2);
+            row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Arrow;
+        }
         // while selecting there is no select box: the round tick stays, the whole row is the target and a picked row shows the accent wash
         const int o = 0;
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        if (_sel.Active) row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
         var hover = new HoverParts();
         var sub = B("BgSubtle");
         var over = false; var focused = false;

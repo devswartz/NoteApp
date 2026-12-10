@@ -216,6 +216,8 @@ final class Shell {
     var launchTasks = false
     /// Launched into the page or section last open: checked against the tree once it is known (`NavMemory.swift`).
     @ObservationIgnored var launchCheck = false
+    /// Whose place launch reopened (`NavMemory.launchUser`): another person signed in gets their own.
+    @ObservationIgnored var launchUser: String?
     /// Frames of anchors (menu buttons, rows) in the shell's coordinate space.
     @ObservationIgnored var frames: [String: CGRect] = [:]
     @ObservationIgnored private var toastToken = 0

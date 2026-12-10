@@ -4,8 +4,8 @@ import SwiftUI
 // Task rows act in place (Devon's request, 2026-12-09; the web's TaskRow with its DueChip, PriorityChip, AssigneeChip and
 // TagMenu): the tick completes, the due date, priority flag, tags and avatar open their menus at the chip (the same pickers
 // the task panel uses, `TaskPickers.swift`, in the shell's menu layer; a bottom sheet on a phone), the title edits in place,
-// the page chip goes to the page. Only the row's empty space, or the "open details" button at its right end (on hover; always
-// on a phone), opens the task's panel or sheet. Empty fields show a faint chip while the pointer is over the row.
+// the page chip goes to the page. Only the "open details" button at its right end (on hover; always on a phone) opens the
+// task's panel or sheet (Devon's task-row spec, 2026-12-10). Empty fields show a faint chip while the pointer is over the row.
 
 extension Shell {
     /// Where a row chip's menu opens from (its frame is taken when it is pressed).

@@ -136,7 +136,7 @@ internal sealed partial class TasksView
         return chip;
     }
 
-    /// <summary>"Open details" at the row's right end, on hover or keyboard focus: the side panel (the row's empty space does the same).</summary>
+    /// <summary>"Open details" at the row's right end, on hover or keyboard focus: the side panel. The only click that opens it (Devon's task-row spec, 2026-12-10).</summary>
     private Button OpenButton(TaskItem t, HoverParts hover)
     {
         var b = Ui.IconButton("chevron-right", 15, 24, 24, L10n.TaskRowOpenDetails);
@@ -165,7 +165,7 @@ internal sealed partial class TasksView
         {
             if (_sel.Active || KeyDownNow(VirtualKey.Control) || KeyDownNow(VirtualKey.Shift)) return;
             e.Handled = true;
-            if (t.Editable) StartRename(t.Id); else Host?.OpenTask(t.Id);
+            if (t.Editable) StartRename(t.Id);   // a viewer's title does nothing: only the open button opens the panel (Devon's task-row spec)
         };
         return host;
     }

@@ -32,7 +32,7 @@ struct PageCanvasView: UIViewRepresentable {
     /// A tap on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
     /// A tap on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
-    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line: its menu, at the chip (window coordinates).
     var onTaskMenu: ((String, CGRect) -> Void)?
 
@@ -130,7 +130,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let linkEditor = LinkEditorView()
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
-    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     var onTaskMenu: ((String, CGRect) -> Void)?
     private var geometry: BoxGeometryStore = LocalBoxGeometry()
     private var needsGeometry = true
@@ -715,7 +715,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                     onTaskMenu?(chip.id, view.convert(chip.rect, to: nil))
                     return
                 }
-                taskChipTapped(view, chip.id, chip.kind)
+                taskChipTapped(view, chip.id, chip.kind, rect: view.convert(chip.rect, to: nil))
                 return
             }
         }
@@ -760,8 +760,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
-    /// the other chips open the task sheet (on their picker).
-    private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind) {
+    /// the checklist count folds or unfolds the task's notes; the date, flag and avatar open their picker at the chip and the
+    /// expand icon opens the task's panel (`PageScreen`; Devon's task-row spec: only the expand icon opens the panel).
+    private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind, rect: CGRect) {
         if kind == .addSubtask {
             // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
             guard host != nil, onTaskToggle != nil else { return }
@@ -772,8 +773,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
+        if kind == .checklist {
+            BoxTextRenderer.toggleCollapsed(id)
+            box.rerender()
+            return
+        }
         guard kind == .addChecklist else {
-            onTaskChip?(id, kind)
+            onTaskChip?(id, kind, rect)
             return
         }
         // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).

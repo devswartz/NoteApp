@@ -91,13 +91,22 @@ enum L10n {
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskRowAddTags: String { NSLocalizedString("taskRow.addTags", value: "Add tags", comment: "") }
     static var taskRowAssign: String { NSLocalizedString("taskRow.assign", value: "Assign", comment: "") }
+    static func taskRowAssignedNamed(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.assignedNamed", value: "Assigned: %1$@", comment: ""), name.description)
+    }
     static var taskRowClickToRename: String { NSLocalizedString("taskRow.clickToRename", value: "Click to rename", comment: "") }
+    static func taskRowDueNamed(date: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.dueNamed", value: "Due %1$@", comment: ""), date.description)
+    }
     static var taskRowOpenDetails: String { NSLocalizedString("taskRow.openDetails", value: "Open task details", comment: "") }
     static func taskRowOpenNamed(title: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("taskRow.openNamed", value: "Open “%1$@”", comment: ""), title.description)
     }
     static func taskRowOpenPage(title: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("taskRow.openPage", value: "Open page %1$@", comment: ""), title.description)
+    }
+    static func taskRowPriorityNamed(level: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.priorityNamed", value: "Priority %1$@", comment: ""), level.description)
     }
     static var taskRowSetDue: String { NSLocalizedString("taskRow.setDue", value: "Set due date", comment: "") }
     static var taskRowSetPriority: String { NSLocalizedString("taskRow.setPriority", value: "Set priority", comment: "") }

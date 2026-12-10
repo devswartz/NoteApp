@@ -2,7 +2,7 @@ import Foundation
 import NotiveloCore
 import SwiftUI
 
-// Where things reopen on this device (Devon's request, 2026-12-09; the web's sidebarState `lastLoc` / `lastPage` and its task
+// Where things reopen on this device, per signed-in person (Devon's request, 2026-12-09; the web's sidebarState `lastLoc` / `lastPage` and its task
 // view state): the main area last used (Notes, Tasks, Calendar), the last notebook / section / page in Notes, the page last
 // open in each notebook, and the Tasks view with its filters, search, group and sort. Kept in UserDefaults only: there is no
 // server store for preferences (and the database schema is frozen). Corpus mode (the look shots) never reads or writes it.
@@ -36,56 +36,86 @@ enum NotebookOpening: String, CaseIterable {
 }
 
 enum NavMemory {
+    // Per person (the signed-in account's id): "<user>" → value. The Notes place names its own workspace (a page, section or
+    // notebook belongs to one), and the Tasks view spans the workspaces picked in its chips, so a person's memory is not split
+    // further by the workspace in focus (opening a page in another workspace must not change where Tasks reopens). Each
+    // notebook's last page is kept per person and notebook (so per workspace). The older per-device keys are read once as a
+    // fallback, so an update keeps where people were.
     static let areaKey = "noteapp.lastArea"
     static let notesKey = "noteapp.lastNotes"
     static let notebookPagesKey = "noteapp.notebookLastPage"
+    static let areaByUserKey = "noteapp.lastAreaByUser"
+    static let notesByUserKey = "noteapp.lastNotesByUser"
+    static let notebookPagesByUserKey = "noteapp.notebookLastPageByUser"
+    /// Whose memory was written last: launch reopens that person's place before the session says who is signed in.
+    static let lastUserKey = "noteapp.navUser"
+    /// Every key this file writes (cleared when the account is deleted).
+    static let allKeys = [areaKey, notesKey, notebookPagesKey, areaByUserKey, notesByUserKey, notebookPagesByUserKey, lastUserKey, TaskViewMemory.key, TaskViewMemory.byUserKey]
 
     /// Off in corpus mode (look shots and UI tests start where their state says).
     static var enabled: Bool { !UserDefaults.standard.bool(forKey: "previewSignedIn") }
 
-    /// The main area last used: notes, tasks or calendar.
-    static var area: String? { UserDefaults.standard.string(forKey: areaKey) }
+    /// The person whose memory launch reads (the last one recorded on this device).
+    static var launchUser: String? { UserDefaults.standard.string(forKey: lastUserKey) }
 
-    /// What Notes showed last: kind (page, section, notes), id, and the notebook picked (iPad sidebar, phone list).
-    static var lastNotes: [String: String] { (UserDefaults.standard.dictionary(forKey: notesKey) as? [String: String]) ?? [:] }
-
-    /// Notebook id → the page last open in it.
-    static var notebookPages: [String: String] {
-        (UserDefaults.standard.dictionary(forKey: notebookPagesKey) as? [String: String]) ?? [:]
+    private static func byUser<T>(_ key: String, _ user: String?, legacy: String) -> T? {
+        let d = UserDefaults.standard
+        if let user, let all = d.dictionary(forKey: key) {
+            if let v = all[user] as? T { return v }
+            // The person has memory of their own but not this part: no fallback to someone else's.
+            if !all.isEmpty { return nil }
+        }
+        return d.object(forKey: legacy) as? T
     }
 
-    /// Remember the route that just opened (and the notebook shown on the Notes overview).
-    static func record(_ route: Shell.Route, notebook: String?, phoneNotebook: String?, session: SessionModel) {
-        guard enabled else { return }
+    private static func setByUser(_ key: String, _ user: String, _ value: Any) {
         let d = UserDefaults.standard
+        var all = d.dictionary(forKey: key) ?? [:]
+        all[user] = value
+        d.set(all, forKey: key)
+        d.set(user, forKey: lastUserKey)
+    }
+
+    /// The main area last used: notes, tasks or calendar.
+    static func area(_ user: String?) -> String? { byUser(areaByUserKey, user, legacy: areaKey) }
+
+    /// What Notes showed last: kind (page, section, notes), id, and the notebook picked (iPad sidebar, phone list).
+    static func lastNotes(_ user: String?) -> [String: String] { byUser(notesByUserKey, user, legacy: notesKey) ?? [:] }
+
+    /// Notebook id → the page last open in it.
+    static func notebookPages(_ user: String?) -> [String: String] { byUser(notebookPagesByUserKey, user, legacy: notebookPagesKey) ?? [:] }
+
+    /// Remember the route that just opened (and the notebook shown on the Notes overview), for the signed-in person.
+    static func record(_ route: Shell.Route, notebook: String?, phoneNotebook: String?, session: SessionModel) {
+        guard enabled, let user = session.user?.id else { return }
         switch route {
         case let .page(id):
-            d.set("notes", forKey: areaKey)
-            d.set(["kind": "page", "id": id], forKey: notesKey)
+            setByUser(areaByUserKey, user, "notes")
+            setByUser(notesByUserKey, user, ["kind": "page", "id": id])
             if let tree = session.tree, let page = tree.pages.first(where: { $0.id == id }),
                let nb = tree.sections.first(where: { $0.id == page.sectionId })?.notebookId {
-                var map = notebookPages
+                var map = notebookPages(user)
                 map[nb] = id
                 // Notebooks that are gone drop out now and then.
                 if map.count > 200 {
                     let live = Set(tree.notebooks.map(\.id))
                     map = map.filter { live.contains($0.key) }
                 }
-                d.set(map, forKey: notebookPagesKey)
+                setByUser(notebookPagesByUserKey, user, map)
             }
         case let .section(id):
-            d.set("notes", forKey: areaKey)
-            d.set(["kind": "section", "id": id], forKey: notesKey)
+            setByUser(areaByUserKey, user, "notes")
+            setByUser(notesByUserKey, user, ["kind": "section", "id": id])
         case .notes:
-            d.set("notes", forKey: areaKey)
+            setByUser(areaByUserKey, user, "notes")
             var entry = ["kind": "notes"]
             if let notebook { entry["notebook"] = notebook }
             if let phoneNotebook { entry["phoneNotebook"] = phoneNotebook }
-            d.set(entry, forKey: notesKey)
+            setByUser(notesByUserKey, user, entry)
         case .tasks:
-            d.set("tasks", forKey: areaKey)
+            setByUser(areaByUserKey, user, "tasks")
         case .calendar:
-            d.set("calendar", forKey: areaKey)
+            setByUser(areaByUserKey, user, "calendar")
         case .settings, .trashedPage:
             break
         }
@@ -93,7 +123,7 @@ enum NavMemory {
 
     /// The Notes route to reopen: the page or section last open while it still exists (once the tree is known), else the overview.
     static func notesRoute(_ session: SessionModel) -> (route: Shell.Route, notebook: String?, phoneNotebook: String?) {
-        let last = lastNotes
+        let last = lastNotes(session.user?.id)
         let tree = session.tree
         switch last["kind"] {
         case "page":
@@ -122,7 +152,7 @@ enum NavMemory {
         case .overview:
             return nil
         case .last:
-            guard let id = notebookPages[nb], let page = tree.pages.first(where: { $0.id == id }), sectionNb[page.sectionId] == nb else { return nil }
+            guard let id = notebookPages(session.user?.id)[nb], let page = tree.pages.first(where: { $0.id == id }), sectionNb[page.sectionId] == nb else { return nil }
             return id
         case .first:
             let index = TreeIndex(tree)
@@ -182,16 +212,18 @@ extension Shell {
     /// At launch: the main area last used (Notes reopens its last page or section; Tasks its view; Calendar).
     func restoreLaunchRoute() {
         guard NavMemory.enabled else { return }
-        switch NavMemory.area {
+        let user = NavMemory.launchUser
+        launchUser = user
+        switch NavMemory.area(user) {
         case "tasks":
-            if let list = TaskViewMemory.storedList {
+            if let list = TaskViewMemory.storedList(user) {
                 route = .tasks(list)
                 launchTasks = true
             }
         case "calendar":
             route = .calendar
         default:
-            let last = NavMemory.lastNotes
+            let last = NavMemory.lastNotes(user)
             switch last["kind"] {
             case "page": if let id = last["id"] { route = .page(id); launchCheck = true }
             case "section": if let id = last["id"] { route = .section(id); launchCheck = true }
@@ -202,6 +234,8 @@ extension Shell {
             default: break
             }
         }
+        // Checked once the session is known: someone else signed in since gets their own place.
+        if user != nil { launchCheck = true }
     }
 
     /// Once the tree is known after launch: a page or section reopened from last time that is gone falls back to the overview;
@@ -209,6 +243,14 @@ extension Shell {
     func checkLaunchRoute(_ session: SessionModel) {
         guard launchCheck, let tree = session.tree else { return }
         launchCheck = false
+        if let me = session.user?.id, let was = launchUser, me != was {
+            launchTasks = false
+            notebookId = nil
+            phoneNotebook = nil
+            route = .notes
+            showNotes(session)
+            return
+        }
         switch route {
         case let .page(id):
             if tree.pages.contains(where: { $0.id == id }) {
@@ -230,19 +272,30 @@ extension Shell {
     }
 }
 
-/// The Tasks view last open, on this device: the list, the saved view (if one), how it opened and what is on screen now.
+/// The Tasks view last open, on this device per person: the list, the saved view (if one), how it opened and what is on
+/// screen now. It reopens on switching back to Tasks and after a restart, until another view is picked.
 enum TaskViewMemory {
+    /// The older per-device entry (one JSON with its "user"), read as a fallback.
     static let key = "noteapp.lastTaskView"
+    /// "<user>" → the JSON snapshot.
+    static let byUserKey = "noteapp.lastTaskViewByUser"
 
     /// The list the stored view is on (launch picks the route from it before the session is known).
-    static var storedList: Shell.TaskList? {
-        guard let s = stored?["list"] as? String else { return nil }
+    static func storedList(_ user: String?) -> Shell.TaskList? {
+        guard let s = stored(user)?["list"] as? String else { return nil }
         return Shell.TaskList(rawValue: s)
     }
 
-    private static var stored: [String: Any]? {
-        guard let data = UserDefaults.standard.string(forKey: key)?.data(using: .utf8) else { return nil }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    private static func stored(_ user: String?) -> [String: Any]? {
+        let d = UserDefaults.standard
+        var text = d.string(forKey: key)
+        if let user, let all = d.dictionary(forKey: byUserKey) as? [String: String] {
+            if let mine = all[user] { text = mine } else if !all.isEmpty { text = nil }
+        }
+        guard let data = text?.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if let user, let owner = root["user"] as? String, owner != user { return nil }
+        return root
     }
 
     /// What is saved for the view on screen (also what the screen watches to know when to save).
@@ -258,15 +311,18 @@ enum TaskViewMemory {
         return String(data: data, encoding: .utf8)
     }
 
-    static func save(_ snapshot: String?) {
-        guard NavMemory.enabled, let snapshot else { return }
-        UserDefaults.standard.set(snapshot, forKey: key)
+    static func save(_ snapshot: String?, user: String?) {
+        guard NavMemory.enabled, let snapshot, let user else { return }
+        let d = UserDefaults.standard
+        var all = (d.dictionary(forKey: byUserKey) as? [String: String]) ?? [:]
+        all[user] = snapshot
+        d.set(all, forKey: byUserKey)
     }
 
     /// Put the stored view back on `shell.tv` (and the saved view's id); answers its list, or nil when nothing is stored for
     /// this account.
     static func restore(into shell: Shell, _ session: SessionModel) -> Shell.TaskList? {
-        guard NavMemory.enabled, let root = stored, let user = session.shownUser?.id, root["user"] as? String == user,
+        guard NavMemory.enabled, let user = session.shownUser?.id, let root = stored(user), root["user"] as? String == user,
               let raw = root["list"] as? String, let list = Shell.TaskList(rawValue: raw) else { return nil }
         let opened = ViewQuery(json: root["opened"] as? String ?? "{}")
         let current = ViewQuery(json: root["current"] as? String ?? "{}")

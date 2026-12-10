@@ -5,8 +5,9 @@ using Notivelo.Windows.Views;
 namespace Notivelo.Windows;
 
 /// <summary>Where the app reopens, on this device (OpeningRules; the web's navState.ts / sidebarState.ts): a relaunch opens the last main area (Notes, Tasks,
-/// Calendar), the last Tasks view (its filters, search, group and sort are kept per view already) and the last notebook and page. Each notebook remembers the page
-/// last open in it; picking a notebook opens the page Settings › Opening says (last page, overview or first page). No server prefs store: AppSettings only.</summary>
+/// Calendar), the last Tasks view (its filters, search, group and sort are kept per view already; the saved view open on All tasks too) and the last notebook and page.
+/// Each notebook remembers the page last open in it; picking a notebook opens the page Settings › Opening says (last page, overview or first page). Kept per account
+/// (AppSettings.Place, <see cref="AppSettings.Account"/>). No server prefs store: AppSettings only.</summary>
 public sealed partial class ShellView
 {
     /// <summary>The last notebook and page are put back once the tree is there (the core source loads it in the background).</summary>

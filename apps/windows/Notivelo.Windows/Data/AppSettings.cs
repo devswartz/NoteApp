@@ -52,6 +52,9 @@ internal static class AppSettings
         public string? LastNotebook { get; set; }
         public string? LastPage { get; set; }
         public Dictionary<string, string> NotebookPages { get; set; } = new();
+        /// <summary>The same, per account (account id → <see cref="Place"/>): where each person left off on this device. The flat fields above are what older
+        /// versions kept for the whole device; the first account seen after the update starts from them.</summary>
+        public Dictionary<string, Place> Places { get; set; } = new();
         /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
         public string? NotebookOpening { get; set; }
         /// <summary>The one-time "Welcome to the new Notivelo" sheet (2.0) was dismissed on this device (WelcomeRules).</summary>
@@ -144,8 +147,8 @@ internal static class AppSettings
     public static string? Theme { get => Load().Theme; set { Load().Theme = value; Save(); } }
     public static string? Accent { get => Load().Accent; set { Load().Accent = value; Save(); } }
 
-    public static string? TaskView(string view) => Load().TaskViews.GetValueOrDefault(view);
-    public static void SetTaskView(string view, string json) { Load().TaskViews[view] = json; Save(); }
+    public static string? TaskView(string view) => Mine.TaskViews.GetValueOrDefault(view);
+    public static void SetTaskView(string view, string json) { Mine.TaskViews[view] = json; Save(); }
 
     public static List<string>? TaskOrder(string key) => Load().TaskOrders.TryGetValue(key, out var l) ? new List<string>(l) : null;
     public static void SetTaskOrder(string key, IEnumerable<string> ids) { Load().TaskOrders[key] = ids.ToList(); Save(); }
@@ -185,14 +188,48 @@ internal static class AppSettings
 
     // ---- where the app reopens (written only when it changes: the shell sets these on every redraw) ----
 
-    public static string? LastArea { get => Load().LastArea; set { if (Load().LastArea != value) { Load().LastArea = value; Save(); } } }
-    public static string? LastTaskView { get => Load().LastTaskView; set { if (Load().LastTaskView != value) { Load().LastTaskView = value; Save(); } } }
-    public static string? LastNotebook { get => Load().LastNotebook; set { if (Load().LastNotebook != value) { Load().LastNotebook = value; Save(); } } }
-    public static string? LastPage { get => Load().LastPage; set { if (Load().LastPage != value) { Load().LastPage = value; Save(); } } }
-    public static string? NotebookPage(string notebookId) => Load().NotebookPages.GetValueOrDefault(notebookId);
+    /// <summary>Where one account left off on this device: the main area, the Tasks view (and the saved view open on it, with each view's filters, search, group
+    /// and sort), the notebook and page, and the page last open in each notebook (so per workspace: a notebook is in one). The Tasks view is not split further by
+    /// workspace: it spans the workspaces picked in its chips, and opening a page in another workspace must not change where Tasks reopens.</summary>
+    public sealed class Place
+    {
+        public string? LastArea { get; set; }
+        public string? LastTaskView { get; set; }
+        public string? LastSavedView { get; set; }
+        public string? LastNotebook { get; set; }
+        public string? LastPage { get; set; }
+        public Dictionary<string, string> NotebookPages { get; set; } = new();
+        public Dictionary<string, string> TaskViews { get; set; } = new();
+    }
+
+    /// <summary>The signed-in account (set by the shell when it starts): the <see cref="Place"/> read and written ("" when no account is known: the sample data).</summary>
+    public static string Account { get; set; } = "";
+
+    private static Place Mine
+    {
+        get
+        {
+            var d = Load();
+            if (d.Places.TryGetValue(Account, out var p)) return p;
+            // the first account after the update starts from what the device kept for everyone
+            p = d.Places.Count == 0
+                ? new Place { LastArea = d.LastArea, LastTaskView = d.LastTaskView, LastNotebook = d.LastNotebook, LastPage = d.LastPage, NotebookPages = new(d.NotebookPages), TaskViews = new(d.TaskViews) }
+                : new Place();
+            d.Places[Account] = p;
+            return p;
+        }
+    }
+
+    public static string? LastArea { get => Mine.LastArea; set { var m = Mine; if (m.LastArea != value) { m.LastArea = value; Save(); } } }
+    public static string? LastTaskView { get => Mine.LastTaskView; set { var m = Mine; if (m.LastTaskView != value) { m.LastTaskView = value; Save(); } } }
+    /// <summary>The saved view open on All tasks (null: none), so it reopens after a restart.</summary>
+    public static string? LastSavedView { get => Mine.LastSavedView; set { var m = Mine; if (m.LastSavedView != value) { m.LastSavedView = value; Save(); } } }
+    public static string? LastNotebook { get => Mine.LastNotebook; set { var m = Mine; if (m.LastNotebook != value) { m.LastNotebook = value; Save(); } } }
+    public static string? LastPage { get => Mine.LastPage; set { var m = Mine; if (m.LastPage != value) { m.LastPage = value; Save(); } } }
+    public static string? NotebookPage(string notebookId) => Mine.NotebookPages.GetValueOrDefault(notebookId);
     public static void SetNotebookPage(string notebookId, string pageId)
     {
-        var d = Load().NotebookPages;
+        var d = Mine.NotebookPages;
         if (d.TryGetValue(notebookId, out var was) && was == pageId) return;
         d[notebookId] = pageId;
         Save();
