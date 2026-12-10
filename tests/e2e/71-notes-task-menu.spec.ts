@@ -25,7 +25,7 @@ async function taskMenu(page: Page, item: string | RegExp) {
 }
 
 test.describe('notes: the Task menu', () => {
-  test('Select tasks: select boxes on every line, clicks pick lines, Complete completes them, Esc ends it', async ({ page, context, request }) => {
+  test('Select tasks: no select boxes, round ticks stay, clicks anywhere pick lines, Complete completes them, Esc ends it', async ({ page, context, request }) => {
     const user = await createUser(request, 'Sela Select');
     const { pageId } = await createPage(request, user, { page: 'Launch' });
     await signInContext(context, user);
@@ -36,12 +36,20 @@ test.describe('notes: the Task menu', () => {
     await taskMenu(page, 'Select tasks');
     const bar = page.getByRole('toolbar', { name: 'Selected tasks' });
     await expect(bar).toContainText('Click tasks to select them');
-    await expect(taskRef(page, 'Beta').getByRole('checkbox', { name: 'Select task' })).toBeVisible();
+    // Suggestions spec "Selectable Task": no select box; the round tick stays as it is and the line shows the pointer.
+    await expect(page.getByRole('checkbox', { name: 'Select task' })).toHaveCount(0);
+    await expect(taskRef(page, 'Beta').locator('.task-check')).toBeVisible();
+    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('cursor', 'pointer');
 
-    // A click on a line (its title, not only its box) picks it, and nothing gets typed or completed.
+    // A click anywhere on a line (its title, even its tick) picks it, and nothing gets typed or completed.
     await taskRef(page, 'Alpha').locator('.task-ref-title').click();
     await taskRef(page, 'Gamma').locator('.task-ref-title').click();
+    await taskRef(page, 'Beta').locator('.task-check').click();
+    await expect(taskRef(page, 'Beta')).toHaveClass(/is-picked/);
+    await taskRef(page, 'Beta').locator('.task-check').click(); // a second click unpicks it
+    await expect(taskRef(page, 'Beta')).not.toHaveClass(/is-picked/);
     await expect(bar).toContainText('2 tasks');
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/web-page-select-mode.png` });
     await expect(taskRef(page, 'Alpha')).toHaveClass(/is-picked/);
     await expect(taskRef(page, 'Beta')).not.toHaveClass(/is-picked/);
     await expect(page.locator('.task-ref-title:focus')).toHaveCount(0);

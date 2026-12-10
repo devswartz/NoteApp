@@ -510,7 +510,7 @@
 /* Phones (selection mode): a round check in place of the tick, like the Tasks page. */
 @media (max-width: 760px) {
   .task-ref-pick, .task-ref.has-notes > .task-ref-inner > .task-ref-pick { position: static; flex: none; border-radius: 50%; width: 22px; height: 22px; margin-top: 4px; }
-  .task-ref.is-selecting > .task-ref-inner > .task-check { display: none; }
+  .task-ref.is-selecting:not(.is-select-mode) > .task-ref-inner > .task-check { display: none; }
   .task-ref-inner .task-ref-open.task-ref-add-subtask { display: none; } /* the task panel has Subtasks; the line stays short */
 }
 .task-ref-more, .task-ref-add-subtask { opacity: 0; }
@@ -556,9 +556,17 @@
 .note-bulk-done { margin-left: 6px; }
 .note-bulk-bar.is-empty .bulk-count { font-weight: 500; color: var(--text-2); }
 
-/* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line has its select box; a click or
-   tap anywhere on the line toggles it (its title, tick and chips don't take the press: TaskRef.tsx). */
+/* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line looks selectable and the only
+   thing a click or tap does is pick or unpick the line (TaskRef.tsx); nothing in it (title, tick, chips, buttons) takes
+   the press, and there is no select box: a picked line shows the accent wash, its round tick stays a round tick. */
 .task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner .task-ref-title { cursor: pointer; }
+.task-ref.is-select-mode > .task-ref-inner * { cursor: pointer !important; }
+/* The tick doesn't hint "complete" (no check on hover); the line's own controls stay hidden, as when not hovered. */
+.task-ref.is-select-mode .task-check:not(.is-done):hover { color: transparent; }
+.task-ref.is-select-mode > .task-ref-inner > .drag-handle,
+.task-ref.is-select-mode > .task-ref-inner .task-ref-open { visibility: hidden; }
+@media (hover: hover) { .task-ref.is-select-mode > .task-ref-inner:hover { background: var(--bg-hover); } }
+.task-ref.is-select-mode.is-picked > .task-ref-inner, .task-ref.is-select-mode.is-picked > .task-ref-inner:hover { background: var(--accent-soft); }
 .task-ref.is-select-mode > .task-ref-inner .task-ref-title { user-select: none; -webkit-user-select: none; caret-color: transparent; }
 @media (hover: none), (max-width: 760px) {
   .task-ref.is-select-mode > .task-ref-inner { min-height: 44px; -webkit-tap-highlight-color: transparent; }

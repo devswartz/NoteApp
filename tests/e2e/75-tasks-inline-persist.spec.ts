@@ -38,6 +38,14 @@ test('row items act in place; only the open button (or empty space) opens the pa
   await ribbon(page).getByRole('button', { name: 'Select tasks' }).click();
   const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
   await expect(bar).toContainText('Click tasks to select them');
+  // Suggestions spec "Selectable Task": no select box in select mode; the round tick stays and the row shows the pointer.
+  await expect(page.locator('.task-row .task-select')).toHaveCount(0);
+  await expect(taskRow(page, 'Inline A').locator('.task-check')).toBeVisible();
+  await expect(taskRow(page, 'Inline A')).toHaveCSS('cursor', 'pointer');
+  await taskRow(page, 'Inline B').click();
+  await expect(taskRow(page, 'Inline B')).toHaveClass(/\bis-selected\b/);
+  await taskRow(page, 'Inline B').click(); // a second click unpicks it
+  await expect(taskRow(page, 'Inline B')).not.toHaveClass(/\bis-selected\b/);
   await taskRow(page, 'Inline A').locator('.task-title').click({ force: true });
   await taskRow(page, 'Inline C').locator('.chip-due').click({ force: true });
   await expect(bar).toContainText('2 selected');

@@ -22,6 +22,9 @@ test('phone: Select tasks from the page menu, taps toggle lines, Done ends it', 
   await page.getByRole('menuitem', { name: 'Select tasks' }).tap();
   const bar = page.getByRole('toolbar', { name: 'Selected tasks' });
   await expect(bar).toContainText('Tap tasks to select');
+  // No select box: the round tick stays in place (Suggestions spec "Selectable Task").
+  await expect(page.getByRole('checkbox', { name: 'Select task' })).toHaveCount(0);
+  await expect(taskRef(page, 'Pharmacy').locator('.task-check')).toBeVisible();
 
   await taskRef(page, 'Pharmacy').locator('.task-ref-title').tap();
   await expect(bar).toContainText('1 task');
