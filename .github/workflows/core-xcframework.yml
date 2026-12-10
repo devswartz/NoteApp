@@ -1,0 +1,156 @@
+name: Core XCFramework
+# Builds the NotiveloCore Swift package (crates/nv-core/build-xcframework.sh: the static-library XCFramework for iOS device,
+# iOS simulator and macOS arm64 + x86_64, the uniffi Swift bindings and third-party-notices.json) on the self-hosted Mac mini,
+# and publishes it for Xcode Cloud, which builds the Apple apps without any Rust (apps/apple/ci_scripts/ci_post_clone.sh,
+# docs/rewrite/xcode-cloud.md).
+#
+# Storage: one prerelease, tag `notivelo-core` (never "latest", so the Mac updater and the release pages are not affected),
+# with two assets per package: <key>.tar.gz (target/apple/NotiveloCore) and <key>.tar.gz.sha256. <key> is
+# scripts/core-hash.sh: a hash of crates/, Cargo.*, the toolchain and the notices inputs, so a commit that leaves those alone
+# reuses the package of an earlier commit. A key that is already published is not built again. The newest KEEP packages stay;
+# older ones are deleted.
+#
+# Security: this repository is public and the runner is a persistent machine on the home network, so the job runs only for
+# pushes to rewrite/native and main (people with write access) and by hand; never for pull requests or forks.
+on:
+  push:
+    branches: [rewrite/native, main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'scripts/notices.mjs'
+      - 'scripts/licence-policy.json'
+      - 'scripts/licence-texts/**'
+      - 'scripts/core-hash.sh'
+      - 'apps/apple/project.yml'
+      - '.github/workflows/core-xcframework.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and upload again even if this key is already published
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # the notivelo-core release and its assets
+
+# One build at a time on the Mac mini (one persistent target/). A newer push replaces a run that is still waiting.
+concurrency:
+  group: core-xcframework
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE_TAG: notivelo-core
+  KEEP: '10'
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  core:
+    name: NotiveloCore package
+    runs-on: [self-hosted, macOS, notivelo-rust]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Key
+        run: |
+          KEY="$(bash scripts/core-hash.sh)"
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+          echo "RUSTUP_TOOLCHAIN=$(bash scripts/core-hash.sh --toolchain)" >> "$GITHUB_ENV"
+          echo "Package key $KEY"
+          bash scripts/core-hash.sh --inputs | head -n 3
+
+      - name: Release
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "NotiveloCore packages (CI, for Xcode Cloud)" \
+              --notes "Built by .github/workflows/core-xcframework.yml and downloaded by apps/apple/ci_scripts/ci_post_clone.sh. Not a release of the app."
+          fi
+
+      - name: Already published?
+        id: published
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" != "true" ] && gh release view "$RELEASE_TAG" --json assets -q '.assets[].name' | grep -qxF "$KEY.tar.gz.sha256"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$KEY is already published; nothing to build."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # target/ lives outside the checkout, so actions/checkout's clean (git clean -ffdx) cannot wipe it and incremental
+      # Rust builds carry over (only the symlink is removed and made again).
+      - name: Persistent target
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          CACHE="${NV_CORE_TARGET_DIR:-$HOME/.cache/notivelo-core/target}"
+          mkdir -p "$CACHE"
+          if [ -e target ] && [ ! -L target ]; then rm -rf target; fi
+          ln -sfn "$CACHE" target
+          echo "target -> $CACHE ($(du -sh "$CACHE" | cut -f1))"
+
+      - name: Tools
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          xcodebuild -version
+          rustup toolchain list | grep -q "^$RUSTUP_TOOLCHAIN" || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo --version
+          node --version
+
+      - name: Build the core
+        if: steps.published.outputs.skip != 'true'
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: Check the package
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          P=target/apple/NotiveloCore
+          for f in Package.swift Sources/NotiveloCore/nv_core.swift third-party-notices.json nv_coreFFI.xcframework/Info.plist; do
+            test -e "$P/$f" || { echo "::error::$P/$f is missing"; exit 1; }
+          done
+          ls "$P/nv_coreFFI.xcframework"
+          MAC="$(ls "$P"/nv_coreFFI.xcframework/macos-*/libnv_core.a)"
+          ARCHS="$(lipo -archs "$MAC")"
+          echo "macOS library: $ARCHS"
+          case "$ARCHS" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::the macOS library is not arm64 + x86_64"; exit 1 ;; esac
+
+      - name: Upload
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          OUT="$RUNNER_TEMP/core-upload"
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          # COPYFILE_DISABLE: no AppleDouble ._ files in the archive.
+          COPYFILE_DISABLE=1 tar -czf "$OUT/$KEY.tar.gz" -C target/apple NotiveloCore
+          (cd "$OUT" && shasum -a 256 "$KEY.tar.gz" > "$KEY.tar.gz.sha256")
+          ls -l "$OUT"
+          # The .sha256 goes last: Xcode Cloud waits for it, so the archive is complete when it appears.
+          gh release upload "$RELEASE_TAG" "$OUT/$KEY.tar.gz" --clobber
+          gh release upload "$RELEASE_TAG" "$OUT/$KEY.tar.gz.sha256" --clobber
+          rm -rf "$OUT"
+          echo "::notice::Published $KEY ($GITHUB_SHA)."
+
+      # Keep the newest KEEP packages (by upload time); delete older ones and any stray checksum files.
+      - name: Prune old packages
+        if: always()
+        run: |
+          NAMES="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" \
+            --jq '.assets | sort_by(.created_at) | reverse | .[].name')"
+          KEEP_LIST="$(echo "$NAMES" | grep '\.tar\.gz$' | head -n "$KEEP" || true)"
+          echo "$NAMES" | while read -r NAME; do
+            [ -n "$NAME" ] || continue
+            BASE="${NAME%.sha256}"
+            if ! echo "$KEEP_LIST" | grep -qxF "$BASE"; then
+              echo "Deleting $NAME"
+              gh release delete-asset "$RELEASE_TAG" "$NAME" -y
+            fi
+          done

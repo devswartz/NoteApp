@@ -16,7 +16,8 @@ packages:
 
 settings:
   base:
-    # Prototype builds go to TestFlight as 1.99.x (docs/rewrite/PLAN.md); CI passes the real numbers.
+    # Prototype builds go to TestFlight as 1.99.x (docs/rewrite/PLAN.md); CI passes the real numbers. Xcode Cloud's
+    # ci_scripts/ci_post_clone.sh rewrites these two lines as they are written here, so keep their exact form.
     MARKETING_VERSION: "1.99.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
