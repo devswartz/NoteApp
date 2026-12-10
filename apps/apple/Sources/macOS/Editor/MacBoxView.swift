@@ -523,9 +523,14 @@ final class MacBoxView: NSTextView, EditorTarget {
         foldOverlay.autoresizingMask = [.width, .height]
         foldOverlay.color = palette.textMuted
         foldOverlay.arrows = arrows
+        foldOverlay.arrowRects = { [weak self] in
+            guard let self, !self.inSelectMode else { return [] }
+            return self.controlRects()
+        }
         foldOverlay.needsDisplay = true
-        // The controls moved with the layout: their arrow-cursor rects (`resetCursorRects`) follow.
+        // The controls moved with the layout: their arrow-cursor rects (`resetCursorRects`, here and on the overlay) follow.
         window?.invalidateCursorRects(for: self)
+        window?.invalidateCursorRects(for: foldOverlay)
     }
 
     /// The task whose fold arrow is at `p` (view coordinates).
@@ -595,10 +600,17 @@ final class MacBoxView: NSTextView, EditorTarget {
         // Selection mode: task lines show the pointing hand (a click picks the line, it doesn't place a caret); the rest of the box
         // keeps the I-beam.
         let bands = inSelectMode ? taskBands() : []
+        // The overlay's arrow rects go when selection mode comes on (task lines get the pointing hand) and back when it ends.
+        if foldOverlay.shownSelect != inSelectMode { window?.invalidateCursorRects(for: foldOverlay) }
         guard !bands.isEmpty else {
-            if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
-            // The controls drawn into the text are buttons, not text: the arrow (added last, so it wins over the I-beam).
-            for r in controlRects() { addCursorRect(r, cursor: .arrow) }
+            // The controls drawn into the text are buttons, not text: the arrow. The I-beam goes round them, never under them:
+            // AppKit doesn't say which of two overlapping cursor rects wins, and NSTextView's own (`super`, the I-beam over the
+            // whole visible rect, gutters and fold arrows included) won on real Macs.
+            let visible = visibleRect
+            let controls = controlRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            let text = isEditable ? visible : boxRect.intersection(visible)
+            if !text.isNull { for r in Self.cursorBands(text, minus: controls) { addCursorRect(r, cursor: .iBeam) } }
+            for r in controls { addCursorRect(r, cursor: .arrow) }
             return
         }
         var y = boxRect.minY
@@ -638,16 +650,67 @@ final class MacBoxView: NSTextView, EditorTarget {
         return rects
     }
 
+    /// `region` without `holes`, as rects that don't overlap: the bands between the holes' top and bottom edges, each less
+    /// the holes crossing it.
+    static func cursorBands(_ region: CGRect, minus holes: [CGRect]) -> [CGRect] {
+        guard !region.isEmpty else { return [] }
+        let hs = holes.map { $0.intersection(region) }.filter { !$0.isNull && !$0.isEmpty }
+        guard !hs.isEmpty else { return [region] }
+        let ys = Set(hs.flatMap { [$0.minY, $0.maxY] } + [region.minY, region.maxY]).sorted()
+        var out: [CGRect] = []
+        for (y0, y1) in zip(ys, ys.dropFirst()) where y1 > y0 {
+            let xs = hs.filter { $0.minY < y1 && $0.maxY > y0 }.map { ($0.minX, $0.maxX) }.sorted { $0.0 < $1.0 }
+            var x = region.minX
+            for (a, b) in xs {
+                if a > x { out.append(CGRect(x: x, y: y0, width: a - x, height: y1 - y0)) }
+                x = max(x, b)
+            }
+            if region.maxX > x { out.append(CGRect(x: x, y: y0, width: region.maxX - x, height: y1 - y0)) }
+        }
+        return out
+    }
+
+    /// A drawn control (fold arrow, task circle, chip, checklist box, picture or file card) is at `p` (view coordinates):
+    /// the same hit tests the canvas's click handling uses (`MacCanvasView.boxMouseDown`), and the cursor rects.
+    private func overControl(_ p: CGPoint) -> Bool {
+        foldTask(at: p) != nil || taskCircle(at: p) != nil || taskChip(at: p) != nil || checkbox(at: p) != nil
+            || mediaItem(at: p) != nil || controlRects().contains { $0.contains(p) }
+    }
+
     /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
     /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls.
     private func ownCursor(at p: CGPoint) -> NSCursor? {
         if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
-        return controlRects().contains { $0.contains(p) } ? .arrow : nil
+        return overControl(p) ? .arrow : nil
+    }
+
+    /// The box's own pointer tracking: mouse moves and cursor updates reach this view whether or not it is the first
+    /// responder (NSTextView only tracks its own I-beam, and sends moves to the first responder: the title's field editor
+    /// while a task title is edited).
+    private var cursorTracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let cursorTracking { removeTrackingArea(cursorTracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        cursorTracking = area
+    }
+
+    /// Sets `cursor`, and again once the event is handled: whatever sees the event after the box (NSTextView's own
+    /// tracking, the field editor as first responder, the window's cursor rects) may set the I-beam on its way out.
+    private func hold(_ cursor: NSCursor) {
+        cursor.set()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window else { return }
+            let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if self.visibleRect.contains(p), self.ownCursor(at: p) === cursor { cursor.set() }
+        }
     }
 
     override func mouseMoved(with event: NSEvent) {
         if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
-            c.set()
+            hold(c)
             return
         }
         super.mouseMoved(with: event)
@@ -655,7 +718,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func cursorUpdate(with event: NSEvent) {
         if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
-            c.set()
+            hold(c)
             return
         }
         super.cursorUpdate(with: event)
@@ -1621,12 +1684,28 @@ private final class TitleDelegate: NSObject, NSTextFieldDelegate {
 extension MacBoxView: PickBox {}
 
 /// Draws the task fold arrows over the box's text (`MacBoxView.syncFolds`); never takes the mouse (the box answers it).
+/// As the box's topmost subview (over NSTextView's own text subviews and the title field) it also carries the arrow
+/// cursor over the drawn controls, so no I-beam rect lies above them.
 private final class FoldArrowsView: NSView {
     var arrows: [(point: CGPoint, collapsed: Bool)] = []
     var color: NSColor = .secondaryLabelColor
+    /// The drawn controls, in the box's coordinates (none in selection mode).
+    var arrowRects: () -> [CGRect] = { [] }
+    /// Selection mode was on when the cursor rects were last set.
+    private(set) var shownSelect = false
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func resetCursorRects() {
+        guard let box = superview as? MacBoxView else { return }
+        shownSelect = box.inSelectMode
+        let visible = visibleRect
+        for r in arrowRects() {
+            let local = convert(r, from: box).intersection(visible)
+            if !local.isNull, !local.isEmpty { addCursorRect(local, cursor: .arrow) }
+        }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         for a in arrows {
