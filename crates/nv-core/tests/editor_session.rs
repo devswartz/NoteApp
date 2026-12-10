@@ -1794,3 +1794,32 @@ fn a_line_dropped_mid_list_goes_under_the_line_above() {
     assert_eq!((g.gap, g.hovered), (1, 0));
     assert_eq!(line_drop_pick(vec![25.6, 0.0], 25.6, -100.0), Some(1));
 }
+
+#[test]
+fn undo_and_redo_put_the_caret_where_the_change_was() {
+    // The caret is moved (a click at the box's end) before typing: undo puts it back there, not
+    // at the box's start where the session opened it.
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    let end = s.text_for_view().encode_utf16().count() as u32;
+    s.set_view_selection(end, end);
+    let at = s.state().selection;
+    for c in "abc".chars() {
+        s.insert_text(c.to_string());
+    }
+    let typed = s.state().selection;
+    assert!(s.undo());
+    assert_eq!(s.state().selection, at);
+    assert!(s.redo());
+    assert_eq!(s.state().selection, typed);
+
+    // Moved again, then a Backspace: undo brings the character back with the caret after it.
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.set_view_selection(end, end);
+    let at = s.state().selection;
+    assert!(s.key("Backspace".into()));
+    let deleted = s.state().selection;
+    assert!(s.undo());
+    assert_eq!(s.state().selection, at);
+    assert!(s.redo());
+    assert_eq!(s.state().selection, deleted);
+}

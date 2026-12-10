@@ -64,6 +64,12 @@ internal sealed partial class BoxTextView : UserControl
 
     public double LaidOutHeight => _height;
 
+    /// <summary>The session's revision (moves with every change of its text or selection): the page's undo finds the box it changed by it.</summary>
+    public ulong SessionRevision
+    {
+        get { try { return _disposed ? 0 : _session.Revision(); } catch (Exception) { return 0; } }
+    }
+
     /// <summary>Lay the box out for a content width (the box minus padding and border).</summary>
     public void SetWidth(double w)
     {
