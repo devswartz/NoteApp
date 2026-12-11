@@ -118,8 +118,11 @@ struct PageScreen: View {
     private func pageColumns(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                PageTopBar(meta: meta, palette: palette, status: status, taskCount: taskCount, phone: phone,
-                           people: session.preview ? shell.presenceList(session) : (live?.people ?? []))
+                // "Page not found" shows only its message, not Saved, Tasks, Comments and Share (audit #72).
+                if !pageMissing(snapshot) {
+                    PageTopBar(meta: meta, palette: palette, status: status, taskCount: taskCount, phone: phone,
+                               people: session.preview ? shell.presenceList(session) : (live?.people ?? []))
+                }
                 canvasLayers(snapshot, palette)
             }
             if comments.open && !phone { CommentsPanel(palette: theme.chrome, phone: false) }
@@ -127,6 +130,14 @@ struct PageScreen: View {
         .overlay(alignment: .bottom) {
             if comments.open && phone { CommentsPanel(palette: theme.chrome, phone: true, maxHeight: mainScreenSize.height * 0.55) }
         }
+    }
+
+    /// The page can't be shown: gone, or a share that ended (the same cases as `content`'s "not found").
+    private func pageMissing(_ snapshot: PageSnapshot?) -> Bool {
+        guard snapshot == nil else { return false }
+        if let sample, case .failure = sample.page { return true }
+        if let live, case .ended = live.state { return true }
+        return false
     }
 
     private func locksChanged(_ open: Bool) {
