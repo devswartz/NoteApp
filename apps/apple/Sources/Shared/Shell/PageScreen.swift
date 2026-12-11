@@ -66,14 +66,7 @@ struct PageScreen: View {
             openPage()
             session.checkTaskModel()
         }
-        #if os(macOS)
-        // Find in page (⌘F), over the page's top right.
-        .overlay(alignment: .topTrailing) {
-            if PageFind.shared.open { PageFindBar().coversCanvas() }
-        }
-        .onChange(of: pageId) { _, _ in PageFind.shared.close() }
-        .onDisappear { PageFind.shared.close() }
-        #endif
+        .modifier(PageFindLayer(pageId: pageId))
         // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
         .overlay(alignment: .bottom) {
             let nt = NoteTasks.shared
@@ -664,5 +657,23 @@ struct SectionScreen: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Find in page (⌘F, Mac): the find bar over the page's top right; it closes when another page opens. Nothing elsewhere.
+private struct PageFindLayer: ViewModifier {
+    let pageId: String
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .overlay(alignment: .topTrailing) {
+                if PageFind.shared.open { PageFindBar().coversCanvas() }
+            }
+            .onChange(of: pageId) { _, _ in PageFind.shared.close() }
+            .onDisappear { PageFind.shared.close() }
+        #else
+        content
+        #endif
     }
 }

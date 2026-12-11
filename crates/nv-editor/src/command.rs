@@ -146,9 +146,7 @@ impl Editor {
                 ),
                 None => false,
             },
-            "setImageAlt" => {
-                self.set_image_alt(a["pos"].as_u64().map(|p| p as usize), s(a, "alt"))
-            }
+            "setImageAlt" => self.set_image_alt(a["pos"].as_u64().map(|p| p as usize), s(a, "alt")),
             // Beyond the suite's vocabulary: what the views call from menus and the ribbon.
             "convertToTask" => self.convert_to_task(),
             "indent" => self.tab(),
