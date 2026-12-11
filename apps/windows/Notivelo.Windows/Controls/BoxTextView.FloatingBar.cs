@@ -30,6 +30,8 @@ internal sealed partial class BoxTextView
         var from = SelFrom(r.View); var to = SelTo(r.View);
         if (to <= from) { HideFloatingBar(); return; }
         var act = r.Active;
+        // not over a selected picture or file card, nor in a code block (the web's bubble menu; Mac audit #59)
+        if (act.InCode || act.Block == "codeBlock" || SelectedMedia() is not null) { HideFloatingBar(); return; }
         var sig = $"{from}-{to}|{act.Block}{act.HeadingLevel}{act.InQuote}|{string.Join(",", act.Marks.Select(m => (int)m.Kind))}|{ActualTheme}";
         if (sig == _barSig && _bar is { IsOpen: true }) return;
         _barSig = sig;

@@ -28,6 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -137,8 +141,8 @@ private fun Header(
                 Spacer(Modifier.width(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TodayButton { show(today, cal.mode) }
-                    ChevronButton(Ic.chevronLeft) { show(CalendarGrid.step(cursor, cal.mode, -1), cal.mode) }
-                    ChevronButton(Ic.chevronRight) { show(CalendarGrid.step(cursor, cal.mode, 1), cal.mode) }
+                    ChevronButton(Ic.chevronLeft, stringResource(R.string.common_previous)) { show(CalendarGrid.step(cursor, cal.mode, -1), cal.mode) }
+                    ChevronButton(Ic.chevronRight, stringResource(R.string.common_next)) { show(CalendarGrid.step(cursor, cal.mode, 1), cal.mode) }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -197,8 +201,8 @@ private fun TodayButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChevronButton(icon: Int, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).tappable(onClick), contentAlignment = Alignment.Center) { LIcon(icon, 18.dp, pal().text2) }
+private fun ChevronButton(icon: Int, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(32.dp).tappable(onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { LIcon(icon, 18.dp, pal().text2) }
 }
 
 /** The web's `Segmented`: a grey track with the chosen item raised. */

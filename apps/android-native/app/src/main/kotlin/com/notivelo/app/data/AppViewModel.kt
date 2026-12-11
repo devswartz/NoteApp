@@ -699,6 +699,9 @@ class AppViewModel(
 
     private var undoSteps: List<Pair<String, TaskChanges>> = emptyList()
 
+    /** The "Text box deleted" toast's Undo: the boxes back (the page's undo) and their tasks out of the Trash (Mac audit #84). */
+    private var boxUndo: (() -> Unit)? = null
+
     override fun toggleSelect(id: String) {
         _state.update { it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id) }
     }
@@ -721,6 +724,7 @@ class AppViewModel(
         val s = _state.value
         if (ids.isEmpty()) return
         taskUndo = null
+        boxUndo = null
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
         _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
         for (id in ids) updateTask(id, changes)
@@ -737,14 +741,18 @@ class AppViewModel(
         undoSteps = emptyList()
         val tu = taskUndo
         taskUndo = null
+        val bu = boxUndo
+        boxUndo = null
         _state.update { it.copy(undoLabel = null) }
         if (tu != null) taskModel.undo(tu)
+        if (bu != null) bu()
         for ((id, c) in steps) updateTask(id, c)
     }
 
     override fun clearUndo() {
         undoSteps = emptyList()
         taskUndo = null
+        boxUndo = null
         _state.update { it.copy(undoLabel = null) }
     }
 
@@ -757,6 +765,7 @@ class AppViewModel(
         }
         undoSteps = emptyList()
         taskUndo = undo
+        boxUndo = null
         _state.update { it.copy(undoLabel = text) }
     }
 
@@ -801,18 +810,30 @@ class AppViewModel(
         }
     }
 
-    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
+    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras, another: Boolean) {
         val s = _state.value
+        // Opened on a page (Q, the palette): the task goes on that page, in its workspace, and follows the page's audience.
+        val pageId = s.quickAdd?.pageId?.takeIf { s.workspaceOfPage(it) != null }
         // A standalone task: the workspace picked in the sheet, else the single workspace chip, else the default workspace.
-        val ws = extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
+        val ws = pageId?.let { s.workspaceOfPage(it) } ?: extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
         val team = extras.teamId.takeIf { extras.audience == com.notivelo.core.TaskAudience.TEAM }
         val audience = if (extras.audience == com.notivelo.core.TaskAudience.TEAM && team == null) com.notivelo.core.TaskAudience.PRIVATE else extras.audience
         viewModelScope.launch {
             try {
-                val made = blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
-                _state.update { it.copy(quickAdd = null, taskInfo = it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience))) }
+                val made = if (pageId != null) {
+                    blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, dueDate, pageId) }
+                } else {
+                    blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
+                }
+                // "Add another" (Ctrl+Enter) keeps the dialog open for the next one.
+                _state.update {
+                    it.copy(
+                        quickAdd = if (another) it.quickAdd else null,
+                        taskInfo = if (pageId != null) it.taskInfo else it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience)),
+                    )
+                }
                 setTasks { list -> list + made }
                 extras.changesFor(made)?.let { updateTask(made.id, it) }
                 loadTaskExtras(ws)
@@ -984,6 +1005,7 @@ class AppViewModel(
         val offerUndo = done && _state.value.details[id]?.recurrence == null
         if (offerUndo) {
             undoSteps = listOf(id to TaskChanges(done = false))
+            boxUndo = null
             _state.update { it.copy(undoLabel = "Task completed") }
         }
         viewModelScope.launch {
@@ -1055,7 +1077,20 @@ class AppViewModel(
     }
 
     override fun newTask(dueDate: String?) {
-        _state.update { it.copy(quickAdd = QuickAddState(dueDate)) }
+        _state.update { it.copy(quickAdd = QuickAddState(dueDate, pageId = quickAddPage(it))) }
+    }
+
+    override fun newTaskIn(group: QuickAddState) {
+        _state.update { it.copy(quickAdd = group.copy(pageId = null)) }
+    }
+
+    /** The page on screen that a new task goes on (the web's `openQuickAdd({ pageId })`): none off Notes, or on a page you only view. */
+    private fun quickAddPage(s: AppState): String? {
+        if (s.tab != Tab.Notes || s.settings != null || s.membersScreen != null) return null
+        val page = s.pageId?.let { id -> s.tree?.pages?.firstOrNull { it.id == id } } ?: return null
+        val notebook = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId
+        if (s.workspaceNamed(s.workspaceOfPage(page.id))?.role == "viewer" || !s.canEdit(notebook)) return null
+        return page.id
     }
 
     override fun closeQuickAdd() {
@@ -1191,13 +1226,14 @@ class AppViewModel(
 
     override fun addQuickTask(text: String) {
         val s = _state.value
-        val ws = s.newTaskWorkspaceId ?: return
+        val pageId = s.quickAdd?.pageId?.takeIf { s.workspaceOfPage(it) != null }
+        val ws = pageId?.let { s.workspaceOfPage(it) } ?: s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
         val due = s.quickAdd?.dueDate
         viewModelScope.launch {
             try {
-                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, null) }
+                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, pageId) }
                 _state.update { it.copy(quickAdd = null) }
                 setTasks { list -> list + made }
                 loadTaskExtras(ws)
@@ -1995,8 +2031,33 @@ class AppViewModel(
                     while (p != null) { if (p in taskIds) { under = true; break }; p = parent[p] }
                     if (!under) deleteTask(id)
                 }
+                offerBoxUndo(ids.size, taskIds)
             }
         }
+    }
+
+    /**
+     * The toast after a box delete, with Undo (the web's "Text box deleted"; Mac audit #84): the page's undo brings the boxes back with
+     * their lines (one step per box), and their tasks come back from the Trash without placing their lines again (`restoreTasksKeepLines`).
+     */
+    private fun offerBoxUndo(count: Int, taskIds: List<String>) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        undoSteps = emptyList()
+        taskUndo = null
+        boxUndo = {
+            viewModelScope.launch {
+                if (_state.value.pageId == pid && handle === h) {
+                    blocking { repeat(count) { try { h.undo() } catch (e: Exception) { } } }
+                    reloadPage(pid)
+                }
+                if (taskIds.isNotEmpty()) {
+                    try { blocking { backend.restoreTasksKeepLines(taskIds) } } catch (e: Exception) { }
+                    refreshTasks()
+                }
+            }
+        }
+        _state.update { it.copy(undoLabel = if (count == 1) "Text box deleted" else "$count text boxes deleted") }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {

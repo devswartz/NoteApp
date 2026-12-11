@@ -67,6 +67,28 @@ public static class Left9Rules
     }
 
     /// <summary>The page one place up (-1) or down (+1) in the list; the same list when it can't move.</summary>
+    /// <summary>A page dropped on the Favourites (the web's favourites drop target): before or after <paramref name="targetId"/>, or at the end when there is no target
+    /// (the group's heading) or it isn't in the list. A page already pinned moves; a new one is added.</summary>
+    public static List<string> PlaceFavourite(IEnumerable<string> list, string pageId, string? targetId, bool after)
+    {
+        if (pageId == targetId) return list.ToList();
+        var l = list.Where(x => x != pageId).ToList();
+        var i = targetId is null ? -1 : l.IndexOf(targetId);
+        l.Insert(i < 0 ? l.Count : after ? i + 1 : i, pageId);
+        return l;
+    }
+
+    /// <summary>The pages panel's sort (the web's pageSort): "title" by title ("Untitled" for none, in the user's language order), "updated" by the order of
+    /// <paramref name="lastEdited"/> (newest first; pages not in it keep their order after those), else the section's own (manual) order.</summary>
+    public static IReadOnlyList<PageSummary> SortPages(IReadOnlyList<PageSummary> pages, string sort, IReadOnlyList<string> lastEdited)
+    {
+        static string Title(PageSummary p) => p.Title.Length == 0 ? "Untitled" : p.Title;
+        if (sort == "title") return pages.OrderBy(Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (sort != "updated") return pages;
+        var rank = lastEdited.Select((id, i) => (id, i)).GroupBy(x => x.id).ToDictionary(g => g.Key, g => g.First().i);
+        return pages.Select((p, i) => (p, i)).OrderBy(x => rank.TryGetValue(x.p.Id, out var r) ? r : int.MaxValue).ThenBy(x => x.i).Select(x => x.p).ToList();
+    }
+
     public static List<string> MoveFavourite(IEnumerable<string> list, string pageId, int step)
     {
         var l = list.ToList();

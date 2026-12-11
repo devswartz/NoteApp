@@ -86,10 +86,11 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
     }
     val accent = pal().accent
     val ringFill = pal().bg
+    val canAdd = canAddTasks(state)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
         for ((gi, g) in blocks.withIndex()) {
             val rows = groupRows[gi]
-            if (rows.isEmpty() && !g.canAdd) continue
+            if (rows.isEmpty() && !(g.canAdd && canAdd)) continue
             Column(
                 Modifier
                     .onGloballyPositioned { groupAt[gi] = it }
@@ -144,7 +145,9 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
                         if (open) for (sub in subs) Box(Modifier.padding(start = 28.dp + shift)) { TaskRow(sub, state, actions, phone, today) }
                     }
                 }
-                if (g.canAdd) AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(g.date) }
+                if (g.canAdd && canAdd) AddTaskRow(Modifier.padding(top = 2.dp)) {
+                    actions.newTaskIn(com.notivelo.app.data.QuickAddState(dueDate = g.date, assigneeId = g.assigneeId, unassigned = g.unassigned, teamId = g.teamId))
+                }
             }
         }
     }

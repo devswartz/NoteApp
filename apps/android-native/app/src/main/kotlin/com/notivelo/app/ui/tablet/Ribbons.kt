@@ -36,6 +36,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.tappable
+import com.notivelo.app.ui.pages.canEditNotebook
 
 /** Ribbon sizes by window width (src/styles/toolbar.css, `RibbonMetrics` in the Apple app): up to 1023 dp the smallest buttons. */
 class RibbonMetrics(width: Dp) {
@@ -159,20 +160,24 @@ private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, on
     val pages = com.notivelo.app.edit.LocalPageActions.current.pages
     val notebook = index?.resolveNotebook(state.notebookId)
     val section = state.sectionId ?: notebook?.let { nb -> index?.sections(nb)?.firstOrNull()?.id }
-    RbButton(Ic.filePlus, m, hasNotebook && section != null) { section?.let { pages.newPage(it) } }
-    RbButton(Ic.layoutTemplate, m, hasNotebook && section != null, caret = true) { section?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.NewFromTemplate(it)) } }
-    RbButton(Ic.folderPlus, m, hasNotebook) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
+    // A notebook you only view: New page, From template, New section and Import are off (SectionRibbons.tsx `canEdit`).
+    val canEdit = notebook == null || state.canEditNotebook(notebook.id)
+    RbButton(Ic.filePlus, m, hasNotebook && section != null && canEdit) { section?.let { pages.newPage(it) } }
+    RbButton(Ic.layoutTemplate, m, hasNotebook && section != null && canEdit, caret = true) { section?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.NewFromTemplate(it)) } }
+    RbButton(Ic.folderPlus, m, hasNotebook && canEdit) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
     RbButton(Ic.bookPlus, m) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
     RbSeparator(m)
-    RbButton(Ic.upload, m, caret = true) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Import(section)) }
+    RbButton(Ic.upload, m, canEdit, caret = true) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Import(section)) }
 }
 
 /** Text, Lists, Insert, Page: the editing controls are dimmed (no box is being edited); Page colour, Rule lines and Print are on. */
 @Composable
 private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
     // Text, Lists, Insert (edit/RibbonEdit.kt): on while a box is edited, run through EditorFocus; images and files go into that box.
-    val editing = state.page?.editing
-    val live = state.page?.info != null && !state.preview
+    // A page that can't be shown (no access any more) offers no editing: Text, Lists and Insert are dimmed (Mac audit #72).
+    val missing = state.page?.status == com.notivelo.app.data.PageStatus.NoAccess
+    val editing = state.page?.editing?.takeIf { !missing }
+    val live = state.page?.info != null && !state.preview && !missing
     val pageId = state.pageId
     // The note's Task menu under the Task arrow (ui/page/TaskMenu.kt); not in the look scenes.
     val taskMenu: (@androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.(() -> Unit) -> Unit)? =
@@ -189,8 +194,8 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
         val settings = state.page?.info?.settings
         PageSettingsButtons(m, settings?.color ?: "none", settings?.rules ?: "none") { c, r -> actions.setPageSettings(c, r) }
     } else {
-        RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
-        RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+        RbButton(Ic.paintBucket, m, enabled = !missing) { onNotYet("Page colour") }
+        RbButton(Ic.rows3, m, enabled = !missing) { onNotYet("Rule lines") }
     }
     val pageActions = com.notivelo.app.edit.LocalPageActions.current.pages
     RbButton(Ic.printer, m, enabled = state.pageId != null) { state.pageId?.let { pageActions.printNode(com.notivelo.app.ui.pages.NodeKind.Page, it, true) } }

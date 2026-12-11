@@ -121,6 +121,24 @@ public class TaskViewsTests
     }
 
     [Fact]
+    public void A_groups_add_task_inherits_its_day_assignee_or_team_and_Overdue_has_none()
+    {
+        var open = All.Where(t => !t.Done).ToList();
+        var days = TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx, perDay: true);
+        Assert.Null(days[0].Adds);                                                      // Overdue
+        Assert.Equal(new GroupAdds(SetsDue: true, DueDate: "2026-11-24"), days[1].Adds);
+        Assert.Equal(new GroupAdds(SetsDue: true, DueDate: "2026-11-26"), days[2].Adds);
+        Assert.Equal(new GroupAdds(SetsDue: true), days[^1].Adds);                      // No date: the task gets none
+        Assert.Equal(new GroupAdds(), TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx).Single(g => g.Title == "Later").Adds);
+        var who = TaskViewLogic.Grouped(open, TaskGrouping.Assignee, TaskSort.Due, Ctx);
+        Assert.Equal(new GroupAdds(SetsAssignee: true, AssigneeId: "u2"), who.Single(g => g.Title == "Sam Rivera").Adds);
+        Assert.Equal(new GroupAdds(SetsAssignee: true), who.Single(g => g.Title == "Unassigned").Adds);
+        var team = TaskViewLogic.Grouped(open, TaskGrouping.Team, TaskSort.Due, Ctx);
+        Assert.Equal(new GroupAdds(TeamId: "design"), team.Single(g => g.Title == "Design").Adds);
+        Assert.NotNull(TaskViewLogic.Grouped(open, TaskGrouping.None, TaskSort.Due, Ctx).Single().Adds);
+    }
+
+    [Fact]
     public void Groups_by_assignee_team_page_and_priority_with_the_empty_group_last()
     {
         var open = All.Where(t => !t.Done).ToList();

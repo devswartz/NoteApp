@@ -162,7 +162,7 @@ public class ParityTests
         SetText(h, "quickadd-input", "Buy oat milk p1");
         AppHost.Wait(() => NameOf(h, "quickadd-priority") == "P1" ? "x" : null, "the P1 chip from the line (the core's parse)");
         Invoke(h, "quickadd-due");
-        Invoke(h, "quickadd-due-today");
+        Invoke(h, "pick-due-today");
         AppHost.Wait(() => NameOf(h, "quickadd-due") == "Today" ? "x" : null, "the due chip set to Today");
         Invoke(h, "quickadd-ok");
         AppHost.Wait(() => Gone(h, "quickadd-card") ? "x" : null, "the dialog closed");
@@ -279,7 +279,7 @@ public class ParityTests
         Invoke(h, "pick-assignee-u2");
         AppHost.Wait(() => NameOf(h, "quickadd-assignee") == "Sam Rivera" ? "x" : null, "the assignee chip set by its picker");
         Invoke(h, "quickadd-due");
-        Invoke(h, "quickadd-due-today");
+        Invoke(h, "pick-due-today");
         Invoke(h, "quickadd-ok");
         AppHost.Wait(() => Gone(h, "quickadd-card") ? "x" : null, "the dialog closed");
         AppHost.Wait(() => h.Window.FindAllDescendants().Any(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("task-row-") == true

@@ -83,7 +83,8 @@ internal static class Ui
             Width = width, Height = height, CornerRadius = new CornerRadius(radius),
             Content = new Icon(kind, iconSize),
         };
-        if (tip is not null) ToolTipService.SetToolTip(b, tip);
+        // the tooltip is also the button's accessible name (an icon has no words; the × of a dialog reads "Close"); a caller may name it more precisely after
+        if (tip is not null) { ToolTipService.SetToolTip(b, tip); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip); }
         return b;
     }
 }

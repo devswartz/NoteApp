@@ -112,6 +112,8 @@ public class ShellPolishTests
         Invoke(h, "menu-move-to");
         Invoke(h, "dest-empty-section");
         AppHost.Wait(() => Gone(h, "dest-empty-section") ? "x" : null, "the picker closed");
+        // a wide window shows pages in their own panel, for the open section only: open the destination to see the page there
+        Invoke(h, "section-row-empty");
         Find(h, "page-row-lists");
     });
 

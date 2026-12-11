@@ -62,6 +62,9 @@ internal sealed partial class BoxTextView
     /// <summary>Escape left a box: the page selects the box as a whole (OneNote: Esc inside a box selects it).</summary>
     public static event Action<BoxTextView>? Escaped;
 
+    /// <summary>Tab (or Shift+Tab, true) the engine didn't use: the page moves the keyboard to the next (previous) box; false when there is none.</summary>
+    public static Func<BoxTextView, bool, bool>? TabOut { get; set; }
+
     /// <summary>Set once by the main window: the screen position of the client area is taken from it for the IME's candidate window.</summary>
     public static IntPtr WindowHandle { get; set; }
 
@@ -737,12 +740,14 @@ internal sealed partial class BoxTextView
         }
         if (name == "Enter" && !ctrl && !alt && !shift && _r!.Suggestion is null && SelectedMedia() is { Line: >= 0 } sm) { _ = OpenMediaAsync(sm.Line); return true; }
         var menuOpen = _r!.Suggestion is not null;
-        // /image and /file: the engine removes the typed text and answers "no node"; the picker opens instead
-        if ((name == "Enter" || (name == "Tab" && !shift)) && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
+        // /image, /file and /link: the engine removes the typed text and answers "no node"; the picker or the link editor opens instead (Mac audit #23)
+        if ((name == "Enter" || (name == "Tab" && !shift)) && !ctrl && !alt && HighlightedSlashId() is { } slashId && IsViewSlash(slashId))
         {
-            PickSlashMedia(slashId);
+            PickViewSlash(slashId);
             return true;
         }
+        // Ctrl+Backspace and Ctrl+Delete delete a word: the engine has no word keys, so the word is selected first, then deleted (Mac audit #24)
+        if (name is "Backspace" or "Delete" && ctrl && !alt && !shift && !menuOpen && WordDelete(name == "Delete")) return true;
         // the [[ and @ menus are the app's: it keeps the highlight and picks
         if (menuOpen && _r.Suggestion!.Trigger != N.SuggestionTrigger.Slash && !ctrl && !alt)
         {
@@ -763,7 +768,9 @@ internal sealed partial class BoxTextView
             if (done) { _stickyX = -1; return true; }
             if (name == "Escape") { Unfocus(); Escaped?.Invoke(this); return true; }
             if (name is "Enter" or "Backspace" or "Delete") return true;
-            return false;        // Tab: on to the next control
+            // Tab or Shift+Tab the engine didn't use: the next (previous) box in reading order takes the keyboard (Mac audit #25); past the last box, on to the next control
+            if (name == "Tab" && !ctrl && !alt && !menuOpen && TabOut is { } tabOut && tabOut(this, shift)) return true;
+            return false;
         }
         if (name is "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End" or "PageUp" or "PageDown")
         {
@@ -954,9 +961,13 @@ internal sealed partial class BoxTextView
         {
             if (!plain && await PasteTaskClipAsync()) return;   // a task clipboard: move, copy or link the tasks here (task model)
             var v = Clipboard.GetContent();
-            if (await PasteMediaAsync(v)) return;
             string html = "", text = "";
             if (!plain && v.Contains(StandardDataFormats.Html)) html = CfHtml.Fragment(await v.GetHtmlFormatAsync());
+            var rtf = v.Contains(StandardDataFormats.Rtf);
+            // files, or a picture with no text of its own beside it (a browser's Copy image), go in as uploads (Mac audit #62)
+            if (await PasteMediaAsync(v, PasteRules.PastePicture(v.Contains(StandardDataFormats.Bitmap), rtf, html))) return;
+            // rich text that comes only as RTF (WordPad, Outlook): as HTML, so bold, italic and paragraphs come along
+            if (!plain && html.Length == 0 && rtf) html = PasteRules.RtfToHtml(await v.GetRtfAsync());
             if (v.Contains(StandardDataFormats.Text)) text = await v.GetTextAsync();
             if (!Interactive) return;
             if (html.Length == 0 && text.Length == 0) return;
@@ -1062,7 +1073,7 @@ internal sealed partial class BoxTextView
             row.PointerPressed += (_, e) =>
             {
                 e.Handled = true;
-                if (s.Trigger == N.SuggestionTrigger.Slash) { if (itemId is "Image" or "File") PickSlashMedia(itemId); else RunCommand("pickSlash", JsonSerializer.Serialize(new { title = itemId })); }
+                if (s.Trigger == N.SuggestionTrigger.Slash) { if (IsViewSlash(itemId)) PickViewSlash(itemId); else RunCommand("pickSlash", JsonSerializer.Serialize(new { title = itemId })); }
                 else PickApp(idx);
                 Focus(FocusState.Programmatic);
             };
@@ -1139,10 +1150,33 @@ internal sealed partial class BoxTextView
         return s.Items[Math.Min((int)(s.Highlighted ?? 0), s.Items.Length - 1)].Id;
     }
 
-    private void PickSlashMedia(string title)
+    /// <summary>The slash rows the view finishes: Image and File attachment open the file dialog, Link the link editor (the web's pickImage, pickFile, editLink).</summary>
+    private static bool IsViewSlash(string id) => id is "Image" or "File attachment" or "Link";
+
+    private void PickViewSlash(string title)
     {
         RunCommand("pickSlash", JsonSerializer.Serialize(new { title }));
-        _ = PickMediaAsync(title == "Image");
+        if (title == "Link") ShowLinkEditor();
+        else _ = PickMediaAsync(title == "Image");
+    }
+
+    /// <summary>Ctrl+Backspace (or Ctrl+Delete, <paramref name="forward"/>): with no selection the word before (after) the caret is selected, then Backspace
+    /// deletes the selection through the engine. False when there is nothing to delete.</summary>
+    private bool WordDelete(bool forward)
+    {
+        if (_r is not { } r) return false;
+        var sel = r.View.Selection;
+        if (sel.Anchor == sel.Head)
+        {
+            var head = (int)sel.Head;
+            var to = forward ? InputMap.WordRight(r.View.Text, head) : InputMap.WordLeft(r.View.Text, head);
+            if (to == head) return true;
+            _session.SetViewSelection((uint)head, (uint)to);
+        }
+        _session.Key("Backspace");
+        _stickyX = -1;
+        Render();
+        return true;
     }
 
     /// <summary>The id of the [[ menu's "Create “title”" row (never a page id).</summary>

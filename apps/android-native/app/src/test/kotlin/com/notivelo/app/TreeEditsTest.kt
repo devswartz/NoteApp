@@ -143,6 +143,18 @@ class TreeEditsTest {
     }
 
     @Test
+    fun aSectionTapOpensItsLastPageElseItsFirst() {
+        val index = TreeIndex(tree)
+        val inbox = index.section("s1")!!
+        assertEquals("p1", TreeRules.sectionTarget(index, inbox, "p1")?.id)
+        // A page no longer in the section: its first page (the untitled one sorts first).
+        assertEquals("p2", TreeRules.sectionTarget(index, inbox, "gone")?.id)
+        assertEquals("p2", TreeRules.sectionTarget(index, inbox, null)?.id)
+        // No pages: the section's own screen.
+        assertNull(TreeRules.sectionTarget(index, index.section("s5")!!, null))
+    }
+
+    @Test
     fun sectionsNestThreeLevels() {
         val index = TreeIndex(tree)
         assertEquals(1, TreeRules.sectionDepth(index, index.section("s1")!!))
