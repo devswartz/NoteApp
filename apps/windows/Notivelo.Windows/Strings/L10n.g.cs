@@ -143,6 +143,7 @@ public static class L10n
     public static string ShortcutsClearSelection => Get("shortcuts_clearSelection", "Clear selection");
     public static string ShortcutsCodeBlock => Get("shortcuts_codeBlock", "Code block");
     public static string ShortcutsCompleteFocusedTask => Get("shortcuts_completeFocusedTask", "Complete focused task");
+    public static string ShortcutsFilter => Get("shortcuts_filter", "Filterâ€¦");
     public static string ShortcutsGoToAllTasks => Get("shortcuts_goToAllTasks", "Go to All tasks");
     public static string ShortcutsGoToCalendar => Get("shortcuts_goToCalendar", "Go to Calendar");
     public static string ShortcutsGoToMyTasks => Get("shortcuts_goToMyTasks", "Go to My Tasks");
@@ -186,6 +187,7 @@ public static class L10n
     public static string ShortcutsSetPriority => Get("shortcuts_setPriority", "Set priority");
     public static string ShortcutsSettings => Get("shortcuts_settings", "Settings");
     public static string ShortcutsStrikethrough => Get("shortcuts_strikethrough", "Strikethrough");
+    public static string ShortcutsThen => Get("shortcuts_then", "then");
     public static string ShortcutsToggleRibbon => Get("shortcuts_toggleRibbon", "Toggle ribbon");
     public static string ShortcutsToggleSidebar => Get("shortcuts_toggleSidebar", "Toggle sidebar");
     public static string ShortcutsTurnLineIntoTask => Get("shortcuts_turnLineIntoTask", "Turn line into task");

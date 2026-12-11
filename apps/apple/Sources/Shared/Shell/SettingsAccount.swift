@@ -562,7 +562,7 @@ struct ShortcutsSection: View {
     @Environment(SessionModel.self) private var session
     let theme = Theme.shared
 
-    private struct Item: Identifiable {
+    struct Item: Identifiable {
         let title: String
         let keys: [String]
         var id: String { title + keys.joined() }
@@ -570,7 +570,7 @@ struct ShortcutsSection: View {
 
     /// The Mac's main menu (MacCommands) or the iPad's hardware-keyboard commands, the shell's plain keys (ShellKeyMap)
     /// and the editor's keys (crates/nv-editor keymap.rs), grouped as the web's list. "then" joins a sequence's keys.
-    private static let groups: [(String, [Item])] = {
+    static let groups: [(String, [Item])] = {
         #if os(macOS)
         let general = [
             Item(title: L10n.shortcutsSearchOrRunACommand, keys: ["⌘", "K"]),
@@ -688,7 +688,7 @@ struct ShortcutsSection: View {
                             HStack(spacing: 4) {
                                 ForEach(Array(item.keys.enumerated()), id: \.offset) { _, k in
                                     if k == "then" {
-                                        Text("then").font(.web(12)).foregroundStyle(p.textMuted.color)
+                                        Text(L10n.shortcutsThen).font(.web(12)).foregroundStyle(p.textMuted.color)
                                     } else {
                                     Text(k).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(p.text2.color)
                                         .frame(minWidth: 22).padding(.horizontal, 4).frame(height: 22)
@@ -715,5 +715,65 @@ struct ShortcutsSection: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// The `?` overlay (the web's `ShortcutsHelp`, src/components/Overlays.tsx): "Keyboard shortcuts", a filter, and the same list as
+/// Settings > Keyboard shortcuts, grouped.
+struct ShortcutsCard: View {
+    let width: CGFloat
+    let listHeight: CGFloat
+    @Environment(Shell.self) private var shell
+    @Environment(\.phoneLayout) private var phone
+    @State private var filter = ""
+    @FocusState private var focused: Bool
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        let groups = ShortcutsSection.groups.compactMap { g -> (String, [ShortcutsSection.Item])? in
+            let items = needle.isEmpty ? g.1 : g.1.filter { $0.title.lowercased().contains(needle) || g.0.lowercased().contains(needle) }
+            return items.isEmpty ? nil : (g.0, items)
+        }
+        DialogCard(title: L10n.shortcutsKeyboardShortcuts, width: width, close: { shell.sheet = nil }, hasFoot: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                DialogField(label: nil, placeholder: L10n.shortcutsFilter, text: $filter, icon: "search", focused: $focused)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if groups.isEmpty {
+                            Text(L10n.taskViewNoMatch).font(.web(14)).foregroundStyle(p.textMuted.color).padding(.vertical, 8)
+                        }
+                        ForEach(groups, id: \.0) { group in
+                            Text(group.0.uppercased()).font(.web(11.5, 600)).tracking(0.35).foregroundStyle(p.textMuted.color)
+                                .padding(.top, 8)
+                            ForEach(group.1) { item in
+                                HStack(spacing: 12) {
+                                    Text(item.title).font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    HStack(spacing: 4) {
+                                        ForEach(Array(item.keys.enumerated()), id: \.offset) { _, k in
+                                            if k == "then" {
+                                                Text(L10n.shortcutsThen).font(.web(12)).foregroundStyle(p.textMuted.color)
+                                            } else {
+                                                Text(k).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(p.text2.color)
+                                                    .frame(minWidth: 22).padding(.horizontal, 4).frame(height: 22)
+                                                    .background(p.bg.color, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(p.border.color, lineWidth: 1))
+                                            }
+                                        }
+                                    }
+                                }
+                                .frame(minHeight: 26)
+                            }
+                        }
+                    }
+                }
+                .frame(height: listHeight)
+            }
+        } foot: {
+            EmptyView()
+        }
+        .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
     }
 }

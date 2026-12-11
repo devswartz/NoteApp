@@ -262,5 +262,7 @@
   "pageMenu.copyTo": "Copy toâ€¦",
   "pageMenu.copyPageTo": "Copy page toâ€¦",
   "pageMenu.lockNow": "Lock now",
-  "pageMenu.removeLock": "Remove lockâ€¦"
+  "pageMenu.removeLock": "Remove lockâ€¦",
+  "shortcuts.filter": "Filterâ€¦",
+  "shortcuts.then": "then"
 }

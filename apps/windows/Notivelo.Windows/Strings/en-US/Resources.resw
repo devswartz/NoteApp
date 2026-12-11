@@ -123,6 +123,7 @@
   <data name="shortcuts_clearSelection" xml:space="preserve"><value>Clear selection</value></data>
   <data name="shortcuts_codeBlock" xml:space="preserve"><value>Code block</value></data>
   <data name="shortcuts_completeFocusedTask" xml:space="preserve"><value>Complete focused task</value></data>
+  <data name="shortcuts_filter" xml:space="preserve"><value>Filterâ€¦</value></data>
   <data name="shortcuts_goToAllTasks" xml:space="preserve"><value>Go to All tasks</value></data>
   <data name="shortcuts_goToCalendar" xml:space="preserve"><value>Go to Calendar</value></data>
   <data name="shortcuts_goToMyTasks" xml:space="preserve"><value>Go to My Tasks</value></data>
@@ -166,6 +167,7 @@
   <data name="shortcuts_setPriority" xml:space="preserve"><value>Set priority</value></data>
   <data name="shortcuts_settings" xml:space="preserve"><value>Settings</value></data>
   <data name="shortcuts_strikethrough" xml:space="preserve"><value>Strikethrough</value></data>
+  <data name="shortcuts_then" xml:space="preserve"><value>then</value></data>
   <data name="shortcuts_toggleRibbon" xml:space="preserve"><value>Toggle ribbon</value></data>
   <data name="shortcuts_toggleSidebar" xml:space="preserve"><value>Toggle sidebar</value></data>
   <data name="shortcuts_turnLineIntoTask" xml:space="preserve"><value>Turn line into task</value></data>

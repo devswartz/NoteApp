@@ -711,6 +711,8 @@ struct AppShell: View {
             "dialog-move-section": { shell.move(.section, "empty-section", session) },
             "dialog-delete-notebook": { shell.delete(.notebook, "look", session) },
             "inline-rename": { shell.rename(.page, corpus, session) },
+            "shortcuts-overlay": { shell.sheet = .shortcuts },
+            "dialog-copy-page": { shell.copyTo(corpus, session) },
         ]
         if state == "quick-add" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.openQuickAdd(session) } }
         // The sharing dialog with the public link on, and the delete-account sheet with a preview (corpus mode has no server).

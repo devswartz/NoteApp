@@ -141,6 +141,7 @@ enum L10n {
     static var shortcutsClearSelection: String { NSLocalizedString("shortcuts.clearSelection", value: "Clear selection", comment: "") }
     static var shortcutsCodeBlock: String { NSLocalizedString("shortcuts.codeBlock", value: "Code block", comment: "") }
     static var shortcutsCompleteFocusedTask: String { NSLocalizedString("shortcuts.completeFocusedTask", value: "Complete focused task", comment: "") }
+    static var shortcutsFilter: String { NSLocalizedString("shortcuts.filter", value: "Filterâ€¦", comment: "") }
     static var shortcutsGoToAllTasks: String { NSLocalizedString("shortcuts.goToAllTasks", value: "Go to All tasks", comment: "") }
     static var shortcutsGoToCalendar: String { NSLocalizedString("shortcuts.goToCalendar", value: "Go to Calendar", comment: "") }
     static var shortcutsGoToMyTasks: String { NSLocalizedString("shortcuts.goToMyTasks", value: "Go to My Tasks", comment: "") }
@@ -184,6 +185,7 @@ enum L10n {
     static var shortcutsSetPriority: String { NSLocalizedString("shortcuts.setPriority", value: "Set priority", comment: "") }
     static var shortcutsSettings: String { NSLocalizedString("shortcuts.settings", value: "Settings", comment: "") }
     static var shortcutsStrikethrough: String { NSLocalizedString("shortcuts.strikethrough", value: "Strikethrough", comment: "") }
+    static var shortcutsThen: String { NSLocalizedString("shortcuts.then", value: "then", comment: "") }
     static var shortcutsToggleRibbon: String { NSLocalizedString("shortcuts.toggleRibbon", value: "Toggle ribbon", comment: "") }
     static var shortcutsToggleSidebar: String { NSLocalizedString("shortcuts.toggleSidebar", value: "Toggle sidebar", comment: "") }
     static var shortcutsTurnLineIntoTask: String { NSLocalizedString("shortcuts.turnLineIntoTask", value: "Turn line into task", comment: "") }

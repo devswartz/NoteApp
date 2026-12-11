@@ -180,6 +180,7 @@ struct DialogLayer: View {
         case .printSelection: PrintSelectionCard(width: min(400, width - 32))
         case .feedback: FeedbackCard(width: min(520, width - 32))
         case .welcome: WelcomeCard(width: min(440, width - 32))
+        case .shortcuts: ShortcutsCard(width: min(560, width - 32), listHeight: height * (phone ? 0.6 : 0.62))
         case .deleteAccount: DeleteAccountCard(width: min(480, width - 32), maxBodyHeight: height * (phone ? 0.3 : 0.34))
         }
     }
