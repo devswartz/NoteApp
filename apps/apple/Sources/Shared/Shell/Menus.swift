@@ -508,6 +508,12 @@ struct MenuLayer: View {
                     }
                 }
             }
+            // Pages shared with me, in the notebook dropdown as on the web (NotesPanel.tsx `SharedWithMe`; Mac audit 81).
+            if !session.preview && !session.sharedPages.isEmpty {
+                MenuSeparator(palette: p)
+                MenuLabel(palette: p, text: L10n.catchUpSharedWithMe)
+                ForEach(session.sharedPages, id: \.id) { entry in SharedPageMenuRow(entry: entry, palette: p) }
+            }
             // The web's "Manage workspaces…" at the foot of the dropdown: Settings → Workspaces (the list).
             MenuSeparator(palette: p)
             Button { shell.openSettings("workspaces") } label: {
