@@ -48,7 +48,23 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
     `Start-ScheduledTask -TaskName notivelo-runner` and check the runner is online again.
   - Created by `scripts/ci/homepc-setup.ps1` (re-run safe; it re-registers the task with `-Force`).
 - Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
-- Workflows don't target these runners yet. When they do, a job uses `runs-on: [self-hosted, notivelo-win]`.
+- Workflows using them (branch `ci/windows-local-runners`, 2026-12-11): `windows.yml` (x64 build, unit tests, portable,
+  MSIX; FlaUI UI tests) and `windows-core.yml` (x64 core build + C# smoke test) use
+  `runs-on: [self-hosted, Windows, notivelo-win]`, but only for `push`, `workflow_dispatch` and pull requests whose
+  head repo is this repo (`github.event.pull_request.head.repo.full_name == github.repository`); fork PRs get
+  `windows-latest`, and there is no `pull_request_target`. arm64 (workpc has no MSVC ARM64 tools), the installers,
+  signing, the installer smoke test (it would install into Devon's profile) and the core NuGet layout stay GitHub-hosted.
+  - `scripts/ci/self-hosted-bootstrap.ps1` (first step, `shell: cmd`): puts Git Bash on PATH (workpc's Git is a per-user
+    install with only `git\cmd` on PATH) and sets `core.autocrlf=false` in the runner's checkout only (CRLF breaks the .sh scripts).
+  - `scripts/ci/self-hosted-env.sh setup|save` replaces setup-dotnet / setup-node / rust-toolchain / rust-cache: version
+    checks only; the pinned Rust toolchain is used (or installed per user) without changing rustup's default; caches
+    (CARGO_HOME, NuGet, uniffi-bindgen-cs, the cargo target dir) under `C:\actions-runner\_work\_nv-cache`; TEMP/TMP
+    point at the job's temp dir so no file from Devon's own %TEMP% is uploaded (public repo).
+  - No `pwsh` on the PCs: steps that run there use `shell: powershell` or `cmd`.
+  - homepc: Smart App Control / Application Control blocked a cargo build-script exe (os error 4551) on 2026-12-11; Rust
+    builds there need it off (Devon's decision).
+  - UI tests need an unlocked desktop that nobody is using: keyboard/clipboard/global-hotkey tests fail when the PC is in
+    use or Devon's own Notivelo is running (it holds Ctrl+Alt+N).
 
 workpc toolchain (checked 2026-12-11): git 2.54 (core.longpaths true, LongPathsEnabled=1), rustup with
 Rust 1.99.1 and the x64/arm64 Windows targets, uniffi-bindgen-cs, .NET SDK 8.0.428 (+10.0),
