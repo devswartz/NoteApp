@@ -323,6 +323,63 @@ final class MacBoxView: NSTextView, EditorTarget {
         return lines.isEmpty ? nil : lines.joined(separator: ". ")
     }
 
+    /// The parts drawn as pictures, as VoiceOver elements (audit #32): each task's tick (a checkbox, ticked when done), checklist
+    /// boxes, pictures (their alt text), file cards and page links, where they are on screen.
+    override func accessibilityChildren() -> [Any]? {
+        var out = super.accessibilityChildren() ?? []
+        out += drawnElements()
+        return out
+    }
+
+    private func drawnElements() -> [NSAccessibilityElement] {
+        guard let window else { return [] }
+        let visible = visibleRect
+        func element(_ role: NSAccessibility.Role, _ rect: CGRect, _ label: String, value: Any? = nil) -> NSAccessibilityElement? {
+            guard rect.intersects(visible) else { return nil }
+            let screen = window.convertToScreen(convert(rect, to: nil))
+            guard let e = NSAccessibilityElement.element(withRole: role, frame: screen, label: label, parent: self) as? NSAccessibilityElement else {
+                return nil
+            }
+            if let value { e.setAccessibilityValue(value) }
+            return e
+        }
+        var out: [NSAccessibilityElement] = []
+        let left = textContainerInset.width
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            let r = CGRect(x: left + t.x - 26, y: line.top + 11, width: 24, height: 34)
+            switch tasks[t.id] {
+            case let .shown(title, done, due)?:
+                let name = L10n.axTask(title: title.isEmpty ? "Untitled" : title) + (due.map { ", " + L10n.axDue(date: $0) } ?? "")
+                if let e = element(.checkBox, r, name, value: NSNumber(value: done ? 1 : 0)) { out.append(e) }
+            default:
+                if let e = element(.staticText, r, L10n.axTaskGone) { out.append(e) }
+            }
+        }
+        for m in rendering.markers {
+            guard case let .checkbox(on) = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            if let e = element(.checkBox, r, L10n.axChecklistItem, value: NSNumber(value: on ? 1 : 0)) { out.append(e) }
+        }
+        for m in rendering.media {
+            guard let r = mediaRect(m) else { continue }
+            if m.kind == .image {
+                if let e = element(.image, r, m.name.isEmpty ? L10n.axImage : m.name) { out.append(e) }
+            } else if let e = element(.button, r, L10n.axFile(name: m.name)) {
+                out.append(e)
+            }
+        }
+        let str = rendering.string
+        if str.length > 0 {
+            str.enumerateAttribute(.nvPageLink, in: NSRange(location: 0, length: str.length)) { v, range, _ in
+                guard let id = v as? String, let r = segments(range.location, range.location + range.length, type: .standard).first else { return }
+                let title = pageTitles[id].map { $0.isEmpty ? "Untitled" : $0 } ?? L10n.axPage
+                if let e = element(.link, r, title) { out.append(e) }
+            }
+        }
+        return out
+    }
+
     /// Whether the floating text toolbar may show: not over a selected picture, file card or other node, nor in a code block
     /// (the web's bubble menu, audit #59).
     var toolbarAllowed: Bool {

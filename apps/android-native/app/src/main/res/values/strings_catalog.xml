@@ -13,6 +13,13 @@
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
+    <string name="ax_checklistItem" formatted="false">Checklist item</string>
+    <string name="ax_due">due %1$s</string>
+    <string name="ax_file">File: %1$s</string>
+    <string name="ax_image" formatted="false">Image</string>
+    <string name="ax_page" formatted="false">Page link</string>
+    <string name="ax_task">Task: %1$s</string>
+    <string name="ax_taskGone" formatted="false">This task was deleted or is not visible to you</string>
     <string name="calendar_addTask" formatted="false">Add task</string>
     <string name="calendar_nextMonth" formatted="false">Next month</string>
     <string name="calendar_nextWeek" formatted="false">Next week</string>

@@ -17,6 +17,13 @@
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
+  <data name="ax_checklistItem" xml:space="preserve"><value>Checklist item</value></data>
+  <data name="ax_due" xml:space="preserve"><value>due {0}</value></data>
+  <data name="ax_file" xml:space="preserve"><value>File: {0}</value></data>
+  <data name="ax_image" xml:space="preserve"><value>Image</value></data>
+  <data name="ax_page" xml:space="preserve"><value>Page link</value></data>
+  <data name="ax_task" xml:space="preserve"><value>Task: {0}</value></data>
+  <data name="ax_taskGone" xml:space="preserve"><value>This task was deleted or is not visible to you</value></data>
   <data name="calendar_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="calendar_nextMonth" xml:space="preserve"><value>Next month</value></data>
   <data name="calendar_nextWeek" xml:space="preserve"><value>Next week</value></data>

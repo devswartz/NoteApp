@@ -23,6 +23,19 @@ enum L10n {
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
     static var appearancePagesPanel: String { NSLocalizedString("appearance.pagesPanel", value: "Show pages in a separate panel", comment: "") }
     static var appearancePagesPanelDetail: String { NSLocalizedString("appearance.pagesPanelDetail", value: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.", comment: "") }
+    static var axChecklistItem: String { NSLocalizedString("ax.checklistItem", value: "Checklist item", comment: "") }
+    static func axDue(date: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("ax.due", value: "due %1$@", comment: ""), date.description)
+    }
+    static func axFile(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("ax.file", value: "File: %1$@", comment: ""), name.description)
+    }
+    static var axImage: String { NSLocalizedString("ax.image", value: "Image", comment: "") }
+    static var axPage: String { NSLocalizedString("ax.page", value: "Page link", comment: "") }
+    static func axTask(title: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("ax.task", value: "Task: %1$@", comment: ""), title.description)
+    }
+    static var axTaskGone: String { NSLocalizedString("ax.taskGone", value: "This task was deleted or is not visible to you", comment: "") }
     static var calendarAddTask: String { NSLocalizedString("calendar.addTask", value: "Add task", comment: "") }
     static var calendarNextMonth: String { NSLocalizedString("calendar.nextMonth", value: "Next month", comment: "") }
     static var calendarNextWeek: String { NSLocalizedString("calendar.nextWeek", value: "Next week", comment: "") }

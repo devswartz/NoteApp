@@ -37,6 +37,13 @@ public static class L10n
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
     public static string AppearancePagesPanel => Get("appearance_pagesPanel", "Show pages in a separate panel");
     public static string AppearancePagesPanelDetail => Get("appearance_pagesPanelDetail", "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.");
+    public static string AxChecklistItem => Get("ax_checklistItem", "Checklist item");
+    public static string AxDue(object date) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("ax_due", "due {0}"), date);
+    public static string AxFile(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("ax_file", "File: {0}"), name);
+    public static string AxImage => Get("ax_image", "Image");
+    public static string AxPage => Get("ax_page", "Page link");
+    public static string AxTask(object title) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("ax_task", "Task: {0}"), title);
+    public static string AxTaskGone => Get("ax_taskGone", "This task was deleted or is not visible to you");
     public static string CalendarAddTask => Get("calendar_addTask", "Add task");
     public static string CalendarNextMonth => Get("calendar_nextMonth", "Next month");
     public static string CalendarNextWeek => Get("calendar_nextWeek", "Next week");
