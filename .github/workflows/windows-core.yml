@@ -72,7 +72,8 @@ jobs:
         working-directory: target/windows/NotiveloCore
         run: |
           dotnet pack Notivelo.Core --configuration Release --output nupkg
-          unzip -l nupkg/*.nupkg | grep -E 'nv_core.dll|Notivelo.Core.dll'
+          # bsdtar reads zip. Git Bash's own tar (GNU) does not, so use the Windows one by full path.
+          /c/Windows/System32/tar.exe -tf nupkg/*.nupkg | grep -E 'nv_core.dll|Notivelo.Core.dll'
           # Build outputs are not part of the artifact.
           rm -rf Notivelo.Core/bin Notivelo.Core/obj Tests/Notivelo.Core.Tests/bin Tests/Notivelo.Core.Tests/obj
 
