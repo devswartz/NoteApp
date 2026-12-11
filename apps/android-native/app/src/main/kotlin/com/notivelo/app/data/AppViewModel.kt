@@ -1944,7 +1944,7 @@ class AppViewModel(
                 val json = blocking { h.boxesJson(ids) }
                 if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
                 // a cut's first paste moves its tasks; later pastes copy them (the web's clip.cut)
-                BoxClipboard.put(if (cut) com.notivelo.core.boxClipSetCut(json, true) else json)
+                BoxClipboard.put(if (cut) BoxClipboard.withCut(json, true) else json)
             } catch (e: Exception) {
                 _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
             }
@@ -1955,7 +1955,7 @@ class AppViewModel(
     /** Copies of a clip's tasks for the open page (old id to new id; Mac audit #3: copies shared the original tasks). */
     private fun cloneClipTasks(json: String): Map<String, String> {
         val pid = _state.value.pageId ?: return emptyMap()
-        val ids = com.notivelo.core.boxClipTaskIds(json)
+        val ids = BoxClipboard.taskIdsOf(json)
         if (ids.isEmpty()) return emptyMap()
         return try { backend.cloneTasksForPage(pid, ids) } catch (e: Exception) { emptyMap() }
     }
@@ -1963,10 +1963,10 @@ class AppViewModel(
     override fun pasteBoxes(x: Double?, y: Double?) {
         if (viewOnly()) return
         val json = BoxClipboard.current() ?: return
-        val cut = com.notivelo.core.boxClipIsCut(json)
+        val cut = BoxClipboard.isCut(json)
         boxWrite("Could not paste the boxes.") { h ->
             h.pasteBoxes(json, x, y, if (cut) emptyMap() else cloneClipTasks(json))
-            if (cut) BoxClipboard.put(com.notivelo.core.boxClipSetCut(json, false))
+            if (cut) BoxClipboard.put(BoxClipboard.withCut(json, false))
         }
     }
 
@@ -1983,7 +1983,7 @@ class AppViewModel(
         if (ids.isEmpty() || viewOnly()) return
         var taskIds: List<String> = emptyList()
         boxWrite("Could not delete the boxes.") { h ->
-            taskIds = try { com.notivelo.core.boxClipTaskIds(h.boxesJson(ids)) } catch (e: Exception) { emptyList() }
+            taskIds = try { BoxClipboard.taskIdsOf(h.boxesJson(ids)) } catch (e: Exception) { emptyList() }
             ids.forEach { h.deleteBoxWithContent(it) }
             viewModelScope.launch {
                 val parent = _state.value.tasks.associate { it.id to it.parentId }

@@ -54,6 +54,32 @@ object BoxClipboard {
     /** The plain text of a clip (`text` of the core's JSON: one line per block, boxes apart by a blank line). */
     fun textOf(clip: String): String = try { JSONObject(clip).optString("text") } catch (e: Exception) { "" }
 
+    /** The tasks on a clip's task lines (subtasks too), in order: copied before a paste or duplicate, trashed with deleted boxes. */
+    fun taskIdsOf(clip: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(v: Any?) {
+            when (v) {
+                is JSONObject -> {
+                    if (v.optString("type") == "taskRef") {
+                        val id = v.optJSONObject("attrs")?.optString("taskId").orEmpty()
+                        if (id.isNotEmpty() && id !in out) out.add(id)
+                    }
+                    walk(v.opt("content"))
+                    walk(v.opt("boxes"))
+                }
+                is org.json.JSONArray -> for (i in 0 until v.length()) walk(v.opt(i))
+            }
+        }
+        try { walk(if (clip.trimStart().startsWith("[")) org.json.JSONArray(clip) else JSONObject(clip)) } catch (e: Exception) { }
+        return out
+    }
+
+    /** Whether the clip came from a cut: its first paste moves the tasks (later pastes copy them), as on the web. */
+    fun isCut(clip: String): Boolean = try { JSONObject(clip).optBoolean("cut") } catch (e: Exception) { false }
+
+    /** The clip with its cut flag set. */
+    fun withCut(clip: String, cut: Boolean): String = try { JSONObject(clip).put("cut", cut).toString() } catch (e: Exception) { clip }
+
     /** Test seam: forget the device clipboard. */
     internal fun detach() { system = null; systemHasBoxes = false; json = null }
 }

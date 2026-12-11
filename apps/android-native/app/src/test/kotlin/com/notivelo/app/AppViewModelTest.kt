@@ -684,7 +684,8 @@ class AppViewModelTest {
         vm.duplicateBoxes(listOf("b1"))
         vm.deleteBoxes(listOf("b1", "b2"))
         vm.deleteBoxes(emptyList())
-        assertEquals(listOf("duplicate b1", "remove b1", "remove b2"), backend.pageCalls)
+        // duplicate = the clip pasted again (with copies of its tasks); a delete reads the boxes' tasks first (Mac audit #3, #4)
+        assertEquals(listOf("clip b1", "paste {\"boxes\":[\"b1\"]} at null,null", "clip b1,b2", "remove b1", "remove b2"), backend.pageCalls)
     }
 
     @Test
