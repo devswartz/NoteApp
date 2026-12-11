@@ -424,12 +424,13 @@ public static class TaskViewLogic
     {
         if (key == TaskGrouping.Place) return PlaceGroups(list, sort, ctx, manualOrder);
         var items = Sorted(list, sort, manualOrder);
-        if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
+        if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList(), Adds: new GroupAdds()) };
         var order = new List<string>();
-        var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks)>();
-        void Add(string k, string title, TaskFact t, bool overdue = false)
+        var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks, GroupAdds? Adds)>();
+        // a group's Add task inherits its day, assignee or team (the web's groupBy extras); Overdue has no Add task, "Later" spans days so gives none
+        void Add(string k, string title, TaskFact t, bool overdue = false, GroupAdds? adds = null)
         {
-            if (!blocks.ContainsKey(k)) { blocks[k] = (title, overdue, new List<TaskItem>()); order.Add(k); }
+            if (!blocks.ContainsKey(k)) { blocks[k] = (title, overdue, new List<TaskItem>(), overdue ? null : adds ?? new GroupAdds()); order.Add(k); }
             blocks[k].Tasks.Add(t.Item);
         }
         var today = Day(ctx.Today);
@@ -442,20 +443,21 @@ public static class TaskViewLogic
                     if (t.Due is { } d)
                     {
                         if (string.CompareOrdinal(d, today) < 0) Add("!overdue", "Overdue", t, true);
-                        else if (d == today) Add(perDay ? d : "0today", DayTitle(d, ctx.Today), t);
-                        else if (perDay) Add(d, UpcomingTitle(d, ctx.Today), t);
+                        else if (d == today) Add(perDay ? d : "0today", DayTitle(d, ctx.Today), t, adds: new GroupAdds(SetsDue: true, DueDate: d));
+                        else if (perDay) Add(d, UpcomingTitle(d, ctx.Today), t, adds: new GroupAdds(SetsDue: true, DueDate: d));
                         else Add("5later", "Later", t);
                     }
-                    else Add("~none", "No date", t);
+                    else Add("~none", "No date", t, adds: new GroupAdds(SetsDue: true));
                     break;
                 case TaskGrouping.Assignee:
-                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Name + m.Id, m.Name, t); else Add("~", "Unassigned", t);
+                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Name + m.Id, m.Name, t, adds: new GroupAdds(SetsAssignee: true, AssigneeId: m.Id));
+                    else Add("~", "Unassigned", t, adds: new GroupAdds(SetsAssignee: true));
                     break;
                 case TaskGrouping.Priority:
                     Add(t.Priority.ToString(Inv), t.Priority >= 4 ? "No priority" : "Priority " + t.Priority, t);
                     break;
                 case TaskGrouping.Team:
-                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var i and >= 0) Add("t" + i.ToString("D5", Inv), teams[i].Label, t);
+                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var i and >= 0) Add("t" + i.ToString("D5", Inv), teams[i].Label, t, adds: new GroupAdds(TeamId: id));
                     else Add("~", "No team", t);
                     break;
                 case TaskGrouping.Page:
@@ -466,7 +468,7 @@ public static class TaskViewLogic
         }
         static int Rank(string k) => k.StartsWith('!') ? 0 : k.StartsWith('~') ? 2 : 1;
         return order.OrderBy(k => Rank(k)).ThenBy(k => k, StringComparer.Ordinal)
-            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks, Key: k)).ToList();
+            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks, Key: k, Adds: blocks[k].Adds)).ToList();
     }
 
     /// <summary>An Upcoming day's heading: "Tomorrow", then "Thu 11 Dec" (the web's upcomingGroups).</summary>

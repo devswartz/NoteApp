@@ -245,14 +245,17 @@ public static class L10n
     public static string TaskViewSort(object value) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskView_sort", "Sort: {0}"), value);
     public static string TaskViewToday => Get("taskView_today", "Today");
     public static string TaskViewUnassigned => Get("taskView_unassigned", "Unassigned");
+    public static string TasksAddTask => Get("tasks_addTask", "Add task");
     public static string TasksAssignee => Get("tasks_assignee", "Assignee");
     public static string TasksCompleted => Get("tasks_completed", "Completed");
     public static string TasksCountOf(object count, object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_countOf", "{0} of {1}"), count, total);
+    public static string TasksInlineAddPlaceholder => Get("tasks_inlineAddPlaceholder", "Task name — try “tomorrow p2 @name”");
     public static string TasksLockedMe => Get("tasks_lockedMe", "This view always shows your tasks");
     public static string TasksMe => Get("tasks_me", "me");
     public static string TasksModified => Get("tasks_modified", "modified");
     public static string TasksNothingCompleted => Get("tasks_nothingCompleted", "Nothing completed yet.");
     public static string TasksNothingScheduled => Get("tasks_nothingScheduled", "Nothing scheduled");
+    public static string TasksReorderGrip => Get("tasks_reorderGrip", "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)");
     public static string TasksReset => Get("tasks_reset", "Reset");
     public static string TasksResetTitle => Get("tasks_resetTitle", "Back to how this view opens");
     public static string TasksSave => Get("tasks_save", "Save");

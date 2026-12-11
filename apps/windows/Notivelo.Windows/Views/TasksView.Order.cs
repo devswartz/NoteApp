@@ -172,6 +172,7 @@ internal sealed partial class TasksView
         Grid.SetColumnSpan(grip, Math.Max(1, row.ColumnDefinitions.Count));
         AutomationProperties.SetAutomationId(grip, "task-grip-" + id);
         AutomationProperties.SetName(grip, "Move: " + t.Title);
+        ToolTipService.SetToolTip(grip, Notivelo.Windows.Text.L10n.TasksReorderGrip);
         row.PointerEntered += (_, _) => { grip.Opacity = 1; _hoverRow = id; };
         row.PointerExited += (_, _) => { if (_drag?.Id != id) grip.Opacity = TouchOnly ? 1 : 0; if (_hoverRow == id) _hoverRow = null; };
         grip.Tapped += (_, e) => e.Handled = true;

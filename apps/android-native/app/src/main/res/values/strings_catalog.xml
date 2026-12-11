@@ -221,14 +221,17 @@
     <string name="taskView_sort">Sort: %1$s</string>
     <string name="taskView_today" formatted="false">Today</string>
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
+    <string name="tasks_addTask" formatted="false">Add task</string>
     <string name="tasks_assignee" formatted="false">Assignee</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
+    <string name="tasks_inlineAddPlaceholder" formatted="false">Task name — try “tomorrow p2 @name”</string>
     <string name="tasks_lockedMe" formatted="false">This view always shows your tasks</string>
     <string name="tasks_me" formatted="false">me</string>
     <string name="tasks_modified" formatted="false">modified</string>
     <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_reorderGrip" formatted="false">Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</string>
     <string name="tasks_reset" formatted="false">Reset</string>
     <string name="tasks_resetTitle" formatted="false">Back to how this view opens</string>
     <string name="tasks_save" formatted="false">Save</string>

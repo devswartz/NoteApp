@@ -261,16 +261,19 @@ enum L10n {
     }
     static var taskViewToday: String { NSLocalizedString("taskView.today", value: "Today", comment: "") }
     static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
+    static var tasksAddTask: String { NSLocalizedString("tasks.addTask", value: "Add task", comment: "") }
     static var tasksAssignee: String { NSLocalizedString("tasks.assignee", value: "Assignee", comment: "") }
     static var tasksCompleted: String { NSLocalizedString("tasks.completed", value: "Completed", comment: "") }
     static func tasksCountOf(count: CustomStringConvertible, total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.countOf", value: "%1$@ of %2$@", comment: ""), count.description, total.description)
     }
+    static var tasksInlineAddPlaceholder: String { NSLocalizedString("tasks.inlineAddPlaceholder", value: "Task name — try “tomorrow p2 @name”", comment: "") }
     static var tasksLockedMe: String { NSLocalizedString("tasks.lockedMe", value: "This view always shows your tasks", comment: "") }
     static var tasksMe: String { NSLocalizedString("tasks.me", value: "me", comment: "") }
     static var tasksModified: String { NSLocalizedString("tasks.modified", value: "modified", comment: "") }
     static var tasksNothingCompleted: String { NSLocalizedString("tasks.nothingCompleted", value: "Nothing completed yet.", comment: "") }
     static var tasksNothingScheduled: String { NSLocalizedString("tasks.nothingScheduled", value: "Nothing scheduled", comment: "") }
+    static var tasksReorderGrip: String { NSLocalizedString("tasks.reorderGrip", value: "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)", comment: "") }
     static var tasksReset: String { NSLocalizedString("tasks.reset", value: "Reset", comment: "") }
     static var tasksResetTitle: String { NSLocalizedString("tasks.resetTitle", value: "Back to how this view opens", comment: "") }
     static var tasksSave: String { NSLocalizedString("tasks.save", value: "Save", comment: "") }

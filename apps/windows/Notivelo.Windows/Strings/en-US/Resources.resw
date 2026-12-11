@@ -225,14 +225,17 @@
   <data name="taskView_sort" xml:space="preserve"><value>Sort: {0}</value></data>
   <data name="taskView_today" xml:space="preserve"><value>Today</value></data>
   <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="tasks_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="tasks_assignee" xml:space="preserve"><value>Assignee</value></data>
   <data name="tasks_completed" xml:space="preserve"><value>Completed</value></data>
   <data name="tasks_countOf" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="tasks_inlineAddPlaceholder" xml:space="preserve"><value>Task name — try “tomorrow p2 @name”</value></data>
   <data name="tasks_lockedMe" xml:space="preserve"><value>This view always shows your tasks</value></data>
   <data name="tasks_me" xml:space="preserve"><value>me</value></data>
   <data name="tasks_modified" xml:space="preserve"><value>modified</value></data>
   <data name="tasks_nothingCompleted" xml:space="preserve"><value>Nothing completed yet.</value></data>
   <data name="tasks_nothingScheduled" xml:space="preserve"><value>Nothing scheduled</value></data>
+  <data name="tasks_reorderGrip" xml:space="preserve"><value>Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</value></data>
   <data name="tasks_reset" xml:space="preserve"><value>Reset</value></data>
   <data name="tasks_resetTitle" xml:space="preserve"><value>Back to how this view opens</value></data>
   <data name="tasks_save" xml:space="preserve"><value>Save</value></data>
