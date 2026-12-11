@@ -822,8 +822,8 @@ final class MacCanvasView: NSView {
 
     @objc func delete(_ sender: Any?) {
         guard let host = writeHost, !selectedIds.isEmpty else { return }
-        BoxActions.delete(selectedIds, host: host) { [weak self] problem in
-            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box deleted. Undo with Cmd-Z.") }
+        BoxActions.delete(selectedIds, host: host) { [weak self] problem, taskIds in
+            if let problem { self?.notify?(problem) } else { self?.select(nil); BoxActions.sayDeleted(taskIds, fallback: self?.notify) }
         }
     }
 

@@ -309,3 +309,21 @@ fn markdown_helpers() {
         serde_json::from_str(&markdown_to_content_json(String::new())).unwrap();
     assert_eq!(empty[0]["type"], "paragraph");
 }
+
+#[test]
+fn clip_task_ids_and_cut_flag() {
+    let clip = r#"{"boxes":[{"x":0,"y":0,"w":200,"content":[{"type":"taskRef","attrs":{"taskId":"a"},"content":[{"type":"paragraph"},{"type":"taskRef","attrs":{"taskId":"b"},"content":[]}]}]},{"x":0,"y":0,"w":200,"content":[{"type":"taskRef","attrs":{"taskId":"a"}}]}],"text":"","cut":false}"#;
+    assert_eq!(
+        box_clip_task_ids(clip.into()),
+        vec!["a".to_string(), "b".to_string()]
+    );
+    assert!(box_clip_task_ids("nope".into()).is_empty());
+    assert!(!box_clip_is_cut(clip.into()));
+    let cut = box_clip_set_cut(clip.into(), true);
+    assert!(box_clip_is_cut(cut.clone()));
+    assert_eq!(
+        box_clip_task_ids(cut),
+        vec!["a".to_string(), "b".to_string()]
+    );
+    assert_eq!(box_clip_set_cut("[1]".into(), true), "[1]");
+}

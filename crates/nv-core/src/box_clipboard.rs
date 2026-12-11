@@ -72,6 +72,70 @@ fn map_tasks(v: &mut Value, map: &HashMap<String, String>) {
     }
 }
 
+/// Every task id on a task line in `v` (nested lines too), in document order.
+fn collect_tasks(v: &Value, out: &mut Vec<String>) {
+    if v.get("type").and_then(Value::as_str) == Some("taskRef") {
+        if let Some(id) = v.pointer("/attrs/taskId").and_then(Value::as_str) {
+            if !id.is_empty() && !out.iter().any(|o| o == id) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    if let Some(kids) = v.get("content").and_then(Value::as_array) {
+        for k in kids {
+            collect_tasks(k, out);
+        }
+    }
+}
+
+fn clip_value(json: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(json).ok()
+}
+
+/// The tasks on the task lines of a box clip (`LivePage::boxes_json`, or just its `boxes`
+/// array), subtasks too, in order: the tasks to copy (`Core::clone_tasks_for_page`) before a
+/// paste or duplicate, or to delete with the boxes. Empty for JSON that isn't a clip.
+#[uniffi::export]
+pub fn box_clip_task_ids(json: String) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(v) = clip_value(&json) {
+        let boxes = match &v {
+            Value::Array(a) => a.clone(),
+            o => o
+                .get("boxes")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        };
+        for b in &boxes {
+            collect_tasks(b, &mut out);
+        }
+    }
+    out
+}
+
+/// Whether a box clip came from a cut (`cut: true`): its first paste keeps the same tasks (they
+/// moved), as on the web; later pastes are copies.
+#[uniffi::export]
+pub fn box_clip_is_cut(json: String) -> bool {
+    clip_value(&json)
+        .and_then(|v| v.get("cut").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// The clip with its `cut` flag set (true when a cut puts it on the clipboard, false once it
+/// has been pasted). JSON that isn't a clip object comes back as it was.
+#[uniffi::export]
+pub fn box_clip_set_cut(json: String, cut: bool) -> String {
+    match clip_value(&json) {
+        Some(Value::Object(mut o)) => {
+            o.insert("cut".into(), Value::Bool(cut));
+            Value::Object(o).to_string()
+        }
+        _ => json,
+    }
+}
+
 /// `{date}` and `{time}` in every text node.
 fn fill_text(v: &mut Value, date: &str, time: &str) {
     if let Some(t) = v.get("text").and_then(Value::as_str).map(String::from) {

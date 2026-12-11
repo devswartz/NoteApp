@@ -9,7 +9,8 @@ import AppKit
 /// Copy, cut, paste, duplicate and delete of whole boxes (the web's `boxClipboard.ts`): the core builds and reads the clip
 /// (`LivePage.boxesJson`, `pasteBoxes`, `duplicateBoxes`, `deleteBoxWithContent`); each call is one undo step of the page.
 /// The clip goes on the system pasteboard under `type` (its JSON) with the boxes' plain text beside it for other apps.
-/// A copy keeps the same tasks as the original (a cut one moves them), where the web makes copies of them.
+/// As on the web, pasted and duplicated boxes get copies of their tasks (`Core.cloneTasksForPage`), except the first paste of
+/// a cut, which moves them; deleting a box deletes its tasks to the Trash (audit #3, #4).
 enum BoxClipboard {
     static let type = "com.notivelo.boxes"
 
@@ -56,39 +57,106 @@ enum BoxActions {
         }
     }
 
+    /// The boxes go to the clipboard marked as a cut: their tasks stay the same tasks (the first paste moves them).
     static func cut(_ ids: [String], host: PageEditHost, _ done: @escaping (String?) -> Void) {
         var json = ""
         host.boxCall({ live in
             json = try live.boxesJson(boxIds: ids)
             for id in ids { try live.deleteBoxWithContent(id: id) }
         }) { err in
-            if err == nil { BoxClipboard.write(json) }
+            if err == nil { BoxClipboard.write(boxClipSetCut(json: json, cut: true)) }
             done(err.map { _ in "Couldn’t cut" })
         }
     }
 
-    static func delete(_ ids: [String], host: PageEditHost, _ done: @escaping (String?) -> Void) {
-        host.boxCall({ live in for id in ids { try live.deleteBoxWithContent(id: id) } }) { err in
-            done(err.map { _ in "Couldn’t delete" })
+    /// Delete the boxes, then their tasks to the Trash (the web's `deleteTasksRemovedFromPage`): a box's tasks don't stay open
+    /// in every task list with no line anywhere. `done` gets the problem (nil: deleted) and the tasks that were deleted, for
+    /// the toast's Undo (`undoDelete`).
+    static func delete(_ ids: [String], host: PageEditHost, _ done: @escaping (String?, [String]) -> Void) {
+        var taskIds: [String] = []
+        host.boxCall({ live in
+            taskIds = boxClipTaskIds(json: (try? live.boxesJson(boxIds: ids)) ?? "")
+            for id in ids { try live.deleteBoxWithContent(id: id) }
+        }) { err in
+            if err != nil { done("Couldn’t delete", []); return }
+            trash(taskIds)
+            done(nil, taskIds)
+        }
+    }
+
+    /// The tasks of deleted boxes go to the Trash (subtasks go with their parent).
+    static func trash(_ taskIds: [String]) {
+        guard !taskIds.isEmpty, let session = MediaHub.shared.session else { return }
+        let parentOf = Dictionary(session.tasks.map { ($0.id, $0.parentId) }, uniquingKeysWith: { a, _ in a })
+        for id in taskIds {
+            // A subtask whose parent is deleted too goes with it.
+            var p = parentOf[id] ?? nil, under = false
+            while let up = p { if taskIds.contains(up) { under = true; break }; p = parentOf[up] ?? nil }
+            if !under { session.delete(taskId: id) }
+        }
+    }
+
+    /// The "Box deleted" toast's Undo: the page's undo brings the box back with its lines, and its tasks come back from the
+    /// Trash without placing their lines again.
+    static func undoDelete(_ taskIds: [String]) {
+        EditorFocus.shared.undo()
+        guard !taskIds.isEmpty, let session = MediaHub.shared.session else { return }
+        session.call({ $0.restoreTasksKeepLines(taskIds: taskIds) }) { _ in session.refreshTasks() }
+    }
+
+    /// The toast after a box delete, with Undo (the web's "Text box deleted" toast).
+    static func sayDeleted(_ taskIds: [String], phone: Bool = false, fallback: ((String) -> Void)?) {
+        let text = phone ? "Box deleted. Tap Undo to bring it back." : "Box deleted"
+        if let shell = MediaHub.shared.shell {
+            shell.say(text) { undoDelete(taskIds) }
+        } else {
+            fallback?(phone ? text : "Box deleted. Undo with Cmd-Z.")
+        }
+    }
+
+    /// Copies of the clip's tasks for `pageId` (old id → new id), off the main thread; empty when there are none or the clip
+    /// is a cut being pasted for the first time (its tasks move).
+    private static func taskMap(for json: String, cut: Bool, _ done: @escaping ([String: String]) -> Void) {
+        let ids = boxClipTaskIds(json: json)
+        guard !cut, !ids.isEmpty, let session = MediaHub.shared.session, let pageId = MediaHub.shared.pageId else { done([:]); return }
+        session.call({ $0.cloneTasksForPage(pageId: pageId, taskIds: ids) }) { result in
+            if case let .success(map) = result {
+                if !map.isEmpty { session.scheduleTaskRefresh() }
+                done(map)
+            } else {
+                done([:])
+            }
         }
     }
 
     /// Paste what `copy` or `cut` put on the pasteboard: the new boxes' ids, at (x, y) when given (page points), else nudged
-    /// from where they were.
+    /// from where they were. Their tasks are new tasks, except on the first paste of a cut (then the clip becomes a copy).
     static func paste(host: PageEditHost, at point: CGPoint? = nil, _ done: @escaping ([String], String?) -> Void) {
         guard let json = BoxClipboard.read() else { done([], nil); return }
-        var ids: [String] = []
-        host.boxCall({ live in
-            ids = try live.pasteBoxes(json: json, atX: point.map { Double($0.x) }, atY: point.map { Double($0.y) }, taskMap: [:])
-        }) { err in
-            done(ids, err.map { _ in "Couldn’t paste" })
+        let cut = boxClipIsCut(json: json)
+        taskMap(for: json, cut: cut) { map in
+            var ids: [String] = []
+            host.boxCall({ live in
+                ids = try live.pasteBoxes(json: json, atX: point.map { Double($0.x) }, atY: point.map { Double($0.y) }, taskMap: map)
+            }) { err in
+                // A cut moves once; pasting it again makes copies.
+                if err == nil, cut { BoxClipboard.write(boxClipSetCut(json: json, cut: false)) }
+                done(ids, err.map { _ in "Couldn’t paste" })
+            }
         }
     }
 
+    /// The boxes again, nudged, with copies of their tasks (the web's Duplicate).
     static func duplicate(_ ids: [String], host: PageEditHost, _ done: @escaping ([String], String?) -> Void) {
-        var out: [String] = []
-        host.boxCall({ live in out = try live.duplicateBoxes(boxIds: ids) }) { err in
-            done(out, err.map { _ in "Couldn’t duplicate" })
+        var json = ""
+        host.boxCall({ live in json = try live.boxesJson(boxIds: ids) }) { err in
+            if err != nil { done([], "Couldn’t duplicate"); return }
+            taskMap(for: json, cut: false) { map in
+                var out: [String] = []
+                host.boxCall({ live in out = try live.pasteBoxes(json: json, atX: nil, atY: nil, taskMap: map) }) { err in
+                    done(out, err.map { _ in "Couldn’t duplicate" })
+                }
+            }
         }
     }
 }
