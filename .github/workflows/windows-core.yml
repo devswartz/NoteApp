@@ -18,6 +18,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'scripts/ci/self-hosted-env.sh'
+      - 'scripts/ci/self-hosted-bootstrap.ps1'
       - '.github/workflows/windows-core.yml'
   workflow_dispatch:
 
@@ -49,6 +50,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
+
+      - name: Git Bash and LF checkout on the self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
 
       - name: Toolchain on the self-hosted runner (check the installed tools, no installs)
         if: runner.environment == 'self-hosted'
