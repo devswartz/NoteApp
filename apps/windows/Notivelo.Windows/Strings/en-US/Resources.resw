@@ -46,7 +46,9 @@
   <data name="checkEmail_sent" xml:space="preserve"><value>We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}.</value></data>
   <data name="common_cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="common_close" xml:space="preserve"><value>Close</value></data>
+  <data name="common_next" xml:space="preserve"><value>Next</value></data>
   <data name="common_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="common_previous" xml:space="preserve"><value>Previous</value></data>
   <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="inbox_clearRead" xml:space="preserve"><value>Clear read</value></data>
@@ -88,6 +90,7 @@
   <data name="printout_openFailed" xml:space="preserve"><value>The PDF couldn’t be opened.</value></data>
   <data name="printout_pages" xml:space="preserve"><value>Printout · {0} pages</value></data>
   <data name="quickAdd_keyHint" xml:space="preserve"><value>↵ add · ⌘↵ add another</value></data>
+  <data name="quickAdd_keyHintCtrl" xml:space="preserve"><value>↵ add · Ctrl ↵ add another</value></data>
   <data name="quickAdd_noTeam" xml:space="preserve"><value>No team</value></data>
   <data name="quickAdd_pickDate" xml:space="preserve"><value>Pick a date…</value></data>
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
@@ -165,6 +168,7 @@
   <data name="sidebar_newPage" xml:space="preserve"><value>New page</value></data>
   <data name="sidebar_noPagesYet" xml:space="preserve"><value>No pages in this section yet.</value></data>
   <data name="sidebar_noSectionsYet" xml:space="preserve"><value>No sections yet.</value></data>
+  <data name="sidebar_notebookOptions" xml:space="preserve"><value>Notebook options</value></data>
   <data name="sidebar_pageOptions" xml:space="preserve"><value>Page options</value></data>
   <data name="sidebar_sectionOptions" xml:space="preserve"><value>Section options</value></data>
   <data name="sidebar_sections" xml:space="preserve"><value>Sections</value></data>
@@ -174,6 +178,7 @@
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
+  <data name="taskDetail_delete" xml:space="preserve"><value>Delete task</value></data>
   <data name="taskDetail_setTime" xml:space="preserve"><value>Set time</value></data>
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
@@ -210,6 +215,7 @@
   <data name="taskView_overdue" xml:space="preserve"><value>Overdue</value></data>
   <data name="taskView_paste" xml:space="preserve"><value>Paste</value></data>
   <data name="taskView_print" xml:space="preserve"><value>Print</value></data>
+  <data name="taskView_removeFilter" xml:space="preserve"><value>Remove filter</value></data>
   <data name="taskView_reset" xml:space="preserve"><value>Reset</value></data>
   <data name="taskView_searchTasks" xml:space="preserve"><value>Search tasks</value></data>
   <data name="taskView_sharedWithWorkspace" xml:space="preserve"><value>Shared with workspace</value></data>

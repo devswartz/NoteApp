@@ -61,6 +61,27 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
     /** The regions F6 cycles (the tablet shell fills it in). */
     val regions = RegionFocus()
 
+    /** Settings > Appearance > "Show pages in a separate panel" (wide tablets; on by default, as the web's `pagesPanel`); kept on this device. */
+    var pagesPanel by mutableStateOf(prefs?.pagesPanel ?: true)
+        private set
+
+    fun setPagesPanel(on: Boolean) {
+        pagesPanel = on
+        prefs?.pagesPanel = on
+    }
+
+    /** The pages panel's sort: "manual", "title" or "updated" (the web's `pageSort`); kept on this device. */
+    var pageSort by mutableStateOf(prefs?.pageSort ?: "manual")
+        private set
+
+    fun setPageSort(sort: String) {
+        pageSort = sort
+        prefs?.pageSort = sort
+    }
+
+    /** Section id → the page last open in it while the app runs (navState.ts `lastPage`): a tap on the section opens it again. */
+    val lastPageInSection = HashMap<String, String>()
+
     /** Toggles the tablet sidebar or the phone drawer (set by Root). */
     var toggleSidebar: () -> Unit = {}
 
@@ -102,4 +123,12 @@ class ShellPrefs(private val context: android.content.Context) {
     var appLock: Boolean
         get() = try { prefs?.getBoolean("appLock", false) ?: false } catch (e: Throwable) { false }
         set(v) { try { prefs?.edit()?.putBoolean("appLock", v)?.apply() } catch (e: Throwable) { } }
+
+    var pagesPanel: Boolean
+        get() = try { prefs?.getBoolean("pagesPanel", true) ?: true } catch (e: Throwable) { true }
+        set(v) { try { prefs?.edit()?.putBoolean("pagesPanel", v)?.apply() } catch (e: Throwable) { } }
+
+    var pageSort: String
+        get() = try { prefs?.getString("pageSort", null) ?: "manual" } catch (e: Throwable) { "manual" }
+        set(v) { try { prefs?.edit()?.putString("pageSort", v)?.apply() } catch (e: Throwable) { } }
 }

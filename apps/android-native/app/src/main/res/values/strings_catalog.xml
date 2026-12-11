@@ -42,7 +42,9 @@
     <string name="checkEmail_sent">We sent a 6-digit code and a link to %1$s. Type the code here, or open the link, to start using %2$s.</string>
     <string name="common_cancel" formatted="false">Cancel</string>
     <string name="common_close" formatted="false">Close</string>
+    <string name="common_next" formatted="false">Next</string>
     <string name="common_ok" formatted="false">OK</string>
+    <string name="common_previous" formatted="false">Previous</string>
     <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
     <string name="inbox_clearRead" formatted="false">Clear read</string>
@@ -84,6 +86,7 @@
     <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
     <string name="printout_pages">Printout · %1$s pages</string>
     <string name="quickAdd_keyHint" formatted="false">↵ add · ⌘↵ add another</string>
+    <string name="quickAdd_keyHintCtrl" formatted="false">↵ add · Ctrl ↵ add another</string>
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
     <string name="quickAdd_thisWeekend" formatted="false">This weekend</string>
@@ -161,6 +164,7 @@
     <string name="sidebar_newPage" formatted="false">New page</string>
     <string name="sidebar_noPagesYet" formatted="false">No pages in this section yet.</string>
     <string name="sidebar_noSectionsYet" formatted="false">No sections yet.</string>
+    <string name="sidebar_notebookOptions" formatted="false">Notebook options</string>
     <string name="sidebar_pageOptions" formatted="false">Page options</string>
     <string name="sidebar_sectionOptions" formatted="false">Section options</string>
     <string name="sidebar_sections" formatted="false">Sections</string>
@@ -170,6 +174,7 @@
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
     <string name="taskBulk_promote" formatted="false">Promote</string>
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
+    <string name="taskDetail_delete" formatted="false">Delete task</string>
     <string name="taskDetail_setTime" formatted="false">Set time</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
@@ -206,6 +211,7 @@
     <string name="taskView_overdue" formatted="false">Overdue</string>
     <string name="taskView_paste" formatted="false">Paste</string>
     <string name="taskView_print" formatted="false">Print</string>
+    <string name="taskView_removeFilter" formatted="false">Remove filter</string>
     <string name="taskView_reset" formatted="false">Reset</string>
     <string name="taskView_searchTasks" formatted="false">Search tasks</string>
     <string name="taskView_sharedWithWorkspace" formatted="false">Shared with workspace</string>

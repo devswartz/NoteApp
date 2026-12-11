@@ -242,5 +242,11 @@
   "block.turnIntoTask": "Turn into task",
   "block.makeSubtask": "Make subtask",
   "block.addLineBelow": "Add line below",
-  "canvas.newTextBoxHere": "New text box here"
+  "canvas.newTextBoxHere": "New text box here",
+  "quickAdd.keyHintCtrl": "↵ add · Ctrl ↵ add another",
+  "sidebar.notebookOptions": "Notebook options",
+  "taskDetail.delete": "Delete task",
+  "common.previous": "Previous",
+  "common.next": "Next",
+  "taskView.removeFilter": "Remove filter"
 }

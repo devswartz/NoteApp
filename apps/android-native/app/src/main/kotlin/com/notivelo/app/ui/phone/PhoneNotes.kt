@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
+import com.notivelo.app.ui.pages.canEditNotebook
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.look.Ic
@@ -49,7 +50,7 @@ fun NotesContent(state: AppState, index: TreeIndex?, actions: ShellActions, onNo
     when {
         page != null && index != null -> com.notivelo.app.ui.page.PageScreen(state, page, index, phone = true, scrollPx = scrollPx)
         section != null && index != null -> SectionScreen(index, section, state, actions, onNotYet)
-        notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet)
+        notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet, state.canEditNotebook(notebook.id))
         else -> NotebooksScreen(state, index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
     }
 }
@@ -146,7 +147,7 @@ private fun BackLink(onClick: () -> Unit) {
 }
 
 @Composable
-private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit, canEdit: Boolean) {
     val p = pal()
     Column(Modifier.fillMaxSize().padding(top = 20.dp).padding(horizontal = 16.dp)) {
         BackLink { actions.back() }
@@ -155,7 +156,8 @@ private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellA
             InitialTile(notebook.name, parseHex(notebook.color), 28.dp, 7.dp, 14f)
             Spacer(Modifier.width(10.dp))
             WText(notebook.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New section", Ic.plus, { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) })
+            // Viewers can't add sections or pages (notesRows.tsx).
+            if (canEdit) SecondaryButton("New section", Ic.plus, { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) })
         }
         Spacer(Modifier.height(18.dp))
         val sections = index.sections(notebook)
@@ -202,7 +204,7 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Box(Modifier.size(width = 4.dp, height = 22.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(8.dp))
             WText(section.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) })
+            if (state.canEditNotebook(section.notebookId)) SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) })
         }
         Spacer(Modifier.height(18.dp))
         if (pages.isEmpty() && children.isEmpty()) {

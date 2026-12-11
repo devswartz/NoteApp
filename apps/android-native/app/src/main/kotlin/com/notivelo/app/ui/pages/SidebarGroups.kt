@@ -7,7 +7,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,13 +40,39 @@ import com.notivelo.core.PageMeta
  * [onOpen] opens a page (the phone drawer also closes itself).
  */
 @Composable
-fun FavouritesAndRecent(state: AppState, index: TreeIndex, actions: ShellActions, metrics: TreeMetrics, startOpen: Boolean = false, onOpen: (PageMeta) -> Unit) {
+fun FavouritesAndRecent(
+    state: AppState,
+    index: TreeIndex,
+    actions: ShellActions,
+    metrics: TreeMetrics,
+    startOpen: Boolean = false,
+    drag: TreeDragState? = null,
+    onOpen: (PageMeta) -> Unit,
+) {
     val favouriteIds = state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()
     val favourites = Favourites.pages(index, favouriteIds)
     var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
+    // The Favourites heading is a drop target while a page is dragged in the tree (shown then even with no favourites yet).
+    val draggingPage = drag?.dragging?.first == NodeKind.Page
+    if (drag != null) {
+        drag.onFavourite = { id -> if (id !in favouriteIds) actions.pages.toggleFavourite(id) }
+        DisposableEffect(drag) { onDispose { drag.registerFavourites(null) } }
+    }
     Column(Modifier.fillMaxWidth()) {
-        if (favourites.isNotEmpty()) {
-            GroupHeading("FAVOURITES", Ic.star, null, Modifier.testTag("favourites-heading")) {}
+        if (favourites.isNotEmpty() || draggingPage) {
+            val accent = pal().accent
+            GroupHeading(
+                "FAVOURITES", Ic.star, null,
+                Modifier.testTag("favourites-heading")
+                    .then(
+                        if (drag == null) {
+                            Modifier
+                        } else {
+                            Modifier.onGloballyPositioned { drag.registerFavourites(it.boundsInRoot()) }
+                                .background(if (drag.overFavourites) accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(6.dp))
+                        },
+                    ),
+            ) {}
             for (page in favourites) {
                 PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, metrics, { onOpen(page) }, {})
             }

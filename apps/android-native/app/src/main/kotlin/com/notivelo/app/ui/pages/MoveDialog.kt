@@ -69,8 +69,9 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
                         WText(index.notebook(t.notebookId)?.name.orEmpty(), 12f, p.textMuted, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp), weight = 600)
                     }
                 }
-                val current = !copy && t.sectionId == here && d.kind == NodeKind.Page || (!copy && d.kind == NodeKind.Section && t.sectionId == here && t.notebookId == index.section(d.id)?.notebookId)
-                val enabled = t.enabled && !state.busy && !(current && d.kind == NodeKind.Page)
+                // Where it is now is ticked in both tabs; a page can't be moved to its own section, but it can be copied there.
+                val current = t.sectionId == here && d.kind == NodeKind.Page || (d.kind == NodeKind.Section && t.sectionId == here && t.notebookId == index.section(d.id)?.notebookId)
+                val enabled = t.enabled && !state.busy && !(current && !copy && d.kind == NodeKind.Page)
                 Row(
                     Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
                         .then(if (enabled) Modifier.tappable { pick(d, t, copy, pages) } else Modifier)
@@ -85,7 +86,10 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
                         Box(Modifier.padding(horizontal = 5.dp).background(if (color != null) parseHex(color) else p.border, RoundedCornerShape(2.dp)).padding(horizontal = 2.dp, vertical = 7.dp))
                     }
                     WText(t.label, 14f, p.text, Modifier.padding(start = 8.dp).weight(1f), weight = if (t.sectionId == null) 600 else 400)
-                    if (current && d.kind == NodeKind.Page) WText("current", 12f, p.textMuted)
+                    if (current && d.kind == NodeKind.Page) {
+                        WText("current", 12f, p.textMuted)
+                        LIcon(Ic.check, 14.dp, p.accent, Modifier.padding(start = 6.dp))
+                    }
                 }
             }
         }

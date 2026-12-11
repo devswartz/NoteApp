@@ -521,6 +521,24 @@ class AppViewModelTest {
     }
 
     @Test
+    fun quickAddOnAnOpenPagePutsTheTaskOnIt() {
+        val vm = withTasks(aTask("a"))
+        vm.openPage("p1")
+        // Q or the palette's New task with a page open: the task goes on that page (commands.tsx openQuickAdd({ pageId })).
+        vm.newTask()
+        assertEquals("p1", vm.state.value.quickAdd?.pageId)
+        vm.closeQuickAdd()
+        // Off Notes it is a standalone task.
+        vm.goTasks()
+        vm.newTask()
+        assertNull(vm.state.value.quickAdd?.pageId)
+        // A group's Add task never goes on a page.
+        vm.newTaskIn(com.notivelo.app.data.QuickAddState(dueDate = "2026-11-22", assigneeId = "sam", teamId = "tm", pageId = "p1"))
+        assertNull(vm.state.value.quickAdd?.pageId)
+        assertEquals("sam", vm.state.value.quickAdd?.assigneeId)
+    }
+
+    @Test
     fun aSubtaskIsAddedUnderItsParent() {
         val vm = withTasks(aTask("a"))
         vm.addSubtask("a", "  Step one ")

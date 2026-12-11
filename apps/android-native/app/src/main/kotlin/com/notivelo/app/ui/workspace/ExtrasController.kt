@@ -209,6 +209,7 @@ class ExtrasController(
 /** The lock screen's words (the web's `LockScreen`). */
 object LockText {
     const val INTRO = "This page is locked. Enter your locked-notes password to open it."
+    const val UNLOCK_NOTE = "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity)."
     const val KEEPALIVE_MS = 60_000L
 
     fun refusal(e: BackendError): String = when (e) {

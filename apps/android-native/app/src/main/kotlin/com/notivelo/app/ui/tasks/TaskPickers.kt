@@ -265,12 +265,13 @@ fun PickerButton(label: String, primary: Boolean, enabled: Boolean = true, onCli
 
 /** The due-date menu: Today, Tomorrow, Next week, a month grid, No date (the web's `DueMenu`). */
 @Composable
-fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, onDismiss: () -> Unit) {
+fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, onDismiss: () -> Unit, weekend: Boolean = false) {
     val p = pal()
     val selected = Due.date(current)
     var month by remember { mutableStateOf(YearMonth.from(selected ?: today)) }
     PickerDialog("Due date", onDismiss) {
-        for ((label, d) in TaskEdit.dueShortcuts(today)) {
+        // [weekend]: Quick Add's due menu (the web's `DueMenu`) also offers This weekend.
+        for ((label, d) in if (weekend) TaskEdit.dueMenu(today) else TaskEdit.dueShortcuts(today)) {
             PickerRow(label, selected == d, { onPick(d) }) {
                 LIcon(Ic.calendarDays, 16.dp, p.text2)
             }
