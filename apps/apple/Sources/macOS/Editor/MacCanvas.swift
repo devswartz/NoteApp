@@ -567,6 +567,7 @@ final class MacCanvasView: NSView {
 
     func show(_ page: PageSnapshot, host: PageEditHost?) {
         Self.current = self
+        Self.installPasteMonitor()
         if page.id != shownID {
             // A title being typed on the page that closes is saved to that page.
             if titleField.currentEditor() != nil {
@@ -2344,5 +2345,36 @@ extension MacCanvasView {
             view.findMatches = []
             view.findCurrent = nil
         }
+    }
+}
+
+// MARK: Paste with nothing focused
+
+extension MacCanvasView {
+    private static var pasteMonitor: Any?
+
+    /// ⌘V with nothing focused (no box, field or box selection has the keyboard) pastes on the page, as the web's canvas does
+    /// (audit #28): copied boxes, or text and pictures as a new box, near the top left of what is in view.
+    static func installPasteMonitor() {
+        guard pasteMonitor == nil else { return }
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "v",
+                  let canvas = MacCanvasView.current, canvas.pasteWithNothingFocused(event) else { return event }
+            return nil
+        }
+    }
+
+    private func pasteWithNothingFocused(_ event: NSEvent) -> Bool {
+        guard writeHost != nil, let window, event.window === window, !isHiddenOrHasHiddenAncestor,
+              !(ShellBridge.shared.shell?.hasOverlay ?? false) else { return false }
+        let responder = window.firstResponder
+        // A text field, a box or the canvas itself (a selected box) has the keyboard: their own paste.
+        if responder is NSText || responder is NSTextField || responder is MacBoxView || responder === self { return false }
+        let board = NSPasteboard.general
+        let hasText = board.string(forType: .string)?.isEmpty == false || board.string(forType: .html)?.isEmpty == false
+        guard BoxClipboard.canPaste || hasText || PlatformMedia.hasMedia(board) else { return false }
+        let visible = scroll.contentView.bounds
+        pasteOnCanvas(at: CGPoint(x: Self.originX + 20, y: max(visible.minY + 40, originYNow + 20)))
+        return true
     }
 }
