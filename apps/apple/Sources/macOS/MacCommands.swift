@@ -81,7 +81,7 @@ struct MacCommands: Commands {
             }
             .disabled(blocked)
             // The global hot key (MacMenuBar) takes ⌥⌘N first, from any app; the item shows it, and works without the hot key.
-            Button("Quick Capture…") { MacMenuBar.shared.quickCapture() }.keyboardShortcut("n", modifiers: [.command, .option])
+            Button(L10n.menuQuickCapture) { MacMenuBar.shared.quickCapture() }.keyboardShortcut("n", modifiers: [.command, .option])
             Divider()
             Group {
                 Button("Share Page…") { bridge.sharePage() }.disabled(!pageOpen)
@@ -120,9 +120,9 @@ struct MacCommands: Commands {
                 Button("Italic") { format("toggleMark", ["mark": "italic"]) }.keyboardShortcut("i", modifiers: .command)
                 Button("Underline") { format("toggleMark", ["mark": "underline"]) }.keyboardShortcut("u", modifiers: .command)
                 Button("Strikethrough") { format("toggleMark", ["mark": "strike"]) }.keyboardShortcut("s", modifiers: [.command, .shift])
-                Button("Highlight") { format("toggleMark", ["mark": "highlight"]) }.keyboardShortcut("h", modifiers: [.command, .shift])
-                Button("Inline Code") { format("toggleMark", ["mark": "code"]) }.keyboardShortcut("e", modifiers: .command)
-                Button("Clear Formatting") { format("clearFormatting") }
+                Button(L10n.menuHighlight) { format("toggleMark", ["mark": "highlight"]) }.keyboardShortcut("h", modifiers: [.command, .shift])
+                Button(L10n.menuInlineCode) { format("toggleMark", ["mark": "code"]) }.keyboardShortcut("e", modifiers: .command)
+                Button(L10n.menuClearFormatting) { format("clearFormatting") }
             }
             .disabled(!focus.active)
             Divider()
@@ -139,7 +139,7 @@ struct MacCommands: Commands {
             Group {
                 Button("Bulleted List") { format("toggleBulletList") }.keyboardShortcut(".", modifiers: .command)
                 Button("Numbered List") { format("toggleOrderedList") }.keyboardShortcut("7", modifiers: [.command, .shift])
-                Button("Checklist") { format("toggleChecklist") }.keyboardShortcut("9", modifiers: [.command, .shift])
+                Button(L10n.menuChecklist) { format("toggleChecklist") }.keyboardShortcut("9", modifiers: [.command, .shift])
                 Button("Indent") { format("indent") }.keyboardShortcut("]", modifiers: .command)
                 Button("Outdent") { format("outdent") }.keyboardShortcut("[", modifiers: .command)
                 // ⌘1 too: the box takes it before Go > Today while it has the keyboard.
@@ -164,12 +164,12 @@ struct MacCommands: Commands {
         CommandGroup(replacing: .sidebar) {}
         CommandGroup(before: .toolbar) {
             // One sidebar item, ⌘\ (menu.rs "Toggle Sidebar"), named for what it will do.
-            Button(viewShell?.sidebarOpen == false ? "Show Sidebar" : "Hide Sidebar") { viewShell?.toggleSidebar() }
+            Button(viewShell?.sidebarOpen == false ? L10n.menuShowSidebar : L10n.menuHideSidebar) { viewShell?.toggleSidebar() }
                 .keyboardShortcut("\\", modifiers: .command)
-            Button(viewShell?.ribbonCollapsed == true ? "Show Ribbon" : "Hide Ribbon") { viewShell?.ribbonCollapsed.toggle() }
+            Button(viewShell?.ribbonCollapsed == true ? L10n.menuShowRibbon : L10n.menuHideRibbon) { viewShell?.ribbonCollapsed.toggle() }
                 .keyboardShortcut("r", modifiers: [.command, .option])
             // Ctrl+F1 as well, as on the web and in Office.
-            Button("Toggle Ribbon") { viewShell?.ribbonCollapsed.toggle() }
+            Button(L10n.menuToggleRibbon) { viewShell?.ribbonCollapsed.toggle() }
                 .keyboardShortcut(Self.f1, modifiers: .control)
             Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
             Divider()
@@ -191,7 +191,7 @@ struct MacCommands: Commands {
                 Button("Today") { bridge.showTasks(.today) }.keyboardShortcut("1", modifiers: .command)
                 Button("Upcoming") { bridge.showTasks(.upcoming) }.keyboardShortcut("2", modifiers: .command)
                 Button("My Tasks") { bridge.showTasks(.my) }.keyboardShortcut("3", modifiers: .command)
-                Button("Team") { bridge.showTasks(.team) }.keyboardShortcut("4", modifiers: .command)
+                Button(L10n.menuTeam) { bridge.showTasks(.team) }.keyboardShortcut("4", modifiers: .command)
                 Button("All Tasks") { bridge.showTasks(.all) }.keyboardShortcut("5", modifiers: .command)
                 Button("Calendar") { bridge.showCalendar() }.keyboardShortcut("6", modifiers: .command)
                 Divider()
