@@ -235,4 +235,4 @@ Restore any branch: `git push origin <sha>:refs/heads/<name>`
 | casa/653e607c-native-parity-sweep-appl | 0d17072738c91dcc2715c9fb3d3917a40ec53034 | Apple tasks: compact flag as computed property instead of didSet under @Observable; Due.days(day) ?? 99; docs/rewrite/status/parity-sweep.md checklist | No: native still has the didSet and no parity-sweep.md | Trivial: merges cleanly, 3 files | Keep; cherry-pick 0d170727 into native |
 | fix/sign-windows-payload-native | fc7c574fcd2f7bcd95633ca6acca0e37c1492a7f | Windows payload signing (active/parked, pushed 2026-12-10) | - | - | Left alone |
 
-Result: 84 remote branches before part 2 (including the new docs/archive-designs), 42 deleted, 42 remaining.
+Result: 84 remote branches before part 2 (including the new docs/archive-designs), 42 deleted; 43 remaining after the deletes (another worker pushed a new branch meanwhile).
