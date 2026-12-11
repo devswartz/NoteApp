@@ -293,6 +293,15 @@ class TreeEditsTest {
     }
 
     @Test
+    fun recentLeavesOutFavouritesAndTheOpenPage() {
+        val pages = (1..8).map { page("r$it", "s", updatedAt = "2026-11-2${it}T10:00:00Z") }
+        val index = TreeIndex(Tree(emptyList(), listOf(section("s", "n")), pages))
+        // Newest first: r8 is open, r7 a favourite; five are left.
+        assertEquals(listOf("r6", "r5", "r4", "r3", "r2"), Favourites.recent(index, listOf("r7"), "r8").map { it.id })
+        assertEquals(listOf("r8", "r7", "r6", "r5", "r4"), Favourites.recent(index, emptyList(), null).map { it.id })
+    }
+
+    @Test
     fun aFavouriteGoesInAndOutAndDeadOnesAreSkipped() {
         val m = model()
         m.pages.toggleFavourite("p2")

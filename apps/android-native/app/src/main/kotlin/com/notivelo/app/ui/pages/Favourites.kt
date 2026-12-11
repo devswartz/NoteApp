@@ -28,4 +28,8 @@ object Favourites {
 
     /** The Recent group: the most recently edited pages. */
     const val RECENT_LIMIT = 5
+
+    /** The Recent group's pages (the web's NotesPanel): the most recent, leaving out the favourites and the page that is open. */
+    fun recent(index: TreeIndex, favourites: List<String>, openPageId: String?, limit: Int = RECENT_LIMIT): List<PageMeta> =
+        index.recent(Int.MAX_VALUE).filter { it.id !in favourites && it.id != openPageId }.take(limit)
 }

@@ -3,8 +3,10 @@ package com.notivelo.app.data
 import com.notivelo.core.Task
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** The task views (the web's Tasks sidebar; Team is not in the native preview). */
@@ -36,7 +38,17 @@ object Due {
 
     fun fmt(d: LocalDate, pattern: String): String = DateTimeFormatter.ofPattern(pattern, uk).format(d)
 
-    fun words(s: String?, time: String?, today: LocalDate): String? {
+    /** A task time ("15:00") in the locale's format: "3:00 PM" in the US, "15:00" in the UK (the web's `formatTime`). */
+    fun time(t: String?, locale: Locale = Locale.getDefault()): String? {
+        if (t.isNullOrEmpty()) return null
+        return try {
+            DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(LocalTime.parse(t))
+        } catch (e: Exception) {
+            t
+        }
+    }
+
+    fun words(s: String?, time: String?, today: LocalDate, locale: Locale = Locale.getDefault()): String? {
         val d = date(s) ?: return null
         val n = days(s, today) ?: return null
         val w = when {
@@ -47,7 +59,7 @@ object Due {
             d.year == today.year -> fmt(d, "d MMM")
             else -> fmt(d, "d MMM yyyy")
         }
-        return if (time.isNullOrEmpty()) w else "$w $time"
+        return if (time.isNullOrEmpty()) w else "$w ${time(time, locale)}"
     }
 
     /** Overdue danger, today success, within 6 days warn, later text-2. */

@@ -1042,9 +1042,11 @@ class AppViewModel(
         val parent = s.tasks.firstOrNull { it.id == parentId } ?: return
         val ws = parent.workspaceId.ifEmpty { s.workspaceId ?: return }
         if (title.isBlank()) return
+        val me = s.user?.id.orEmpty()
         viewModelScope.launch {
             try {
-                val made = blocking { backend.createSubtask(ws, parentId, parent.pageId, title.trim()) }
+                // A quick-add line; no @person: the parent's assignee (the web's Subtasks).
+                val made = blocking { backend.createSubtask(ws, parentId, parent.pageId, title.trim(), today().toString(), me, parent.assigneeId) }
                 setTasks { list -> list + made }
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not add the subtask.") }

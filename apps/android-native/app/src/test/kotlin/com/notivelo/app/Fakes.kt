@@ -170,9 +170,12 @@ class FakeBackend : Backend {
         return tasks.firstOrNull()?.copy(id = "new-${quickAdds.size}", title = text, dueDate = dueDate) ?: error("no task to copy")
     }
 
-    override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task {
-        subtasks += "$parentId|$title"
-        return tasks.first().copy(id = "sub-${subtasks.size}", title = title, parentId = parentId)
+    val subtaskAssignees = mutableListOf<String?>()
+
+    override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task {
+        subtasks += "$parentId|$text"
+        subtaskAssignees += parentAssigneeId
+        return tasks.first().copy(id = "sub-${subtasks.size}", title = text, parentId = parentId, assigneeId = parentAssigneeId)
     }
 
     val openedPages = mutableListOf<String>()

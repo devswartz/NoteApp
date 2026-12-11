@@ -35,7 +35,8 @@ import com.notivelo.core.PageMeta
  */
 @Composable
 fun FavouritesAndRecent(state: AppState, index: TreeIndex, actions: ShellActions, metrics: TreeMetrics, startOpen: Boolean = false, onOpen: (PageMeta) -> Unit) {
-    val favourites = Favourites.pages(index, (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
+    val favouriteIds = state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()
+    val favourites = Favourites.pages(index, favouriteIds)
     var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth()) {
         if (favourites.isNotEmpty()) {
@@ -47,7 +48,7 @@ fun FavouritesAndRecent(state: AppState, index: TreeIndex, actions: ShellActions
         }
         GroupHeading("RECENT", Ic.clock, !recentOpen, Modifier.testTag("recent-heading")) { recentOpen = !recentOpen }
         if (recentOpen) {
-            val recent = index.recent(Favourites.RECENT_LIMIT)
+            val recent = Favourites.recent(index, favouriteIds, state.pageId)
             if (recent.isEmpty()) {
                 WText("No pages yet.", 12.5f, pal().textMuted, Modifier.padding(start = 26.dp, top = 4.dp, bottom = 4.dp))
             }

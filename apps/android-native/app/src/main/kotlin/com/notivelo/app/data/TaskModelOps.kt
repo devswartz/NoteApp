@@ -140,8 +140,13 @@ object TaskModelRules {
      */
     fun visible(rows: List<Task>, shown: Set<String>): List<Task> = rows.filter { t -> !(t.dueDate == null && t.parentId != null && t.parentId in shown) }
 
-    /** A parent's open subtasks, for "▸ N subtasks". */
-    fun openSubtasks(all: List<Task>, parentId: String): List<Task> = all.filter { it.parentId == parentId && !it.done && !it.locked }
+    /**
+     * A parent's subtasks for "▸ N subtasks" (the web's `subtasksUnder`): finished ones too, dated first (by date), then undated,
+     * then done, oldest first within each.
+     */
+    fun subtasksUnder(all: List<Task>, parentId: String): List<Task> =
+        all.filter { it.parentId == parentId && !it.locked }
+            .sortedWith(compareBy<Task>({ if (it.done) 2 else if (it.dueDate != null) 0 else 1 }, { it.dueDate.orEmpty() }, { it.createdAt }))
 }
 
 /** The task model's calls: core calls on [io], results in [state], toasts with Undo through [say]. */

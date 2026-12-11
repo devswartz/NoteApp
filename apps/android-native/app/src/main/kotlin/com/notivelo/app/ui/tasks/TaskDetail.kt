@@ -94,6 +94,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
     var description by remember(task.id, task.description) { mutableStateOf(task.description) }
     var subtask by remember(task.id) { mutableStateOf("") }
     val fs = if (phone) 16f else 13f
+    val canEdit = state.canEditTask(task)
     fun edit(c: TaskChanges) {
         picking = null
         actions.updateTask(task.id, c)
@@ -152,10 +153,13 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText(state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name ?: "", fs, p.text, lineHeight = 1.3f)
                 }
             }
-            if (task.pageId == null) {
+            // The web's showAudience / canSetAudience: a task with no page and no parent; its creator or a workspace admin changes it.
+            if (task.pageId == null && task.parentId == null) {
                 val audience = state.taskInfo[task.id]?.audience ?: com.notivelo.core.TaskAudience.WORKSPACE
+                val wsRole = state.workspaces.firstOrNull { it.id == task.workspaceId }?.role
+                val canSetAudience = canEdit && (state.preview || (detail != null && detail.createdBy == state.user?.id) || wsRole == "owner" || wsRole == "admin")
                 Box {
-                    Prop(Ic.eye, "Who sees it", phone, { picking = Picking.Audience }) {
+                    Prop(Ic.eye, "Who sees it", phone, if (canSetAudience) ({ picking = Picking.Audience }) else null) {
                         val label = when (audience) {
                             com.notivelo.core.TaskAudience.PRIVATE -> "Only creator and assignee"
                             com.notivelo.core.TaskAudience.TEAM -> team?.let { "Team: " + it.name } ?: "A Team"
@@ -198,7 +202,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                 WText(words ?: "No date", fs, if (words == null) p.textMuted else toneColor(p, Due.tone(task.dueDate, today)), lineHeight = 1.3f)
             }
             Prop(Ic.clock, "Time", phone, { picking = Picking.Time }) {
-                WText(task.dueTime ?: "--:-- --", fs, if (task.dueTime == null) p.textMuted else p.text, lineHeight = 1.3f)
+                WText(Due.time(task.dueTime) ?: "--:-- --", fs, if (task.dueTime == null) p.textMuted else p.text, lineHeight = 1.3f)
                 Spacer(Modifier.width(24.dp))
                 LIcon(Ic.clock, 14.dp, p.text)
             }
@@ -249,7 +253,8 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText(s.title, if (phone) 15f else 13f, if (s.done) p.textMuted else p.text, strike = s.done, lineHeight = 1.3f)
                 }
             }
-            Row(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Viewers don't get the add field (the web's Subtasks).
+            if (canEdit) Row(Modifier.padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LIcon(Ic.plus, 16.dp, p.textMuted)
                 BasicTextField(
                     value = subtask, onValueChange = { subtask = it }, singleLine = true,

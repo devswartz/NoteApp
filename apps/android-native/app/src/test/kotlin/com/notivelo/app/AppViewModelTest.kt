@@ -526,6 +526,8 @@ class AppViewModelTest {
         vm.addSubtask("a", "  Step one ")
         assertEquals(listOf("a|Step one"), backend.subtasks)
         assertEquals("a", vm.state.value.tasks.last().parentId)
+        // No @person in the line: it goes to the parent's assignee.
+        assertEquals(listOf<String?>("u1"), backend.subtaskAssignees)
     }
 
     // Images, files and ink

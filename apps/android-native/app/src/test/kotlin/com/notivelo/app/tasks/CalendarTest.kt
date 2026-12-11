@@ -93,8 +93,8 @@ class CalendarTest {
     @Test
     fun busyDaysAndTimes() {
         assertEquals(setOf(day(2)), CalendarGrid.busyDays(listOf(task("a", 2), task("b", 3, done = true), task("c"))))
-        assertEquals("9:30", CalendarGrid.time("09:30"))
-        assertEquals("14:05", CalendarGrid.time("14:05"))
+        assertEquals("9:30 AM", CalendarGrid.time("09:30", java.util.Locale.US)?.replace(' ', ' '))
+        assertEquals("14:05", CalendarGrid.time("14:05", java.util.Locale.UK))
         assertNull(CalendarGrid.time(null))
     }
 
