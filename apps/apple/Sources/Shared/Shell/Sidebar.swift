@@ -379,7 +379,7 @@ struct SectionNode: View {
                     // The phone drawer keeps tap-to-fold: its sections list their pages in the drawer.
                     toggle(open)
                 } else {
-                    focus?.wrappedValue = rowKey
+                    if let focus { focus.wrappedValue = rowKey }
                     shell.openSection(section.id, session)
                 }
             }
@@ -519,7 +519,7 @@ struct PageRowView: View {
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
-            focus?.wrappedValue = key
+            if let focus { focus.wrappedValue = key }
             shell.open(page: page.id)
         }
         .onHover { hovering = $0 }
