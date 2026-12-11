@@ -12,19 +12,30 @@ final class ShellBridge {
     private(set) var attached = false
     /// Quick capture was asked for while no window was open: the window that comes opens it.
     @ObservationIgnored private var pendingQuickCapture = false
+    /// Every window's shell that is still open (the menus fall back to another one when the front window closes).
+    @ObservationIgnored private var open: [WeakShell] = []
 
+    private struct WeakShell { weak var shell: Shell? }
+
+    /// A window appeared or became the key window: the menus go to its shell from now on.
     func attach(_ shell: Shell, _ session: SessionModel) {
         self.shell = shell
         self.session = session
         attached = true
+        open.removeAll { $0.shell == nil || $0.shell === shell }
+        open.append(WeakShell(shell: shell))
         if pendingQuickCapture {
             pendingQuickCapture = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.newTask() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.quickAdd(onPage: false) }
         }
     }
 
+    /// A window closed: the menus go to the window that was in front before it, if one is left.
     func detach(_ shell: Shell) {
-        if self.shell === shell { self.shell = nil; attached = false }
+        open.removeAll { $0.shell == nil || $0.shell === shell }
+        guard self.shell === shell else { return }
+        self.shell = open.last?.shell
+        attached = self.shell != nil
     }
 
     // MARK: Create
@@ -107,18 +118,30 @@ final class ShellBridge {
     func zoomActual() { shell?.zoom = 1 }
 }
 
-extension ShellBridge {
-    /// The menu bar icon and the global shortcut: quick add now, or once the window is there.
-    func quickCapture() {
-        if shell != nil { newTask() } else { pendingQuickCapture = true }
+extension Shell {
+    /// The live page open in this window (nil on other screens and for the sample pages of the screenshots).
+    var livePageId: String? {
+        guard case let .page(id) = route, !id.hasPrefix("corpus:") else { return nil }
+        return id
     }
 }
 
 extension ShellBridge {
-    /// File > New Task.
-    func newTask() {
+    /// The menu bar icon and the global shortcut: quick add now, or once the window is there.
+    func quickCapture() {
+        if shell != nil { quickAdd(onPage: false) } else { pendingQuickCapture = true }
+    }
+}
+
+extension ShellBridge {
+    /// File > New Task (and the palette's and Q's "New task"): on an open page the task goes on that page, as the web's
+    /// `tasks.new` (`ui.openQuickAdd(pageId ? { pageId } : {})`).
+    func newTask() { quickAdd(onPage: true) }
+
+    /// Quick Add; `onPage`: with the open page (Quick Capture, from outside the app, makes a task of its own).
+    func quickAdd(onPage: Bool) {
         guard let shell, let session else { return }
-        shell.openQuickAdd(session)
+        shell.openQuickAdd(session, pageId: onPage ? shell.livePageId : nil)
     }
 
     func openSettings(_ section: String? = nil) { shell?.openSettings(section) }
@@ -133,7 +156,7 @@ extension ShellBridge {
     func printPage() {
         guard let shell, let session else { return }
         if case .tasks = shell.route { shell.printTasks(session); return }
-        guard case .page = shell.route else { shell.say("Open a page first."); return }
+        guard case .page = shell.route else { return }
         shell.printPage(session)
     }
 
