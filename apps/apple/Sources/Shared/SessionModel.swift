@@ -754,6 +754,13 @@ final class SessionModel {
         if membersBy[id] == nil { loadLookups(only: id) }
     }
 
+    /// A workspace's members, tags and teams, loaded when not loaded yet, without making it the open workspace (a task's
+    /// pickers; Mac audit 75).
+    func ensureLookups(_ id: String) {
+        guard !preview, membersBy[id] == nil, workspaces.contains(where: { $0.id == id }) else { return }
+        loadLookups(only: id)
+    }
+
     /// Older name of `focusWorkspace` (links and invites open things in a workspace).
     func selectWorkspace(_ id: String) { focusWorkspace(id) }
 

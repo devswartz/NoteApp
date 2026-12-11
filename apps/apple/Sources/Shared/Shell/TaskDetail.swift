@@ -119,8 +119,8 @@ struct TaskSheet: View {
                 picker = nil
                 return true
             }
-            // The task's workspace gives the pickers their people, tags and teams.
-            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+            // The task's workspace gives the pickers their people, tags and teams (loaded; the open workspace stays).
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
             session.loadDetail(task.id)
             // Opened from a chip on a page's task line: on that chip's picker.
             if let pick = shell.taskDetailPick {
@@ -131,7 +131,7 @@ struct TaskSheet: View {
         .onDisappear { commitDesc() }
         .onChange(of: task.id) {
             picker = nil
-            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
         }
         .onChange(of: shell.taskDetailPick) { _, pick in
             guard let pick else { return }
@@ -179,7 +179,7 @@ struct TaskSheet: View {
                 }
             case .assignee?:
                 PickSheet(palette: p, title: "Assignee", onDone: { picker = nil }) {
-                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                         change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
                         picker = nil
                     }
@@ -201,17 +201,17 @@ struct TaskSheet: View {
         PickCard(palette: p, width: width, maxHeight: maxHeight) {
             switch pick {
             case .assignee:
-                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
                     picker = nil
                 }
             case .team:
-                TeamPick(palette: p, value: full?.teamId) { id in
+                TeamPick(palette: p, value: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(teamId: id, clearTeam: id == nil))
                     picker = nil
                 }
             case .tags:
-                TagsPick(palette: p, value: task.tagIds) { ids in change(TaskChanges(tagIds: ids)) }
+                TagsPick(palette: p, value: task.tagIds, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { ids in change(TaskChanges(tagIds: ids)) }
             case .due:
                 DuePick(palette: p, value: task.dueDate, width: width) { day in
                     change(TaskChanges(dueDate: day, clearDueDate: day == nil))
