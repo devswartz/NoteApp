@@ -64,6 +64,11 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         is TreeDialog.Menu -> TreeMenu(
             dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()),
             canManage = dialog.kind != NodeKind.Notebook || state.canManage(dialog.id),
+            canEdit = when (dialog.kind) {
+                NodeKind.Notebook -> state.canEditNotebook(dialog.id)
+                NodeKind.Section -> state.canEditSection(dialog.id)
+                NodeKind.Page -> state.canEditPage(dialog.id)
+            },
             onShareNotebook = { id -> pages.close(); actions.unified.openShare(id) },
             followLevel = if (dialog.kind == NodeKind.Notebook) com.notivelo.app.ui.notifications.CatchUpRules.followLevel(state.account.inbox.catchUp.count, state.account.inbox.catchUp.follow, dialog.id) else null,
             onFollow = { id -> pages.close(); actions.account.openFollow(id) },
@@ -140,6 +145,7 @@ private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesSta
             Box(Modifier.padding(start = 8.dp))
             SettingsButton("Move to Trash", { pages.delete(d.kind, d.id) }, kind = ButtonKind.Danger, enabled = !state.busy, modifier = Modifier.testTag("tree-delete"))
         },
+        onEnter = { if (!state.busy) pages.delete(d.kind, d.id) },
     ) {
         if (state.error != null) WText(state.error, 13f, pal().danger, lineHeight = 1.4f, maxLines = 3)
     }
@@ -226,15 +232,19 @@ private fun TreeMenu(
     openPageId: String?,
     favourite: Boolean,
     canManage: Boolean,
+    canEdit: Boolean,
     onShareNotebook: (String) -> Unit,
     followLevel: com.notivelo.core.FollowLevel?,
     onFollow: (String) -> Unit,
 ) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow) }
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow, canEdit) }
 }
 
-/** The rows of a tree row's options menu ([canManage]: you manage the notebook, so Rename, Share and Delete show; [onShareNotebook] opens its Share dialog). */
+/**
+ * The rows of a tree row's options menu ([canManage]: you manage the notebook, so Rename, Share and Delete show; [onShareNotebook] opens
+ * its Share dialog; [canEdit]: you may change the notebook, else only what a viewer can do shows, as notesRows.tsx).
+ */
 @Composable
 internal fun TreeMenuItems(
     menu: TreeDialog.Menu,
@@ -246,17 +256,18 @@ internal fun TreeMenuItems(
     onShareNotebook: (String) -> Unit = {},
     followLevel: com.notivelo.core.FollowLevel? = null,
     onFollow: (String) -> Unit = {},
+    canEdit: Boolean = true,
 ) {
     run {
         when (menu.kind) {
             NodeKind.Notebook -> {
-                MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
+                if (canEdit) MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 if (canManage) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
                 if (canManage) MenuItem("Share…", Ic.userPlus, "menu-share-notebook") { onShareNotebook(menu.id) }
                 // Catch up: only for a notebook you share, with Catch up on (no icons or dots in the tree).
                 if (followLevel != null) MenuItem("Follow…", Ic.bell, "menu-follow") { onFollow(menu.id) }
                 MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }
-                ColorRow(index.notebook(menu.id)?.color.orEmpty()) { pages.setColor(NodeKind.Notebook, menu.id, it) }
+                if (canEdit) ColorRow(index.notebook(menu.id)?.color.orEmpty()) { pages.setColor(NodeKind.Notebook, menu.id, it) }
                 if (canManage) {
                     MenuDivider()
                     MenuItem("Delete notebook", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Notebook, menu.id)) }
@@ -264,6 +275,11 @@ internal fun TreeMenuItems(
             }
             NodeKind.Section -> {
                 val section = index.section(menu.id)
+                if (!canEdit) {
+                    // A viewer: only what reads (notesRows.tsx gives viewers no section menu; Print is kept here).
+                    MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
+                    return@run
+                }
                 MenuItem("New page", Ic.filePlus, "menu-new-page") { pages.newPage(menu.id) }
                 if (section != null && TreeRules.canAddSubsection(index, section)) {
                     MenuItem("New subsection", Ic.folderPlus, "menu-new-subsection") { pages.open(TreeDialog.Create(NodeKind.Section, section.notebookId, section.id)) }
@@ -284,23 +300,25 @@ internal fun TreeMenuItems(
                 val fav = favourite
                 MenuItem(if (fav) "Remove from favourites" else "Add to favourites", Ic.star, "menu-favourite") { pages.toggleFavourite(menu.id); pages.close() }
                 if (!locked) MenuItem("Share…", Ic.userPlus, "menu-share") { pages.open(TreeDialog.Share(menu.id)) }
-                MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Page, menu.id)) }
+                if (canEdit) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Page, menu.id)) }
                 if (locked) {
                     MenuItem("Unlock locked pages…", Ic.lock, "menu-unlock") { pages.open(TreeDialog.Unlock) }
-                    MenuItem("Remove lock…", Ic.lock, "menu-remove-lock") { pages.open(TreeDialog.Lock(menu.id, true)) }
-                } else {
+                    if (canEdit) MenuItem("Remove lock…", Ic.lock, "menu-remove-lock") { pages.open(TreeDialog.Lock(menu.id, true)) }
+                } else if (canEdit) {
                     MenuItem("Lock page", Ic.lock, "menu-lock") { pages.open(TreeDialog.Lock(menu.id, false)) }
                     MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Page, menu.id) }
                 }
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
-                if (!locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
+                if (canEdit && !locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
                 if (!locked) MenuItem("Export as Markdown", Ic.download, "menu-export-md") { pages.exportMarkdown(menu.id); pages.close() }
                 if (!locked) MenuItem("Export as PDF", Ic.download, "menu-export-pdf") { pages.exportPdf(menu.id); pages.close() }
                 if (!locked) MenuItem("Print…", Ic.printer, "menu-print") { pages.printNode(NodeKind.Page, menu.id, true); pages.close() }
-                if (!locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
-                MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
-                MenuDivider()
-                MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }
+                if (canEdit && !locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
+                if (canEdit) {
+                    MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
+                    MenuDivider()
+                    MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }
+                }
             }
         }
     }

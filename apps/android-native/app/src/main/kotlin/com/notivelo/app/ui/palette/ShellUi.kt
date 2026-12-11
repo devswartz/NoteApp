@@ -61,6 +61,9 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
     /** The regions F6 cycles (the tablet shell fills it in). */
     val regions = RegionFocus()
 
+    /** Section id → the page last open in it while the app runs (navState.ts `lastPage`): a tap on the section opens it again. */
+    val lastPageInSection = HashMap<String, String>()
+
     /** Toggles the tablet sidebar or the phone drawer (set by Root). */
     var toggleSidebar: () -> Unit = {}
 

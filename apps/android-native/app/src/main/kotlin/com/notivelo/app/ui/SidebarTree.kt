@@ -25,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.TreeIndex
@@ -67,8 +71,9 @@ class TreeMetrics(
 
 /**
  * The sections of one notebook with their sub-sections and pages (the web's `SectionNode` / `PageRow`).
- * Sections start expanded; the chevron folds one. Read-only here: the + and ... actions say they are not in
- * the native preview yet.
+ * Sections start expanded; only the chevron folds one, a tap on the row opens the section's last page (navState.ts
+ * `sectionTarget`). A long press opens a row's menu (or picks it up to drag). [canEdit] false (a viewer): no "+", no
+ * New page rows and no dragging (notesRows.tsx).
  */
 @Composable
 fun SectionTree(
@@ -81,8 +86,16 @@ fun SectionTree(
     onSection: (Section) -> Unit,
     onPage: (PageMeta) -> Unit,
     onNotYet: (String) -> Unit,
+    canEdit: Boolean = true,
 ) {
     val collapsed = remember(notebook.id) { mutableStateMapOf<String, Boolean>() }
+    // The page open in each section: a tap on the section opens it again (else its first page, else the section).
+    val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
+    if (selectedPageId != null) androidx.compose.runtime.SideEffect { index.page(selectedPageId)?.let { shellUi.lastPageInSection[it.sectionId] = it.id } }
+    val openSection: (Section) -> Unit = { s ->
+        val target = com.notivelo.app.ui.pages.TreeRules.sectionTarget(index, s, shellUi.lastPageInSection[s.id])
+        if (target != null) onPage(target) else onSection(s)
+    }
     // Drag to reorder (row 83): a long press picks a row up, letting go makes the Move dialog's move at that place.
     val pages = LocalPageActions.current.pages
     val drag = remember { TreeDragState() }
@@ -95,7 +108,7 @@ fun SectionTree(
     }
     Column {
         for (section in index.sections(notebook)) {
-            SectionNode(index, section, 0, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
+            SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit)
         }
     }
 }
@@ -106,7 +119,7 @@ private fun SectionNode(
     section: Section,
     depth: Int,
     collapsed: MutableMap<String, Boolean>,
-    drag: TreeDragState,
+    drag: TreeDragState?,
     selectedSectionId: String?,
     selectedPageId: String?,
     taskCounts: Map<String, Int>,
@@ -114,6 +127,7 @@ private fun SectionNode(
     onSection: (Section) -> Unit,
     onPage: (PageMeta) -> Unit,
     onNotYet: (String) -> Unit,
+    canEdit: Boolean,
 ) {
     val p = pal()
     val edits = LocalPageActions.current.pages
@@ -127,20 +141,22 @@ private fun SectionNode(
             .fillMaxWidth()
             .height(metrics.sectionHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap({ onSection(section) })
+            // Without dragging (a viewer) a long press still opens the row's menu.
+            .rowTap({ onSection(section) }, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }) else null)
             .treeDrag(drag, NodeKind.Section, section.id) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             .dropMark(drag, NodeKind.Section, section.id, p.accent)
             .padding(start = (6 + 14 * depth).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The chevron slot (14 wide); a leaf shows none but keeps the slot. A tap folds the section.
+        // The chevron slot (14 wide, the gap after it is part of the target); a tap folds the section, the rest of the row opens it.
         Box(
-            Modifier.size(14.dp).tappable { collapsed[section.id] = !isCollapsed },
-            contentAlignment = Alignment.Center,
+            Modifier.width(20.dp).fillMaxHeight().tappable { collapsed[section.id] = !isCollapsed },
+            contentAlignment = Alignment.CenterStart,
         ) {
-            LIcon(Ic.chevronDown, 13.dp, p.textMuted, Modifier.rotate(if (isCollapsed) -90f else 0f))
+            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+                LIcon(Ic.chevronDown, 13.dp, p.textMuted, Modifier.rotate(if (isCollapsed) -90f else 0f))
+            }
         }
-        Spacer(Modifier.width(6.dp))
         Box(Modifier.size(width = 4.dp, height = 14.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(6.dp))
         WText(
@@ -150,9 +166,11 @@ private fun SectionNode(
             weight = if (selected) 600 else 400,
         )
         if (metrics.actions) {
-            RowAction(Ic.plus, 15.dp) { edits.newPage(section.id) }
-            Spacer(Modifier.width(13.dp))
-            RowAction(Ic.ellipsis, 15.dp) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
+            if (canEdit) {
+                RowAction(Ic.plus, 15.dp, stringResource(R.string.sidebar_newPage)) { edits.newPage(section.id) }
+                Spacer(Modifier.width(13.dp))
+            }
+            RowAction(Ic.ellipsis, 15.dp, stringResource(R.string.sidebar_sectionOptions)) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }
@@ -166,12 +184,12 @@ private fun SectionNode(
             Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
             Column(Modifier.padding(start = 4.dp).fillMaxWidth()) {
                 for (child in children) {
-                    SectionNode(index, child, depth + 1, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
+                    SectionNode(index, child, depth + 1, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet, canEdit)
                 }
                 for (page in pages) {
                     PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet, drag)
                 }
-                if (leaf) {
+                if (leaf && canEdit) {
                     NewPageRow(depth, metrics) { edits.newPage(section.id) }
                 }
             }
@@ -180,9 +198,9 @@ private fun SectionNode(
 }
 
 @Composable
-private fun RowAction(icon: Int, size: Dp, onClick: () -> Unit) {
+private fun RowAction(icon: Int, size: Dp, label: String, onClick: () -> Unit) {
     val p = pal()
-    Box(Modifier.size(24.dp).tappable(onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(24.dp).tappable(onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         LIcon(icon, size, p.text2)
     }
 }
@@ -237,7 +255,7 @@ fun PageRow(
             }
         }
         if (metrics.actions) {
-            RowAction(Ic.ellipsis, 15.dp) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            RowAction(Ic.ellipsis, 15.dp, stringResource(R.string.sidebar_pageOptions)) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }

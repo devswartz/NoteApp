@@ -18,6 +18,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -168,15 +176,34 @@ internal fun SettingsDialog(
     description: String?,
     onClose: () -> Unit,
     footer: @Composable () -> Unit,
+    /** A confirm dialog's action for Enter on a keyboard (dialogs.tsx gives the confirm button focus); Esc closes, as Back does. */
+    onEnter: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val p = pal()
     val k = bodyScale()
     val shape = RoundedCornerShape(12.dp)
+    val enterFocus = androidx.compose.runtime.remember { FocusRequester() }
     Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.widthIn(max = 400.dp).fillMaxWidth().background(p.bgElevated, shape).border(1.dp, p.border, shape).padding(20.dp),
+            Modifier.widthIn(max = 400.dp).fillMaxWidth().background(p.bgElevated, shape).border(1.dp, p.border, shape)
+                .then(
+                    if (onEnter == null) {
+                        Modifier
+                    } else {
+                        Modifier.onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
+                                onEnter()
+                                true
+                            } else {
+                                false
+                            }
+                        }.focusRequester(enterFocus).focusable()
+                    },
+                )
+                .padding(20.dp),
         ) {
+            if (onEnter != null) LaunchedEffect(Unit) { try { enterFocus.requestFocus() } catch (e: Exception) { } }
             WText(title, 16f, p.text, weight = 600, lineHeight = 1.3f, maxLines = 2)
             if (description != null) WText(description, 13f * k, p.textMuted, Modifier.padding(top = 4.dp, bottom = 14.dp), lineHeight = 1.45f, maxLines = 6)
             else androidx.compose.foundation.layout.Box(Modifier.padding(top = 10.dp))

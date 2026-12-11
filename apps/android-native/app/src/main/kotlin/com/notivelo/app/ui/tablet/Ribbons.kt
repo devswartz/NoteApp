@@ -36,6 +36,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.tappable
+import com.notivelo.app.ui.pages.canEditNotebook
 
 /** Ribbon sizes by window width (src/styles/toolbar.css, `RibbonMetrics` in the Apple app): up to 1023 dp the smallest buttons. */
 class RibbonMetrics(width: Dp) {
@@ -159,12 +160,14 @@ private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, on
     val pages = com.notivelo.app.edit.LocalPageActions.current.pages
     val notebook = index?.resolveNotebook(state.notebookId)
     val section = state.sectionId ?: notebook?.let { nb -> index?.sections(nb)?.firstOrNull()?.id }
-    RbButton(Ic.filePlus, m, hasNotebook && section != null) { section?.let { pages.newPage(it) } }
-    RbButton(Ic.layoutTemplate, m, hasNotebook && section != null, caret = true) { section?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.NewFromTemplate(it)) } }
-    RbButton(Ic.folderPlus, m, hasNotebook) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
+    // A notebook you only view: New page, From template, New section and Import are off (SectionRibbons.tsx `canEdit`).
+    val canEdit = notebook == null || state.canEditNotebook(notebook.id)
+    RbButton(Ic.filePlus, m, hasNotebook && section != null && canEdit) { section?.let { pages.newPage(it) } }
+    RbButton(Ic.layoutTemplate, m, hasNotebook && section != null && canEdit, caret = true) { section?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.NewFromTemplate(it)) } }
+    RbButton(Ic.folderPlus, m, hasNotebook && canEdit) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
     RbButton(Ic.bookPlus, m) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
     RbSeparator(m)
-    RbButton(Ic.upload, m, caret = true) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Import(section)) }
+    RbButton(Ic.upload, m, canEdit, caret = true) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Import(section)) }
 }
 
 /** Text, Lists, Insert, Page: the editing controls are dimmed (no box is being edited); Page colour, Rule lines and Print are on. */
