@@ -1540,6 +1540,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         default: break
         }
         if let chord, sendKey(chord) { return true }
+        // ⌘1 stays the box's even when the engine had nothing to turn into a task: never Go > Today from inside a box.
+        if chord == "Mod+1" { return true }
         return super.performKeyEquivalent(with: event)
     }
 
