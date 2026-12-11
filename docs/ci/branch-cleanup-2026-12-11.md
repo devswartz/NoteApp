@@ -236,3 +236,12 @@ Restore any branch: `git push origin <sha>:refs/heads/<name>`
 | fix/sign-windows-payload-native | fc7c574fcd2f7bcd95633ca6acca0e37c1492a7f | Windows payload signing (active/parked, pushed 2026-12-10) | - | - | Left alone |
 
 Result: 84 remote branches before part 2 (including the new docs/archive-designs), 42 deleted; 43 remaining after the deletes (another worker pushed a new branch meanwhile).
+
+## Addendum: leftover merges (2026-12-11)
+
+Both pieces were brought into `rewrite/native` (merge d30f06fb, via `rewrite/merge-leftovers`, apple-native CI green) and the remote branches deleted. Tips before deletion:
+
+| Branch | SHA | Result |
+|---|---|---|
+| rewrite/mention-push-apple | 5a62a5cc8d10b05939bff89eca0aa80bd28f87b3 | Merged (2 conflicts resolved: Inbox.swift, status/apple.md); deleted |
+| casa/653e607c-native-parity-sweep-appl | 0d17072738c91dcc2715c9fb3d3917a40ec53034 | Cherry-picked (73643e2a, incl. parity-sweep.md); deleted |
