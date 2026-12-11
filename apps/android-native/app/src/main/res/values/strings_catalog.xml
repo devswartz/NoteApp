@@ -35,6 +35,8 @@
     <string name="checkEmail_resent">We sent a new code and link to %1$s. Older ones no longer work.</string>
     <string name="checkEmail_sent">We sent a 6-digit code and a link to %1$s. Type the code here, or open the link, to start using %2$s.</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
+    <string name="inbox_clearRead" formatted="false">Clear read</string>
+    <string name="inbox_dismiss" formatted="false">Dismiss</string>
     <string name="inbox_hideRead" formatted="false">Hide read</string>
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>
     <string name="inbox_markRead" formatted="false">Mark read</string>

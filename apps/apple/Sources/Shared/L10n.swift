@@ -49,6 +49,8 @@ enum L10n {
         String(format: NSLocalizedString("checkEmail.sent", value: "We sent a 6-digit code and a link to %1$@. Type the code here, or open the link, to start using %2$@.", comment: ""), email.description, appName.description)
     }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
+    static var inboxClearRead: String { NSLocalizedString("inbox.clearRead", value: "Clear read", comment: "") }
+    static var inboxDismiss: String { NSLocalizedString("inbox.dismiss", value: "Dismiss", comment: "") }
     static var inboxHideRead: String { NSLocalizedString("inbox.hideRead", value: "Hide read", comment: "") }
     static var inboxMarkAllRead: String { NSLocalizedString("inbox.markAllRead", value: "Mark all read", comment: "") }
     static var inboxMarkRead: String { NSLocalizedString("inbox.markRead", value: "Mark read", comment: "") }

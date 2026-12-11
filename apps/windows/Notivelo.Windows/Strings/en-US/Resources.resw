@@ -39,6 +39,8 @@
   <data name="checkEmail_resent" xml:space="preserve"><value>We sent a new code and link to {0}. Older ones no longer work.</value></data>
   <data name="checkEmail_sent" xml:space="preserve"><value>We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}.</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
+  <data name="inbox_clearRead" xml:space="preserve"><value>Clear read</value></data>
+  <data name="inbox_dismiss" xml:space="preserve"><value>Dismiss</value></data>
   <data name="inbox_hideRead" xml:space="preserve"><value>Hide read</value></data>
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
   <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
