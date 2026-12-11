@@ -1566,8 +1566,9 @@ class AppViewModel(
         val s = _state.value
         val page = s.tree?.pages?.firstOrNull { it.id == s.pageId } ?: return false
         val nb = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId ?: return false
-        if (s.canEdit(nb)) return false
-        _state.update { it.copy(notice = "You can view this notebook but not edit it.") }
+        // a workspace viewer can't edit either (Mac audit #2)
+        if (s.workspace?.role != "viewer" && s.canEdit(nb)) return false
+        _state.update { it.copy(notice = if (s.workspace?.role == "viewer") "You can only view this workspace." else "You can view this notebook but not edit it.") }
         return true
     }
 
@@ -1939,9 +1940,11 @@ class AppViewModel(
         val h = handle ?: return
         viewModelScope.launch {
             try {
+                if (cut && viewOnly()) return@launch
                 val json = blocking { h.boxesJson(ids) }
                 if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
-                BoxClipboard.put(json)
+                // a cut's first paste moves its tasks; later pastes copy them (the web's clip.cut)
+                BoxClipboard.put(if (cut) BoxClipboard.withCut(json, true) else json)
             } catch (e: Exception) {
                 _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
             }
@@ -1949,19 +1952,49 @@ class AppViewModel(
         }
     }
 
+    /** Copies of a clip's tasks for the open page (old id to new id; Mac audit #3: copies shared the original tasks). */
+    private fun cloneClipTasks(json: String): Map<String, String> {
+        val pid = _state.value.pageId ?: return emptyMap()
+        val ids = BoxClipboard.taskIdsOf(json)
+        if (ids.isEmpty()) return emptyMap()
+        return try { backend.cloneTasksForPage(pid, ids) } catch (e: Exception) { emptyMap() }
+    }
+
     override fun pasteBoxes(x: Double?, y: Double?) {
+        if (viewOnly()) return
         val json = BoxClipboard.current() ?: return
-        boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
+        val cut = BoxClipboard.isCut(json)
+        boxWrite("Could not paste the boxes.") { h ->
+            h.pasteBoxes(json, x, y, if (cut) emptyMap() else cloneClipTasks(json))
+            if (cut) BoxClipboard.put(BoxClipboard.withCut(json, false))
+        }
     }
 
     override fun duplicateBoxes(ids: List<String>) {
-        if (ids.isEmpty()) return
-        boxWrite("Could not duplicate the boxes.") { h -> h.duplicateBoxes(ids) }
+        if (ids.isEmpty() || viewOnly()) return
+        boxWrite("Could not duplicate the boxes.") { h ->
+            val json = h.boxesJson(ids)
+            h.pasteBoxes(json, null, null, cloneClipTasks(json))
+        }
     }
 
+    /** The boxes go, and their tasks to the Trash with them (the web's deleteTasksRemovedFromPage; Mac audit #4). */
     override fun deleteBoxes(ids: List<String>) {
-        if (ids.isEmpty()) return
-        boxWrite("Could not delete the boxes.") { h -> ids.forEach { h.deleteBoxWithContent(it) } }
+        if (ids.isEmpty() || viewOnly()) return
+        var taskIds: List<String> = emptyList()
+        boxWrite("Could not delete the boxes.") { h ->
+            taskIds = try { BoxClipboard.taskIdsOf(h.boxesJson(ids)) } catch (e: Exception) { emptyList() }
+            ids.forEach { h.deleteBoxWithContent(it) }
+            viewModelScope.launch {
+                val parent = _state.value.tasks.associate { it.id to it.parentId }
+                for (id in taskIds) {
+                    var p = parent[id]
+                    var under = false
+                    while (p != null) { if (p in taskIds) { under = true; break }; p = parent[p] }
+                    if (!under) deleteTask(id)
+                }
+            }
+        }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {

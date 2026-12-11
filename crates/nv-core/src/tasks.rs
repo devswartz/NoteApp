@@ -682,6 +682,68 @@ impl Core {
             .map(crate::client::task)
     }
 
+    /// New tasks like these for copies of boxes pasted onto `page_id` (the web's `cloneTask`):
+    /// the same title, notes, status, priority, dates, repeat, assignee, team and tags, each a
+    /// task of `page_id` in that page's workspace. Returns old id to new id, the `task_map` for
+    /// `LivePage::paste_boxes`. Tasks this device doesn't have stored (or can't read: a locked
+    /// page) are left out, so their lines keep the original reference, as on the web. Offline
+    /// the copies are queued.
+    pub fn clone_tasks_for_page(
+        &self,
+        page_id: String,
+        task_ids: Vec<String>,
+    ) -> HashMap<String, String> {
+        let mut map = HashMap::new();
+        let Some(store) = self.store.clone() else {
+            return map;
+        };
+        let page_ws = self.page_workspace(&page_id);
+        for old in task_ids {
+            if map.contains_key(&old) {
+                continue;
+            }
+            let Some(src) = store.task(&old).ok().flatten() else {
+                continue;
+            };
+            if src.locked {
+                continue;
+            }
+            let id = new_task_id();
+            let new = nv_api::NewTask {
+                id: Some(id.clone()),
+                title: src.title.clone(),
+                page_id: Some(page_id.clone()),
+                parent_id: None,
+                description: (!src.description.is_empty()).then(|| src.description.clone()),
+                priority: Some(src.priority),
+                due_date: src.due_date.clone(),
+                due_time: src.due_time.clone(),
+                recurrence: src.recurrence.clone(),
+                reminder_at: None,
+                assignee_id: src.assignee_id.clone(),
+                team_id: src.team_id.clone(),
+                tag_ids: (!src.tag_ids.is_empty()).then(|| src.tag_ids.clone()),
+                audience: None,
+            };
+            let ws = page_ws.clone().unwrap_or_else(|| src.workspace_id.clone());
+            if self.create(&ws, new, src.status == "done").is_ok() {
+                map.insert(old, id);
+            }
+        }
+        map
+    }
+
+    /// Bring back tasks deleted with their lines when that delete is undone (a deleted box
+    /// brought back): from Trash as `restore_task` does, but without placing their lines again,
+    /// since the undo already brought them back (the web's `restoreDeletedFromPage`). Returns
+    /// how many came back.
+    pub fn restore_tasks_keep_lines(&self, task_ids: Vec<String>) -> u32 {
+        task_ids
+            .iter()
+            .filter(|id| self.restore_task_from_trash(id, false).unwrap_or(false))
+            .count() as u32
+    }
+
     /// Set a task's title (the server trims it). The stored copy is updated; offline the change
     /// is queued when the store knows the task.
     pub fn set_task_title(&self, task_id: String, title: String) -> Result<Task, CoreError> {

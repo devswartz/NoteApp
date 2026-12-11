@@ -36,6 +36,8 @@ struct MacCanvas: NSViewRepresentable {
     var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
     var onTaskMenu: ((String, CGRect) -> Void)?
+    /// False: the page is read only for this person (a viewer), `MacCanvasView.canEdit`.
+    var canEdit = true
 
     func makeNSView(context: Context) -> MacCanvasView {
         MacCanvasView()
@@ -49,6 +51,7 @@ struct MacCanvas: NSViewRepresentable {
         view.onZoom = onZoom
         view.onIcon = onIcon
         view.onRename = onRename
+        view.canEdit = canEdit
         view.setHeader(title: title, subline: subline, palette: palette, icon: icon, canEditIcon: canEditIcon, showAddIcon: showAddIcon)
         view.decor = decor
         view.setZoom(zoom)
@@ -90,6 +93,10 @@ final class MacSurfaceView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
+
+    /// Right-click on empty canvas: the canvas's menu (Paste, New text box here).
+    var onMenu: ((NSEvent) -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu?(event) }
 
     /// The boxes' resize handles where they reach past the box views (right of and below the box): their pointers.
     var handleCursors: (() -> [(CGRect, NSCursor)])?
@@ -266,8 +273,9 @@ final class MacCanvasView: NSView {
         titleField.setAccessibilityIdentifier("page-title")
         surface.addSubview(titleField)
         surface.onMouseDown = { [weak self] event in self?.surfaceMouseDown(event) }
+        surface.onMenu = { [weak self] event in self?.surfaceMenu(event) }
         surface.handleCursors = { [weak self] in
-            guard let self, self.host != nil else { return [] }
+            guard let self, self.writeHost != nil else { return [] }
             return self.boxViews.values.filter { $0.resizable && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
                 let f = view.boxFrame
                 return [(CGRect(x: view.frame.maxX, y: f.minY, width: f.maxX + 8 - view.frame.maxX, height: max(f.height - 10, 0)), NSCursor.resizeLeftRight),
@@ -540,7 +548,7 @@ final class MacCanvasView: NSView {
     /// Return in the title moves into the first box (the web's onEnter).
     fileprivate func titleReturned() {
         window?.makeFirstResponder(nil)
-        guard host != nil, let first = boxes.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }), let view = boxViews[first.id] else { return }
+        guard writeHost != nil, let first = boxes.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }), let view = boxViews[first.id] else { return }
         beginEditing(view, at: nil)
     }
 
@@ -631,7 +639,7 @@ final class MacCanvasView: NSView {
             view.people = page.people
             view.decor = decor
             view.ruled = settings?.rules == "lines" || settings?.rules == "grid"
-            view.resizable = host != nil
+            view.resizable = writeHost != nil
             view.setWidth(width(of: box))
             if view.editor == nil {
                 view.show(content: contentOf[id] ?? [])
@@ -674,16 +682,21 @@ final class MacCanvasView: NSView {
         view.onHeightChange = { [weak self] _ in self?.relayout() }
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
         view.onContextMenu = { [weak self] box, _ in self?.contextMenu(for: box) }
+        view.onTabOut = { [weak self] box, back in self?.tabOut(of: box, back: back) }
         view.onMouseDown = { [weak self] box, event in self?.boxMouseDown(box, event) ?? false }
         view.onEscape = { [weak self] box in
-            guard let self, self.host != nil else { return }
+            guard let self, self.writeHost != nil else { return }
             self.select(box.boxId)
             // An empty box goes when it is left (`removeIfEmpty`): nothing is left to select.
             if self.boxViews[box.boxId] == nil { self.select(nil) }
         }
         view.onDropMedia = { [weak self] box, items, point in
-            guard let self, self.host != nil else { return }
+            guard let self, self.writeHost != nil else { return }
             self.beginEditing(box, at: point) { MediaHub.shared.upload(items, into: box) }
+        }
+        view.onDropText = { [weak self] box, html, text, point in
+            guard let self, self.writeHost != nil else { return }
+            self.beginEditing(box, at: point) { [weak box] in box?.pasteDropped(html: html, text: text) }
         }
         view.onCaretChange = { [weak self] box in
             guard let self, box === self.editing else { return }
@@ -770,16 +783,35 @@ final class MacCanvasView: NSView {
 
     /// The box selected as a whole (click its top bar, or right-click it): the accent outline, and Delete, Cmd-C/X/V/D act on it.
     private var selected: String?
-    private var selectedIds: [String] { selected.map { [$0] } ?? [] }
+    /// Boxes Cmd-clicked besides `selected` (the web's box selection, audit #26): copy, cut, duplicate and delete take them all.
+    private var picked: [String] = []
+    private var selectedIds: [String] {
+        guard let selected else { return [] }
+        return picked.filter { $0 != selected && boxViews[$0] != nil } + [selected]
+    }
+
+    /// Whether this person may edit the page (the web's `canEdit`): false for a workspace viewer, a View only notebook or a
+    /// view-only page share. The page is then read only: no new boxes, no typing, moving, resizing, pasting or deleting (audit #2).
+    var canEdit = true {
+        didSet {
+            guard canEdit != oldValue else { return }
+            if !canEdit { stopEditing(); if selected != nil { select(nil) } }
+            for view in boxViews.values { view.resizable = writeHost != nil }
+            window?.invalidateCursorRects(for: surface)
+        }
+    }
+    /// The host for anything that changes the page: nil when the page is read only.
+    private var writeHost: PageEditHost? { canEdit ? host : nil }
 
     override var acceptsFirstResponder: Bool { selected != nil }
 
     private func applySelection() {
-        for (id, view) in boxViews { view.selectedBox = id == selected }
+        for (id, view) in boxViews { view.selectedBox = id == selected || (selected != nil && picked.contains(id)) }
     }
 
     private func select(_ id: String?) {
         if id != nil { stopEditing() }
+        picked = []
         selected = id
         applySelection()
         if id != nil {
@@ -796,14 +828,14 @@ final class MacCanvasView: NSView {
     }
 
     @objc func cut(_ sender: Any?) {
-        guard let host, !selectedIds.isEmpty else { return }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
         BoxActions.cut(selectedIds, host: host) { [weak self] problem in
             if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box cut") }
         }
     }
 
     @objc func paste(_ sender: Any?) {
-        guard let host else { return }
+        guard let host = writeHost else { return }
         BoxActions.paste(host: host) { [weak self] ids, problem in
             if let problem { self?.notify?(problem); return }
             if let last = ids.last { self?.selected = last; self?.applySelection() }
@@ -811,14 +843,20 @@ final class MacCanvasView: NSView {
     }
 
     @objc func delete(_ sender: Any?) {
-        guard let host, !selectedIds.isEmpty else { return }
-        BoxActions.delete(selectedIds, host: host) { [weak self] problem in
-            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box deleted. Undo with Cmd-Z.") }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
+        // The web selects the next box (else the previous one) after a delete (audit #84).
+        let next = selected.flatMap { adjacentBox(to: $0, back: false) ?? adjacentBox(to: $0, back: true) }
+        BoxActions.delete(selectedIds, host: host) { [weak self] problem, taskIds in
+            guard let self else { return }
+            if let problem { self.notify?(problem); return }
+            self.select(nil)
+            BoxActions.sayDeleted(taskIds, fallback: self.notify)
+            if let next, self.boxViews[next] != nil { self.select(next) }
         }
     }
 
     @objc func duplicateBox(_ sender: Any?) {
-        guard let host, !selectedIds.isEmpty else { return }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
         BoxActions.duplicate(selectedIds, host: host) { [weak self] ids, problem in
             if let problem { self?.notify?(problem); return }
             if let last = ids.last { self?.selected = last; self?.applySelection() }
@@ -842,12 +880,68 @@ final class MacCanvasView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        // Delete and forward delete remove the selected box.
-        if selected != nil, event.keyCode == 51 || event.keyCode == 117 {
+        guard let id = selected else { super.keyDown(with: event); return }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let shift = flags == .shift
+        switch event.keyCode {
+        case 51, 117:
+            // Delete and forward delete remove the selected box.
             delete(nil)
-            return
+        case 53:
+            // Esc lets the box go (audit #84).
+            select(nil)
+        case 36 where flags.isEmpty, 76 where flags.isEmpty:
+            // Return edits the box again, the caret at the end (the web's Enter on a selected box; audit #25).
+            if writeHost != nil, let view = boxViews[id] { beginEditing(view, at: nil) }
+        case 48 where flags.isEmpty || shift:
+            // Tab and Shift+Tab select the next or previous box in reading order.
+            if let next = adjacentBox(to: id, back: shift) { select(next) }
+        case 123 where flags.isEmpty || shift, 124 where flags.isEmpty || shift, 125 where flags.isEmpty || shift, 126 where flags.isEmpty || shift:
+            nudge(id, key: event.keyCode, fine: shift)
+        default:
+            super.keyDown(with: event)
         }
-        super.keyDown(with: event)
+    }
+
+    /// The boxes in reading order (top to bottom, then left to right, as drawn).
+    private var readingOrder: [String] {
+        boxes.sorted { a, b in
+            let ya = drawnY[a.id] ?? CGFloat(a.y), yb = drawnY[b.id] ?? CGFloat(b.y)
+            return ya != yb ? ya < yb : a.x < b.x
+        }.map(\.id)
+    }
+
+    /// The box after (or before) `id` in reading order; nil at either end.
+    private func adjacentBox(to id: String, back: Bool) -> String? {
+        let order = readingOrder
+        guard let i = order.firstIndex(of: id) else { return nil }
+        let j = back ? i - 1 : i + 1
+        return order.indices.contains(j) ? order[j] : nil
+    }
+
+    /// The arrows move the selected box 10 pt (Shift: 1 pt; on a ruled page up and down go a whole line), as the web's nudge.
+    private func nudge(_ id: String, key: UInt16, fine: Bool) {
+        guard writeHost != nil, let b = boxes.first(where: { $0.id == id }) else { return }
+        let ruled = settings?.rules == "lines" || settings?.rules == "grid"
+        let step = fine ? 1.0 : 10.0
+        let vstep = ruled ? RuleSnap.unit : step
+        var x = b.x, y = b.y
+        switch key {
+        case 123: x -= step
+        case 124: x += step
+        case 125: y += vstep
+        default: y -= vstep
+        }
+        geometry.moveBox(id, x: max(x, 0), y: max(y, 0))
+        geometry.commit(id)
+        boxes = geometry.apply(to: pageBoxes)
+        relayout()
+    }
+
+    /// Tab or Shift+Tab the box being typed in didn't use: the next (or previous) box takes the keyboard (audit #25).
+    private func tabOut(of box: MacBoxView, back: Bool) {
+        guard let next = adjacentBox(to: box.boxId, back: back), let view = boxViews[next] else { return }
+        beginEditing(view, at: nil)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -871,6 +965,12 @@ final class MacCanvasView: NSView {
             menu.addItem(item)
         }
         add("Copy", #selector(copy(_:)))
+        // View only (audit #2): Copy and Print, nothing that changes the page.
+        guard canEdit else {
+            menu.addItem(.separator())
+            add("Print selection", #selector(printBox(_:)))
+            return menu
+        }
         add("Cut", #selector(cut(_:)))
         add("Duplicate", #selector(duplicateBox(_:)))
         if BoxClipboard.canPaste { add("Paste", #selector(paste(_:))) }
@@ -879,6 +979,38 @@ final class MacCanvasView: NSView {
         menu.addItem(.separator())
         add("Delete", #selector(delete(_:)))
         return menu
+    }
+
+    /// Right-click on empty canvas (the web's canvas menu, audit #28): Paste (copied boxes where clicked, or text and pictures as
+    /// a new box there) and New text box here.
+    private func surfaceMenu(_ event: NSEvent) -> NSMenu? {
+        let p = surface.convert(event.locationInWindow, from: nil)
+        guard writeHost != nil, p.y >= originYNow else { return nil }
+        stopEditing()
+        if selected != nil { select(nil) }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let board = NSPasteboard.general
+        let hasText = board.string(forType: .string)?.isEmpty == false || board.string(forType: .html)?.isEmpty == false
+        if BoxClipboard.canPaste || hasText || PlatformMedia.hasMedia(board) {
+            menu.addItem(SurfaceMenuItem("Paste") { [weak self] in self?.pasteOnCanvas(at: p) })
+        }
+        menu.addItem(SurfaceMenuItem("New text box here") { [weak self] in self?.createBox(at: p) })
+        return menu
+    }
+
+    /// Paste on empty canvas at `p` (surface coordinates): copied boxes land there; text, HTML or pictures go into a new box there.
+    private func pasteOnCanvas(at p: CGPoint) {
+        guard let host = writeHost else { return }
+        if BoxClipboard.canPaste {
+            let at = CGPoint(x: max(p.x - Self.originX, 0), y: max(p.y - originYNow, 0))
+            BoxActions.paste(host: host, at: at) { [weak self] ids, problem in
+                if let problem { self?.notify?(problem); return }
+                if let last = ids.last { self?.select(last) }
+            }
+            return
+        }
+        createBox(at: p) { view in view.paste(nil) }
     }
 
     // MARK: Mouse
@@ -901,10 +1033,11 @@ final class MacCanvasView: NSView {
             return
         }
         if selected != nil { select(nil) }
-        // A click on empty canvas: while editing it only stops; else it makes a box (the web's click-to-create).
-        if editing != nil || host == nil || p.y < originYNow {
+        // A click on empty canvas makes a box there (the web's click-to-create), in the same click that stops editing (audit #29).
+        if writeHost == nil || p.y < originYNow {
             stopEditing()
         } else {
+            stopEditing()
             createBox(at: p)
         }
     }
@@ -949,7 +1082,7 @@ final class MacCanvasView: NSView {
         // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
         // doesn't move and a box that isn't edited stays so. Only where the page can be edited (not a viewer).
         if let offset = box.checkbox(at: local) {
-            guard host != nil, onTaskToggle != nil else { return true }
+            guard writeHost != nil, onTaskToggle != nil else { return true }
             withEngine(box) { box in
                 if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
             }
@@ -1003,7 +1136,7 @@ final class MacCanvasView: NSView {
     private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind, rect: CGRect) {
         if kind == .addSubtask {
             // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
-            guard host != nil, onTaskToggle != nil else { return }
+            guard writeHost != nil, onTaskToggle != nil else { return }
             if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
             beginEditing(box, at: nil) { [weak box] in
                 guard let box else { return }
@@ -1021,7 +1154,7 @@ final class MacCanvasView: NSView {
             return
         }
         // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
-        guard host != nil, onTaskToggle != nil else { return }
+        guard writeHost != nil, onTaskToggle != nil else { return }
         if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
@@ -1033,7 +1166,7 @@ final class MacCanvasView: NSView {
 
     /// Run `work` on the session of the box holding task `id`, editing that box.
     private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
-        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        guard writeHost != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
             _ = box.taskCall { work($0) }
@@ -1197,7 +1330,7 @@ final class MacCanvasView: NSView {
 
     /// The toolbar's Comment button: mark the selection with a new thread and ask for the comment in the panel.
     private func startComment() {
-        guard let box = editing, host != nil else { return }
+        guard let box = editing, writeHost != nil else { return }
         let quote = box.selectedQuote
         guard !quote.isEmpty else { return }
         CommentsModel.shared.begin(box: box, quote: quote)
@@ -1259,7 +1392,7 @@ final class MacCanvasView: NSView {
     /// The lasso's Paste Image on blank canvas: a box at the click, and the clipboard's picture uploaded into it.
     private func pasteImageFromInk(at p: CGPoint) {
         let items = PlatformMedia.pasteboardFiles(NSPasteboard.general)
-        guard !items.isEmpty, host != nil else { return }
+        guard !items.isEmpty, writeHost != nil else { return }
         // Page point to the surface (the ink's origin); the box's top is 12 pt above where it is made.
         let at = CGPoint(x: p.x + ink.input.origin.x, y: p.y + ink.input.origin.y + 12)
         createBox(at: at) { view in MediaHub.shared.upload(items, into: view) }
@@ -1323,7 +1456,7 @@ final class MacCanvasView: NSView {
     /// The move bar above any box, and its resize handles (the right edge and the bottom-right corner), front box first: the
     /// web's `.canvas-box-move` and `.canvas-box-width` are on every box, not only the one being typed in.
     private func barOrHandleHit(_ p: CGPoint) -> Drag? {
-        guard host != nil, !(MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false) else { return nil }
+        guard writeHost != nil, !(MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false) else { return nil }
         let views = boxViews.values.sorted { $0.sortKey > $1.sortKey }
         for view in views {
             guard view.superview != nil, let b = boxes.first(where: { $0.id == view.boxId }) else { continue }
@@ -1411,7 +1544,22 @@ final class MacCanvasView: NSView {
         dragging = false
         // A click on the move bar (no drag) selects the box, so it can be copied, cut, printed or deleted (the web's startDrag).
         if case let .move(id, _, _, _) = hit, !moved {
-            select(id)
+            if NSEvent.modifierFlags.contains(.command), let current = selected {
+                // Cmd-click adds the box to the selection or takes it out.
+                if id == current {
+                    let rest = picked.filter { $0 != id }
+                    selected = rest.last
+                    picked = Array(rest.dropLast())
+                } else if picked.contains(id) {
+                    picked.removeAll { $0 == id }
+                } else {
+                    picked.append(id)
+                }
+                applySelection()
+                if selected == nil, window.firstResponder === self { window.makeFirstResponder(nil) }
+            } else {
+                select(id)
+            }
             return
         }
         updateToolbar()
@@ -1445,7 +1593,7 @@ final class MacCanvasView: NSView {
             focus()
             return
         }
-        guard let host, opening == nil else { return }
+        guard let host = writeHost, opening == nil else { return }
         let id = box.boxId
         opening = id
         BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
@@ -1465,7 +1613,7 @@ final class MacCanvasView: NSView {
             work(box)
             return
         }
-        guard let host else { return }
+        guard let host = writeHost else { return }
         let id = box.boxId
         BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
             guard let self, let box, self.boxViews[id] === box else { return }
@@ -1592,7 +1740,7 @@ final class MacCanvasView: NSView {
             scroll.contentView.scroll(to: CGPoint(x: visible.minX, y: min(max(wanted, 0), bottom)))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        if caret, host != nil, let offset {
+        if caret, writeHost != nil, let offset {
             beginEditing(view, at: nil) { [weak view] in view?.placeCaret(offset: offset) }
         }
     }
@@ -1602,7 +1750,7 @@ final class MacCanvasView: NSView {
     /// The ⋮⋮ handle left of the block the caret is in, while a box is edited: drag it to move the block within the box
     /// (`EditorSession.moveBlock`); a line shows where it lands.
     private func updateBlockHandle() {
-        guard let box = editing, !dragging, host?.savesBoxes ?? false, blockFrom == nil, let rect = box.caretLineRect else {
+        guard let box = editing, !dragging, writeHost?.savesBoxes ?? false, blockFrom == nil, let rect = box.caretLineRect else {
             if blockFrom == nil { blockHandle.isHidden = true }
             return
         }
@@ -1610,6 +1758,7 @@ final class MacCanvasView: NSView {
             blockHandle.onBegan = { [weak self] in self?.blockBegan() }
             blockHandle.onMoved = { [weak self] p in self?.blockMoved(to: p) }
             blockHandle.onEnded = { [weak self] p in self?.blockEnded(at: p) }
+            blockHandle.onClick = { [weak self] in self?.blockClicked() }
             dropLine.wantsLayer = true
             dropLine.isHidden = true
             surface.addSubview(blockHandle)
@@ -1649,6 +1798,22 @@ final class MacCanvasView: NSView {
         dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
         dropLine.isHidden = false
         surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+    }
+
+    /// A click on the block handle (no drag): Turn into task, Add line below, Delete line for the caret's line (the web's block
+    /// menu, audit #31).
+    private func blockClicked() {
+        blockFrom = nil
+        blockHandle.alphaValue = 1
+        guard let box = editing, writeHost != nil else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(SurfaceMenuItem("Turn into task") { [weak box] in _ = box?.sendKey("Mod+Enter") })
+        menu.addItem(SurfaceMenuItem("Add line below") { [weak box] in box?.addLineBelow() })
+        menu.addItem(.separator())
+        menu.addItem(SurfaceMenuItem("Delete line") { [weak box] in box?.deleteCaretLine() })
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: blockHandle.bounds.maxY + 2), in: blockHandle)
+        updateBlockHandle()
     }
 
     private func blockEnded(at p: CGPoint) {
@@ -1762,7 +1927,7 @@ final class MacCanvasView: NSView {
             done(box)
             return
         }
-        guard let host else {
+        guard let host = writeHost else {
             done(nil)
             return
         }
@@ -1819,7 +1984,7 @@ final class MacCanvasView: NSView {
     /// Show the toolbar over the selected text of the box being edited, or hide it.
     private func updateToolbar() {
         updateBlockHandle()
-        guard let box = editing, !dragging, !linkEditorShown, menuHost?.isHidden ?? true, let rect = box.selectionBounds else {
+        guard let box = editing, !dragging, !linkEditorShown, menuHost?.isHidden ?? true, box.toolbarAllowed, let rect = box.selectionBounds else {
             hideToolbar()
             return
         }
@@ -2094,6 +2259,9 @@ final class MacBlockHandle: NSView {
     var onBegan: (() -> Void)?
     var onMoved: ((CGPoint) -> Void)?
     var onEnded: ((CGPoint) -> Void)?
+    /// A click without a drag: the block menu (audit #31).
+    var onClick: (() -> Void)?
+    private var dragged = false
 
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -2112,7 +2280,22 @@ final class MacBlockHandle: NSView {
 
     private func point(_ e: NSEvent) -> CGPoint { superview?.convert(e.locationInWindow, from: nil) ?? .zero }
 
-    override func mouseDown(with event: NSEvent) { onBegan?() }
-    override func mouseDragged(with event: NSEvent) { onMoved?(point(event)) }
-    override func mouseUp(with event: NSEvent) { onEnded?(point(event)) }
+    override func mouseDown(with event: NSEvent) { dragged = false; onBegan?() }
+    override func mouseDragged(with event: NSEvent) { dragged = true; onMoved?(point(event)) }
+    override func mouseUp(with event: NSEvent) {
+        if dragged { onEnded?(point(event)) } else { onClick?() }
+    }
+}
+
+/// A menu item that runs a closure (the canvas's right-click menu).
+private final class SurfaceMenuItem: NSMenuItem {
+    private let run: () -> Void
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("not used") }
+    @objc private func fire() { run() }
 }

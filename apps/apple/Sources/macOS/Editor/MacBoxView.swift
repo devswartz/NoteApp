@@ -48,13 +48,33 @@ final class MacBoxView: NSTextView, EditorTarget {
     var selectedBox = false {
         didSet { if selectedBox != oldValue { needsDisplay = true } }
     }
+    /// Tab (or Shift+Tab, `back`) the engine didn't use: the canvas moves to the next box in reading order (audit #25).
+    var onTabOut: ((MacBoxView, _ back: Bool) -> Void)?
     /// Right-click on the box when it is not being edited: the canvas's box menu.
     var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
         if !chrome, let menu = onContextMenu?(self, event) { return menu }
         guard let menu = super.menu(for: event) else { return nil }
+        stripAttributeItems(menu)
         if editor != nil, isEditable { routeLinkItems(menu) }
         return menu
+    }
+
+    /// AppKit's Font and Writing Direction submenus change the text view's attributes, which the engine owns and redraws
+    /// over: they did nothing useful (and used to delete the selection, audit #1). The web's text menu has neither.
+    private func stripAttributeItems(_ menu: NSMenu) {
+        for item in menu.items.reversed() {
+            guard let sub = item.submenu else { continue }
+            let actions = sub.items.compactMap { $0.action.map(NSStringFromSelector) }
+            let isFont = sub === NSFontManager.shared.fontMenu(false) || actions.contains { $0.contains("orderFrontFontPanel") || $0 == "addFontTrait:" || $0 == "underline:" }
+            let isDirection = actions.contains { $0.contains("WritingDirection") || $0.contains("makeBaseWritingDirection") || $0.contains("makeTextWritingDirection") }
+            if isFont || isDirection { menu.removeItem(item) }
+        }
+        // A separator left at either end or doubled.
+        while let first = menu.items.first, first.isSeparatorItem { menu.removeItem(first) }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
+        var i = menu.items.count - 1
+        while i > 0 { if menu.items[i].isSeparatorItem, menu.items[i - 1].isSeparatorItem { menu.removeItem(at: i) }; i -= 1 }
     }
 
     /// AppKit's own "Make Link" / "Add Link…" / "Edit Link…" items work on the text view's storage (which the engine owns and
@@ -204,6 +224,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         isEditable = false
         isSelectable = false
         isRichText = true
+        usesFontPanel = false
         drawsBackground = false
         isVerticallyResizable = false
         isHorizontallyResizable = false
@@ -224,7 +245,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         isGrammarCheckingEnabled = false
         // Not the text view's own types: files and pictures dropped on the box are uploaded (below).
         unregisterDraggedTypes()
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.dropTypes)
         NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
         setAccessibilityIdentifier("box:\(boxId)")
         applyColors()
@@ -257,6 +278,24 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     /// The plain text drawn.
     var shownText: String { rendering.string.string }
+
+    // VoiceOver (audit #32): the box is named, and its task lines (drawn pictures) are read as "Task, done: title".
+    override func accessibilityLabel() -> String? { "Text box" }
+    override func accessibilityHelp() -> String? {
+        let lines = rendering.taskTitles.compactMap { t -> String? in
+            guard case let .shown(title, done, due) = tasks[t.id] else { return nil }
+            return "Task\(done ? ", done" : ""): \(title.isEmpty ? "Untitled" : title)" + (due.map { ", due \($0)" } ?? "")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: ". ")
+    }
+
+    /// Whether the floating text toolbar may show: not over a selected picture, file card or other node, nor in a code block
+    /// (the web's bubble menu, audit #59).
+    var toolbarAllowed: Bool {
+        guard let s = editor?.session else { return false }
+        if case .node = s.state().selection { return false }
+        return s.codeLanguage() == nil
+    }
 
     func tableState() -> TableState? { editor?.session.tableState() }
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
@@ -394,7 +433,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             path.lineWidth = 2
             path.stroke()
         }
-        if rendering.blank, !InkTool.shared.barOpen, let line = lineBox(0) {
+        // Not for people who can only view the page (`resizable` is off then; audit #84).
+        if rendering.blank, resizable, !InkTool.shared.barOpen, let line = lineBox(0) {
             // The lone empty line shows the placeholder (LOOK.md 2.3), on the line's baseline; not in drawing mode (a clean page).
             let f = renderer.font(renderer.bodySize)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
@@ -657,6 +697,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             pickPress(event)
             return
         }
+        // A code block's header: its language opens the language menu, "Copy" copies the code (audit #60).
+        if editor != nil, isEditable, flags.isEmpty, codeHeaderClick(at: convert(event.locationInWindow, from: nil)) { return }
         // A click on a picture or file card selects it (a double click opens it); the text view would put a caret beside it.
         if editor != nil, isEditable, let m = mediaItem(at: convert(event.locationInWindow, from: nil)) {
             selectMedia(m)
@@ -667,6 +709,48 @@ final class MacBoxView: NSTextView, EditorTarget {
         clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
         defer { clickPoint = nil }
         super.mouseDown(with: event)
+    }
+
+    /// The code block header drawn by `BoxPainter` (language on the left, "Copy" on the right): true when the click hit one.
+    private func codeHeaderClick(at p: CGPoint) -> Bool {
+        let inset = textContainerInset
+        let attrs: [NSAttributedString.Key: Any] = [.font: WebType.ui(12)]
+        for d in rendering.decorations {
+            guard case let .code(language) = d.kind, d.to > d.from, let first = lineBox(d.from) else { continue }
+            let left = inset.width + d.left, right = inset.width + layoutWidth - d.right
+            let top = first.top - d.topPad
+            guard p.y >= top + 3, p.y <= top + 30 else { continue }
+            let labelW = NSAttributedString(string: BoxPainter.codeLabel(language), attributes: attrs).size().width
+            let copyW = NSAttributedString(string: "Copy", attributes: attrs).size().width
+            if p.x >= right - 20 - copyW, p.x <= right - 8 {
+                let lo = min(d.from, text.length), hi = min(d.to, text.length)
+                let code = text.substring(with: NSRange(location: lo, length: hi - lo)).replacingOccurrences(of: "\u{FFFC}", with: "")
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
+                MediaHub.shared.shell?.say("Code copied")
+                return true
+            }
+            if p.x >= left + 8, p.x <= left + 20 + labelW {
+                selectByPlatform(lo: d.from, hi: d.from)
+                let menu = NSMenu()
+                for l in codeLanguages() {
+                    let item = NSMenuItem(title: l.label, action: #selector(_nvSetCodeLanguage(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = l.id
+                    item.state = l.id == language ? .on : .off
+                    menu.addItem(item)
+                }
+                menu.popUp(positioning: nil, at: CGPoint(x: left + 8, y: top + 30), in: self)
+                return true
+            }
+        }
+        return false
+    }
+
+    @objc private func _nvSetCodeLanguage(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String,
+              let json = (try? JSONSerialization.data(withJSONObject: ["language": id])).flatMap({ String(data: $0, encoding: .utf8) }) else { return }
+        command("setCodeLanguage", json)
     }
 
     /// Where a plain single click went down (this view's coordinates) while NSTextView tracks it.
@@ -1166,7 +1250,26 @@ final class MacBoxView: NSTextView, EditorTarget {
     override func resignFirstResponder() -> Bool {
         // Losing focus ends an open composition (EDITOR.md 10.2).
         if marked != nil { engine { $0.finishComposition() } }
-        return super.resignFirstResponder()
+        let resigned = super.resignFirstResponder()
+        // The keyboard went outside the page (Quick Add, a sidebar rename, the task sheet): the Format menu and the ribbon no
+        // longer act on this hidden box (audit #9). Its own title field, the link editor or the canvas keep it.
+        if resigned {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, EditorFocus.shared.box === self else { return }
+                var canvas: NSView? = self.superview
+                while let c = canvas, !(c is MacCanvasView) { canvas = c.superview }
+                if let r = self.window?.firstResponder as? NSView, let canvas, r.isDescendant(of: canvas) { return }
+                EditorFocus.shared.set(nil)
+            }
+        }
+        return resigned
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        // Back in the box being edited (after the focus left the page): the ribbon and Format menu act on it again.
+        if became, editor != nil, isEditable, EditorFocus.shared.box !== self { EditorFocus.shared.set(self) }
+        return became
     }
 
     /// Put the caret at `point` (view coordinates), as a click does.
@@ -1474,9 +1577,20 @@ final class MacBoxView: NSTextView, EditorTarget {
             // The engine only removes the typed "/image"; the open panel is the view's.
             if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
             if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+            // Link: the app's link editor at the caret, as the web's editLink (audit #23).
+            if r.id == "Link" { DispatchQueue.main.async { EditorFocus.shared.openLinkEditor() } }
         case .page: runCommand("pickPage", ["pageId": r.id])
         case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
         }
+    }
+
+    /// Enter or Tab on a slash row the view finishes (Image and File open the panel, Link the link editor): picked here, as a click
+    /// does, not by the engine, which only removes the typed "/image" (audit #23). True when picked.
+    private func pickViewSlashRow() -> Bool {
+        guard menuKind == .slash, marked == nil, let s = suggestion, s.trigger == .slash, let h = s.highlighted.map({ Int($0) }),
+              menuRows.indices.contains(h), ["Image", "File attachment", "Link"].contains(menuRows[h].id) else { return false }
+        pickMenuRow(h)
+        return true
     }
 
     /// Up and down while a menu is open move its highlight. True when handled.
@@ -1486,6 +1600,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         menuHighlight = (menuHighlight + (up ? menuRows.count - 1 : 1)) % menuRows.count
         updateSuggestion()
         return true
+    }
+
+    /// The block menu's Add line below: an empty line after the caret's line.
+    func addLineBelow() {
+        guard editor != nil, isEditable else { return }
+        refocus()
+        super.doCommand(by: #selector(NSResponder.moveToEndOfParagraph(_:)))
+        sendKey("Enter")
+    }
+
+    /// The block menu's Delete line: the caret's line goes (picked, then deleted, as a picked line's Backspace).
+    func deleteCaretLine() {
+        guard editor != nil, isEditable else { return }
+        let offset = caretOffset
+        PagePicks.clearAll(self)
+        PagePicks.toggleLine(self, at: offset)
+        _ = PagePicks.handle("Backspace", in: self)
     }
 
     // MARK: Keys
@@ -1556,22 +1687,27 @@ final class MacBoxView: NSTextView, EditorTarget {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
+            if !flags.contains(.shift), pickViewSlashRow() { return }
             sendKey(flags.contains(.shift) ? "Shift+Enter" : "Enter")
         case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             sendKey("Shift+Enter")
         case #selector(NSResponder.insertTab(_:)):
             if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
-            sendKey("Tab")
+            if pickViewSlashRow() { return }
+            if !sendKey("Tab") { onTabOut?(self, false) }
         case #selector(NSResponder.insertBacktab(_:)):
-            sendKey("Shift+Tab")
+            if !sendKey("Shift+Tab") { onTabOut?(self, true) }
         case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteBackwardByDecomposingPreviousCharacter(_:)):
             sendKey("Backspace")
         case #selector(NSResponder.deleteForward(_:)):
             sendKey("Delete")
         case #selector(NSResponder.deleteWordBackward(_:)):
-            sendKey("Alt+Backspace")
+            // The engine has no word keys: select the word, then delete it, as Cmd+Backspace does (audit #24).
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveWordBackwardAndModifySelection(_:))) }
+            sendKey("Backspace")
         case #selector(NSResponder.deleteWordForward(_:)):
-            sendKey("Alt+Delete")
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveWordForwardAndModifySelection(_:))) }
+            sendKey("Backspace")
         case #selector(NSResponder.deleteToBeginningOfLine(_:)), #selector(NSResponder.deleteToBeginningOfParagraph(_:)):
             if !hasSelection { super.doCommand(by: #selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:))) }
             sendKey("Backspace")
@@ -1671,18 +1807,56 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// engine and the text view's own change is refused.
     override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
         guard editor != nil, !syncing else { return false }
-        replaceRange(affectedCharRange, with: replacementString ?? "")
+        // nil means an attribute-only change (AppKit's Font, Writing Direction, Substitutions items): never an edit of the
+        // text. Treating it as "" deleted the selection (audit #1). Formatting goes through the engine.
+        guard let replacementString else { return false }
+        replaceRange(affectedCharRange, with: replacementString)
         return false
+    }
+
+    /// NSTextView registers its own drag types again whenever it turns editable: keep only files and pictures (audit #42), which
+    /// the box uploads, so a drop still works after the box has been edited.
+    override func updateDragTypeRegistration() {
+        unregisterDraggedTypes()
+        registerForDraggedTypes(Self.dropTypes)
+    }
+
+    /// Files and pictures (uploaded), and text, HTML and web addresses from other apps (pasted where they land, audit #30).
+    static let dropTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff, .html, .string, .URL]
+
+    /// Text, HTML or a web address dropped on the box: (box, html, plain text, the drop point in the box).
+    var onDropText: ((MacBoxView, String, String, CGPoint) -> Void)?
+
+    private func droppedText(_ board: NSPasteboard) -> (html: String, text: String)? {
+        let html = board.string(forType: .html) ?? ""
+        var text = board.string(forType: .string) ?? ""
+        if text.isEmpty, let url = NSURL(from: board) as URL?, !url.isFileURL { text = url.absoluteString }
+        return html.isEmpty && text.isEmpty ? nil : (html, text)
+    }
+
+    /// Paste dropped text through the engine at the caret (the canvas has put it at the drop point).
+    func pasteDropped(html: String, text: String) {
+        guard editor != nil, isEditable else { return }
+        engine { _ = $0.paste(html: html, text: text) }
     }
 
     // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
     // dropped on the box are uploaded and inserted where they land.
-    private func takesDrop(_ sender: NSDraggingInfo) -> Bool { onDropMedia != nil && PlatformMedia.hasMedia(sender.draggingPasteboard) }
+    private func takesDrop(_ sender: NSDraggingInfo) -> Bool {
+        let board = sender.draggingPasteboard
+        if onDropMedia != nil, PlatformMedia.hasMedia(board) { return true }
+        return onDropText != nil && droppedText(board) != nil
+    }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { takesDrop(sender) }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard takesDrop(sender) else { return false }
+        let board = sender.draggingPasteboard
+        if !PlatformMedia.hasMedia(board), let t = droppedText(board) {
+            onDropText?(self, t.html, t.text, convert(sender.draggingLocation, from: nil))
+            return true
+        }
         let items = PlatformMedia.pasteboardFiles(sender.draggingPasteboard)
         guard !items.isEmpty else { return false }
         onDropMedia?(self, items, convert(sender.draggingLocation, from: nil))
@@ -1754,8 +1928,21 @@ final class MacBoxView: NSTextView, EditorTarget {
             MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self)
             return
         }
-        let html = board.string(forType: .html) ?? ""
+        var html = board.string(forType: .html) ?? ""
         let plain = board.string(forType: .string) ?? ""
+        // A picture with no HTML (Safari's Copy Image puts its address beside it): the picture, not the address (audit #62).
+        let hasRTF = board.types?.contains(where: { $0 == .rtf || $0 == .rtfd }) ?? false
+        if editor != nil, html.isEmpty, !hasRTF, board.data(forType: .tiff) != nil || board.data(forType: .png) != nil {
+            MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self)
+            return
+        }
+        // RTF only (TextEdit, Pages): as HTML, so bold, lists and links come along.
+        if html.isEmpty, let rtf = board.data(forType: .rtf) ?? board.data(forType: .rtfd),
+           let a = NSAttributedString(rtf: rtf, documentAttributes: nil) ?? NSAttributedString(rtfd: rtf, documentAttributes: nil),
+           let data = try? a.data(from: NSRange(location: 0, length: a.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html]),
+           let converted = String(data: data, encoding: .utf8) {
+            html = converted
+        }
         guard !html.isEmpty || !plain.isEmpty else {
             if editor != nil { MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self) }
             return

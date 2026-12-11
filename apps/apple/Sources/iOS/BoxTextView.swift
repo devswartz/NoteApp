@@ -1219,6 +1219,8 @@ final class BoxTextView: UIView, UITextInput {
             // The engine only removes the typed "/image"; the pickers are the view's.
             if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
             if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+            // Link: the app's link editor at the caret (the web's editLink; Mac audit #23).
+            if r.id == "Link" { DispatchQueue.main.async { EditorFocus.shared.openLinkEditor() } }
         case .page: runCommand("pickPage", ["pageId": r.id])
         case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
         }
@@ -1300,6 +1302,12 @@ final class BoxTextView: UIView, UITextInput {
         // Return or Tab on the software keyboard picks the row of an open `[[` or `@` menu.
         if (s == "\n" || s == "\t") && ownMenuOpen && marked == nil {
             pickMenuRow(menuHighlight)
+            return
+        }
+        // Return or Tab on a slash row the view finishes (Image, File, Link): picked as a tap does (Mac audit #23).
+        if s == "\n" || s == "\t", marked == nil, menuKind == .slash, let sug = suggestion, sug.trigger == .slash,
+           let h = sug.highlighted.map({ Int($0) }), menuRows.indices.contains(h), ["Image", "File attachment", "Link"].contains(menuRows[h].id) {
+            pickMenuRow(h)
             return
         }
         if s == "\t", marked == nil, PagePicks.handle("Tab", in: self) { return }

@@ -75,7 +75,7 @@ internal sealed partial class BoxTextView
     public N.ViewActive? Active => _r?.Active;
 
     /// <summary>A page in the Trash: the box draws its text but takes no keyboard, pointer or paste (the page's task rows over it still work).</summary>
-    public bool ReadOnly { get; init; }
+    public bool ReadOnly { get; set; }
 
     private bool Interactive => !_disposed && _r is not null && !ReadOnly;
 
