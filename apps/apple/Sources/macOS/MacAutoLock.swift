@@ -14,5 +14,8 @@ struct MacAutoLock: ViewModifier {
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in session.lockNow() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in session.lockNow() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in session.lockNow() }
+            // Lock Screen (⌃⌘Q) and the screen saver's lock don't sleep the display or resign the session, so they're only
+            // announced on the distributed centre.
+            .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))) { _ in session.lockNow() }
     }
 }

@@ -80,6 +80,7 @@ struct NotesPanel: View {
                 }
                 .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
                 .background(shell.menu == .notebookPicker ? p.bgPressed.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .help(L10n.sidebarSwitchNotebook)
                 .anchor("notebook-picker", shell)
                 .treeDnD(drag: nil, target: notebook.map { DropTarget.notebook($0.id) })
                 }
@@ -88,6 +89,7 @@ struct NotesPanel: View {
                         Icon("ellipsis", 15, p.textMuted.color).frame(width: phone ? 36 : 24, height: phone ? 36 : 24)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .help(L10n.sidebarNotebookOptions).accessibilityLabel(L10n.sidebarNotebookOptions)
                     .anchor("notebook-options", shell)
                 }
             }
@@ -158,7 +160,6 @@ struct NotesPanel: View {
                     } else if session.loadError == nil {
                         TreeSkeleton()
                     }
-                    SharedWithMeGroup()
                     if let error = session.loadError {
                         Text(error).font(.web(12.5)).foregroundStyle(p.danger.color).padding(.horizontal, 6)
                     }

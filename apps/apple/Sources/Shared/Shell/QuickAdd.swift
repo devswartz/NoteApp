@@ -177,6 +177,7 @@ struct QuickAddCard: View {
         }
         .plainMenu()
         .fixedSize()
+        .help(L10n.quickAddDueDate)
         .popover(isPresented: $pickingDate) {
             DatePicker("Due date", selection: Binding(
                 get: { due.flatMap { Due.date($0) } ?? Date() },
@@ -224,7 +225,7 @@ struct QuickAddCard: View {
         }
         .plainMenu()
         .fixedSize()
-        .accessibilityLabel("Assignee")
+        .help(L10n.quickAddAssignee).accessibilityLabel(L10n.quickAddAssignee)
     }
 
     private func teamChip(_ name: String?, _ teams: [TaskTeam], _ p: Palette) -> some View {
@@ -245,7 +246,7 @@ struct QuickAddCard: View {
         .plainMenu()
         .fixedSize()
         .disabled(teams.isEmpty)
-        .accessibilityLabel("Team")
+        .help(L10n.quickAddTeam).accessibilityLabel(L10n.quickAddTeam)
     }
 
     private func tagsChip(_ typed: [String], _ p: Palette) -> some View {
@@ -265,7 +266,7 @@ struct QuickAddCard: View {
         .plainMenu()
         .fixedSize()
         .disabled(session.tags(in: target).isEmpty)
-        .accessibilityLabel("Tags")
+        .help(L10n.quickAddTags).accessibilityLabel(L10n.quickAddTags)
     }
 
     /// The line's #tags, then the ones ticked in the chip's menu (no repeats).
@@ -291,6 +292,7 @@ struct QuickAddCard: View {
         }
         .plainMenu()
         .fixedSize()
+        .help(L10n.quickAddPriority)
     }
 
     // MARK: Workspace and audience (standalone tasks)
@@ -319,7 +321,7 @@ struct QuickAddCard: View {
             chipLabel("building-complex", name, active: wsPick != nil, p)
         }
         .plainMenu()
-        .accessibilityLabel("Workspace: \(name)")
+        .help(L10n.quickAddWorkspace).accessibilityLabel("Workspace: \(name)")
     }
 
     private func audienceLabel(_ teams: [TaskTeam]) -> (icon: String, text: String) {
@@ -348,7 +350,7 @@ struct QuickAddCard: View {
             chipLabel(label.icon, label.text, active: audience != .private, p)
         }
         .plainMenu()
-        .accessibilityLabel("Who sees it: \(label.text)")
+        .help(L10n.quickAddWhoSeesIt).accessibilityLabel("Who sees it: \(label.text)")
     }
 
     // MARK: Adding

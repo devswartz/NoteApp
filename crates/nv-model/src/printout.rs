@@ -213,6 +213,150 @@ pub fn drop_invalid_printouts(doc: &Doc) -> usize {
     bad.len()
 }
 
+/// Gap between the pages of a set (page px).
+pub const PRINTOUT_GAP: f64 = 16.0;
+/// At most this many pages per insert (`MAX_PRINTOUT_PAGES`).
+pub const MAX_PRINTOUT_PAGES: usize = 50;
+
+fn begin(doc: &Doc, origin: Option<yrs::Origin>) -> yrs::TransactionMut<'_> {
+    match origin {
+        Some(o) => doc.transact_mut_with(o),
+        None => doc.transact_mut(),
+    }
+}
+
+/// Where a new set's pages go (`layoutPrintout`): stacked under `top` (the header chip first),
+/// at `x`, at real size. `sizes` are (pw, ph) in PDF points; answers (x, y, w, h) in page px.
+pub fn layout_printout(sizes: &[(f64, f64)], x: f64, top: f64) -> Vec<(f64, f64, f64, f64)> {
+    let mut y = top + PRINTOUT_HEADER_H;
+    sizes
+        .iter()
+        .map(|&(pw, ph)| {
+            let r = (x, y, (pw * PX_PER_PT).round(), (ph * PX_PER_PT).round());
+            y += r.3 + PRINTOUT_GAP;
+            r
+        })
+        .collect()
+}
+
+/// The bottom-right corner of everything printed (`printoutExtent`); (0, 0) without printouts.
+pub fn printout_extent(pages: &[PrintoutPage]) -> (f64, f64) {
+    pages.iter().fold((0.0_f64, 0.0_f64), |(w, h), p| {
+        (w.max(p.x + p.w), h.max(p.y + p.h))
+    })
+}
+
+/// The page holds nothing but empty text boxes (`blankBoxes`): their ids (maybe none), so an
+/// insert removes them and puts the printout at the top. None when there is content, ink or a
+/// printout.
+pub fn blank_boxes(doc: &Doc) -> Option<Vec<String>> {
+    let txn = doc.transact();
+    if !page_printouts(&txn).is_empty() || !crate::page::page_ink(&txn).is_empty() {
+        return None;
+    }
+    if !crate::boxes::fragment_is_empty(&crate::tree::read_fragment(
+        &txn,
+        crate::page::DEFAULT_FIELD,
+    )) {
+        return None;
+    }
+    let ids: Vec<String> = crate::page::box_geoms(&txn)
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    ids.iter()
+        .all(|id| {
+            crate::boxes::fragment_is_empty(&crate::tree::read_fragment(
+                &txn,
+                &crate::page::box_field(id),
+            ))
+        })
+        .then_some(ids)
+}
+
+/// Write a new set's pages in one transaction (`addPrintoutPages`); a blank page's empty boxes
+/// (`remove_boxes`) go in the same step. `pages[i].id` is the entry key.
+pub fn add_printout_pages(
+    doc: &Doc,
+    origin: Option<yrs::Origin>,
+    pages: &[PrintoutPage],
+    remove_boxes: &[String],
+) {
+    let mut txn = begin(doc, origin);
+    if !remove_boxes.is_empty() {
+        let boxes = txn.get_or_insert_map(crate::page::BOXES_KEY);
+        for id in remove_boxes {
+            boxes.remove(&mut txn, id);
+        }
+        for id in remove_boxes {
+            let frag = txn.get_or_insert_xml_fragment(crate::page::box_field(id));
+            let len = yrs::XmlFragment::len(&frag, &txn);
+            if len > 0 {
+                yrs::XmlFragment::remove_range(&frag, &mut txn, 0, len);
+            }
+        }
+    }
+    let map = txn.get_or_insert_map(PRINTOUTS_KEY);
+    for p in pages {
+        map.insert(&mut txn, p.id.as_str(), printout_prelim(p));
+    }
+}
+
+/// Move every page of a set by (dx, dy) (`movePrintoutSet`), never above or left of the page
+/// origin, whole pixels. Answers how many pages moved.
+pub fn move_printout_set(
+    doc: &Doc,
+    origin: Option<yrs::Origin>,
+    set: &str,
+    dx: f64,
+    dy: f64,
+) -> usize {
+    let pages: Vec<PrintoutPage> = printouts(doc)
+        .into_iter()
+        .filter(|p| p.set == set)
+        .collect();
+    if pages.is_empty() {
+        return 0;
+    }
+    let mut txn = begin(doc, origin);
+    let map = txn.get_or_insert_map(PRINTOUTS_KEY);
+    let mut n = 0;
+    for p in &pages {
+        if let Some(Out::YMap(m)) = map.get(&txn, &p.id) {
+            let x = (p.x + dx).round().max(0.0);
+            let y = (p.y + dy).round().max(0.0);
+            if x != p.x {
+                m.insert(&mut txn, "x", x);
+            }
+            if y != p.y {
+                m.insert(&mut txn, "y", y);
+            }
+            if x != p.x || y != p.y {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Remove a set's pages (`removePrintoutSet`; its uploads stay). Answers how many went.
+pub fn remove_printout_set(doc: &Doc, origin: Option<yrs::Origin>, set: &str) -> usize {
+    let ids: Vec<String> = printouts(doc)
+        .into_iter()
+        .filter(|p| p.set == set)
+        .map(|p| p.id)
+        .collect();
+    if ids.is_empty() {
+        return 0;
+    }
+    let mut txn = begin(doc, origin);
+    let map = txn.get_or_insert_map(PRINTOUTS_KEY);
+    for id in &ids {
+        map.remove(&mut txn, id);
+    }
+    ids.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +408,48 @@ mod tests {
         assert_eq!(drop_invalid_printouts(&doc), 1);
         assert_eq!(set_printout_locked(&doc, "s1", false), 2);
         assert!(printouts(&doc).iter().all(|p| !p.locked));
+    }
+
+    #[test]
+    fn insert_move_remove_and_blank_pages() {
+        let doc = new_doc();
+        crate::boxes::create_box(&doc, "b1", 10.0, 10.0, 400.0, 1.0).unwrap();
+        assert_eq!(blank_boxes(&doc), Some(vec!["b1".to_string()]));
+        let rects = layout_printout(&[(612.0, 792.0), (792.0, 612.0)], 0.0, 0.0);
+        assert_eq!(rects[0], (0.0, 32.0, 816.0, 1056.0));
+        assert_eq!(rects[1], (0.0, 32.0 + 1056.0 + 16.0, 1056.0, 816.0));
+        let pages: Vec<PrintoutPage> = rects
+            .iter()
+            .enumerate()
+            .map(|(i, r)| PrintoutPage {
+                id: format!("p{i}"),
+                set: "s9".into(),
+                file: FILE.into(),
+                name: "f.pdf".into(),
+                page: i as u32 + 1,
+                pages: 2,
+                src: SRC.into(),
+                x: r.0,
+                y: r.1,
+                w: r.2,
+                h: r.3,
+                pw: 612.0,
+                ph: 792.0,
+                locked: true,
+            })
+            .collect();
+        add_printout_pages(&doc, None, &pages, &["b1".to_string()]);
+        assert!(crate::page::box_geoms(&doc.transact()).is_empty());
+        assert_eq!(printouts(&doc).len(), 2);
+        assert_eq!(blank_boxes(&doc), None);
+        assert_eq!(
+            printout_extent(&printouts(&doc)).1,
+            32.0 + 1056.0 + 16.0 + 816.0
+        );
+        assert_eq!(move_printout_set(&doc, None, "s9", -50.0, 10.4), 2);
+        assert_eq!((printouts(&doc)[0].x, printouts(&doc)[0].y), (0.0, 42.0));
+        assert_eq!(remove_printout_set(&doc, None, "s9"), 2);
+        assert!(printouts(&doc).is_empty());
     }
 
     #[test]

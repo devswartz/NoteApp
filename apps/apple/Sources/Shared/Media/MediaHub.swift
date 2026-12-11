@@ -12,7 +12,8 @@ struct PickedFile {
     var filename: String
 }
 
-enum MediaKind { case image, file }
+/// What a picker asks for: pictures, any file, or one PDF (Import PDF…).
+enum MediaKind { case image, file, pdf }
 
 /// Images and attachments in the editor (src/editor/upload.ts, `insertFiles` in NoteEditor.tsx): upload a picked, pasted or dropped
 /// file to the page's workspace, then insert an image block (a picture the web can draw) or a file card at the caret; open a file

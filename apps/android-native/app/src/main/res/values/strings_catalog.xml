@@ -13,6 +13,21 @@
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
+    <string name="ax_checklistItem" formatted="false">Checklist item</string>
+    <string name="ax_due">due %1$s</string>
+    <string name="ax_file">File: %1$s</string>
+    <string name="ax_image" formatted="false">Image</string>
+    <string name="ax_page" formatted="false">Page link</string>
+    <string name="ax_task">Task: %1$s</string>
+    <string name="ax_taskGone" formatted="false">This task was deleted or is not visible to you</string>
+    <string name="calendar_addTask" formatted="false">Add task</string>
+    <string name="calendar_nextMonth" formatted="false">Next month</string>
+    <string name="calendar_nextWeek" formatted="false">Next week</string>
+    <string name="calendar_noTeams" formatted="false">No teams yet. Owners and admins add them in Settings → Teams.</string>
+    <string name="calendar_previousMonth" formatted="false">Previous month</string>
+    <string name="calendar_previousWeek" formatted="false">Previous week</string>
+    <string name="calendar_removeTeamFilter" formatted="false">Remove Team filter</string>
+    <string name="calendar_teamFilter" formatted="false">Team filter</string>
     <string name="catchUp_follow" formatted="false">Follow</string>
     <string name="catchUp_followed" formatted="false">Followed notebooks</string>
     <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>
@@ -39,7 +54,18 @@
     <string name="common_cancel" formatted="false">Cancel</string>
     <string name="common_close" formatted="false">Close</string>
     <string name="common_ok" formatted="false">OK</string>
+    <string name="common_save" formatted="false">Save</string>
     <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
+    <string name="find_count">%1$s of %2$s</string>
+    <string name="find_done" formatted="false">Done</string>
+    <string name="find_inPage" formatted="false">Find in page</string>
+    <string name="find_next" formatted="false">Next match</string>
+    <string name="find_noMatches" formatted="false">No matches</string>
+    <string name="find_previous" formatted="false">Previous match</string>
+    <string name="imageAlt_hint" formatted="false">Describe the image for people who can’t see it. Screen readers read this out.</string>
+    <string name="imageAlt_menu" formatted="false">Alt Text…</string>
+    <string name="imageAlt_placeholder" formatted="false">Describe the image for people who can\'t see it</string>
+    <string name="imageAlt_title" formatted="false">Alt text</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
     <string name="inbox_clearRead" formatted="false">Clear read</string>
     <string name="inbox_dismiss" formatted="false">Dismiss</string>
@@ -49,6 +75,9 @@
     <string name="inbox_showRead">Show read (%1$s)</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
+    <string name="menu_findInPage" formatted="false">Find in Page…</string>
+    <string name="menu_findNext" formatted="false">Find Next</string>
+    <string name="menu_findPrevious" formatted="false">Find Previous</string>
     <string name="menu_hideRibbon" formatted="false">Hide Ribbon</string>
     <string name="menu_hideSidebar" formatted="false">Hide Sidebar</string>
     <string name="menu_highlight" formatted="false">Highlight</string>
@@ -71,6 +100,12 @@
     <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
     <string name="opening_savedOnDevice" formatted="false">Saved on this device only.</string>
     <string name="opening_title" formatted="false">Opening</string>
+    <string name="pageMenu_copyPageTo" formatted="false">Copy page to…</string>
+    <string name="pageMenu_copyTo" formatted="false">Copy to…</string>
+    <string name="pageMenu_importPdf" formatted="false">Import PDF…</string>
+    <string name="pageMenu_lockNow" formatted="false">Lock now</string>
+    <string name="pageMenu_moveTo" formatted="false">Move to…</string>
+    <string name="pageMenu_removeLock" formatted="false">Remove lock…</string>
     <string name="palette_goToTrash" formatted="false">Go to Trash</string>
     <string name="palette_printPage" formatted="false">Print page…</string>
     <string name="palette_printView" formatted="false">Print this view…</string>
@@ -79,10 +114,17 @@
     <string name="printout_open">Open the original: %1$s</string>
     <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
     <string name="printout_pages">Printout · %1$s pages</string>
+    <string name="quickAdd_assignee" formatted="false">Assignee</string>
+    <string name="quickAdd_dueDate" formatted="false">Due date</string>
     <string name="quickAdd_keyHint" formatted="false">↵ add · ⌘↵ add another</string>
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
+    <string name="quickAdd_priority" formatted="false">Priority</string>
+    <string name="quickAdd_tags" formatted="false">Tags</string>
+    <string name="quickAdd_team" formatted="false">Team</string>
     <string name="quickAdd_thisWeekend" formatted="false">This weekend</string>
+    <string name="quickAdd_whoSeesIt" formatted="false">Who sees it</string>
+    <string name="quickAdd_workspace" formatted="false">Workspace</string>
     <string name="rail_account" formatted="false">Account and settings</string>
     <string name="rail_hideSidebar" formatted="false">Hide sidebar</string>
     <string name="rail_notifications" formatted="false">Notifications</string>
@@ -101,6 +143,7 @@
     <string name="shortcuts_clearSelection" formatted="false">Clear selection</string>
     <string name="shortcuts_codeBlock" formatted="false">Code block</string>
     <string name="shortcuts_completeFocusedTask" formatted="false">Complete focused task</string>
+    <string name="shortcuts_filter" formatted="false">Filter…</string>
     <string name="shortcuts_goToAllTasks" formatted="false">Go to All tasks</string>
     <string name="shortcuts_goToCalendar" formatted="false">Go to Calendar</string>
     <string name="shortcuts_goToMyTasks" formatted="false">Go to My Tasks</string>
@@ -144,6 +187,7 @@
     <string name="shortcuts_setPriority" formatted="false">Set priority</string>
     <string name="shortcuts_settings" formatted="false">Settings</string>
     <string name="shortcuts_strikethrough" formatted="false">Strikethrough</string>
+    <string name="shortcuts_then" formatted="false">then</string>
     <string name="shortcuts_toggleRibbon" formatted="false">Toggle ribbon</string>
     <string name="shortcuts_toggleSidebar" formatted="false">Toggle sidebar</string>
     <string name="shortcuts_turnLineIntoTask" formatted="false">Turn line into task</string>
@@ -157,15 +201,22 @@
     <string name="sidebar_newPage" formatted="false">New page</string>
     <string name="sidebar_noPagesYet" formatted="false">No pages in this section yet.</string>
     <string name="sidebar_noSectionsYet" formatted="false">No sections yet.</string>
+    <string name="sidebar_notebookOptions" formatted="false">Notebook options</string>
     <string name="sidebar_pageOptions" formatted="false">Page options</string>
     <string name="sidebar_sectionOptions" formatted="false">Section options</string>
     <string name="sidebar_sections" formatted="false">Sections</string>
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
+    <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
     <string name="taskBulk_promote" formatted="false">Promote</string>
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
+    <string name="taskDetail_breakFree" formatted="false">Break free from page</string>
+    <string name="taskDetail_breakFreeHint" formatted="false">Its line leaves the page; the notes stay with the task</string>
+    <string name="taskDetail_moveToPage" formatted="false">Move to page…</string>
+    <string name="taskDetail_placeOnPage" formatted="false">Place on page…</string>
+    <string name="taskDetail_promote" formatted="false">Promote to a task</string>
     <string name="taskDetail_setTime" formatted="false">Set time</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
@@ -212,15 +263,19 @@
     <string name="tasks_assignee" formatted="false">Assignee</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
+    <string name="tasks_foldGroup" formatted="false">Fold group</string>
     <string name="tasks_lockedMe" formatted="false">This view always shows your tasks</string>
     <string name="tasks_me" formatted="false">me</string>
     <string name="tasks_modified" formatted="false">modified</string>
     <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_removeFilter">Remove %1$s filter</string>
+    <string name="tasks_reorder" formatted="false">Reorder</string>
     <string name="tasks_reset" formatted="false">Reset</string>
     <string name="tasks_resetTitle" formatted="false">Back to how this view opens</string>
     <string name="tasks_save" formatted="false">Save</string>
     <string name="tasks_saveAsNew" formatted="false">Save as new</string>
+    <string name="tasks_showGroup" formatted="false">Show group</string>
     <string name="tasks_upcomingEmpty" formatted="false">Your tasks due from tomorrow through the next two weeks show here.</string>
     <string name="tasks_viewSaved" formatted="false">View saved</string>
     <string name="tasks_weekStrip">Tasks per day, the next %1$s days</string>

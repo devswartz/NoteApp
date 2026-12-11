@@ -66,6 +66,7 @@ struct PageScreen: View {
             openPage()
             session.checkTaskModel()
         }
+        .modifier(PageFindLayer(pageId: pageId))
         // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
         .overlay(alignment: .bottom) {
             let nt = NoteTasks.shared
@@ -96,7 +97,10 @@ struct PageScreen: View {
         }
         // A page just made from a template or a section default is filled once it is open and in sync.
         .onChange(of: live?.state == .live && live?.info != nil, initial: true) { _, ready in
-            if ready, let live { TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell) }
+            if ready, let live {
+                TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell)
+                PrintoutImport.shared.consume(pageId: pageId, host: live, shell)
+            }
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
         // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
@@ -653,5 +657,23 @@ struct SectionScreen: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Find in page (⌘F, Mac): the find bar over the page's top right; it closes when another page opens. Nothing elsewhere.
+private struct PageFindLayer: ViewModifier {
+    let pageId: String
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .overlay(alignment: .topTrailing) {
+                if PageFind.shared.open { PageFindBar().coversCanvas() }
+            }
+            .onChange(of: pageId) { _, _ in PageFind.shared.close() }
+            .onDisappear { PageFind.shared.close() }
+        #else
+        content
+        #endif
     }
 }

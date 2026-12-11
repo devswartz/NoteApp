@@ -64,9 +64,27 @@ struct CalendarScreen: View {
     @Environment(\.phoneLayout) private var phone
     /// The day (or "none" for the tray) a task is being dragged over.
     @State private var dropDay: String?
+    /// The day under the pointer (its + shows).
+    @State private var hoverDay: String?
     let theme = Theme.shared
 
+    /// May add tasks here (some workspace allows it). A task's own workspace decides whether it can be dragged (Mac audit 69).
     private var canEdit: Bool { session.preview || session.workspaces.contains { $0.role != "viewer" } }
+    private func canMove(_ t: CoreTask) -> Bool { session.preview || (!t.locked && session.canEdit(task: t)) }
+
+    /// The Team filter's teams: the chosen one and every team under it (the web's `teamScope`).
+    private func teamScope(_ id: String) -> Set<String> {
+        let teams = session.teams(in: session.workspaceId)
+        var out: Set<String> = [id]
+        var grew = true
+        while grew {
+            grew = false
+            for t in teams where !out.contains(t.id) {
+                if let parent = t.parentId, out.contains(parent) { out.insert(t.id); grew = true }
+            }
+        }
+        return out
+    }
 
     private struct CalData {
         var byDay: [String: [CoreTask]] = [:]
@@ -84,7 +102,13 @@ struct CalendarScreen: View {
         case .unassigned: who = t.assigneeId == nil
         case let .person(id): who = t.assigneeId == id
         }
-        return who && (shell.calTags.isEmpty || t.tagIds.contains { shell.calTags.contains($0) })
+        let team: Bool = {
+            guard let pick = shell.calTeam else { return true }
+            let id = session.teamId(of: t)
+            return pick == "none" ? id == nil : id.map { teamScope(pick).contains($0) } ?? false
+        }()
+        let inWorkspace = shell.tv.workspaces.isEmpty || shell.tv.workspaces.contains(t.workspaceId)
+        return who && team && inWorkspace && (shell.calTags.isEmpty || t.tagIds.contains { shell.calTags.contains($0) })
     }
 
     private func data() -> CalData {
@@ -132,6 +156,9 @@ struct CalendarScreen: View {
                         if canEdit { tray(p, d.undated).frame(width: 190) }
                     }
                 }
+                if !session.preview && session.workspaces.count > 1 {
+                    WorkspaceChips(selected: Bindable(shell.tv).workspaces, workspaces: session.workspaces).padding(.top, 12)
+                }
                 Text(hint).font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.top, 14)
             }
             .padding(.top, phone ? 12 : 24).padding(.horizontal, phone ? 8 : 40).padding(.bottom, phone ? 96 : 40)
@@ -172,12 +199,14 @@ struct CalendarScreen: View {
                         Icon("chevron-left", 18, p.text2.color).frame(width: 40, height: 40)
                     }
                     .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-                    .accessibilityLabel(shell.calMonth ? "Previous month" : "Previous week")
+                    .help(shell.calMonth ? L10n.calendarPreviousMonth : L10n.calendarPreviousWeek)
+                    .accessibilityLabel(shell.calMonth ? L10n.calendarPreviousMonth : L10n.calendarPreviousWeek)
                     Button { shell.calCursor = CalDates.step(cursor, month: shell.calMonth, 1) } label: {
                         Icon("chevron-right", 18, p.text2.color).frame(width: 40, height: 40)
                     }
                     .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-                    .accessibilityLabel(shell.calMonth ? "Next month" : "Next week")
+                    .help(shell.calMonth ? L10n.calendarNextMonth : L10n.calendarNextWeek)
+                    .accessibilityLabel(shell.calMonth ? L10n.calendarNextMonth : L10n.calendarNextWeek)
                 } else {
                     statusSelect(p)
                 }
@@ -308,7 +337,15 @@ struct CalendarScreen: View {
                         .background(isToday ? p.accentSolid.color : Color.clear, in: Capsule())
                 }
                 Spacer(minLength: 0)
-                // The web shows no + in a day: double-tap a day to add a task there.
+                // The web's `.cal-add`: a + that shows while the pointer is over the day (a phone's Week has its own: weekRow).
+                if canEdit && !phone {
+                    Button { shell.openQuickAdd(session, due: day) } label: {
+                        Icon("plus", 13, p.textMuted.color).frame(width: 22, height: 20)
+                    }
+                    .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
+                    .opacity(hoverDay == day ? 1 : 0)
+                    .help(L10n.calendarAddTask).accessibilityLabel(L10n.calendarAddTask)
+                }
             }
             .padding(.horizontal, 4).padding(.top, 2)
             ForEach(items.prefix(limit), id: \.id) { t in chip(p, t, day: day, full: !shell.calMonth) }
@@ -328,6 +365,7 @@ struct CalendarScreen: View {
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
         .clipped()
         .contentShape(Rectangle())
+        .onHover { inside in if inside { hoverDay = day } else if hoverDay == day { hoverDay = nil } }
         .onTapGesture(count: 2) { if canEdit && !phone { shell.openQuickAdd(session, due: day) } }
         .onTapGesture {
             if phone {
@@ -356,7 +394,7 @@ struct CalendarScreen: View {
                         Icon("plus", 16, p.textMuted.color).frame(width: 36, height: 30)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Add task")
+                    .help(L10n.calendarAddTask).accessibilityLabel(L10n.calendarAddTask)
                 }
             }
             ForEach(items, id: \.id) { t in chip(p, t, day: day, full: true) }
@@ -392,7 +430,14 @@ struct CalendarScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { shell.openTask(t.id) }
-        .draggable(t.id)
+        // The keyboard reaches a chip too (the web's role=button, tabIndex 0): Return or Space opens it.
+        .focusable()
+        .onKeyPress(keys: [.return, .space]) { _ in shell.openTask(t.id); return .handled }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { shell.openTask(t.id) }
+        .help(t.title)
+        .modifier(CalDrag(id: t.id, on: canMove(t)))
     }
 
     // MARK: No date
@@ -423,7 +468,7 @@ struct CalendarScreen: View {
     /// A dragged task id landed on a day (set its due date) or on the tray (clear date and time).
     private func drop(_ ids: [String], day: String?) -> Bool {
         dropDay = nil
-        guard canEdit, let id = ids.first, let t = session.shownTasks.first(where: { $0.id == id }), t.dueDate != day else { return false }
+        guard let id = ids.first, let t = session.shownTasks.first(where: { $0.id == id }), canMove(t), t.dueDate != day else { return false }
         if let day {
             session.update(id, TaskChanges(dueDate: day)) { shell.say($0) }
         } else {
@@ -462,12 +507,12 @@ struct CalendarPanel: View {
                         Icon("chevron-left", 15, p.text2.color).frame(width: 28, height: 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Previous month")
+                    .help(L10n.calendarPreviousMonth).accessibilityLabel(L10n.calendarPreviousMonth)
                     Button { shown = CalDates.step(month, month: true, 1) } label: {
                         Icon("chevron-right", 15, p.text2.color).frame(width: 28, height: 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Next month")
+                    .help(L10n.calendarNextMonth).accessibilityLabel(L10n.calendarNextMonth)
                 }
                 .padding(.leading, 4)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
@@ -530,6 +575,8 @@ struct CalendarRibbon: View {
             RibbonButton(icon: "tag", m: m, help: "Tags filter", pressed: !shell.calTags.isEmpty, caret: true, anchor: "rb-cal-tags", text: "Tags") { shell.menu = .calTags }
             RibbonButton(icon: "user-round", m: m, help: "People filter", pressed: shell.calWho != .mine && shell.calWho != .everyone, caret: true,
                          anchor: "rb-cal-people", text: "People") { shell.menu = .calPeople }
+            RibbonButton(icon: "users-round", m: m, help: L10n.calendarTeamFilter, pressed: shell.calTeam != nil, caret: true, anchor: "rb-cal-team",
+                         text: L10n.quickAddTeam) { shell.menu = .calTeam }
         }
     }
 }
@@ -574,5 +621,16 @@ private extension View {
         #else
         self.menuStyle(.borderlessButton).menuIndicator(.hidden)
         #endif
+    }
+}
+
+/// A calendar chip is dragged only when its task may be changed (its own workspace's rights).
+private struct CalDrag: ViewModifier {
+    let id: String
+    let on: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if on { content.draggable(id) } else { content }
     }
 }

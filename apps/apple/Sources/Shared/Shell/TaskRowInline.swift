@@ -13,7 +13,7 @@ extension Shell {
 
     /// Open a row chip's picker. The task's workspace gives the picker its people and tags.
     func openRowPick(_ task: CoreTask, _ pick: TaskPick, _ session: SessionModel) {
-        if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+        if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
         if pick == .assignee && !session.preview { session.loadDetail(task.id) }
         searchOpen = false
         menu = .taskRow(task.id, pick)
@@ -151,12 +151,12 @@ struct TaskRowPickCard: View {
                 close()
             }
         case .assignee:
-            AssigneePick(palette: p, value: task.assigneeId, teamId: session.details[task.id]?.teamId) { id in
+            AssigneePick(palette: p, value: task.assigneeId, teamId: session.details[task.id]?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                 change(task, TaskChanges(assigneeId: id, clearAssignee: id == nil))
                 close()
             }
         case .tags:
-            TagsPick(palette: p, value: task.tagIds) { ids in change(task, TaskChanges(tagIds: ids)) }
+            TagsPick(palette: p, value: task.tagIds, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { ids in change(task, TaskChanges(tagIds: ids)) }
         default:
             EmptyView()
         }

@@ -91,7 +91,7 @@ final class Shell {
         case pageIcon(String)
         case blockType, textColor, highlight, taskSplit, pageColor, ruleLines, tableMenu, codeLanguage
         /// The Calendar ribbon's Tags and person filters.
-        case calTags, calPeople
+        case calTags, calPeople, calTeam
         /// The Tasks ribbon's menus (and the phone's filter sheets): group, sort, and the filter kinds.
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
@@ -153,6 +153,8 @@ final class Shell {
     /// state and the calendar's URL); another workspace starts clean.
     var calStatus: CalendarStatus = .open
     var calTags: Set<String> = []
+    /// The Calendar's Team filter: a team (with its subteams), "none" for tasks without a team, nil for any.
+    var calTeam: String?
     /// The task views' filters, sort and group (kept while the app runs; another workspace starts clean).
     let tv = TaskViewState()
     /// The workspace's saved task views (`SavedViews.swift`).
@@ -715,6 +717,8 @@ struct AppShell: View {
             "dialog-move-section": { shell.move(.section, "empty-section", session) },
             "dialog-delete-notebook": { shell.delete(.notebook, "look", session) },
             "inline-rename": { shell.rename(.page, corpus, session) },
+            "shortcuts-overlay": { shell.sheet = .shortcuts },
+            "dialog-copy-page": { shell.copyTo(corpus, session) },
         ]
         if state == "quick-add" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.openQuickAdd(session) } }
         // The sharing dialog with the public link on, and the delete-account sheet with a preview (corpus mode has no server).

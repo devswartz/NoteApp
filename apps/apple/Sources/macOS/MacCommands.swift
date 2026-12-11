@@ -108,8 +108,12 @@ struct MacCommands: Commands {
             Button("Redo") { undoRedo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(after: .textEditing) {
-            // Find is the search palette over every page (the boxes have no find bar of their own yet).
-            Button("Find…") { bridge.search() }.keyboardShortcut("f", modifiers: .command).disabled(blocked)
+            // Find: in the open page (a find bar over its boxes, as the browser's find); elsewhere the search palette. ⇧⌘F and
+            // ⌘K are the search over every page.
+            Button(L10n.menuFindInPage) { if pageOpen { PageFind.shared.show() } else { bridge.search() } }
+                .keyboardShortcut("f", modifiers: .command).disabled(blocked)
+            Button(L10n.menuFindNext) { PageFind.shared.step(1) }.keyboardShortcut("g", modifiers: .command).disabled(blocked || !pageOpen)
+            Button(L10n.menuFindPrevious) { PageFind.shared.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(blocked || !pageOpen)
         }
 
         // Format: the web's editor keys (crates/nv-editor keymap.rs, src/editor/Toolbar.tsx). While a box has the keyboard

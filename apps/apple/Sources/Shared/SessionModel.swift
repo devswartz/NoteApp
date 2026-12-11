@@ -754,6 +754,13 @@ final class SessionModel {
         if membersBy[id] == nil { loadLookups(only: id) }
     }
 
+    /// A workspace's members, tags and teams, loaded when not loaded yet, without making it the open workspace (a task's
+    /// pickers; Mac audit 75).
+    func ensureLookups(_ id: String) {
+        guard !preview, membersBy[id] == nil, workspaces.contains(where: { $0.id == id }) else { return }
+        loadLookups(only: id)
+    }
+
     /// Older name of `focusWorkspace` (links and invites open things in a workspace).
     func selectWorkspace(_ id: String) { focusWorkspace(id) }
 
@@ -1203,6 +1210,14 @@ extension SessionModel {
     static var todayString: String { dayString(Date()) }
 
     /// A date as the core's local date, YYYY-MM-DD.
+    /// "Next week": the coming Monday, a week from today on a Monday (the web's `nextMonday`, TaskControls.tsx).
+    static var nextMondayString: String {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let toMonday = (9 - cal.component(.weekday, from: today)) % 7
+        return dayString(cal.date(byAdding: .day, value: toMonday == 0 ? 7 : toMonday, to: today) ?? today)
+    }
+
     static func dayString(_ date: Date) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

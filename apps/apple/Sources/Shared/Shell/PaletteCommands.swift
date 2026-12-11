@@ -77,7 +77,7 @@ enum PaletteCommands {
         shell.closeSearch()
         let bridge = ShellBridge.shared
         switch id {
-        case "app.shortcuts": shell.openSettings("shortcuts")
+        case "app.shortcuts": shell.menu = nil; shell.searchOpen = false; shell.sheet = .shortcuts
         case "app.feedback": shell.openFeedback(session)
         case "app.sidebar": shell.toggleSidebar()
         case "app.theme":

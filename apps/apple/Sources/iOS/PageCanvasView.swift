@@ -1371,6 +1371,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         if toolbar.superview == nil { addSubview(toolbar) }
         toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil, taskMenu: stacked)
+        toolbar.refreshStates()
         let visible = CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100))
         toolbar.isHidden = false
         toolbar.place(over: convert(rect, from: box), visible: visible)

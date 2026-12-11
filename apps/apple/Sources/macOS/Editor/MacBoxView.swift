@@ -54,10 +54,43 @@ final class MacBoxView: NSTextView, EditorTarget {
     var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
         if !chrome, let menu = onContextMenu?(self, event) { return menu }
+        // Right-click on a picture selects it, and the menu offers its description (alt text), as the web's image bar.
+        let point = convert(event.locationInWindow, from: nil)
+        if editor != nil, isEditable, let m = mediaItem(at: point), m.kind == .image, selectedMedia?.offset != m.offset { selectMedia(m) }
         guard let menu = super.menu(for: event) else { return nil }
         stripAttributeItems(menu)
         if editor != nil, isEditable { routeLinkItems(menu) }
+        if editor != nil, isEditable, let m = selectedMedia, m.kind == .image {
+            let item = NSMenuItem(title: L10n.imageAltMenu, action: #selector(_nvEditAlt(_:)), keyEquivalent: "")
+            item.target = self
+            menu.insertItem(item, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         return menu
+    }
+
+    /// The selected picture's description for screen readers (`setImageAlt`, the web's `ImageBar`).
+    @objc private func _nvEditAlt(_ sender: Any?) {
+        guard let m = selectedMedia, m.kind == .image else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.imageAltTitle
+        alert.informativeText = L10n.imageAltHint
+        let field = NSTextField(string: m.name)
+        field.placeholderString = L10n.imageAltPlaceholder
+        field.frame = CGRect(x: 0, y: 0, width: 320, height: 24)
+        field.setAccessibilityLabel(L10n.imageAltTitle)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L10n.commonSave)
+        alert.addButton(withTitle: L10n.commonCancel)
+        alert.window.initialFirstResponder = field
+        let offset = m.offset
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            // The picture may have lost the selection while the sheet was up.
+            if let again = self.rendering.media.first(where: { $0.offset == offset && $0.kind == .image }) { self.selectMedia(again) }
+            self.runCommand("setImageAlt", ["alt": field.stringValue])
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: done) } else { done(alert.runModal()) }
     }
 
     /// AppKit's Font and Writing Direction submenus change the text view's attributes, which the engine owns and redraws
@@ -156,7 +189,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     static func cursor(for handle: ResizeHandle) -> NSCursor {
         switch handle {
         case .edge: return .resizeLeftRight
-        case .corner: return diagonalCursor
+        // The corner grip only sets the width too (the web's box has the width edge alone, `ew-resize`; Mac audit 58).
+        case .corner: return .resizeLeftRight
         }
     }
 
@@ -287,6 +321,63 @@ final class MacBoxView: NSTextView, EditorTarget {
             return "Task\(done ? ", done" : ""): \(title.isEmpty ? "Untitled" : title)" + (due.map { ", due \($0)" } ?? "")
         }
         return lines.isEmpty ? nil : lines.joined(separator: ". ")
+    }
+
+    /// The parts drawn as pictures, as VoiceOver elements (audit #32): each task's tick (a checkbox, ticked when done), checklist
+    /// boxes, pictures (their alt text), file cards and page links, where they are on screen.
+    override func accessibilityChildren() -> [Any]? {
+        var out = super.accessibilityChildren() ?? []
+        out += drawnElements()
+        return out
+    }
+
+    private func drawnElements() -> [NSAccessibilityElement] {
+        guard let window else { return [] }
+        let visible = visibleRect
+        func element(_ role: NSAccessibility.Role, _ rect: CGRect, _ label: String, value: Any? = nil) -> NSAccessibilityElement? {
+            guard rect.intersects(visible) else { return nil }
+            let screen = window.convertToScreen(convert(rect, to: nil))
+            guard let e = NSAccessibilityElement.element(withRole: role, frame: screen, label: label, parent: self) as? NSAccessibilityElement else {
+                return nil
+            }
+            if let value { e.setAccessibilityValue(value) }
+            return e
+        }
+        var out: [NSAccessibilityElement] = []
+        let left = textContainerInset.width
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            let r = CGRect(x: left + t.x - 26, y: line.top + 11, width: 24, height: 34)
+            switch tasks[t.id] {
+            case let .shown(title, done, due)?:
+                let name = L10n.axTask(title: title.isEmpty ? "Untitled" : title) + (due.map { ", " + L10n.axDue(date: $0) } ?? "")
+                if let e = element(.checkBox, r, name, value: NSNumber(value: done ? 1 : 0)) { out.append(e) }
+            default:
+                if let e = element(.staticText, r, L10n.axTaskGone) { out.append(e) }
+            }
+        }
+        for m in rendering.markers {
+            guard case let .checkbox(on) = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            if let e = element(.checkBox, r, L10n.axChecklistItem, value: NSNumber(value: on ? 1 : 0)) { out.append(e) }
+        }
+        for m in rendering.media {
+            guard let r = mediaRect(m) else { continue }
+            if m.kind == .image {
+                if let e = element(.image, r, m.name.isEmpty ? L10n.axImage : m.name) { out.append(e) }
+            } else if let e = element(.button, r, L10n.axFile(name: m.name)) {
+                out.append(e)
+            }
+        }
+        let str = rendering.string
+        if str.length > 0 {
+            str.enumerateAttribute(.nvPageLink, in: NSRange(location: 0, length: str.length)) { v, range, _ in
+                guard let id = v as? String, let r = segments(range.location, range.location + range.length, type: .standard).first else { return }
+                let title = pageTitles[id].map { $0.isEmpty ? "Untitled" : $0 } ?? L10n.axPage
+                if let e = element(.link, r, title) { out.append(e) }
+            }
+        }
+        return out
     }
 
     /// Whether the floating text toolbar may show: not over a selected picture, file card or other node, nor in a code block
@@ -447,6 +538,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         }
         drawPicks()
         drawRemoteTint()
+        drawFindMatches()
         super.draw(dirtyRect)
         for m in rendering.markers {
             // Fold arrows are the overlay's (`syncFolds`): TextKit 2 draws the text in views over this one.
@@ -574,6 +666,26 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// The carets and selections of other people in this box (UTF-16 offsets in the box's text, from `LivePage.remoteCursors()`).
     var remoteCursors: [BoxCursor] = [] {
         didSet { if remoteCursors != oldValue { needsDisplay = true } }
+    }
+
+    /// Find in page (⌘F): this box's matches (UTF-16 ranges in its text), and the current one, drawn as the browser's find does.
+    var findMatches: [NSRange] = [] {
+        didSet { if findMatches != oldValue { needsDisplay = true } }
+    }
+    var findCurrent: NSRange? {
+        didSet { if findCurrent != oldValue { needsDisplay = true } }
+    }
+
+    /// The text find in page searches (the box's own text, as drawn).
+    var findableText: String { text as String }
+
+    private func drawFindMatches() {
+        guard !findMatches.isEmpty else { return }
+        for m in findMatches {
+            let current = m == findCurrent
+            NSColor.systemYellow.withAlphaComponent(current ? 0.85 : 0.35).setFill()
+            for r in segments(m.location, m.location + m.length, type: .highlight) { platformFill(r) }
+        }
     }
 
     private func drawRemoteTint() {
@@ -705,6 +817,12 @@ final class MacBoxView: NSTextView, EditorTarget {
             if event.clickCount == 2 { MediaHub.shared.open(m) }
             return
         }
+        // A press inside the selected text and a drag: the text moves (Option: is copied) where it is dropped, in this box or
+        // another (the web's ProseMirror drag, audit #30). A press without a drag puts the caret there.
+        if editor != nil, isEditable, flags.isEmpty || flags == [.option], event.clickCount == 1, hasSelection {
+            let o = closestOffset(to: convert(event.locationInWindow, from: nil))
+            if o >= sel.lo, o < sel.hi, textDrag(from: event) { return }
+        }
         // NSTextView's own click places the caret (its hit test, not `closestOffset`): `clickCaret` keeps it on the row.
         clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
         defer { clickPoint = nil }
@@ -803,13 +921,15 @@ final class MacBoxView: NSTextView, EditorTarget {
             let visible = visibleRect
             let controls = controlRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let handles = handleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            let links = linkRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            // The move bar over an edited box: the open hand (the web's `cursor: move`).
+            let bar = chrome ? [moveBarRect.intersection(visible)].filter { !$0.isNull && !$0.isEmpty } : []
             let text = isEditable ? visible : boxRect.intersection(visible)
-            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles) { addCursorRect(r, cursor: .iBeam) } }
+            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles + links + bar) { addCursorRect(r, cursor: .iBeam) } }
             for r in controls { addCursorRect(r, cursor: .arrow) }
-            if handles.count == 2 {
-                addCursorRect(handles[0], cursor: .resizeLeftRight)
-                addCursorRect(handles[1], cursor: Self.diagonalCursor)
-            }
+            for r in links { addCursorRect(r, cursor: .pointingHand) }
+            for r in bar { addCursorRect(r, cursor: .openHand) }
+            for r in handles { addCursorRect(r, cursor: .resizeLeftRight) }
             return
         }
         var y = boxRect.minY
@@ -819,6 +939,30 @@ final class MacBoxView: NSTextView, EditorTarget {
             y = max(y, b.maxY)
         }
         if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
+    }
+
+    /// The move bar of an edited box (12 high, 9 above it), view coordinates.
+    private var moveBarRect: CGRect {
+        let b = boxRect
+        return CGRect(x: b.minX - 1, y: b.minY - 9, width: b.width + 2, height: 12)
+    }
+
+    /// Page-link pills always, and addresses when the box can't be edited (in a box being edited a click puts the caret in
+    /// the link, as in the web's editor): the pointing hand over them.
+    private func linkRects() -> [CGRect] {
+        let str = rendering.string
+        guard str.length > 0 else { return [] }
+        var out: [CGRect] = []
+        let all = NSRange(location: 0, length: str.length)
+        str.enumerateAttribute(.nvPageLink, in: all) { v, r, _ in
+            if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
+        }
+        if !isEditable {
+            str.enumerateAttribute(.nvHref, in: all) { v, r, _ in
+                if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
+            }
+        }
+        return out
     }
 
     /// The Task menu's "Select tasks" (or a long-press selection) is on for this page.
@@ -1840,27 +1984,93 @@ final class MacBoxView: NSTextView, EditorTarget {
         engine { _ = $0.paste(html: html, text: text) }
     }
 
-    // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
-    // dropped on the box are uploaded and inserted where they land.
+    // Files and pictures dropped on the box are uploaded and inserted where they land; text is pasted there (from another app a
+    // copy; text dragged from a box moves, `TextMove`).
     private func takesDrop(_ sender: NSDraggingInfo) -> Bool {
         let board = sender.draggingPasteboard
-        if onDropMedia != nil, PlatformMedia.hasMedia(board) { return true }
-        return onDropText != nil && droppedText(board) != nil
+        if onDropMedia != nil, PlatformMedia.hasMedia(board), board.availableType(from: [TextMove.type]) == nil { return true }
+        guard onDropText != nil, droppedText(board) != nil else { return false }
+        // Into the dragged text itself: nothing to do.
+        if board.availableType(from: [TextMove.type]) != nil, let m = TextMove.pending, m.box === self {
+            let o = closestOffset(to: convert(sender.draggingLocation, from: nil))
+            if o > m.lo, o < m.hi { return false }
+        }
+        return true
     }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    /// Always shown as a copy (every drag source allows it); a drag of box text still moves it unless Option is held.
+    private func dropOperation(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { takesDrop(sender) }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard takesDrop(sender) else { return false }
         let board = sender.draggingPasteboard
-        if !PlatformMedia.hasMedia(board), let t = droppedText(board) {
-            onDropText?(self, t.html, t.text, convert(sender.draggingLocation, from: nil))
+        if board.availableType(from: [TextMove.type]) != nil || !PlatformMedia.hasMedia(board), let t = droppedText(board) {
+            let point = convert(sender.draggingLocation, from: nil)
+            // Only a drag that carries the move mark: the text dragged from a box (a stale `pending` from a drop elsewhere is not).
+            if board.availableType(from: [TextMove.type]) != nil, let m = TextMove.pending, !NSEvent.modifierFlags.contains(.option), let source = m.box {
+                TextMove.pending = nil
+                if source === self {
+                    // The same box: paste where it lands, then take the text out of its old place (moved along when the paste
+                    // went in before it).
+                    let lengthBefore = text.length
+                    let at = closestOffset(to: point)
+                    onDropText?(self, t.html, t.text, point)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        let shift = at <= m.lo ? self.text.length - lengthBefore : 0
+                        self.deleteRange(lo: m.lo + shift, hi: m.hi + shift)
+                    }
+                } else {
+                    // Another box: out of the old one first (it still has its editor), then in where it lands.
+                    source.deleteRange(lo: m.lo, hi: m.hi)
+                    onDropText?(self, t.html, t.text, point)
+                }
+                return true
+            }
+            TextMove.pending = nil
+            onDropText?(self, t.html, t.text, point)
             return true
         }
         let items = PlatformMedia.pasteboardFiles(sender.draggingPasteboard)
         guard !items.isEmpty else { return false }
         onDropMedia?(self, items, convert(sender.draggingLocation, from: nil))
         return true
+    }
+
+    /// Take `lo..<hi` (view offsets) out of the box through the engine, one undo step (a moved text's old place).
+    func deleteRange(lo: Int, hi: Int) {
+        guard editor != nil, isEditable, hi > lo else { return }
+        selectByPlatform(lo: lo, hi: hi)
+        _ = engine { $0.key(chord: "Backspace") }
+    }
+
+    /// Wait for the press to become a drag (4 pt); then drag the selection out as HTML and text, marked as a move. False: no drag
+    /// (the mouse went up first), and the caret goes where it was pressed.
+    private func textDrag(from down: NSEvent) -> Bool {
+        guard let window else { return false }
+        let start = down.locationInWindow
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp {
+                let o = closestOffset(to: convert(e.locationInWindow, from: nil))
+                selectByPlatform(lo: o, hi: o)
+                return true
+            }
+            if hypot(e.locationInWindow.x - start.x, e.locationInWindow.y - start.y) >= 4 {
+                guard let c = editor?.session.copy(), !c.text.isEmpty else { return false }
+                let item = NSPasteboardItem()
+                item.setString(c.html, forType: .html)
+                item.setString(c.text, forType: .string)
+                item.setString("1", forType: TextMove.type)
+                TextMove.pending = TextMove(box: self, lo: sel.lo, hi: sel.hi)
+                let drag = NSDraggingItem(pasteboardWriter: item)
+                let local = convert(start, from: nil)
+                drag.setDraggingFrame(CGRect(x: local.x, y: local.y - 10, width: 240, height: 20), contents: TextMove.image(c.text, palette.text))
+                beginDraggingSession(with: [drag], event: down, source: self)
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: Clipboard
@@ -2055,6 +2265,28 @@ private final class FoldArrowsView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         for a in arrows {
             PlatformImage.lucide(a.collapsed ? "chevron-right" : "chevron-down", size: 14, color: color)?.paint(at: a.point)
+        }
+    }
+}
+
+/// Selected text being dragged out of a box (audit #30): where it came from, so the drop can take it out of its old place.
+struct TextMove {
+    weak var box: MacBoxView?
+    let lo: Int
+    let hi: Int
+
+    static var pending: TextMove?
+    /// Marks a drag of box text (a move inside the app).
+    static let type = NSPasteboard.PasteboardType("com.devswartz.notivelo.text-move")
+
+    /// The picture under the pointer while dragging: the start of the text.
+    static func image(_ text: String, _ color: NSColor) -> NSImage {
+        let line = String(text.replacingOccurrences(of: "\n", with: " ").prefix(40))
+        let s = NSAttributedString(string: line, attributes: [.font: WebType.ui(13), .foregroundColor: color.withAlphaComponent(0.7)])
+        let size = CGSize(width: min(ceil(s.size().width) + 4, 240), height: 20)
+        return NSImage(size: size, flipped: true) { _ in
+            s.draw(at: CGPoint(x: 2, y: 2))
+            return true
         }
     }
 }

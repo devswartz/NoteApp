@@ -101,7 +101,11 @@ final class MacSurfaceView: NSView {
     /// The boxes' resize handles where they reach past the box views (right of and below the box): their pointers.
     var handleCursors: (() -> [(CGRect, NSCursor)])?
 
+    /// The page can be edited: empty canvas shows the I-beam (a click there makes a text box; the web's `.can-edit { cursor: text }`).
+    var editable: (() -> Bool)?
+
     override func resetCursorRects() {
+        if editable?() ?? false { addCursorRect(bounds, cursor: .iBeam) }
         for (r, c) in handleCursors?() ?? [] { addCursorRect(r, cursor: c) }
     }
 
@@ -274,13 +278,14 @@ final class MacCanvasView: NSView {
         surface.addSubview(titleField)
         surface.onMouseDown = { [weak self] event in self?.surfaceMouseDown(event) }
         surface.onMenu = { [weak self] event in self?.surfaceMenu(event) }
+        surface.editable = { [weak self] in self?.writeHost != nil }
         surface.handleCursors = { [weak self] in
             guard let self, self.writeHost != nil else { return [] }
             return self.boxViews.values.filter { $0.resizable && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
                 let f = view.boxFrame
                 return [(CGRect(x: view.frame.maxX, y: f.minY, width: f.maxX + 8 - view.frame.maxX, height: max(f.height - 10, 0)), NSCursor.resizeLeftRight),
-                        (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), MacBoxView.diagonalCursor),
-                        (CGRect(x: view.frame.maxX, y: f.maxY - 10, width: f.maxX + 8 - view.frame.maxX, height: 10), MacBoxView.diagonalCursor)]
+                        (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), NSCursor.resizeLeftRight),
+                        (CGRect(x: view.frame.maxX, y: f.maxY - 10, width: f.maxX + 8 - view.frame.maxX, height: 10), NSCursor.resizeLeftRight)]
             }
         }
         setAccessibilityIdentifier("page-scroll")
@@ -562,6 +567,7 @@ final class MacCanvasView: NSView {
 
     func show(_ page: PageSnapshot, host: PageEditHost?) {
         Self.current = self
+        Self.installPasteMonitor()
         if page.id != shownID {
             // A title being typed on the page that closes is saved to that page.
             if titleField.currentEditor() != nil {
@@ -2298,4 +2304,77 @@ private final class SurfaceMenuItem: NSMenuItem {
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("not used") }
     @objc private func fire() { run() }
+}
+
+// MARK: Find in page
+
+extension MacCanvasView {
+    /// Every match of `query` (case and diacritics ignored) in the boxes, in reading order; each box draws its own.
+    func findAll(_ query: String) -> [PageFind.Match] {
+        var out: [PageFind.Match] = []
+        for id in readingOrder {
+            guard let view = boxViews[id] else { continue }
+            var ranges: [NSRange] = []
+            if !query.isEmpty {
+                let text = view.findableText as NSString
+                var from = 0
+                while from < text.length {
+                    let r = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: NSRange(location: from, length: text.length - from))
+                    guard r.location != NSNotFound, r.length > 0 else { break }
+                    ranges.append(r)
+                    from = r.location + r.length
+                }
+            }
+            view.findMatches = ranges
+            view.findCurrent = nil
+            out += ranges.map { PageFind.Match(box: id, range: $0) }
+        }
+        return out
+    }
+
+    /// Mark `match` as the current one and scroll it into view.
+    func showFind(_ match: PageFind.Match?) {
+        for (id, view) in boxViews { view.findCurrent = id == match?.box ? match?.range : nil }
+        guard let match else { return }
+        reveal(boxId: match.box, offset: match.range.location, caret: false, onlyIfHidden: true)
+    }
+
+    /// The find bar closed: no highlights left.
+    func clearFind() {
+        for view in boxViews.values {
+            view.findMatches = []
+            view.findCurrent = nil
+        }
+    }
+}
+
+// MARK: Paste with nothing focused
+
+extension MacCanvasView {
+    private static var pasteMonitor: Any?
+
+    /// ⌘V with nothing focused (no box, field or box selection has the keyboard) pastes on the page, as the web's canvas does
+    /// (audit #28): copied boxes, or text and pictures as a new box, near the top left of what is in view.
+    static func installPasteMonitor() {
+        guard pasteMonitor == nil else { return }
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "v",
+                  let canvas = MacCanvasView.current, canvas.pasteWithNothingFocused(event) else { return event }
+            return nil
+        }
+    }
+
+    private func pasteWithNothingFocused(_ event: NSEvent) -> Bool {
+        guard writeHost != nil, let window, event.window === window, !isHiddenOrHasHiddenAncestor,
+              !(ShellBridge.shared.shell?.hasOverlay ?? false) else { return false }
+        let responder = window.firstResponder
+        // A text field, a box or the canvas itself (a selected box) has the keyboard: their own paste.
+        if responder is NSText || responder is NSTextField || responder is MacBoxView || responder === self { return false }
+        let board = NSPasteboard.general
+        let hasText = board.string(forType: .string)?.isEmpty == false || board.string(forType: .html)?.isEmpty == false
+        guard BoxClipboard.canPaste || hasText || PlatformMedia.hasMedia(board) else { return false }
+        let visible = scroll.contentView.bounds
+        pasteOnCanvas(at: CGPoint(x: Self.originX + 20, y: max(visible.minY + 40, originYNow + 20)))
+        return true
+    }
 }

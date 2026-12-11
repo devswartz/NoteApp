@@ -52,6 +52,8 @@ enum ShellSheet: Equatable {
     case printSelection
     /// The one-time "Welcome to the new Notivelo" sheet (`Welcome.swift`).
     case welcome
+    /// The `?` overlay: every shortcut, with a filter (the web's `ShortcutsHelp`).
+    case shortcuts
 }
 
 func copyToClipboard(_ text: String) {

@@ -211,6 +211,14 @@ extension Shell {
         dialog = TreeDialog(body: .move(kind, id), op: op)
     }
 
+    /// The page menu's "Copy to…": the Move dialog's list of sections, making a copy of the page in the one picked.
+    func copyTo(_ id: String, _ session: SessionModel) {
+        menu = nil
+        let op = TreeOp.copyPage(id)
+        guard available(op, session) else { return }
+        dialog = TreeDialog(body: .move(.page, id), op: op)
+    }
+
     /// Pages and sections go to the Trash with no question (and an Undo in the toast); a notebook asks first.
     func delete(_ kind: TreeKind, _ id: String, _ session: SessionModel) {
         menu = nil

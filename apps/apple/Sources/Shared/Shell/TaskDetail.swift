@@ -39,6 +39,8 @@ struct TaskSheet: View {
     @State private var picker: TaskPick?
     @State private var frames: [TaskPick: CGRect] = [:]
     @State private var pickDetent: PresentationDetent = .medium
+    /// Place on page… / Move to page… or Make subtask of…, picked from the sheet's placement row.
+    @State private var placing: TaskListPick?
     @FocusState private var titleFocused: Bool
     @FocusState private var descFocused: Bool
     let theme = Theme.shared
@@ -86,6 +88,7 @@ struct TaskSheet: View {
                     titleRow(p)
                     props(p).padding(.top, 18)
                     descriptionBox(p).padding(.top, 18)
+                    if canEdit && NoteTasks.shared.supported && !session.preview { placeRow(p).padding(.top, 12) }
                     if task.pageId != nil { TaskNotesSection(task: task, palette: p) }
                     subtasks(p)
                     foot(p)
@@ -116,8 +119,8 @@ struct TaskSheet: View {
                 picker = nil
                 return true
             }
-            // The task's workspace gives the pickers their people, tags and teams.
-            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+            // The task's workspace gives the pickers their people, tags and teams (loaded; the open workspace stays).
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
             session.loadDetail(task.id)
             // Opened from a chip on a page's task line: on that chip's picker.
             if let pick = shell.taskDetailPick {
@@ -128,7 +131,7 @@ struct TaskSheet: View {
         .onDisappear { commitDesc() }
         .onChange(of: task.id) {
             picker = nil
-            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
         }
         .onChange(of: shell.taskDetailPick) { _, pick in
             guard let pick else { return }
@@ -176,7 +179,7 @@ struct TaskSheet: View {
                 }
             case .assignee?:
                 PickSheet(palette: p, title: "Assignee", onDone: { picker = nil }) {
-                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                         change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
                         picker = nil
                     }
@@ -198,17 +201,17 @@ struct TaskSheet: View {
         PickCard(palette: p, width: width, maxHeight: maxHeight) {
             switch pick {
             case .assignee:
-                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
                     picker = nil
                 }
             case .team:
-                TeamPick(palette: p, value: full?.teamId) { id in
+                TeamPick(palette: p, value: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(teamId: id, clearTeam: id == nil))
                     picker = nil
                 }
             case .tags:
-                TagsPick(palette: p, value: task.tagIds) { ids in change(TaskChanges(tagIds: ids)) }
+                TagsPick(palette: p, value: task.tagIds, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { ids in change(TaskChanges(tagIds: ids)) }
             case .due:
                 DuePick(palette: p, value: task.dueDate, width: width) { day in
                     change(TaskChanges(dueDate: day, clearDueDate: day == nil))
@@ -258,6 +261,7 @@ struct TaskSheet: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .accessibilityLabel(label)
+        .help(label)
     }
 
     @ViewBuilder
@@ -555,6 +559,58 @@ struct TaskSheet: View {
 
     private func commitDesc() {
         if canEdit && desc != task.description { change(TaskChanges(description: desc)) }
+    }
+
+    /// Where the task lives (the web's `detail-place`, task-model §4): one placement, changed in one step with Undo.
+    private func placeRow(_ p: Palette) -> some View {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+            if task.pageId == nil && task.parentId == nil {
+                placeButton(p, "folder-input", L10n.taskDetailPlaceOnPage) { placing = .move([task.id]) }
+            }
+            if task.pageId != nil {
+                placeButton(p, "folder-input", L10n.taskDetailMoveToPage) { placing = .move([task.id]) }
+            }
+            if task.pageId != nil || task.parentId != nil {
+                placeButton(p, "link-2-off", L10n.taskDetailBreakFree, help: L10n.taskDetailBreakFreeHint) {
+                    session.detachTasks([task.id], shell: shell)
+                }
+            }
+            if task.parentId != nil {
+                placeButton(p, "list-indent-decrease", L10n.taskDetailPromote) { session.promoteTasks([task.id], shell: shell) }
+            } else {
+                placeButton(p, "list-indent-increase", L10n.taskBulkMakeSubtaskOf) { placing = .parent([task.id]) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .sheet(isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
+            switch placing {
+            case let .move(ids):
+                TaskMovePicker(palette: p, exclude: task.pageId) { page in
+                    placing = nil
+                    if let page { session.moveTasks(ids, toPage: page, shell: shell) }
+                }
+            case let .parent(ids):
+                TaskParentPicker(palette: p, ids: ids) { parent in
+                    placing = nil
+                    if let parent { TaskActions.makeSubtasks(ids, of: parent, shell, session) }
+                }
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    private func placeButton(_ p: Palette, _ icon: String, _ title: String, help: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Icon(icon, 14, p.text2.color)
+                Text(title).font(.web(12.5, 500)).foregroundStyle(p.text2.color).lineLimit(1)
+            }
+            .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+        .help(help ?? title)
     }
 
     private func descriptionBox(_ p: Palette) -> some View {

@@ -85,6 +85,29 @@ impl Editor {
             .insert("height".into(), h.map_or(Value::Null, |h| json!(h)));
         true
     }
+
+    /// Set an image's description (alt text, trimmed) for screen readers, as the web's image bar
+    /// does: `pos` (the position before it) or, without one, the selected image. False when there
+    /// is no image there or the text is unchanged.
+    pub fn set_image_alt(&mut self, pos: Option<usize>, alt: &str) -> bool {
+        let pos = match (pos, &self.sel) {
+            (Some(p), _) => p,
+            (None, Selection::Node { pos }) => *pos,
+            _ => return false,
+        };
+        if !node_after(&self.doc, pos).is_some_and(|n| n.is("image")) {
+            return false;
+        }
+        let alt = alt.trim();
+        let r = self.resolve(pos);
+        let path = r.path.clone();
+        let n = &mut self.doc.at_mut(&path).content[r.index];
+        if n.attrs.get("alt").and_then(Value::as_str) == Some(alt) {
+            return false;
+        }
+        n.attrs.insert("alt".into(), json!(alt));
+        true
+    }
 }
 
 #[cfg(test)]
@@ -133,6 +156,31 @@ mod tests {
             s.contains("name=\"a.pdf\"") && s.contains("size=1234"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn image_alt_text_is_set_on_the_image() {
+        let mut ed = editor("<paragraph>|</paragraph>");
+        assert!(ed
+            .command(
+                "insertImage",
+                &json!({ "src": "/uploads/0123456789abcdef0123456789abcdef.png", "alt": "Cat" })
+            )
+            .unwrap());
+        ed.finish();
+        assert!(ed
+            .command("setImageAlt", &json!({ "pos": 0, "alt": "  A grey cat  " }))
+            .unwrap());
+        ed.finish();
+        let s = show(&ed);
+        assert!(s.contains("alt=\"A grey cat\""), "{s}");
+        // Unchanged text, or no image there: nothing to do.
+        assert!(!ed
+            .command("setImageAlt", &json!({ "pos": 0, "alt": "A grey cat" }))
+            .unwrap());
+        assert!(!ed
+            .command("setImageAlt", &json!({ "pos": 1, "alt": "x" }))
+            .unwrap());
     }
 
     #[test]
