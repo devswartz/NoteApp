@@ -90,6 +90,7 @@ public sealed partial class ShellView : UserControl
         WireLeft9();
         _rail.Host = _host; _sidebar.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
+        PreviewKeyDown += OnShellPreviewKey;
         // pictures and files added in a box (upload errors, saved files) report through the shell's toasts
         Action<string, bool> notice = (t, err) => _host.Toast(t, err);
         Action<string> sourceNotice = t => DispatcherQueue.TryEnqueue(() => _host.Toast(t));
@@ -423,18 +424,22 @@ public sealed partial class ShellView : UserControl
         }
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-        // Q opens quick add when no text box has the keyboard (Apple's shortcut shown on the sidebar's Add task)
-        if (!ctrl && e.Key == global::Windows.System.VirtualKey.Q && e.OriginalSource is not TextBox && e.OriginalSource is not RichEditBox
-            && !_overlay.IsOpen && BoxTextView.Focused is null && _route != AppRoute.Settings)
+        var alt = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var typing = Typing(e);
+        // the web's plain keys (commands.tsx), only while nothing is being typed and no dialog is open: Q new task, N new page, G starts "G then letter"
+        if (!typing && !_overlay.IsOpen)
         {
-            e.Handled = true;
-            _host.OpenQuickAdd(null);
-            return;
+            if (ShellKeys.StartsGoTo(ctrl, shift, alt, (int)e.Key)) { _goToAt = Environment.TickCount64; e.Handled = true; return; }
+            if (ShellKeys.Plain(ctrl, shift, alt, (int)e.Key) is var plain and not ShellKey.None)
+            {
+                e.Handled = true;
+                RunShellKey(plain);
+                return;
+            }
         }
         // Ctrl+/ opens the keyboard-shortcut sheet anywhere; a bare ? (Shift+/) does when no text field has the keyboard
         if ((int)e.Key == 191)
         {
-            var typing = e.OriginalSource is TextBox || e.OriginalSource is RichEditBox || e.OriginalSource is PasswordBox || BoxTextView.Focused is not null;
             if (ShellRules.OpensShortcuts(ctrl, shift, typing, ctrl ? "/" : shift ? "?" : "/"))
             {
                 e.Handled = true;
@@ -442,13 +447,19 @@ public sealed partial class ShellView : UserControl
                 return;
             }
         }
-        if (!ctrl) return;
-        if (ShellKeys.Of(ctrl, shift, InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down), (int)e.Key) is var act and not ShellKey.None && !_overlay.IsOpen)
+        if (ShellKeys.Of(ctrl, shift, alt, (int)e.Key) is var act and not ShellKey.None)
         {
-            e.Handled = true;
-            RunShellKey(act);
-            return;
+            // Ctrl+1 in a box being edited is the editor's (the line becomes a task), never Today, even when the engine had nothing to do
+            if (act == ShellKey.Today && BoxTextView.Focused is not null) { e.Handled = true; return; }
+            // Ctrl+F1 (the ribbon) and F11 (full screen) work over a dialog too, as on the web; the rest wait for it to close
+            if (act is ShellKey.ToggleRibbon or ShellKey.FullScreen || !_overlay.IsOpen)
+            {
+                e.Handled = true;
+                RunShellKey(act);
+                return;
+            }
         }
+        if (!ctrl) return;
         // no box has the keyboard: undo/redo still reach the live page (a box's own key handling marks the key handled first)
         if (_route == AppRoute.Notes && (e.Key == global::Windows.System.VirtualKey.Z || e.Key == global::Windows.System.VirtualKey.Y)
             && !_overlay.IsOpen && e.OriginalSource is not TextBox)
@@ -472,8 +483,34 @@ public sealed partial class ShellView : UserControl
         if ((e.Key == global::Windows.System.VirtualKey.K && !shift) || (e.Key == global::Windows.System.VirtualKey.F && shift))
         {
             e.Handled = true;
+            // Ctrl+K toggles the palette (the web's app.palette): a second press closes it
+            if (e.Key == global::Windows.System.VirtualKey.K && SearchPalette.CloseIfOpen()) return;
             _host.OpenSearch();
         }
+    }
+
+    /// <summary>When a plain G was pressed (Environment.TickCount64), while the "G then letter" sequence waits for its letter; 0 when none waits.</summary>
+    private long _goToAt;
+
+    /// <summary>Whether a text field or a box being edited has the keyboard (the web's isTyping: plain keys are text there).</summary>
+    private static bool Typing(KeyRoutedEventArgs e) =>
+        e.OriginalSource is TextBox or RichEditBox or PasswordBox || BoxTextView.Focused is not null;
+
+    /// <summary>The letter of a "G then letter" sequence (the web's nav.* commands). Read on the way down, before a focused task row takes A, R, S... as its own keys.</summary>
+    private void OnShellPreviewKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (_goToAt == 0) return;
+        if (e.Key is global::Windows.System.VirtualKey.Shift or global::Windows.System.VirtualKey.Control or global::Windows.System.VirtualKey.Menu
+            or global::Windows.System.VirtualKey.LeftShift or global::Windows.System.VirtualKey.RightShift or global::Windows.System.VirtualKey.LeftControl
+            or global::Windows.System.VirtualKey.RightControl or global::Windows.System.VirtualKey.LeftMenu or global::Windows.System.VirtualKey.RightMenu) return;
+        var waited = Environment.TickCount64 - _goToAt;
+        _goToAt = 0;
+        if (waited >= ShellKeys.SequenceTimeoutMs || Typing(e) || _overlay.IsOpen) return;
+        bool Down(global::Windows.System.VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var to = ShellKeys.GoTo(Down(global::Windows.System.VirtualKey.Control), Down(global::Windows.System.VirtualKey.Shift), Down(global::Windows.System.VirtualKey.Menu), (int)e.Key);
+        if (to == ShellKey.None) return;
+        e.Handled = true;
+        RunShellKey(to);
     }
 
     /// <summary>A page the quick-capture window just made: open it (the main window is already shown).</summary>
@@ -492,9 +529,15 @@ public sealed partial class ShellView : UserControl
                 if (ShellKeys.SectionForNewPage(_source.Notebooks, _source.CurrentNotebookId, _route == AppRoute.Notes ? _pageId : null) is { } sec) _host.Tree.NewPage(sec);
                 else _host.Toast("Create a notebook first");
                 break;
-            case ShellKey.NewTask: _host.OpenQuickAdd(null); break;
+            // on an open page the new task goes on that page (the web's tasks.new)
+            case ShellKey.NewTask: _host.OpenQuickAdd(_route == AppRoute.Notes && _pageId is { } onPage && _shownTrashed is null ? new QuickAddDialog.Seed(PageId: onPage) : null); break;
             case ShellKey.QuickCapture: MainWindow.Instance?.ToggleQuickCapture(); break;
             case ShellKey.Settings: if (_route != AppRoute.Settings) _host.OpenSettings(); break;
+            case ShellKey.Activity: _host.OpenSettingsAt("ws-activity"); break;
+            case ShellKey.Trash: _host.OpenTrash(); break;
+            case ShellKey.ToggleSidebar: RunCommand("app.sidebar"); break;
+            case ShellKey.ToggleRibbon: _ribbon.ToggleCollapsed(); break;
+            case ShellKey.FullScreen: MainWindow.Instance?.ToggleFullScreen(); break;
             case ShellKey.Calendar: GoTo(AppRoute.Calendar); break;
             case ShellKey.Notes: GoTo(AppRoute.Notes); break;
             default:

@@ -206,6 +206,13 @@ internal sealed class RibbonView : ThemedControl
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
     public bool Collapsed { get; private set; }
 
+    /// <summary>Ctrl+F1: collapse the ribbon to its strip, or bring it back (the web's Toolbar.tsx, as in Office).</summary>
+    public void ToggleCollapsed()
+    {
+        Collapsed = !Collapsed;
+        Rebuild();
+    }
+
     /// <summary>Draw the buttons again (the Calendar's Week / Month and Mine / Everyone changed).</summary>
     public void Refresh() => Rebuild();
 
