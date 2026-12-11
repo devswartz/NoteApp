@@ -20,8 +20,16 @@ internal static class ShortcutSheet
         OverlayHost.Layer? layer = null;
         var head = PageDialogs.Header(o, "Keyboard shortcuts", "For a keyboard. Press Esc to close.", () => layer?.Close(), "shortcuts-x");
         panel.Children.Add(head);
+        // a filter over the list (the web's ShortcutsHelp, Mac audit 83): it has the keyboard, Esc still closes
+        var filter = new TextBox { PlaceholderText = Notivelo.Windows.Text.L10n.ShortcutsFilter, FontSize = 14, Margin = new Thickness(0, 8, 0, 0) };
+        AutomationProperties.SetAutomationId(filter, "shortcuts-filter");
+        AutomationProperties.SetName(filter, Notivelo.Windows.Text.L10n.ShortcutsFilter);
+        panel.Children.Add(filter);
         var list = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
-        foreach (var g in ShellRules.Shortcuts)
+        void Fill()
+        {
+        list.Children.Clear();
+        foreach (var g in ShellRules.FilterShortcuts(filter.Text))
         {
             list.Children.Add(Ui.Text(g.Title.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(2, list.Children.Count == 0 ? 2 : 16, 0, 4)));
             foreach (var s in g.Items)
@@ -31,7 +39,7 @@ internal static class ShortcutSheet
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.Children.Add(Ui.Text(s.Title, 14, B("Text")).With(t => t.VerticalAlignment = VerticalAlignment.Center));
                 var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-                foreach (var k in s.Keys) keys.Children.Add(k == "then" ? Ui.Text("then", 12, B("TextMuted")).With(t => t.VerticalAlignment = VerticalAlignment.Center) : Cap(k, B));   // "G then T": the word between the caps, as the web's list
+                foreach (var k in s.Keys) keys.Children.Add(k == "then" ? Ui.Text(Notivelo.Windows.Text.L10n.ShortcutsThen, 12, B("TextMuted")).With(t => t.VerticalAlignment = VerticalAlignment.Center) : Cap(k, B));   // "G then T": the word between the caps, as the web's list
                 Grid.SetColumn(keys, 1);
                 row.Children.Add(keys);
                 AutomationProperties.SetAutomationId(row, "shortcut-" + PopupMenu.Slug(s.Title));
@@ -45,11 +53,13 @@ internal static class ShortcutSheet
         feedback.Margin = new Thickness(2, 2, 0, 6);
         feedback.Click += (_, _) => { layer?.Close(); h.OpenFeedback(); };
         list.Children.Add(feedback);
+        }
+        Fill();
+        filter.TextChanged += (_, _) => Fill();
         panel.Children.Add(new ScrollViewer { MaxHeight = 520, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) });
         layer = PageDialogs.Open(o, 480, panel, 70);
-        // the Esc key is read on the layer: give the keyboard to the close button
-        if (head.Children.OfType<Button>().FirstOrDefault() is { } x) x.Loaded += (_, _) => x.Focus(FocusState.Programmatic);
-        else head.Loaded += (_, _) => { if (FindFocusable(head) is { } f) f.Focus(FocusState.Programmatic); };
+        // the filter has the keyboard (the web's ShortcutsHelp); Esc is read on the layer and still closes
+        filter.Loaded += (_, _) => filter.Focus(FocusState.Programmatic);
     }
 
     private static Control? FindFocusable(DependencyObject d)

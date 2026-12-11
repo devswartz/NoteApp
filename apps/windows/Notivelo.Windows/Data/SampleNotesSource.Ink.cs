@@ -43,6 +43,14 @@ public sealed partial class SampleNotesSource
         new PrintoutPage("po-2", "po-set", "/uploads/sample-lease.pdf", "Lease.pdf", 2, 2, "/uploads/sample-printout-2.png", 0, 910, 420, 594, true),
     };
 
+    public bool CanInsertPrintout(string pageId) => Offline;
+
+    public System.Threading.Tasks.Task<string?> InsertPrintout(string pageId, string file, string name, IReadOnlyList<PrintoutSheetIn> sheets, double below)
+    {
+        Log($"printout {name} {sheets.Count} {string.Join(",", sheets.Select(s => $"{s.Pw:0.##}x{s.Ph:0.##}"))}");
+        return System.Threading.Tasks.Task.FromResult<string?>(null);
+    }
+
     /// <summary>Snapshot for undo before a change.</summary>
     private List<InkStroke> Edit(string pageId)
     {

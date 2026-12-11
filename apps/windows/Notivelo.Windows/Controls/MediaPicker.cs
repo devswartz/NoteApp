@@ -68,6 +68,18 @@ internal static class MediaPicker
         return res;
     }
 
+    /// <summary>The open dialog for one PDF (Import PDF…). Null when cancelled; the same test hook as <see cref="PickAsync"/> (its first path).</summary>
+    public static async Task<PickedFile?> PickPdfAsync()
+    {
+        if (TestMode && Environment.GetEnvironmentVariable("NOTIVELO_TEST_PICK") is { Length: > 0 } hook)
+            return hook.Split('|', StringSplitOptions.RemoveEmptyEntries).Where(File.Exists).Select(FromPath).FirstOrDefault();
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        picker.FileTypeFilter.Add(".pdf");
+        InitializeWithWindow.Initialize(picker, BoxTextView.WindowHandle);
+        var f = await picker.PickSingleFileAsync();
+        return f is null ? null : await FromStorageFile(f);
+    }
+
     /// <summary>The files (or a bitmap, as image.png) in a clipboard or drag payload. A bitmap counts only when <paramref name="bitmapOnly"/> says the payload has no
     /// text or HTML of its own (a picture copied from a web page also carries its HTML, which the editor pastes itself).</summary>
     public static async Task<List<PickedFile>> FromDataView(DataPackageView v, bool bitmapOnly)

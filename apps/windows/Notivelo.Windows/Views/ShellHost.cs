@@ -192,6 +192,7 @@ internal sealed partial class TreeActions
         {
             new("New page", "file-plus", () => NewPage(s.Id)),
             new("New page from template…", "layout-template", () => TemplatePicker.Show(_h, s.Id, s.Name), Id: "menu-new-from-template"),
+            new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, s.Id), Id: "menu-import-pdf"),
             new("Default template…", "file-cog", () => TemplateManager.Default(_h, s.Id, s.Name), Id: "menu-default-template"),
             new("Manage templates…", "layout-template", () => TemplateManager.Manage(_h, s.Id, s.Name), Id: "menu-manage-templates"),
             new("New subsection", "folder-plus", () => NewSection(nb?.Id ?? NotebookOf(s.Id) ?? "", s.Id)),
@@ -209,6 +210,7 @@ internal sealed partial class TreeActions
 
     public void PageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at = null, bool current = false)
     {
+        if (current) { OpenPageMenu(anchor, p, at); return; }
         var favs = _h.Favourites();
         var isFav = favs.Contains(p.Id);
         var items = new List<MenuEntry>
@@ -245,12 +247,64 @@ internal sealed partial class TreeActions
         if (current && !p.Locked && S.CanEditBoxes(p.Id)) items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
         if (p.Locked)
         {
-            if (edit) items.Add(new("Remove lock", "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
-            if (S.LockState.Unlocked) items.Add(new("Lock pages now", "lock", async () => { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }, Id: "menu-lock-now"));
+            if (S.LockState.Unlocked) items.Add(new(L10n.PageMenuLockNow, "lock", LockNow, Id: "menu-lock-now"));
+            if (edit) items.Add(new(L10n.PageMenuRemoveLock, "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
         }
         else if (edit) items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
         if (edit)
         {
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        }
+        PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
+    }
+
+    private async void LockNow() { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }
+
+    /// <summary>The open page's "…" menu, item for item the web's PageMenuItems (src/pages/PageView.tsx) as on the Mac: Share…; Lock page, or Lock now and Remove lock…
+    /// on a locked page; Duplicate and Save as template…; Version history; the exports, Print, "Print page colour" (kept on this device) and the imports (editors
+    /// only); then Move to… and Copy to… (the Move dialog, not the whole tree inside the menu) and Delete page. Change icon and Use a template… stay on Windows.</summary>
+    private void OpenPageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at)
+    {
+        var manage = CanEditPage(p.Id);                 // the web's canManage: may move, copy, duplicate and delete it
+        var edit = manage && S.CanEditBoxes(p.Id);      // canEdit: may change what is on it
+        var title = p.Title == "Untitled" ? "" : p.Title;
+        var items = new List<MenuEntry>();
+        if (!p.Locked)
+        {
+            items.Add(new("Share…", "user-plus", () => PageDialogs.Share(_h, p.Id, title), Id: "menu-share"));
+            items.Add(MenuEntry.Sep());
+        }
+        if (p.Locked)
+        {
+            items.Add(new(L10n.PageMenuLockNow, "lock", LockNow, Id: "menu-lock-now"));
+            items.Add(new(L10n.PageMenuRemoveLock, "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
+        }
+        else if (edit) items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
+        if (manage && !p.Locked)
+        {
+            items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
+            items.Add(new("Save as template…", "layout-template", () => TemplatePicker.Save(_h, p.Id, title), Id: "menu-save-template"));
+        }
+        items.Add(new("Version history", "rotate-ccw", () => PageDialogs.VersionHistory(_h, p.Id), Id: "menu-version-history"));
+        items.Add(MenuEntry.Sep());
+        items.Add(new("Export as Markdown", "file-down", () => PageDialogs.ExportMarkdown(_h, p.Id, title), Id: "menu-export-markdown"));
+        items.Add(new("Export as PDF…", "file-down", () => PageView.Current?.ExportPdf(), Id: "menu-export-pdf"));
+        items.Add(new("Print", "printer", () => PageView.Current?.Print(), Hint: "Ctrl+P", Id: "menu-print"));
+        var colour = AppSettings.PrintPageColour;
+        items.Add(new("Print page colour", "palette", () => AppSettings.PrintPageColour = !colour, Check: colour, Id: "menu-print-colour"));
+        if (edit)
+        {
+            items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
+            items.Add(new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, SectionOfPage(p.Id)), Id: "menu-import-pdf"));
+            items.Add(new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"));
+            if (!p.Locked) items.Add(new("Use a template…", "layout-template", () => PageView.Current?.OpenTemplates(), Id: "menu-use-template"));
+        }
+        if (manage)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new(L10n.PageMenuMoveTo, "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title), Id: "menu-move-to"));
+            items.Add(new(L10n.PageMenuCopyTo, "copy", () => MoveDialog(TreeKind.Page, p.Id, p.Title, copy: true), Id: "menu-copy-to"));
             items.Add(MenuEntry.Sep());
             items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
         }
@@ -438,7 +492,7 @@ internal sealed partial class TreeActions
         if (err is not null) _h.Toast(err, true);
     }
 
-    public void MoveDialog(TreeKind kind, string id, string name)
+    public void MoveDialog(TreeKind kind, string id, string name, bool copy = false)
     {
         var dests = new List<Dialogs.Dest>();
         string? currentSection = Sections().FirstOrDefault(x => kind == TreeKind.Page ? x.S.Pages.Any(p => p.Id == id) : x.S.Id == id).ParentId;
@@ -459,9 +513,9 @@ internal sealed partial class TreeActions
             Walk(n.Sections, n.Id, 1, false);
         }
         // a page can also be copied anywhere, its own section included (the web's Move to / Copy to switch)
-        Func<Dialogs.Dest, Task<string?>>? copy = kind == TreeKind.Page
+        Func<Dialogs.Dest, Task<string?>>? copyTo = kind == TreeKind.Page
             ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
             : null;
-        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copy, $"Copy “{name}” to…");
+        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy);
     }
 }

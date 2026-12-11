@@ -43,6 +43,8 @@ internal static class AppSettings
         public bool FullWidth { get; set; }
         /// <summary>Appearance › "Show pages in a separate panel" turned off (it is on by default).</summary>
         public bool NoPagesPanel { get; set; }
+        /// <summary>The page menu's "Print page colour" (per device, off by default; the web's printPageColour): Print fills the paper with the page's colour.</summary>
+        public bool PrintPageColour { get; set; }
         /// <summary>The pages panel's sort: "manual" (default), "title" or "updated" (the web's pageSort).</summary>
         public string? PageSort { get; set; }
         /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
@@ -116,6 +118,9 @@ internal static class AppSettings
     public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
 
     public static event Action? FullWidthChanged;
+
+    /// <summary>"Print page colour" in the page menu: kept on this device; Print and Ctrl+P follow it (Mac audit 71).</summary>
+    public static bool PrintPageColour { get => Load().PrintPageColour; set { Load().PrintPageColour = value; Save(); } }
 
     /// <summary>Settings › Appearance › "Show pages in a separate panel" (per device, on by default): from 1200 wide the sidebar lists the sections, and a second panel
     /// the pages of the open section (the web's NotesPanel).</summary>

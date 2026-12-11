@@ -910,6 +910,7 @@ internal sealed partial class BoxTextView : UserControl
             foreach (var back in b.Backs) DrawBack(ds, b, back);
         }
         DrawPicks(ds);
+        DrawFind(ds);
         if (ShowSelection || _focused) DrawSelection(ds, r);
 
         foreach (var b in _boxes)

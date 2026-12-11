@@ -993,6 +993,12 @@ internal sealed partial class BoxTextView
         {
             f.Items.Add(Item("Open", () => _ = OpenMediaAsync(mediaLine), true, "Enter"));
             f.Items.Add(Item("Save as…", () => _ = SaveMediaAsync(mediaLine), true, ""));
+            if (Editable && _r is { } ir && mediaLine < ir.View.Lines.Length && ir.View.Lines[mediaLine].Kind == "image")
+            {
+                var alt = Item(L10n.ImageAltMenu, () => EditImageAlt(mediaLine), true, "");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(alt, "ctx-image-alt");
+                f.Items.Add(alt);
+            }
             f.Items.Add(new MenuFlyoutSeparator());
         }
         has |= Notivelo.Windows.Views.PageView.Current?.PicksOnPage() == true;

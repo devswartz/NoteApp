@@ -34,13 +34,13 @@ internal static class Dialogs
     };
 
     /// <summary>A name form. <paramref name="submit"/> returns an error sentence to show (the form stays open) or null (it closes).</summary>
-    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit)
+    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(Ui.Text(title, 16, B("Text"), 650));
         panel.Children.Add(Ui.Text(label, 12.5, B("TextMuted")));
-        var input = new TextBox { Text = initial, Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8) };
+        var input = new TextBox { Text = initial, Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), PlaceholderText = placeholder ?? "" };
         AutomationProperties.SetAutomationId(input, "prompt-input");
         AutomationProperties.SetName(input, label);
         panel.Children.Add(input);
@@ -57,7 +57,7 @@ internal static class Dialogs
         async void Go()
         {
             var text = input.Text.Trim();
-            if (busy || text.Length == 0) return;
+            if (busy || (text.Length == 0 && !allowEmpty)) return;
             busy = true; ok.IsEnabled = false;
             var err = await submit(text);
             busy = false; ok.IsEnabled = true;
@@ -119,14 +119,15 @@ internal static class Dialogs
     internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false);
 
     /// <summary>The "Move to…" picker over every notebook and section (it scrolls past 360; a short list keeps the card short). With <paramref name="copy"/> (a page) a
-    /// Move to / Copy to switch heads it (the web's page menu): copying may also go to the page's own section, which is ticked.</summary>
-    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose, Func<Dest, Task<string?>>? copy = null, string? copyTitle = null)
+    /// Move to / Copy to switch heads it (the web's page menu): copying may also go to the page's own section, which is ticked. <paramref name="startCopying"/>:
+    /// it opens on Copy to (the page menu's "Copy to…").</summary>
+    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose, Func<Dest, Task<string?>>? copy = null, string? copyTitle = null, bool startCopying = false)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 8 };
         var heading = Ui.Text(title, 16, B("Text"), 650);
         panel.Children.Add(heading);
-        var copying = false;
+        var copying = startCopying && copy is not null;   // the page menu's "Copy to…" opens it copying
         var list = new StackPanel();
         OverlayHost.Layer? layer = null;
         var error = Ui.Text("", 12.5, B("Danger"));

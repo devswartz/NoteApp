@@ -71,6 +71,13 @@ public interface INotesSource
     IReadOnlyList<InkStroke> InkOf(string pageId) => Array.Empty<InkStroke>();
     /// <summary>The page's PDF printouts, top to bottom (the open live page's; none while it isn't live, as its ink).</summary>
     IReadOnlyList<PrintoutPage> PrintoutsOf(string pageId) => Array.Empty<PrintoutPage>();
+    /// <summary>How many of a PDF's pages Import PDF… puts on a page (the core's max_printout_pages).</summary>
+    int MaxPrintoutPages => 50;
+    /// <summary>Whether the page is open and in sync, so <see cref="InsertPrintout"/> can put a printout on it now.</summary>
+    bool CanInsertPrintout(string pageId) => false;
+    /// <summary>Put an imported PDF on the open page as one printout set (the core's LivePage.insert_printout): <paramref name="file"/> the uploaded original, the
+    /// sheets the uploaded page images with their sizes in PDF points, <paramref name="below"/> the canvas y to start at. Null, or an error for a toast.</summary>
+    Task<string?> InsertPrintout(string pageId, string file, string name, IReadOnlyList<PrintoutSheetIn> sheets, double below) => Task.FromResult<string?>("Not available.");
     /// <summary>Ink can be drawn on this page (a live page; the offline sample page keeps its strokes in memory). The writes below go through the core's ink
     /// calls (Apple's InkSession) and join page undo; they raise no Changed, so the caller reads <see cref="InkOf"/> again.</summary>
     bool CanInk(string pageId) => false;

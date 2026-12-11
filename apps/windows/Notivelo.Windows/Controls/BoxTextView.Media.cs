@@ -286,6 +286,33 @@ internal sealed partial class BoxTextView
         return $"images={string.Join(",", images)};files={string.Join("|", files)};sizes={string.Join(",", sizes)};corner={corner};node={node};upload={_uploading}";
     }
 
+    // ---- alt text (Mac audit 61) ------------------------------------------------------------------------------------------------------
+
+    /// <summary>"Alt text…" in a picture's menu (the web's image bar): its description for screen readers, saved with the editor's setImageAlt on the picture
+    /// (selected again first: the selection may have moved while the dialog was up). An empty description clears it.</summary>
+    private void EditImageAlt(int lineIndex)
+    {
+        if (_r is not { } r || lineIndex < 0 || lineIndex >= r.View.Lines.Length || r.View.Lines[lineIndex].Kind != "image") return;
+        if (Notivelo.Windows.Views.PageView.Current?.Host?.Overlay is not { } overlay) return;
+        var offset = (int)r.View.Lines[lineIndex].Offset;
+        string current = "";
+        try
+        {
+            using var j = JsonDocument.Parse(string.IsNullOrEmpty(r.View.Lines[lineIndex].AttrsJson) ? "{}" : r.View.Lines[lineIndex].AttrsJson);
+            current = Str(j.RootElement, "alt") ?? "";
+        }
+        catch (JsonException) { }
+        Notivelo.Windows.Views.Dialogs.Prompt(overlay, L10n.ImageAltTitle, L10n.ImageAltHint, current, L10n.CommonSave, alt =>
+        {
+            if (_disposed || _r is not { } now) return Task.FromResult<string?>(null);
+            var line = Array.FindIndex(now.View.Lines, l => l.Kind == "image" && (int)l.Offset == offset);
+            if (line < 0) return Task.FromResult<string?>(null);
+            SetSelection(offset, offset + 1);
+            RunCommand("setImageAlt", JsonSerializer.Serialize(new { alt }));
+            return Task.FromResult<string?>(null);
+        }, allowEmpty: true, placeholder: L10n.ImageAltPlaceholder);
+    }
+
     // ---- open and save ---------------------------------------------------------------------------------------------------------------
 
     /// <summary>Download the file (or picture) to a temp folder and open it with its default app. A picture from the web opens in the browser.</summary>
