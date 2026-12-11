@@ -408,7 +408,6 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Settings", icon: "settings") { shell.openSettings() }
             MenuItem(palette: p, title: "Workspaces", icon: "building-complex") { shell.openSettings("workspaces") }
             MenuItem(palette: p, title: "Keyboard shortcuts", icon: "keyboard", hint: "?") { shell.openSettings("shortcuts") }
-            MenuItem(palette: p, title: "Get the apps", icon: "download") { shell.notYet("The app downloads") }
             if !session.preview {
                 MenuItem(palette: p, title: session.lockStatus?.hasPassword == true ? "Change locked pages password…" : "Set a locked pages password…", icon: "lock") {
                     shell.openSheet(.lock(session.lockStatus?.hasPassword == true ? .changePassword : .setPassword), session, "Locked pages")
@@ -600,7 +599,7 @@ struct MenuLayer: View {
             Group {
             MenuItem(palette: p, title: "Export as Markdown", icon: "file-down") { shell.exportMarkdown(session) }
             MenuItem(palette: p, title: "Export as PDF…", icon: "file-down") { shell.exportPDF(session) }
-            MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
+            MenuItem(palette: p, title: "Print", icon: "printer", hint: "⌘P") { shell.printPage(session) }
             MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
             MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
             if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }

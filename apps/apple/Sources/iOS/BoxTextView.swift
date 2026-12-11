@@ -1669,7 +1669,7 @@ final class BoxTextView: UIView, UITextInput {
         guard editor != nil, isFirstResponder else { return nil }
         let chords: [(String, UIKeyModifierFlags)] = [
             ("b", .command), ("i", .command), ("u", .command), ("e", .command),
-            ("s", [.command, .shift]), ("b", [.command, .shift]),
+            ("s", [.command, .shift]), ("b", [.command, .shift]), ("h", [.command, .shift]), ("9", [.command, .shift]),
             ("z", .command), ("z", [.command, .shift]), ("y", .command),
             (".", .command), ("8", [.command, .shift]), ("7", [.command, .shift]),
             ("0", [.command, .alternate]), ("1", [.command, .alternate]), ("2", [.command, .alternate]), ("3", [.command, .alternate]),
