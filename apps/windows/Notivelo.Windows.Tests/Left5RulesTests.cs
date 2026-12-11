@@ -94,6 +94,29 @@ public class Left5RulesTests
     public void The_menu_shortcuts_map_as_the_Mac_menu_does(bool ctrl, bool shift, bool alt, int vk, ShellKey expected) =>
         Assert.Equal(expected, ShellKeys.Of(ctrl, shift, alt, vk));
 
+    [Theory]
+    [InlineData(true, false, false, 0x70, ShellKey.ToggleRibbon)]  // Ctrl+F1
+    [InlineData(true, false, false, 0xDC, ShellKey.ToggleSidebar)] // Ctrl+\
+    [InlineData(false, false, false, 0x7A, ShellKey.FullScreen)]   // F11
+    [InlineData(true, false, false, 0x34, ShellKey.Team)]          // Ctrl+4
+    public void The_web_extras_map(bool ctrl, bool shift, bool alt, int vk, ShellKey expected) =>
+        Assert.Equal(expected, ShellKeys.Of(ctrl, shift, alt, vk));
+
+    [Fact]
+    public void The_plain_keys_and_G_sequences_are_the_webs()
+    {
+        Assert.Equal(ShellKey.NewTask, ShellKeys.Plain(false, false, false, 0x51));   // Q
+        Assert.Equal(ShellKey.NewPage, ShellKeys.Plain(false, false, false, 0x4E));   // N
+        Assert.Equal(ShellKey.None, ShellKeys.Plain(true, false, false, 0x51));       // Ctrl+Q is not Q
+        Assert.True(ShellKeys.StartsGoTo(false, false, false, 0x47));
+        Assert.False(ShellKeys.StartsGoTo(false, true, false, 0x47));
+        Assert.Equal(ShellKey.Today, ShellKeys.GoTo(false, false, false, 0x54));
+        Assert.Equal(ShellKey.Team, ShellKeys.GoTo(false, false, false, 0x45));
+        Assert.Equal(ShellKey.Trash, ShellKeys.GoTo(false, false, false, 0x52));
+        Assert.Equal(ShellKey.Settings, ShellKeys.GoTo(false, false, false, 0x53));
+        Assert.Equal(ShellKey.None, ShellKeys.GoTo(false, false, false, 0x5A));
+    }
+
     private static IReadOnlyList<Notebook> Tree() => new[]
     {
         new Notebook("n1", "Work", "W", "#000", false, new[]

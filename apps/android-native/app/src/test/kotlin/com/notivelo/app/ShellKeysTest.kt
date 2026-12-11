@@ -1,6 +1,7 @@
 package com.notivelo.app
 
 import android.view.KeyEvent
+import com.notivelo.app.ui.palette.PlainKeys
 import com.notivelo.app.ui.palette.Regions
 import com.notivelo.app.ui.palette.ShellKey
 import com.notivelo.app.ui.palette.ShellKeys
@@ -56,5 +57,20 @@ class ShellKeysTest {
         assertEquals(listOf("Bold"), bold.single().second.map { it.title })
         assertTrue(ShortcutList.filtered("zzz").isEmpty())
         assertEquals(ShortcutList.groups.size, ShortcutList.filtered(" ").size)
+    }
+
+    @Test fun `plain keys and g sequences`() {
+        val k = PlainKeys()
+        assertEquals("tasks.new", k.resolve('q', false, 0))
+        assertEquals(PlainKeys.NEW_PAGE, k.resolve('n', false, 0))
+        assertEquals("app.shortcuts", k.resolve('?', true, 0))
+        assertNull(k.resolve('Q', true, 0))
+        assertNull(k.resolve('g', false, 1000))
+        assertEquals("nav.today", k.resolve('t', false, 1500))
+        assertNull(k.resolve('g', false, 3000))
+        assertEquals("nav.notes", k.resolve('n', false, 3100))
+        // Too late: the second key is a key of its own.
+        assertNull(k.resolve('g', false, 5000))
+        assertEquals("tasks.new", k.resolve('q', false, 6300))
     }
 }

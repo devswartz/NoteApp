@@ -31,6 +31,8 @@ protocol EditorTarget: AnyObject {
     func currentTaskId() -> String?
     /// The Task menu's "Paste task" at the caret (the box's Cmd+V of a task clipboard); false: nothing to paste.
     @discardableResult func pasteTaskClipboard() -> Bool
+    /// The marks and block at the selection (the ribbon's pressed states); nil when there is no editor.
+    func activeState() -> ViewActive?
 }
 
 extension EditorTarget {

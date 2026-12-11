@@ -535,12 +535,16 @@ struct AboutSettings: View {
     }
 }
 
-/// The Settings ribbon (`ribbon-settings.png`): Back to notes.
+/// The Settings ribbon (`ribbon-settings.png`): Navigate · Back to notes, which goes to Notes as the web's does (the last
+/// notes place, `showNotes`).
 struct SettingsRibbon: View {
     let m: RibbonMetrics
     @Environment(Shell.self) private var shell
+    @Environment(SessionModel.self) private var session
 
     var body: some View {
-        RibbonButton(icon: "arrow-left", m: m, help: "Back") { shell.route = shell.routeBeforeSettings }
+        RibbonGroup(label: "Navigate", m: m) {
+            RibbonButton(icon: "arrow-left", m: m, help: "Back to notes", text: "Back to notes") { shell.showNotes(session) }
+        }
     }
 }

@@ -15,6 +15,10 @@ struct CodeLanguageButton: View {
     var body: some View {
         let p = theme.chrome
         RibbonSeparator(m: m)
+        RibbonGroup(label: "Code", m: m, context: true) { button(p) }
+    }
+
+    private func button(_ p: Palette) -> some View {
         Button { shell.menu = .codeLanguage } label: {
             HStack(spacing: 4) {
                 Icon("code-xml", m.icon, p.text2.color)

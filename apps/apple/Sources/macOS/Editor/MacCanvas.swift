@@ -661,6 +661,12 @@ final class MacCanvasView: NSView {
         runLookIfAsked()
     }
 
+    /// A box's y as stored, or on a page with rule lines or a grid its nearest whole line (as the web draws it, CanvasEditor
+    /// `drawn`), so a box placed before the lines were turned on still has its text on them.
+    private func storedY(_ box: PageBox) -> CGFloat {
+        CGFloat(RuleSnap.y(box.y, rules: settings?.rules))
+    }
+
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
         // Full width stretches only wide boxes (as on Windows): a box sized by hand keeps its width.
@@ -722,7 +728,7 @@ final class MacCanvasView: NSView {
             guard let view = boxViews[box.id] else { continue }
             let w = width(of: box)
             view.setWidth(w)
-            placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: CGFloat(box.y), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
+            placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: storedY(box), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
         }
         drawnY = LookData.state == "page-wide-column-before" ? [:] : PushDown.ys(placed) // the look shot of the old layout
         for box in boxes {
@@ -731,7 +737,7 @@ final class MacCanvasView: NSView {
             view.setWidth(w)
             view.zOrder = box.z
             view.raised = view === editing
-            let f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? CGFloat(box.y)), width: w, height: view.contentHeight)
+            let f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? storedY(box)), width: w, height: view.contentHeight)
             view.frame = CGRect(x: f.minX - MacBoxView.gutterLeft, y: f.minY - MacBoxView.gutterTop,
                                 width: f.width + MacBoxView.gutterLeft + MacBoxView.gutterRight, height: f.height + MacBoxView.gutterTop)
             maxX = max(maxX, f.maxX)

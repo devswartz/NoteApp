@@ -57,6 +57,17 @@ enum L10n {
     static func inboxShowRead(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("inbox.showRead", value: "Show read (%1$@)", comment: ""), count.description)
     }
+    static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
+    static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
+    static var menuHideRibbon: String { NSLocalizedString("menu.hideRibbon", value: "Hide Ribbon", comment: "") }
+    static var menuHideSidebar: String { NSLocalizedString("menu.hideSidebar", value: "Hide Sidebar", comment: "") }
+    static var menuHighlight: String { NSLocalizedString("menu.highlight", value: "Highlight", comment: "") }
+    static var menuInlineCode: String { NSLocalizedString("menu.inlineCode", value: "Inline Code", comment: "") }
+    static var menuQuickCapture: String { NSLocalizedString("menu.quickCapture", value: "Quick Capture…", comment: "") }
+    static var menuShowRibbon: String { NSLocalizedString("menu.showRibbon", value: "Show Ribbon", comment: "") }
+    static var menuShowSidebar: String { NSLocalizedString("menu.showSidebar", value: "Show Sidebar", comment: "") }
+    static var menuTeam: String { NSLocalizedString("menu.team", value: "Team", comment: "") }
+    static var menuToggleRibbon: String { NSLocalizedString("menu.toggleRibbon", value: "Toggle Ribbon", comment: "") }
     static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
     static var openingDescription: String { NSLocalizedString("opening.description", value: "Where notebooks open on this device.", comment: "") }
     static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }
@@ -70,6 +81,9 @@ enum L10n {
     static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
     static var openingSavedOnDevice: String { NSLocalizedString("opening.savedOnDevice", value: "Saved on this device only.", comment: "") }
     static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
+    static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
+    static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
+    static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }
     static func printoutOf(total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("printout.of", value: " of %1$@", comment: ""), total.description)
     }
@@ -86,6 +100,64 @@ enum L10n {
     static var ribbonCollapse: String { NSLocalizedString("ribbon.collapse", value: "Collapse the ribbon", comment: "") }
     static var ribbonShow: String { NSLocalizedString("ribbon.show", value: "Show the ribbon", comment: "") }
     static var ribbonTaskHelp: String { NSLocalizedString("ribbon.taskHelp", value: "Task: make this line a tracked task, or start a new one", comment: "") }
+    static var shortcutsActualSizeDrawing: String { NSLocalizedString("shortcuts.actualSizeDrawing", value: "Actual size (drawing)", comment: "") }
+    static var shortcutsAssign: String { NSLocalizedString("shortcuts.assign", value: "Assign", comment: "") }
+    static var shortcutsBold: String { NSLocalizedString("shortcuts.bold", value: "Bold", comment: "") }
+    static var shortcutsBulletedList: String { NSLocalizedString("shortcuts.bulletedList", value: "Bulleted list", comment: "") }
+    static var shortcutsChecklist: String { NSLocalizedString("shortcuts.checklist", value: "Checklist", comment: "") }
+    static var shortcutsClearSelection: String { NSLocalizedString("shortcuts.clearSelection", value: "Clear selection", comment: "") }
+    static var shortcutsCodeBlock: String { NSLocalizedString("shortcuts.codeBlock", value: "Code block", comment: "") }
+    static var shortcutsCompleteFocusedTask: String { NSLocalizedString("shortcuts.completeFocusedTask", value: "Complete focused task", comment: "") }
+    static var shortcutsGoToAllTasks: String { NSLocalizedString("shortcuts.goToAllTasks", value: "Go to All tasks", comment: "") }
+    static var shortcutsGoToCalendar: String { NSLocalizedString("shortcuts.goToCalendar", value: "Go to Calendar", comment: "") }
+    static var shortcutsGoToMyTasks: String { NSLocalizedString("shortcuts.goToMyTasks", value: "Go to My Tasks", comment: "") }
+    static var shortcutsGoToNotes: String { NSLocalizedString("shortcuts.goToNotes", value: "Go to Notes", comment: "") }
+    static var shortcutsGoToSettings: String { NSLocalizedString("shortcuts.goToSettings", value: "Go to Settings", comment: "") }
+    static var shortcutsGoToTeam: String { NSLocalizedString("shortcuts.goToTeam", value: "Go to Team", comment: "") }
+    static var shortcutsGoToToday: String { NSLocalizedString("shortcuts.goToToday", value: "Go to Today", comment: "") }
+    static var shortcutsGoToTrash: String { NSLocalizedString("shortcuts.goToTrash", value: "Go to Trash", comment: "") }
+    static var shortcutsGoToUpcoming: String { NSLocalizedString("shortcuts.goToUpcoming", value: "Go to Upcoming", comment: "") }
+    static var shortcutsHeading1: String { NSLocalizedString("shortcuts.heading1", value: "Heading 1", comment: "") }
+    static var shortcutsHeading2: String { NSLocalizedString("shortcuts.heading2", value: "Heading 2", comment: "") }
+    static var shortcutsHeading3: String { NSLocalizedString("shortcuts.heading3", value: "Heading 3", comment: "") }
+    static var shortcutsHighlight: String { NSLocalizedString("shortcuts.highlight", value: "Highlight", comment: "") }
+    static var shortcutsIndent: String { NSLocalizedString("shortcuts.indent", value: "Indent", comment: "") }
+    static var shortcutsInlineCode: String { NSLocalizedString("shortcuts.inlineCode", value: "Inline code", comment: "") }
+    static var shortcutsInsertBlockMenu: String { NSLocalizedString("shortcuts.insertBlockMenu", value: "Insert block menu", comment: "") }
+    static var shortcutsItalic: String { NSLocalizedString("shortcuts.italic", value: "Italic", comment: "") }
+    static var shortcutsKeyboardShortcuts: String { NSLocalizedString("shortcuts.keyboardShortcuts", value: "Keyboard shortcuts", comment: "") }
+    static var shortcutsKeyboardShortcutsMenu: String { NSLocalizedString("shortcuts.keyboardShortcutsMenu", value: "Keyboard shortcuts (menu)", comment: "") }
+    static var shortcutsLink: String { NSLocalizedString("shortcuts.link", value: "Link", comment: "") }
+    static var shortcutsNewPage: String { NSLocalizedString("shortcuts.newPage", value: "New page", comment: "") }
+    static var shortcutsNewSection: String { NSLocalizedString("shortcuts.newSection", value: "New section", comment: "") }
+    static var shortcutsNewTask: String { NSLocalizedString("shortcuts.newTask", value: "New task", comment: "") }
+    static var shortcutsNextPreviousRegion: String { NSLocalizedString("shortcuts.nextPreviousRegion", value: "Next / previous region", comment: "") }
+    static var shortcutsNextTask: String { NSLocalizedString("shortcuts.nextTask", value: "Next task", comment: "") }
+    static var shortcutsNormalText: String { NSLocalizedString("shortcuts.normalText", value: "Normal text", comment: "") }
+    static var shortcutsNumberedList: String { NSLocalizedString("shortcuts.numberedList", value: "Numbered list", comment: "") }
+    static var shortcutsOpenTaskDetails: String { NSLocalizedString("shortcuts.openTaskDetails", value: "Open task details", comment: "") }
+    static var shortcutsOutdent: String { NSLocalizedString("shortcuts.outdent", value: "Outdent", comment: "") }
+    static var shortcutsPreviousTask: String { NSLocalizedString("shortcuts.previousTask", value: "Previous task", comment: "") }
+    static var shortcutsPrint: String { NSLocalizedString("shortcuts.print", value: "Print", comment: "") }
+    static var shortcutsQuickCaptureFromAnyApp: String { NSLocalizedString("shortcuts.quickCaptureFromAnyApp", value: "Quick capture (from any app)", comment: "") }
+    static var shortcutsQuote: String { NSLocalizedString("shortcuts.quote", value: "Quote", comment: "") }
+    static var shortcutsRedo: String { NSLocalizedString("shortcuts.redo", value: "Redo", comment: "") }
+    static var shortcutsRenameTask: String { NSLocalizedString("shortcuts.renameTask", value: "Rename task", comment: "") }
+    static var shortcutsSearch: String { NSLocalizedString("shortcuts.search", value: "Search", comment: "") }
+    static var shortcutsSearchOrRunACommand: String { NSLocalizedString("shortcuts.searchOrRunACommand", value: "Search or run a command", comment: "") }
+    static var shortcutsSelectAllTasks: String { NSLocalizedString("shortcuts.selectAllTasks", value: "Select all tasks", comment: "") }
+    static var shortcutsSelectTaskBulkActions: String { NSLocalizedString("shortcuts.selectTaskBulkActions", value: "Select task (bulk actions)", comment: "") }
+    static var shortcutsSetDueDate: String { NSLocalizedString("shortcuts.setDueDate", value: "Set due date", comment: "") }
+    static var shortcutsSetPriority: String { NSLocalizedString("shortcuts.setPriority", value: "Set priority", comment: "") }
+    static var shortcutsSettings: String { NSLocalizedString("shortcuts.settings", value: "Settings", comment: "") }
+    static var shortcutsStrikethrough: String { NSLocalizedString("shortcuts.strikethrough", value: "Strikethrough", comment: "") }
+    static var shortcutsToggleRibbon: String { NSLocalizedString("shortcuts.toggleRibbon", value: "Toggle ribbon", comment: "") }
+    static var shortcutsToggleSidebar: String { NSLocalizedString("shortcuts.toggleSidebar", value: "Toggle sidebar", comment: "") }
+    static var shortcutsTurnLineIntoTask: String { NSLocalizedString("shortcuts.turnLineIntoTask", value: "Turn line into task", comment: "") }
+    static var shortcutsUnderline: String { NSLocalizedString("shortcuts.underline", value: "Underline", comment: "") }
+    static var shortcutsUndo: String { NSLocalizedString("shortcuts.undo", value: "Undo", comment: "") }
+    static var shortcutsZoomInDrawing: String { NSLocalizedString("shortcuts.zoomInDrawing", value: "Zoom in (drawing)", comment: "") }
+    static var shortcutsZoomOutDrawing: String { NSLocalizedString("shortcuts.zoomOutDrawing", value: "Zoom out (drawing)", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }

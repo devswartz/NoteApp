@@ -478,6 +478,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         runLookIfAsked()
     }
 
+    /// A box's y as stored, or on a page with rule lines or a grid its nearest whole line (as the web draws it, CanvasEditor
+    /// `drawn`), so a box placed before the lines were turned on still has its text on them.
+    private func storedY(_ box: PageBox) -> CGFloat {
+        CGFloat(RuleSnap.y(box.y, rules: settings?.rules))
+    }
+
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
         if stacked { return max((bounds.width > 0 ? bounds.width : 390) - 18, 120) }
@@ -539,7 +545,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 guard let view = boxViews[box.id] else { continue }
                 let w = width(of: box)
                 view.setWidth(w)
-                placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: CGFloat(box.y), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
+                placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: storedY(box), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
             }
         }
         drawnY = LookData.state == "page-wide-column-before" ? [:] : PushDown.ys(placed) // the look shot of the old layout
@@ -553,7 +559,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 separators.append(frame.maxY + 12)
                 y = frame.maxY + 12 + 1 + 5
             } else {
-                frame = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? CGFloat(box.y)), width: w, height: view.contentHeight)
+                frame = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? storedY(box)), width: w, height: view.contentHeight)
             }
             frames.append((box.id, frame, stacked ? 0 : box.z))
             maxX = max(maxX, frame.maxX)
