@@ -278,22 +278,22 @@ internal fun TreeMenuItems(
                 if (!canEdit) {
                     // A viewer: only what reads (notesRows.tsx gives viewers no section menu; Print is kept here).
                     MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
-                    return@run
+                } else {
+                    MenuItem("New page", Ic.filePlus, "menu-new-page") { pages.newPage(menu.id) }
+                    if (section != null && TreeRules.canAddSubsection(index, section)) {
+                        MenuItem("New subsection", Ic.folderPlus, "menu-new-subsection") { pages.open(TreeDialog.Create(NodeKind.Section, section.notebookId, section.id)) }
+                    }
+                    MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Section, menu.id)) }
+                    MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
+                    MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
+                    MenuItem("New page from template…", Ic.layoutTemplate, "menu-new-from-template") { pages.open(TreeDialog.NewFromTemplate(menu.id)) }
+                    MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
+                    MenuItem("Manage templates…", Ic.layoutTemplate, "menu-manage-templates") { pages.open(TreeDialog.ManageTemplates) }
+                    MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
+                    ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
+                    MenuDivider()
+                    MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
                 }
-                MenuItem("New page", Ic.filePlus, "menu-new-page") { pages.newPage(menu.id) }
-                if (section != null && TreeRules.canAddSubsection(index, section)) {
-                    MenuItem("New subsection", Ic.folderPlus, "menu-new-subsection") { pages.open(TreeDialog.Create(NodeKind.Section, section.notebookId, section.id)) }
-                }
-                MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Section, menu.id)) }
-                MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
-                MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
-                MenuItem("New page from template…", Ic.layoutTemplate, "menu-new-from-template") { pages.open(TreeDialog.NewFromTemplate(menu.id)) }
-                MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
-                MenuItem("Manage templates…", Ic.layoutTemplate, "menu-manage-templates") { pages.open(TreeDialog.ManageTemplates) }
-                MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
-                ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
-                MenuDivider()
-                MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
             }
             NodeKind.Page -> {
                 val locked = index.page(menu.id)?.locked == true
