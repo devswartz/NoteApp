@@ -1550,7 +1550,7 @@ final class MacCanvasView: NSView {
                     picked.append(id)
                 }
                 applySelection()
-                if selected == nil, window?.firstResponder === self { window?.makeFirstResponder(nil) }
+                if selected == nil, window.firstResponder === self { window.makeFirstResponder(nil) }
             } else {
                 select(id)
             }
