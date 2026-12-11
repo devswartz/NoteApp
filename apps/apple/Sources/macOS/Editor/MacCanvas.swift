@@ -101,7 +101,11 @@ final class MacSurfaceView: NSView {
     /// The boxes' resize handles where they reach past the box views (right of and below the box): their pointers.
     var handleCursors: (() -> [(CGRect, NSCursor)])?
 
+    /// The page can be edited: empty canvas shows the I-beam (a click there makes a text box; the web's `.can-edit { cursor: text }`).
+    var editable: (() -> Bool)?
+
     override func resetCursorRects() {
+        if editable?() ?? false { addCursorRect(bounds, cursor: .iBeam) }
         for (r, c) in handleCursors?() ?? [] { addCursorRect(r, cursor: c) }
     }
 
@@ -274,13 +278,14 @@ final class MacCanvasView: NSView {
         surface.addSubview(titleField)
         surface.onMouseDown = { [weak self] event in self?.surfaceMouseDown(event) }
         surface.onMenu = { [weak self] event in self?.surfaceMenu(event) }
+        surface.editable = { [weak self] in self?.writeHost != nil }
         surface.handleCursors = { [weak self] in
             guard let self, self.writeHost != nil else { return [] }
             return self.boxViews.values.filter { $0.resizable && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
                 let f = view.boxFrame
                 return [(CGRect(x: view.frame.maxX, y: f.minY, width: f.maxX + 8 - view.frame.maxX, height: max(f.height - 10, 0)), NSCursor.resizeLeftRight),
-                        (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), MacBoxView.diagonalCursor),
-                        (CGRect(x: view.frame.maxX, y: f.maxY - 10, width: f.maxX + 8 - view.frame.maxX, height: 10), MacBoxView.diagonalCursor)]
+                        (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), NSCursor.resizeLeftRight),
+                        (CGRect(x: view.frame.maxX, y: f.maxY - 10, width: f.maxX + 8 - view.frame.maxX, height: 10), NSCursor.resizeLeftRight)]
             }
         }
         setAccessibilityIdentifier("page-scroll")

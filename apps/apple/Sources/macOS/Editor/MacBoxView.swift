@@ -189,7 +189,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     static func cursor(for handle: ResizeHandle) -> NSCursor {
         switch handle {
         case .edge: return .resizeLeftRight
-        case .corner: return diagonalCursor
+        // The corner grip only sets the width too (the web's box has the width edge alone, `ew-resize`; Mac audit 58).
+        case .corner: return .resizeLeftRight
         }
     }
 
@@ -857,13 +858,15 @@ final class MacBoxView: NSTextView, EditorTarget {
             let visible = visibleRect
             let controls = controlRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let handles = handleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            let links = linkRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            // The move bar over an edited box: the open hand (the web's `cursor: move`).
+            let bar = chrome ? [moveBarRect.intersection(visible)].filter { !$0.isNull && !$0.isEmpty } : []
             let text = isEditable ? visible : boxRect.intersection(visible)
-            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles) { addCursorRect(r, cursor: .iBeam) } }
+            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles + links + bar) { addCursorRect(r, cursor: .iBeam) } }
             for r in controls { addCursorRect(r, cursor: .arrow) }
-            if handles.count == 2 {
-                addCursorRect(handles[0], cursor: .resizeLeftRight)
-                addCursorRect(handles[1], cursor: Self.diagonalCursor)
-            }
+            for r in links { addCursorRect(r, cursor: .pointingHand) }
+            for r in bar { addCursorRect(r, cursor: .openHand) }
+            for r in handles { addCursorRect(r, cursor: .resizeLeftRight) }
             return
         }
         var y = boxRect.minY
@@ -873,6 +876,30 @@ final class MacBoxView: NSTextView, EditorTarget {
             y = max(y, b.maxY)
         }
         if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
+    }
+
+    /// The move bar of an edited box (12 high, 9 above it), view coordinates.
+    private var moveBarRect: CGRect {
+        let b = boxRect
+        return CGRect(x: b.minX - 1, y: b.minY - 9, width: b.width + 2, height: 12)
+    }
+
+    /// Page-link pills always, and addresses when the box can't be edited (in a box being edited a click puts the caret in
+    /// the link, as in the web's editor): the pointing hand over them.
+    private func linkRects() -> [CGRect] {
+        let str = rendering.string
+        guard str.length > 0 else { return [] }
+        var out: [CGRect] = []
+        let all = NSRange(location: 0, length: str.length)
+        str.enumerateAttribute(.nvPageLink, in: all) { v, r, _ in
+            if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
+        }
+        if !isEditable {
+            str.enumerateAttribute(.nvHref, in: all) { v, r, _ in
+                if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
+            }
+        }
+        return out
     }
 
     /// The Task menu's "Select tasks" (or a long-press selection) is on for this page.
