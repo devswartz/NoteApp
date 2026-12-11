@@ -575,6 +575,7 @@ struct ShortcutsSection: View {
         let general = [
             Item(title: L10n.shortcutsSearchOrRunACommand, keys: ["⌘", "K"]),
             Item(title: L10n.shortcutsSearch, keys: ["⇧", "⌘", "F"]),
+            Item(title: L10n.findInPage, keys: ["⌘", "F"]),
             Item(title: L10n.shortcutsKeyboardShortcuts, keys: ["?"]),
             Item(title: L10n.shortcutsKeyboardShortcutsMenu, keys: ["⌘", "/"]),
             Item(title: L10n.shortcutsSettings, keys: ["⌘", ","]),

@@ -447,6 +447,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         }
         drawPicks()
         drawRemoteTint()
+        drawFindMatches()
         super.draw(dirtyRect)
         for m in rendering.markers {
             // Fold arrows are the overlay's (`syncFolds`): TextKit 2 draws the text in views over this one.
@@ -574,6 +575,26 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// The carets and selections of other people in this box (UTF-16 offsets in the box's text, from `LivePage.remoteCursors()`).
     var remoteCursors: [BoxCursor] = [] {
         didSet { if remoteCursors != oldValue { needsDisplay = true } }
+    }
+
+    /// Find in page (⌘F): this box's matches (UTF-16 ranges in its text), and the current one, drawn as the browser's find does.
+    var findMatches: [NSRange] = [] {
+        didSet { if findMatches != oldValue { needsDisplay = true } }
+    }
+    var findCurrent: NSRange? {
+        didSet { if findCurrent != oldValue { needsDisplay = true } }
+    }
+
+    /// The text find in page searches (the box's own text, as drawn).
+    var findableText: String { text as String }
+
+    private func drawFindMatches() {
+        guard !findMatches.isEmpty else { return }
+        for m in findMatches {
+            let current = m == findCurrent
+            NSColor.systemYellow.withAlphaComponent(current ? 0.85 : 0.35).setFill()
+            for r in segments(m.location, m.location + m.length, type: .highlight) { platformFill(r) }
+        }
     }
 
     private func drawRemoteTint() {

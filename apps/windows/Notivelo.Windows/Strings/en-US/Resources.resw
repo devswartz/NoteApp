@@ -49,6 +49,12 @@
   <data name="common_close" xml:space="preserve"><value>Close</value></data>
   <data name="common_ok" xml:space="preserve"><value>OK</value></data>
   <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
+  <data name="find_count" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="find_done" xml:space="preserve"><value>Done</value></data>
+  <data name="find_inPage" xml:space="preserve"><value>Find in page</value></data>
+  <data name="find_next" xml:space="preserve"><value>Next match</value></data>
+  <data name="find_noMatches" xml:space="preserve"><value>No matches</value></data>
+  <data name="find_previous" xml:space="preserve"><value>Previous match</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="inbox_clearRead" xml:space="preserve"><value>Clear read</value></data>
   <data name="inbox_dismiss" xml:space="preserve"><value>Dismiss</value></data>
@@ -58,6 +64,9 @@
   <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
   <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
   <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
+  <data name="menu_findInPage" xml:space="preserve"><value>Find in Page…</value></data>
+  <data name="menu_findNext" xml:space="preserve"><value>Find Next</value></data>
+  <data name="menu_findPrevious" xml:space="preserve"><value>Find Previous</value></data>
   <data name="menu_hideRibbon" xml:space="preserve"><value>Hide Ribbon</value></data>
   <data name="menu_hideSidebar" xml:space="preserve"><value>Hide Sidebar</value></data>
   <data name="menu_highlight" xml:space="preserve"><value>Highlight</value></data>
@@ -80,12 +89,12 @@
   <data name="opening_overviewHint" xml:space="preserve"><value>Its sections and pages.</value></data>
   <data name="opening_savedOnDevice" xml:space="preserve"><value>Saved on this device only.</value></data>
   <data name="opening_title" xml:space="preserve"><value>Opening</value></data>
-  <data name="pageMenu_copyPageTo" xml:space="preserve"><value>Copy page toâ€¦</value></data>
-  <data name="pageMenu_copyTo" xml:space="preserve"><value>Copy toâ€¦</value></data>
-  <data name="pageMenu_importPdf" xml:space="preserve"><value>Import PDFâ€¦</value></data>
+  <data name="pageMenu_copyPageTo" xml:space="preserve"><value>Copy page to…</value></data>
+  <data name="pageMenu_copyTo" xml:space="preserve"><value>Copy to…</value></data>
+  <data name="pageMenu_importPdf" xml:space="preserve"><value>Import PDF…</value></data>
   <data name="pageMenu_lockNow" xml:space="preserve"><value>Lock now</value></data>
-  <data name="pageMenu_moveTo" xml:space="preserve"><value>Move toâ€¦</value></data>
-  <data name="pageMenu_removeLock" xml:space="preserve"><value>Remove lockâ€¦</value></data>
+  <data name="pageMenu_moveTo" xml:space="preserve"><value>Move to…</value></data>
+  <data name="pageMenu_removeLock" xml:space="preserve"><value>Remove lock…</value></data>
   <data name="palette_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
   <data name="palette_printPage" xml:space="preserve"><value>Print page…</value></data>
   <data name="palette_printView" xml:space="preserve"><value>Print this view…</value></data>
@@ -123,7 +132,7 @@
   <data name="shortcuts_clearSelection" xml:space="preserve"><value>Clear selection</value></data>
   <data name="shortcuts_codeBlock" xml:space="preserve"><value>Code block</value></data>
   <data name="shortcuts_completeFocusedTask" xml:space="preserve"><value>Complete focused task</value></data>
-  <data name="shortcuts_filter" xml:space="preserve"><value>Filterâ€¦</value></data>
+  <data name="shortcuts_filter" xml:space="preserve"><value>Filter…</value></data>
   <data name="shortcuts_goToAllTasks" xml:space="preserve"><value>Go to All tasks</value></data>
   <data name="shortcuts_goToCalendar" xml:space="preserve"><value>Go to Calendar</value></data>
   <data name="shortcuts_goToMyTasks" xml:space="preserve"><value>Go to My Tasks</value></data>

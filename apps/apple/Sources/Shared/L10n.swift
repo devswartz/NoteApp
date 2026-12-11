@@ -59,6 +59,14 @@ enum L10n {
     static var commonClose: String { NSLocalizedString("common.close", value: "Close", comment: "") }
     static var commonOk: String { NSLocalizedString("common.ok", value: "OK", comment: "") }
     static var exportSaveFailed: String { NSLocalizedString("export.saveFailed", value: "Couldn’t save the file", comment: "") }
+    static func findCount(current: CustomStringConvertible, total: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("find.count", value: "%1$@ of %2$@", comment: ""), current.description, total.description)
+    }
+    static var findDone: String { NSLocalizedString("find.done", value: "Done", comment: "") }
+    static var findInPage: String { NSLocalizedString("find.inPage", value: "Find in page", comment: "") }
+    static var findNext: String { NSLocalizedString("find.next", value: "Next match", comment: "") }
+    static var findNoMatches: String { NSLocalizedString("find.noMatches", value: "No matches", comment: "") }
+    static var findPrevious: String { NSLocalizedString("find.previous", value: "Previous match", comment: "") }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
     static var inboxClearRead: String { NSLocalizedString("inbox.clearRead", value: "Clear read", comment: "") }
     static var inboxDismiss: String { NSLocalizedString("inbox.dismiss", value: "Dismiss", comment: "") }
@@ -70,6 +78,9 @@ enum L10n {
     }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
+    static var menuFindInPage: String { NSLocalizedString("menu.findInPage", value: "Find in Page…", comment: "") }
+    static var menuFindNext: String { NSLocalizedString("menu.findNext", value: "Find Next", comment: "") }
+    static var menuFindPrevious: String { NSLocalizedString("menu.findPrevious", value: "Find Previous", comment: "") }
     static var menuHideRibbon: String { NSLocalizedString("menu.hideRibbon", value: "Hide Ribbon", comment: "") }
     static var menuHideSidebar: String { NSLocalizedString("menu.hideSidebar", value: "Hide Sidebar", comment: "") }
     static var menuHighlight: String { NSLocalizedString("menu.highlight", value: "Highlight", comment: "") }
@@ -92,12 +103,12 @@ enum L10n {
     static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
     static var openingSavedOnDevice: String { NSLocalizedString("opening.savedOnDevice", value: "Saved on this device only.", comment: "") }
     static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
-    static var pageMenuCopyPageTo: String { NSLocalizedString("pageMenu.copyPageTo", value: "Copy page toâ€¦", comment: "") }
-    static var pageMenuCopyTo: String { NSLocalizedString("pageMenu.copyTo", value: "Copy toâ€¦", comment: "") }
-    static var pageMenuImportPdf: String { NSLocalizedString("pageMenu.importPdf", value: "Import PDFâ€¦", comment: "") }
+    static var pageMenuCopyPageTo: String { NSLocalizedString("pageMenu.copyPageTo", value: "Copy page to…", comment: "") }
+    static var pageMenuCopyTo: String { NSLocalizedString("pageMenu.copyTo", value: "Copy to…", comment: "") }
+    static var pageMenuImportPdf: String { NSLocalizedString("pageMenu.importPdf", value: "Import PDF…", comment: "") }
     static var pageMenuLockNow: String { NSLocalizedString("pageMenu.lockNow", value: "Lock now", comment: "") }
-    static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move toâ€¦", comment: "") }
-    static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lockâ€¦", comment: "") }
+    static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move to…", comment: "") }
+    static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lock…", comment: "") }
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
     static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }
@@ -141,7 +152,7 @@ enum L10n {
     static var shortcutsClearSelection: String { NSLocalizedString("shortcuts.clearSelection", value: "Clear selection", comment: "") }
     static var shortcutsCodeBlock: String { NSLocalizedString("shortcuts.codeBlock", value: "Code block", comment: "") }
     static var shortcutsCompleteFocusedTask: String { NSLocalizedString("shortcuts.completeFocusedTask", value: "Complete focused task", comment: "") }
-    static var shortcutsFilter: String { NSLocalizedString("shortcuts.filter", value: "Filterâ€¦", comment: "") }
+    static var shortcutsFilter: String { NSLocalizedString("shortcuts.filter", value: "Filter…", comment: "") }
     static var shortcutsGoToAllTasks: String { NSLocalizedString("shortcuts.goToAllTasks", value: "Go to All tasks", comment: "") }
     static var shortcutsGoToCalendar: String { NSLocalizedString("shortcuts.goToCalendar", value: "Go to Calendar", comment: "") }
     static var shortcutsGoToMyTasks: String { NSLocalizedString("shortcuts.goToMyTasks", value: "Go to My Tasks", comment: "") }

@@ -2299,3 +2299,45 @@ private final class SurfaceMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("not used") }
     @objc private func fire() { run() }
 }
+
+// MARK: Find in page
+
+extension MacCanvasView {
+    /// Every match of `query` (case and diacritics ignored) in the boxes, in reading order; each box draws its own.
+    func findAll(_ query: String) -> [PageFind.Match] {
+        var out: [PageFind.Match] = []
+        for id in readingOrder {
+            guard let view = boxViews[id] else { continue }
+            var ranges: [NSRange] = []
+            if !query.isEmpty {
+                let text = view.findableText as NSString
+                var from = 0
+                while from < text.length {
+                    let r = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: NSRange(location: from, length: text.length - from))
+                    guard r.location != NSNotFound, r.length > 0 else { break }
+                    ranges.append(r)
+                    from = r.location + r.length
+                }
+            }
+            view.findMatches = ranges
+            view.findCurrent = nil
+            out += ranges.map { PageFind.Match(box: id, range: $0) }
+        }
+        return out
+    }
+
+    /// Mark `match` as the current one and scroll it into view.
+    func showFind(_ match: PageFind.Match?) {
+        for (id, view) in boxViews { view.findCurrent = id == match?.box ? match?.range : nil }
+        guard let match else { return }
+        reveal(boxId: match.box, offset: match.range.location, caret: false, onlyIfHidden: true)
+    }
+
+    /// The find bar closed: no highlights left.
+    func clearFind() {
+        for view in boxViews.values {
+            view.findMatches = []
+            view.findCurrent = nil
+        }
+    }
+}
