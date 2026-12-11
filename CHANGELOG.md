@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.76
+
+### Changed
+- Windows app: Import PDF, find in page (Ctrl+F), page menu Move/Copy dialogs, image alt text, editor and sidebar fixes from the Mac audit.
+
 ## v1.5.75
 
 ### Changed
