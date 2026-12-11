@@ -332,8 +332,8 @@ struct TaskRowView: View {
     let theme = Theme.shared
     @State private var renaming = false
     @State private var draft = ""
-    @State private var pickDate = false
-    @State private var pickAssignee = false
+    /// D or A pressed: the row's own due or assignee picker opens at the row (its frame is read then).
+    @State private var keyPick: TaskPick?
     @Environment(\.taskRowNav) private var nav
     @FocusState private var titleFocus: Bool
     /// The pointer is over the row (Mac, iPad pointer): empty chips and the open-details button show.
@@ -373,7 +373,21 @@ struct TaskRowView: View {
             .modifier(TaskRowChrome(task: task, compact: compact, palette: p))
             .modifier(TaskRowFocusKeys(task: task, nav: nav, canEditTask: canEditTask, canEditTitle: canEditTitle, renaming: renaming,
                                        rename: { startRename() }, handle: rowKey))
-            .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
+            .background {
+                GeometryReader { g in
+                    Color.clear.onChange(of: keyPick) { _, pick in
+                        guard let pick else { return }
+                        keyPick = nil
+                        let anchor = Shell.rowAnchor(task.id, pick)
+                        // The chip's own frame when it has been drawn; else the row's right end.
+                        if shell.frames[anchor] == nil {
+                            let r = g.frame(in: .named("shell"))
+                            shell.frames[anchor] = CGRect(x: r.maxX - 180, y: r.minY, width: 160, height: r.height)
+                        }
+                        shell.openRowPick(task, pick, session)
+                    }
+                }
+            }
             .onHover { hovering = $0 }
             .modifier(SelectHandCursor(on: shell.bulk.active && !task.locked))
             // Only empty row space gets here (the tick, title and chips act in place): a select toggle while selecting. The panel
@@ -539,19 +553,51 @@ struct TaskRowView: View {
             shell.bulk.ids = Set(nav.ids)
             return .handled
         }
-        guard press.modifiers.isDisjoint(with: [.command, .control, .option]), !renaming, canEditTask else { return .ignored }
+        let targets = shell.taskTargets.isEmpty ? [task.id] : shell.taskTargets
+        // ⇧⌘C: copy the tasks' links (anyone who can see them).
+        if press.modifiers == [.command, .shift], key == KeyEquivalent("c") || key == KeyEquivalent("C"), !renaming {
+            TaskActions.clip(.link, targets, shell, session)
+            return .handled
+        }
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option]), !renaming else { return .ignored }
+        // Moving through the list and opening a task: viewers too (the web's J, K, ↑, ↓, Return).
         if key == KeyEquivalent("j") || key == .downArrow {
             guard let nav else { return .ignored }
             nav.move(from: task.id, by: 1)
+            return .handled
         } else if key == KeyEquivalent("k") || key == .upArrow {
             guard let nav else { return .ignored }
             nav.move(from: task.id, by: -1)
-        } else if key == KeyEquivalent("d") {
-            pickDate = true
-        } else if key == KeyEquivalent("a") {
-            pickAssignee = true
-        } else if key == .return {
+            return .handled
+        } else if key == .return, press.modifiers.isEmpty {
             shell.openTask(task.id)
+            return .handled
+        }
+        guard canEditTask else { return .ignored }
+        let model = NoteTasks.shared.supported
+        if key == .tab || key == TaskRowKeys.backTab, model {
+            // Tab: subtasks of the task above; Shift+Tab: tasks of their own (the web's indent and promote).
+            if press.modifiers.contains(.shift) || key == TaskRowKeys.backTab {
+                let ids = session.shownTasks.filter { targets.contains($0.id) && $0.parentId != nil }.map(\.id)
+                guard !ids.isEmpty else { return .handled }
+                session.promoteTasks(ids, shell: shell)
+                shell.bulk.clear()
+            } else {
+                guard let nav, let first = nav.ids.firstIndex(where: { targets.contains($0) }), first > 0,
+                      let above = session.shownTasks.first(where: { $0.id == nav.ids[first - 1] }) else { return .handled }
+                TaskActions.makeSubtasks(targets, of: above, shell, session)
+            }
+            return .handled
+        }
+        if key == KeyEquivalent("m"), model, press.modifiers.isEmpty {
+            // M: Move to page… (the selection, or this row).
+            shell.taskPick = .move(targets)
+            return .handled
+        }
+        if key == KeyEquivalent("d") {
+            keyPick = .due
+        } else if key == KeyEquivalent("a") {
+            keyPick = .assignee
         } else if key == .space || key == KeyEquivalent("x") {
             // Selecting: Space picks or unpicks the row (nothing gets completed).
             if shell.bulk.active { shell.bulk.toggle(task.id) } else { toggleDone() }
@@ -875,7 +921,10 @@ private struct TaskRowKeys: ViewModifier {
         KeyEquivalent("j"), KeyEquivalent("k"), KeyEquivalent("d"), KeyEquivalent("a"),
         KeyEquivalent("1"), KeyEquivalent("2"), KeyEquivalent("3"), KeyEquivalent("4"),
         KeyEquivalent("g"), KeyEquivalent("G"), KeyEquivalent("J"), KeyEquivalent("K"), .delete, .deleteForward,
+        .tab, TaskRowKeys.backTab, KeyEquivalent("m"), KeyEquivalent("c"), KeyEquivalent("C"),
     ]
+    /// Shift+Tab as AppKit can deliver it (U+0019).
+    static let backTab = KeyEquivalent(Character(UnicodeScalar(0x19)!))
 
     func body(content: Content) -> some View {
         content.onKeyPress(keys: Self.keys) { press in handle(press) }
@@ -938,7 +987,8 @@ private struct TaskRowFocusKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .focusable(canEditTask)
+            // Viewers can move through the list and open tasks from the keyboard too (Mac audit 67).
+            .focusable(!task.locked)
             .focusEffectDisabled()
             .onKeyPress(keys: [KeyEquivalent("r"), Self.f2]) { press in
                 // Not isEmpty: a Mac function key carries the .function flag.

@@ -705,7 +705,7 @@ struct TaskActionMenu: View {
             MenuCard(palette: p, width: 220) {
                 MenuItem(palette: p, title: L10n.taskViewToday, icon: "calendar-days") { TaskActions.due(targets, SessionModel.todayString, "Moved to today", shell, session); close() }
                 MenuItem(palette: p, title: L10n.taskBulkTomorrow, icon: "calendar-clock") { TaskActions.due(targets, Self.day(1), "Moved to tomorrow", shell, session); close() }
-                MenuItem(palette: p, title: L10n.taskViewNextWeek, icon: "calendar-range") { TaskActions.due(targets, Self.day(7), "Moved to next week", shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewNextWeek, icon: "calendar-range") { TaskActions.due(targets, SessionModel.nextMondayString, "Moved to next week", shell, session); close() }
                 MenuSeparator(palette: p)
                 MenuItem(palette: p, title: L10n.taskViewNoDate, icon: "x") { TaskActions.due(targets, nil, "Date removed", shell, session); close() }
             }

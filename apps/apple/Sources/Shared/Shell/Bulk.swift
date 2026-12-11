@@ -207,7 +207,7 @@ struct BulkBar: View {
     @ViewBuilder private func dueItems(_ list: [CoreTask]) -> some View {
         Button("Today") { reschedule(list, SessionModel.todayString, "Moved to today") }
         Button(L10n.taskBulkTomorrow) { reschedule(list, Self.day(1), "Moved to tomorrow") }
-        Button("Next week") { reschedule(list, Self.day(7), "Moved to next week") }
+        Button("Next week") { reschedule(list, SessionModel.nextMondayString, "Moved to next week") }
         Button("No date") { reschedule(list, nil, "Date removed") }
     }
     @ViewBuilder private func assignItems(_ list: [CoreTask]) -> some View {

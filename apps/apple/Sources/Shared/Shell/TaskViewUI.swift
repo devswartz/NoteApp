@@ -468,6 +468,11 @@ struct TaskBlocksView: View {
         }
         .coordinateSpace(name: Self.space)
         .onChange(of: focusedRow) { _, id in shell.bulk.focus = id }
+        .onReceive(NotificationCenter.default.publisher(for: .nvTaskListFocus)) { note in
+            guard focusedRow == nil else { return }
+            let ids = blocks.flatMap { visible($0, shown).map(\.id) }
+            focusedRow = (note.userInfo?["down"] as? Bool ?? true) ? ids.first : ids.last
+        }
         .onPreferenceChange(TaskRowFrames.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) {
             if let d = drag, !d.cancelled, let r = dropRect(d) { TaskDropLine(rect: r, color: p.accent.color) }

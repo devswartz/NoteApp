@@ -1203,6 +1203,14 @@ extension SessionModel {
     static var todayString: String { dayString(Date()) }
 
     /// A date as the core's local date, YYYY-MM-DD.
+    /// "Next week": the coming Monday, a week from today on a Monday (the web's `nextMonday`, TaskControls.tsx).
+    static var nextMondayString: String {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let toMonday = (9 - cal.component(.weekday, from: today)) % 7
+        return dayString(cal.date(byAdding: .day, value: toMonday == 0 ? 7 : toMonday, to: today) ?? today)
+    }
+
     static func dayString(_ date: Date) -> String {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

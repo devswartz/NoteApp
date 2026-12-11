@@ -48,6 +48,12 @@ struct ShellKeys: ViewModifier {
             // G T/M/U/E/A/C/N/R/S to Today, My Tasks, Upcoming, Team, All tasks, Calendar, Notes, Trash, Settings.
             .onKeyPress(phases: .down) { press in
                 guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { gAt = nil; return .ignored }
+                // J / K with no task row focused: the task list focuses its first (or last) row (the web's tasks.list.next/prev).
+                let ch = press.characters.lowercased()
+                if ch == "j" || ch == "k", gAt == nil, !shell.hasOverlay, !typing, case .tasks = shell.route {
+                    NotificationCenter.default.post(name: .nvTaskListFocus, object: nil, userInfo: ["down": ch == "j"])
+                    return .handled
+                }
                 guard !shell.hasOverlay, !typing, let id = command(press.characters.lowercased()) else { return .ignored }
                 if id == "g" { return .handled }
                 guard PaletteCommands.available(session, shell).contains(where: { $0.id == id }) else { return .ignored }
@@ -78,6 +84,11 @@ struct ShellKeys: ViewModifier {
 
 /// The web's plain-key shortcuts (src/components/shell/commands.tsx) as palette command ids. The palette, the Q badge and
 /// Settings > Keyboard shortcuts show the same keys. (G V, Activity, has no screen in the native apps.)
+extension Notification.Name {
+    /// J or K reached the shell: the task list on screen focuses a row.
+    static let nvTaskListFocus = Notification.Name("nvTaskListFocus")
+}
+
 enum ShellKeyMap {
     static let single: [String: String] = ["?": "app.shortcuts", "q": "tasks.new", "n": "pages.new"]
     static let afterG: [String: String] = [
