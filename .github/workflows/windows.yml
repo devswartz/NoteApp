@@ -26,9 +26,9 @@ on:
         default: false
   push:
     branches: ['rewrite/**']
-    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
+    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', 'scripts/ci/self-hosted-env.sh', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
+    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', 'scripts/ci/self-hosted-env.sh', '.github/workflows/windows.yml']
 
 permissions:
   contents: read
@@ -49,43 +49,71 @@ defaults:
     shell: bash
 
 jobs:
+  # x64 runs on Devon's own PCs (self-hosted, label notivelo-win: the router on CT105 moves it to the PC he is not using; docs/ci/local-runners.md)
+  # for pushes, manual runs and pull requests from branches of THIS repo. Pull requests from forks never run there: they get windows-latest.
+  # arm64 stays on windows-latest: workpc has no MSVC ARM64 tools. On the self-hosted runner the hosted-only setup actions are replaced by
+  # scripts/ci/self-hosted-env.sh (checks the installed tools, caches under the runner's work dir, installs nothing system-wide).
+  # The installers, signing and the installer smoke test run in `windows-installer` (hosted): they need Inno Setup (choco, admin) and would
+  # install/uninstall Notivelo in the runner user's profile, which on a self-hosted runner is Devon's own.
   windows:
-    name: windows (x64 + arm64 build, unsigned MSIX)
+    name: windows ${{ matrix.arch }} (build${{ matrix.arch == 'x64' && ', unit tests' || '' }}, portable, MSIX)
     if: ${{ !inputs.store_package && !inputs.store_shots }}
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            platform: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            platform: ARM64
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.arch == 'x64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
     timeout-minutes: 45
+    env:
+      NV_TARGETS: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Toolchain on the self-hosted runner (check the installed tools, no installs)
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/self-hosted-env.sh setup
 
       - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
-          key: windows
-
+          key: windows-${{ matrix.arch }}
       - uses: actions/setup-dotnet@v4
+        if: runner.environment == 'github-hosted'
         with:
           dotnet-version: 8.0.x
       - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
         with:
           node-version: 22
-
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/uniffi-bindgen-cs.exe
           key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
       - name: Install uniffi-bindgen-cs
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        if: runner.environment == 'github-hosted' && steps.bindgen-cache.outputs.cache-hit != 'true'
         run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
 
-      - name: Build nv_core.dll (x64, arm64) and the C# bindings
+      - name: Build nv_core.dll (${{ matrix.arch }}) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
 
       - name: Unit tests (box text view model)
+        if: matrix.arch == 'x64'
         run: dotnet test apps/windows/Notivelo.Windows.Tests/Notivelo.Windows.Tests.csproj -c Release
 
       - name: Restore
@@ -97,21 +125,19 @@ jobs:
       - name: Third-party notices and NuGet licence check
         run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
 
-      - name: Build x64 Release
-        run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=x64
-
-      - name: Build arm64 Release
-        run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=ARM64
+      - name: Build ${{ matrix.arch }} Release
+        run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=${{ matrix.platform }}
 
       # Portable build: the unpackaged self-contained app (no MSIX, no certificate, no install). Unzip, run Notivelo.exe.
-      - name: Portable zip (x64, arm64)
+      - name: Portable zip (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          for arch in x64 ARM64; do
-            lower=$(echo "$arch" | tr 'A-Z' 'a-z')
-            dotnet publish apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$arch \
-              -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/portable-$lower/Notivelo"
-            cat > "$GITHUB_WORKSPACE/portable-$lower/Notivelo/README.txt" <<EOF
-          Notivelo (portable test build, $lower)
+          dotnet publish apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$PLATFORM \
+            -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/portable-$ARCH/Notivelo"
+          cat > "$GITHUB_WORKSPACE/portable-$ARCH/Notivelo/README.txt" <<EOF
+          Notivelo (portable test build, $ARCH)
 
           Unzip this folder anywhere and run Notivelo.exe. Nothing is installed.
           To remove it, delete the folder (app data stays in %LOCALAPPDATA%\Notivelo until you delete it).
@@ -121,22 +147,84 @@ jobs:
 
           Only works in the packaged (MSIX) build: taskbar badge, share target, /w/ links.
           EOF
-            sed -i 's/^          //' "$GITHUB_WORKSPACE/portable-$lower/Notivelo/README.txt"
-          done
+          sed -i 's/^          //' "$GITHUB_WORKSPACE/portable-$ARCH/Notivelo/README.txt"
 
       - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-${{ matrix.arch }}-portable
+          path: portable-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      # Sideloadable without a certificate: Windows 11 installs an unsigned package with `Add-AppxPackage -AllowUnsigned` only when the manifest
+      # Publisher carries an OID. The build adds it when -p:NvUnsignedSideload=true (apps/windows/Notivelo.Identity.props holds the identity and the OID;
+      # the manifest is generated from Package.appxmanifest.template). The packages are NOT signed, so the Publisher needs no certificate. See apps/windows/SIDELOAD.md.
+      - name: Package MSIX (${{ matrix.arch }}, unsigned)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=${{ matrix.platform }}
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:NvUnsignedSideload=true
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix/${{ matrix.arch }}/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-${{ matrix.arch }}-msix-unsigned
+          path: msix/${{ matrix.arch }}/**/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+      # The package for the test-signed build: the TEST identity WITHOUT the unsigned OID. Signed in `windows-installer` (one throwaway certificate for both architectures).
+      - name: Package MSIX (${{ matrix.arch }}, to be test-signed)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=${{ matrix.platform }}
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix-signed/${{ matrix.arch }}/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tosign-windows-${{ matrix.arch }}-msix
+          path: msix-signed/${{ matrix.arch }}/**/*.msix
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep the cargo target dir (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: bash scripts/ci/self-hosted-env.sh save
+
+  # Installers, signing and the installer smoke test (GitHub-hosted: Inno Setup is installed with choco, and the smoke test installs and
+  # uninstalls Notivelo in the runner user's profile). Uses the portable folders and packages of the `windows` jobs.
+  windows-installer:
+    name: windows installers + test-signed MSIX (x64 + arm64)
+    needs: windows
+    if: ${{ !inputs.store_package && !inputs.store_shots }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
         with:
           name: notivelo-windows-x64-portable
-          path: portable-x64/
-          if-no-files-found: error
-          retention-days: 14
-
-      - uses: actions/upload-artifact@v4
+          path: portable-x64
+      - uses: actions/download-artifact@v4
         with:
           name: notivelo-windows-arm64-portable
-          path: portable-arm64/
-          if-no-files-found: error
-          retention-days: 14
+          path: portable-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: notivelo-windows-x64-msix-unsigned
+          path: msix/x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: notivelo-windows-arm64-msix-unsigned
+          path: msix/arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: tosign-windows-x64-msix
+          path: msix-signed/x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: tosign-windows-arm64-msix
+          path: msix-signed/arm64
 
       # ---- Direct-download installer (Inno Setup), from the SAME unpackaged self-contained output as the portable zip: no package identity, no MSIX. ----
       # Per user (%LOCALAPPDATA%\Programs\Notivelo, no admin), Start menu + optional desktop shortcut, uninstaller in Apps & features, upgrades in place (stable AppId).
@@ -288,50 +376,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Sideloadable without a certificate: Windows 11 installs an unsigned package with `Add-AppxPackage -AllowUnsigned` only when the manifest
-      # Publisher carries an OID. The build adds it when -p:NvUnsignedSideload=true (apps/windows/Notivelo.Identity.props holds the identity and the OID;
-      # the manifest is generated from Package.appxmanifest.template). The packages are NOT signed, so the Publisher needs no certificate. See apps/windows/SIDELOAD.md.
-      - name: Package MSIX (x64, unsigned)
-        run: >
-          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:NvUnsignedSideload=true
-          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix/x64/"
-
-      - name: Package MSIX (arm64, unsigned)
-        run: >
-          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=ARM64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:NvUnsignedSideload=true
-          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix/arm64/"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: notivelo-windows-x64-msix-unsigned
-          path: msix/x64/**/*.msix
-          if-no-files-found: error
-          retention-days: 14
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: notivelo-windows-arm64-msix-unsigned
-          path: msix/arm64/**/*.msix
-          if-no-files-found: error
-          retention-days: 14
-
       # Signed test packages for a normal Windows 11 PC (no -AllowUnsigned, no security setting changed). The TEST identity (NvTestIdentityName / NvTestPublisher),
       # built WITHOUT the unsigned OID, signed with a throwaway self-signed certificate whose Subject is exactly the manifest Publisher (CN=Notivelo Test). Only the public .cer is uploaded; the PFX and the key
       # are deleted at the end of the step. The user imports the .cer into Trusted People first (docs/rewrite/status/windows-test-guide.md).
-      - name: Package MSIX (x64, test-signed)
-        run: >
-          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
-          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix-signed/x64/"
-
-      - name: Package MSIX (arm64, test-signed)
-        run: >
-          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=ARM64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
-          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix-signed/arm64/"
-
       - name: Sign the test packages with a throwaway certificate
         shell: pwsh
         run: |
@@ -392,7 +439,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # (test-signed packages are produced by the `windows` job above; see its "test-signed" steps)
+  # (the test-signed packages are built by the `windows` jobs and signed by `windows-installer` above)
 
   # The Store-submission package, run by hand only (workflow_dispatch with store_package=true). The REAL Partner Center identity (-p:NvStoreBuild=true:
   # DevonSwartzentruber.Notivelo / CN=47C1457D-..., WNS push on), no OID, NOT signed: Partner Center signs it. Upload the artifact's two .msix files
@@ -496,7 +543,9 @@ jobs:
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
     if: ${{ !inputs.store_package && !inputs.store_shots }}
-    runs-on: windows-latest
+    # Devon's own PCs (label notivelo-win, the PC he is not using; it needs an unlocked desktop) for pushes, manual runs and pull requests
+    # from branches of THIS repo; fork pull requests get windows-latest. See the comment above the `windows` job.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
     timeout-minutes: 40
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
@@ -505,27 +554,37 @@ jobs:
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Toolchain on the self-hosted runner (check the installed tools, no installs)
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci/self-hosted-env.sh setup
 
       - uses: dtolnay/rust-toolchain@master
+        if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           key: windows-uitest
 
       - uses: actions/setup-dotnet@v4
+        if: runner.environment == 'github-hosted'
         with:
           dotnet-version: 8.0.x
 
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/uniffi-bindgen-cs.exe
           key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
       - name: Install uniffi-bindgen-cs
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        if: runner.environment == 'github-hosted' && steps.bindgen-cache.outputs.cache-hit != 'true'
         run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
 
       - name: Build nv_core.dll (x64) and the C# bindings
@@ -553,8 +612,9 @@ jobs:
           "languages: " + ((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ",")
           (Get-Service TabletInputService -ErrorAction SilentlyContinue | Out-String)
 
-      # The runner desktop is 1024x768: the 1180x820 app window would be cut off. Never fails the job.
+      # The hosted runner desktop is 1024x768: the 1180x820 app window would be cut off. Never fails the job. Not on Devon's own PCs.
       - name: Raise the display resolution
+        if: runner.environment == 'github-hosted'
         shell: pwsh
         continue-on-error: true
         run: |
@@ -592,6 +652,9 @@ jobs:
           path: look-shots/
           if-no-files-found: ignore
           retention-days: 7
+      - name: Keep the cargo target dir (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: bash scripts/ci/self-hosted-env.sh save
 
   # Microsoft Store screenshots, run by hand only (workflow_dispatch with store_shots=true): the look-screenshot test (LookShots.Hybrid, offline sample data)
   # with a 1920x1000 client window on a 1920x1080 desktop (visible frame 1920x1031, over the 1366x768 minimum), plus the 300x300 and 512x512 store logos
