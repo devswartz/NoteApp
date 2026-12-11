@@ -32,13 +32,16 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
 - `C:\actions-runner` (actions-runner-win-x64, SHA256 checked against the release notes), registered
   with `--name <pc> --labels self-hosted,Windows,X64 --work _work --replace`.
 - Task Scheduler task **`notivelo-runner`**: at log on of the user, "Run only when user is logged on",
-  not elevated, action `cmd /c start "notivelo-runner" /min /belownormal C:\actions-runner\run.cmd`,
-  restart on failure every minute. Below-normal priority keeps the PC responsive while a job runs.
-  The runner lives in a **minimised console window titled "notivelo-runner": don't close it**; closing
-  it stops the runner (on 2026-12-11 the first, non-minimised window got closed within minutes).
-  (The `start` returns at once, so "restart on failure" only covers a failed launch; `run.cmd` itself
-  restarts the listener after updates. If the runner is gone, run the task again:
-  `schtasks /run /tn notivelo-runner`.)
+  not elevated, action `C:\actions-runner\run.cmd` run **directly** (no `cmd /c start`), task priority 7
+  (BelowNormal, set on the task itself so the PC stays responsive while a job runs), restart on failure
+  every minute. Because the task's action lives as long as the runner, a crashed runner is really
+  restarted by Task Scheduler (the earlier `start ...` form returned at once, so restart-on-failure never fired).
+  The runner shows a console window titled after `run.cmd`: **don't close it**; closing it stops the
+  runner (on 2026-12-11 such a window got closed within minutes; Task Scheduler then restarts it within a minute).
+  `run.cmd` itself restarts the listener after updates. If the runner is gone, run the task again:
+  `schtasks /run /tn notivelo-runner`.
+  workpc: the task was changed in place (`Set-ScheduledTask`) on 2026-12-11; the already running listener was not
+  restarted, so the new action takes effect at the next log on or the next manual task start.
 - Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
 - Workflows don't target these runners yet. When they do, a job uses `runs-on: [self-hosted, notivelo-win]`.
 

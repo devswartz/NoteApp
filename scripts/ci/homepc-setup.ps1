@@ -22,7 +22,7 @@
     6. Long paths: LongPathsEnabled=1 and git core.longpaths=true.
     7. GitHub Actions runner "homepc" (labels self-hosted,Windows,X64; never notivelo-win: the router on
        CT105 moves that label) in C:\actions-runner, started by the Task Scheduler task "notivelo-runner"
-       at log on (interactive, not elevated, below-normal priority, minimised window) so FlaUI tests see the desktop.
+       at log on (interactive, not elevated, below-normal task priority, run.cmd as the direct action) so FlaUI tests see the desktop.
        Needs `gh` signed in (gh auth status) or -RegistrationToken. The token is never printed.
     8. Prints a toolchain check (git, rustup targets, .NET 8 SDK, VS C++ x64 tools, Windows SDK).
        Nothing is installed for the toolchain; missing pieces are listed.
@@ -75,8 +75,11 @@ if (-not $SkipSsh) {
   # Global options must come before any Match block: put them at the top.
   $lines = @('# nvbuild (scripts/ci/homepc-setup.ps1): keys only', 'PubkeyAuthentication yes', 'PasswordAuthentication no') + $lines
   Set-Content -Path $cfg -Value $lines -Encoding ascii
+  $sshdExe = Join-Path $env:WINDIR 'System32\OpenSSH\sshd.exe'
+  & $sshdExe -t -f $cfg
+  if ($LASTEXITCODE -ne 0) { throw "sshd -t rejected $cfg (exit $LASTEXITCODE); sshd was NOT restarted. Fix the file and re-run." }
   Restart-Service sshd
-  Ok 'PasswordAuthentication no, PubkeyAuthentication yes; sshd restarted'
+  Ok 'PasswordAuthentication no, PubkeyAuthentication yes; config validated, sshd restarted'
 
   Step 'Authorised key for remote builds'
   if ($userIsAdmin) {
@@ -98,16 +101,23 @@ if (-not $SkipSsh) {
 }
 
 Step 'Power: require sign-in on wake = Never'
-& powercfg.exe /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
-& powercfg.exe /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
-& powercfg.exe /SETACTIVE SCHEME_CURRENT
+foreach ($pc in @('/SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0', '/SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0', '/SETACTIVE SCHEME_CURRENT')) {
+  & powercfg.exe @($pc -split ' ')
+  if ($LASTEXITCODE -ne 0) { throw "powercfg $pc failed (exit $LASTEXITCODE). Fix the power plan and re-run." }
+}
 Ok 'CONSOLELOCK 0 (AC/DC); sleep settings unchanged'
 Warn 'Also check Settings > Accounts > Sign-in options > "If you have been away" = Never, and no screen saver with "On resume, display logon screen": FlaUI tests need an unlocked desktop.'
 
 Step 'Long paths'
 New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
-& git config --global core.longpaths true
-Ok 'LongPathsEnabled=1, git core.longpaths=true'
+if (Get-Command git -ErrorAction SilentlyContinue) {
+  & git config --global core.longpaths true
+  if ($LASTEXITCODE -ne 0) { Warn "git config core.longpaths failed (exit $LASTEXITCODE)" }
+  Ok 'LongPathsEnabled=1, git core.longpaths=true'
+} else {
+  Ok 'LongPathsEnabled=1'
+  Warn 'git not installed yet: install it, then run: git config --global core.longpaths true'
+}
 
 if (-not $SkipRunner) {
   Step "GitHub Actions runner '$RunnerName'"
@@ -133,8 +143,23 @@ if (-not $SkipRunner) {
 
   if (-not (Test-Path "$RunnerDir\.runner")) {
     $tok = $RegistrationToken
-    if (-not $tok) { $tok = & gh api -X POST repos/devswartz/NoteApp/actions/runners/registration-token --jq .token }
-    if (-not $tok) { throw 'no registration token: sign in with `gh auth login` or pass -RegistrationToken' }
+    if (-not $tok) {
+      $ghOk = $false
+      if (Get-Command gh -ErrorAction SilentlyContinue) {
+        & gh auth status *> $null
+        $ghOk = ($LASTEXITCODE -eq 0)
+      }
+      if ($ghOk) {
+        $tok = & gh api -X POST repos/devswartz/NoteApp/actions/runners/registration-token --jq .token
+        if ($LASTEXITCODE -ne 0) { $tok = $null }
+      }
+    }
+    if (-not $tok) {
+      throw ("No registration token: gh is missing, not signed in on this PC, or lacks access to devswartz/NoteApp.`n" +
+        "   Either run 'gh auth login' and re-run this script, or get a token in the browser:`n" +
+        "   GitHub > devswartz/NoteApp > Settings > Actions > Runners > New self-hosted runner (Windows); copy the token from the 'Configure' step (valid about 1 hour),`n" +
+        "   then re-run:  .\scripts\ci\homepc-setup.ps1 -RegistrationToken <token>")
+    }
     Push-Location $RunnerDir
     try {
       & .\config.cmd --unattended --url https://github.com/devswartz/NoteApp --token $tok --name $RunnerName --labels 'self-hosted,Windows,X64' --work _work --replace |
@@ -145,11 +170,13 @@ if (-not $SkipRunner) {
     Ok "registered as $RunnerName"
   } else { Ok 'already configured (.runner exists)' }
 
-  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c start `"notivelo-runner`" /min /belownormal $RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
+  # run.cmd runs directly as the task action (no `start`): the task lives as long as the runner, so
+  # restart-on-failure really restarts a crashed runner. Priority 7 = BelowNormal is set on the task.
+  $action = New-ScheduledTaskAction -Execute "$RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 7
   Register-ScheduledTask -TaskName 'notivelo-runner' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force `
     -Description "Notivelo GitHub Actions self-hosted runner ($RunnerName), interactive so FlaUI sees the desktop" | Out-Null
   if (-not (Get-Process Runner.Listener -ErrorAction SilentlyContinue)) { Start-ScheduledTask -TaskName 'notivelo-runner'; Ok 'task notivelo-runner registered and started' }
