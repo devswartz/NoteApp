@@ -16,6 +16,8 @@ final class FloatingToolbarView: UIView {
     private let bar = UIView()
     private var swatchKind: String?
     private var buttons: [(UIButton, CGFloat)] = []
+    /// The buttons that show on/off (the web's bubble menu marks its active ones): the button, its icon, whether it is on now.
+    private var stateful: [(button: UIButton, icon: String, on: () -> Bool)] = []
     private(set) var barSize = CGSize.zero
     /// The widest the bar may be (phones: 100 vw - 16); buttons wrap onto a second row beyond it.
     private var limit: CGFloat = .greatestFiniteMagnitude
@@ -52,6 +54,7 @@ final class FloatingToolbarView: UIView {
         limit = maxWidth
         bar.subviews.forEach { $0.removeFromSuperview() }
         buttons = []
+        stateful = []
         var x: CGFloat = 3
         var y: CGFloat = 3
         var right: CGFloat = 0
@@ -60,11 +63,12 @@ final class FloatingToolbarView: UIView {
         func wrap(_ w: CGFloat) {
             if x > 3 && x + w + 3 > maxWidth { right = max(right, x); x = 3; y += h + 1 }
         }
-        func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) {
+        func icon(_ name: String, _ label: String, on: (() -> Bool)? = nil, _ action: @escaping () -> Void) {
             let b = UIButton(type: .custom)
             b.setImage(UIImage.lucide(name, size: 16, color: p.text2), for: .normal)
             b.layer.cornerRadius = 6
             b.accessibilityLabel = label
+            if let on { stateful.append((b, name, on)) }
             wrap(30)
             b.frame = CGRect(x: x, y: y, width: 30, height: h)
             b.addAction(UIAction { _ in action() }, for: .touchUpInside)
@@ -102,17 +106,20 @@ final class FloatingToolbarView: UIView {
             x += 1 + 3
             gap()
         }
-        icon("heading-1", "Heading 1") { [weak self] in self?.run("setHeading", ["level": 1]) }
-        icon("heading-2", "Heading 2") { [weak self] in self?.run("setHeading", ["level": 2]) }
-        icon("heading-3", "Heading 3") { [weak self] in self?.run("setHeading", ["level": 3]) }
-        icon("quote", "Quote") { [weak self] in self?.run("toggleQuote") }
+        let focus = EditorFocus.shared
+        let heading: (UInt8) -> () -> Bool = { level in { focus.formatting.map { $0.block == "heading" && $0.headingLevel == level } ?? false } }
+        // A heading button again turns the line back to text (the web's toggleHeading, as the Mac's toolbar).
+        icon("heading-1", "Heading 1", on: heading(1)) { [weak self] in self?.run("toggleHeading", ["level": 1]) }
+        icon("heading-2", "Heading 2", on: heading(2)) { [weak self] in self?.run("toggleHeading", ["level": 2]) }
+        icon("heading-3", "Heading 3", on: heading(3)) { [weak self] in self?.run("toggleHeading", ["level": 3]) }
+        icon("quote", "Quote", on: { focus.formatting?.inQuote == true }) { [weak self] in self?.run("toggleQuote") }
         separator()
-        icon("letter-b", "Bold") { [weak self] in self?.run("toggleMark", ["mark": "bold"]) }
-        icon("italic", "Italic") { [weak self] in self?.run("toggleMark", ["mark": "italic"]) }
-        icon("underline", "Underline") { [weak self] in self?.run("toggleMark", ["mark": "underline"]) }
-        icon("strikethrough", "Strikethrough") { [weak self] in self?.run("toggleMark", ["mark": "strike"]) }
-        icon("code-xml", "Code") { [weak self] in self?.run("toggleMark", ["mark": "code"]) }
-        icon("link-2", "Link") { [weak self] in self?.onLink?() }
+        icon("letter-b", "Bold", on: { focus.has(.bold) }) { [weak self] in self?.run("toggleMark", ["mark": "bold"]) }
+        icon("italic", "Italic", on: { focus.has(.italic) }) { [weak self] in self?.run("toggleMark", ["mark": "italic"]) }
+        icon("underline", "Underline", on: { focus.has(.underline) }) { [weak self] in self?.run("toggleMark", ["mark": "underline"]) }
+        icon("strikethrough", "Strikethrough", on: { focus.has(.strike) }) { [weak self] in self?.run("toggleMark", ["mark": "strike"]) }
+        icon("code-xml", "Code", on: { focus.has(.code) }) { [weak self] in self?.run("toggleMark", ["mark": "code"]) }
+        icon("link-2", "Link", on: { focus.has(.link) }) { [weak self] in self?.onLink?() }
         icon("baseline", "Text colour") { [weak self] in self?.toggleSwatches("color") }
         icon("highlighter", "Highlight") { [weak self] in self?.toggleSwatches("highlight") }
         separator()
@@ -151,10 +158,22 @@ final class FloatingToolbarView: UIView {
         frame.size = barSize
         swatches.isHidden = true
         swatchKind = nil
+        refreshStates()
+    }
+
+    /// Mark the buttons whose format is on at the selection (accent icon on `--accent-soft`, as the Mac's and the web's).
+    func refreshStates() {
+        for s in stateful {
+            let on = s.on()
+            s.button.setImage(UIImage.lucide(s.icon, size: 16, color: on ? palette.accent : palette.text2), for: .normal)
+            s.button.backgroundColor = on ? palette.accentSoft : .clear
+            if on { s.button.accessibilityTraits.insert(.selected) } else { s.button.accessibilityTraits.remove(.selected) }
+        }
     }
 
     private func run(_ name: String, _ args: [String: Any] = [:]) {
         onCommand?(name, args)
+        refreshStates()
     }
 
     /// The colour grid (the ribbon's colour menus): a card under the toolbar.
