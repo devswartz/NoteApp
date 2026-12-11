@@ -259,9 +259,9 @@ struct AppearanceSettings: View {
                 }
                 if !phone {
                     // Phones always list pages under their section (AppearanceSettings.tsx).
-                    SettingsRow(title: "Show pages in a separate panel",
-                                detail: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.") {
-                        Toggle("Show pages in a separate panel", isOn: $pagesPanel).labelsHidden()
+                    SettingsRow(title: L10n.appearancePagesPanel,
+                                detail: L10n.appearancePagesPanelDetail) {
+                        Toggle(L10n.appearancePagesPanel, isOn: $pagesPanel).labelsHidden()
                     }
                 }
                 if !phone {

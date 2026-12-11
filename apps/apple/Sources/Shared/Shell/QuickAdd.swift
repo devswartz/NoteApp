@@ -111,7 +111,7 @@ struct QuickAddCard: View {
             }
             .overlay(alignment: .leading) {
                 if !phone {
-                    Text("↵ add · ⌘↵ add another").font(.web(12)).foregroundStyle(p.textMuted.color)
+                    Text(L10n.quickAddKeyHint).font(.web(12)).foregroundStyle(p.textMuted.color)
                 }
             }
             .padding(.top, 12)
@@ -167,9 +167,9 @@ struct QuickAddCard: View {
         return Menu {
             Button("Today") { setDue(SessionModel.dayString(today)) }
             Button("Tomorrow") { setDue(SessionModel.dayString(cal.date(byAdding: .day, value: 1, to: today) ?? today)) }
-            Button("This weekend") { setDue(SessionModel.dayString(Self.weekend(today))) }
+            Button(L10n.quickAddThisWeekend) { setDue(SessionModel.dayString(Self.weekend(today))) }
             Button("Next week") { setDue(SessionModel.dayString(nextMonday)) }
-            Button("Pick a date…") { pickingDate = true }
+            Button(L10n.quickAddPickDate) { pickingDate = true }
             Divider()
             Button("No date") { dueCleared = true; dueOverride = nil }
         } label: {
@@ -201,8 +201,8 @@ struct QuickAddCard: View {
         let unassigned = assigneeOverride == .some(nil) || (assigneeOverride == nil && mentioned == nil && typed)
         let who = picked ?? (assigneeOverride == nil ? mentioned : nil)
         return Menu {
-            if let me { Button("Me") { assigneeOverride = .some(me.id) } }
-            Button("Unassigned") { assigneeOverride = .some(nil) }
+            if let me { Button(L10n.taskViewMe) { assigneeOverride = .some(me.id) } }
+            Button(L10n.taskViewUnassigned) { assigneeOverride = .some(nil) }
             Divider()
             ForEach(people.filter { $0.id != me?.id }, id: \.id) { m in
                 Button(m.name) { assigneeOverride = .some(m.id) }
@@ -215,7 +215,7 @@ struct QuickAddCard: View {
             } else {
                 HStack(spacing: 6) {
                     AvatarView(name: me?.name ?? "Me", color: PlatformColor(css: me?.color ?? "#5B5BD6"), size: 14)
-                    Text("Me").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                    Text(L10n.taskViewMe).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
                 }
                 .padding(.horizontal, phone ? 14 : 9).frame(height: phone ? 44 : 28)
                 .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -229,7 +229,7 @@ struct QuickAddCard: View {
 
     private func teamChip(_ name: String?, _ teams: [TaskTeam], _ p: Palette) -> some View {
         Menu {
-            Button("No team") {
+            Button(L10n.quickAddNoTeam) {
                 teamOverride = .some(nil)
                 if audience == .team { audience = .private; audienceTeam = nil }
             }

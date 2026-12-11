@@ -476,9 +476,9 @@ struct TaskSheet: View {
                 Button { if let d = timeDraft { timeDraft = nil; setTime(Self.clock.string(from: d)) } } label: {
                     Icon("check", 14, p.accent.color).frame(width: 30, height: 30)
                 }
-                .buttonStyle(.plain).accessibilityLabel("Set time").help("Set time")
+                .buttonStyle(.plain).accessibilityLabel(L10n.taskDetailSetTime).help(L10n.taskDetailSetTime)
                 Button { timeDraft = nil } label: { Icon("x", 14, p.textMuted.color).frame(width: 30, height: 30) }
-                    .buttonStyle(.plain).accessibilityLabel("Cancel").help("Cancel")
+                    .buttonStyle(.plain).accessibilityLabel(L10n.commonCancel).help(L10n.commonCancel)
             }
         } else {
             HStack(spacing: 30) {

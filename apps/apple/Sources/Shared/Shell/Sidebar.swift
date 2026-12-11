@@ -103,7 +103,7 @@ struct NotesPanel: View {
                         let favourites = shell.favouriteIds(session).compactMap { id in tree.pages.first { $0.id == id } }
                         if !favourites.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                GroupHeading(title: "Favourites", icon: nil, open: shell.favouritesOpen, plus: nil) {
+                                GroupHeading(title: L10n.sidebarFavourites, icon: nil, open: shell.favouritesOpen, plus: nil) {
                                     shell.favouritesOpen.toggle()
                                 }
                                 .treeDnD(drag: nil, target: .favourites)
@@ -125,16 +125,16 @@ struct NotesPanel: View {
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             let canEdit = session.canEditTree || session.preview
-                            GroupHeading(title: "Sections", icon: nil, open: shell.sectionsOpen,
+                            GroupHeading(title: L10n.sidebarSections, icon: nil, open: shell.sectionsOpen,
                                          plus: canEdit ? { shell.newSection(in: notebook.id, parent: nil, session) } : nil,
                                          plusLabel: "New section") { shell.sectionsOpen.toggle() }
                             if shell.sectionsOpen {
                                 let sections = index.sections(in: notebook)
                                 if sections.isEmpty {
                                     HStack(spacing: 4) {
-                                        Text("No sections yet.").foregroundStyle(p.textMuted.color)
+                                        Text(L10n.sidebarNoSectionsYet).foregroundStyle(p.textMuted.color)
                                         if canEdit {
-                                            Button { shell.newSection(in: notebook.id, parent: nil, session) } label: { Text("Add one").foregroundStyle(p.accent.color).fontWeight(.medium) }
+                                            Button { shell.newSection(in: notebook.id, parent: nil, session) } label: { Text(L10n.sidebarAddOne).foregroundStyle(p.accent.color).fontWeight(.medium) }
                                                 .buttonStyle(.plain)
                                         }
                                     }
@@ -149,7 +149,7 @@ struct NotesPanel: View {
                         HStack(spacing: 4) {
                             Text("No notebooks yet.").foregroundStyle(p.textMuted.color)
                             if session.preview || session.workspace?.role != "viewer" {
-                                Button { shell.newNotebook(session) } label: { Text("Create one").foregroundStyle(p.accent.color).fontWeight(.medium) }
+                                Button { shell.newNotebook(session) } label: { Text(L10n.sidebarCreateOne).foregroundStyle(p.accent.color).fontWeight(.medium) }
                                     .buttonStyle(.plain)
                             }
                         }
@@ -359,10 +359,10 @@ struct SectionNode: View {
                 } else if showActions {
                     Button { shell.newPage(in: section.id, session) } label: { Icon("plus", 14, p.text2.color).frame(width: 22, height: 22) }
                         .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
-                        .help("New page").accessibilityLabel("New page")
+                        .help(L10n.sidebarNewPage).accessibilityLabel(L10n.sidebarNewPage)
                     Button { shell.menu = .section(section.id) } label: { Icon("ellipsis", 14, p.text2.color).frame(width: 22, height: 22) }
                         .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
-                        .help("Section options").accessibilityLabel("Section options")
+                        .help(L10n.sidebarSectionOptions).accessibilityLabel(L10n.sidebarSectionOptions)
                 } else if !folded && !pages.isEmpty {
                     Text("\(pages.count)").font(.web(11)).foregroundStyle(p.textMuted.color).opacity(0.8)
                         .accessibilityLabel("\(pages.count) pages")
@@ -501,7 +501,7 @@ struct PageRowView: View {
             } else if hovering || shell.menu == .pageRow(page.id) {
                 Button { shell.menu = .pageRow(page.id) } label: { Icon("ellipsis", 14, p.text2.color).frame(width: 22, height: 22) }
                     .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
-                    .help("Page options").accessibilityLabel("Page options")
+                    .help(L10n.sidebarPageOptions).accessibilityLabel(L10n.sidebarPageOptions)
             } else if count > 0 {
                 HStack(spacing: 3) {
                     Icon("circle-check", 11, p.textMuted.color)

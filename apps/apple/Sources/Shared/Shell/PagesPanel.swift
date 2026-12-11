@@ -65,11 +65,11 @@ struct PagesPanel: View {
                         Icon("arrow-down-up", 15, p.text2.color).frame(width: 24, height: 24).contentShape(Rectangle())
                     }
                     .plainMenu().fixedSize()
-                    .help("Sort pages").accessibilityLabel("Sort pages")
+                    .help(L10n.sidebarSortPages).accessibilityLabel(L10n.sidebarSortPages)
                     if canEdit {
                         Button { shell.newPage(in: section.id, session) } label: { Icon("file-plus", 15, p.text2.color).frame(width: 24, height: 24) }
                             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                            .help("New page").accessibilityLabel("New page")
+                            .help(L10n.sidebarNewPage).accessibilityLabel(L10n.sidebarNewPage)
                     }
                 }
             }
@@ -90,12 +90,12 @@ struct PagesPanel: View {
                         }
                         if pages.isEmpty && subs.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("No pages in this section yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                                Text(L10n.sidebarNoPagesYet).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                                 if canEdit {
                                     Button { shell.newPage(in: section.id, session) } label: {
                                         HStack(spacing: 6) {
                                             Icon("plus", 14, p.text.color)
-                                            Text("New page").font(.web(13, 500)).foregroundStyle(p.text.color)
+                                            Text(L10n.sidebarNewPage).font(.web(13, 500)).foregroundStyle(p.text.color)
                                         }
                                         .padding(.horizontal, 10).frame(height: 28)
                                         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(p.border.color, lineWidth: 1))
