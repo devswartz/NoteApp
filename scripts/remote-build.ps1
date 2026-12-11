@@ -67,7 +67,7 @@ function Say([string]$m) { Write-Host "[remote-build] $m" }
 
 function Invoke-Native([string]$exe, [string[]]$argv) {
   Say "> $exe $($argv -join ' ')"
-  & $exe @argv
+  & $exe @argv | Out-Host
   if ($LASTEXITCODE -ne 0) { throw "$exe exited with $LASTEXITCODE" }
 }
 
@@ -107,7 +107,7 @@ function Update-Notices([string]$root) {
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Say 'node not found: skipping third-party notices'; return }
   Push-Location $root
   try {
-    & node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+    & node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json | Out-Host
     if ($LASTEXITCODE -ne 0) { Say "WARNING: scripts/notices.mjs exited with $LASTEXITCODE (licence check?) - continuing" }
   } finally { Pop-Location }
 }
@@ -128,10 +128,10 @@ function Invoke-Mode([string]$root, [string]$mode) {
     }
     'unit' {
       $failed = @()
-      & dotnet test "$app\Notivelo.Windows.Tests\Notivelo.Windows.Tests.csproj" -c Release @f
+      & dotnet test "$app\Notivelo.Windows.Tests\Notivelo.Windows.Tests.csproj" -c Release @f | Out-Host
       if ($LASTEXITCODE -ne 0) { $failed += 'Notivelo.Windows.Tests' }
       $env:NV_CORPUS_DIR = Join-Path $root 'tests\corpus'
-      & dotnet test "$root\target\windows\NotiveloCore\Tests\Notivelo.Core.Tests" -c Release @f
+      & dotnet test "$root\target\windows\NotiveloCore\Tests\Notivelo.Core.Tests" -c Release @f | Out-Host
       if ($LASTEXITCODE -ne 0) { $failed += 'Notivelo.Core.Tests' }
       if ($failed) { throw "failed: $($failed -join ', ')" }
     }
@@ -296,7 +296,7 @@ function Test-Ssh([string]$name) {
 
 function Invoke-Here {
   if ($Branch) {
-    & $PSCommandPath -Mode $Mode -Checkout "refs/heads/$Branch" -BuildRoot $BuildRoot -Filter $Filter
+    & $PSCommandPath -Mode $Mode -Checkout "refs/heads/$Branch" -BuildRoot $BuildRoot -Filter $Filter | Out-Host
     return $LASTEXITCODE
   }
   # Your own checkout, as it is (uncommitted changes included).
