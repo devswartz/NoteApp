@@ -54,10 +54,43 @@ final class MacBoxView: NSTextView, EditorTarget {
     var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
         if !chrome, let menu = onContextMenu?(self, event) { return menu }
+        // Right-click on a picture selects it, and the menu offers its description (alt text), as the web's image bar.
+        let point = convert(event.locationInWindow, from: nil)
+        if editor != nil, isEditable, let m = mediaItem(at: point), m.kind == .image, selectedMedia?.offset != m.offset { selectMedia(m) }
         guard let menu = super.menu(for: event) else { return nil }
         stripAttributeItems(menu)
         if editor != nil, isEditable { routeLinkItems(menu) }
+        if editor != nil, isEditable, let m = selectedMedia, m.kind == .image {
+            let item = NSMenuItem(title: L10n.imageAltMenu, action: #selector(_nvEditAlt(_:)), keyEquivalent: "")
+            item.target = self
+            menu.insertItem(item, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         return menu
+    }
+
+    /// The selected picture's description for screen readers (`setImageAlt`, the web's `ImageBar`).
+    @objc private func _nvEditAlt(_ sender: Any?) {
+        guard let m = selectedMedia, m.kind == .image else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.imageAltTitle
+        alert.informativeText = L10n.imageAltHint
+        let field = NSTextField(string: m.name)
+        field.placeholderString = L10n.imageAltPlaceholder
+        field.frame = CGRect(x: 0, y: 0, width: 320, height: 24)
+        field.setAccessibilityLabel(L10n.imageAltTitle)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L10n.commonSave)
+        alert.addButton(withTitle: L10n.commonCancel)
+        alert.window.initialFirstResponder = field
+        let offset = m.offset
+        let done: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            // The picture may have lost the selection while the sheet was up.
+            if let again = self.rendering.media.first(where: { $0.offset == offset && $0.kind == .image }) { self.selectMedia(again) }
+            self.runCommand("setImageAlt", ["alt": field.stringValue])
+        }
+        if let window { alert.beginSheetModal(for: window, completionHandler: done) } else { done(alert.runModal()) }
     }
 
     /// AppKit's Font and Writing Direction submenus change the text view's attributes, which the engine owns and redraws

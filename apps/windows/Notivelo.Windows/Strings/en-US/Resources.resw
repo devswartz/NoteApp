@@ -48,6 +48,7 @@
   <data name="common_cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="common_close" xml:space="preserve"><value>Close</value></data>
   <data name="common_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="common_save" xml:space="preserve"><value>Save</value></data>
   <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
   <data name="find_count" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="find_done" xml:space="preserve"><value>Done</value></data>
@@ -55,6 +56,10 @@
   <data name="find_next" xml:space="preserve"><value>Next match</value></data>
   <data name="find_noMatches" xml:space="preserve"><value>No matches</value></data>
   <data name="find_previous" xml:space="preserve"><value>Previous match</value></data>
+  <data name="imageAlt_hint" xml:space="preserve"><value>Describe the image for people who can’t see it. Screen readers read this out.</value></data>
+  <data name="imageAlt_menu" xml:space="preserve"><value>Alt Text…</value></data>
+  <data name="imageAlt_placeholder" xml:space="preserve"><value>Describe the image for people who can't see it</value></data>
+  <data name="imageAlt_title" xml:space="preserve"><value>Alt text</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="inbox_clearRead" xml:space="preserve"><value>Clear read</value></data>
   <data name="inbox_dismiss" xml:space="preserve"><value>Dismiss</value></data>

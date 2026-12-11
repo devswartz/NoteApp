@@ -58,6 +58,7 @@ enum L10n {
     static var commonCancel: String { NSLocalizedString("common.cancel", value: "Cancel", comment: "") }
     static var commonClose: String { NSLocalizedString("common.close", value: "Close", comment: "") }
     static var commonOk: String { NSLocalizedString("common.ok", value: "OK", comment: "") }
+    static var commonSave: String { NSLocalizedString("common.save", value: "Save", comment: "") }
     static var exportSaveFailed: String { NSLocalizedString("export.saveFailed", value: "Couldn’t save the file", comment: "") }
     static func findCount(current: CustomStringConvertible, total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("find.count", value: "%1$@ of %2$@", comment: ""), current.description, total.description)
@@ -67,6 +68,10 @@ enum L10n {
     static var findNext: String { NSLocalizedString("find.next", value: "Next match", comment: "") }
     static var findNoMatches: String { NSLocalizedString("find.noMatches", value: "No matches", comment: "") }
     static var findPrevious: String { NSLocalizedString("find.previous", value: "Previous match", comment: "") }
+    static var imageAltHint: String { NSLocalizedString("imageAlt.hint", value: "Describe the image for people who can’t see it. Screen readers read this out.", comment: "") }
+    static var imageAltMenu: String { NSLocalizedString("imageAlt.menu", value: "Alt Text…", comment: "") }
+    static var imageAltPlaceholder: String { NSLocalizedString("imageAlt.placeholder", value: "Describe the image for people who can't see it", comment: "") }
+    static var imageAltTitle: String { NSLocalizedString("imageAlt.title", value: "Alt text", comment: "") }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
     static var inboxClearRead: String { NSLocalizedString("inbox.clearRead", value: "Clear read", comment: "") }
     static var inboxDismiss: String { NSLocalizedString("inbox.dismiss", value: "Dismiss", comment: "") }

@@ -947,7 +947,7 @@ final class BoxTextView: UIView, UITextInput {
 
     /// The system edit menu (Cut, Copy, Paste, Select All, …: whatever `canPerformAction` allows) over the selection or caret.
     private lazy var editMenu: UIEditMenuInteraction = {
-        let i = UIEditMenuInteraction(delegate: nil)
+        let i = UIEditMenuInteraction(delegate: self)
         addInteraction(i)
         return i
     }()
@@ -2000,5 +2000,38 @@ final class TracingTokenizer: UITextInputStringTokenizer {
         let r = super.rangeEnclosingPosition(position, with: granularity, inDirection: direction)
         log?("tok.enc(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(o(r))")
         return r
+    }
+}
+
+
+// MARK: Alt text
+
+extension BoxTextView: UIEditMenuInteractionDelegate {
+    /// With a picture selected, the edit menu offers its description (alt text), as the web's image bar.
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard editor != nil, let m = selectedMedia, m.kind == .image else { return UIMenu(children: suggestedActions) }
+        let alt = UIAction(title: L10n.imageAltMenu) { [weak self] _ in self?.editAlt(m) }
+        return UIMenu(children: [alt] + suggestedActions)
+    }
+
+    private func editAlt(_ m: BoxMedia) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var top = window?.rootViewController ?? scenes.first?.windows.first?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        guard let top else { return }
+        let alert = UIAlertController(title: L10n.imageAltTitle, message: L10n.imageAltHint, preferredStyle: .alert)
+        alert.addTextField { f in
+            f.text = m.name
+            f.placeholder = L10n.imageAltPlaceholder
+        }
+        let offset = m.offset
+        alert.addAction(UIAlertAction(title: L10n.commonCancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: L10n.commonSave, style: .default) { [weak self, weak alert] _ in
+            guard let self, let text = alert?.textFields?.first?.text else { return }
+            if let again = self.rendering.media.first(where: { $0.offset == offset && $0.kind == .image }) { self.selectMedia(again) }
+            self.runCommand("setImageAlt", ["alt": text])
+        })
+        top.present(alert, animated: true)
     }
 }

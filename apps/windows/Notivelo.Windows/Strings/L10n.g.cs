@@ -68,6 +68,7 @@ public static class L10n
     public static string CommonCancel => Get("common_cancel", "Cancel");
     public static string CommonClose => Get("common_close", "Close");
     public static string CommonOk => Get("common_ok", "OK");
+    public static string CommonSave => Get("common_save", "Save");
     public static string ExportSaveFailed => Get("export_saveFailed", "Couldn’t save the file");
     public static string FindCount(object current, object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("find_count", "{0} of {1}"), current, total);
     public static string FindDone => Get("find_done", "Done");
@@ -75,6 +76,10 @@ public static class L10n
     public static string FindNext => Get("find_next", "Next match");
     public static string FindNoMatches => Get("find_noMatches", "No matches");
     public static string FindPrevious => Get("find_previous", "Previous match");
+    public static string ImageAltHint => Get("imageAlt_hint", "Describe the image for people who can’t see it. Screen readers read this out.");
+    public static string ImageAltMenu => Get("imageAlt_menu", "Alt Text…");
+    public static string ImageAltPlaceholder => Get("imageAlt_placeholder", "Describe the image for people who can't see it");
+    public static string ImageAltTitle => Get("imageAlt_title", "Alt text");
     public static string InboxAllCaughtUp => Get("inbox_allCaughtUp", "You’re all caught up.");
     public static string InboxClearRead => Get("inbox_clearRead", "Clear read");
     public static string InboxDismiss => Get("inbox_dismiss", "Dismiss");

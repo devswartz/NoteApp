@@ -44,6 +44,7 @@
     <string name="common_cancel" formatted="false">Cancel</string>
     <string name="common_close" formatted="false">Close</string>
     <string name="common_ok" formatted="false">OK</string>
+    <string name="common_save" formatted="false">Save</string>
     <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
     <string name="find_count">%1$s of %2$s</string>
     <string name="find_done" formatted="false">Done</string>
@@ -51,6 +52,10 @@
     <string name="find_next" formatted="false">Next match</string>
     <string name="find_noMatches" formatted="false">No matches</string>
     <string name="find_previous" formatted="false">Previous match</string>
+    <string name="imageAlt_hint" formatted="false">Describe the image for people who can’t see it. Screen readers read this out.</string>
+    <string name="imageAlt_menu" formatted="false">Alt Text…</string>
+    <string name="imageAlt_placeholder" formatted="false">Describe the image for people who can\'t see it</string>
+    <string name="imageAlt_title" formatted="false">Alt text</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
     <string name="inbox_clearRead" formatted="false">Clear read</string>
     <string name="inbox_dismiss" formatted="false">Dismiss</string>

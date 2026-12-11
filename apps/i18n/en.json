@@ -273,5 +273,10 @@
   "find.done": "Done",
   "menu.findInPage": "Find in Page…",
   "menu.findNext": "Find Next",
-  "menu.findPrevious": "Find Previous"
+  "menu.findPrevious": "Find Previous",
+  "imageAlt.menu": "Alt Text…",
+  "imageAlt.title": "Alt text",
+  "imageAlt.hint": "Describe the image for people who can’t see it. Screen readers read this out.",
+  "imageAlt.placeholder": "Describe the image for people who can't see it",
+  "common.save": "Save"
 }
