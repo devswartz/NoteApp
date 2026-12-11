@@ -119,8 +119,8 @@ object CalendarGrid {
     /** The cursor value for showing [d]: today is stored as none (as the web drops `?d=`). */
     fun cursorFor(d: LocalDate, today: LocalDate): String? = if (d == today) null else d.toString()
 
-    /** "9:30" for 09:30 (the web's `formatTime`, 24-hour without the leading zero). */
-    fun time(t: String?): String? = t?.takeIf { it.length >= 4 }?.let { if (it.startsWith("0") && it.length == 5) it.substring(1) else it }
+    /** A chip's time in the locale's format (the web's `formatTime`): "9:30 AM" in the US, "09:30" in the UK. */
+    fun time(t: String?, locale: java.util.Locale = java.util.Locale.getDefault()): String? = t?.takeIf { it.length >= 4 }?.let { Due.time(it, locale) }
 
     /** A month chip list shows this many, then "+N more". */
     const val MONTH_LIMIT = 4

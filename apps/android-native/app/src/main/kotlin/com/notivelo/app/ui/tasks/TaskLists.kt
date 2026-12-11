@@ -137,7 +137,7 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
                     val parent = t.parentId?.let { pid -> state.tasks.firstOrNull { it.id == pid } }
                     val shift = if (order != null) 22.dp else 0.dp // under the row's text, past the handle
                     if (parent != null) Box(Modifier.padding(start = shift)) { ParentLink(parent) { actions.openTask(parent.id) } }
-                    val subs = TaskModelRules.openSubtasks(state.tasks, t.id)
+                    val subs = TaskModelRules.subtasksUnder(state.tasks, t.id)
                     if (subs.isNotEmpty()) {
                         val open = t.id in openSubs
                         Box(Modifier.padding(start = shift)) { SubtaskFold(subs.size, open) { openSubs = if (open) openSubs - t.id else openSubs + t.id } }
@@ -164,7 +164,7 @@ private fun ParentLink(parent: Task, onClick: () -> Unit) {
     }
 }
 
-/** "▸ 3 subtasks": a parent's open subtasks, folded until tapped. */
+/** "▸ 3 subtasks": a parent's subtasks (finished ones too), folded until tapped. */
 @Composable
 private fun SubtaskFold(n: Int, open: Boolean, onClick: () -> Unit) {
     val p = pal()

@@ -21,6 +21,8 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var appearancePagesPanel: String { NSLocalizedString("appearance.pagesPanel", value: "Show pages in a separate panel", comment: "") }
+    static var appearancePagesPanelDetail: String { NSLocalizedString("appearance.pagesPanelDetail", value: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.", comment: "") }
     static var catchUpFollow: String { NSLocalizedString("catchUp.follow", value: "Follow", comment: "") }
     static var catchUpFollowed: String { NSLocalizedString("catchUp.followed", value: "Followed notebooks", comment: "") }
     static var catchUpFollowedDetail: String { NSLocalizedString("catchUp.followedDetail", value: "How much each shared notebook tells you", comment: "") }
@@ -48,6 +50,10 @@ enum L10n {
     static func checkEmailSent(email: CustomStringConvertible, appName: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("checkEmail.sent", value: "We sent a 6-digit code and a link to %1$@. Type the code here, or open the link, to start using %2$@.", comment: ""), email.description, appName.description)
     }
+    static var commonCancel: String { NSLocalizedString("common.cancel", value: "Cancel", comment: "") }
+    static var commonClose: String { NSLocalizedString("common.close", value: "Close", comment: "") }
+    static var commonOk: String { NSLocalizedString("common.ok", value: "OK", comment: "") }
+    static var exportSaveFailed: String { NSLocalizedString("export.saveFailed", value: "Couldn’t save the file", comment: "") }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
     static var inboxClearRead: String { NSLocalizedString("inbox.clearRead", value: "Clear read", comment: "") }
     static var inboxDismiss: String { NSLocalizedString("inbox.dismiss", value: "Dismiss", comment: "") }
@@ -95,6 +101,15 @@ enum L10n {
     static func printoutPages(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("printout.pages", value: "Printout · %1$@ pages", comment: ""), count.description)
     }
+    static var quickAddKeyHint: String { NSLocalizedString("quickAdd.keyHint", value: "↵ add · ⌘↵ add another", comment: "") }
+    static var quickAddNoTeam: String { NSLocalizedString("quickAdd.noTeam", value: "No team", comment: "") }
+    static var quickAddPickDate: String { NSLocalizedString("quickAdd.pickDate", value: "Pick a date…", comment: "") }
+    static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
+    static var railAccount: String { NSLocalizedString("rail.account", value: "Account and settings", comment: "") }
+    static var railHideSidebar: String { NSLocalizedString("rail.hideSidebar", value: "Hide sidebar", comment: "") }
+    static var railNotifications: String { NSLocalizedString("rail.notifications", value: "Notifications", comment: "") }
+    static var railSearch: String { NSLocalizedString("rail.search", value: "Search", comment: "") }
+    static var railShowSidebar: String { NSLocalizedString("rail.showSidebar", value: "Show sidebar", comment: "") }
     static var ribbonBlockType: String { NSLocalizedString("ribbon.blockType", value: "Block type", comment: "") }
     static var ribbonCodeLanguage: String { NSLocalizedString("ribbon.codeLanguage", value: "Code language", comment: "") }
     static var ribbonCollapse: String { NSLocalizedString("ribbon.collapse", value: "Collapse the ribbon", comment: "") }
@@ -158,11 +173,22 @@ enum L10n {
     static var shortcutsUndo: String { NSLocalizedString("shortcuts.undo", value: "Undo", comment: "") }
     static var shortcutsZoomInDrawing: String { NSLocalizedString("shortcuts.zoomInDrawing", value: "Zoom in (drawing)", comment: "") }
     static var shortcutsZoomOutDrawing: String { NSLocalizedString("shortcuts.zoomOutDrawing", value: "Zoom out (drawing)", comment: "") }
+    static var sidebarAddOne: String { NSLocalizedString("sidebar.addOne", value: "Add one", comment: "") }
+    static var sidebarCreateOne: String { NSLocalizedString("sidebar.createOne", value: "Create one", comment: "") }
+    static var sidebarFavourites: String { NSLocalizedString("sidebar.favourites", value: "Favourites", comment: "") }
+    static var sidebarNewPage: String { NSLocalizedString("sidebar.newPage", value: "New page", comment: "") }
+    static var sidebarNoPagesYet: String { NSLocalizedString("sidebar.noPagesYet", value: "No pages in this section yet.", comment: "") }
+    static var sidebarNoSectionsYet: String { NSLocalizedString("sidebar.noSectionsYet", value: "No sections yet.", comment: "") }
+    static var sidebarPageOptions: String { NSLocalizedString("sidebar.pageOptions", value: "Page options", comment: "") }
+    static var sidebarSectionOptions: String { NSLocalizedString("sidebar.sectionOptions", value: "Section options", comment: "") }
+    static var sidebarSections: String { NSLocalizedString("sidebar.sections", value: "Sections", comment: "") }
+    static var sidebarSortPages: String { NSLocalizedString("sidebar.sortPages", value: "Sort pages", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
+    static var taskDetailSetTime: String { NSLocalizedString("taskDetail.setTime", value: "Set time", comment: "") }
     static var taskRowAddTags: String { NSLocalizedString("taskRow.addTags", value: "Add tags", comment: "") }
     static var taskRowAssign: String { NSLocalizedString("taskRow.assign", value: "Assign", comment: "") }
     static func taskRowAssignedNamed(name: CustomStringConvertible) -> String {

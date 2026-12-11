@@ -867,7 +867,7 @@ internal sealed partial class BoxTextView : UserControl
                 {
                     ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
                     ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
-                    DrawEmoji(ds, d.Text ?? "", new Rect(d.Rect.X + 12, d.Rect.Y + 12, 28, 28));
+                    DrawEmoji(ds, d.Text ?? "", new Rect(d.Rect.X + 12, d.Rect.Y + CalloutPad, 28, 28)); // CalloutPad: 0 on rule lines, so the emoji stays inside the one-line callout
                     break;
                 }
                 case DecoKind.Quote: ds.FillRectangle(d.Rect, C("BorderStrong")); break;

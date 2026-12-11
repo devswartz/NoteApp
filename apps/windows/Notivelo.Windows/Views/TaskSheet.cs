@@ -101,7 +101,8 @@ internal sealed class TaskSheet
         body.Children.Add(Prop("tag", "Tags", _tags, "task-sheet-tags"));
         body.Children.Add(Prop("calendar-days", "Due date", _dueBtn, "task-sheet-due"));
 
-        _time.ClockIdentifier = "24HourClock"; _time.MinuteIncrement = 5; _time.SelectedTime = null; _time.MinWidth = 150;
+        // the clock follows the region settings (12- or 24-hour), as the web's time input follows the locale
+        _time.MinuteIncrement = 5; _time.SelectedTime = null; _time.MinWidth = 150;
         AutomationProperties.SetName(_time, "Time");
         _clearTime.Style = Ui.Style("GhostButtonStyle"); _clearTime.Width = 28; _clearTime.Height = 28; _clearTime.CornerRadius = new CornerRadius(6);
         _clearTime.Content = new Icon("x", 13, B("TextMuted"));
@@ -385,8 +386,10 @@ internal sealed class TaskSheet
         if (sig == _subsSig) return;
         _subsSig = sig;
         _subsList.Children.Clear();
-        _subsAdd.Visibility = d.ParentId is null ? Visibility.Visible : Visibility.Collapsed;
-        if (d.ParentId is not null) return;
+        // as the web: no add field for someone who can't edit, and no section at all when they can't and there are none
+        _subsAdd.Visibility = d.ParentId is null && d.Editable ? Visibility.Visible : Visibility.Collapsed;
+        _subs.Visibility = d.ParentId is null && (subs.Count > 0 || d.Editable) ? Visibility.Visible : Visibility.Collapsed;
+        if (d.ParentId is not null || _subs.Visibility == Visibility.Collapsed) return;
         var done = subs.Count(s => s.Done);
         var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 22 };
         head.Children.Add(new Icon("list-checks", 15, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });

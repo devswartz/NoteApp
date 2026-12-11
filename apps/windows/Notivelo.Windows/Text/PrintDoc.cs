@@ -160,7 +160,7 @@ public static class PrintFormat
         culture ??= CultureInfo.CurrentCulture;
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return date;
         var day = d.Year == today.Year ? d.ToString("d MMM", culture) : d.ToString("d MMM yyyy", culture);
-        return string.IsNullOrEmpty(time) ? day : day + " " + time;
+        return string.IsNullOrEmpty(time) ? day : day + " " + Notivelo.Windows.Data.TaskLogic.FormatTime(time, culture);
     }
 
     /// <summary>due · assignee · P1 (priority only above "none", which is 4 in the core; 0 is none too).</summary>

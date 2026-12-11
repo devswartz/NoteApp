@@ -295,7 +295,7 @@ struct PageScreen: View {
     @ViewBuilder
     private func content(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         if let meta, meta.locked, !session.locksOpen {
-            UnlockPrompt(palette: palette)
+            UnlockPrompt(palette: palette, title: meta.title) { shell.openSettings("security") }
         } else if let snapshot {
             let title = meta?.title ?? snapshot.title
             let edited = meta.map { "Edited \(Due.ago($0.updatedAt))" + (session.preview ? " by you" : "") } ?? "Edited just now by you"

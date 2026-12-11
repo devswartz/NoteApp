@@ -27,6 +27,11 @@ struct QuickAddCard: View {
     @State private var dueOverride: String?
     @State private var dueCleared = false
     @State private var priorityOverride: UInt8?
+    /// The assignee picked from its chip (`.some(nil)`: Unassigned), the team picked, and tags ticked (names), over the line's.
+    @State private var assigneeOverride: String??
+    @State private var teamOverride: String??
+    @State private var tagPicks: [String] = []
+    @State private var pickingDate = false
     /// A standalone task's workspace when picked here (else: the single workspace chip on, or the default workspace).
     @State private var wsPick: String?
     /// Who sees a standalone task: you and the assignee (the default), a Team, or everyone in the workspace.
@@ -46,7 +51,7 @@ struct QuickAddCard: View {
         let mentioned: WorkspaceMember? = q.assignee.flatMap { m in
             resolveMember(mention: m, members: people, me: me?.id ?? "").flatMap { id in people.first { $0.id == id } }
         }
-        let typedTeam: String? = audience == .team ? audienceTeam : q.team.flatMap { t in resolveTeam(text: t, teams: teamList) }
+        let typedTeam: String? = audience == .team ? audienceTeam : (teamOverride ?? q.team.flatMap { t in resolveTeam(text: t, teams: teamList) })
         let teamName: String? = typedTeam.flatMap { id in teamList.first { $0.id == id }?.name }
         let pageTitle = seed.pageId.flatMap { id in session.shownTree?.pages.first { $0.id == id }?.title }
         let ready = !q.title.trimmingCharacters(in: .whitespaces).isEmpty && !busy
@@ -72,21 +77,9 @@ struct QuickAddCard: View {
             FlowLayout(spacing: 6, lineSpacing: 6) {
                 dueChip(due, time: q.dueTime, p)
                 priorityChip(priority, p)
-                if let mentioned {
-                    chip("user-round", mentioned.id == me?.id ? "Me" : mentioned.name, active: true, p)
-                } else if let me, q.assignee == nil {
-                    HStack(spacing: 6) {
-                        AvatarView(name: me.name, color: PlatformColor(css: me.color), size: 14)
-                        Text("Me").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
-                    }
-                    .padding(.horizontal, phone ? 14 : 9).frame(height: phone ? 44 : 28)
-                    .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
-                } else {
-                    chip("user-round", "Unassigned", active: false, p)
-                }
-                chip("users", teamName ?? "Team", active: teamName != nil, p)
-                chip("tag", q.tags.isEmpty ? "Tags" : q.tags.joined(separator: ", "), active: !q.tags.isEmpty, p)
+                assigneeChip(mentioned: mentioned, me: me, people: people, typed: q.assignee != nil, p)
+                teamChip(teamName, teamList, p)
+                tagsChip(q.tags, p)
                 if let rule = q.recurrence {
                     chip("repeat", describeRecurrence(rule: rule, dueDate: due), active: true, p)
                 }
@@ -115,6 +108,11 @@ struct QuickAddCard: View {
                 .buttonStyle(.plain)
                 .disabled(!ready)
                 .opacity(ready ? 1 : 0.5)
+            }
+            .overlay(alignment: .leading) {
+                if !phone {
+                    Text(L10n.quickAddKeyHint).font(.web(12)).foregroundStyle(p.textMuted.color)
+                }
             }
             .padding(.top, 12)
             .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
@@ -169,13 +167,112 @@ struct QuickAddCard: View {
         return Menu {
             Button("Today") { setDue(SessionModel.dayString(today)) }
             Button("Tomorrow") { setDue(SessionModel.dayString(cal.date(byAdding: .day, value: 1, to: today) ?? today)) }
+            Button(L10n.quickAddThisWeekend) { setDue(SessionModel.dayString(Self.weekend(today))) }
             Button("Next week") { setDue(SessionModel.dayString(nextMonday)) }
+            Button(L10n.quickAddPickDate) { pickingDate = true }
+            Divider()
             Button("No date") { dueCleared = true; dueOverride = nil }
         } label: {
             chipLabel("calendar-days", label, active: due != nil, p)
         }
         .plainMenu()
         .fixedSize()
+        .popover(isPresented: $pickingDate) {
+            DatePicker("Due date", selection: Binding(
+                get: { due.flatMap { Due.date($0) } ?? Date() },
+                set: { d in setDue(SessionModel.dayString(d)); pickingDate = false }
+            ), displayedComponents: .date)
+            .datePickerStyle(.graphical).labelsHidden()
+            .padding(12)
+        }
+    }
+
+    /// This weekend: the coming Saturday (today when it is Saturday or Sunday), as the web DueMenu.
+    static func weekend(_ today: Date) -> Date {
+        let cal = Calendar.current
+        let wd = cal.component(.weekday, from: today)
+        if wd == 7 || wd == 1 { return today }
+        return cal.date(byAdding: .day, value: 7 - wd, to: today) ?? today
+    }
+
+    /// Assignee: Me (the default), a person named with @ in the line, or one picked here; Unassigned.
+    private func assigneeChip(mentioned: WorkspaceMember?, me: User?, people: [WorkspaceMember], typed: Bool, _ p: Palette) -> some View {
+        let picked: WorkspaceMember? = assigneeOverride.flatMap { id in id.flatMap { i in people.first { $0.id == i } } }
+        let unassigned = assigneeOverride == .some(nil) || (assigneeOverride == nil && mentioned == nil && typed)
+        let who = picked ?? (assigneeOverride == nil ? mentioned : nil)
+        return Menu {
+            if let me { Button(L10n.taskViewMe) { assigneeOverride = .some(me.id) } }
+            Button(L10n.taskViewUnassigned) { assigneeOverride = .some(nil) }
+            Divider()
+            ForEach(people.filter { $0.id != me?.id }, id: \.id) { m in
+                Button(m.name) { assigneeOverride = .some(m.id) }
+            }
+        } label: {
+            if let who, who.id != me?.id {
+                chipLabel("user-round", who.name, active: true, p)
+            } else if unassigned {
+                chipLabel("user-round", "Unassigned", active: false, p)
+            } else {
+                HStack(spacing: 6) {
+                    AvatarView(name: me?.name ?? "Me", color: PlatformColor(css: me?.color ?? "#5B5BD6"), size: 14)
+                    Text(L10n.taskViewMe).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                }
+                .padding(.horizontal, phone ? 14 : 9).frame(height: phone ? 44 : 28)
+                .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
+            }
+        }
+        .plainMenu()
+        .fixedSize()
+        .accessibilityLabel("Assignee")
+    }
+
+    private func teamChip(_ name: String?, _ teams: [TaskTeam], _ p: Palette) -> some View {
+        Menu {
+            Button(L10n.quickAddNoTeam) {
+                teamOverride = .some(nil)
+                if audience == .team { audience = .private; audienceTeam = nil }
+            }
+            ForEach(teams, id: \.id) { t in
+                Button(t.name) {
+                    teamOverride = .some(t.id)
+                    if audience == .team { audienceTeam = t.id }
+                }
+            }
+        } label: {
+            chipLabel("users", name ?? "Team", active: name != nil, p)
+        }
+        .plainMenu()
+        .fixedSize()
+        .disabled(teams.isEmpty)
+        .accessibilityLabel("Team")
+    }
+
+    private func tagsChip(_ typed: [String], _ p: Palette) -> some View {
+        let all = Self.mergedTags(typed, tagPicks)
+        return Menu {
+            ForEach(session.tags(in: target), id: \.id) { t in
+                let on = all.contains { $0.caseInsensitiveCompare(t.name) == .orderedSame }
+                Button {
+                    if on { tagPicks.removeAll { $0.caseInsensitiveCompare(t.name) == .orderedSame } } else { tagPicks.append(t.name) }
+                } label: {
+                    if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                }
+            }
+        } label: {
+            chipLabel("tag", all.isEmpty ? "Tags" : all.joined(separator: ", "), active: !all.isEmpty, p)
+        }
+        .plainMenu()
+        .fixedSize()
+        .disabled(session.tags(in: target).isEmpty)
+        .accessibilityLabel("Tags")
+    }
+
+    /// The line's #tags, then the ones ticked in the chip's menu (no repeats).
+    static func mergedTags(_ typed: [String], _ picked: [String]) -> [String] {
+        var out: [String] = []
+        for t in typed + picked where !out.contains(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) { out.append(t) }
+        return out
     }
 
     private func setDue(_ day: String) {
@@ -268,8 +365,11 @@ struct QuickAddCard: View {
                 title += " @" + mention
             }
         }
+        if let picked = assigneeOverride { assignee = picked }
         var teamId: String?
-        if let t = q.team {
+        if let picked = teamOverride {
+            teamId = picked
+        } else if let t = q.team {
             if let id = resolveTeam(text: t, teams: session.teams(in: target)) { teamId = id } else { title += " +" + t }
         }
         if audience == .team, let team = audienceTeam { teamId = team }
@@ -281,7 +381,7 @@ struct QuickAddCard: View {
         let fields = SessionModel.NewTaskFields(
             title: title, description: desc.trimmingCharacters(in: .whitespacesAndNewlines), priority: priorityOverride ?? q.priority ?? 4,
             dueDate: due, dueTime: dueCleared ? nil : q.dueTime, recurrence: q.recurrence, assigneeId: assignee, teamId: teamId,
-            tagNames: q.tags, pageId: seed.pageId, workspaceId: target, audience: audience)
+            tagNames: Self.mergedTags(q.tags, tagPicks), pageId: seed.pageId, workspaceId: target, audience: audience)
         busy = true
         session.addTask(fields) { error in
             busy = false
@@ -296,6 +396,9 @@ struct QuickAddCard: View {
                 dueOverride = nil
                 dueCleared = false
                 priorityOverride = nil
+                assigneeOverride = nil
+                teamOverride = nil
+                tagPicks = []
                 focused = true
             } else {
                 shell.sheet = nil
@@ -358,8 +461,8 @@ extension SessionModel {
     }
 }
 
-private extension View {
-    /// A menu whose label is drawn as given (the chips), on the Mac too.
+extension View {
+    /// A menu whose label is drawn as given (the chips, the bulk bar's buttons), on the Mac too: no system bezel, no chevron.
     @ViewBuilder func plainMenu() -> some View {
         #if os(macOS)
         self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)

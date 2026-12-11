@@ -65,7 +65,7 @@ class ReminderPlanTest {
     }
 
     @Test fun `body says when the task is due`() {
-        assertEquals("Due Today 14:00", ReminderPlan.body(planned("r", 1), LocalDate.of(2026, 12, 1)))
+        assertEquals("Due Today " + com.notivelo.app.data.Due.time("14:00"), ReminderPlan.body(planned("r", 1), LocalDate.of(2026, 12, 1)))
         assertEquals("Reminder", ReminderPlan.body(planned("r", 1).copy(dueDate = null), LocalDate.of(2026, 12, 1)))
     }
 

@@ -72,7 +72,7 @@ enum FileExport {
     #if canImport(UIKit)
     static func present(text: String, title: String) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName(title))
-        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { return }
+        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { return failed(error) }
         share(file: url)
     }
 
@@ -83,8 +83,16 @@ enum FileExport {
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: url)
-        } catch { return }
+        } catch { return failed(error) }
         share(file: url)
+    }
+
+    /// A file that couldn't be written: say so (it was dropped silently before).
+    private static func failed(_ error: Error) {
+        guard let top = topViewController() else { return }
+        let alert = UIAlertController(title: L10n.exportSaveFailed, message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.commonOk, style: .default))
+        top.present(alert, animated: true)
     }
 
     /// The front-most view controller (what a sheet is presented from).
@@ -113,7 +121,7 @@ enum FileExport {
         panel.canCreateDirectories = true
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            try? text.write(to: url, atomically: true, encoding: .utf8)
+            do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { failed(error) }
         }
     }
 
@@ -126,8 +134,13 @@ enum FileExport {
         panel.canCreateDirectories = true
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            try? data.write(to: url)
+            do { try data.write(to: url) } catch { failed(error) }
         }
+    }
+
+    /// A file that couldn't be written: say so (it was dropped silently before).
+    private static func failed(_ error: Error) {
+        DispatchQueue.main.async { NSAlert(error: error).runModal() }
     }
     #endif
 }

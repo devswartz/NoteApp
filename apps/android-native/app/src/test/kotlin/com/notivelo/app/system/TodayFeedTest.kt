@@ -49,7 +49,7 @@ class TodayFeedTest {
     @Test fun `row text and empty lines`() {
         val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today)
         assertEquals("○  T overdue  · Overdue", TodayFeed.rowText(s.items[0], s, today))
-        assertEquals("○  T early  · 09:00", TodayFeed.rowText(s.items[1], s, today))
+        assertEquals("○  T early  · 09:00", TodayFeed.rowText(s.items[1], s, today, java.util.Locale.UK))
         assertEquals("○  T allDay", TodayFeed.rowText(s.items[3], s, today))
         // A snapshot from yesterday: everything on it is overdue now.
         assertEquals("○  T allDay  · Overdue", TodayFeed.rowText(s.items[3], s, today.plusDays(1)))

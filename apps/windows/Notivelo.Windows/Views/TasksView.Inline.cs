@@ -44,7 +44,9 @@ internal sealed partial class TasksView
         if (t.DueLabel is not null || edit)
         {
             var tone = t.DueLabel is null ? B("TextMuted") : TaskParts.ToneBrush(B, t.Tone);
-            var content = t.DueLabel is null ? (FrameworkElement)new Icon("calendar-days", 13, tone) { VerticalAlignment = VerticalAlignment.Center } : TaskParts.IconText("calendar-days", 13, t.DueLabel, 12, tone, tone);
+            // the web's DueChip: the day, then the time in the locale's format
+            var words = t.DueLabel is null ? null : t.DueTime is { Length: > 0 } tm ? t.DueLabel + " " + TaskLogic.FormatTime(tm) : t.DueLabel;
+            var content = words is null ? (FrameworkElement)new Icon("calendar-days", 13, tone) { VerticalAlignment = VerticalAlignment.Center } : TaskParts.IconText("calendar-days", 13, words, 12, tone, tone);
             if (edit)
             {
                 var keepTone = t.DueLabel is not null && t.Tone is DueTone.Overdue or DueTone.Today;   // the web's due-overdue / due-today colours win over the hover accent
@@ -57,6 +59,8 @@ internal sealed partial class TasksView
                 meta.Children.Add(chip);
             }
             else meta.Children.Add(content);
+            // the web's DueChip: a repeating task's date carries the repeat icon
+            if (t.Recurring && t.DueLabel is not null) meta.Children.Add(Indicator("repeat", 11, "Repeats", "task-repeat-" + t.Id));
         }
 
         // priority: the filled flag in its colour; none: an outline flag on hover
@@ -102,6 +106,19 @@ internal sealed partial class TasksView
             else meta.Children.Add(pills);
         }
 
+        // the web's row indicators: the checklist under the task in its note (its count only), a description, and (open tasks) a repeat without a date and a reminder to come
+        if (t.ChecklistTotal > 0)
+        {
+            var all = t.ChecklistDone == t.ChecklistTotal;
+            var chip = TaskParts.IconText("square-check", 12, $"{t.ChecklistDone}/{t.ChecklistTotal}", 12, all ? B("Success") : B("TextMuted"), all ? B("Success") : B("TextMuted"));
+            ToolTipService.SetToolTip(chip, $"Checklist in the note: {t.ChecklistDone} of {t.ChecklistTotal} ticked");
+            AutomationProperties.SetAutomationId(chip, "task-checklist-" + t.Id);
+            meta.Children.Add(chip);
+        }
+        if (t.HasDescription) meta.Children.Add(Indicator("text-align-start", 13, "Has description", "task-desc-" + t.Id));
+        if (!t.Done && t.Recurring && t.DueLabel is null) meta.Children.Add(Indicator("repeat", 12, "Repeats", "task-repeat-" + t.Id));
+        if (!t.Done && t.HasReminder) meta.Children.Add(Indicator("bell", 12, "Has reminder", "task-reminder-" + t.Id));
+
         if (t.WorkspaceName is not null) meta.Children.Add(WorkspaceChips.Label(t.WorkspaceName, B));
 
         // the page the task lives on: a link (also for people who may only view)
@@ -112,6 +129,17 @@ internal sealed partial class TasksView
             else meta.Children.Add(content);
         }
         return meta;
+    }
+
+    /// <summary>A small muted icon in the row's meta line (the web's task-ind), named for screen readers.</summary>
+    private FrameworkElement Indicator(string icon, double size, string name, string id)
+    {
+        var i = new Icon(icon, size, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center };
+        var holder = new Border { Child = i, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        AutomationProperties.SetName(holder, name);
+        AutomationProperties.SetAutomationId(holder, id);
+        ToolTipService.SetToolTip(holder, name);
+        return holder;
     }
 
     /// <summary>The assignee at the row's right end: the avatar opens the assignee menu (people by team, Unassigned); nobody: a dashed circle on hover.</summary>

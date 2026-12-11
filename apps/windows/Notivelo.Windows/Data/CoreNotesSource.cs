@@ -771,7 +771,12 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         if (ws is null || parent is null || title.Length == 0) return null;
         try
         {
-            var made = await _session.CallAsync(c => c.CreateTaskWith(ws, new N.NewTaskInput(title, null, parent.PageId, parentId, false)));
+            // as the web's Subtasks: the line is read as quick add (date, time, priority, @someone); the assignee defaults to the parent's
+            var q = N.NvCore.ParseQuickAdd(title, Today().ToString("yyyy-MM-dd"));
+            var assignee = (q.Assignee is { } m ? N.NvCore.ResolveMember(m, _members, UserId ?? "") : null) ?? parent.AssigneeId;
+            var input = new N.NewTaskInput(q.Title.Trim().Length > 0 ? q.Title.Trim() : title, null, parent.PageId, parentId, false,
+                Priority: q.Priority ?? 4, DueDate: q.DueDate, DueTime: q.DueTime, AssigneeId: assignee);
+            var made = await _session.CallAsync(c => c.CreateTaskWith(ws, input));
             if (!_disposed) { _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
             return null;
         }
@@ -787,7 +792,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     }
 
     public IReadOnlyList<CalendarTask> CalendarTasks(bool everyone) =>
-        (everyone ? Visible() : Mine()).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
+        (everyone ? Visible() : CalendarMine()).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
 
     public IReadOnlyList<CalendarTask> CalendarTasks() =>
         Mine().Where(t => !t.Done).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
@@ -857,14 +862,21 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var (label, tone) = DueText(due, today);
         var page = t.PageId is null ? null : AnyPage(t.PageId)?.Title;
         if (page is null && t.PageId is not null && IsTrashedPage(t.PageId)) page = (_trashed[t.PageId].Length == 0 ? "Untitled" : _trashed[t.PageId]) + " (in Trash)";
-        var teamId = _details.GetValueOrDefault(t.Id)?.TeamId;
+        var full = _details.GetValueOrDefault(t.Id);
+        var teamId = full?.TeamId;
         var team = teamId is null ? null : (_teams.FirstOrDefault(x => x.Id == teamId) ?? _teamsAll.GetValueOrDefault(teamId))?.Name;
         var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? Workspace.UserInitials : _members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } mm ? Initials(mm.Name, mm.Email) : null;
-        return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, false, string.IsNullOrEmpty(page) ? null : page, team,
+        return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, full?.Recurrence is not null, string.IsNullOrEmpty(page) ? null : page, team,
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
             UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
-            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId);
+            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
+            t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime);
     }
+
+    /// <summary>The row's bell (the web's TaskIndicators): a reminder still to come, from the task's reminders when they are loaded, else its reminder time.</summary>
+    private bool HasReminder(string id, N.TaskDetail? full) =>
+        _reminders.TryGetValue(id, out var rs) ? rs.Any(r => r.NextFireAt is not null)
+        : full?.ReminderAt is { } at && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when) && when > DateTimeOffset.Now;
 
     /// <summary>Whether the person may change this task (viewers can't; a locked task can't be changed here).</summary>
     private bool CanEditTask(N.Task t) => !t.Locked && (_workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role ?? "member") != "viewer";
@@ -884,6 +896,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     /// Task model: a dated subtask is listed in its date group too (with "↳ Parent"); undated ones fold under their parent.</summary>
     private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || (NoteTasks.Supported && t.DueDate is not null)) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
     private IEnumerable<N.Task> Mine() => Visible().Where(t => t.AssigneeId == _user.Id);
+    /// <summary>The Calendar's "Mine" (the web's isMine): assigned to me, or unassigned and created by me.</summary>
+    private IEnumerable<N.Task> CalendarMine() => Visible().Where(t => t.AssigneeId == _user.Id || (t.AssigneeId is null && _details.GetValueOrDefault(t.Id)?.CreatedBy == _user.Id));
 
     // ---- images and attachments: the core's upload_file / file_url / download_file (online only; each runs on the core's call queue, off the UI thread) ----
 

@@ -241,21 +241,25 @@ struct BulkBar: View {
         }
         if !fold.contains("due") {
             Menu { dueItems(list) } label: { barLabel(p, "calendar-days", "Due", icons: icons) }
+                .plainMenu().fixedSize()
                 .help(Self.name("Due"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("assign") {
             Menu { assignItems(list) } label: { barLabel(p, "user", "Assign", icons: icons) }
+                .plainMenu().fixedSize()
                 .help(Self.name("Assign"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("priority") {
             Menu { priorityItems(list) } label: { barLabel(p, "flag", "Priority", icons: icons) }
+                .plainMenu().fixedSize()
                 .help(Self.name("Priority"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("tags") {
             Menu { tagItems(list) } label: { barLabel(p, "tag", "Tags", icons: icons) }
+                .plainMenu().fixedSize()
                 .help(Self.name("Tags"))
                 .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
         }
@@ -330,6 +334,7 @@ struct BulkBar: View {
                 Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session) }
             }
         } label: { barLabel(p, "ellipsis", "More", icons: true) }
+            .plainMenu().fixedSize()
             .help(Self.name("More"))
             .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
     }

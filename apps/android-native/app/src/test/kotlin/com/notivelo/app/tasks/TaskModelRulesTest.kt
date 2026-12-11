@@ -17,7 +17,19 @@ class TaskModelRulesTest {
         val rows = listOf(parent, sub("a", "p"), sub("b", "p", due = 0), sub("c", "gone"))
         val shown = rows.map { it.id }.toSet()
         assertEquals(listOf("p", "b", "c"), TaskModelRules.visible(rows, shown).map { it.id })
-        assertEquals(listOf("a", "b"), TaskModelRules.openSubtasks(rows, "p").map { it.id })
+        assertEquals(listOf("b", "a"), TaskModelRules.subtasksUnder(rows, "p").map { it.id })
+    }
+
+    @Test
+    fun finishedSubtasksStayListedLast() {
+        val rows = listOf(
+            TaskFixtures.task("d", done = true).copy(parentId = "p"),
+            sub("u", "p"),
+            sub("late", "p", due = 3),
+            sub("soon", "p", due = 1),
+            TaskFixtures.task("x", locked = true).copy(parentId = "p"),
+        )
+        assertEquals(listOf("soon", "late", "u", "d"), TaskModelRules.subtasksUnder(rows, "p").map { it.id })
     }
 
     @Test

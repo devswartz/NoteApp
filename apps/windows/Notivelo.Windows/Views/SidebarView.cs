@@ -318,7 +318,12 @@ internal sealed class SidebarView : ThemedControl
         btn.Click += (_, _) => { _recentOpen = !_recentOpen; Rebuild(); };
         box.Children.Add(new Grid { MinHeight = 26, Children = { btn } });
         if (_recentOpen)
-            foreach (var (p, _, _) in _source.RecentPages(5)) box.Children.Add(PageRow(p, -1));
+        {
+            // as the web's NotesPanel: not the open page, not a favourite (that group lists it already), at most 5
+            var favs = new HashSet<string>(Host?.Favourites() ?? new List<string>());
+            foreach (var (p, _, _) in _source.RecentPages(5 + favs.Count + 1).Where(r => r.Page.Id != SelectedPageId && !favs.Contains(r.Page.Id)).Take(5))
+                box.Children.Add(PageRow(p, -1));
+        }
         return box;
     }
 

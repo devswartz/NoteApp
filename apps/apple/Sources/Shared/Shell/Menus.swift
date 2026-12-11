@@ -174,6 +174,8 @@ struct MenuLayer: View {
     @Environment(\.phoneLayout) private var phone
     let theme = Theme.shared
     let focus = EditorFocus.shared
+    /// The page menu's Move to / Copy to switch (PageView.tsx).
+    @State private var copyTo = false
 
     /// Phones open the notebook, section and page-row menus as bottom sheets over a dimmed screen.
     private func isSheet(_ menu: Shell.Menu) -> Bool {
@@ -615,19 +617,31 @@ struct MenuLayer: View {
             if !phone { MenuItem(palette: p, title: FullWidth.shared.on ? "Full width: on" : "Full width: off", icon: "maximize-2") { shell.menu = nil; FullWidth.shared.on.toggle() } }
             MenuSeparator(palette: p)
             }
-            HStack(spacing: 2) {
-                segment(p, "Move to", "folder-input", active: true)
-                segment(p, "Copy to", "copy", active: false)
-            }
-            .padding(2)
-            .background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 4).padding(.bottom, 4)
-            if let index {
-                ForEach(index.notebooks.prefix(2), id: \.id) { nb in
-                    Text(nb.name).font(.web(11.5, 600)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.top, 6)
-                    ForEach(index.sections(in: nb).prefix(3), id: \.id) { s in
-                        MenuItem(palette: p, title: s.name) { shell.menu = nil; if let id = openPageId { shell.run(.move(.page, id), session, to: s.id) } }
-                            .overlay(alignment: .leading) { Circle().fill(PlatformColor(css: s.color).color).frame(width: 8, height: 8).padding(.leading, 15) }
+            if session.canEditTree || session.preview {
+                HStack(spacing: 2) {
+                    Button { copyTo = false } label: { segment(p, "Move to", "folder-input", active: !copyTo) }.buttonStyle(.plain)
+                    Button { copyTo = true } label: { segment(p, "Copy to", "copy", active: copyTo) }.buttonStyle(.plain)
+                }
+                .padding(2)
+                .background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, 4).padding(.bottom, 4)
+                if let index, let tree {
+                    let here = openPageId.flatMap { id in tree.pages.first { $0.id == id }?.sectionId }
+                    // Every notebook and section (nested ones indented); the card scrolls. The page's own section is ticked and
+                    // can't be a move target.
+                    ForEach(index.notebooks, id: \.id) { nb in
+                        Text(nb.name).font(.web(11.5, 600)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.top, 6)
+                        ForEach(Self.flatSections(index, nb), id: \.0.id) { row in
+                            MenuItem(palette: p, title: row.0.name, disabled: !copyTo && row.0.id == here, checked: row.0.id == here,
+                                     indent: CGFloat(row.1) * 12) {
+                                shell.menu = nil
+                                guard let id = openPageId else { return }
+                                if copyTo { shell.run(.copyPage(id), session, to: row.0.id) } else { shell.run(.move(.page, id), session, to: row.0.id) }
+                            }
+                            .overlay(alignment: .leading) {
+                                Circle().fill(PlatformColor(css: row.0.color).color).frame(width: 8, height: 8).padding(.leading, 15 + CGFloat(row.1) * 12)
+                            }
+                        }
                     }
                 }
             }
@@ -659,6 +673,19 @@ struct MenuLayer: View {
     private var openPageId: String? {
         if case let .page(id) = shell.route { return id }
         return nil
+    }
+
+    /// A notebook's sections in tree order, each with its nesting level.
+    static func flatSections(_ index: TreeIndex, _ nb: Notebook) -> [(CoreSection, Int)] {
+        var out: [(CoreSection, Int)] = []
+        func walk(_ list: [CoreSection], _ level: Int) {
+            for s in list {
+                out.append((s, level))
+                walk(index.sections(in: s), level + 1)
+            }
+        }
+        walk(index.sections(in: nb), 0)
+        return out
     }
 
     private func segment(_ p: Palette, _ title: String, _ icon: String, active: Bool) -> some View {

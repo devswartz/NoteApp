@@ -74,7 +74,10 @@ internal sealed partial class CoreNotesSource
     public IReadOnlyList<TaskItem> OpenSubtasks(string parentId)
     {
         var today = Today();
-        return _tasks.Where(t => t.ParentId == parentId && !t.Done && !t.Locked).Select(t => ToItem(t, today)).ToList();
+        // the web's subtasksUnder: every subtask, finished ones too; dated first, then undated, finished last; by due date, then oldest first
+        return _tasks.Where(t => t.ParentId == parentId && !t.Locked)
+            .OrderBy(t => t.Done ? 2 : t.DueDate is not null ? 0 : 1).ThenBy(t => t.DueDate ?? "", StringComparer.Ordinal).ThenBy(t => t.CreatedAt, StringComparer.Ordinal)
+            .Select(t => ToItem(t, today)).ToList();
     }
 
     private async Task<TaskOutcome> Change(Func<N.Core, N.TaskChangeResult> work, ISet<string>? gone = null)

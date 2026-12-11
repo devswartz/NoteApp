@@ -94,6 +94,7 @@ object Ic {
     val userPlus = R.drawable.ic_user_plus
     val faceSlightlySmilingPlus = R.drawable.ic_face_slightly_smiling_plus
     val squareCheck = R.drawable.ic_square_check
+    val textAlignStart = R.drawable.ic_text_align_start
     val listPlus = R.drawable.ic_list_plus
     val maximize2 = R.drawable.ic_maximize_2
     val fileXCorner = R.drawable.ic_file_x_corner

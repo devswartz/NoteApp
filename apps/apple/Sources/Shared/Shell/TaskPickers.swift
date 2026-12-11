@@ -724,9 +724,11 @@ private struct CustomRule: View {
                         Menu {
                             ForEach([1, 2, 3, 4, -1], id: \.self) { k in Button(RuleLogic.nthLabel[k] ?? "") { nth = k; monthMode = "nth" } }
                         } label: { Text(RuleLogic.nthLabel[nth] ?? "").font(.web(13, 500)).foregroundStyle(p.text.color).padding(.horizontal, 8).frame(height: 30).background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous)) }
+                            .plainMenu().fixedSize()
                         Menu {
                             ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { d in Button(RuleLogic.weekShort[d]) { nthDay = d; monthMode = "nth" } }
                         } label: { Text(RuleLogic.weekShort[nthDay]).font(.web(13, 500)).foregroundStyle(p.text.color).padding(.horizontal, 8).frame(height: 30).background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous)) }
+                            .plainMenu().fixedSize()
                     }
                     chip("On the last day", on: monthMode == "last") { monthMode = "last" }
                 }

@@ -112,7 +112,17 @@ enum DeviceUnlock {
 /// A locked page, until this sign-in unlocks the locked pages: the password (and Face ID when this device has it).
 struct UnlockPrompt: View {
     let palette: Palette
+    /// The page's title (the web heads the screen with it); nil: "Locked page".
+    var title: String?
+    /// "Forgot the password?": Settings ▸ Security (nil: the link isn't shown).
+    var forgot: (() -> Void)?
     @Environment(SessionModel.self) private var session
+    @State private var now = Date()
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return f
+    }()
     @State private var password = ""
     @State private var error: String?
     @State private var busy = false
@@ -123,17 +133,31 @@ struct UnlockPrompt: View {
     var body: some View {
         let p = palette
         let face = DeviceUnlock.has(account: session.serverURL)
+        let status = session.lockStatus
+        let blockedUntil = status?.blockedUntil.flatMap { Due.instant($0) }
+        let blocked = blockedUntil.map { $0 > now } ?? false
         VStack(spacing: 8) {
             Icon("lock", 28, p.textMuted.color)
-            Text("Locked page").font(.web(22, 700)).foregroundStyle(p.text.color)
-            Text("Enter your locked pages password to open it.")
+            Text(title.map { $0.isEmpty ? "Untitled" : $0 } ?? "Locked page").font(.web(22, 700)).foregroundStyle(p.text.color)
+                .multilineTextAlignment(.center)
+            Text("This page is locked. Enter your locked-notes password to open it.")
                 .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
-            DialogField(label: nil, placeholder: "Password", text: $password, secure: true, focused: $focused) { send() }
+            DialogField(label: nil, placeholder: "Locked-notes password", text: $password, secure: true, focused: $focused) { send() }
                 .frame(width: 280)
                 .padding(.top, 8)
+                .disabled(blocked || status?.hasPassword == false)
             if let error {
                 Text(error).font(.web(12.5)).foregroundStyle(p.danger.color).multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
+            }
+            // The tries left, or the pause after too many wrong ones (LockedNotes.tsx).
+            if blocked, let until = blockedUntil {
+                Text("Too many wrong tries. You can try again at \(Self.clock.string(from: until)).")
+                    .font(.web(12.5)).foregroundStyle(p.danger.color).multilineTextAlignment(.center).frame(maxWidth: 300)
+            } else if let status, status.failures > 0 {
+                let left = status.triesBeforeLockout
+                Text("\(left) \(left == 1 ? "try" : "tries") left before unlocking is paused for 15 minutes.")
+                    .font(.web(12.5)).foregroundStyle(p.warn.color).multilineTextAlignment(.center).frame(maxWidth: 300)
             }
             HStack(spacing: 8) {
                 if face {
@@ -149,13 +173,26 @@ struct UnlockPrompt: View {
                     .buttonStyle(.plain)
                     .disabled(busy)
                 }
-                DialogButton(title: "Unlock", style: .primary, enabled: !password.isEmpty && !busy) { send() }
+                DialogButton(title: "Unlock", style: .primary, enabled: !password.isEmpty && !busy && !blocked) { send() }
             }
             .padding(.top, 4)
+            HStack(spacing: 0) {
+                Text("Unlocking opens all your locked pages until they lock again (after 5 minutes without activity). ")
+                    .foregroundStyle(p.textMuted.color)
+                + Text(forgot == nil ? "" : "Forgot the password?").foregroundStyle(p.accent.color)
+            }
+            .font(.web(12.5))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+            .padding(.top, 8)
+            .onTapGesture { forgot?() }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The pause ends on its own: check again every 15 seconds while it lasts.
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { now = $0 }
         .onAppear {
+            session.loadLockStatus()
             if face && !triedFace {
                 triedFace = true
                 useFace()

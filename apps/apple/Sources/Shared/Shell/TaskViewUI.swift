@@ -624,7 +624,8 @@ extension TaskBlocksView {
                     }
                     subtasks(of: t, p)
                 }
-                if g.canAdd { addTask(g, p) }
+                // Viewers can't add tasks: no "Add task" under a group for them (TaskRow.tsx).
+                if g.canAdd, session.preview || session.workspace?.role != "viewer" { addTask(g, p) }
             }
         }
     }
@@ -678,10 +679,14 @@ extension TaskBlocksView {
         .accessibilityLabel("Subtask of \(parent.title)")
     }
 
-    /// A parent's open subtasks: "▸ 3 subtasks", and their rows (with their date chips) when opened.
+    /// A parent's subtasks: "▸ 3 subtasks", and their rows (with their date chips) when opened. Every subtask is listed,
+    /// dated ones first, then undated, finished ones last (taskViews.ts `subtasksUnder`).
     @ViewBuilder
     func subtasks(of t: CoreTask, _ p: Palette) -> some View {
-        let subs = session.shownTasks.filter { $0.parentId == t.id && !session.isDone($0) }
+        let rank: (CoreTask) -> Int = { session.isDone($0) ? 2 : ($0.dueDate != nil ? 0 : 1) }
+        let subs = session.shownTasks.filter { $0.parentId == t.id }.sorted { a, b in
+            (rank(a), a.dueDate ?? "", a.createdAt) < (rank(b), b.dueDate ?? "", b.createdAt)
+        }
         if !subs.isEmpty {
             let open = shell.tv.expandSubs != openSubs.contains(t.id)
             Button {

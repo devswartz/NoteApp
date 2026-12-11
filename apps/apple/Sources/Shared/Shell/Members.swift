@@ -106,7 +106,7 @@ struct MembersCard: View {
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(p.border.color, lineWidth: 1))
         }
         .disabled(!enabled)
-        .buttonStyle(.plain)
+        .plainMenu()
         .fixedSize()
     }
 

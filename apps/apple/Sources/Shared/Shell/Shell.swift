@@ -185,6 +185,8 @@ final class Shell {
     /// Favourite pages, kept on this device ("<account>|<workspace>" → page ids), and whether their sidebar group is open.
     var favourites: [String: [String]] = [:]
     var favouritesOpen = true
+    /// The SECTIONS heading folds its tree away (NotesPanel.tsx `Group`).
+    var sectionsOpen = true
     /// The page outline beside long pages is hidden (the ribbon's Outline button), kept on this device.
     var outlineHidden = UserDefaults.standard.bool(forKey: "outlineHidden") {
         didSet { UserDefaults.standard.set(outlineHidden, forKey: "outlineHidden") }
@@ -318,6 +320,9 @@ final class Shell {
     /// Something is open over the page (Esc on the Mac closes it).
     var hasOverlay: Bool { dialog != nil || sheet != nil || menu != nil || taskDetailId != nil || searchOpen }
 
+    /// The task sheet's: closes its open picker and answers true, or answers false when none is open.
+    @ObservationIgnored var closeTaskPicker: (() -> Bool)?
+
     func dismissTop() {
         if dialog != nil {
             dialog = nil
@@ -326,7 +331,8 @@ final class Shell {
         } else if menu != nil {
             menu = nil
         } else if taskDetailId != nil {
-            taskDetailId = nil
+            // A picker open in the task sheet closes first; the next Esc closes the sheet.
+            if closeTaskPicker?() != true { taskDetailId = nil }
         } else if searchOpen {
             closeSearch()
         }
@@ -504,6 +510,7 @@ struct AppShell: View {
     @Environment(\.scenePhase) private var scenePhase
     @State var shell = Shell()
     @FocusState private var region: F6Region?
+    @AppStorage(PagesPanel.settingKey) private var pagesPanel = true
     let theme = Theme.shared
 
     /// My open tasks due today or overdue (the Today list): the app icon's badge.
@@ -644,8 +651,19 @@ struct AppShell: View {
             .f6Region(.ribbon, $region)
             HStack(spacing: 0) {
                 Rail().f6Region(.rail, $region)
-                if shell.sidebarOpen ?? (width >= 900) {
-                    ResizableSidebar(chrome: chrome).f6Region(.sidebar, $region)
+                // Settings below about 1100 pt gets the room the notes tree would take (the web's settings page has no tree).
+                if shell.sidebarOpen ?? (width >= 900), !(shell.route == .settings && width < 1100) {
+                    let twoPanels = PagesPanel.shows(shell, width: width, setting: pagesPanel)
+                    HStack(spacing: 0) {
+                        ResizableSidebar(chrome: chrome)
+                        if twoPanels {
+                            PagesPanel()
+                                .frame(width: PagesPanel.width)
+                                .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
+                        }
+                    }
+                    .environment(\.sidebarFolded, !twoPanels)
+                    .f6Region(.sidebar, $region)
                 }
                 MainArea(width: width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

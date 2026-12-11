@@ -200,7 +200,7 @@ struct LivePageScreen: View {
     @ViewBuilder
     private var content: some View {
         if meta.locked, !session.locksOpen {
-            UnlockPrompt(palette: Theme.shared.chrome)
+            UnlockPrompt(palette: Theme.shared.chrome, title: meta.title)
         } else if let model, let page = model.snapshot {
             PageContent(page: page, host: model)
                 .overlay(alignment: .top) { SyncBadge(state: model.state) }

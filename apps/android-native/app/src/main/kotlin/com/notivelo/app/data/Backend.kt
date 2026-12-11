@@ -117,7 +117,11 @@ interface Backend {
     fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =
         throw BackendError.Other("Adding tasks is not available.")
 
-    fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task =
+    /**
+     * A subtask from the task sheet (the web's `Subtasks`): [text] is a quick-add line (date, time, priority, @person); the
+     * subtask is assigned to the @person, else to the parent's assignee [parentAssigneeId].
+     */
+    fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task =
         throw BackendError.Other("Adding tasks is not available.")
 
     /** Search page titles and text and task titles, best match first in each list. Online only. */
@@ -683,8 +687,16 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun cloneTasksForPage(pageId: String, taskIds: List<String>): Map<String, String> = call { current().cloneTasksForPage(pageId, taskIds) }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
 
-    override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task = call {
-        current().createTaskWith(workspaceId, NewTaskInput(title = title, pageId = pageId, parentId = parentId))
+    override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task = call {
+        val core = current()
+        val r = parseQuickAdd(text, today)
+        val people: List<WorkspaceMember> = if (r.assignee == null) emptyList() else try { core.members(workspaceId) } catch (e: CoreException) { emptyList() }
+        val mentioned = r.assignee?.let { resolveMember(it, people, meId) }
+        val input = NewTaskInput(
+            title = r.title.trim().ifEmpty { text }, pageId = pageId, parentId = parentId, dueDate = r.dueDate, dueTime = r.dueTime,
+            priority = (r.priority ?: 4.toUByte()), assigneeId = mentioned ?: parentAssigneeId,
+        )
+        core.createTaskWith(workspaceId, input)
     }
 
     override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =

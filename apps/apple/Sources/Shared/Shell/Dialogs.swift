@@ -96,6 +96,7 @@ struct DialogCard<Inner: View, Foot: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: close) { Icon("x", 16, p.textMuted.color).frame(width: 28, height: 28) }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .help(L10n.commonClose).accessibilityLabel(L10n.commonClose)
             }
             .padding(.top, 16).padding(.trailing, 16).padding(.leading, 20)
             if let description {
@@ -238,8 +239,11 @@ struct ConfirmCard: View {
         DialogCard(title: title, description: message, width: width, close: { shell.dialog = nil }, hasBody: false) {
             EmptyView()
         } foot: {
+            // Return confirms and Esc cancels (dialogs.tsx gives the confirm button focus).
             DialogButton(title: "Cancel") { shell.dialog = nil }
+                .keyboardShortcut(.cancelAction)
             DialogButton(title: confirm, style: .danger) { shell.submit(dialog, session) }
+                .keyboardShortcut(.defaultAction)
         }
     }
 }
@@ -307,12 +311,23 @@ struct MoveCard: View {
                         }
                     }
                 }
-                .frame(maxHeight: listHeight)
+                // As tall as its rows (34 + 1 each, about 29 per notebook heading), up to listHeight: a ScrollView alone takes
+                // all the height it is offered, which left a big empty area under a short list (Mac audit 89).
+                .frame(height: min(listHeight, contentHeight(tree, index, needle)))
             }
         } foot: {
             EmptyView()
         }
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
+    }
+
+    private func contentHeight(_ tree: Tree, _ index: TreeIndex, _ needle: String) -> CGFloat {
+        var h: CGFloat = 0
+        for nb in index.notebooks {
+            let n = options(nb, tree, index, needle).count
+            if n > 0 { h += 29 + CGFloat(n) * 35 }
+        }
+        return max(h, 40)
     }
 
     private func options(_ nb: Notebook, _ tree: Tree, _ index: TreeIndex, _ needle: String) -> [Option] {

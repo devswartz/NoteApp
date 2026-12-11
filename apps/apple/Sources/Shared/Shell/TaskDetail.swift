@@ -34,6 +34,8 @@ struct TaskSheet: View {
     @State private var title: String
     @State private var desc: String
     @State private var subtask = ""
+    /// The time being picked in an empty Time field (nil: the field shows "--:-- --"); nothing is saved until a pick.
+    @State private var timeDraft: Date?
     @State private var picker: TaskPick?
     @State private var frames: [TaskPick: CGRect] = [:]
     @State private var pickDetent: PresentationDetent = .medium
@@ -109,6 +111,11 @@ struct TaskSheet: View {
             bottomPicker(p)
         }
         .onAppear {
+            shell.closeTaskPicker = {
+                guard picker != nil else { return false }
+                picker = nil
+                return true
+            }
             // The task's workspace gives the pickers their people, tags and teams.
             if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
             session.loadDetail(task.id)
@@ -384,8 +391,12 @@ struct TaskSheet: View {
                     Text("No team").foregroundStyle(p.textMuted.color)
                 }
             }
-            if task.pageId == nil && !session.preview {
-                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit) }
+            // Only on a standalone top-level task; changed by its creator or a workspace admin (TaskDetail.tsx).
+            if task.pageId == nil && task.parentId == nil && !session.preview {
+                let ws = session.workspaces.first { $0.id == task.workspaceId }
+                let admin = ws?.role == "owner" || ws?.role == "admin"
+                let mine = full?.createdBy == session.shownUser?.id
+                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit && (mine || admin)) }
             }
             prop("tag", "Tags", p, pick: .tags) {
                 if ownTags.isEmpty {
@@ -462,12 +473,32 @@ struct TaskSheet: View {
                         .buttonStyle(.plain).accessibilityLabel("Clear time")
                 }
             }
+        } else if timeDraft != nil {
+            // Opened but nothing saved yet (as the web's empty time input): the time is written only once the user picks
+            // one (changes the picker) or confirms the shown one with the tick. Clicking the empty field never saves.
+            HStack(spacing: 10) {
+                DatePicker("Time", selection: Binding(
+                    get: { timeDraft ?? Date() },
+                    set: { d in timeDraft = nil; setTime(Self.clock.string(from: d)) }
+                ), displayedComponents: .hourAndMinute)
+                    .labelsHidden().tint(p.accent.color)
+                Button { if let d = timeDraft { timeDraft = nil; setTime(Self.clock.string(from: d)) } } label: {
+                    Icon("check", 14, p.accent.color).frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain).accessibilityLabel(L10n.taskDetailSetTime).help(L10n.taskDetailSetTime)
+                Button { timeDraft = nil } label: { Icon("x", 14, p.textMuted.color).frame(width: 30, height: 30) }
+                    .buttonStyle(.plain).accessibilityLabel(L10n.commonCancel).help(L10n.commonCancel)
+            }
         } else {
             HStack(spacing: 30) {
                 Text("--:-- --").foregroundStyle(p.textMuted.color)
                 Icon("clock", 14, p.textMuted.color)
             }
-            .onTapGesture { if canEdit { setTime("09:00") } }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard canEdit else { return }
+                timeDraft = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
+            }
         }
     }
 
@@ -579,6 +610,8 @@ struct TaskSheet: View {
                     .padding(.horizontal, 2)
                     .frame(minHeight: phone ? 44 : 36)
                 }
+                // Viewers get no add field (TaskDetail.tsx: `canEdit`).
+                if canEdit {
                 HStack(spacing: 10) {
                     Icon("plus", 15, p.textMuted.color).frame(width: 18)
                     TextField("", text: $subtask, prompt: Text("Add a subtask…").foregroundStyle(p.textPlaceholder.color))
@@ -594,6 +627,7 @@ struct TaskSheet: View {
                 .padding(.horizontal, 2)
                 .frame(height: 44)
                 .padding(.top, subs.isEmpty ? 10 : 2)
+                }
             }
         }
     }

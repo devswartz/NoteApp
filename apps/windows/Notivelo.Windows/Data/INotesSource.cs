@@ -496,7 +496,7 @@ public interface INotesSource
     Task<TaskOutcome> TrashTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
     /// <summary>The toast's Undo of a task change. Null: done; else a sentence.</summary>
     Task<string?> UndoTasks(Notivelo.Native.TaskUndo undo) => Task.FromResult<string?>("Not available.");
-    /// <summary>A task's open subtasks (the task list's "▸ N subtasks").</summary>
+    /// <summary>A task's subtasks, finished ones last (the task list's "▸ N subtasks"; finished ones are listed too, as on the web, despite the name).</summary>
     IReadOnlyList<TaskItem> OpenSubtasks(string parentId) => Array.Empty<TaskItem>();
 
     // ---- left8: feedback, export my data and a page in the Trash (apple-left6's core calls; online only) ----

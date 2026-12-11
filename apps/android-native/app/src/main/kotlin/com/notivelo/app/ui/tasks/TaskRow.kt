@@ -64,6 +64,7 @@ import com.notivelo.app.look.WebType
 import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
+import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.page.TaskCircle
 import com.notivelo.app.ui.page.toneColor
 import com.notivelo.app.ui.tablet.Menu
@@ -92,6 +93,12 @@ fun AppState.canEditTask(t: Task): Boolean {
     val section = tree.pages.firstOrNull { it.id == page }?.sectionId ?: return true
     val notebook = tree.sections.firstOrNull { it.id == section }?.notebookId ?: return true
     return canEdit(notebook)
+}
+
+/** The row's reminder bell (the web's `TaskIndicators`): the task's own reminder time, or one of its reminders, still ahead. */
+object RowIndicators {
+    fun hasReminder(reminderAt: String?, nextFires: List<String?>, nowMs: Long): Boolean =
+        (listOf(reminderAt) + nextFires).any { at -> com.notivelo.app.system.ReminderPlan.parseInstant(at)?.let { it > nowMs } == true }
 }
 
 /** A task row: swipes (right: Complete / Reopen; left: Tomorrow), then the row. */
@@ -195,7 +202,13 @@ private fun TaskRowContent(
             val team = state.details[task.id]?.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
             val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
             val wsName = if (state.showTaskWorkspace) state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name else null
-            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty() || wsName != null) {
+            val detail = state.details[task.id]
+            val repeats = detail?.recurrence != null
+            val checklist = task.checklistTotal?.toInt()?.takeIf { it > 0 }?.let { (task.checklistDone?.toInt() ?: 0) to it }
+            val hasNotes = task.description.isNotEmpty()
+            val reminder = !done && RowIndicators.hasReminder(detail?.reminderAt, state.reminders[task.id].orEmpty().map { it.nextFireAt }, LocalNow.current.toEpochMilli())
+            val loneRepeat = !done && repeats && due == null
+            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty() || wsName != null || checklist != null || hasNotes || reminder || loneRepeat) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(if (phone) 9.dp else 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -209,6 +222,7 @@ private fun TaskRowContent(
                             ) {
                                 LIcon(Ic.calendarDays, 13.dp, tone)
                                 WText(due, 12f, tone, lineHeight = 1.3f)
+                                if (repeats) LIcon(Ic.repeat, 11.dp, tone)
                             }
                             Menu(open == "due", close) {
                                 DueMenuRows(task.dueDate, today, { d ->
@@ -252,6 +266,17 @@ private fun TaskRowContent(
                             }
                         }
                     }
+                    // The web's checklist chip, description icon and TaskIndicators (repeat without a date, a pending reminder).
+                    if (checklist != null) {
+                        val c = if (checklist.first == checklist.second) p.accent else p.textMuted
+                        Row(Modifier.height(18.dp).testTag("task-checklist-${task.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LIcon(Ic.squareCheck, 12.dp, c)
+                            WText("${checklist.first}/${checklist.second}", 12f, c, lineHeight = 1.3f)
+                        }
+                    }
+                    if (hasNotes) Box(Modifier.height(18.dp).testTag("task-notes-${task.id}"), contentAlignment = Alignment.Center) { LIcon(Ic.textAlignStart, 13.dp, p.textMuted) }
+                    if (loneRepeat) Box(Modifier.height(18.dp).testTag("task-repeat-${task.id}"), contentAlignment = Alignment.Center) { LIcon(Ic.repeat, 12.dp, p.textMuted) }
+                    if (reminder) Box(Modifier.height(18.dp).testTag("task-reminder-${task.id}"), contentAlignment = Alignment.Center) { LIcon(Ic.bell, 12.dp, p.textMuted) }
                     if (wsName != null) WorkspaceTag(wsName)
                     if (pageTitle != null) {
                         Row(

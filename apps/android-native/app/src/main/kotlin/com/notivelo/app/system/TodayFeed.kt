@@ -40,11 +40,11 @@ object TodayFeed {
     }
 
     /** A widget row: an open circle, the title, then Overdue or the time. */
-    fun rowText(item: TodayItem, snap: TodaySnapshot, today: LocalDate): String {
+    fun rowText(item: TodayItem, snap: TodaySnapshot, today: LocalDate, locale: java.util.Locale = java.util.Locale.getDefault()): String {
         val stale = snap.date != today.toString()
         val suffix = when {
             item.overdue || stale -> "  · Overdue"
-            item.time != null -> "  · ${item.time}"
+            item.time != null -> "  · ${com.notivelo.app.data.Due.time(item.time, locale)}"
             else -> ""
         }
         return "○  ${item.title.ifBlank { "Untitled task" }}$suffix"
