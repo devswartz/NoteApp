@@ -135,6 +135,15 @@ public sealed partial class SampleNotesSource
         return CreateSectionFrom(found.NotebookId, found.ParentId, dup);
     }
 
+    public Task<TreeResult> CopyPageTo(string pageId, string sectionId)
+    {
+        var src = AllSections().SelectMany(x => x.S.Pages).FirstOrDefault(p => p.Id == pageId);
+        if (src is null) return Tsk.FromResult(new TreeResult(Error: "That page is gone."));
+        var copy = src with { Id = NewId("page"), Title = src.Title + " copy" };
+        AddPage(sectionId, copy); EnsurePage(copy, pageId); Raise();
+        return Done(copy.Id);
+    }
+
     private Task<TreeResult> CreateSectionFrom(string notebookId, string? parentId, Section sec)
     {
         if (parentId is null) Notebooks = Notebooks.Select(n => n.Id == notebookId ? n with { Sections = n.Sections.Append(sec).ToList() } : n).ToList();

@@ -182,6 +182,12 @@ internal sealed partial class TreeActions
 
     public void SectionMenu(FrameworkElement? anchor, Notebook? nb, Section s, global::Windows.Foundation.Point? at = null)
     {
+        if (!CanEditNotebook(nb?.Id ?? NotebookOf(s.Id)))
+        {
+            // a viewer: nothing that changes the section (the web shows them no section menu); printing stays
+            PopupMenu.Show(O, new List<MenuEntry> { new("Print…", "printer", () => PrintSection(s), Id: "menu-section-print") }, anchor, endAlign: false, at: at, id: "menu-section");
+            return;
+        }
         var items = new List<MenuEntry>
         {
             new("New page", "file-plus", () => NewPage(s.Id)),
@@ -215,14 +221,19 @@ internal sealed partial class TreeActions
             if (pos > 0) items.Add(new("Move up in favourites", "arrow-up", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, -1)), Id: "menu-favourite-up"));
             if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
         }
-        items.AddRange(new MenuEntry[]
+        // a viewer keeps the favourites, the history, printing and export; nothing that changes the page or where it is (the web's notesRows canEdit)
+        var edit = CanEditPage(p.Id);
+        if (edit)
         {
-            new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
-            new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
-        });
-        if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
-        items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
-        AddMoveSteps(items, TreeKind.Page, p.Id);
+            items.AddRange(new MenuEntry[]
+            {
+                new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
+                new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
+            });
+            if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
+            items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
+            AddMoveSteps(items, TreeKind.Page, p.Id);
+        }
         items.Add(MenuEntry.Sep());
         if (!p.Locked) items.Add(new("Share…", "user-plus", () => PageDialogs.Share(_h, p.Id, p.Title == "Untitled" ? "" : p.Title), Id: "menu-share"));
         items.Add(new("Version history", "rotate-ccw", () => PageDialogs.VersionHistory(_h, p.Id), Id: "menu-version-history"));
@@ -234,12 +245,15 @@ internal sealed partial class TreeActions
         if (current && !p.Locked && S.CanEditBoxes(p.Id)) items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
         if (p.Locked)
         {
-            items.Add(new("Remove lock", "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
+            if (edit) items.Add(new("Remove lock", "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
             if (S.LockState.Unlocked) items.Add(new("Lock pages now", "lock", async () => { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }, Id: "menu-lock-now"));
         }
-        else items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
-        items.Add(MenuEntry.Sep());
-        items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        else if (edit) items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
+        if (edit)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        }
         PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
     }
 
@@ -365,6 +379,12 @@ internal sealed partial class TreeActions
     }
 
     internal string? SectionNotebook(string sectionId) => NotebookOf(sectionId);
+
+    /// <summary>Whether this person may change what is in the notebook (the web's canEdit): the tree is loaded and the notebook isn't View only for them (a workspace
+    /// viewer's notebooks are View). Viewers aren't offered New page, Rename, Duplicate, Move, Delete or drags (Mac audit 53).</summary>
+    internal bool CanEditNotebook(string? notebookId) =>
+        S.CanEditTree && (S.Notebooks.FirstOrDefault(n => n.Id == notebookId)?.Role ?? GrantLevel.Manage) != GrantLevel.View;
+    internal bool CanEditPage(string pageId) => SectionOfPage(pageId) is { } sec ? CanEditNotebook(NotebookOf(sec)) : S.CanEditTree;
     internal string? ParentOf(string sectionId) => Sections().FirstOrDefault(x => x.S.Id == sectionId).ParentId;
     internal string? SectionOfPage(string pageId) => Sections().FirstOrDefault(x => x.S.Pages.Any(p => p.Id == pageId)).S?.Id;
 
@@ -438,6 +458,10 @@ internal sealed partial class TreeActions
             dests.Add(new Dialogs.Dest(n.Name, 0, kind == TreeKind.Section, n.Id, null, Current: kind == TreeKind.Section && n.Id == currentNotebook && currentSection is null));
             Walk(n.Sections, n.Id, 1, false);
         }
-        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")));
+        // a page can also be copied anywhere, its own section included (the web's Move to / Copy to switch)
+        Func<Dialogs.Dest, Task<string?>>? copy = kind == TreeKind.Page
+            ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
+            : null;
+        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copy, $"Copy “{name}” to…");
     }
 }

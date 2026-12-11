@@ -88,7 +88,14 @@ internal sealed class QuickAddDialog
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(0, 12, 0, 0) };
         cancel.Height = 44; _ok.Height = 44; row.Spacing = 6;
         row.Children.Add(cancel); row.Children.Add(_ok);
-        var footer = new Border { BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 12, 0, 0), Child = row };
+        // the web's qa-keys hint at the footer's left: Enter adds, Ctrl+Enter adds and keeps the dialog for the next one
+        var foot = new Grid();
+        var keys = Ui.Text(Notivelo.Windows.Text.L10n.QuickAddKeyHintCtrl, 12, B("TextMuted"));
+        keys.VerticalAlignment = VerticalAlignment.Center; keys.Margin = new Thickness(0, 12, 0, 0);
+        AutomationProperties.SetAutomationId(keys, "quickadd-keys");
+        foot.Children.Add(keys);
+        foot.Children.Add(row);
+        var footer = new Border { BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 12, 0, 0), Child = foot };
 
         var panel = new StackPanel();
         panel.Children.Add(_text);
@@ -209,6 +216,9 @@ internal sealed class QuickAddDialog
         };
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, label);
+        // what the chip sets, on hover (Mac audit 57): its label may be a value ("Tomorrow", "P1")
+        var tip = id switch { "quickadd-due" => "Due date", "quickadd-priority" => "Priority", "quickadd-team" => "Team", "quickadd-tags" => "Tags", "quickadd-workspace" => "Workspace", "quickadd-audience" => "Who sees it", _ => null };
+        if (tip is not null && menu is not null) ToolTipService.SetToolTip(b, tip);
         if (menu is not null) b.Click += (_, _) => menu(b);
         _chips.Children.Add(b);
     }
@@ -234,6 +244,7 @@ internal sealed class QuickAddDialog
         };
         AutomationProperties.SetAutomationId(b, "quickadd-assignee");
         AutomationProperties.SetName(b, label);
+        ToolTipService.SetToolTip(b, "Assignee");
         b.Click += (_, _) => AssigneePick(b);
         _chips.Children.Add(b);
     }
@@ -266,20 +277,14 @@ internal sealed class QuickAddDialog
         });
     }
 
-    private void DueMenu(Button anchor)
-    {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        var add = ((int)DayOfWeek.Monday - (int)today.DayOfWeek + 7) % 7;
-        var nextMonday = today.AddDays(add == 0 ? 7 : add);
-        void Set(DateOnly d) { _dueCleared = false; _dueOverride = d.ToString("yyyy-MM-dd"); Refresh(); _text.Focus(FocusState.Programmatic); }
-        PopupMenu.Show(_o, new[]
+    /// <summary>The web's DueMenu (shared with the task sheet): Today, Tomorrow, This weekend, Next week, No date and a month to pick any day.</summary>
+    private void DueMenu(Button anchor) =>
+        TaskPickers.DueMenu(_o, anchor, Due, day =>
         {
-            new MenuEntry("Today", "sun", () => Set(today), Id: "quickadd-due-today"),
-            new MenuEntry("Tomorrow", "calendar-days", () => Set(today.AddDays(1)), Id: "quickadd-due-tomorrow"),
-            new MenuEntry("Next week", "calendar-range", () => Set(nextMonday), Id: "quickadd-due-nextweek"),
-            new MenuEntry("No date", "x", () => { _dueCleared = true; _dueOverride = null; Refresh(); }, Id: "quickadd-due-none"),
-        }, anchor, id: "menu-quickadd-due", width: 200);
-    }
+            if (day is null) { _dueCleared = true; _dueOverride = null; }
+            else { _dueCleared = false; _dueOverride = day; }
+            Picked();
+        });
 
     private void PriorityMenu(Button anchor)
     {

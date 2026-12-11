@@ -93,7 +93,8 @@ internal static class Dialogs
             if (err is null) layer.Close(); else { error.Text = err; error.Visibility = Visibility.Visible; }
         };
         cancel.Click += (_, _) => layer.Close();
-        ok.Loaded += (_, _) => cancel.Focus(FocusState.Programmatic);
+        // the confirm button has the focus (the web's autoFocus): Enter confirms, Esc cancels (the overlay closes the card)
+        ok.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);
     }
 
     /// <summary>A question with two answers (the web's chooseDialog): <paramref name="pick"/> gets true for the confirm button and false for the other; Escape answers neither.</summary>
@@ -117,44 +118,86 @@ internal static class Dialogs
     /// <summary>One destination of the "Move to…" picker: a label only (not pickable: a notebook when moving a page) or a row to pick, indented by depth.</summary>
     internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false);
 
-    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose)
+    /// <summary>The "Move to…" picker over every notebook and section (it scrolls past 360; a short list keeps the card short). With <paramref name="copy"/> (a page) a
+    /// Move to / Copy to switch heads it (the web's page menu): copying may also go to the page's own section, which is ticked.</summary>
+    public static void Pick(OverlayHost host, string title, IReadOnlyList<Dest> dests, Func<Dest, Task<string?>> choose, Func<Dest, Task<string?>>? copy = null, string? copyTitle = null)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(Ui.Text(title, 16, B("Text"), 650));
+        var heading = Ui.Text(title, 16, B("Text"), 650);
+        panel.Children.Add(heading);
+        var copying = false;
         var list = new StackPanel();
         OverlayHost.Layer? layer = null;
         var error = Ui.Text("", 12.5, B("Danger"));
         error.TextWrapping = TextWrapping.Wrap; error.TextTrimming = TextTrimming.None; error.Visibility = Visibility.Collapsed;
-        foreach (var d in dests)
+        void Fill()
         {
-            if (!d.Pickable)
+            list.Children.Clear();
+            foreach (var d in dests)
             {
-                list.Children.Add(Ui.Text(d.Label.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(10, list.Children.Count == 0 ? 2 : 12, 0, 4)));
-                continue;
+                if (!d.Pickable)
+                {
+                    list.Children.Add(Ui.Text(d.Label.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(10, list.Children.Count == 0 ? 2 : 12, 0, 4)));
+                    continue;
+                }
+                var dest = d;
+                var g = new Grid { ColumnSpacing = 8, Margin = new Thickness(14 * d.Depth, 0, 0, 0) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.Children.Add(new Icon(d.SectionId is null ? "book-open" : "folder", 14, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+                var shut = d.Current && !copying;   // moving to where it is does nothing; a copy may go there
+                var label = Ui.Text(d.Label + (shut ? "  (current)" : ""), 14, shut ? B("TextMuted") : B("Text"));
+                Grid.SetColumn(label, 1);
+                g.Children.Add(label);
+                if (d.Current) { var tick = new Icon("check", 14, B("Accent")) { VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(tick, 2); g.Children.Add(tick); }
+                var b = new Button
+                {
+                    Style = Ui.Style("GhostButtonStyle"), Height = 32, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), IsEnabled = !shut,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g,
+                };
+                AutomationProperties.SetAutomationId(b, "dest-" + PopupMenu.Slug(d.Label));
+                AutomationProperties.SetName(b, d.Label);
+                if (d.Current) AutomationProperties.SetItemStatus(b, "current");
+                b.Click += async (_, _) =>
+                {
+                    var err = await (copying && copy is not null ? copy(dest) : choose(dest));
+                    if (err is null) layer?.Close(); else { error.Text = err; error.Visibility = Visibility.Visible; }
+                };
+                list.Children.Add(b);
             }
-            var dest = d;
-            var g = new Grid { ColumnSpacing = 8, Margin = new Thickness(14 * d.Depth, 0, 0, 0) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.Children.Add(new Icon(d.SectionId is null ? "book-open" : "folder", 14, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
-            var label = Ui.Text(d.Label + (d.Current ? "  (current)" : ""), 14, d.Current ? B("TextMuted") : B("Text"));
-            Grid.SetColumn(label, 1);
-            g.Children.Add(label);
-            var b = new Button
-            {
-                Style = Ui.Style("GhostButtonStyle"), Height = 32, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), IsEnabled = !d.Current,
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g,
-            };
-            AutomationProperties.SetAutomationId(b, "dest-" + PopupMenu.Slug(d.Label));
-            AutomationProperties.SetName(b, d.Label);
-            b.Click += async (_, _) =>
-            {
-                var err = await choose(dest);
-                if (err is null) layer?.Close(); else { error.Text = err; error.Visibility = Visibility.Visible; }
-            };
-            list.Children.Add(b);
         }
+        if (copy is not null)
+        {
+            // Move to | Copy to, a two-segment switch on a subtle track
+            var seg = new Grid { ColumnSpacing = 2, Padding = new Thickness(2), CornerRadius = new CornerRadius(8), Background = B("BgHover"), HorizontalAlignment = HorizontalAlignment.Left };
+            seg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            seg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var moveSeg = new Button(); var copySeg = new Button();
+            void Segs()
+            {
+                foreach (var (btn, on, icon, text) in new[] { (moveSeg, !copying, "folder-input", "Move to"), (copySeg, copying, "copy", "Copy to") })
+                {
+                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    sp.Children.Add(new Icon(icon, 13, on ? B("Text") : B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+                    sp.Children.Add(Ui.Text(text, 13, on ? B("Text") : B("TextMuted"), 600));
+                    btn.Style = Ui.Style("GhostButtonStyle"); btn.Height = 28; btn.Padding = new Thickness(10, 0, 10, 0); btn.CornerRadius = new CornerRadius(6);
+                    btn.Content = sp; btn.Background = on ? B("BgElevated") : null;
+                    AutomationProperties.SetName(btn, text + (on ? " (selected)" : ""));
+                }
+                heading.Text = copying ? copyTitle ?? title : title;
+            }
+            AutomationProperties.SetAutomationId(moveSeg, "pick-mode-move");
+            AutomationProperties.SetAutomationId(copySeg, "pick-mode-copy");
+            moveSeg.Click += (_, _) => { if (!copying) return; copying = false; Segs(); Fill(); };
+            copySeg.Click += (_, _) => { if (copying) return; copying = true; Segs(); Fill(); };
+            Grid.SetColumn(copySeg, 1);
+            seg.Children.Add(moveSeg); seg.Children.Add(copySeg);
+            Segs();
+            panel.Children.Add(seg);
+        }
+        Fill();
         panel.Children.Add(new ScrollViewer { MaxHeight = 360, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         panel.Children.Add(error);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };

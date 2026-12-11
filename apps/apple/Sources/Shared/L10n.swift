@@ -69,6 +69,18 @@ enum L10n {
     static func inboxShowRead(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("inbox.showRead", value: "Show read (%1$@)", comment: ""), count.description)
     }
+    static var lockForgot: String { NSLocalizedString("lock.forgot", value: "Forgot the password?", comment: "") }
+    static var lockIntro: String { NSLocalizedString("lock.intro", value: "This page is locked. Enter your locked-notes password to open it.", comment: "") }
+    static var lockNote: String { NSLocalizedString("lock.note", value: "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).", comment: "") }
+    static var lockPassword: String { NSLocalizedString("lock.password", value: "Locked-notes password", comment: "") }
+    static func lockPaused(time: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("lock.paused", value: "Too many wrong tries. You can try again at %1$@.", comment: ""), time.description)
+    }
+    static func lockTriesLeft(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("lock.triesLeft", value: "%1$@ tries left before unlocking is paused for 15 minutes.", comment: ""), count.description)
+    }
+    static var lockTriesLeftOne: String { NSLocalizedString("lock.triesLeftOne", value: "1 try left before unlocking is paused for 15 minutes.", comment: "") }
+    static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
     static var menuHideRibbon: String { NSLocalizedString("menu.hideRibbon", value: "Hide Ribbon", comment: "") }
@@ -108,7 +120,7 @@ enum L10n {
         String(format: NSLocalizedString("printout.pages", value: "Printout · %1$@ pages", comment: ""), count.description)
     }
     static var quickAddKeyHint: String { NSLocalizedString("quickAdd.keyHint", value: "↵ add · ⌘↵ add another", comment: "") }
-    static var quickAddKeyHintCtrl: String { NSLocalizedString("quickAdd.keyHintCtrl", value: "↵ add · Ctrl ↵ add another", comment: "") }
+    static var quickAddKeyHintCtrl: String { NSLocalizedString("quickAdd.keyHintCtrl", value: "↵ add · Ctrl+↵ add another", comment: "") }
     static var quickAddNoTeam: String { NSLocalizedString("quickAdd.noTeam", value: "No team", comment: "") }
     static var quickAddPickDate: String { NSLocalizedString("quickAdd.pickDate", value: "Pick a date…", comment: "") }
     static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
@@ -190,7 +202,10 @@ enum L10n {
     static var sidebarPageOptions: String { NSLocalizedString("sidebar.pageOptions", value: "Page options", comment: "") }
     static var sidebarSectionOptions: String { NSLocalizedString("sidebar.sectionOptions", value: "Section options", comment: "") }
     static var sidebarSections: String { NSLocalizedString("sidebar.sections", value: "Sections", comment: "") }
+    static var sidebarSortEdited: String { NSLocalizedString("sidebar.sortEdited", value: "Last edited", comment: "") }
+    static var sidebarSortManual: String { NSLocalizedString("sidebar.sortManual", value: "Manual order", comment: "") }
     static var sidebarSortPages: String { NSLocalizedString("sidebar.sortPages", value: "Sort pages", comment: "") }
+    static var sidebarSortTitle: String { NSLocalizedString("sidebar.sortTitle", value: "Title", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
@@ -255,16 +270,19 @@ enum L10n {
     }
     static var taskViewToday: String { NSLocalizedString("taskView.today", value: "Today", comment: "") }
     static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
+    static var tasksAddTask: String { NSLocalizedString("tasks.addTask", value: "Add task", comment: "") }
     static var tasksAssignee: String { NSLocalizedString("tasks.assignee", value: "Assignee", comment: "") }
     static var tasksCompleted: String { NSLocalizedString("tasks.completed", value: "Completed", comment: "") }
     static func tasksCountOf(count: CustomStringConvertible, total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.countOf", value: "%1$@ of %2$@", comment: ""), count.description, total.description)
     }
+    static var tasksInlineAddPlaceholder: String { NSLocalizedString("tasks.inlineAddPlaceholder", value: "Task name — try “tomorrow p2 @name”", comment: "") }
     static var tasksLockedMe: String { NSLocalizedString("tasks.lockedMe", value: "This view always shows your tasks", comment: "") }
     static var tasksMe: String { NSLocalizedString("tasks.me", value: "me", comment: "") }
     static var tasksModified: String { NSLocalizedString("tasks.modified", value: "modified", comment: "") }
     static var tasksNothingCompleted: String { NSLocalizedString("tasks.nothingCompleted", value: "Nothing completed yet.", comment: "") }
     static var tasksNothingScheduled: String { NSLocalizedString("tasks.nothingScheduled", value: "Nothing scheduled", comment: "") }
+    static var tasksReorderGrip: String { NSLocalizedString("tasks.reorderGrip", value: "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)", comment: "") }
     static var tasksReset: String { NSLocalizedString("tasks.reset", value: "Reset", comment: "") }
     static var tasksResetTitle: String { NSLocalizedString("tasks.resetTitle", value: "Back to how this view opens", comment: "") }
     static var tasksSave: String { NSLocalizedString("tasks.save", value: "Save", comment: "") }

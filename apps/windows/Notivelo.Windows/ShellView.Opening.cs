@@ -53,6 +53,7 @@ public sealed partial class ShellView
         {
             var nb = OpeningRules.NotebookOf(_source.Notebooks, p) ?? OpeningRules.NotebookOf(_source.NotebookGroups.SelectMany(g => g.Notebooks), p);
             if (nb is not null) AppSettings.SetNotebookPage(nb.Id, p);
+            if (_host.Tree.SectionOfPage(p) is { } sec) AppSettings.SetSectionPage(sec, p);   // a click on the section reopens it
             AppSettings.LastNotebook = nb?.Id ?? _source.CurrentNotebookId;
         }
         else AppSettings.LastNotebook = _source.CurrentNotebookId;

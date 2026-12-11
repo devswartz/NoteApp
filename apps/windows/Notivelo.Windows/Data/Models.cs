@@ -51,8 +51,13 @@ public sealed record TaskItem(
     bool HasDescription = false, bool HasReminder = false, string? DueTime = null);
 
 /// <summary>A titled block of task rows. <see cref="Key"/>: the group's key (Upcoming's day, yyyy-MM-dd, for its day strip); <see cref="Workspace"/>: the workspace
-/// heading the group sits under (My Tasks' groups by workspace and page).</summary>
-public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks, string? Key = null, string? Workspace = null, string? WorkspaceId = null);
+/// heading the group sits under (My Tasks' groups by workspace and page);
+/// <see cref="Adds"/>: what a task added under the group inherits (its "Add task" row; null: the group has none, as Overdue).</summary>
+public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks, string? Key = null, string? Workspace = null, string? WorkspaceId = null, GroupAdds? Adds = null);
+
+/// <summary>What a task added in a group gets from it (the web's InlineAdd): the group's day (<see cref="SetsDue"/>; null: no date), its assignee
+/// (<see cref="SetsAssignee"/>; null: unassigned) and its team.</summary>
+public sealed record GroupAdds(bool SetsDue = false, string? DueDate = null, bool SetsAssignee = false, string? AssigneeId = null, string? TeamId = null);
 
 public enum TaskViewKind { Today, MyTasks, Upcoming, All, Team }
 

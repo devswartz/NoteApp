@@ -173,7 +173,8 @@ internal sealed partial class CoreNotesSource
 
     // ---- locked pages ----
 
-    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false, (int)(_lock?.LockedPages ?? 0), _lock?.Devices.Select(d => new LockDevice(d.Id, d.Label is { Length: > 0 } l ? l : "A device")).ToList());
+    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false, (int)(_lock?.LockedPages ?? 0), _lock?.Devices.Select(d => new LockDevice(d.Id, d.Label is { Length: > 0 } l ? l : "A device")).ToList(),
+        (int)(_lock?.Failures ?? 0), _lock?.BlockedUntil, (int)(_lock?.TriesBeforeLockout ?? 5));
 
     private bool IsLockedPage(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Locked == true;
     private bool PageLockedNow(string pageId) => IsLockedPage(pageId) && _lock?.Unlocked != true;
@@ -219,6 +220,7 @@ internal sealed partial class CoreNotesSource
             _ = SyncNow(true);   // unlocking changes the task list's redaction without a feed entry (m7-uniffi.md item 7)
             return Task.CompletedTask;
         });
+        if (err is not null) await RefreshLock();   // the tries left, or the pause, for the lock screen
         return err;
     }
 
