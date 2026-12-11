@@ -89,7 +89,12 @@ extension Shell {
     /// Go where a link points: its workspace first (the tree is read before the page opens), then the page, task or list.
     /// Returns true once the link is handled (false: waiting for the workspace to load).
     func follow(_ link: DeepLink, _ session: SessionModel) -> Bool {
-        guard session.phase == .signedIn, !session.preview else { return true }
+        guard session.phase == .signedIn else { return true }
+        if session.preview {
+            // Sample data (-NVSampleData, CI): only the bundled pages open, notivelo://page/corpus:<case> or …/w/demo-team/p/corpus:<case>.
+            if case let .page(id) = link.target, LookData.caseName(id) != nil { open(page: id) }
+            return true
+        }
         if let ws = link.workspaceId, ws != session.workspaceId {
             guard session.workspaces.contains(where: { $0.id == ws }) else {
                 say("You don’t have access to that workspace.")
