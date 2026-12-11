@@ -1116,6 +1116,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public Task<TreeResult> Duplicate(TreeKind kind, string id) => Change(c => (kind == TreeKind.Section ? c.CopySection(id) : c.CopyPage(id), null));
 
+    public Task<TreeResult> CopyPageTo(string pageId, string sectionId) => Change(c => (c.CopyPage(pageId, sectionId), null));
+
     public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Queue(c =>
     {
         if (kind == TreeKind.Page) { if (sectionId is not null) c.QueueMovePage(id, sectionId, null); }

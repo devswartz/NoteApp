@@ -71,6 +71,14 @@ public static class L10n
     public static string InboxMarkAllRead => Get("inbox_markAllRead", "Mark all read");
     public static string InboxMarkRead => Get("inbox_markRead", "Mark read");
     public static string InboxShowRead(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("inbox_showRead", "Show read ({0})"), count);
+    public static string LockForgot => Get("lock_forgot", "Forgot the password?");
+    public static string LockIntro => Get("lock_intro", "This page is locked. Enter your locked-notes password to open it.");
+    public static string LockNote => Get("lock_note", "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).");
+    public static string LockPassword => Get("lock_password", "Locked-notes password");
+    public static string LockPaused(object time) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_paused", "Too many wrong tries. You can try again at {0}."), time);
+    public static string LockTriesLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_triesLeft", "{0} tries left before unlocking is paused for 15 minutes."), count);
+    public static string LockTriesLeftOne => Get("lock_triesLeftOne", "1 try left before unlocking is paused for 15 minutes.");
+    public static string LockUnlock => Get("lock_unlock", "Unlock");
     public static string MenuChecklist => Get("menu_checklist", "Checklist");
     public static string MenuClearFormatting => Get("menu_clearFormatting", "Clear Formatting");
     public static string MenuHideRibbon => Get("menu_hideRibbon", "Hide Ribbon");
@@ -104,6 +112,7 @@ public static class L10n
     public static string PrintoutOpenFailed => Get("printout_openFailed", "The PDF couldn’t be opened.");
     public static string PrintoutPages(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_pages", "Printout · {0} pages"), count);
     public static string QuickAddKeyHint => Get("quickAdd_keyHint", "↵ add · ⌘↵ add another");
+    public static string QuickAddKeyHintCtrl => Get("quickAdd_keyHintCtrl", "↵ add · Ctrl+↵ add another");
     public static string QuickAddNoTeam => Get("quickAdd_noTeam", "No team");
     public static string QuickAddPickDate => Get("quickAdd_pickDate", "Pick a date…");
     public static string QuickAddThisWeekend => Get("quickAdd_thisWeekend", "This weekend");
@@ -184,7 +193,10 @@ public static class L10n
     public static string SidebarPageOptions => Get("sidebar_pageOptions", "Page options");
     public static string SidebarSectionOptions => Get("sidebar_sectionOptions", "Section options");
     public static string SidebarSections => Get("sidebar_sections", "Sections");
+    public static string SidebarSortEdited => Get("sidebar_sortEdited", "Last edited");
+    public static string SidebarSortManual => Get("sidebar_sortManual", "Manual order");
     public static string SidebarSortPages => Get("sidebar_sortPages", "Sort pages");
+    public static string SidebarSortTitle => Get("sidebar_sortTitle", "Title");
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");

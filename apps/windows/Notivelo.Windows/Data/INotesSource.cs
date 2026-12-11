@@ -144,6 +144,8 @@ public interface INotesSource
     Task<TreeResult> Duplicate(TreeKind kind, string id) => Task.FromResult(new TreeResult(Error: "Not available."));
     /// <summary>Move a page (to <paramref name="sectionId"/>) or a section (to a notebook, optionally under a section).</summary>
     Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>Copy a page into a section (the page menu's "Copy to"); the result's id is the copy.</summary>
+    Task<TreeResult> CopyPageTo(string pageId, string sectionId) => Task.FromResult(new TreeResult(Error: "Not available."));
     // ---- parity batch 4: colours, reordering and notebook sharing (the core's set_*_color, move_* with an index, notebook_shares ...) ----
     /// <summary>A notebook's or a section's colour (#rrggbb).</summary>
     Task<TreeResult> SetColor(TreeKind kind, string id, string hex) => Task.FromResult(new TreeResult(Error: "Not available."));

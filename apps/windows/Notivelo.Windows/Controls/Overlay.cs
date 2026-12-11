@@ -38,7 +38,8 @@ internal sealed class OverlayHost : Grid
         var root = new Grid { Background = dim ? ThemeBrushes.Get("BgOverlay", this) : (Brush)new SolidColorBrush(Colors.Transparent), IsTabStop = false };
         var layer = new Layer { Root = root, Closed = closed, Host = this };
         if (closeOnScrim) root.PointerPressed += (s, e) => { if (ReferenceEquals(e.OriginalSource, root)) layer.Close(); };
-        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; layer.Close(); } };
+        // Esc closes the topmost layer, wherever the keyboard is: a picker opened from the task sheet (focus still on the sheet's row) closes first, the next Esc the sheet
+        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; (_layers.Count > 0 ? _layers[^1] : layer).Close(); } };
         content.HorizontalAlignment = h;
         content.VerticalAlignment = v;
         content.Margin = margin;

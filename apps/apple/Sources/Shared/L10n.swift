@@ -63,6 +63,18 @@ enum L10n {
     static func inboxShowRead(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("inbox.showRead", value: "Show read (%1$@)", comment: ""), count.description)
     }
+    static var lockForgot: String { NSLocalizedString("lock.forgot", value: "Forgot the password?", comment: "") }
+    static var lockIntro: String { NSLocalizedString("lock.intro", value: "This page is locked. Enter your locked-notes password to open it.", comment: "") }
+    static var lockNote: String { NSLocalizedString("lock.note", value: "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).", comment: "") }
+    static var lockPassword: String { NSLocalizedString("lock.password", value: "Locked-notes password", comment: "") }
+    static func lockPaused(time: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("lock.paused", value: "Too many wrong tries. You can try again at %1$@.", comment: ""), time.description)
+    }
+    static func lockTriesLeft(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("lock.triesLeft", value: "%1$@ tries left before unlocking is paused for 15 minutes.", comment: ""), count.description)
+    }
+    static var lockTriesLeftOne: String { NSLocalizedString("lock.triesLeftOne", value: "1 try left before unlocking is paused for 15 minutes.", comment: "") }
+    static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
     static var menuHideRibbon: String { NSLocalizedString("menu.hideRibbon", value: "Hide Ribbon", comment: "") }
@@ -102,6 +114,7 @@ enum L10n {
         String(format: NSLocalizedString("printout.pages", value: "Printout · %1$@ pages", comment: ""), count.description)
     }
     static var quickAddKeyHint: String { NSLocalizedString("quickAdd.keyHint", value: "↵ add · ⌘↵ add another", comment: "") }
+    static var quickAddKeyHintCtrl: String { NSLocalizedString("quickAdd.keyHintCtrl", value: "↵ add · Ctrl+↵ add another", comment: "") }
     static var quickAddNoTeam: String { NSLocalizedString("quickAdd.noTeam", value: "No team", comment: "") }
     static var quickAddPickDate: String { NSLocalizedString("quickAdd.pickDate", value: "Pick a date…", comment: "") }
     static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
@@ -182,7 +195,10 @@ enum L10n {
     static var sidebarPageOptions: String { NSLocalizedString("sidebar.pageOptions", value: "Page options", comment: "") }
     static var sidebarSectionOptions: String { NSLocalizedString("sidebar.sectionOptions", value: "Section options", comment: "") }
     static var sidebarSections: String { NSLocalizedString("sidebar.sections", value: "Sections", comment: "") }
+    static var sidebarSortEdited: String { NSLocalizedString("sidebar.sortEdited", value: "Last edited", comment: "") }
+    static var sidebarSortManual: String { NSLocalizedString("sidebar.sortManual", value: "Manual order", comment: "") }
     static var sidebarSortPages: String { NSLocalizedString("sidebar.sortPages", value: "Sort pages", comment: "") }
+    static var sidebarSortTitle: String { NSLocalizedString("sidebar.sortTitle", value: "Title", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }

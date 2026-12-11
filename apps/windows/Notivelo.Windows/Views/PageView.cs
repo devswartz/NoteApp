@@ -402,42 +402,6 @@ internal sealed partial class PageView : ThemedControl
         Rebuild();
     }
 
-    /// <summary>The locked page's screen: the password (Apple's UnlockPrompt). The source reopens the page once it is unlocked.</summary>
-    private FrameworkElement UnlockPrompt(NotePage page)
-    {
-        var col = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 300 };
-        col.Children.Add(new Icon("lock", 28, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center });
-        col.Children.Add(Ui.Text("Locked page", 22, B("Text"), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
-        col.Children.Add(Ui.Text("Enter your locked pages password to open it.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; }));
-        var pw = new PasswordBox { PlaceholderText = "Password", Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 0) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pw, "unlock-password");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pw, "Locked pages password");
-        col.Children.Add(pw);
-        var err = Ui.Text("", 12.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; t.Visibility = Visibility.Collapsed; });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(err, "unlock-error");
-        col.Children.Add(err);
-        var ok = new Button { Style = Ui.Style("SolidButtonStyle"), Height = 32, Padding = new Thickness(18, 0, 18, 0), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0), Background = B("AccentSolid"), Content = Ui.Text("Unlock", 14, B("TextOnAccent"), 600) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ok, "unlock-ok");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ok, "Unlock");
-        col.Children.Add(ok);
-        var busy = false;
-        async void Go()
-        {
-            if (busy || pw.Password.Length == 0) return;
-            busy = true; ok.IsEnabled = false; err.Visibility = Visibility.Collapsed;
-            var e = await _source.UnlockLocked(pw.Password);
-            busy = false; ok.IsEnabled = true;
-            if (e is not null) { pw.Password = ""; err.Text = e; err.Visibility = Visibility.Visible; }
-        }
-        ok.Click += (_, _) => Go();
-        pw.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; Go(); } };
-        pw.Loaded += (_, _) => pw.Focus(FocusState.Programmatic);
-        var wrap = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Children = { col } };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(wrap, "locked-page");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(wrap, "Locked page");
-        return wrap;
-    }
-
     /// <summary>Page colours (LOOK 1.3), light / dark.</summary>
     private static global::Windows.UI.Color? PageTint(PageColour c, ElementTheme theme)
     {

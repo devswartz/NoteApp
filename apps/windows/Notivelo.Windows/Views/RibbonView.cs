@@ -219,10 +219,13 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>False on the Notes route while no page is open: the section ribbon (New, Import) shows instead of the page ribbon.</summary>
     public bool HasPage { get; private set; } = true;
 
-    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true, double width = 0)
+    /// <summary>The open notebook can be changed by this person: a viewer's section ribbon has its New and Import buttons greyed (Mac audit 53).</summary>
+    public bool NotesEditable { get; private set; } = true;
+
+    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true, double width = 0, bool notesEditable = true)
     {
-        var same = route == Route && mode == Mode && view == TaskView && hasPage == HasPage;
-        Route = route; Mode = mode; TaskView = view; HasPage = hasPage;
+        var same = route == Route && mode == Mode && view == TaskView && hasPage == HasPage && notesEditable == NotesEditable;
+        Route = route; Mode = mode; TaskView = view; HasPage = hasPage; NotesEditable = notesEditable;
         if (width > 0) _width = width;
         if (same && FitNow() == _tight) return;   // a resize builds again only when the buttons' tightness changes
         Rebuild();
@@ -267,8 +270,8 @@ internal sealed class RibbonView : ThemedControl
     /// The web's page ribbon has no Import; there it is in the page menu.</summary>
     private IReadOnlyList<Group> SectionGroups() => new Group[]
     {
-        new("New", new Item[] { new("file-plus", "New page", Word: "New page"), new("layout-template", "New page from template", Word: "From template"), new("folder-plus", "New section", Word: "New section"), new("book-plus", "New notebook", Word: "New notebook") }),
-        new("Import", new Item[] { new("upload", "Import", Word: "Import", Menu: true) }),
+        new("New", new Item[] { new("file-plus", "New page", !NotesEditable, Word: "New page"), new("layout-template", "New page from template", !NotesEditable, Word: "From template"), new("folder-plus", "New section", !NotesEditable, Word: "New section"), new("book-plus", "New notebook", !NotesEditable, Word: "New notebook") }),
+        new("Import", new Item[] { new("upload", "Import", !NotesEditable, Word: "Import", Menu: true) }),
     };
 
     /// <summary>The caret is in a table: the contextual Table group shows and the Insert group's Table button goes (the web's Toolbar.tsx). The header row's pressed state

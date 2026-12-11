@@ -18,6 +18,11 @@ public sealed partial class ShellView : UserControl
     private readonly INotesSource _source;
     private readonly RailView _rail;
     private readonly SidebarView _sidebar;
+    /// <summary>The pages panel (a SidebarView listing the open section's pages) and whether it is showing: the tree then lists sections only.</summary>
+    private readonly SidebarView _pagesPanel;
+    private bool _split;
+    /// <summary>The section clicked last (it may have no pages) and the page open at that moment: once another page opens, the open section is that page's.</summary>
+    private string? _openSection, _openSectionAt;
     private readonly RibbonView _ribbon = new();
     private readonly InkBar _inkBar = new() { Visibility = Visibility.Collapsed };
     private readonly PageView _page;
@@ -61,6 +66,7 @@ public sealed partial class ShellView : UserControl
         RestoreStart();   // the last area, Tasks view and page on this device (ShellView.Opening)
         _rail = new RailView(source, signOut);
         _sidebar = new SidebarView(source);
+        _pagesPanel = new SidebarView(source, pagesOnly: true);
         _page = new PageView(source);
         _tasks = new TasksView(source);
         _calendar = new CalendarMonthView(source);
@@ -88,7 +94,7 @@ public sealed partial class ShellView : UserControl
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
         WireLeft9();
-        _rail.Host = _host; _sidebar.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
+        _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
         PreviewKeyDown += OnShellPreviewKey;
         // pictures and files added in a box (upload errors, saved files) report through the shell's toasts
@@ -110,13 +116,15 @@ public sealed partial class ShellView : UserControl
         InkTool.Shared.Changed += UpdateInkBar;
         RailHost.Child = _rail;
         SidebarHost.Child = _sidebar;
+        PagesHost.Child = _pagesPanel;
         PageCard.Child = _page;
         TasksHost.Child = _tasks;
         CalendarHost.Child = _calendar;
         SettingsHost.Child = _settings;
         SidebarCell.Children.Add(MakeGrip());
 
-        _rail.RouteChanged += r => GoTo(r);
+        // a view button on the rail also brings a hidden sidebar back (the web's Rail.tsx)
+        _rail.RouteChanged += r => { if (!_sidebarOpen) { _sidebarOpen = true; ApplySidebar(); _rail.SetSidebarOpen(true); } GoTo(r); };
         _ribbon.Invoked += OnRibbon;
         _ribbon.TaskState = () => _tasks.State;
         _ribbon.TasksSelecting = () => _tasks.Selecting;
@@ -147,6 +155,14 @@ public sealed partial class ShellView : UserControl
         _rail.CurrentTheme = () => _theme;
         _rail.ThemeSelected += m => SetTheme(m);
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        _pagesPanel.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        // a click on a section (the web's sectionTarget): it is the open section; its last page opens through PageSelected
+        Action<string> sectionOpened = id => { _openSection = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
+        _sidebar.SectionOpened += sectionOpened;
+        _pagesPanel.SectionOpened += sectionOpened;
+        Action pagesPanel = () => DispatcherQueue.TryEnqueue(ApplySidebar);
+        Loaded += (_, _) => AppSettings.PagesPanelChanged += pagesPanel;
+        Unloaded += (_, _) => AppSettings.PagesPanelChanged -= pagesPanel;
         _page.TaskOpened += id => _host.OpenTask(id);
         _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
@@ -395,7 +411,7 @@ public sealed partial class ShellView : UserControl
         // The page is open (a live page) only while it is shown; leaving the Notes view closes it.
         _source.OpenPage(_route == AppRoute.Notes ? _pageId : null);
         _rail.SetRoute(_route);
-        _sidebar.Update(_route == AppRoute.Settings ? _before : _route, _pageId, _taskView);
+        UpdateSidebars();
         UpdateOffline();
         var due = _source.GetTaskCounts().Today;
         TaskbarBadge.Set(due);
@@ -553,8 +569,9 @@ public sealed partial class ShellView : UserControl
     private void ApplyBreakpoints(double width)
     {
         var mode = width >= 1280 ? RibbonMode.Full : width > 1023 ? RibbonMode.Compact : RibbonMode.Smallest;
-        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null, width);
+        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null, width, _host.Tree.CanEditNotebook(_source.CurrentNotebookId));
         UpdateInkBar();
+        ApplySidebar();
     }
 
     private void ApplyTheme()
@@ -566,6 +583,7 @@ public sealed partial class ShellView : UserControl
         RibbonHost.RequestedTheme = chrome;
         RailHost.RequestedTheme = chrome;
         SidebarHost.RequestedTheme = chrome;
+        PagesHost.RequestedTheme = chrome;
         // The main area: Hybrid shows the note page in the Light palette inset in dark chrome; other routes follow the chrome.
         MainHost.RequestedTheme = chrome;
         TasksHost.RequestedTheme = chrome;
@@ -584,10 +602,35 @@ public sealed partial class ShellView : UserControl
 
     // ---- sidebar open/close and resize (6 pt grabber on its right edge, accent 2 pt line on hover/drag) ------------
 
+    /// <summary>Below this width Settings hides the notes sidebar so its sections keep their room (the web's settings page shows no tree; Mac audit 87).</summary>
+    private const double SettingsTreeMin = 1100;
+
+    /// <summary>The pages panel's width (the web's PAGES_DEFAULT) and the window width from which it shows (the web's FOLD_QUERY, max-width 1199px).</summary>
+    private const double PagesWidth = 200, PagesMinWindow = 1200;
+
     private void ApplySidebar()
     {
-        SidebarColumn.Width = _sidebarOpen ? new GridLength(_sidebarWidth + 1) : new GridLength(0);
-        SidebarCell.Visibility = _sidebarOpen ? Visibility.Visible : Visibility.Collapsed;
+        var shown = _sidebarOpen && !(_route == AppRoute.Settings && ActualWidth > 0 && ActualWidth < SettingsTreeMin);
+        SidebarColumn.Width = shown ? new GridLength(_sidebarWidth + 1) : new GridLength(0);
+        SidebarCell.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        var split = shown && _route == AppRoute.Notes && AppSettings.PagesPanel && ActualWidth >= PagesMinWindow;
+        PagesColumn.Width = split ? new GridLength(PagesWidth + 1) : new GridLength(0);
+        PagesHost.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        if (split != _split) { _split = split; UpdateSidebars(); }
+    }
+
+    /// <summary>The open section: the one clicked last while its page (or none) stays open, else the open page's.</summary>
+    private string? OpenSectionNow()
+    {
+        if (_openSection is not null && _pageId != _openSectionAt) _openSection = null;
+        return _openSection ?? (_pageId is { } p ? _host.Tree.SectionOfPage(p) : null);
+    }
+
+    private void UpdateSidebars()
+    {
+        var open = OpenSectionNow();
+        _sidebar.Update(_route == AppRoute.Settings ? _before : _route, _pageId, _taskView, open, _split);
+        if (_split) _pagesPanel.Update(AppRoute.Notes, _pageId, _taskView, open, true);
     }
 
     private UIElement MakeGrip()

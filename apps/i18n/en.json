@@ -214,6 +214,9 @@
   "palette.printView": "Print this view…",
   "palette.goToTrash": "Go to Trash",
   "sidebar.sortPages": "Sort pages",
+  "sidebar.sortManual": "Manual order",
+  "sidebar.sortTitle": "Title",
+  "sidebar.sortEdited": "Last edited",
   "sidebar.newPage": "New page",
   "sidebar.noPagesYet": "No pages in this section yet.",
   "sidebar.sectionOptions": "Section options",
@@ -226,6 +229,7 @@
   "appearance.pagesPanel": "Show pages in a separate panel",
   "appearance.pagesPanelDetail": "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.",
   "quickAdd.keyHint": "↵ add · ⌘↵ add another",
+  "quickAdd.keyHintCtrl": "↵ add · Ctrl+↵ add another",
   "quickAdd.thisWeekend": "This weekend",
   "quickAdd.pickDate": "Pick a date…",
   "quickAdd.noTeam": "No team",
@@ -238,5 +242,13 @@
   "rail.account": "Account and settings",
   "rail.notifications": "Notifications",
   "export.saveFailed": "Couldn’t save the file",
-  "common.ok": "OK"
+  "common.ok": "OK",
+  "lock.intro": "This page is locked. Enter your locked-notes password to open it.",
+  "lock.password": "Locked-notes password",
+  "lock.unlock": "Unlock",
+  "lock.triesLeftOne": "1 try left before unlocking is paused for 15 minutes.",
+  "lock.triesLeft": "{count} tries left before unlocking is paused for 15 minutes.",
+  "lock.paused": "Too many wrong tries. You can try again at {time}.",
+  "lock.note": "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).",
+  "lock.forgot": "Forgot the password?"
 }

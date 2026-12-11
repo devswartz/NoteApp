@@ -47,6 +47,14 @@
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>
     <string name="inbox_markRead" formatted="false">Mark read</string>
     <string name="inbox_showRead">Show read (%1$s)</string>
+    <string name="lock_forgot" formatted="false">Forgot the password?</string>
+    <string name="lock_intro" formatted="false">This page is locked. Enter your locked-notes password to open it.</string>
+    <string name="lock_note" formatted="false">Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</string>
+    <string name="lock_password" formatted="false">Locked-notes password</string>
+    <string name="lock_paused">Too many wrong tries. You can try again at %1$s.</string>
+    <string name="lock_triesLeft">%1$s tries left before unlocking is paused for 15 minutes.</string>
+    <string name="lock_triesLeftOne" formatted="false">1 try left before unlocking is paused for 15 minutes.</string>
+    <string name="lock_unlock" formatted="false">Unlock</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
     <string name="menu_hideRibbon" formatted="false">Hide Ribbon</string>
@@ -80,6 +88,7 @@
     <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
     <string name="printout_pages">Printout · %1$s pages</string>
     <string name="quickAdd_keyHint" formatted="false">↵ add · ⌘↵ add another</string>
+    <string name="quickAdd_keyHintCtrl" formatted="false">↵ add · Ctrl+↵ add another</string>
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
     <string name="quickAdd_thisWeekend" formatted="false">This weekend</string>
@@ -160,7 +169,10 @@
     <string name="sidebar_pageOptions" formatted="false">Page options</string>
     <string name="sidebar_sectionOptions" formatted="false">Section options</string>
     <string name="sidebar_sections" formatted="false">Sections</string>
+    <string name="sidebar_sortEdited" formatted="false">Last edited</string>
+    <string name="sidebar_sortManual" formatted="false">Manual order</string>
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
+    <string name="sidebar_sortTitle" formatted="false">Title</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>

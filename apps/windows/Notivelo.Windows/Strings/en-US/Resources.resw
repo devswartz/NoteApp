@@ -51,6 +51,14 @@
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
   <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
   <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
+  <data name="lock_forgot" xml:space="preserve"><value>Forgot the password?</value></data>
+  <data name="lock_intro" xml:space="preserve"><value>This page is locked. Enter your locked-notes password to open it.</value></data>
+  <data name="lock_note" xml:space="preserve"><value>Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</value></data>
+  <data name="lock_password" xml:space="preserve"><value>Locked-notes password</value></data>
+  <data name="lock_paused" xml:space="preserve"><value>Too many wrong tries. You can try again at {0}.</value></data>
+  <data name="lock_triesLeft" xml:space="preserve"><value>{0} tries left before unlocking is paused for 15 minutes.</value></data>
+  <data name="lock_triesLeftOne" xml:space="preserve"><value>1 try left before unlocking is paused for 15 minutes.</value></data>
+  <data name="lock_unlock" xml:space="preserve"><value>Unlock</value></data>
   <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
   <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
   <data name="menu_hideRibbon" xml:space="preserve"><value>Hide Ribbon</value></data>
@@ -84,6 +92,7 @@
   <data name="printout_openFailed" xml:space="preserve"><value>The PDF couldn’t be opened.</value></data>
   <data name="printout_pages" xml:space="preserve"><value>Printout · {0} pages</value></data>
   <data name="quickAdd_keyHint" xml:space="preserve"><value>↵ add · ⌘↵ add another</value></data>
+  <data name="quickAdd_keyHintCtrl" xml:space="preserve"><value>↵ add · Ctrl+↵ add another</value></data>
   <data name="quickAdd_noTeam" xml:space="preserve"><value>No team</value></data>
   <data name="quickAdd_pickDate" xml:space="preserve"><value>Pick a date…</value></data>
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
@@ -164,7 +173,10 @@
   <data name="sidebar_pageOptions" xml:space="preserve"><value>Page options</value></data>
   <data name="sidebar_sectionOptions" xml:space="preserve"><value>Section options</value></data>
   <data name="sidebar_sections" xml:space="preserve"><value>Sections</value></data>
+  <data name="sidebar_sortEdited" xml:space="preserve"><value>Last edited</value></data>
+  <data name="sidebar_sortManual" xml:space="preserve"><value>Manual order</value></data>
   <data name="sidebar_sortPages" xml:space="preserve"><value>Sort pages</value></data>
+  <data name="sidebar_sortTitle" xml:space="preserve"><value>Title</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>

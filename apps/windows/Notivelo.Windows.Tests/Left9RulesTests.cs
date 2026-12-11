@@ -56,6 +56,26 @@ public class Left9RulesTests
     }
 
     [Fact]
+    public void The_pages_panel_sorts_by_manual_order_title_or_last_edited()
+    {
+        var pages = new[] { new PageSummary("1", "beta", 0), new PageSummary("2", "", 0), new PageSummary("3", "Alpha", 0) };
+        Assert.Equal(new[] { "1", "2", "3" }, Left9Rules.SortPages(pages, "manual", new[] { "3" }).Select(p => p.Id));
+        Assert.Equal(new[] { "3", "1", "2" }, Left9Rules.SortPages(pages, "title", Array.Empty<string>()).Select(p => p.Id));   // "" reads as Untitled
+        Assert.Equal(new[] { "3", "1", "2" }, Left9Rules.SortPages(pages, "updated", new[] { "3", "x", "1" }).Select(p => p.Id));   // unknown last, in order
+    }
+
+    [Fact]
+    public void A_page_dropped_on_the_favourites_lands_before_or_after_the_row_or_at_the_end()
+    {
+        var l = new[] { "a", "b", "c" };
+        Assert.Equal(new[] { "a", "x", "b", "c" }, Left9Rules.PlaceFavourite(l, "x", "b", after: false));
+        Assert.Equal(new[] { "a", "b", "x", "c" }, Left9Rules.PlaceFavourite(l, "x", "b", after: true));
+        Assert.Equal(new[] { "a", "b", "c", "x" }, Left9Rules.PlaceFavourite(l, "x", null, after: false));   // the heading: at the end
+        Assert.Equal(new[] { "c", "a", "b" }, Left9Rules.PlaceFavourite(l, "c", "a", after: false));        // a pinned page moves
+        Assert.Equal(new[] { "a", "b", "c" }, Left9Rules.PlaceFavourite(l, "a", "a", after: true));         // onto itself: stays
+    }
+
+    [Fact]
     public void Favourites_are_kept_per_workspace_in_memory_for_the_offline_sample()
     {
         Environment.SetEnvironmentVariable("NOTIVELO_SOURCE", "offline");
