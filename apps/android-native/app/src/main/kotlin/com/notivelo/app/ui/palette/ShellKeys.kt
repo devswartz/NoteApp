@@ -14,7 +14,7 @@ enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegio
 /**
  * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+F too),
  * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, Ctrl+F1 collapses the ribbon, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
- * Bare letters (`?`, `g t`, `q`) are not taken: a soft keyboard types them into whatever field has focus.
+ * The plain keys (`?`, `q`, `n`, `g t` ..) are [PlainKeys]: only when nothing is being typed into and no overlay is open.
  */
 object ShellKeys {
     /** [editing]: a box is being edited, where Ctrl+K belongs to the link editor (the web's editor answers before the global keys). */
@@ -32,11 +32,53 @@ object ShellKeys {
     }
 }
 
-/** The activity hands every key to [handler] first (Compose's own key modifiers never see a key a native text view has focus for). */
-object ShellKeyDispatcher {
-    @Volatile var handler: ((KeyEvent) -> Boolean)? = null
+/**
+ * The web's plain shortcuts (`useShortcutListener` with shell/commands.tsx): `?` the shortcuts overlay, `q` New task, `n` New page, and
+ * "g then x" to go somewhere (t Today, m My tasks, u Upcoming, e Team, a All tasks, c Calendar, n Notes, v Activity, r Trash,
+ * s Settings), the second key within [SEQUENCE_MS]. [resolve] answers a palette command id (or [NEW_PAGE]); the caller only asks with
+ * no Ctrl, Alt or Meta, nothing being typed into and no overlay open. Letters need Shift up (as the web's), `?` is Shift+/.
+ */
+class PlainKeys {
+    private var gAt: Long = -1
 
-    fun handle(event: KeyEvent): Boolean = handler?.invoke(event) ?: false
+    /** [char]: the key's character with its meta state ('Q' with Shift); [time]: the event's time in ms. */
+    fun resolve(char: Char, shift: Boolean, time: Long): String? {
+        val letter = char.isLetter()
+        if (letter && shift) { gAt = -1; return null }
+        val c = char.lowercaseChar()
+        val pending = gAt >= 0 && time - gAt in 0 until SEQUENCE_MS
+        gAt = -1
+        if (pending) GO[c]?.let { return it }
+        return when (c) {
+            '?' -> "app.shortcuts"
+            'q' -> "tasks.new"
+            'n' -> NEW_PAGE
+            'g' -> { gAt = time; null }
+            else -> null
+        }
+    }
+
+    /** Forgets a started "g" (a key went elsewhere: typing, an overlay, a chord). */
+    fun reset() { gAt = -1 }
+
+    companion object {
+        const val SEQUENCE_MS = 1200L
+        const val NEW_PAGE = "pages.new"
+        val GO: Map<Char, String> = mapOf(
+            't' to "nav.today", 'm' to "nav.my", 'u' to "nav.upcoming", 'e' to "nav.team", 'a' to "nav.all",
+            'c' to "nav.calendar", 'n' to "nav.notes", 'v' to "nav.activity", 'r' to "nav.trash", 's' to "nav.settings",
+        )
+    }
+}
+
+/**
+ * The activity hands every key to [handler] first (Compose's own key modifiers never see a key a native text view has focus for), with
+ * whether the focused view takes text (a box, a text field): the plain keys stay out of the way then.
+ */
+object ShellKeyDispatcher {
+    @Volatile var handler: ((KeyEvent, () -> Boolean) -> Boolean)? = null
+
+    fun handle(event: KeyEvent, typing: () -> Boolean = { false }): Boolean = handler?.invoke(event, typing) ?: false
 }
 
 /** Region cycling for F6: moves to the next region that takes focus; [focusRegion] reports whether one did. */
@@ -63,10 +105,24 @@ class RegionFocus {
 fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
     val latest = rememberUpdatedState(state)
     DisposableEffect(ui, actions) {
-        ShellKeyDispatcher.handler = handler@{ e ->
+        val plain = PlainKeys()
+        ShellKeyDispatcher.handler = handler@{ e, typing ->
             val s = latest.value
             if (s.phase != Phase.SignedIn || e.action != KeyEvent.ACTION_DOWN) return@handler false
-            val key = ShellKeys.resolve(e.keyCode, e.isCtrlPressed || e.isMetaPressed, e.isShiftPressed, e.isAltPressed, s.page?.editing != null) ?: return@handler false
+            val ctrl = e.isCtrlPressed || e.isMetaPressed
+            val key = ShellKeys.resolve(e.keyCode, ctrl, e.isShiftPressed, e.isAltPressed, s.page?.editing != null)
+            if (key == null) {
+                val u = e.unicodeChar
+                // The web's overlayOpen(): the palette, the quick add, a task's detail, the shortcuts overlay (dialogs get their own keys).
+                val blocked = s.search != null || s.quickAdd != null || s.taskDetailId != null || ui.shortcutsOpen
+                if (ctrl || e.isAltPressed || u == 0 || e.repeatCount > 0 || blocked || s.page?.editing != null || typing()) {
+                    if (!KeyEvent.isModifierKey(e.keyCode)) plain.reset()
+                    return@handler false
+                }
+                val id = plain.resolve(u.toChar(), e.isShiftPressed, e.eventTime) ?: return@handler false
+                if (id == PlainKeys.NEW_PAGE) newPage(s, actions) else PaletteCommands.all.firstOrNull { it.id == id }?.run(PaletteContext(actions, ui))
+                return@handler true
+            }
             when (key) {
                 ShellKey.Palette -> if (s.search != null) actions.closeSearch() else actions.openSearch()
                 ShellKey.Shortcuts -> ui.shortcutsOpen = !ui.shortcutsOpen
@@ -79,4 +135,12 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
         }
         onDispose { ShellKeyDispatcher.handler = null }
     }
+}
+
+/** `n`: a page in the open page's section (else the selected one, else the first), as the web's `newPage`; not in a notebook you only view. */
+private fun newPage(s: AppState, actions: ShellActions) {
+    val tree = s.tree ?: return
+    val section = tree.pages.firstOrNull { it.id == s.pageId }?.sectionId ?: s.sectionId ?: tree.sections.firstOrNull()?.id ?: return
+    if (!s.canEdit(tree.sections.firstOrNull { it.id == section }?.notebookId)) return
+    actions.pages.newPage(section)
 }

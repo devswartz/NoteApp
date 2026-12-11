@@ -80,9 +80,12 @@ class MainActivity : FragmentActivity() {
         network = null
     }
 
-    /** Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. */
+    /**
+     * Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. The
+     * plain keys (`q`, `g t`) only when the focused view takes no text: a box, or a Compose text field (its view reports an editor then).
+     */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)
+        com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) { currentFocus?.onCheckIsTextEditor() == true } || super.dispatchKeyEvent(event)
 
     private val links by lazy {
         com.notivelo.app.ui.palette.DeepLinkFollower(model) { Toast.makeText(this, "You don’t have access to that workspace.", Toast.LENGTH_SHORT).show() }
