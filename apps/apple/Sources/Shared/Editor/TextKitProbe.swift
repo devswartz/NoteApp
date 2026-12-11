@@ -88,6 +88,14 @@ enum TextKitProbe {
         row("E12 wrap ls10", [w], width: 40)
         var off = p; off.offset = 4
         row("E13 off4 only", [off, off])
+        var g1 = p; g1.lineSpacing = 10; g1.before = -3
+        var g2 = p; g2.lineSpacing = 10
+        row("F1 ls10 before-3", [p, g1, g2])
+        var hh = p; hh.size = 21.6; hh.bold = true; hh.lineSpacing = 2
+        var g3 = p; g3.lineSpacing = 10; g3.before = -2
+        row("F2 h2ls2, -2", [hh, g3, g2])
+        var w2 = p; w2.text = "Hg Hg Hg"; w2.lineSpacing = 10; w2.before = -3
+        row("F3 wrap -3", [p, w2, g2], width: 40)
         return lines.joined(separator: "\n")
     }()
 }

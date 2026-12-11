@@ -189,6 +189,10 @@ struct BoxTextRenderer {
         var base: CGFloat = 0
         /// The previous line's half-leading (CSS puts it below the text).
         var prevHalf: CGFloat = 0
+        /// The last line's space above its text in its line (CSS) and from its text's bottom to its line's bottom, for
+        /// block backgrounds drawn around the text.
+        var lastHalf: CGFloat = 0
+        var below: CGFloat = 0
         var topMargin: CGFloat = 0
         /// The spacing above the next line, inside a just-opened padded block (for its background).
         var capture = false
@@ -332,7 +336,7 @@ struct BoxTextRenderer {
             var bottomPad: CGFloat = pad
             if !ctx.hidden {
                 let tail = out.pendingBottom + out.addAfter
-                bottomPad = pad + tail + out.prevHalf
+                bottomPad = pad + tail + out.below
                 out.addAfter = tail + pad
                 out.pendingBottom = 0
             }
@@ -588,8 +592,8 @@ struct BoxTextRenderer {
             if !ctx.hidden { out.addAfter += bottomPad }
             var d = BoxDecoration(kind: .code(language: c.string("language") ?? ""), from: from, to: out.string.length,
                                   left: ctx.left, right: ctx.right)
-            d.topPad = topPad + out.prevHalf
-            d.bottomPad = bottomPad + out.prevHalf
+            d.topPad = topPad + out.lastHalf
+            d.bottomPad = bottomPad + out.below
             out.decorations.append(d)
         case "detailsSummary":
             line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodyLine)
@@ -618,18 +622,24 @@ struct BoxTextRenderer {
         // the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the rules), so the space above
         // and between lines comes from what TextKit itself does with this font (`TextKitLine`): the baseline lands where CSS
         // puts it (half the leading above the font's ascent) and the next line one `lineHeight` further down.
+        // TextKit 2 puts a paragraph's lineSpacing (and its spacing before) above each of its lines, never below, and none
+        // above the container's first line: so the gap is part of the space above this line, and nothing of it sits below.
         let fixed = ruled && raise && !ctx.hidden
         var half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
         var gap = half * 2
         var carry = half
+        var below = half
+        var above: CGFloat = 0
         if fixed {
             let m = TextKitLine.metrics(f)
             let baseline = (lineHeight - f.lineHeight) / 2 + f.ascender
+            // The text's top (TextKit's line top) below the top of its band, the gap that makes wrapped lines one band apart,
+            // and how far the text reaches past the bottom of its band (negative: it ends above it).
             half = baseline - m.ascent
             gap = max((lineHeight - m.pitch) / m.gain, 0)
-            // What this line takes below its band (its space above, and the text's overflow when it is taller than the
-            // band): the next line starts that much less far down.
-            carry = half + (m.pitch + gap * m.gain - lineHeight)
+            carry = half + m.pitch - lineHeight
+            below = -carry
+            if out.lines > 0 { above = gap * m.gain }
         }
         let inner = out.addAfter + max(out.pendingTop, out.pendingBottom) + out.addBefore
         if out.capture {
@@ -640,6 +650,11 @@ struct BoxTextRenderer {
         if out.lines == 0 {
             out.topMargin = spacing + half
             spacing = 0
+        } else if fixed {
+            // From the previous text's bottom (`prevHalf` past its band) to this text's top (`half` into its band), less the
+            // gap TextKit adds above the line itself. It may be negative (a heading's descender reaches further down than a
+            // body line's gap reaches up): TextKit adds it to the gap, which stays larger.
+            spacing = max(spacing + half - out.prevHalf - above, -above)
         } else {
             // The previous line's lineSpacing (its full leading) already sits below it: CSS wants
             // half of it there and this line's half above, so the difference goes before this line.
@@ -690,6 +705,8 @@ struct BoxTextRenderer {
             out.markers.append(BoxMarker(offset: start, kind: marker, x: ctx.left))
         }
         out.prevHalf = carry
+        out.lastHalf = half
+        out.below = below
         out.lastStyle = style
         out.lastLineEmpty = line.length == 0
         out.lines += 1
