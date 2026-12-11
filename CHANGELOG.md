@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.75
+
+### Changed
+- Windows app: dismiss notifications, Clear read, keyboard shortcut and task fixes.
+
 ## v1.5.74
 
 ### Changed
