@@ -54,6 +54,9 @@ object BoxClipboard {
     /** The plain text of a clip (`text` of the core's JSON: one line per block, boxes apart by a blank line). */
     fun textOf(clip: String): String = try { JSONObject(clip).optString("text") } catch (e: Exception) { "" }
 
+    /** The HTML of a clip (`html` of the core's JSON: the boxes' blocks for other apps), or "" when it has none. */
+    fun htmlOf(clip: String): String = try { JSONObject(clip).optString("html") } catch (e: Exception) { "" }
+
     /** The tasks on a clip's task lines (subtasks too), in order: copied before a paste or duplicate, trashed with deleted boxes. */
     fun taskIdsOf(clip: String): List<String> {
         val out = mutableListOf<String>()

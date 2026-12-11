@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,8 +128,11 @@ fun PageScreen(
     val view = state.page?.takeIf { it.pageId == meta.id }
     val onThisPage = state.tasks.filter { it.pageId == meta.id }.map { it.id }.toSet()
     val taskCount = state.tasks.count { !it.done && (it.pageId == meta.id || it.parentId in onThisPage) }
+    // A page that can't be shown (no access any more, the web's "Page not found") has only its message: no Saved, Tasks,
+    // Comments or Share (Mac audit #72).
+    val missing = view?.status == PageStatus.NoAccess
     Column(modifier.fillMaxSize().background(p.bg)) {
-        PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0, state.syncOffline || state.offlineStart), p, view?.canUndo == true, view?.canRedo == true)
+        if (!missing) PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0, state.syncOffline || state.offlineStart), p, view?.canUndo == true, view?.canRedo == true)
         val info = view?.info
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
@@ -167,6 +171,9 @@ fun PageScreen(
         }
         val editCtx = remember(view?.editing, choices, state.members, info, view?.rev) { EditContext(view?.editing, choices, state.members, info) }
         val ruled = BoxGeom.ruled(info?.settings?.rules)
+        // People who can only view the page see no "Type '/' for commands…" in empty boxes (Mac audit #84).
+        val notebookId = index.section(meta.sectionId)?.let { index.notebookOf(it) }?.id
+        val canType = state.workspace?.role != "viewer" && state.canEdit(notebookId)
         // Selected boxes (BoxSelection.kt): per page; editing a box or a change that removes boxes updates it.
         val selection = remember(meta.id) { BoxSelection() }
         LaunchedEffect(info?.boxes) { selection.keepOnly(info?.boxes.orEmpty().map { it.id }.toSet()) }
@@ -188,7 +195,7 @@ fun PageScreen(
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
-          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None)) {
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -232,7 +239,7 @@ internal fun ReadOnlyCanvas(state: AppState, meta: PageMeta, info: com.notivelo.
     }
     val boxes = PageLayout.withDefault(info.boxes, info.content)
     val closed = InkSettings()
-    CompositionLocalProvider(LocalPageActions provides com.notivelo.app.data.NoActions, LocalEditContext provides EditContext(null, emptyList(), emptyList(), info), LocalBoxSelection provides null) {
+    CompositionLocalProvider(LocalPageActions provides com.notivelo.app.data.NoActions, LocalEditContext provides EditContext(null, emptyList(), emptyList(), info), LocalBoxSelection provides null, LocalCanType provides false) {
         Box(Modifier.fillMaxSize().background(page.bg)) {
             val sub = "In the Trash"
             if (phone) PhoneCanvas(meta, sub, boxes, info.content, emptyList(), info.settings.rules, env, scrollPx, null, false, closed, 0, null)
@@ -445,7 +452,7 @@ private fun TabletCanvas(
         CanvasSurface(
             placed = placed, squeezed = squeezed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
-                .boxSelectionKeys(selection, actions)
+                .boxSelectionKeys(selection, actions, boxes, ruled)
                 .verticalScroll(scroll)
                 .horizontalScroll(h)
                 .pointerInput(Unit) {
@@ -462,7 +469,7 @@ private fun TabletCanvas(
                             }
                         },
                     ) { o ->
-                        // Empty canvas: a first tap ends editing; otherwise a box is made there (the web's click-to-create).
+                        // Empty canvas: a box is made there (the web's click-to-create), in the same tap that ends editing (Mac audit #29).
                         val xDp = o.x / density1
                         val yDp = o.y / density1
                         val sel = selNow
@@ -471,7 +478,7 @@ private fun TabletCanvas(
                             sel.clear()
                         } else if (drawingNow) {
                             // A finger that does not draw: nothing is made (the bar stays open until a box is tapped).
-                        } else if (editingNow != null || yDp < oy) {
+                        } else if (yDp < oy) {
                             actions.stopEditing()
                         } else {
                             val (bx, by) = BoxGeom.atClick((xDp - PageLayout.ORIGIN_X).toDouble(), (yDp - oy).toDouble(), ruledNow)
@@ -642,7 +649,8 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
                 .padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp),
         ) {
             if (isBlank(nodes)) {
-                WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
+                if (LocalCanType.current) WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
+                else Spacer(Modifier.height((env.body * 1.7f).dp))
             } else {
                 BlockList(nodes, env)
             }
@@ -729,6 +737,9 @@ private fun FramedEditor(editing: EditingBox, env: PageEnv, ec: EditContext, fra
         }
     }
 }
+
+/** Whether this person can type on the open page (false: a viewer, a View only notebook, a page in the Trash). */
+internal val LocalCanType = compositionLocalOf { true }
 
 /** A lone empty paragraph: the one box that shows the placeholder unfocused. */
 internal fun isBlank(nodes: List<ContentNode>): Boolean =
