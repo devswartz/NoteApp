@@ -21,6 +21,18 @@ internal static class BoxClipboardRules
         catch (JsonException) { return ""; }
     }
 
+    /// <summary>The HTML of a clip (its <c>html</c> field: lists, headings and tasks kept for other apps), or "" when it has none.</summary>
+    public static string Html(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("html", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+        }
+        catch (JsonException) { return ""; }
+    }
+
     /// <summary>A clip is an object with a non-empty <c>boxes</c> array (or such an array itself).</summary>
     public static bool IsClip(string? json)
     {

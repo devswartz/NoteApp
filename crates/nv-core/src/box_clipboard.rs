@@ -299,7 +299,7 @@ impl LivePage {
 impl LivePage {
     /// The boxes as the web's box clipboard holds them, to keep in the app and paste later
     /// (`paste_boxes`), here or on another page: JSON
-    /// `{"boxes":[{"x","y","w","wide"?,"content":[ProseMirror blocks]}],"text":"...","cut":false}`.
+    /// `{"boxes":[{"x","y","w","wide"?,"content":[ProseMirror blocks]}],"text":"...","html":"...","cut":false}`.
     /// Boxes come out in the order of `box_ids`. `text` is plain text for the system clipboard
     /// (one line per block, boxes separated by a blank line). `cut` is false: to cut, copy
     /// then `delete_box_with_content` the originals (a cut box's tasks stay the same tasks).
@@ -324,7 +324,20 @@ impl LivePage {
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        Ok(json!({ "boxes": boxes, "text": text, "cut": false }).to_string())
+        // The boxes' HTML too, so lists, headings and tasks keep their shape when pasted into a box or another app.
+        let html = boxes
+            .iter()
+            .map(|b| {
+                let blocks: Vec<Node> = b["content"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|n| Node::from_json(n).ok()).collect())
+                    .unwrap_or_default();
+                nv_editor::clipboard::html_of(&blocks)
+            })
+            .filter(|h| !h.is_empty())
+            .collect::<Vec<_>>()
+            .join("");
+        Ok(json!({ "boxes": boxes, "text": text, "html": html, "cut": false }).to_string())
     }
 
     /// Paste what `boxes_json` made (the object, or just its `boxes` array) as new boxes, in

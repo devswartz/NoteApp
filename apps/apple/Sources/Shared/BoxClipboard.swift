@@ -15,18 +15,23 @@ enum BoxClipboard {
     static let type = "com.notivelo.boxes"
 
     static func write(_ json: String) {
-        var text = ""
+        var text = "", html = ""
         if let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             text = o["text"] as? String ?? ""
+            html = o["html"] as? String ?? ""
         }
+        // The boxes' HTML beside the plain text: lists, headings and tasks keep their shape in a box or another app (audit #27).
         #if canImport(UIKit)
-        UIPasteboard.general.setItems([[type: Data(json.utf8), "public.utf8-plain-text": text]])
+        var item: [String: Any] = [type: Data(json.utf8), "public.utf8-plain-text": text]
+        if !html.isEmpty { item["public.html"] = html }
+        UIPasteboard.general.setItems([item])
         #else
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.declareTypes([NSPasteboard.PasteboardType(type), .string], owner: nil)
+        pb.declareTypes([NSPasteboard.PasteboardType(type), .string] + (html.isEmpty ? [] : [.html]), owner: nil)
         pb.setData(Data(json.utf8), forType: NSPasteboard.PasteboardType(type))
         pb.setString(text, forType: .string)
+        if !html.isEmpty { pb.setString(html, forType: .html) }
         #endif
     }
 

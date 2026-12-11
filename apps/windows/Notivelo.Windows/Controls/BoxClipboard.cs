@@ -19,6 +19,7 @@ internal static class BoxClipboard
         {
             var pack = new DT.DataPackage { RequestedOperation = DT.DataPackageOperation.Copy };
             pack.SetText(BoxClipboardRules.PlainText(clipJson));
+            if (BoxClipboardRules.Html(clipJson) is { Length: > 0 } html) pack.SetHtmlFormat(DT.HtmlFormatHelper.CreateHtmlFormat(html));
             pack.SetData(BoxClipboardRules.Format, clipJson);
             DT.Clipboard.SetContent(pack);
             DT.Clipboard.Flush();

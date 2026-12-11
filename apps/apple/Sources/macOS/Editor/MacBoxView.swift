@@ -48,6 +48,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     var selectedBox = false {
         didSet { if selectedBox != oldValue { needsDisplay = true } }
     }
+    /// Tab (or Shift+Tab, `back`) the engine didn't use: the canvas moves to the next box in reading order (audit #25).
+    var onTabOut: ((MacBoxView, _ back: Bool) -> Void)?
     /// Right-click on the box when it is not being edited: the canvas's box menu.
     var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -1184,7 +1186,26 @@ final class MacBoxView: NSTextView, EditorTarget {
     override func resignFirstResponder() -> Bool {
         // Losing focus ends an open composition (EDITOR.md 10.2).
         if marked != nil { engine { $0.finishComposition() } }
-        return super.resignFirstResponder()
+        let resigned = super.resignFirstResponder()
+        // The keyboard went outside the page (Quick Add, a sidebar rename, the task sheet): the Format menu and the ribbon no
+        // longer act on this hidden box (audit #9). Its own title field, the link editor or the canvas keep it.
+        if resigned {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, EditorFocus.shared.box === self else { return }
+                var canvas: NSView? = self.superview
+                while let c = canvas, !(c is MacCanvasView) { canvas = c.superview }
+                if let r = self.window?.firstResponder as? NSView, let canvas, r.isDescendant(of: canvas) { return }
+                EditorFocus.shared.set(nil)
+            }
+        }
+        return resigned
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        // Back in the box being edited (after the focus left the page): the ribbon and Format menu act on it again.
+        if became, editor != nil, isEditable, EditorFocus.shared.box !== self { EditorFocus.shared.set(self) }
+        return became
     }
 
     /// Put the caret at `point` (view coordinates), as a click does.
@@ -1492,9 +1513,20 @@ final class MacBoxView: NSTextView, EditorTarget {
             // The engine only removes the typed "/image"; the open panel is the view's.
             if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
             if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+            // Link: the app's link editor at the caret, as the web's editLink (audit #23).
+            if r.id == "Link" { DispatchQueue.main.async { EditorFocus.shared.openLinkEditor() } }
         case .page: runCommand("pickPage", ["pageId": r.id])
         case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
         }
+    }
+
+    /// Enter or Tab on a slash row the view finishes (Image and File open the panel, Link the link editor): picked here, as a click
+    /// does, not by the engine, which only removes the typed "/image" (audit #23). True when picked.
+    private func pickViewSlashRow() -> Bool {
+        guard menuKind == .slash, marked == nil, let s = suggestion, s.trigger == .slash, let h = s.highlighted.map({ Int($0) }),
+              menuRows.indices.contains(h), ["Image", "File attachment", "Link"].contains(menuRows[h].id) else { return false }
+        pickMenuRow(h)
+        return true
     }
 
     /// Up and down while a menu is open move its highlight. True when handled.
@@ -1562,22 +1594,27 @@ final class MacBoxView: NSTextView, EditorTarget {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
             if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
+            if !flags.contains(.shift), pickViewSlashRow() { return }
             sendKey(flags.contains(.shift) ? "Shift+Enter" : "Enter")
         case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             sendKey("Shift+Enter")
         case #selector(NSResponder.insertTab(_:)):
             if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
-            sendKey("Tab")
+            if pickViewSlashRow() { return }
+            if !sendKey("Tab") { onTabOut?(self, false) }
         case #selector(NSResponder.insertBacktab(_:)):
-            sendKey("Shift+Tab")
+            if !sendKey("Shift+Tab") { onTabOut?(self, true) }
         case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteBackwardByDecomposingPreviousCharacter(_:)):
             sendKey("Backspace")
         case #selector(NSResponder.deleteForward(_:)):
             sendKey("Delete")
         case #selector(NSResponder.deleteWordBackward(_:)):
-            sendKey("Alt+Backspace")
+            // The engine has no word keys: select the word, then delete it, as Cmd+Backspace does (audit #24).
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveWordBackwardAndModifySelection(_:))) }
+            sendKey("Backspace")
         case #selector(NSResponder.deleteWordForward(_:)):
-            sendKey("Alt+Delete")
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveWordForwardAndModifySelection(_:))) }
+            sendKey("Backspace")
         case #selector(NSResponder.deleteToBeginningOfLine(_:)), #selector(NSResponder.deleteToBeginningOfParagraph(_:)):
             if !hasSelection { super.doCommand(by: #selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:))) }
             sendKey("Backspace")
@@ -1682,6 +1719,13 @@ final class MacBoxView: NSTextView, EditorTarget {
         guard let replacementString else { return false }
         replaceRange(affectedCharRange, with: replacementString)
         return false
+    }
+
+    /// NSTextView registers its own drag types again whenever it turns editable: keep only files and pictures (audit #42), which
+    /// the box uploads, so a drop still works after the box has been edited.
+    override func updateDragTypeRegistration() {
+        unregisterDraggedTypes()
+        registerForDraggedTypes([.fileURL, .png, .tiff])
     }
 
     // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
