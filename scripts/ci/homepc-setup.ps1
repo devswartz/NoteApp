@@ -24,8 +24,8 @@
        CT105 moves that label) in C:\actions-runner, started by the Task Scheduler task "notivelo-runner"
        at log on (interactive, not elevated, below-normal task priority, run.cmd as the direct action) so FlaUI tests see the desktop.
        Needs `gh` signed in (gh auth status) or -RegistrationToken. The token is never printed.
-    8. Prints a toolchain check (git, rustup targets, .NET 8 SDK, VS C++ x64 tools, Windows SDK).
-       Nothing is installed for the toolchain; missing pieces are listed.
+    8. Prints a toolchain check (warnings only, never fails). Nothing is installed here; install what is
+       missing with scripts\ci\homepc-tools.ps1.
 
   -SkipRunner / -SkipSsh skip those parts. Docs: docs/ci/local-runners.md.
 #>
@@ -71,7 +71,7 @@ if (-not $SkipSsh) {
   Step 'sshd_config: key-only'
   $cfg = 'C:\ProgramData\ssh\sshd_config'
   $lines = Get-Content $cfg
-  $lines = $lines | Where-Object { $_ -notmatch '^\s*#?\s*(PasswordAuthentication|PubkeyAuthentication)\s' }
+  $lines = $lines | Where-Object { $_ -notmatch '^\s*#?\s*(PasswordAuthentication|PubkeyAuthentication)\s' -and $_ -notmatch '^# nvbuild \(' }
   # Global options must come before any Match block: put them at the top.
   $lines = @('# nvbuild (scripts/ci/homepc-setup.ps1): keys only', 'PubkeyAuthentication yes', 'PasswordAuthentication no') + $lines
   Set-Content -Path $cfg -Value $lines -Encoding ascii
@@ -183,20 +183,44 @@ if (-not $SkipRunner) {
   else { Ok 'task notivelo-runner registered (runner already running)' }
 }
 
-Step 'Toolchain check (nothing installed)'
-$missing = @()
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { $missing += 'git' }
-if (Get-Command rustup -ErrorAction SilentlyContinue) {
-  $t = & rustup target list --installed
-  if ($t -notcontains 'x86_64-pc-windows-msvc') { $missing += 'rustup target x86_64-pc-windows-msvc' }
-} else { $missing += 'rustup (Rust 1.99.1, target x86_64-pc-windows-msvc)' }
-if (-not (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue)) { Warn 'uniffi-bindgen-cs not installed: remote-build.ps1 installs it on first use (cargo install)' }
-if (-not ((& dotnet --list-sdks 2>$null) -match '^8\.')) { $missing += '.NET 8 SDK' }
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-if (-not (Test-Path $vswhere) -or -not (& $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)) { $missing += 'VS Build Tools: C++ x64/x86 tools (Microsoft.VisualStudio.Component.VC.Tools.x86.x64)' }
-if (-not (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.2*\x64\makeappx.exe" -ErrorAction SilentlyContinue)) { $missing += 'Windows 11 SDK (10.0.22621 or 26100)' }
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Warn 'node not found: third-party notices are skipped in remote builds' }
-if ($missing) { $missing | ForEach-Object { Warn "missing: $_" } } else { Ok 'git, rustup x64, .NET 8, VC x64 tools, Windows SDK present' }
+Step 'Toolchain check (nothing installed; warnings only)'
+# Never fails the script: every probe is wrapped, a missing tool is just listed. Install with scripts\ci\homepc-tools.ps1.
+$toolsHint = 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\homepc-tools.ps1   (elevated; installs only what is missing)'
+function Show-Tool([string]$Name, [string]$Install, [scriptblock]$Version) {
+  $cmd = Get-Command $Name -ErrorAction SilentlyContinue
+  if (-not $cmd) { Write-Host "   MISSING: $Name$([char]0x2014)install with: $Install" -ForegroundColor Yellow; return }
+  $v = ''
+  try { $v = (& $Version 2>&1 | Select-Object -First 1 | Out-String).Trim() } catch { $v = '(version unknown)' }
+  Ok "$Name $v"
+}
+$ErrorActionPreference = 'Continue'
+try {
+  Show-Tool 'git'  'winget install -e --id Git.Git' { git --version }
+  Show-Tool 'rustup' 'winget install -e --id Rustlang.Rustup' { rustup --version }
+  if (Get-Command rustup -ErrorAction SilentlyContinue) {
+    $inst = @(& rustup target list --installed 2>$null)
+    foreach ($t in 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
+      if ($inst -contains $t) { Ok "rust target $t" } else { Write-Host "   MISSING: rust target $t$([char]0x2014)install with: rustup target add $t" -ForegroundColor Yellow }
+    }
+  }
+  Show-Tool 'cargo' 'winget install -e --id Rustlang.Rustup' { cargo --version }
+  Show-Tool 'uniffi-bindgen-cs' 'cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "v0.12.0+v0.32.0"' { uniffi-bindgen-cs --version }
+  Show-Tool 'dotnet' 'winget install -e --id Microsoft.DotNet.SDK.8' { dotnet --list-sdks }
+  if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+    if (-not (@(& dotnet --list-sdks 2>$null) -match '^8\.')) { Write-Host "   MISSING: .NET 8 SDK$([char]0x2014)install with: winget install -e --id Microsoft.DotNet.SDK.8" -ForegroundColor Yellow }
+  }
+  Show-Tool 'node' 'winget install -e --id OpenJS.NodeJS.LTS' { node --version }
+  $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+  $vc = $null
+  if (Test-Path $vswhere) { $vc = & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null }
+  if ($vc) { Ok "VS C++ x64 tools: $(@($vc)[0])" } else { Write-Host "   MISSING: VS C++ x64 tools$([char]0x2014)install with: scripts\ci\homepc-tools.ps1 (Visual Studio 2022 Build Tools)" -ForegroundColor Yellow }
+  if (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.2*\x64\makeappx.exe" -ErrorAction SilentlyContinue) { Ok 'Windows 11 SDK (makeappx)' }
+  else { Write-Host "   MISSING: Windows 11 SDK 22621/26100$([char]0x2014)install with: scripts\ci\homepc-tools.ps1" -ForegroundColor Yellow }
+} catch {
+  Warn "toolchain check stopped early: $($_.Exception.Message)"
+}
+$ErrorActionPreference = 'Stop'
+Write-Host "   Install everything that is missing: $toolsHint"
 
 Step 'Done'
 Write-Host "   SSH login for remote builds: $($env:USERNAME)   (set NV_BUILD_SSH_USER to this on workpc if it differs)"
