@@ -157,3 +157,82 @@ Ahead/behind are vs origin/main and origin/rewrite/native. "Unique" = commits no
 | rewrite/mention-push-apple | 5a62a5cc8d | 2026-12-08 | +1212/-452 | +1/-252 | 1 | apple: missed @mention notice on open/foreground (mentionCatchUp), ?thread= open | keep (unmerged feature work; decide after 2.0 merge) |
 | rewrite/phase0-cheap | 5c7a72a072 | 2026-12-08 | +1211/-452 | +1/-253 | 1 | Apple: Settings > About > Third-party notices; SwiftPM check and notices before  | keep (unmerged feature work; decide after 2.0 merge) |
 | rewrite/select-mode-polish | 6651ba15e9 | 2026-12-08 | +1234/-452 | +2/-231 | 0 | Merge rewrite/select-mode-polish-android | safe to delete |
+
+## Part 2 (2026-12-11): unmerged branches
+
+Devon approved deleting the 14 "safe to delete" and the "archive" branches above, and reviewing the "keep" ones. Each was checked with `git cherry` against origin/rewrite/native and origin/main, and its changed files compared with both tips. Design docs not in main or native were copied to `docs/archive/` on branch **docs/archive-designs** (924a296e) before deletion. Held back (not deleted): anything with PDF printout / Import PDF work (being reused now) and rescue branches with real code that is not in native. Untouched: fix/sign-windows-payload-native and everything pushed in the last 24 h.
+
+Restore any branch: `git push origin <sha>:refs/heads/<name>`
+
+### Deleted in part 2 (42)
+
+| Branch | Head SHA | Why |
+|---|---|---|
+| casa/27f8c1b2-github-branch-cleanup-me | dfb77551635657abe082872d87b63fccd2273977 | safe: .casa-out branch list only |
+| casa/578ff486-find-who-killed-node-exe | d1ad71d54f1f3e370525bd1c01cf56b997422cf5 | safe: .casa-out notes only |
+| casa/65fc71a6-review-22-unmerged-branc | 0e5a444efd6b8db45303b8ddf728c1c102c448de | safe: .casa-out branch list only |
+| casa/b3e4eb27-c-drive-full-breakdown-r | b08b218b41808526c423e2baccc22f1d1811aaf8 | safe: .casa-out disk report only |
+| casa/be9ac2d1-latest-windows-build-to | 9685ba0229335250cd1a3baccbb82b034c264c2c | safe: old Windows test guide; native has a newer docs/rewrite/status/windows-test-guide.md |
+| casa/dbf1e4e0-android-b3-calendar-and | e1d166a791e59fb833a7064be1c4d1ae8a4228de | safe: 0 commits unique vs native (patch-equivalent) |
+| casa/f8af9ed9-gather-runner-crash-logs | 17a9a6b3690a02675d0b74c582bbe4a7fafde6f0 | safe: .casa-out crash notes only |
+| rescue/b76d2c54-20261209 | f38c2a19fa8a986411ce392667f4a4b6948c404b | safe: 0 commits unique vs native |
+| rescue/c09bcaf0-20261209 | 97bafea2495a99e3b54a01c921e13d64cec491cd | safe: 0 commits unique vs native |
+| rescue/d75de719-20261209 | 6235771d90d6de580595a25dc7c06548ba679cb5 | safe: old main-era mobile.yml / mac-app-store.yml CI tweak, obsolete |
+| rewrite/apple-clear-notifs-shot | d56c7db08d460c59a09c5d62de75877a7d58beb3 | safe: throwaway look-shots script |
+| rewrite/asc-fix | 7cad6229171cd8db88f863f06f81c1b0b40aafb4 | safe: throwaway asc-fix workflow |
+| rewrite/mention-push | 5a62a5cc8d10b05939bff89eca0aa80bd28f87b3 | safe: same head as rewrite/mention-push-apple (kept) |
+| rewrite/select-mode-polish | 6651ba15e98e9dac945722e5a1c03be9fc38fd32 | safe: 0 commits unique vs native |
+| casa/a4db583e-tasks-make-today-upcomin | acc31344eaf4229505543445d23988774c3dbb49 | archive: tasks-page.md rev + 3 screenshots copied to docs/archive (docs/archive-designs) |
+| casa/a75261fd-build-core-storage-adr-0 | 1904b01f15a0dfee1317ecf670bfcb0a18fae46b | archive: core-storage-adoption.md copied to docs/archive |
+| casa/d303420d-select-mode-polish-task | 878cb4b94ef08f5ebee22b0387b61b654a960a24 | archive: web select mode/manual order, superseded on main (0f5c0e37, 839cba79) |
+| design/catch-up-plan | e35d9c9734656a6973c71a729cc8ab8fdbff2d63 | archive: copied to docs/archive |
+| design/catch-up-review | 7080e380ae455abf967e3454feed1d8a5aae53f2 | archive: copied to docs/archive |
+| design/core-adr-answers | b27e5d8ce642bb6e80eeeb92db5b71403c260a7d | archive: copied to docs/archive |
+| design/postgres-and-template | 51674a530429fa5a9cb21ad456596d4761a82bb9 | archive: both docs copied to docs/archive |
+| design/tasks-page | b7c3704a85a529ddf207d2f58b8e15a2e0b45aee | archive: tasks-page.md is an older draft of the one on main |
+| rescue/073e04c1-20261209 | 8d7329af6020a59166ac397907c270110e0dac6f | archive: .casa-out raw text only |
+| rescue/22f2af16-20261209 | dc028a9af4741fecd690c4e15441b588898a646a | archive: Postgres cutover WIP (12-08); main has scripts/pg-cutover and the finished cutover |
+| rescue/47763628-20261209 | 40d31e542eeb617b2c34b21265a00431610a04c5 | archive: Postgres oauth-domain port WIP; finished on main (no runSync left) |
+| rescue/544c5f28-20261209 | d0e0020381257542a8b9d69e01176cfeac9b91e2 | archive: Flow screenshots only |
+| rescue/54e88dac-20261209 | c67086e4ba8146f82ea46dd97db56701f3a73a62 | archive: Postgres domain port WIP; superseded by main's finished port |
+| rescue/58fa9e02-20261209 | 5b9ae5629194fde5a041538304d1fa198e624921 | archive: Postgres tasks/teams port WIP; superseded by main |
+| rescue/69326fe9-20261209 | d4fdb037eba09858dc9a132c925fe6d676fbd7cb | archive: Flow screenshots only |
+| rescue/72f42a31-20261209 | 57cbc4df191e353de4ae45f7dc43f35177d7bb60 | archive: Postgres activity port WIP; superseded by main (no runSync left) |
+| rescue/agent-a2ffcbb4b226c1e16-20261209 | 848203dbfa346d28755827f49b7086ddb5d8f0f8 | archive: task-children screenshots only |
+| rescue/agent-a59817998b5ecde6c-20261209 | c81145da95c37603420f6ea15fdcd2601cd9ad12 | archive: due-calendar screenshots + shoot spec only |
+| rescue/agent-acd40a6298d4939bc-20261209 | 83eb83907a0da2dfdb714d98ef0d47ccaf0a2a33 | archive: locked-pages screenshots only |
+| rescue/agent-af9c1362050fe5793-20261209 | 2a94a77fbfa128273d20bed92d65e845d0c18602 | archive: Kotlin compiler error log only |
+| rescue/bbd6eea1-20261209 | 56c71d6012faf8759a29d328d602e0c8f6f1ff37 | archive: old docs/rewrite/status/apple.md edit |
+| rescue/defa7ba8-20261209 | a925a4326efca4450527ab2eaf83c4c4e571203b | archive: old docs/rewrite/status/apple.md edit |
+| rescue/f6a1a57e-20261209 | 36a58cb67cef1bb1e48878d438f4a4faaff2d52d | archive: .casa-out banner screenshots/scratch only |
+| rescue/fe11fd66-20261209 | 0fc22bcc2605f05e2aa5879fa94dbca6df8f7f1f | archive: .casa-out catch-up screenshots only |
+| rescue/ink-i2-61c006-20261209 | a94c8dc47ef22a630e931d911be05908c0c190a9 | archive: out-ui/ Windows build output only (453 binaries) |
+| casa/6d09efcb-core-auth-native | 4421de0cffc319b00f8772e314ff41a21ec1c379 | keep-review: same head as rewrite/core-auth-native (kept) |
+| rewrite/phase0-cheap | 5c7a72a0729240710c6872b8490ca5ac0cb04cd6 | keep-review: superseded; Apple Third-party notices are in native (eb75a3e8, 64a33438), notices built by build-xcframework.sh |
+| rewrite/gaps | 620fe05fd4de4b663049d7fb3274ddce60536046 | keep-review: GAPS.md copied to docs/archive; superseded by docs/rewrite/PARITY.md |
+
+### Held back from the delete list (moved to review)
+
+| Branch | Head SHA | Contains | Why held |
+|---|---|---|---|
+| rescue/a1a99b22-20261209 | d46b0f7cecd98d4a3c43b7aa30280c6658dfe620 | parity-sweep.md on top of rewrite/core-workspace-extras (PDF printouts in core) | PDF printout lineage, in reuse |
+| rescue/agent-a4295fad1c772a950-20261209 | c47823bbbde23c47c411a893bf46dd753e6cf452 | core: PDF printouts as page undo steps, blank-page insert (0c76c4cc) + Apple canvas/box wiring for printouts | PDF printout work, in reuse |
+| rescue/agent-a2abed8373b119756-20261209 | b3e590541a6534f5863d32c32bca0f2c6ef1d682 | workspace icons (lucide assets, workspace_extras in nv-api/nv-core/nv-store) on a merge of rewrite/core-workspace-extras | same lineage as core-workspace-extras (PDF); workspace icons not in native |
+| rescue/agent-a44ee146360ba9a2c-20261209 | 21ef5b50da311f7cd19f5305ae6708287a95c7fd | Android Tasks page redesign port, uncommitted: ViewRules.kt (empty states, view groups, Completed by day, saved-view order), SavedViews/TaskView/BulkBar (~530 lines) | real code not in native (ViewRules.kt absent) |
+| rescue/agent-a64075b1a36967705-20261209 | da830e9e2213cfb6c49c6d98a9528b65c136cd25 | Windows Tasks page redesign port, uncommitted: Data/TaskPage.cs (view model, n of m, Reset, groups, empty looks), TasksView.Filters rework (~800 lines) | real code not in native (TaskPage.cs absent) |
+
+### Review of the "keep" branches
+
+| Branch | Head SHA | Contains | Superseded? | Merge effort / risk | Recommendation |
+|---|---|---|---|---|---|
+| rewrite/core-auth-native | 4421de0cffc319b00f8772e314ff41a21ec1c379 | Universal Core sign-in (OIDC code + PKCE) in nv-api/nv-core (oidc.rs, uniffi), 'Sign in with <core>' button on Apple/Android/Windows, core refresh single-flight + OIDC single-flight test (6 commits, ~1.9k lines) | No. Native has the Notivelo single-flight (9379d712) but no OIDC/PKCE and not this test | Medium: 12 conflicting files (Android MainActivity/Backend/Root/AuthState, strings, Windows/Apple sign-in shells); crate code merges cleanly. Risk medium (sign-in paths) | Keep; merge when core sign-in is wanted in the native apps (server side is on main) |
+| casa/6d09efcb-core-auth-native | 4421de0cffc319b00f8772e314ff41a21ec1c379 | Same head as rewrite/core-auth-native | Duplicate | - | Deleted (duplicate) |
+| rewrite/core-workspace-extras | f9d4ded7cc1962964d07999b4093325f87135a1d | Core: workspace icons, account workspace order, notebook access requests; insert/move/remove PDF printouts as LivePage calls with undo (2 commits) | No | Low: 1 conflict (crates/nv-store/src/lib.rs) | Keep; PDF printout work being reused now (manager) |
+| rescue/49163a30-20261209 | eb8769a02693b9658899cd0937994e2f3ab7fa31 | Web (main) WIP: PDF printout fixes, print/export sheets, Import PDF, page-titles setting, e2e 73-printout-print (20 files, ~700 lines) | No (1 commit unique vs main) | Low-medium: web code on a 12-09 main base | Keep; PDF/Import PDF work being reused now (manager) |
+| rewrite/mention-push-apple | 5a62a5cc8d10b05939bff89eca0aa80bd28f87b3 | Apple: missed @mention notice on open/foreground (mentionCatchUp), ?thread= opens the comment thread (MentionNotice.swift, ~110 lines) | No. Android has mentionCatchUp in native; Apple does not | Low: 2 conflicts (Inbox.swift, status/apple.md) | Keep; merge soon (small, closes an Apple parity gap) |
+| rewrite/phase0-cheap | 5c7a72a0729240710c6872b8490ca5ac0cb04cd6 | Apple Settings > About > Third-party notices + SwiftPM notices step in apple-native.yml | Yes: notices are in native (eb75a3e8, 64a33438), JSON built by build-xcframework.sh | - | Deleted (superseded) |
+| rewrite/gaps | 620fe05fd4de4b663049d7fb3274ddce60536046 | docs/rewrite/GAPS.md parity gap list (2026-12-06) | Yes: tracked in docs/rewrite/PARITY.md and status notes | - | Deleted; doc archived in docs/archive/rewrite/GAPS.md |
+| casa/653e607c-native-parity-sweep-appl | 0d17072738c91dcc2715c9fb3d3917a40ec53034 | Apple tasks: compact flag as computed property instead of didSet under @Observable; Due.days(day) ?? 99; docs/rewrite/status/parity-sweep.md checklist | No: native still has the didSet and no parity-sweep.md | Trivial: merges cleanly, 3 files | Keep; cherry-pick 0d170727 into native |
+| fix/sign-windows-payload-native | fc7c574fcd2f7bcd95633ca6acca0e37c1492a7f | Windows payload signing (active/parked, pushed 2026-12-10) | - | - | Left alone |
+
+Result: 84 remote branches before part 2 (including the new docs/archive-designs), 42 deleted, 42 remaining.
