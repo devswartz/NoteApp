@@ -52,6 +52,8 @@ internal sealed partial class CoreNotesSource
 
     public async Task MarkNotificationRead(string id) { try { await _session.CallAsync(c => { c.MarkNotificationRead(id); return 0; }); } catch (Exception) { } }
     public async Task MarkAllNotificationsRead() { try { await _session.CallAsync(c => { c.MarkAllNotificationsRead(); return 0; }); } catch (Exception) { } }
+    public async Task DismissNotification(string id) { try { await _session.CallAsync(c => { c.DismissNotification(id); return 0; }); } catch (Exception) { } }
+    public async Task ClearReadNotifications() { try { await _session.CallAsync(c => { c.ClearReadNotifications(); return 0; }); } catch (Exception) { } }
 
     // ---- save state ----
 

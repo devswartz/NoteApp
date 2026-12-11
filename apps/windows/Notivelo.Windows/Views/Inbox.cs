@@ -78,9 +78,24 @@ internal sealed class InboxState
         Changed?.Invoke();
         _ = _source.MarkAllNotificationsRead();
     }
+
+    public void Dismiss(string id)
+    {
+        var (items, unread) = AuditRules.Dismiss(Items, Unread, id);
+        if (ReferenceEquals(items, Items)) return;
+        Items = items; Unread = unread; Changed?.Invoke();
+        _ = _source.DismissNotification(id);
+    }
+
+    public void ClearRead()
+    {
+        Items = AuditRules.ClearRead(Items);
+        Changed?.Invoke();
+        _ = _source.ClearReadNotifications();
+    }
 }
 
-/// <summary>The bell's popover (the web's NotificationBell): title, "Mark all read", the list, an empty note; opens to the right of the rail's bell.</summary>
+/// <summary>The bell's popover (the web's NotificationBell): title, "Mark all read" and "Clear read", the list (each row dismissable: its x or right-click), an empty note; opens to the right of the rail's bell.</summary>
 internal static class InboxPopover
 {
     public static void Show(ShellHost host, FrameworkElement anchor)
@@ -103,6 +118,9 @@ internal static class InboxPopover
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(Ui.Text("Notifications", 14, B("Text"), 600));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            Grid.SetColumn(actions, 1);
+            head.Children.Add(actions);
             if (inbox.Unread > 0)
             {
                 var all = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6) };
@@ -113,8 +131,19 @@ internal static class InboxPopover
                 AutomationProperties.SetAutomationId(all, "inbox-mark-all");
                 AutomationProperties.SetName(all, "Mark all read");
                 all.Click += (_, _) => inbox.MarkAll();
-                Grid.SetColumn(all, 1);
-                head.Children.Add(all);
+                actions.Children.Add(all);
+            }
+            if (inbox.Items.Any(n => n.IsRead))
+            {
+                var clear = new Button
+                {
+                    Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6),
+                    Content = Ui.Text("Clear read", 12.5, B("Text2"), 500),
+                };
+                AutomationProperties.SetAutomationId(clear, "inbox-clear-read");
+                AutomationProperties.SetName(clear, "Clear read");
+                clear.Click += (_, _) => inbox.ClearRead();
+                actions.Children.Add(clear);
             }
             body.Children.Add(head);
             body.Children.Add(Ui.HLine(B("Border")));
@@ -148,7 +177,7 @@ internal static class InboxPopover
         });
         UIElement Row(InboxItem n)
         {
-            var g = new Grid { ColumnSpacing = 10, Padding = new Thickness(8) };
+            var g = new Grid { ColumnSpacing = 10, Padding = new Thickness(8, 8, 32, 8) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -185,7 +214,36 @@ internal static class InboxPopover
                 if (n.WorkspaceId is { Length: > 0 } nw && nw != host.Source.CurrentWorkspaceId && host.Source.Workspaces.Any(w => w.Id == nw)) host.Source.SelectWorkspace(nw);
                 if (n.TaskId is { } t) host.OpenTask(t); else if (n.PageId is { } p) host.OpenPage(p);
             };
-            return b;
+            // Dismiss: the x at the top right (shown on hover or focus) or the right-click menu.
+            var x = new Button
+            {
+                Style = Ui.Style("GhostButtonStyle"), Width = 24, Height = 24, Padding = new Thickness(0), CornerRadius = new CornerRadius(6),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 4, 0), Opacity = 0,
+                Content = new Icon("x", 14, B("TextMuted")),
+            };
+            AutomationProperties.SetAutomationId(x, "inbox-dismiss-" + n.Id);
+            AutomationProperties.SetName(x, "Dismiss notification");
+            ToolTipService.SetToolTip(x, "Dismiss");
+            x.Click += (_, _) => inbox.Dismiss(n.Id);
+            x.GotFocus += (_, _) => x.Opacity = 1;
+            x.LostFocus += (_, _) => x.Opacity = 0;
+            var menu = new MenuFlyout();
+            if (!n.IsRead)
+            {
+                var read = new MenuFlyoutItem { Text = "Mark read" };
+                read.Click += (_, _) => inbox.MarkRead(n.Id);
+                menu.Items.Add(read);
+            }
+            var dis = new MenuFlyoutItem { Text = "Dismiss" };
+            dis.Click += (_, _) => inbox.Dismiss(n.Id);
+            menu.Items.Add(dis);
+            b.ContextFlyout = menu;
+            var cell = new Grid();
+            cell.Children.Add(b);
+            cell.Children.Add(x);
+            cell.PointerEntered += (_, _) => x.Opacity = 1;
+            cell.PointerExited += (_, _) => { if (x.FocusState == FocusState.Unfocused) x.Opacity = 0; };
+            return cell;
         }
         Action redraw = Draw;
         inbox.Changed += redraw;

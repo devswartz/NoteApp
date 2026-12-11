@@ -307,6 +307,10 @@ public interface INotesSource
     Task<int?> UnreadCount() => Task.FromResult<int?>(null);
     Task MarkNotificationRead(string id) => Task.CompletedTask;
     Task MarkAllNotificationsRead() => Task.CompletedTask;
+    /// <summary>Take one out of the inbox on every device.</summary>
+    Task DismissNotification(string id) => Task.CompletedTask;
+    /// <summary>Take every read one out of the inbox ("Clear read").</summary>
+    Task ClearReadNotifications() => Task.CompletedTask;
     /// <summary>The page bar's save state as last read; <see cref="RefreshSaveState"/> reads it again (a cheap call).</summary>
     SaveState SaveState => SaveState.Saved;
     Task RefreshSaveState() => Task.CompletedTask;

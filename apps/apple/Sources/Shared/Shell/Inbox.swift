@@ -90,6 +90,22 @@ final class InboxModel {
         session.call({ try $0.markAllNotificationsRead() }) { _ in }
     }
 
+    /// Dismiss one: it leaves the inbox here and, once the server has it, on every device.
+    func dismiss(_ id: String, _ session: SessionModel) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        if !items[i].isRead { unread = max(0, unread - 1) }
+        items.remove(at: i)
+        guard !session.preview else { return }
+        session.call({ try $0.dismissNotification(id: id) }) { _ in }
+    }
+
+    /// "Clear read": dismiss every read one; the unread stay.
+    func clearRead(_ session: SessionModel) {
+        items.removeAll { $0.isRead }
+        guard !session.preview else { return }
+        session.call({ try $0.clearReadNotifications() }) { _ in }
+    }
+
     /// Open what a notification is about (its task, else its page), and mark it read.
     func open(_ n: AppNotification, _ session: SessionModel, _ shell: Shell) {
         markRead(n.id, session)
@@ -157,7 +173,8 @@ struct BellButton: View {
     }
 }
 
-/// The inbox popover (a bottom sheet on the phone): title, "Mark all read", the list, an empty note.
+/// The inbox popover (a bottom sheet on the phone): title, "Mark all read" and "Clear read", the list, an empty note. A row is
+/// dismissed by swiping it left (touch), its x (Mac, on hover) or its context menu (long-press or right-click).
 struct InboxCard: View {
     let palette: Palette
     let width: CGFloat
@@ -182,6 +199,14 @@ struct InboxCard: View {
                         .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                }
+                if inbox.items.contains(where: \.isRead) {
+                    Button { inbox.clearRead(session) } label: {
+                        Text("Clear read").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                            .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
+                    }
+                    .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .accessibilityIdentifier("inbox-clear-read")
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -229,7 +254,19 @@ struct InboxCard: View {
         return session.preview ? LookData.people[id] : nil
     }
 
-    private func row(_ n: AppNotification, _ inbox: InboxModel, _ p: Palette) -> some View {
+    @ViewBuilder private func row(_ n: AppNotification, _ inbox: InboxModel, _ p: Palette) -> some View {
+        #if os(iOS)
+        // On a touch screen: swipe left to dismiss, right to mark read (the long-press menu has both too).
+        SwipeRow(
+            right: n.isRead ? nil : .init(label: "Mark read", icon: "check", success: true) { inbox.markRead(n.id, session) },
+            left: .init(label: "Dismiss", icon: "x") { inbox.dismiss(n.id, session) }
+        ) { rowButton(n, inbox, p) }
+        #else
+        InboxDismissHover(palette: p) { inbox.dismiss(n.id, session) } content: { rowButton(n, inbox, p) }
+        #endif
+    }
+
+    private func rowButton(_ n: AppNotification, _ inbox: InboxModel, _ p: Palette) -> some View {
         Button { inbox.open(n, session, shell) } label: {
             HStack(alignment: .top, spacing: 10) {
                 if let who = person(n.actorId) {
@@ -257,6 +294,12 @@ struct InboxCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgHover.color))
+        .contextMenu {
+            if !n.isRead {
+                Button("Mark read") { inbox.markRead(n.id, session) }
+            }
+            Button("Dismiss") { inbox.dismiss(n.id, session) }
+        }
     }
 
     /// "6 minutes ago" (the web's `formatDistanceToNow(…, { addSuffix: true })`).
@@ -267,3 +310,28 @@ struct InboxCard: View {
         return f.localizedString(for: d, relativeTo: Date())
     }
 }
+
+#if os(macOS)
+/// A Mac inbox row with the web's dismiss x at its top right, shown while the pointer is over the row.
+private struct InboxDismissHover<Content: View>: View {
+    let palette: Palette
+    let dismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var hovering = false
+
+    var body: some View {
+        content()
+            .padding(.trailing, 24)
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Button(action: dismiss) { Icon("x", 14, palette.textMuted.color).frame(width: 24, height: 24) }
+                        .buttonStyle(PressStyle(radius: 6, pressed: palette.bgPressed.color))
+                        .help("Dismiss")
+                        .accessibilityLabel("Dismiss notification")
+                        .padding(.top, 6).padding(.trailing, 4)
+                }
+            }
+            .onHover { hovering = $0 }
+    }
+}
+#endif
