@@ -67,6 +67,30 @@ Administrators), sets "require sign-in on wake" to Never, enables long paths, re
 registration token (or `-RegistrationToken`). It prints the SSH login name; if it isn't the same as
 the user name on workpc, set `NV_BUILD_SSH_USER` on workpc.
 
+The toolchain check at the end of the script only warns (a missing tool is printed as
+`MISSING: <tool> - install with: <command>`); the whole script is safe to re-run after a partial run.
+
+#### homepc toolchain: `scripts/ci/homepc-tools.ps1`
+
+One elevated run installs only what is missing and prints what it did (`-Check` = dry run, `-Only vs,rust,...`
+limits it). Sources: `windows.yml`, `windows-core.yml`, `crates/nv-core/build-windows.sh` (there is no
+`global.json`; the apps target `net8.0-windows10.0.19041.0`). Equivalent manual commands:
+
+```powershell
+winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements
+winget install -e --id Microsoft.VisualStudio.2022.BuildTools --accept-package-agreements --accept-source-agreements --override "--passive --norestart --wait --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.VC.Tools.ARM64 --add Microsoft.VisualStudio.Component.Windows11SDK.22621 --add Microsoft.VisualStudio.Component.Windows11SDK.26100 --add Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools --includeRecommended"
+winget install -e --id Rustlang.Rustup --accept-package-agreements --accept-source-agreements
+rustup toolchain install 1.99.1 --profile minimal ; rustup default 1.99.1
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "v0.12.0+v0.32.0"
+winget install -e --id Microsoft.DotNet.SDK.8 --accept-package-agreements --accept-source-agreements
+winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
+winget install -e --id GitHub.cli --accept-package-agreements --accept-source-agreements   # runner registration token
+```
+
+Install Visual Studio before Rust (rustc links with the MSVC linker). Open a new shell afterwards so PATH
+updates apply; a reboot may be needed after Visual Studio.
+
 ## scripts/remote-build.ps1
 
 ```powershell
