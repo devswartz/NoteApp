@@ -3,6 +3,11 @@ package com.notivelo.app.edit
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +33,9 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.notivelo.app.data.ShellActions
+import com.notivelo.app.look.Ic
+import com.notivelo.app.ui.page.MenuCard
+import com.notivelo.app.ui.page.MenuRow
 import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.app.ui.page.PageLayout
 import kotlin.math.roundToInt
@@ -47,8 +55,8 @@ internal fun GripDots(color: Color, modifier: Modifier) {
 
 /**
  * The block grip beside the edited box's caret block (tablets; the web hides it on touch-only phones): drag it to move the
- * block, or the picked lines, within the box or into another box of the page. A popup that does not take focus, so the
- * keyboard stays with the box.
+ * block, or the picked lines, within the box or into another box of the page; tap it for the block menu (Turn into task, Add line
+ * below, Delete line; the web's block handle menu, Mac audit #31). A popup that does not take focus, so the keyboard stays with the box.
  */
 @Composable
 internal fun BlockGrip(view: BoxTextView, spec: GripSpec, boxId: String, env: PageEnv, actions: ShellActions) {
@@ -57,6 +65,7 @@ internal fun BlockGrip(view: BoxTextView, spec: GripSpec, boxId: String, env: Pa
     val specNow by rememberUpdatedState(spec)
     val envNow by rememberUpdatedState(env)
     var dragging by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     // Where the popup was put (window px): the finger's window position is this plus its place in the grip.
     val at = remember { IntArray(2) }
     val provider = object : PopupPositionProvider {
@@ -75,12 +84,14 @@ internal fun BlockGrip(view: BoxTextView, spec: GripSpec, boxId: String, env: Pa
                 .clip(RoundedCornerShape(5.dp))
                 .background(if (dragging) p.bgHover else Color.Transparent)
                 .testTag("block-grip")
+                .pointerInput(boxId) { detectTapGestures { menu = !menu } }
                 .pointerInput(boxId) {
                     var start = Offset.Zero
                     var total = Offset.Zero
                     var from = 0
                     detectDragGestures(
                         onDragStart = { o ->
+                            menu = false
                             start = Offset(at[0] + o.x, at[1] + o.y)
                             total = Offset.Zero
                             from = specNow.from
@@ -106,6 +117,17 @@ internal fun BlockGrip(view: BoxTextView, spec: GripSpec, boxId: String, env: Pa
                 },
         ) {
             GripDots(if (dragging) p.text2 else p.textMuted.copy(alpha = p.textMuted.alpha * 0.6f), Modifier.size(20.dp, 24.dp))
+        }
+        if (menu) {
+            val down = with(LocalDensity.current) { 26.dp.roundToPx() }
+            Popup(offset = IntOffset(0, down), onDismissRequest = { menu = false }, properties = PopupProperties(focusable = false)) {
+                MenuCard(p, tag = "block-menu") {
+                    MenuRow("Turn into task", Ic.squareCheckBig, p, null, false, true, "block-turn-into-task") { menu = false; view.turnLineIntoTask() }
+                    MenuRow("Add line below", Ic.plus, p, null, false, true, "block-add-line") { menu = false; view.addLineBelow() }
+                    Spacer(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(p.border))
+                    MenuRow("Delete line", Ic.trash, p, null, true, true, "block-delete-line") { menu = false; view.deleteCaretLine() }
+                }
+            }
         }
     }
 }

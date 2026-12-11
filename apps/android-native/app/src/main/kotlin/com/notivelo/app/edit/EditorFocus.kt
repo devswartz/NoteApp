@@ -35,6 +35,20 @@ object EditorFocus {
     internal fun attach(v: BoxTextView) {
         view = v
         publish(v)
+        // The canvas menu's Paste of text or a picture: into the box it made, once that box opens.
+        val asked = pasteAsked
+        if (asked != 0L) {
+            pasteAsked = 0L
+            if (System.currentTimeMillis() - asked < 5000L) v.post { if (v.isAttachedToWindow && view === v) { v.doPaste(); v.onEdited?.invoke() } }
+        }
+    }
+
+    /** When Paste on empty canvas made a box for the clipboard's text or picture (0: none asked). */
+    private var pasteAsked = 0L
+
+    /** The next box opened for editing (within a few seconds) pastes the clipboard: the canvas menu's Paste of text or a picture. */
+    fun pasteWhenOpened() {
+        pasteAsked = System.currentTimeMillis()
     }
 
     internal fun detach(v: BoxTextView) {

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -71,6 +72,9 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
+    // The page's boxes now (Tab out of this box goes to the next one in reading order).
+    val ecNow by rememberUpdatedState(ec)
+    val editingNow by rememberUpdatedState(editing)
     val content: @Composable (Int) -> Unit = { maxWidthPx ->
         AndroidView(
             factory = { ctx ->
@@ -93,6 +97,11 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onEdited = { pageActions.pageEdited() }
                     v.onSelection = { a, h -> pageActions.cursorMoved(editing.boxId, a, h) }
                     v.onPickMedia = { file -> pageActions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
+                    // Tab the engine didn't use: the next (Shift: previous) box in reading order is edited (Mac audit #25).
+                    v.onTabOut = { back ->
+                        val boxes = (ecNow.tick as? com.notivelo.core.PageInfo)?.boxes.orEmpty()
+                        com.notivelo.app.ui.page.BoxSelection.adjacent(boxes, editingNow.boxId, back)?.let { pageActions.startEditing(it) }
+                    }
                     v.onOpenMedia = { src, name, mime -> pageActions.openMedia(src, name, mime) }
                     v.onPasteImage = { uri ->
                         val resolver = ctx.contentResolver

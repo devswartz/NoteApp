@@ -80,6 +80,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The slash menu's Image (false) or File attachment (true) was picked: the host opens the system picker. */
     var onPickMedia: ((file: Boolean) -> Unit)? = null
 
+    /** Tab (or Shift+Tab, `back`) the engine didn't use: the host moves to the next box in reading order. */
+    var onTabOut: ((back: Boolean) -> Unit)? = null
+
     /** A file card was tapped: the host downloads and opens it (url, name, mime). */
     var onOpenMedia: ((String, String, String) -> Unit)? = null
 
@@ -873,6 +876,42 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return true
     }
 
+    // The block menu (a tap on the grip; the web's block handle menu, Mac audit #31) ---------------------------------------------
+
+    /** Turn into task: the caret's line becomes a task line (the engine's Mod+Enter). */
+    fun turnLineIntoTask() {
+        input.sendChord("Mod+Enter")
+        onEdited?.invoke()
+        refocusAfterPopup()
+    }
+
+    /** Add line below: an empty line after the caret's line, the caret on it. */
+    fun addLineBelow() {
+        val v = input.render.view
+        val head = v.selection.head.toInt()
+        val line = v.lines.firstOrNull { head >= it.offset.toInt() && head <= (it.offset + it.len).toInt() }
+        val end = (line?.let { (it.offset + it.len).toInt() } ?: v.text.length).coerceIn(0, v.text.length)
+        input.setSelection(end, end)
+        input.sendChord("Enter")
+        onEdited?.invoke()
+        refocusAfterPopup()
+    }
+
+    /** Delete line: the caret's line goes (picked, then deleted, as a picked line's Backspace). */
+    fun deleteCaretLine() {
+        if (input.composing) input.finishComposingText()
+        val e = input.engine
+        val head = input.render.view.selection.head.toInt()
+        e.pickClear(false)
+        e.pickToggleLine(head)
+        e.pickDelete()
+        input.refresh(false)
+        updatePicks()
+        invalidate()
+        onEdited?.invoke()
+        refocusAfterPopup()
+    }
+
     /** The grip's drag starts: the block (or the picks) shows as taken. */
     fun beginBlockDrag(from: Int) {
         dragExtent = if (pickDraw.isEmpty()) input.engine.blockExtent(from) ?: (from until from) else null
@@ -956,6 +995,24 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return true
     }
 
+    /** A tap on a code block's "Copy" (its header's right part): the block's code goes to the clipboard as plain text (Mac audit #60). */
+    private fun codeCopyAt(x: Float, y: Float): Boolean {
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val w = width - 2 * padX
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Code && by >= it.top && by <= it.top + 30f * d && bx >= w - 72f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        val last = g.lines.getOrNull(b.lastLine) ?: return false
+        val t = input.text
+        val from = first.start.coerceIn(0, t.length)
+        val to = last.end.coerceIn(from, t.length)
+        // Object lines (U+FFFC) are not code.
+        val code = t.substring(from, to).replace(OBJECT_CHAR, "")
+        clipboard()?.setPrimaryClip(ClipData.newPlainText("Code", code))
+        return true
+    }
+
     /** The menu's pick: `setCodeLanguage` on the caret's block. */
     fun pickCodeLanguage(id: String) {
         onCodeLanguageMenu?.invoke(null)
@@ -968,6 +1025,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         // A checklist item's box ticks or unticks it: no caret move, no keyboard.
         if (checkboxTapAt(x, y)) return
         if (!isFocused) requestFocus()
+        if (codeCopyAt(x, y)) return
         if (codeHeaderAt(x, y)) return
         if (calloutEmojiTapAt(x, y)) return
         if (taskTapAt(x, y)) return
@@ -1295,7 +1353,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (clip.itemCount == 0) return false
         val item = clip.getItemAt(0)
         val uri = item.uri
-        if (uri != null && clip.description.hasMimeType("image/*") && !clip.description.hasMimeType("text/*") && onPasteImage != null) {
+        // A picture with no HTML beside it (a browser's Copy image may add its address as text): the picture, not the address (Mac audit #62).
+        if (uri != null && clip.description.hasMimeType("image/*") && item.htmlText.isNullOrEmpty() && onPasteImage != null) {
             onPasteImage?.invoke(uri)
             return true
         }
@@ -1306,6 +1365,57 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val done = input.engine.paste(html, text)
         input.refresh(false)
         return done
+    }
+
+    // Drops from other apps (split screen, Chromebooks): text, HTML and web addresses are pasted where they land, pictures and
+    // files are uploaded there (Mac audit #30, #42). The view answers every drag itself, however often it was edited.
+    override fun onDragEvent(event: android.view.DragEvent): Boolean {
+        when (event.action) {
+            android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                val desc = event.clipDescription ?: return false
+                return desc.mimeTypeCount > 0
+            }
+            android.view.DragEvent.ACTION_DROP -> return dropClip(event)
+        }
+        return true
+    }
+
+    private fun dropClip(event: android.view.DragEvent): Boolean {
+        val clip = event.clipData ?: return false
+        if (clip.itemCount == 0) return false
+        // Content from another app needs its grant to be read.
+        activityOf(context)?.let { a -> try { a.requestDragAndDropPermissions(event) } catch (e: Exception) { } }
+        if (!isFocused) requestFocus()
+        placeCaretAt(event.x, event.y)
+        val item = clip.getItemAt(0)
+        val html = item.htmlText.orEmpty()
+        var text = item.text?.toString().orEmpty()
+        val uri = item.uri
+        if (html.isEmpty() && text.isEmpty() && uri != null) {
+            val scheme = uri.scheme.orEmpty().lowercase()
+            if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+                text = uri.toString()
+            } else {
+                val upload = onPasteImage ?: return false
+                upload(uri)
+                return true
+            }
+        }
+        if (html.isEmpty() && text.isEmpty()) return false
+        if (input.composing) input.engine.finishComposition()
+        val done = input.engine.paste(html, text)
+        input.refresh(false)
+        onEdited?.invoke()
+        return done
+    }
+
+    private fun activityOf(c: Context): android.app.Activity? {
+        var x: Context? = c
+        while (x is android.content.ContextWrapper) {
+            if (x is android.app.Activity) return x
+            x = x.baseContext
+        }
+        return null
     }
 
     /** `performContextMenuAction` and the floating menu: the engine's cut, copy, paste, select all, undo, redo. */
@@ -1377,14 +1487,22 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 return true
             }
         }
+        // Ctrl (or Alt) with Backspace or Delete: the word before or after the caret goes (the engine has no word keys; Mac audit #24).
+        if ((code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) && (ctrl || event.isAltPressed) && !event.isShiftPressed) {
+            return deleteWord(code == KeyEvent.KEYCODE_FORWARD_DEL)
+        }
         val chord = BoxInput.chordFor(code, event.metaState)
         val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
         if (arrow && !event.isAltPressed) return moveCaret(code, event)
         if (code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END) return moveCaret(code, event)
         if (chord != null) {
             val done = input.sendChord(chord)
-            // Tab with nothing for the engine to do moves focus (to the next box) as usual.
-            return done || chord != "Tab" && chord != "Shift+Tab"
+            if (done || chord != "Tab" && chord != "Shift+Tab") return true
+            // Tab with nothing for the engine to do: the next (or previous) box in reading order takes the keyboard (Mac audit #25);
+            // with no host for that, focus moves on as usual.
+            val out = onTabOut ?: return false
+            out(chord == "Shift+Tab")
+            return true
         }
         // Printable keys with no IME attached (some emulators and test rigs): type them.
         val u = event.unicodeChar
@@ -1425,6 +1543,20 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             else -> g.lineAt(head)?.end ?: t.length
         }
         if (shift) input.setSelection(anchor, target) else input.setSelection(target, target)
+        return true
+    }
+
+    /** Ctrl+Backspace / Ctrl+Delete: with no selection the word before (or after) the caret is selected, then deleted as Backspace does. */
+    private fun deleteWord(forward: Boolean): Boolean {
+        if (input.composing) input.finishComposingText()
+        if (input.selStart == input.selEnd) {
+            val head = input.selStart
+            val to = wordBoundary(input.text, head, forward)
+            if (to == head) return true
+            input.setSelection(head, to)
+        }
+        input.sendChord("Backspace")
+        onEdited?.invoke()
         return true
     }
 
@@ -1595,11 +1727,19 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return done
     }
 
+    /** The selection is exactly one object line (a picture, a file card, a rule, a task line): no text to format (Mac audit #59). */
+    private fun nodeSelected(): Boolean {
+        val a = input.selStart
+        val z = input.selEnd
+        return a != z && geo().lines.any { it.layout == null && it.start == a && it.end == z }
+    }
+
     /** Over a non-empty selection that is not in a code block (LOOK.md 4.6): work out where the bar goes and tell the host. */
     internal fun updateBar() {
         val cb = onBar ?: return
         val r = input.render
-        val show = floatingBar && (isFocused || lookFocused) && input.selStart != input.selEnd && !r.active.inCode && !input.composing
+        val show = floatingBar && (isFocused || lookFocused) && input.selStart != input.selEnd && !r.active.inCode && !input.composing &&
+            !nodeSelected()
         if (!show) {
             if (barShown != null) {
                 barShown = null
@@ -1704,8 +1844,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             return when {
                 up -> input.sendChord("ArrowUp")
                 down -> input.sendChord("ArrowDown")
-                code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER -> slashChord("Enter", m)
-                code == KeyEvent.KEYCODE_TAB -> slashChord("Tab", m)
+                code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER -> pickViewSlashRow() || slashChord("Enter", m)
+                code == KeyEvent.KEYCODE_TAB -> pickViewSlashRow() || slashChord("Tab", m)
                 code == KeyEvent.KEYCODE_ESCAPE -> input.sendChord("Escape")
                 else -> false
             }
@@ -1780,7 +1920,23 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         when (id) {
             "Image" -> onPickMedia?.invoke(false)
             "File attachment" -> onPickMedia?.invoke(true)
+            // Link: the app's link editor at the caret, as the web's editLink (Mac audit #23).
+            "Link" -> post { if (isAttachedToWindow) openLinkEditor() }
         }
+    }
+
+    /**
+     * Enter or Tab (hardware or the software keyboard) on a slash row the view finishes: Image and File attachment open their pickers,
+     * Link the link editor. Picked here as a tap does, not by the engine, which only removes the typed "/image" (Mac audit #23).
+     */
+    internal fun pickViewSlashRow(): Boolean {
+        val m = menuShown ?: return false
+        if (m.kind != SuggestionTrigger.SLASH || input.composing) return false
+        val h = m.highlighted ?: return false
+        val id = m.rows.getOrNull(h)?.id ?: return false
+        if (id != "Image" && id != "File attachment" && id != "Link") return false
+        pickRow(h)
+        return true
     }
 
     /** Enter or Tab on the slash menu: the engine runs the highlighted item; Image and File attachment then open their pickers. */
@@ -1893,6 +2049,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         super.onDetachedFromWindow()
     }
 }
+
+/** An object line's one character in the view text (a picture, a rule, a task line). */
+private val OBJECT_CHAR = Char(0xFFFC).toString()
 
 /** The selection menu's Comment item (tablets). */
 private const val COMMENT_ITEM = 0x4e0c01

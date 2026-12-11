@@ -171,8 +171,10 @@ private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, on
 @Composable
 private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
     // Text, Lists, Insert (edit/RibbonEdit.kt): on while a box is edited, run through EditorFocus; images and files go into that box.
-    val editing = state.page?.editing
-    val live = state.page?.info != null && !state.preview
+    // A page that can't be shown (no access any more) offers no editing: Text, Lists and Insert are dimmed (Mac audit #72).
+    val missing = state.page?.status == com.notivelo.app.data.PageStatus.NoAccess
+    val editing = state.page?.editing?.takeIf { !missing }
+    val live = state.page?.info != null && !state.preview && !missing
     val pageId = state.pageId
     // The note's Task menu under the Task arrow (ui/page/TaskMenu.kt); not in the look scenes.
     val taskMenu: (@androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.(() -> Unit) -> Unit)? =
@@ -189,8 +191,8 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
         val settings = state.page?.info?.settings
         PageSettingsButtons(m, settings?.color ?: "none", settings?.rules ?: "none") { c, r -> actions.setPageSettings(c, r) }
     } else {
-        RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
-        RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+        RbButton(Ic.paintBucket, m, enabled = !missing) { onNotYet("Page colour") }
+        RbButton(Ic.rows3, m, enabled = !missing) { onNotYet("Rule lines") }
     }
     val pageActions = com.notivelo.app.edit.LocalPageActions.current.pages
     RbButton(Ic.printer, m, enabled = state.pageId != null) { state.pageId?.let { pageActions.printNode(com.notivelo.app.ui.pages.NodeKind.Page, it, true) } }
