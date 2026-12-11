@@ -22,7 +22,8 @@
     6. Long paths: LongPathsEnabled=1 and git core.longpaths=true.
     7. GitHub Actions runner "homepc" (labels self-hosted,Windows,X64; never notivelo-win: the router on
        CT105 moves that label) in C:\actions-runner, started by the Task Scheduler task "notivelo-runner"
-       at log on (interactive, not elevated, below-normal task priority, run.cmd as the direct action) so FlaUI tests see the desktop.
+       at log on and every 5 min (interactive, not elevated, below-normal priority, hidden, headless:
+       conhost.exe --headless cmd /c run.cmd, so there is no window to close) so FlaUI tests see the desktop.
        Needs `gh` signed in (gh auth status) or -RegistrationToken. The token is never printed.
     8. Prints a toolchain check (warnings only, never fails). Nothing is installed here; install what is
        missing with scripts\ci\homepc-tools.ps1.
@@ -170,13 +171,19 @@ if (-not $SkipRunner) {
     Ok "registered as $RunnerName"
   } else { Ok 'already configured (.runner exists)' }
 
-  # run.cmd runs directly as the task action (no `start`): the task lives as long as the runner, so
-  # restart-on-failure really restarts a crashed runner. Priority 7 = BelowNormal is set on the task.
-  $action = New-ScheduledTaskAction -Execute "$RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
-  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+  # The runner runs headless: conhost.exe --headless cmd /c run.cmd, so there is no console window to close
+  # by accident (a visible run.cmd window got closed on 2026-12-11 and the runner stopped). The task lives
+  # as long as the runner, so restart-on-failure restarts a crashed runner; the 5-minute repeat trigger also
+  # starts it again if it exited cleanly (IgnoreNew: never a second copy). Priority 7 = BelowNormal; hidden.
+  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" `
+    -Argument "--headless cmd /c `"$RunnerDir\run.cmd`"" -WorkingDirectory $RunnerDir
+  $trigger = @(
+    (New-ScheduledTaskTrigger -AtLogOn -User $user),
+    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650))
+  )
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 7
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 7 -Hidden
   Register-ScheduledTask -TaskName 'notivelo-runner' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force `
     -Description "Notivelo GitHub Actions self-hosted runner ($RunnerName), interactive so FlaUI sees the desktop" | Out-Null
   if (-not (Get-Process Runner.Listener -ErrorAction SilentlyContinue)) { Start-ScheduledTask -TaskName 'notivelo-runner'; Ok 'task notivelo-runner registered and started' }

@@ -31,17 +31,22 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
 
 - `C:\actions-runner` (actions-runner-win-x64, SHA256 checked against the release notes), registered
   with `--name <pc> --labels self-hosted,Windows,X64 --work _work --replace`.
-- Task Scheduler task **`notivelo-runner`**: at log on of the user, "Run only when user is logged on",
-  not elevated, action `C:\actions-runner\run.cmd` run **directly** (no `cmd /c start`), task priority 7
-  (BelowNormal, set on the task itself so the PC stays responsive while a job runs), restart on failure
-  every minute. Because the task's action lives as long as the runner, a crashed runner is really
-  restarted by Task Scheduler (the earlier `start ...` form returned at once, so restart-on-failure never fired).
-  The runner shows a console window titled after `run.cmd`: **don't close it**; closing it stops the
-  runner (on 2026-12-11 such a window got closed within minutes; Task Scheduler then restarts it within a minute).
-  `run.cmd` itself restarts the listener after updates. If the runner is gone, run the task again:
-  `schtasks /run /tn notivelo-runner`.
-  workpc: the task was changed in place (`Set-ScheduledTask`) on 2026-12-11; the already running listener was not
-  restarted, so the new action takes effect at the next log on or the next manual task start.
+- Task Scheduler task **`notivelo-runner`** (same on homepc and workpc since 2026-12-11), "Run only when
+  user is logged on", not elevated (current user, interactive so FlaUI sees the desktop):
+  - Action: `C:\WINDOWS\System32\conhost.exe`, arguments `--headless cmd /c "C:ctions-runnerun.cmd"`,
+    start in `C:ctions-runner`. **Headless: there is no console window** (a visible `run.cmd` window got
+    closed on 2026-12-11 and that stopped the runner). The action lives as long as the runner.
+  - Triggers: at log on, plus a time trigger repeating every 5 minutes (PT5M) for 3650 days, so a runner that
+    exited is started again within 5 minutes.
+  - Settings: MultipleInstances IgnoreNew (never a second copy), restart on failure every minute (PT1M) up to
+    999 times, no time limit, priority 7 (BelowNormal, so the PC stays responsive while a job runs), hidden.
+  - `run.cmd` itself restarts the listener after updates. To start it by hand: `schtasks /run /tn notivelo-runner`.
+  - **Restarting the runner**: `Stop-ScheduledTask` alone leaves `Runner.Listener` running. First check that no
+    job is running (`busy: false` in the status call below), then `Stop-ScheduledTask -TaskName notivelo-runner`,
+    then stop only the `Runner.Listener.exe` / `Runner.Worker.exe` processes whose path is under
+    `C:ctions-runner` (by PID, after checking `Get-CimInstance Win32_Process ... ExecutablePath`), then
+    `Start-ScheduledTask -TaskName notivelo-runner` and check the runner is online again.
+  - Created by `scripts/ci/homepc-setup.ps1` (re-run safe; it re-registers the task with `-Force`).
 - Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
 - Workflows don't target these runners yet. When they do, a job uses `runs-on: [self-hosted, notivelo-win]`.
 
