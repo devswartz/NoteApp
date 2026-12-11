@@ -41,6 +41,9 @@
   <data name="checkEmail_resent" xml:space="preserve"><value>We sent a new code and link to {0}. Older ones no longer work.</value></data>
   <data name="checkEmail_sent" xml:space="preserve"><value>We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}.</value></data>
   <data name="common_cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="common_close" xml:space="preserve"><value>Close</value></data>
+  <data name="common_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="inbox_clearRead" xml:space="preserve"><value>Clear read</value></data>
   <data name="inbox_dismiss" xml:space="preserve"><value>Dismiss</value></data>
@@ -70,11 +73,17 @@
   <data name="quickAdd_noTeam" xml:space="preserve"><value>No team</value></data>
   <data name="quickAdd_pickDate" xml:space="preserve"><value>Pick a date…</value></data>
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
+  <data name="rail_account" xml:space="preserve"><value>Account and settings</value></data>
+  <data name="rail_hideSidebar" xml:space="preserve"><value>Hide sidebar</value></data>
+  <data name="rail_notifications" xml:space="preserve"><value>Notifications</value></data>
+  <data name="rail_search" xml:space="preserve"><value>Search</value></data>
+  <data name="rail_showSidebar" xml:space="preserve"><value>Show sidebar</value></data>
   <data name="ribbon_blockType" xml:space="preserve"><value>Block type</value></data>
   <data name="ribbon_codeLanguage" xml:space="preserve"><value>Code language</value></data>
   <data name="ribbon_collapse" xml:space="preserve"><value>Collapse the ribbon</value></data>
   <data name="ribbon_show" xml:space="preserve"><value>Show the ribbon</value></data>
   <data name="ribbon_taskHelp" xml:space="preserve"><value>Task: make this line a tracked task, or start a new one</value></data>
+  <data name="settings_backToNotes" xml:space="preserve"><value>Back to notes</value></data>
   <data name="sidebar_addOne" xml:space="preserve"><value>Add one</value></data>
   <data name="sidebar_createOne" xml:space="preserve"><value>Create one</value></data>
   <data name="sidebar_favourites" xml:space="preserve"><value>Favourites</value></data>

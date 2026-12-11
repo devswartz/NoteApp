@@ -37,6 +37,9 @@
     <string name="checkEmail_resent">We sent a new code and link to %1$s. Older ones no longer work.</string>
     <string name="checkEmail_sent">We sent a 6-digit code and a link to %1$s. Type the code here, or open the link, to start using %2$s.</string>
     <string name="common_cancel" formatted="false">Cancel</string>
+    <string name="common_close" formatted="false">Close</string>
+    <string name="common_ok" formatted="false">OK</string>
+    <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
     <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
     <string name="inbox_clearRead" formatted="false">Clear read</string>
     <string name="inbox_dismiss" formatted="false">Dismiss</string>
@@ -66,11 +69,17 @@
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
     <string name="quickAdd_thisWeekend" formatted="false">This weekend</string>
+    <string name="rail_account" formatted="false">Account and settings</string>
+    <string name="rail_hideSidebar" formatted="false">Hide sidebar</string>
+    <string name="rail_notifications" formatted="false">Notifications</string>
+    <string name="rail_search" formatted="false">Search</string>
+    <string name="rail_showSidebar" formatted="false">Show sidebar</string>
     <string name="ribbon_blockType" formatted="false">Block type</string>
     <string name="ribbon_codeLanguage" formatted="false">Code language</string>
     <string name="ribbon_collapse" formatted="false">Collapse the ribbon</string>
     <string name="ribbon_show" formatted="false">Show the ribbon</string>
     <string name="ribbon_taskHelp" formatted="false">Task: make this line a tracked task, or start a new one</string>
+    <string name="settings_backToNotes" formatted="false">Back to notes</string>
     <string name="sidebar_addOne" formatted="false">Add one</string>
     <string name="sidebar_createOne" formatted="false">Create one</string>
     <string name="sidebar_favourites" formatted="false">Favourites</string>

@@ -624,7 +624,8 @@ extension TaskBlocksView {
                     }
                     subtasks(of: t, p)
                 }
-                if g.canAdd { addTask(g, p) }
+                // Viewers can't add tasks: no "Add task" under a group for them (TaskRow.tsx).
+                if g.canAdd, session.preview || session.workspace?.role != "viewer" { addTask(g, p) }
             }
         }
     }

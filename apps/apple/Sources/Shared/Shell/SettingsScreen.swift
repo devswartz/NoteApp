@@ -547,8 +547,10 @@ struct AboutSettings: View {
 struct SettingsRibbon: View {
     let m: RibbonMetrics
     @Environment(Shell.self) private var shell
+    @Environment(SessionModel.self) private var session
 
     var body: some View {
-        RibbonButton(icon: "arrow-left", m: m, help: "Back") { shell.route = shell.routeBeforeSettings }
+        // "Back to notes" goes to Notes (SectionRibbons.tsx), not to the screen before Settings.
+        RibbonButton(icon: "arrow-left", m: m, help: L10n.settingsBackToNotes) { shell.showNotes(session) }
     }
 }

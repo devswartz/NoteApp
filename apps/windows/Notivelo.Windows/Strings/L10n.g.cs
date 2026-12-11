@@ -61,6 +61,9 @@ public static class L10n
     public static string CheckEmailResent(object email) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_resent", "We sent a new code and link to {0}. Older ones no longer work."), email);
     public static string CheckEmailSent(object email, object appName) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_sent", "We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}."), email, appName);
     public static string CommonCancel => Get("common_cancel", "Cancel");
+    public static string CommonClose => Get("common_close", "Close");
+    public static string CommonOk => Get("common_ok", "OK");
+    public static string ExportSaveFailed => Get("export_saveFailed", "Couldn’t save the file");
     public static string InboxAllCaughtUp => Get("inbox_allCaughtUp", "You’re all caught up.");
     public static string InboxClearRead => Get("inbox_clearRead", "Clear read");
     public static string InboxDismiss => Get("inbox_dismiss", "Dismiss");
@@ -90,11 +93,17 @@ public static class L10n
     public static string QuickAddNoTeam => Get("quickAdd_noTeam", "No team");
     public static string QuickAddPickDate => Get("quickAdd_pickDate", "Pick a date…");
     public static string QuickAddThisWeekend => Get("quickAdd_thisWeekend", "This weekend");
+    public static string RailAccount => Get("rail_account", "Account and settings");
+    public static string RailHideSidebar => Get("rail_hideSidebar", "Hide sidebar");
+    public static string RailNotifications => Get("rail_notifications", "Notifications");
+    public static string RailSearch => Get("rail_search", "Search");
+    public static string RailShowSidebar => Get("rail_showSidebar", "Show sidebar");
     public static string RibbonBlockType => Get("ribbon_blockType", "Block type");
     public static string RibbonCodeLanguage => Get("ribbon_codeLanguage", "Code language");
     public static string RibbonCollapse => Get("ribbon_collapse", "Collapse the ribbon");
     public static string RibbonShow => Get("ribbon_show", "Show the ribbon");
     public static string RibbonTaskHelp => Get("ribbon_taskHelp", "Task: make this line a tracked task, or start a new one");
+    public static string SettingsBackToNotes => Get("settings_backToNotes", "Back to notes");
     public static string SidebarAddOne => Get("sidebar_addOne", "Add one");
     public static string SidebarCreateOne => Get("sidebar_createOne", "Create one");
     public static string SidebarFavourites => Get("sidebar_favourites", "Favourites");

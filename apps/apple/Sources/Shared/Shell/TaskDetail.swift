@@ -111,6 +111,11 @@ struct TaskSheet: View {
             bottomPicker(p)
         }
         .onAppear {
+            shell.closeTaskPicker = {
+                guard picker != nil else { return false }
+                picker = nil
+                return true
+            }
             // The task's workspace gives the pickers their people, tags and teams.
             if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
             session.loadDetail(task.id)
@@ -386,8 +391,12 @@ struct TaskSheet: View {
                     Text("No team").foregroundStyle(p.textMuted.color)
                 }
             }
-            if task.pageId == nil && !session.preview {
-                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit) }
+            // Only on a standalone top-level task; changed by its creator or a workspace admin (TaskDetail.tsx).
+            if task.pageId == nil && task.parentId == nil && !session.preview {
+                let ws = session.workspaces.first { $0.id == task.workspaceId }
+                let admin = ws?.role == "owner" || ws?.role == "admin"
+                let mine = full?.createdBy == session.shownUser?.id
+                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit && (mine || admin)) }
             }
             prop("tag", "Tags", p, pick: .tags) {
                 if ownTags.isEmpty {

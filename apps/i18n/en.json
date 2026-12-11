@@ -158,5 +158,14 @@
   "quickAdd.pickDate": "Pick a date…",
   "quickAdd.noTeam": "No team",
   "taskDetail.setTime": "Set time",
-  "common.cancel": "Cancel"
+  "common.cancel": "Cancel",
+  "common.close": "Close",
+  "rail.hideSidebar": "Hide sidebar",
+  "rail.showSidebar": "Show sidebar",
+  "rail.search": "Search",
+  "rail.account": "Account and settings",
+  "rail.notifications": "Notifications",
+  "settings.backToNotes": "Back to notes",
+  "export.saveFailed": "Couldn’t save the file",
+  "common.ok": "OK"
 }

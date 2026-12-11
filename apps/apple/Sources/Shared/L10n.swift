@@ -51,6 +51,9 @@ enum L10n {
         String(format: NSLocalizedString("checkEmail.sent", value: "We sent a 6-digit code and a link to %1$@. Type the code here, or open the link, to start using %2$@.", comment: ""), email.description, appName.description)
     }
     static var commonCancel: String { NSLocalizedString("common.cancel", value: "Cancel", comment: "") }
+    static var commonClose: String { NSLocalizedString("common.close", value: "Close", comment: "") }
+    static var commonOk: String { NSLocalizedString("common.ok", value: "OK", comment: "") }
+    static var exportSaveFailed: String { NSLocalizedString("export.saveFailed", value: "Couldn’t save the file", comment: "") }
     static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
     static var inboxClearRead: String { NSLocalizedString("inbox.clearRead", value: "Clear read", comment: "") }
     static var inboxDismiss: String { NSLocalizedString("inbox.dismiss", value: "Dismiss", comment: "") }
@@ -88,11 +91,17 @@ enum L10n {
     static var quickAddNoTeam: String { NSLocalizedString("quickAdd.noTeam", value: "No team", comment: "") }
     static var quickAddPickDate: String { NSLocalizedString("quickAdd.pickDate", value: "Pick a date…", comment: "") }
     static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
+    static var railAccount: String { NSLocalizedString("rail.account", value: "Account and settings", comment: "") }
+    static var railHideSidebar: String { NSLocalizedString("rail.hideSidebar", value: "Hide sidebar", comment: "") }
+    static var railNotifications: String { NSLocalizedString("rail.notifications", value: "Notifications", comment: "") }
+    static var railSearch: String { NSLocalizedString("rail.search", value: "Search", comment: "") }
+    static var railShowSidebar: String { NSLocalizedString("rail.showSidebar", value: "Show sidebar", comment: "") }
     static var ribbonBlockType: String { NSLocalizedString("ribbon.blockType", value: "Block type", comment: "") }
     static var ribbonCodeLanguage: String { NSLocalizedString("ribbon.codeLanguage", value: "Code language", comment: "") }
     static var ribbonCollapse: String { NSLocalizedString("ribbon.collapse", value: "Collapse the ribbon", comment: "") }
     static var ribbonShow: String { NSLocalizedString("ribbon.show", value: "Show the ribbon", comment: "") }
     static var ribbonTaskHelp: String { NSLocalizedString("ribbon.taskHelp", value: "Task: make this line a tracked task, or start a new one", comment: "") }
+    static var settingsBackToNotes: String { NSLocalizedString("settings.backToNotes", value: "Back to notes", comment: "") }
     static var sidebarAddOne: String { NSLocalizedString("sidebar.addOne", value: "Add one", comment: "") }
     static var sidebarCreateOne: String { NSLocalizedString("sidebar.createOne", value: "Create one", comment: "") }
     static var sidebarFavourites: String { NSLocalizedString("sidebar.favourites", value: "Favourites", comment: "") }

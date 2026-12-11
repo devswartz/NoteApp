@@ -144,7 +144,11 @@ struct CalendarScreen: View {
 
     private var hint: String {
         if phone { return shell.calMonth ? "Tap a day to see its tasks." : "Tap a day to add a task. Tap a task to change its date." }
+        #if os(macOS)
+        return "Drag tasks between days to reschedule. Double-click a day to add a task."
+        #else
         return "Drag tasks between days to reschedule. Double-tap a day to add a task."
+        #endif
     }
 
     // MARK: Heading

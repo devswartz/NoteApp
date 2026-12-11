@@ -320,6 +320,9 @@ final class Shell {
     /// Something is open over the page (Esc on the Mac closes it).
     var hasOverlay: Bool { dialog != nil || sheet != nil || menu != nil || taskDetailId != nil || searchOpen }
 
+    /// The task sheet's: closes its open picker and answers true, or answers false when none is open.
+    @ObservationIgnored var closeTaskPicker: (() -> Bool)?
+
     func dismissTop() {
         if dialog != nil {
             dialog = nil
@@ -328,7 +331,8 @@ final class Shell {
         } else if menu != nil {
             menu = nil
         } else if taskDetailId != nil {
-            taskDetailId = nil
+            // A picker open in the task sheet closes first; the next Esc closes the sheet.
+            if closeTaskPicker?() != true { taskDetailId = nil }
         } else if searchOpen {
             closeSearch()
         }

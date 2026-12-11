@@ -96,6 +96,7 @@ struct DialogCard<Inner: View, Foot: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: close) { Icon("x", 16, p.textMuted.color).frame(width: 28, height: 28) }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .help(L10n.commonClose).accessibilityLabel(L10n.commonClose)
             }
             .padding(.top, 16).padding(.trailing, 16).padding(.leading, 20)
             if let description {
@@ -238,8 +239,11 @@ struct ConfirmCard: View {
         DialogCard(title: title, description: message, width: width, close: { shell.dialog = nil }, hasBody: false) {
             EmptyView()
         } foot: {
+            // Return confirms and Esc cancels (dialogs.tsx gives the confirm button focus).
             DialogButton(title: "Cancel") { shell.dialog = nil }
+                .keyboardShortcut(.cancelAction)
             DialogButton(title: confirm, style: .danger) { shell.submit(dialog, session) }
+                .keyboardShortcut(.defaultAction)
         }
     }
 }

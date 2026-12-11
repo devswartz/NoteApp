@@ -84,18 +84,38 @@ final class InboxModel {
         items[i].isRead = true
         items[i].readAt = Self.now()
         unread = max(0, unread - 1)
-        session.call({ try $0.markNotificationRead(id: id) }) { _ in }
+        guard !session.preview else { return }
+        session.call({ try $0.markNotificationRead(id: id) }) { result in
+            // Not saved (offline, or refused): show it unread again rather than have it come back unread later.
+            guard case let .failure(e) = result, !(e is CancellationError),
+                  let j = self.items.firstIndex(where: { $0.id == id }), self.items[j].isRead else { return }
+            self.items[j].isRead = false
+            self.items[j].readAt = nil
+            self.unread += 1
+        }
     }
 
     func markAll(_ session: SessionModel) {
         let ts = Self.now()
+        let before = (items, unread)
         items = items.map { n in
             var m = n
             if !m.isRead { m.isRead = true; m.readAt = ts }
             return m
         }
         unread = 0
-        session.call({ try $0.markAllNotificationsRead() }) { _ in }
+        guard !session.preview else { return }
+        session.call({ try $0.markAllNotificationsRead() }) { result in
+            // Not saved: put the unread ones back (those still listed).
+            guard case let .failure(e) = result, !(e is CancellationError) else { return }
+            let wasUnread = Set(before.0.filter { !$0.isRead }.map(\.id))
+            for j in self.items.indices where wasUnread.contains(self.items[j].id) {
+                self.items[j].isRead = false
+                self.items[j].readAt = nil
+            }
+            self.unread = self.items.filter { !$0.isRead }.count
+            _ = before.1
+        }
     }
 
     /// Dismiss one: it leaves the inbox here and, once the server has it, on every device.
@@ -183,6 +203,7 @@ struct BellButton: View {
         }
         .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
         .accessibilityLabel(unread > 0 ? "Notifications, \(unread) unread" : "Notifications")
+        .help(L10n.railNotifications)
         .anchor(anchorId, shell)
     }
 }
