@@ -323,6 +323,9 @@ struct MenuLayer: View {
         case .calTags:
             let f = anchorFrame("rb-cal-tags")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calTagsMenu(p))
+        case .calTeam:
+            let f = anchorFrame("rb-cal-team")
+            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calTeamMenu(p))
         case .calPeople:
             let f = anchorFrame("rb-cal-people")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calPeopleMenu(p))
@@ -755,6 +758,38 @@ struct MenuLayer: View {
                 MenuSeparator(palette: p)
                 MenuItem(palette: p, title: "Remove Tags filter", icon: "filter-x") {
                     shell.calTags = []
+                    shell.menu = nil
+                }
+            }
+        }
+    }
+
+    /// The Calendar ribbon's Team menu (`RibbonMenu` "Team filter"): a team and its subteams, or No team.
+    private func calTeamMenu(_ p: Palette) -> some View {
+        let teams = session.teams(in: session.workspaceId)
+        return MenuCard(palette: p, width: 240, maxHeight: 380) {
+            if teams.isEmpty {
+                Text(L10n.calendarNoTeams).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
+            } else {
+                ForEach(orderedTeams(teams)) { entry in
+                    MenuItem(palette: p, title: entry.team.name, dot: entry.team.color, checked: shell.calTeam == entry.team.id,
+                             indent: CGFloat(entry.depth) * 12) {
+                        shell.calTeam = entry.team.id
+                        shell.menu = nil
+                        session.loadAllDetails()
+                    }
+                }
+                MenuItem(palette: p, title: L10n.quickAddNoTeam, checked: shell.calTeam == "none") {
+                    shell.calTeam = "none"
+                    shell.menu = nil
+                    session.loadAllDetails()
+                }
+            }
+            if shell.calTeam != nil {
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: L10n.calendarRemoveTeamFilter, icon: "filter-x") {
+                    shell.calTeam = nil
                     shell.menu = nil
                 }
             }

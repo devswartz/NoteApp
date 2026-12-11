@@ -40,8 +40,11 @@ public static class L10n
     public static string CalendarAddTask => Get("calendar_addTask", "Add task");
     public static string CalendarNextMonth => Get("calendar_nextMonth", "Next month");
     public static string CalendarNextWeek => Get("calendar_nextWeek", "Next week");
+    public static string CalendarNoTeams => Get("calendar_noTeams", "No teams yet. Owners and admins add them in Settings → Teams.");
     public static string CalendarPreviousMonth => Get("calendar_previousMonth", "Previous month");
     public static string CalendarPreviousWeek => Get("calendar_previousWeek", "Previous week");
+    public static string CalendarRemoveTeamFilter => Get("calendar_removeTeamFilter", "Remove Team filter");
+    public static string CalendarTeamFilter => Get("calendar_teamFilter", "Team filter");
     public static string CatchUpFollow => Get("catchUp_follow", "Follow");
     public static string CatchUpFollowed => Get("catchUp_followed", "Followed notebooks");
     public static string CatchUpFollowedDetail => Get("catchUp_followedDetail", "How much each shared notebook tells you");

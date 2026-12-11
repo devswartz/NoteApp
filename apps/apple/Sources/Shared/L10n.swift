@@ -26,8 +26,11 @@ enum L10n {
     static var calendarAddTask: String { NSLocalizedString("calendar.addTask", value: "Add task", comment: "") }
     static var calendarNextMonth: String { NSLocalizedString("calendar.nextMonth", value: "Next month", comment: "") }
     static var calendarNextWeek: String { NSLocalizedString("calendar.nextWeek", value: "Next week", comment: "") }
+    static var calendarNoTeams: String { NSLocalizedString("calendar.noTeams", value: "No teams yet. Owners and admins add them in Settings → Teams.", comment: "") }
     static var calendarPreviousMonth: String { NSLocalizedString("calendar.previousMonth", value: "Previous month", comment: "") }
     static var calendarPreviousWeek: String { NSLocalizedString("calendar.previousWeek", value: "Previous week", comment: "") }
+    static var calendarRemoveTeamFilter: String { NSLocalizedString("calendar.removeTeamFilter", value: "Remove Team filter", comment: "") }
+    static var calendarTeamFilter: String { NSLocalizedString("calendar.teamFilter", value: "Team filter", comment: "") }
     static var catchUpFollow: String { NSLocalizedString("catchUp.follow", value: "Follow", comment: "") }
     static var catchUpFollowed: String { NSLocalizedString("catchUp.followed", value: "Followed notebooks", comment: "") }
     static var catchUpFollowedDetail: String { NSLocalizedString("catchUp.followedDetail", value: "How much each shared notebook tells you", comment: "") }

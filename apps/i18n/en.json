@@ -283,5 +283,8 @@
   "taskDetail.moveToPage": "Move to page…",
   "taskDetail.breakFree": "Break free from page",
   "taskDetail.breakFreeHint": "Its line leaves the page; the notes stay with the task",
-  "taskDetail.promote": "Promote to a task"
+  "taskDetail.promote": "Promote to a task",
+  "calendar.noTeams": "No teams yet. Owners and admins add them in Settings → Teams.",
+  "calendar.removeTeamFilter": "Remove Team filter",
+  "calendar.teamFilter": "Team filter"
 }

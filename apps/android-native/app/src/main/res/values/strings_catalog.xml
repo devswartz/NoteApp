@@ -16,8 +16,11 @@
     <string name="calendar_addTask" formatted="false">Add task</string>
     <string name="calendar_nextMonth" formatted="false">Next month</string>
     <string name="calendar_nextWeek" formatted="false">Next week</string>
+    <string name="calendar_noTeams" formatted="false">No teams yet. Owners and admins add them in Settings → Teams.</string>
     <string name="calendar_previousMonth" formatted="false">Previous month</string>
     <string name="calendar_previousWeek" formatted="false">Previous week</string>
+    <string name="calendar_removeTeamFilter" formatted="false">Remove Team filter</string>
+    <string name="calendar_teamFilter" formatted="false">Team filter</string>
     <string name="catchUp_follow" formatted="false">Follow</string>
     <string name="catchUp_followed" formatted="false">Followed notebooks</string>
     <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>

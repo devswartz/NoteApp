@@ -20,8 +20,11 @@
   <data name="calendar_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="calendar_nextMonth" xml:space="preserve"><value>Next month</value></data>
   <data name="calendar_nextWeek" xml:space="preserve"><value>Next week</value></data>
+  <data name="calendar_noTeams" xml:space="preserve"><value>No teams yet. Owners and admins add them in Settings → Teams.</value></data>
   <data name="calendar_previousMonth" xml:space="preserve"><value>Previous month</value></data>
   <data name="calendar_previousWeek" xml:space="preserve"><value>Previous week</value></data>
+  <data name="calendar_removeTeamFilter" xml:space="preserve"><value>Remove Team filter</value></data>
+  <data name="calendar_teamFilter" xml:space="preserve"><value>Team filter</value></data>
   <data name="catchUp_follow" xml:space="preserve"><value>Follow</value></data>
   <data name="catchUp_followed" xml:space="preserve"><value>Followed notebooks</value></data>
   <data name="catchUp_followedDetail" xml:space="preserve"><value>How much each shared notebook tells you</value></data>
