@@ -610,15 +610,27 @@ struct BoxTextRenderer {
     /// paragraph style (fixed line height, indents, the collapsed spacing above it).
     private func line(_ text: NSAttributedString, _ ctx: Context, _ out: Output, lineHeight: CGFloat, font lineFont: PlatformFont? = nil, raise: Bool = true) {
         let style = NSMutableParagraphStyle()
-        var shift: CGFloat = 0
+        var lowered: CGFloat = 0
         let f = lineFont ?? font(bodySize)
         // CSS line-height: the leading is split above and below the text. TextKit gets the natural
         // line height, the half-leading as spacing before/after, and the full leading between wrapped lines.
-        // On rule lines a line of text is exactly one fixed height (`fixed`), with no leading around it: TextKit's own
-        // height of a line is not the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the
-        // rules), so nothing may depend on it. The glyphs are centred in the line with a baseline offset instead (below).
+        // On rule lines (`fixed`) every line must be exactly `lineHeight` apart, and TextKit 2's own height of a line is not
+        // the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the rules), so the space above
+        // and between lines comes from what TextKit itself does with this font (`TextKitLine`): the baseline lands where CSS
+        // puts it (half the leading above the font's ascent) and the next line one `lineHeight` further down.
         let fixed = ruled && raise && !ctx.hidden
-        let half: CGFloat = (raise && !ctx.hidden && !fixed) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        var half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        var gap = half * 2
+        var carry = half
+        if fixed {
+            let m = TextKitLine.metrics(f)
+            let baseline = (lineHeight - f.lineHeight) / 2 + f.ascender
+            half = baseline - m.ascent
+            gap = max((lineHeight - m.pitch) / m.gain, 0)
+            // What this line takes below its band (its space above, and the text's overflow when it is taller than the
+            // band): the next line starts that much less far down.
+            carry = half + (m.pitch + gap * m.gain - lineHeight)
+        }
         let inner = out.addAfter + max(out.pendingTop, out.pendingBottom) + out.addBefore
         if out.capture {
             out.captured = inner + half
@@ -645,20 +657,15 @@ struct BoxTextRenderer {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
         } else if fixed {
-            // A line taller than its text has the room above the glyphs (the baseline sits the descender above the bottom);
-            // CSS splits it above and below, so the text is raised by half of it (lowered by half the overflow when the text
-            // is taller than the line, an h1).
-            style.minimumLineHeight = lineHeight
-            style.maximumLineHeight = lineHeight
-            shift = (lineHeight - f.lineHeight) / 2
+            // Laid out at its own height (above).
         } else if lineHeight < f.lineHeight {
             // Text taller than its line (an h1 on rule lines): CSS centres it, overflowing both ways; TextKit keeps the
             // descender in the line, so the text is lowered by half the overflow.
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
-            shift = -(f.lineHeight - lineHeight) / 2
+            lowered = (f.lineHeight - lineHeight) / 2
         }
-        style.lineSpacing = half * 2
+        style.lineSpacing = gap
         style.paragraphSpacingBefore = spacing
         style.firstLineHeadIndent = ctx.left
         style.headIndent = ctx.left
@@ -672,14 +679,7 @@ struct BoxTextRenderer {
         let line = NSMutableAttributedString(attributedString: text)
         let all = NSRange(location: 0, length: line.length)
         line.addAttribute(.paragraphStyle, value: style, range: all)
-        if shift != 0 {
-            // Added to any offset of the text's own (superscript, subscript).
-            var runs: [(NSRange, CGFloat)] = []
-            line.enumerateAttribute(.baselineOffset, in: all) { value, range, _ in
-                runs.append((range, ((value as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0) + shift))
-            }
-            for (range, offset) in runs { line.addAttribute(.baselineOffset, value: offset, range: range) }
-        }
+        if lowered > 0 { line.addAttribute(.baselineOffset, value: -lowered, range: all) }
         if ctx.hidden {
             line.addAttribute(.foregroundColor, value: PlatformColor.clear, range: all)
             line.addAttribute(.font, value: font(1), range: all)
@@ -689,7 +689,7 @@ struct BoxTextRenderer {
         if let marker = ctx.marker, !ctx.hidden {
             out.markers.append(BoxMarker(offset: start, kind: marker, x: ctx.left))
         }
-        out.prevHalf = half
+        out.prevHalf = carry
         out.lastStyle = style
         out.lastLineEmpty = line.length == 0
         out.lines += 1
@@ -1065,5 +1065,58 @@ struct BoxTextRenderer {
     func font(_ size: CGFloat, weight: Int = 400, italic: Bool = false, mono: Bool = false) -> PlatformFont {
         let base: PlatformFont = mono ? WebType.mono(size, weight) : WebType.ui(size, weight)
         return italic ? base.italicVariant(size) : base
+    }
+}
+
+/// How TextKit 2 itself lays out lines of one font, measured once per font: where the first baseline sits below the top
+/// (`ascent`), how far apart two paragraphs' baselines are with no spacing (`pitch`), and how much of a paragraph style's
+/// `lineSpacing` that distance gains (`gain`, 1 when TextKit adds it in full). They need not match the font's own metrics
+/// (on the Mac, 16 pt lines set from `lineHeight` came out 27.2 apart instead of 28), so text set on the page's rule lines
+/// uses these to land exactly one rule apart.
+enum TextKitLine {
+    struct Metrics {
+        var ascent: CGFloat
+        var pitch: CGFloat
+        var gain: CGFloat
+    }
+
+    private static var cache: [String: Metrics] = [:]
+
+    static func metrics(_ font: PlatformFont) -> Metrics {
+        let key = "\(font.fontName) \(font.pointSize)"
+        if let m = cache[key] { return m }
+        let plain = baselines(font, spacing: 0)
+        let spaced = baselines(font, spacing: 10)
+        var m = Metrics(ascent: font.ascender, pitch: font.lineHeight, gain: 1)
+        if plain.count >= 2, spaced.count >= 2 {
+            m.ascent = plain[0]
+            m.pitch = plain[1] - plain[0]
+            let gain = ((spaced[1] - spaced[0]) - m.pitch) / 10
+            if gain > 0.1 { m.gain = gain }
+        }
+        cache[key] = m
+        return m
+    }
+
+    /// The baselines of two one-line paragraphs in `font`, from the top of the container.
+    private static func baselines(_ font: PlatformFont, spacing: CGFloat) -> [CGFloat] {
+        let storage = NSTextContentStorage()
+        let layout = NSTextLayoutManager()
+        storage.addTextLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 2000, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.textContainer = container
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        storage.attributedString = NSAttributedString(string: "Hg\nHg", attributes: [.font: font, .paragraphStyle: style])
+        layout.ensureLayout(for: layout.documentRange)
+        var ys: [CGFloat] = []
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+            for line in fragment.textLineFragments {
+                ys.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.glyphOrigin.y)
+            }
+            return true
+        }
+        return ys
     }
 }
