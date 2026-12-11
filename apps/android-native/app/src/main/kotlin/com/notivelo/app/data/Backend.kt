@@ -537,6 +537,12 @@ interface PageHandle {
     /** The open page's boxes as a template body (JSON), for "Save as template". */
     fun canvasTemplateJson(): String = throw BackendError.Other("This page cannot be changed here.")
 
+    /**
+     * A PDF's rendered pages as one printout set (core `LivePage.insertPrintout`, docs/design/pdf-printout.md): [file] the uploaded
+     * original, [name] its file name, [sheets] the uploaded page images in order; [below] page px the set goes under. One undo step.
+     */
+    fun insertPrintout(file: String, name: String, sheets: List<com.notivelo.core.PrintoutSheet>, below: Double): Unit = throw BackendError.Other("This page cannot be changed here.")
+
     /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
     fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
 
@@ -998,6 +1004,9 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
+    }
+    override fun insertPrintout(file: String, name: String, sheets: List<com.notivelo.core.PrintoutSheet>, below: Double) {
+        boxCall { page.insertPrintout(file, name, sheets, below) }
     }
     override fun restoreVersion(versionId: String) {
         boxCall { core.restoreVersion(page, versionId) }

@@ -44,6 +44,12 @@ class PagesController(
 
     init {
         pages { it.copy(favourites = Favourites.parse(store.favourites)) }
+        PrintPrefs.colour = store.printPageColour
+    }
+
+    override fun setPrintColour(on: Boolean) {
+        PrintPrefs.colour = on
+        store.printPageColour = on
     }
 
     override fun toggleFavourite(pageId: String) {
@@ -327,7 +333,13 @@ class PagesController(
         ) { read ->
             val markdowns = read.map { it.first }
             val printouts = read.map { it.second }
-            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty(), printouts.firstOrNull().orEmpty())
+            // "Print page colour" on: the open page's colour behind the print.
+            val background = if (kind == NodeKind.Page && PrintPrefs.colour) {
+                PagePrint.pageColourHex(state.value.page?.takeIf { it.pageId == id }?.info?.settings?.color)
+            } else {
+                null
+            }
+            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty(), printouts.firstOrNull().orEmpty(), background)
             else PagePrint.allPagesHtml(name, entries, markdowns, printouts)
             pages { it.copy(print = PrintJob("Notivelo – $name", html)) }
         }
@@ -336,6 +348,76 @@ class PagesController(
     override fun requestImport(pageId: String?, sectionId: String?) = pages { PagesState(importRequest = ImportRequest(pageId, sectionId), favourites = it.favourites) }
 
     override fun clearImportRequest() = pages { it.copy(importRequest = null) }
+
+    // Import PDF… (PdfImport.kt; Apple's PrintoutImport.swift) ------------------------------------------------------------------
+
+    private fun say(text: String) = state.update { it.copy(notice = text) }
+
+    override fun importPdf(sectionId: String?) {
+        if (sectionId == null) return say("Create a notebook first")
+        if (state.value.preview) return say("Import PDF isn’t available in the preview.")
+        if (!state.value.canEditSection(sectionId)) return say("You can only view this workspace.")
+        pages { PagesState(pdfRequest = sectionId, favourites = it.favourites) }
+    }
+
+    override fun clearPdfRequest() = pages { it.copy(pdfRequest = null) }
+
+    /** Render the picked PDF, make a page for it titled after the file, open it, upload the original and the images, then put it on the page. */
+    override fun importPdfFile(sectionId: String, file: com.notivelo.app.media.PickedFile, cacheDir: java.io.File) {
+        if (!PdfImport.isPdf(file.name, file.bytes)) return say("This file could not be read as a PDF.")
+        if (file.bytes.size > PdfImport.MAX_MB * 1024 * 1024) return say("“${file.name}” is larger than ${PdfImport.MAX_MB} MB")
+        val ws = state.value.workspaceOfSection(sectionId) ?: state.value.workspaceId ?: return
+        say("Reading ${file.name}…")
+        scope.launch {
+            val limit = try { com.notivelo.core.maxPrintoutPages().toInt() } catch (e: Throwable) { 50 }
+            val rendered = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                PdfImport.render(file.name, file.bytes, limit, java.io.File(cacheDir, "pdf-import"))
+            }
+            val pagesOut = when (rendered) {
+                is PdfImport.Rendered.Problem -> return@launch say(rendered.text)
+                is PdfImport.Rendered.Pages -> rendered
+            }
+            val title = PdfImport.title(file.name)
+            write("Could not create the page.", { backend.createPage(sectionId, title) }, workspace = ws) { pageId ->
+                openPage(pageId)
+                uploadPdf(file, pagesOut, ws, pageId)
+            }
+        }
+    }
+
+    private fun uploadPdf(file: com.notivelo.app.media.PickedFile, rendered: PdfImport.Rendered.Pages, ws: String, pageId: String) {
+        val count = rendered.sheets.size
+        say("Uploading ${file.name}…")
+        scope.launch {
+            try {
+                val base = PdfImport.title(file.name)
+                val original = withContext(io) { backend.uploadFile(ws, pageId, file.name, file.bytes) }
+                val sheets = ArrayList<com.notivelo.core.PrintoutSheet>()
+                rendered.sheets.forEachIndexed { i, s ->
+                    val up = withContext(io) { backend.uploadFile(ws, pageId, "$base p${i + 1}.${s.ext}", s.data) }
+                    sheets += com.notivelo.core.PrintoutSheet(up.url, s.pw, s.ph)
+                    say("Uploading ${file.name}: page ${i + 1} of $count…")
+                }
+                // On the page once it is open and live (it was opened when it was made).
+                var tries = 0
+                while ((handle() == null || state.value.pageId != pageId || state.value.page?.info == null) && tries++ < 300) delay(100)
+                val h = handle()
+                if (h == null || state.value.pageId != pageId) return@launch say("Open “$base” again to insert ${file.name}.")
+                withContext(io) { h.insertPrintout(original.url, file.name, sheets, 0.0) }
+                reloadPage(pageId)
+                val more = if (rendered.total > count) " (the first $count of ${rendered.total} pages)" else ""
+                say("Inserted ${file.name} as a printout$more")
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: BackendError.Offline) {
+                say("You're offline. Nothing was uploaded.")
+            } catch (e: BackendError) {
+                say(e.message?.takeIf { it.isNotBlank() } ?: "Could not upload the file.")
+            } catch (e: Exception) {
+                say("Could not upload the file.")
+            }
+        }
+    }
 
     /** Markdown files as boxes: into the open page, or into a new page in the section (opened first). The first file's `# Title` names an untitled page. */
     override fun importMarkdown(request: ImportRequest, files: List<ImportFile>) {

@@ -71,6 +71,9 @@ public enum TreeKind { Notebook, Section, Page }
 
 /// <summary>One printed page of a PDF printout on a canvas page (the core's PagePrintout): its picture <see cref="Src"/> at <see cref="X"/>, <see cref="Y"/>
 /// (<see cref="W"/> × <see cref="H"/> page px); pages of one insert share <see cref="Set"/>; <see cref="File"/> is the original PDF.</summary>
+/// <summary>One rendered page of an imported PDF: its uploaded picture (/uploads/…) and its size as displayed, in PDF points.</summary>
+public sealed record PrintoutSheetIn(string Src, double Pw, double Ph);
+
 public sealed record PrintoutPage(string Id, string Set, string File, string Name, int Page, int Pages, string Src, double X, double Y, double W, double H, bool Locked);
 
 /// <summary>The outcome of a tree call: the new id (create), or an error sentence for the screen.</summary>

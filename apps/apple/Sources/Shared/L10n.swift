@@ -147,6 +147,7 @@ enum L10n {
     static var pageMenuImportPdf: String { NSLocalizedString("pageMenu.importPdf", value: "Import PDF…", comment: "") }
     static var pageMenuLockNow: String { NSLocalizedString("pageMenu.lockNow", value: "Lock now", comment: "") }
     static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move to…", comment: "") }
+    static var pageMenuPrintPageColour: String { NSLocalizedString("pageMenu.printPageColour", value: "Print page colour", comment: "") }
     static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lock…", comment: "") }
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }

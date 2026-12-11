@@ -1,5 +1,7 @@
 package com.notivelo.app.ui.palette
 
+import androidx.compose.ui.res.stringResource
+import com.notivelo.app.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +39,11 @@ import com.notivelo.app.ui.settings.Shortcuts
 object ShortcutList {
     val shell: Pair<String, List<Shortcut>> = "Navigation" to listOf(
         Shortcut("Search or run a command", listOf("Ctrl", "K")),
-        Shortcut("Search", listOf("Ctrl", "F")),
+        Shortcut("Search", listOf("Ctrl", "Shift", "F")),
+        // With a page open (PageFind.kt).
+        Shortcut("Find in page", listOf("Ctrl", "F")),
+        Shortcut("Find next", listOf("Ctrl", "G")),
+        Shortcut("Find previous", listOf("Shift", "Ctrl", "G")),
         Shortcut("Keyboard shortcuts", listOf("Ctrl", "/")),
         Shortcut("Toggle sidebar", listOf("Ctrl", "\\")),
         Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
@@ -65,7 +71,8 @@ object ShortcutList {
     fun filtered(filter: String, groups: List<Pair<String, List<Shortcut>>> = ShortcutList.groups): List<Pair<String, List<Shortcut>>> {
         val f = filter.trim().lowercase()
         if (f.isEmpty()) return groups
-        return groups.mapNotNull { (g, rows) -> rows.filter { f in it.title.lowercase() }.takeIf { it.isNotEmpty() }?.let { g to it } }
+        // A group whose name matches keeps all its rows (Apple's overlay).
+        return groups.mapNotNull { (g, rows) -> (if (f in g.lowercase()) rows else rows.filter { f in it.title.lowercase() }).takeIf { it.isNotEmpty() }?.let { g to it } }
     }
 }
 
@@ -82,7 +89,7 @@ fun ShortcutsOverlay(onClose: () -> Unit) {
                 .testTag("shortcuts-overlay"),
         ) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WText("Keyboard shortcuts", 18f, p.text, Modifier.weight(1f), weight = 650, lineHeight = 1.3f)
+                WText(stringResource(R.string.shortcuts_keyboardShortcuts), 18f, p.text, Modifier.weight(1f), weight = 650, lineHeight = 1.3f)
                 val field = RoundedCornerShape(8.dp)
                 BasicTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,
@@ -91,7 +98,7 @@ fun ShortcutsOverlay(onClose: () -> Unit) {
                     decorationBox = { inner ->
                         Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                if (filter.isEmpty()) WText("Filter…", 13f, p.textPlaceholder, lineHeight = 1.3f)
+                                if (filter.isEmpty()) WText(stringResource(R.string.shortcuts_filter), 13f, p.textPlaceholder, lineHeight = 1.3f)
                                 inner()
                             }
                         }
@@ -106,7 +113,10 @@ fun ShortcutsOverlay(onClose: () -> Unit) {
                         for (s in rows) {
                             Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                                 WText(s.title, 14f, p.text, Modifier.weight(1f), lineHeight = 1.3f)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (k in s.keys) Kbd(k) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    // "then" between the keys of a sequence is a word, not a key (Apple's overlay).
+                                    for (k in s.keys) if (k == "then") WText(stringResource(R.string.shortcuts_then), 12f, p.textMuted, lineHeight = 1.3f) else Kbd(k)
+                                }
                             }
                         }
                     }

@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.notivelo.app.R
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.look.Ic
@@ -45,7 +47,8 @@ internal fun MoveDialog(d: TreeDialog.Move, index: TreeIndex, state: PagesState,
     }
     val here = if (d.kind == NodeKind.Page) index.page(d.id)?.sectionId else index.section(d.id)?.parentId
     SettingsDialog(
-        title = (if (copy) "Copy " else "Move ") + "\"$name\"",
+        // The page menu's "Copy to…" opens on the Copy tab: "Copy page to…" (Apple's Dialogs.swift).
+        title = if (copy && d.kind == NodeKind.Page) stringResource(R.string.pageMenu_copyPageTo) else (if (copy) "Copy " else "Move ") + "\"$name\"",
         description = null,
         onClose = { pages.close() },
         footer = { SettingsButton("Cancel", { pages.close() }, enabled = !state.busy) },

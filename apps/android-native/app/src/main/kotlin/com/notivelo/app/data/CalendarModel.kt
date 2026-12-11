@@ -96,7 +96,16 @@ object CalendarGrid {
      * to me or my unassigned to-dos) unless [CalendarState.everyone]. Locked tasks are left out (their titles are withheld).
      */
     fun visible(tasks: List<Task>, state: CalendarState, me: String?, details: Map<String, TaskDetail>, teams: List<TaskTeam>): CalendarTasks {
-        val scope = state.team?.takeIf { it != NO_TEAM }?.let { id -> setOf(id) + teams.filter { it.parentId == id }.map { it.id } }
+        // The team and all its subteams, however deep (Mac audit 69).
+        val scope = state.team?.takeIf { it != NO_TEAM }?.let { id ->
+            val all = mutableSetOf(id)
+            var grew = true
+            while (grew) {
+                val more = teams.filter { t -> t.parentId?.let { pid -> pid in all } == true && t.id !in all }.map { it.id }
+                grew = all.addAll(more)
+            }
+            all
+        }
         val inScope = { t: Task ->
             val team = details[t.id]?.teamId
             !t.locked && (state.everyone || isMine(t, me, details[t.id]?.createdBy)) &&

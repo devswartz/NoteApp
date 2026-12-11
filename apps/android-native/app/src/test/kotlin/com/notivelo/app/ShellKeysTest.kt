@@ -26,6 +26,24 @@ class ShellKeysTest {
         assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true, editing = true))
     }
 
+    @Test fun `with a page open ctrl F finds in it and the search keeps ctrl K and ctrl shift F`() {
+        assertEquals(ShellKey.FindInPage, ShellKeys.resolve(KeyEvent.KEYCODE_F, true, false, false, false, pageOpen = true))
+        assertEquals(ShellKey.Palette, ShellKeys.resolve(KeyEvent.KEYCODE_F, true, true, false, false, pageOpen = true))
+        assertEquals(ShellKey.Palette, ShellKeys.resolve(KeyEvent.KEYCODE_K, true, false, false, false, pageOpen = true))
+        assertEquals(ShellKey.FindNext, ShellKeys.resolve(KeyEvent.KEYCODE_G, true, false, false, false, pageOpen = true))
+        assertEquals(ShellKey.FindPrevious, ShellKeys.resolve(KeyEvent.KEYCODE_G, true, true, false, false, pageOpen = true))
+        assertEquals(ShellKey.FindNext, ShellKeys.resolve(KeyEvent.KEYCODE_F3, false, false, false, false, pageOpen = true))
+        assertEquals(ShellKey.FindPrevious, ShellKeys.resolve(KeyEvent.KEYCODE_F3, false, true, false, false, pageOpen = true))
+        assertNull(key(KeyEvent.KEYCODE_G, ctrl = true))
+        assertNull(key(KeyEvent.KEYCODE_F3))
+    }
+
+    @Test fun `find in page is case and accent blind and does not overlap`() {
+        assertEquals(listOf(0 until 4, 9 until 13), com.notivelo.app.ui.page.PageFindRules.find("Café and cafe", "CAFE"))
+        assertEquals(listOf(0 until 2, 2 until 4), com.notivelo.app.ui.page.PageFindRules.find("aaaa", "aa"))
+        assertTrue(com.notivelo.app.ui.page.PageFindRules.find("text", " ").isEmpty())
+    }
+
     @Test fun `overlay sidebar and regions`() {
         assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true))
         assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true, shift = true))

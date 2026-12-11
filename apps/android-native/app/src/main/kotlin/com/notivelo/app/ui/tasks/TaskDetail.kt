@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +68,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.TaskChanges
 
 /** What a property row opens. */
-private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder, Audience }
+private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder, Audience, Move, Parent }
 
 /**
  * A task's detail (the web's task sheet): the head with the page it is on, Delete and Close, the title with its circle, the
@@ -257,6 +258,10 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     }
                 },
             )
+            // Where the task lives (the web's `detail-place`, task-model §4; Mac audit 64): one placement, changed in one step with Undo.
+            if (canEdit && state.taskModel.supported && !state.preview) {
+                PlaceRow(task, phone, actions, onMove = { picking = Picking.Move }, onParent = { picking = Picking.Parent })
+            }
             Row(Modifier.padding(top = 18.dp, bottom = 6.dp).height(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LIcon(Ic.listChecks, 16.dp, p.text2)
                 WText("Subtasks", if (phone) 14.5f else 13f, p.text2, weight = 600, lineHeight = 1.3f)
@@ -313,6 +318,15 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             { rule -> edit(TaskChanges(recurrence = rule)) }, { picking = null },
         )
         Picking.Audience -> {}
+        Picking.Move -> com.notivelo.app.ui.page.TaskMovePicker(state, task.pageId) { page ->
+            picking = null
+            if (page != null) actions.taskModel.moveToPage(listOf(task.id), page)
+        }
+        Picking.Parent -> TaskParentPicker(state, task) { parent ->
+            picking = null
+            val top = parent?.let { it.parentId ?: it.id }
+            if (top != null && top != task.id) actions.updateTask(task.id, TaskChanges(parentId = top))
+        }
         null -> {}
     }
     if (confirmDelete) {
@@ -344,5 +358,77 @@ private fun Prop(icon: Int, label: String, phone: Boolean, onClick: (() -> Unit)
             WText(label, if (phone) 15f else 12.5f, p.text2, lineHeight = 1.3f)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { value() }
+    }
+}
+
+/** The placement row: Place on page… / Move to page…, Break free from page, Promote to a task or Make subtask of…. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaceRow(task: com.notivelo.core.Task, phone: Boolean, actions: ShellActions, onMove: () -> Unit, onParent: () -> Unit) {
+    FlowRow(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (task.pageId == null && task.parentId == null) PlaceButton(Ic.folderInput, stringResource(R.string.taskDetail_placeOnPage), phone, "task-place-on-page", onMove)
+        if (task.pageId != null) PlaceButton(Ic.folderInput, stringResource(R.string.taskDetail_moveToPage), phone, "task-move-to-page", onMove)
+        if (task.pageId != null || task.parentId != null) {
+            PlaceButton(Ic.link2Off, stringResource(R.string.taskDetail_breakFree), phone, "task-break-free", hint = stringResource(R.string.taskDetail_breakFreeHint)) {
+                actions.taskModel.detach(listOf(task.id))
+            }
+        }
+        if (task.parentId != null) {
+            PlaceButton(Ic.listIndentDecrease, stringResource(R.string.taskDetail_promote), phone, "task-promote") { actions.taskModel.promote(listOf(task.id)) }
+        } else {
+            PlaceButton(Ic.listIndentIncrease, stringResource(R.string.taskBulk_makeSubtaskOf), phone, "task-make-subtask", onParent)
+        }
+    }
+}
+
+@Composable
+private fun PlaceButton(icon: Int, title: String, phone: Boolean, tag: String, onClick: () -> Unit) = PlaceButton(icon, title, phone, tag, null, onClick)
+
+@Composable
+private fun PlaceButton(icon: Int, title: String, phone: Boolean, tag: String, hint: String?, onClick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier.height(if (phone) 36.dp else 28.dp).tappable(onClick).padding(horizontal = 8.dp)
+            .semantics { contentDescription = if (hint != null) "$title. $hint" else title }
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        LIcon(icon, 14.dp, p.text2)
+        WText(title, 12.5f, p.text2, weight = 500, lineHeight = 1.3f)
+    }
+}
+
+/** "Make subtask of…": the open tasks of the task's workspace (not itself or its subtasks), with a search; null when closed. */
+@Composable
+private fun TaskParentPicker(state: AppState, task: com.notivelo.core.Task, done: (com.notivelo.core.Task?) -> Unit) {
+    val p = pal()
+    var query by remember { mutableStateOf("") }
+    val choices = remember(state.tasks, task.id) {
+        state.tasks.filter { !it.done && !it.locked && it.id != task.id && it.parentId != task.id && it.workspaceId == task.workspaceId }
+    }
+    val q = query.trim().lowercase()
+    val shown = if (q.isEmpty()) choices else choices.filter { it.title.lowercase().contains(q) }
+    PickerDialog(stringResource(R.string.taskBulk_makeSubtaskOf), { done(null) }) {
+        val shape = RoundedCornerShape(8.dp)
+        Box(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(34.dp).background(p.bgSubtle, shape).border(1.dp, p.border, shape).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (query.isEmpty()) WText("Search tasks", 14f, p.textPlaceholder, lineHeight = 1.2f)
+            BasicTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                textStyle = WebType.style(14f, 400, 1.2f).copy(color = p.text),
+                cursorBrush = SolidColor(p.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        for (t in shown.take(200)) {
+            Row(Modifier.fillMaxWidth().tappable { done(t) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TaskCircle(t.priority.toInt(), t.done, p, 16.dp)
+                WText(t.title.ifEmpty { "Untitled task" }, 14f, p.text, lineHeight = 1.3f)
+            }
+        }
+        if (shown.isEmpty()) WText("No tasks", 13.5f, p.textMuted, Modifier.padding(16.dp), lineHeight = 1.3f)
     }
 }

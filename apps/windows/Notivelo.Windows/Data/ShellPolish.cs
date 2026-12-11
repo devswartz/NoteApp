@@ -138,6 +138,9 @@ namespace Notivelo.Windows.Data
             {
                 new("Search", new[] { "Ctrl", "K" }),
                 new("Search (alternative)", new[] { "Ctrl", "Shift", "F" }),
+                new("Find in page", new[] { "Ctrl", "F" }),
+                new("Find next", new[] { "F3" }),
+                new("Find previous", new[] { "Shift", "F3" }),
                 new("New task", new[] { "Q" }),
                 new("New page (alternative)", new[] { "N" }),
                 new("New page", new[] { "Ctrl", "N" }),
@@ -195,6 +198,17 @@ namespace Notivelo.Windows.Data
         };
 
         /// <summary>The sheet's keys: Ctrl+/ (or Ctrl+? ) anywhere, and a bare ? when no text field has the keyboard.</summary>
+        /// <summary>The sheet's filter (the web's ShortcutsHelp): the groups with the shortcuts whose title, or whose group's title, holds the text (any case); every
+        /// shortcut while the filter is blank; groups left empty drop out.</summary>
+        public static IReadOnlyList<ShortcutGroup> FilterShortcuts(string? filter)
+        {
+            var needle = (filter ?? "").Trim();
+            if (needle.Length == 0) return Shortcuts;
+            return Shortcuts
+                .Select(g => g.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ? g : new ShortcutGroup(g.Title, g.Items.Where(i => i.Title.Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList()))
+                .Where(g => g.Items.Count > 0).ToList();
+        }
+
         public static bool OpensShortcuts(bool ctrl, bool shift, bool textFocused, string key) =>
             (ctrl && key == "/") || (!ctrl && !textFocused && key == "?");
     }

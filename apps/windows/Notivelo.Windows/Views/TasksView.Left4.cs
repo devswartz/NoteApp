@@ -155,7 +155,7 @@ internal sealed partial class TasksView
     }
 
     /// <summary>The list's keys (the web's task keyboard): J / K or Down / Up move the row (Shift extends the pick), X or Space picks it, 1-4 set the priority and D opens the date
-    /// menu for the picked rows (or the row the keyboard is on), Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
+    /// menu for the picked rows (or the row the keyboard is on), M moves them to a page, Tab / Shift+Tab make a subtask of the row above / promote, Ctrl+Shift+C copies links, Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
     /// keyboard (Tab, or the Select button); the first move or pick starts selecting.</summary>
     private void OnTasksKey(object sender, KeyRoutedEventArgs e)
     {
@@ -168,6 +168,24 @@ internal sealed partial class TasksView
         // Ctrl+X / C / V: the task clipboard on the picked rows or the keyboard's row (task model)
         if (ctrl && !shift && e.Key is VirtualKey.X or VirtualKey.C or VirtualKey.V && TaskClipKey(e.Key)) { e.Handled = true; return; }
         if (e.Key == VirtualKey.Escape && !_sel.Active && NoteTasks.Cut.Count > 0) { TaskClipboard.CancelCut(_source); e.Handled = true; return; }
+        // Ctrl+Shift+C: copy the links of the picked rows, or of the row the keyboard is on (Mac audit 67)
+        if (ctrl && shift && e.Key == VirtualKey.C && _sel.Active && PickCursorIfNone())
+        {
+            var ids = _order.Where(_sel.Contains).ToList();
+            if (TaskClipboard.Clip(_source, Notivelo.Native.TaskClipOp.Link, ids, null))
+                Host?.Toast(ids.Count > 1 ? "Links copied: paste them into a note" : "Link copied: paste it into a note");
+            e.Handled = true;
+            return;
+        }
+        // Tab / Shift+Tab: the row becomes a subtask of the row above, or a subtask is promoted (Mac audit 67); editors only
+        if (e.Key == VirtualKey.Tab && !ctrl && _sel.Active && _sel.Cursor is { } tabRow && _byId.TryGetValue(tabRow, out var tabTask) && tabTask.Editable)
+        {
+            if (shift) { if (tabTask.ParentId is not null) TaskActions.Promote(Host, _source, tabRow); }
+            else if (_order.IndexOf(tabRow) is > 0 and var at && _order[at - 1] is var above && above != tabTask.ParentId && _byId.TryGetValue(above, out var aboveTask))
+                TaskActions.Run(Host, _source, _source.MoveTasks(new[] { tabRow }, new Notivelo.Native.TaskPlace(ParentTaskId: above)), $"Made a subtask of “{aboveTask.Title}”");
+            e.Handled = true;
+            return;
+        }
         var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.X or VirtualKey.S => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
         if (ctrl && key != VirtualKey.A) return;
         var starts = key is VirtualKey.Down or VirtualKey.Up or VirtualKey.Space && !ctrl;
@@ -207,6 +225,14 @@ internal sealed partial class TasksView
                 break;
             case VirtualKey.D:
                 if (PickCursorIfNone()) { RefreshSelection(); InvokeBarButton("due"); e.Handled = true; }
+                break;
+            case VirtualKey.M:   // move the picked rows (or the keyboard's row) to a page (Mac audit 67)
+                if (PickCursorIfNone())
+                {
+                    var ids = _order.Where(_sel.Contains).Where(i => !_byId.TryGetValue(i, out var t) || t.Editable).ToList();
+                    if (ids.Count > 0) TaskActions.MoveTo(Host, _source, ids, () => { _sel.AfterAction(); RebuildKeepScroll(); });
+                    e.Handled = true;
+                }
                 break;
             case VirtualKey.Escape:
                 _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); e.Handled = true; break;

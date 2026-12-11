@@ -568,6 +568,24 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception) { return Array.Empty<PrintoutPage>(); }
     }
 
+    public int MaxPrintoutPages { get { try { return (int)N.NvCore.MaxPrintoutPages(); } catch (Exception) { return 50; } } }
+
+    public bool CanInsertPrintout(string pageId) => LivePageOf(pageId) is not null;
+
+    public async Task<string?> InsertPrintout(string pageId, string file, string name, IReadOnlyList<PrintoutSheetIn> sheets, double below)
+    {
+        if (LivePageOf(pageId) is not { } live) return "Open the page first.";
+        try
+        {
+            var arr = sheets.Select(s => new N.PrintoutSheet(s.Src, s.Pw, s.Ph)).ToArray();
+            await Task.Run(() => live.InsertPrintout(file, name, arr, below));
+            if (LivePageOf(pageId) is { } now) _info = now.Info();
+            Raise();
+            return null;
+        }
+        catch (Exception e) { return ErrorText.Message(e); }
+    }
+
     // ink writes: the core's calls on the open live page (Apple's InkSession); no Changed is raised, the page reads InkOf again
     public bool CanInk(string pageId) => LivePageOf(pageId) is not null;
 

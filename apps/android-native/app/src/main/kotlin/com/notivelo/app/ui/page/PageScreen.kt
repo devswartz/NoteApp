@@ -162,6 +162,24 @@ fun PageScreen(
         val tint = info?.settings?.color ?: "none"
         val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
         val envTinted = if (page === p) env else env.with(page)
+        // Find in page (PageFind.kt): the matches in reading order, the current one marked and scrolled into view.
+        val findOpen = PageFind.open
+        val findQuery = PageFind.query
+        val findMatches = remember(findOpen, findQuery, info?.boxes, info?.content, envTinted) {
+            if (!findOpen || info == null) emptyList() else pageMatches(info.boxes, info.content, findQuery, envTinted)
+        }
+        LaunchedEffect(findMatches.size, findOpen) {
+            PageFind.count = findMatches.size
+            if (PageFind.index >= findMatches.size) PageFind.index = maxOf(0, findMatches.size - 1)
+        }
+        val findIndex = PageFind.index
+        val findCurrent = findMatches.getOrNull(findIndex)
+        val findMarks = remember(findOpen, findQuery, findCurrent, findIndex) {
+            if (findOpen && findQuery.isNotBlank()) FindMarks(findQuery, findCurrent, findIndex) else null
+        }
+        DisposableEffect(meta.id) { onDispose { PageFind.close() } }
+        // The box being edited draws no marks: the find bar ends editing (as the web's find runs over the drawn page).
+        LaunchedEffect(findOpen) { if (findOpen && view?.editing != null) actions.stopEditing() }
         val choices = remember(state.tree) {
             state.tree?.pages.orEmpty().filter { !it.locked && it.id != meta.id }.map { pg ->
                 val sec = index.section(pg.sectionId)
@@ -195,7 +213,7 @@ fun PageScreen(
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
-          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType) {
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType, LocalPageFind provides findMarks) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -204,6 +222,7 @@ fun PageScreen(
             }
           }
           view?.following?.let { f -> FollowChip(f, actions::stopFollowing, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
+          if (findOpen && info != null && !(meta.locked && !state.extras.unlocked)) PageFindBar(chrome, phone, Modifier.align(Alignment.TopEnd))
           // The note's selection of task lines and the task model's Undo toast (TaskModelUi.kt).
           if (drawOk && !meta.locked) NoteTaskLayer(state, actions, meta.id, phone, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phone && panelOk) 56.dp else 0.dp))
           if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
@@ -290,7 +309,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             Box(Modifier.testTag("page-undo").size(32.dp).alpha(if (canUndo) 1f else 0.4f).then(if (canUndo) Modifier.tappable { actions.undoPage() } else Modifier), contentAlignment = Alignment.Center) { LIcon(Ic.undo2, 18.dp, p.text2) }
             Box(Modifier.testTag("page-redo").size(32.dp).alpha(if (canRedo) 1f else 0.4f).then(if (canRedo) Modifier.tappable { actions.redoPage() } else Modifier), contentAlignment = Alignment.Center) { LIcon(Ic.redo2, 18.dp, p.text2) }
             // The page's ⋯ menu ("Page options"): on phones the note's Task menu comes first (the web's phone menu; phones have no ribbon).
-            PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions, tasksFor = state)
+            PageOptionsButton(meta.id, !state.preview && (state.page?.info != null || meta.locked), p, actions, state, tasksFor = state.takeIf { !meta.locked })
         } else {
             if (notebook != null) {
                 Box(Modifier.size(8.dp).background(parseHex(notebook.color), CircleShape))
@@ -312,7 +331,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             LIcon(Ic.userPlus, 14.dp, p.text)
             WText("Share", 13f, p.text, weight = 500, lineHeight = 1f)
         }
-        PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions)
+        PageOptionsButton(meta.id, !state.preview && (state.page?.info != null || meta.locked), p, actions, state)
     }
 }
 
@@ -652,7 +671,7 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
                 if (LocalCanType.current) WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
                 else Spacer(Modifier.height((env.body * 1.7f).dp))
             } else {
-                BlockList(nodes, env)
+                CompositionLocalProvider(LocalFindBox provides boxId) { BlockList(nodes, env) }
             }
         }
         val m = sel?.menu

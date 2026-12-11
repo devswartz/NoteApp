@@ -60,7 +60,8 @@ public sealed record ContentsNode(ContentsKind Kind, string Id, string Title, st
 public sealed record PrintContentsDoc(ContentsNode Root) : PrintDoc;
 
 /// <summary>What goes to the printer: the name of the job (the PDF's file name) and its documents, each starting a new sheet.</summary>
-public sealed record PrintJob(string Name, IReadOnlyList<PrintDoc> Docs);
+/// <summary>A print job. <see cref="Paper"/>: the sheets' colour (#rrggbb, "Print page colour"); null is white.</summary>
+public sealed record PrintJob(string Name, IReadOnlyList<PrintDoc> Docs, string? Paper = null);
 
 /// <summary>A row of the page's print flow: the boxes left to right and the share of the width each takes.</summary>
 public sealed record PRow(IReadOnlyList<string> Ids, IReadOnlyList<double> Widths);

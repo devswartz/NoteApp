@@ -40,6 +40,7 @@ import java.io.File
 @Composable
 fun ExportHost(state: AppState, pages: PagesActions) {
     ImportHost(state.pages, pages)
+    PdfImportHost(state.pages, pages)
     PrintHost(state.pages, pages)
     val export = state.pages.export ?: return
     val context = LocalContext.current

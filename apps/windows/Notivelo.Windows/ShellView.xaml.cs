@@ -475,7 +475,21 @@ public sealed partial class ShellView : UserControl
                 return;
             }
         }
+        // F3 / Shift+F3: the next or previous match of find in page (it opens the bar when it is shut)
+        if (e.Key == global::Windows.System.VirtualKey.F3 && !ctrl && !alt && _route == AppRoute.Notes && _pageId is not null && !_overlay.IsOpen)
+        {
+            e.Handled = true;
+            _page.FindStep(shift ? -1 : 1);
+            return;
+        }
         if (!ctrl) return;
+        // Ctrl+F: find in the open page (the Mac's Edit > Find); Ctrl+K and Ctrl+Shift+F stay the search over every page
+        if (e.Key == global::Windows.System.VirtualKey.F && !shift && !alt && _route == AppRoute.Notes && _pageId is not null && !_overlay.IsOpen)
+        {
+            e.Handled = true;
+            _page.ShowFind();
+            return;
+        }
         // no box has the keyboard: undo/redo still reach the live page (a box's own key handling marks the key handled first)
         if (_route == AppRoute.Notes && (e.Key == global::Windows.System.VirtualKey.Z || e.Key == global::Windows.System.VirtualKey.Y)
             && !_overlay.IsOpen && e.OriginalSource is not TextBox)

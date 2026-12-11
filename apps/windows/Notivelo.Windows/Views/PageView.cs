@@ -131,7 +131,7 @@ internal sealed partial class PageView : ThemedControl
     public void SetPage(string? id)
     {
         FlushNudge();
-        if (id != PageId) { _offset = 0; _drawnBottom = 0; DisposeViews(); NoteTasks.ClearPicks(); }
+        if (id != PageId) { _offset = 0; _drawnBottom = 0; DisposeViews(); NoteTasks.ClearPicks(); _findOpen = false; _findMatches.Clear(); _findIndex = 0; }
         PageId = id;
         if (id is not null) _source.CheckTaskModel();   // the task model's calls (gates the line menu's server actions, the bars and the task clipboard)
         Rebuild();
@@ -159,6 +159,7 @@ internal sealed partial class PageView : ThemedControl
                 DrawPresence(); UpdateStrip(page); RefreshRail();
                 ApplyGeometry(page);
                 UpdateInk(page);
+                QueueRefreshFind();
                 UndoStateChanged?.Invoke();
                 return;
             }
@@ -363,6 +364,7 @@ internal sealed partial class PageView : ThemedControl
             panel.VerticalAlignment = VerticalAlignment.Stretch; Grid.SetColumn(panel, 1); Grid.SetRowSpan(panel, 2);
             root.Children.Add(panel);
         }
+        AttachFind(root);
         return root;
     }
 

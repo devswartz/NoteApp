@@ -143,6 +143,7 @@ public static class L10n
     public static string PageMenuImportPdf => Get("pageMenu_importPdf", "Import PDF…");
     public static string PageMenuLockNow => Get("pageMenu_lockNow", "Lock now");
     public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move to…");
+    public static string PageMenuPrintPageColour => Get("pageMenu_printPageColour", "Print page colour");
     public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lock…");
     public static string PaletteGoToTrash => Get("palette_goToTrash", "Go to Trash");
     public static string PalettePrintPage => Get("palette_printPage", "Print page…");

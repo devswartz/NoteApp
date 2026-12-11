@@ -13,7 +13,7 @@ using Windows.UI;
 namespace Notivelo.Windows.Controls;
 
 /// <summary>The print layout (the web's print.css on paper): a job's pages laid out in a flow of rows, the way printDoc.ts and print.css do, and drawn with Win2D onto
-/// sheets. Colours are the light theme's whatever the app's theme; the page's own colour and rule lines never print. Each sheet comes out as a JPEG (for the print dialog's
+/// sheets. Colours are the light theme's whatever the app's theme; the page's own colour prints only with "Print page colour" (the job's Paper), rule lines never. Each sheet comes out as a JPEG (for the print dialog's
 /// preview and for the PDF file).</summary>
 internal static class PrintRender
 {
@@ -633,7 +633,7 @@ internal static class PrintRender
             using var rt = new CanvasRenderTarget(dev, (float)sheetW, (float)sheetH, (float)(96 * scale));
             using (var ds = rt.CreateDrawingSession())
             {
-                ds.Clear(White);
+                ds.Clear(job.Paper is { Length: 7 } paper ? Hex(paper) : White);
                 ds.TextAntialiasing = CanvasTextAntialiasing.Grayscale;
                 var area = new Rect(SideMargin, TopMargin, w, contentH);
                 foreach (var p in sheets[n])

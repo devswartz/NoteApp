@@ -116,6 +116,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
     var onToggleTask: ((String) -> Unit)? = null
 
+    /** "Alt text…" on a selected picture (its position and current alt text): the host asks for the text, then runs `setImageAlt`. */
+    var onImageAlt: ((pos: Int, alt: String) -> Unit)? = null
+
     /** The task model (data/TaskModelOps.kt): Ctrl+X/C/V over task lines use the task clipboard; null or off: the text clipboard. */
     var taskModel: com.notivelo.app.data.TaskModelActions? = null
 
@@ -1031,6 +1034,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
         commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
+        // A tapped picture is selected as a whole: its menu offers Alt text… (Mac audit 61).
+        if (onImageAlt != null && selectedImageLine() != null) showActionMode()
         // A tap on a misspelt word selects it and offers the checker's suggestions in the selection menu.
         val miss = if (input.selStart == input.selEnd) Spelling.at(spellIssues, input.selStart) else null
         if (miss != null && miss.suggestions.isNotEmpty()) {
@@ -1279,6 +1284,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.paste, 2, android.R.string.paste)
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
                     if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
+                    if (onImageAlt != null) menu.add(0, ALT_ITEM, 5, context.getString(com.notivelo.app.R.string.imageAlt_menu))
                     return true
                 }
 
@@ -1287,6 +1293,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
                     menu.findItem(COMMENT_ITEM)?.isVisible = has
+                    menu.findItem(ALT_ITEM)?.isVisible = selectedImageLine() != null
                     menu.removeGroup(SPELL_GROUP)
                     spellMenuIssue()?.suggestions?.forEachIndexed { i, w -> menu.add(SPELL_GROUP, SPELL_ITEM + i, 10 + i, w) }
                     return true
@@ -1426,6 +1433,17 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
         COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
+        ALT_ITEM -> {
+            val l = selectedImageLine()
+            val cb = onImageAlt
+            if (l != null && cb != null) {
+                stopActionMode()
+                cb(l.line.pos.toInt(), l.line.attrsJson?.let { BoxLayoutBuilder.jsonField(it, "alt") }.orEmpty())
+                true
+            } else {
+                false
+            }
+        }
         in SPELL_ITEM until SPELL_ITEM + 5 -> replaceMisspelt(id - SPELL_ITEM)
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
         android.R.id.redo -> onPageUndo?.let { it(true); true } ?: input.engine.redo().also { input.refresh(false) }
@@ -2055,6 +2073,7 @@ private val OBJECT_CHAR = Char(0xFFFC).toString()
 
 /** The selection menu's Comment item (tablets). */
 private const val COMMENT_ITEM = 0x4e0c01
+private const val ALT_ITEM = 0x4e0c02
 
 /** The selection menu's spelling suggestions (up to 5). */
 private const val SPELL_GROUP = 0x4e0c10

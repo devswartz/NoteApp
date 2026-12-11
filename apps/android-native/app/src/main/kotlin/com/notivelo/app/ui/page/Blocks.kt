@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.media.MediaSizing
@@ -317,12 +318,15 @@ fun InlineText(
             LIcon(Ic.fileText, (size * 0.95f).dp, p.textMuted)
         },
     )
+    // Find in page: the query marked, the current match scrolled into view (PageFind.kt).
+    val found = findMarked(text)
     Text(
-        text = text,
-        modifier = modifier,
+        text = found.text,
+        modifier = modifier.then(found.modifier),
         color = ctx.color ?: p.text,
         style = WebType.style(size, weight, lineHeight, tracking).let { if (mono) it.copy(fontFamily = WebType.mono) else it },
         inlineContent = icon,
+        onTextLayout = found.onLayout,
     )
 }
 
@@ -699,7 +703,27 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                 .alpha(if (cut) 0.45f else 1f)
             // Select mode: the hand over the whole line (a mouse), showing it can be picked; the line is read-only.
             val hover = if (env.selecting) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand, overrideDescendants = true) else Modifier
-            Row(Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover), verticalAlignment = Alignment.CenterVertically) {
+            // A box too narrow for every chip (Mac audit 85): Add subtask goes first, then the "Add checklist" word (its icon stays),
+            // so the open and ⋯ chips stay inside the box.
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            var lineW by remember(id) { mutableStateOf(Float.MAX_VALUE) }
+            val dueWords = Due.words(task.dueDate, task.dueTime, env.today)
+            val canSubtask = env.pageId != null && task.parentId == null && !task.locked && !env.phone
+            var meta = 0f
+            if ((task.checklistTotal?.toInt() ?: 0) > 0) meta += 44f + 4f
+            if (!env.phone || priority < 4) meta += 26f + 4f
+            meta += (if (dueWords == null) 26f else 30f + dueWords.length * 6.5f) + 4f
+            if (!env.phone) meta += 20f + 4f + 96f + 4f else meta += 25f + 4f
+            meta += 24f + 4f
+            if (env.pageId != null) meta += 24f + (if (canSubtask) 28f else 0f)
+            val dropSubtask = canSubtask && 34f + meta > lineW - 6f
+            if (dropSubtask) meta -= 28f
+            val compactChecklist = !env.phone && 34f + meta > lineW - 6f
+            Row(
+                Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover)
+                    .onSizeChanged { lineW = it.width / density },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
                 val actions = LocalPageActions.current
                 if (env.selecting && env.pageId != null) {
@@ -711,9 +735,11 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
                 }
                 Spacer(Modifier.width(8.dp))
+                val found = findMarked(AnnotatedString(task.title))
                 Text(
-                    text = task.title,
-                    modifier = Modifier.weight(1f),
+                    text = found.text,
+                    modifier = Modifier.weight(1f).then(found.modifier),
+                    onTextLayout = found.onLayout,
                     color = if (done) p.textMuted else p.text,
                     style = WebType.style(env.body, 400, 1.7f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
                     maxLines = 1,
@@ -756,10 +782,14 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                                 )
                             })
                         }
-                        Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LIcon(Ic.listPlus, 13.dp, p.text2, Modifier.padding(start = 4.dp))
-                            Spacer(Modifier.width(4.dp))
-                            WText("Add checklist", 11.5f, p.text2, weight = 500, lineHeight = 1f)
+                        if (compactChecklist) {
+                            Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
+                        } else {
+                            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LIcon(Ic.listPlus, 13.dp, p.text2, Modifier.padding(start = 4.dp))
+                                Spacer(Modifier.width(4.dp))
+                                WText("Add checklist", 11.5f, p.text2, weight = 500, lineHeight = 1f)
+                            }
                         }
                     } else {
                         Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
@@ -768,7 +798,8 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     if (env.pageId != null) {
                         // "Add subtask" (top-level tasks) and the line menu (the web's TaskRef: list-tree, ellipsis).
                         // Select mode: neither takes a tap (the line's tap picks it).
-                        if (task.parentId == null && !task.locked) {
+                        // Phones leave it out (the task panel has Subtasks; the web hides it below 760 px).
+                        if (canSubtask && !dropSubtask) {
                             Box(Modifier.size(24.dp, 22.dp).testTag("task-add-subtask-$id").then(if (env.selecting) Modifier else Modifier.tappable { actions.taskModel.addSubtask(id) }), contentAlignment = Alignment.Center) {
                                 LIcon(Ic.listTree, 13.dp, p.text2)
                             }

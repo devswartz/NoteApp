@@ -79,6 +79,8 @@ data class PagesState(
     val importRequest: ImportRequest? = null,
     /** A print job waiting for the system print dialog ([PrintHost]). */
     val print: PrintJob? = null,
+    /** Import PDF…: the section the new page goes into, waiting for the file picker ([PdfImportHost]). */
+    val pdfRequest: String? = null,
 )
 
 /** A text file ready to share. */
@@ -153,6 +155,14 @@ interface PagesActions {
     fun deleteTemplate(templateId: String) {}
 
     /** Lock a page (only you can see it), remove a lock with the password, unlock the locked pages with the password. */
+    /** Page options › "Print page colour": kept on this device ([PrintPrefs]). */
+    fun setPrintColour(on: Boolean) {}
+
+    /** Import PDF… (page and section menus): pick a PDF ([PagesState.pdfRequest]), then [importPdfFile] makes a page in [sectionId] with it as a printout. */
+    fun importPdf(sectionId: String?) {}
+    fun clearPdfRequest() {}
+    fun importPdfFile(sectionId: String, file: com.notivelo.app.media.PickedFile, cacheDir: java.io.File) {}
+
     fun lockPage(pageId: String) {}
     fun removeLock(pageId: String, password: String) {}
     fun unlockNotes(password: String) {}

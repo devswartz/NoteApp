@@ -3,9 +3,17 @@ package com.notivelo.app.ui.pages
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.ui.tasks.TaskPrint
+
+/** "Print page colour" (Page options): off by default, kept on this device (`SessionStore.printPageColour`); Print follows it. */
+object PrintPrefs {
+    var colour by mutableStateOf(false)
+}
 
 /** A print job waiting for the system print dialog ([PrintHost]). */
 class PrintJob(val name: String, val html: String)
@@ -94,8 +102,21 @@ object PagePrint {
         closeList()
     }
 
-    private fun wrap(title: String, body: String) =
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>${esc(title)}</title><style>$STYLE</style></head><body>$body</body></html>"
+    private fun wrap(title: String, body: String, background: String? = null) =
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>${esc(title)}</title><style>$STYLE" +
+            (if (background != null) "html,body{background:$background;-webkit-print-color-adjust:exact;print-color-adjust:exact}" else "") +
+            "</style></head><body>$body</body></html>"
+
+    /** The page colour as printed (the light page colours, `--bg` of a tinted page); null for none or an unknown name. */
+    fun pageColourHex(name: String?): String? = when (name) {
+        "yellow" -> "#fdf8e3"
+        "green" -> "#eff7f0"
+        "blue" -> "#eef4fb"
+        "purple" -> "#f5f1fb"
+        "pink" -> "#fcf1f5"
+        "grey" -> "#f4f4f5"
+        else -> null
+    }
 
     /** A printed PDF page (a PDF printout on the page) at the paper's width: its picture as a data URI, or a note when it didn't load. */
     class PrintoutImage(val label: String, val dataUri: String?)
@@ -109,7 +130,7 @@ object PagePrint {
     }
 
     /** One page, from its Markdown (which starts with the title), then its PDF printout pages ([printouts], from [printoutsHtml]). */
-    fun pageHtml(title: String, markdown: String, printouts: String = ""): String = wrap(title, markdownToHtml(markdown) + printouts)
+    fun pageHtml(title: String, markdown: String, printouts: String = "", background: String? = null): String = wrap(title, markdownToHtml(markdown) + printouts, background)
 
     /** The pages of a section (with its subsections) or a notebook, in the sidebar's order, each with its path. */
     fun entries(index: TreeIndex, kind: NodeKind, id: String): List<PrintEntry> {

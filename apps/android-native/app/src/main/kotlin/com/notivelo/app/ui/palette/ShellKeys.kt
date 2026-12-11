@@ -9,22 +9,28 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.data.ShellActions
 
 /** What a hardware chord asks of the shell. */
-enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion }
+enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion, FindInPage, FindNext, FindPrevious }
 
 /**
- * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+F too),
+ * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+Shift+F
+ * too; Ctrl+F as well when no page is open; with a page open Ctrl+F finds in it, Ctrl+G / F3 and Shift with them step through the matches, as the Mac),
  * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, Ctrl+F1 collapses the ribbon, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
  * The plain keys (`?`, `q`, `n`, `g t` ..) are [PlainKeys]: only when nothing is being typed into and no overlay is open.
  */
 object ShellKeys {
-    /** [editing]: a box is being edited, where Ctrl+K belongs to the link editor (the web's editor answers before the global keys). */
-    fun resolve(keyCode: Int, ctrl: Boolean, shift: Boolean, alt: Boolean, editing: Boolean): ShellKey? {
+    /**
+     * [editing]: a box is being edited, where Ctrl+K belongs to the link editor (the web's editor answers before the global keys).
+     * [pageOpen]: a page is on screen, so Ctrl+F is Find in page (the all-pages search keeps Ctrl+K and Ctrl+Shift+F).
+     */
+    fun resolve(keyCode: Int, ctrl: Boolean, shift: Boolean, alt: Boolean, editing: Boolean, pageOpen: Boolean = false): ShellKey? {
         if (keyCode == KeyEvent.KEYCODE_F6 && !ctrl && !alt) return if (shift) ShellKey.PreviousRegion else ShellKey.NextRegion
+        if (keyCode == KeyEvent.KEYCODE_F3 && !ctrl && !alt) return if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
         if (!ctrl || alt) return null
         return when (keyCode) {
             KeyEvent.KEYCODE_F1 -> if (shift) null else ShellKey.ToggleRibbon
             KeyEvent.KEYCODE_K -> if (editing || shift) null else ShellKey.Palette
-            KeyEvent.KEYCODE_F -> if (shift) null else ShellKey.Palette
+            KeyEvent.KEYCODE_F -> if (shift || !pageOpen) ShellKey.Palette else ShellKey.FindInPage
+            KeyEvent.KEYCODE_G -> if (!pageOpen) null else if (shift) ShellKey.FindPrevious else ShellKey.FindNext
             KeyEvent.KEYCODE_SLASH -> ShellKey.Shortcuts
             KeyEvent.KEYCODE_BACKSLASH -> if (shift) null else ShellKey.ToggleSidebar
             else -> null
@@ -110,7 +116,8 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
             val s = latest.value
             if (s.phase != Phase.SignedIn || e.action != KeyEvent.ACTION_DOWN) return@handler false
             val ctrl = e.isCtrlPressed || e.isMetaPressed
-            val key = ShellKeys.resolve(e.keyCode, ctrl, e.isShiftPressed, e.isAltPressed, s.page?.editing != null)
+            val pageOpen = s.tab == com.notivelo.app.data.Tab.Notes && s.pageId != null && s.page?.pageId == s.pageId && s.search == null
+            val key = ShellKeys.resolve(e.keyCode, ctrl, e.isShiftPressed, e.isAltPressed, s.page?.editing != null, pageOpen)
             if (key == null) {
                 val u = e.unicodeChar
                 // The web's overlayOpen(): the palette, the quick add, a task's detail, the shortcuts overlay (dialogs get their own keys).
@@ -130,6 +137,9 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
                 ShellKey.ToggleRibbon -> ui.collapseRibbon(!ui.ribbonCollapsed)
                 ShellKey.NextRegion -> ui.regions.cycle(1)
                 ShellKey.PreviousRegion -> ui.regions.cycle(-1)
+                ShellKey.FindInPage -> com.notivelo.app.ui.page.PageFind.show()
+                ShellKey.FindNext -> com.notivelo.app.ui.page.PageFind.step(1)
+                ShellKey.FindPrevious -> com.notivelo.app.ui.page.PageFind.step(-1)
             }
             true
         }

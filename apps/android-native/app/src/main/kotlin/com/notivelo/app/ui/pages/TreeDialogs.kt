@@ -26,10 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
@@ -287,6 +289,7 @@ internal fun TreeMenuItems(
                     MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
                     MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
                     MenuItem("New page from template…", Ic.layoutTemplate, "menu-new-from-template") { pages.open(TreeDialog.NewFromTemplate(menu.id)) }
+                    MenuItem(stringResource(R.string.pageMenu_importPdf), Ic.upload, "menu-import-pdf") { pages.importPdf(menu.id) }
                     MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
                     MenuItem("Manage templates…", Ic.layoutTemplate, "menu-manage-templates") { pages.open(TreeDialog.ManageTemplates) }
                     MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
