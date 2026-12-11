@@ -289,3 +289,4 @@ schemes:
         NotiveloMac: all
     archive:
       config: Release
+# TestFlight trigger: Mac polish, Import PDF, find in page
