@@ -49,7 +49,7 @@ internal sealed partial class PageView
                 : left is { } n ? (n == 1 ? L10n.LockTriesLeftOne : L10n.LockTriesLeft(n)) : "";
             attempts.Foreground = paused is null ? B("Warn") : B("Danger");
             attempts.Visibility = attempts.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            pw.IsEnabled = paused is null && info.HasPassword;
+            pw.IsEnabled = paused is null;   // not on HasPassword: an unknown status (offline) must still let the password be typed
             ok.IsEnabled = paused is null && !busy;
         }
         async void Go()
