@@ -33,8 +33,8 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
   with `--name <pc> --labels self-hosted,Windows,X64 --work _work --replace`.
 - Task Scheduler task **`notivelo-runner`** (same on homepc and workpc since 2026-12-11), "Run only when
   user is logged on", not elevated (current user, interactive so FlaUI sees the desktop):
-  - Action: `C:\WINDOWS\System32\conhost.exe`, arguments `--headless cmd /c "C:ctions-runnerun.cmd"`,
-    start in `C:ctions-runner`. **Headless: there is no console window** (a visible `run.cmd` window got
+  - Action: `C:\WINDOWS\System32\conhost.exe`, arguments `--headless cmd /c "C:\actions-runner\run.cmd"`,
+    start in `C:\actions-runner`. **Headless: there is no console window** (a visible `run.cmd` window got
     closed on 2026-12-11 and that stopped the runner). The action lives as long as the runner.
   - Triggers: at log on, plus a time trigger repeating every 5 minutes (PT5M) for 3650 days, so a runner that
     exited is started again within 5 minutes.
@@ -44,7 +44,7 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
   - **Restarting the runner**: `Stop-ScheduledTask` alone leaves `Runner.Listener` running. First check that no
     job is running (`busy: false` in the status call below), then `Stop-ScheduledTask -TaskName notivelo-runner`,
     then stop only the `Runner.Listener.exe` / `Runner.Worker.exe` processes whose path is under
-    `C:ctions-runner` (by PID, after checking `Get-CimInstance Win32_Process ... ExecutablePath`), then
+    `C:\actions-runner` (by PID, after checking `Get-CimInstance Win32_Process ... ExecutablePath`), then
     `Start-ScheduledTask -TaskName notivelo-runner` and check the runner is online again.
   - Created by `scripts/ci/homepc-setup.ps1` (re-run safe; it re-registers the task with `-Force`).
 - Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
