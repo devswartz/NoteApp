@@ -50,6 +50,11 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** Page options › "Print page colour" (the web's `printPageColour`): Print keeps the page colour. Off by default, per device. */
+    var printPageColour: Boolean
+        get() = false
+        set(value) {}
+
     /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
     var leftAt: Long?
         get() = null
@@ -99,6 +104,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var pendingInvite: String?
         get() = prefs.getString("pendingInvite", null)
         set(v) = put("pendingInvite", v)
+    override var printPageColour: Boolean
+        get() = prefs.getString("printPageColour", null) == "1"
+        set(v) = put("printPageColour", if (v) "1" else null)
     override var leftAt: Long?
         get() = prefs.getString("leftAt", null)?.toLongOrNull()
         set(v) = put("leftAt", v?.toString())

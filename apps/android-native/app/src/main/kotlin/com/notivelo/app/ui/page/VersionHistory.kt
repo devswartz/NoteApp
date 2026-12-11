@@ -29,6 +29,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.notivelo.app.R
+import com.notivelo.app.ui.pages.canEditPage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -280,9 +283,14 @@ private fun VersionPreview(env: PageEnv, canRestore: Boolean, p: Palette, action
     }
 }
 
-/** The page bar's "Page options" (MoreHorizontal 18 in 32x32): a menu with Version history (live pages). */
+/**
+ * The page bar's "Page options" (MoreHorizontal 18 in 32x32), in the web's order (PageView.tsx `PageMenuItems`, Apple's
+ * `pageOptions`): Share… | Lock page (or Lock now and Remove lock… on a locked page), Duplicate, Save as template…, Version
+ * history | Export as Markdown, Export as PDF…, Print, Print page colour (kept on this device), Import Markdown…, Import PDF…,
+ * Find in page | Move to…, Copy to… | Delete page. Phones put the note's Task menu first ([tasksFor]).
+ */
 @Composable
-fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: ShellActions, tasksFor: com.notivelo.app.data.AppState? = null) {
+fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: ShellActions, state: com.notivelo.app.data.AppState, tasksFor: com.notivelo.app.data.AppState? = null) {
     var open by androidx.compose.runtime.remember { mutableStateOf(false) }
     Box {
         Box(
@@ -298,47 +306,103 @@ fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: She
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true),
             ) {
                 val shape = RoundedCornerShape(10.dp)
+                // As tall as its items (Mac audit 90), scrolling only past 560.
                 Column(
-                    Modifier.width(if (tasksFor != null) 288.dp else 220.dp).heightIn(max = 560.dp).background(p.bgElevated, shape).border(1.dp, p.border, shape)
+                    Modifier.width(if (tasksFor != null) 288.dp else 260.dp).heightIn(max = 560.dp).background(p.bgElevated, shape).border(1.dp, p.border, shape)
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(6.dp),
                 ) {
                     // Phones: the note's Task menu comes first, under "Tasks" (docs/design/notes-task-dropdown.md; no shortcut hints).
-                    if (tasksFor != null) TaskMenuSection(tasksFor, actions, pageId) { open = false }
-                    Row(
-                        Modifier.fillMaxWidth().height(32.dp).tappable {
-                            open = false
-                            PageVersions.open(pageId, actions)
-                        }.padding(horizontal = 10.dp).testTag("page-option-history"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LIcon(Ic.rotateCcw, 15.dp, p.textMuted)
-                        WText("Version history", 14f, p.text)
+                    if (tasksFor != null) {
+                        TaskMenuSection(tasksFor, actions, pageId) { open = false }
+                        OptionSeparator(p)
                     }
-                    Row(
-                        Modifier.fillMaxWidth().height(32.dp).tappable {
-                            open = false
-                            actions.exportMarkdown()
-                        }.padding(horizontal = 10.dp).testTag("page-option-markdown"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LIcon(Ic.download, 15.dp, p.textMuted)
-                        WText("Export as Markdown", 14f, p.text)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().height(32.dp).tappable {
-                            open = false
-                            actions.exportPdf()
-                        }.padding(horizontal = 10.dp).testTag("page-option-pdf"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LIcon(Ic.download, 15.dp, p.textMuted)
-                        WText("Export as PDF", 14f, p.text)
-                    }
+                    PageOptionItems(pageId, p, actions, state) { open = false }
                 }
             }
         }
     }
+}
+
+/** The page menu's rows ([close] shuts the menu first). */
+@Composable
+private fun PageOptionItems(pageId: String, p: Palette, actions: ShellActions, state: com.notivelo.app.data.AppState, close: () -> Unit) {
+    val pages = actions.pages
+    val tree = state.tree
+    val meta = tree?.pages?.firstOrNull { it.id == pageId }
+    val section = tree?.sections?.firstOrNull { it.id == meta?.sectionId }
+    val notebook = tree?.notebooks?.firstOrNull { it.id == section?.notebookId }
+    val locked = meta?.locked == true
+    // Editors may change the page; managing it (Duplicate, Move, Delete...) is the tree's edit right here (as the sidebar's menu).
+    val canEdit = state.canEditPage(pageId)
+    val canManage = canEdit
+    val pageKind = com.notivelo.app.ui.pages.NodeKind.Page
+    fun go(f: () -> Unit) { close(); f() }
+    OptionRow(Ic.userPlus, "Share…", "page-option-share", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Share(pageId)) } }
+    OptionSeparator(p)
+    if (locked) {
+        OptionRow(Ic.lock, stringResource(R.string.pageMenu_lockNow), "page-option-lock-now", p) { go { actions.account.lockNotesNow() } }
+        OptionRow(Ic.lock, stringResource(R.string.pageMenu_removeLock), "page-option-remove-lock", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Lock(pageId, true)) } }
+    } else if (canEdit) {
+        if (!state.preview && meta != null && notebook?.visibility == "private") {
+            OptionRow(Ic.lock, "Lock page", "page-option-lock", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Lock(pageId, false)) } }
+        } else {
+            OptionRow(Ic.lock, "Lock page", "page-option-lock", p, enabled = false, note = "Only pages only you can see can be locked. Move it to a private notebook first.") {}
+        }
+    }
+    if (canManage && !locked) {
+        OptionRow(Ic.copy, "Duplicate", "page-option-duplicate", p) { go { pages.duplicate(pageKind, pageId) } }
+        OptionRow(Ic.layoutTemplate, "Save as template…", "page-option-save-template", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.SaveTemplate(pageId)) } }
+    }
+    OptionRow(Ic.rotateCcw, "Version history", "page-option-history", p) { go { PageVersions.open(pageId, actions) } }
+    OptionSeparator(p)
+    OptionRow(Ic.download, "Export as Markdown", "page-option-markdown", p) { go { actions.exportMarkdown() } }
+    OptionRow(Ic.download, "Export as PDF…", "page-option-pdf", p) { go { actions.exportPdf() } }
+    OptionRow(Ic.printer, "Print", "page-option-print", p) { go { pages.printNode(pageKind, pageId, true) } }
+    // A kept on/off choice (web `printPageColour`): Print follows it; the menu stays open to show the tick.
+    OptionRow(null, stringResource(R.string.pageMenu_printPageColour), "page-option-print-colour", p, checked = com.notivelo.app.ui.pages.PrintPrefs.colour) {
+        pages.setPrintColour(!com.notivelo.app.ui.pages.PrintPrefs.colour)
+    }
+    if (canEdit) {
+        OptionRow(Ic.upload, "Import Markdown…", "page-option-import-md", p) { go { pages.requestImport(pageId, null) } }
+        OptionRow(Ic.upload, stringResource(R.string.pageMenu_importPdf), "page-option-import-pdf", p) { go { pages.importPdf(meta?.sectionId) } }
+    }
+    // Android: find in this page's boxes (Ctrl+F with a keyboard).
+    OptionRow(Ic.search, stringResource(R.string.menu_findInPage), "page-option-find", p) { go { PageFind.show() } }
+    if (canManage) {
+        OptionSeparator(p)
+        OptionRow(Ic.folderInput, stringResource(R.string.pageMenu_moveTo), "page-option-move", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Move(pageKind, pageId, false)) } }
+        OptionRow(Ic.copy, stringResource(R.string.pageMenu_copyTo), "page-option-copy", p) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Move(pageKind, pageId, true)) } }
+        OptionSeparator(p)
+        OptionRow(Ic.trash, "Delete page", "page-option-delete", p, danger = true) { go { pages.open(com.notivelo.app.ui.pages.TreeDialog.Delete(pageKind, pageId)) } }
+    }
+}
+
+/** One row of the page menu: icon, label, an optional tick ([checked] non-null: a checked item), a note under a disabled one. */
+@Composable
+private fun OptionRow(
+    icon: Int?, label: String, tag: String, p: Palette,
+    enabled: Boolean = true, danger: Boolean = false, checked: Boolean? = null, note: String? = null, onClick: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f).then(if (enabled) Modifier.tappable(onClick) else Modifier)
+            .padding(horizontal = 10.dp).testTag(tag),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.width(15.dp), contentAlignment = Alignment.Center) {
+                if (checked == true) LIcon(Ic.check, 15.dp, p.accent)
+                else if (icon != null) LIcon(icon, 15.dp, if (danger) p.danger else p.textMuted)
+            }
+            WText(label, 14f, if (danger) p.danger else p.text)
+        }
+        if (note != null) WText(note, 12f, p.textMuted, Modifier.padding(start = 25.dp, bottom = 6.dp), lineHeight = 1.35f, maxLines = 3)
+    }
+}
+
+@Composable
+private fun OptionSeparator(p: Palette) {
+    Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
 }

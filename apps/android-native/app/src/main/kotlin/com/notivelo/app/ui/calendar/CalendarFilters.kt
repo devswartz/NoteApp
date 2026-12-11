@@ -17,7 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.NO_TEAM
 import com.notivelo.app.data.ShellActions
@@ -69,6 +71,10 @@ fun CalendarFilterButtons(
             MenuRow("Any team", cal.team == null) { pick(null) }
             MenuRow("No team", cal.team == NO_TEAM) { pick(NO_TEAM) }
             for (t in orderedTeams(state.teams)) MenuRow(TaskEdit.teamLabel(t, state.teams), cal.team == t.id) { pick(t.id) }
+            if (state.teams.isEmpty()) {
+                WText(stringResource(R.string.calendar_noTeams), 12.5f, pal().textMuted, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), lineHeight = 1.35f, maxLines = 3)
+            }
+            if (cal.team != null) MenuRow(stringResource(R.string.calendar_removeTeamFilter), false) { pick(null) }
         }
     }
 }

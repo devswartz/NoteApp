@@ -119,6 +119,7 @@
     <string name="pageMenu_importPdf" formatted="false">Import PDF…</string>
     <string name="pageMenu_lockNow" formatted="false">Lock now</string>
     <string name="pageMenu_moveTo" formatted="false">Move to…</string>
+    <string name="pageMenu_printPageColour" formatted="false">Print page colour</string>
     <string name="pageMenu_removeLock" formatted="false">Remove lock…</string>
     <string name="palette_goToTrash" formatted="false">Go to Trash</string>
     <string name="palette_printPage" formatted="false">Print page…</string>

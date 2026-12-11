@@ -292,7 +292,7 @@ internal sealed partial class TreeActions
         items.Add(new("Export as PDF…", "file-down", () => PageView.Current?.ExportPdf(), Id: "menu-export-pdf"));
         items.Add(new("Print", "printer", () => PageView.Current?.Print(), Hint: "Ctrl+P", Id: "menu-print"));
         var colour = AppSettings.PrintPageColour;
-        items.Add(new("Print page colour", "palette", () => AppSettings.PrintPageColour = !colour, Check: colour, Id: "menu-print-colour"));
+        items.Add(new(L10n.PageMenuPrintPageColour, "palette", () => AppSettings.PrintPageColour = !colour, Check: colour, Id: "menu-print-colour"));
         if (edit)
         {
             items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));

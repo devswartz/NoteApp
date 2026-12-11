@@ -3,6 +3,8 @@ package com.notivelo.app.edit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -69,6 +71,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var taskTitle by remember { mutableStateOf<TaskTitleRequest?>(null) }
     var titleEdits by remember { mutableStateOf(0) }
     var grip by remember { mutableStateOf<GripSpec?>(null) }
+    var altEdit by remember { mutableStateOf<Pair<Int, String>?>(null) }
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
@@ -88,6 +91,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onTaskTitle = { taskTitle = it; titleEdits++ }
                     v.onGrip = { grip = it }
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
+                    v.onImageAlt = { pos, alt -> altEdit = pos to alt }
                     v.taskModel = pageActions.taskModel
                     v.onComment = { PageComments.startOnSelection() }
                     v.onOpenComment = { id -> PageComments.focus(id) }
@@ -148,6 +152,15 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
         val gs = grip
         val gv = view
         if (gs != null && gv != null && !look && !env.phone) BlockGrip(gv, gs, editing.boxId, env, pageActions)
+        // A picture's "Alt text…" (Mac audit 61): the text screen readers read, saved with the editor's setImageAlt.
+        val ae = altEdit
+        if (ae != null && !look) {
+            ImageAltDialog(ae.second, onClose = { altEdit = null }) { text ->
+                altEdit = null
+                val args = org.json.JSONObject().put("alt", text).put("pos", ae.first).toString()
+                view?.runFormat("setImageAlt", args)
+            }
+        }
         // A task line's title being typed: a field over the line (the web's TaskRef title input).
         val tt = taskTitle
         if (tt != null && !look) {
@@ -334,4 +347,30 @@ private fun lookMenu(editing: EditingBox, env: PageEnv, ec: EditContext, widthPx
     val g = BoxLayoutBuilder.build(r, env, density, maxOf(1, widthPx - (2 * padX).toInt()))
     val caret = g.caretRect(minOf(s.viewFrom.toInt(), r.view.text.length))
     return Suggestions.model(s, ec.pages, ec.people, 0, caret.left + padX, caret.top + padY, caret.bottom + padY, 100000f, 0f)
+}
+
+/** The picture's alt text: a field prefilled with what it has, Save writes it (empty takes it off). */
+@Composable
+private fun ImageAltDialog(current: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember(current) { mutableStateOf(current) }
+    com.notivelo.app.ui.settings.SettingsDialog(
+        title = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.imageAlt_title),
+        description = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.imageAlt_hint),
+        onClose = onClose,
+        footer = {
+            com.notivelo.app.ui.settings.SettingsButton("Cancel", onClose)
+            Box(Modifier.padding(start = 8.dp))
+            com.notivelo.app.ui.settings.SettingsButton(
+                androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.common_save), { onSave(text.trim()) },
+                kind = com.notivelo.app.ui.settings.ButtonKind.Primary,
+                modifier = Modifier.testTag("image-alt-save"),
+            )
+        },
+    ) {
+        com.notivelo.app.ui.settings.SettingsField(
+            androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.imageAlt_placeholder), text, { text = it },
+            ime = androidx.compose.ui.text.input.ImeAction.Done, onDone = { onSave(text.trim()) },
+            modifier = Modifier.testTag("image-alt-field"),
+        )
+    }
 }

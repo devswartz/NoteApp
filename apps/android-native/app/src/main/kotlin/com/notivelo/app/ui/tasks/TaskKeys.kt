@@ -16,6 +16,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -93,6 +94,31 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
     return this
         .onPreviewKeyEvent { e ->
             if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // Task model (Mac audit 66/67): Shift+Ctrl+C copies the tasks' links; Tab makes them subtasks of the row above, Shift+Tab
+            // promotes them (editors only).
+            if (state.taskModel.supported && !state.preview) {
+                val ctrl = e.isCtrlPressed || e.isMetaPressed
+                val targets = state.selection.filter { it in ids }.ifEmpty { listOfNotNull(TaskFocus.id?.takeIf { it in ids }) }
+                if (ctrl && e.isShiftPressed && e.key == Key.C) {
+                    if (targets.isEmpty()) return@onPreviewKeyEvent false
+                    actions.taskModel.clip(com.notivelo.core.TaskClipOp.LINK, targets, null)
+                    return@onPreviewKeyEvent true
+                }
+                if (!ctrl && !e.isAltPressed && e.key == Key.Tab && targets.isNotEmpty()) {
+                    val editable = targets.filter { t -> state.tasks.firstOrNull { it.id == t }?.let { state.canEditTask(it) } == true }
+                    if (editable.isEmpty()) return@onPreviewKeyEvent false
+                    if (e.isShiftPressed) {
+                        val sub = editable.filter { t -> state.tasks.firstOrNull { it.id == t }?.parentId != null }
+                        if (sub.isNotEmpty()) actions.taskModel.promote(sub)
+                    } else {
+                        val first = ids.indexOfFirst { it in editable }
+                        val above = ids.getOrNull(first - 1)?.let { a -> state.tasks.firstOrNull { it.id == a } } ?: return@onPreviewKeyEvent true
+                        val top = above.parentId ?: above.id
+                        for (t in editable) if (t != top) actions.updateTask(t, TaskChanges(parentId = top))
+                    }
+                    return@onPreviewKeyEvent true
+                }
+            }
             // Task model: Ctrl+X / C / V on the selected rows (or the focused one); a paste here takes cut tasks off their pages and
             // makes copies of their own. Esc ends a pending cut.
             if ((e.isCtrlPressed || e.isMetaPressed) && state.taskModel.supported && (e.key == Key.X || e.key == Key.C || e.key == Key.V)) {
