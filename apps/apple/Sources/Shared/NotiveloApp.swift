@@ -3,7 +3,7 @@ import SwiftUI
 /// Entry point for both the iPad/iPhone and the Mac app.
 @main
 struct NotiveloApp: App {
-    @State private var session = SessionModel()
+    @State private var session: SessionModel
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
@@ -11,7 +11,13 @@ struct NotiveloApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
 
-    init() { ErrorReports.shared.start() }
+    private static var shotLinkOpened = false
+
+    init() {
+        ShotArgs.apply() // -NVSampleData: before anything reads `previewSignedIn`
+        _session = State(initialValue: SessionModel())
+        ErrorReports.shared.start()
+    }
 
     /// A link into the app. An invite link is kept whole (its `#e=` proof too) until its workspace is open (`KeptInvite`).
     private func open(_ url: URL) {
@@ -31,7 +37,11 @@ struct NotiveloApp: App {
                     if UserDefaults.standard.bool(forKey: "legacyImportProbe") { LegacySignInProbeLabel() }
                 }
                 #endif
-                .onAppear { Push.openLink = { link in session.pendingLink = link } }
+                .onAppear {
+                    Push.openLink = { link in session.pendingLink = link }
+                    // -NVOpenURL <notivelo://…> (screenshots): the same path as a link opened from outside.
+                    if let url = ShotArgs.openURL, !Self.shotLinkOpened { Self.shotLinkOpened = true; open(url) }
+                }
                 // A universal link (https://app.notiveloapp.com/w/…/p/…, /invite/<token>#e=…) opened from Messages, Mail, Safari.
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     guard let url = activity.webpageURL else { return }

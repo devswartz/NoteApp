@@ -13,6 +13,7 @@ name: Apple native
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
+# A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md).
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
 on:
   workflow_dispatch:
@@ -205,6 +206,42 @@ jobs:
         with:
           name: notivelo-mac
           path: ${{ runner.temp }}/notivelo-mac.zip
+          retention-days: 14
+
+      # For screenshots of the real Mac app on the homelab Intel Mac (docs/rewrite/mac-screenshots.md): a Release build,
+      # universal, ad-hoc signed (no team, no certificate), zipped with ditto. Same derived data as the Debug build (the packages and
+      # the core are reused). Only for a push to rewrite/native or main, a manual run, or a head commit with [macrelease]
+      # (to try it on another branch).
+      - name: Mac Release build (ad-hoc, universal)
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/rewrite/native' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[macrelease]'))) }}
+        working-directory: apps/apple
+        run: |
+          # No entitlements: the app's aps-environment is a restricted entitlement, and an ad-hoc signed app that carries one is killed
+          # at launch. Without it (and without the sandbox) the app runs anywhere, which is what the screenshots need.
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
+            -destination 'generic/platform=macOS' ONLY_ACTIVE_ARCH=NO ARCHS="arm64 x86_64" \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
+            DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" CODE_SIGN_ENTITLEMENTS="" ENABLE_HARDENED_RUNTIME=NO \
+            build > "$RUNNER_TEMP/mac-release-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/mac-release-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-release-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/mac-release-build.log"
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Release/*.app | head -1)"
+          bash ../../scripts/check-universal.sh "$APP" # fails unless arm64 and x86_64 are both there
+          BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          lipo -archs "$BIN"
+          codesign --verify --deep --strict "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|TeamIdentifier" || true
+          codesign -dv "$APP" 2>&1 | grep -q "Signature=adhoc" || { echo "::error::the Release app is not ad-hoc signed"; exit 1; }
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notivelo-mac-release.zip"
+          ls -l "$RUNNER_TEMP/notivelo-mac-release.zip"
+      - name: Upload the Mac Release app
+        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/rewrite/native' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[macrelease]'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-mac-release
+          path: ${{ runner.temp }}/notivelo-mac-release.zip
+          if-no-files-found: error
           retention-days: 14
 
       # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run

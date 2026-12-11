@@ -611,6 +611,8 @@ final class MacCanvasView: NSView {
         if let look = LookData.state, look == "page-grid" || look == "page-lines" {
             settings = PageSettings(color: page.info.settings.color, rules: look == "page-grid" ? "grid" : "lines")
         }
+        // -NVRuleLines lines|grid|none (screenshots).
+        if let rules = ShotArgs.ruleLines { settings = PageSettings(color: page.info.settings.color, rules: rules) }
         printoutLayer.set(page.printouts, on: surface)
         let shown = page.boxes
         let contentOf = Dictionary(shown.map { ($0.box.id, $0.content) }, uniquingKeysWith: { a, _ in a })

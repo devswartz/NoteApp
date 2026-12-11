@@ -66,6 +66,13 @@ struct WindowChrome: NSViewRepresentable {
         window.isMovableByWindowBackground = false
         window.backgroundColor = background
         window.minSize = NSSize(width: 960, height: 600)
+        // -NVWindowSize WxH (screenshots): the content size, at the top left of the screen's usable area.
+        if !coordinator.placed, let size = ShotArgs.windowSize, let screen = window.screen ?? NSScreen.main {
+            coordinator.placed = true
+            window.setContentSize(NSSize(width: size.width, height: size.height))
+            let area = screen.visibleFrame
+            window.setFrameOrigin(NSPoint(x: area.minX, y: area.maxY - window.frame.height))
+        }
         // Corpus preview (CI screenshots): 1024 x 740 at the top left of the screen's usable area, so the whole window is in the shot.
         if !coordinator.placed, UserDefaults.standard.bool(forKey: "previewSignedIn"), let screen = window.screen ?? NSScreen.main {
             coordinator.placed = true
