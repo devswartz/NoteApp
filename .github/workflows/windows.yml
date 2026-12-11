@@ -613,7 +613,7 @@ jobs:
           -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
 
       - name: Desktop info
-        shell: pwsh
+        shell: powershell  # Windows PowerShell: the self-hosted PCs have no pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds) primary=$($_.Primary)" }
