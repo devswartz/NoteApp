@@ -201,6 +201,10 @@ struct RibbonMetrics {
                 m = RibbonMetrics(size: m.size, labels: m.labels, text: m.text, wideText: false, context: context)
             } else if m.text {
                 m = RibbonMetrics(size: m.size, labels: m.labels, text: false, wideText: false, context: context)
+            } else if m.labels && m.size < 2 {
+                // The names stay while the buttons tighten (the Mac's page ribbon has Draw and Full width too, and the
+                // traffic lights take room: at 1280 the 36 pt buttons don't fit with the names, 32 pt ones do).
+                m = RibbonMetrics(size: m.size + 1, labels: true, text: false, wideText: false, context: context)
             } else if m.labels {
                 m = RibbonMetrics(size: m.size, labels: false, text: false, wideText: false, context: context)
             } else if m.size < 4 {
@@ -214,7 +218,7 @@ struct RibbonMetrics {
         return Array(out.prefix(ladderCount))
     }
 
-    /// Enough for the widest start (names and both kinds of words at size 0: 3 word steps, then 4 size steps).
+    /// Enough for the widest start (names and both kinds of words at size 0): 2 word steps, 2 named sizes, the names, 2 sizes.
     static let ladderCount = 8
 
     var small: Bool { size >= 3 }
