@@ -573,7 +573,9 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: L10n.taskBulkCopyLink, icon: "link-2") { shell.copyPageLink(id, session) }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.page, id, session) }
             lockItem(p, id)
-            MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }
+            if !isLockedPage(id) {
+                MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }
+            }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.page, id, session) }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { shell.delete(.page, id, session) }
@@ -593,8 +595,10 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let id = openPageId { shell.openSheet(.sharePage(id), session, "Sharing") } }
             MenuSeparator(palette: p)
             if let id = openPageId { lockItem(p, id) }
+            if !(openPageId.map(isLockedPage) ?? false) {
             MenuItem(palette: p, title: "Duplicate", icon: "copy") { if let id = openPageId { shell.duplicate(.page, id, session) } }
             MenuItem(palette: p, title: "Save as template…", icon: "layout-template") { if let id = openPageId { shell.openSheet(.saveTemplate(id), session, "Templates") } }
+            }
             MenuItem(palette: p, title: "Version history", icon: "rotate-ccw-clock") { if let id = openPageId { shell.openSheet(.history(id), session, "Version history") } }
             MenuSeparator(palette: p)
             }
@@ -649,6 +653,9 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { if let id = openPageId { shell.delete(.page, id, session) } }
         }
     }
+
+    /// Locked pages offer neither Duplicate nor Save as template (as on the web).
+    private func isLockedPage(_ id: String) -> Bool { session.shownTree?.pages.first { $0.id == id }?.locked == true }
 
     /// "Lock page" (a private notebook's page, once there is a locked pages password or one is chosen here), or "Remove lock".
     @ViewBuilder private func lockItem(_ p: Palette, _ id: String) -> some View {
