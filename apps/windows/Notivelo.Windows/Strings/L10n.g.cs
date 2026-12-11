@@ -37,6 +37,10 @@ public static class L10n
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
     public static string AppearancePagesPanel => Get("appearance_pagesPanel", "Show pages in a separate panel");
     public static string AppearancePagesPanelDetail => Get("appearance_pagesPanelDetail", "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.");
+    public static string BlockAddLineBelow => Get("block_addLineBelow", "Add line below");
+    public static string BlockMakeSubtask => Get("block_makeSubtask", "Make subtask");
+    public static string BlockTurnIntoTask => Get("block_turnIntoTask", "Turn into task");
+    public static string CanvasNewTextBoxHere => Get("canvas_newTextBoxHere", "New text box here");
     public static string CatchUpFollow => Get("catchUp_follow", "Follow");
     public static string CatchUpFollowed => Get("catchUp_followed", "Followed notebooks");
     public static string CatchUpFollowedDetail => Get("catchUp_followedDetail", "How much each shared notebook tells you");

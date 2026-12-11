@@ -13,6 +13,10 @@
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
+    <string name="block_addLineBelow" formatted="false">Add line below</string>
+    <string name="block_makeSubtask" formatted="false">Make subtask</string>
+    <string name="block_turnIntoTask" formatted="false">Turn into task</string>
+    <string name="canvas_newTextBoxHere" formatted="false">New text box here</string>
     <string name="catchUp_follow" formatted="false">Follow</string>
     <string name="catchUp_followed" formatted="false">Followed notebooks</string>
     <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>

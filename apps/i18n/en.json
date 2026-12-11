@@ -238,5 +238,9 @@
   "rail.account": "Account and settings",
   "rail.notifications": "Notifications",
   "export.saveFailed": "Couldn’t save the file",
-  "common.ok": "OK"
+  "common.ok": "OK",
+  "block.turnIntoTask": "Turn into task",
+  "block.makeSubtask": "Make subtask",
+  "block.addLineBelow": "Add line below",
+  "canvas.newTextBoxHere": "New text box here"
 }

@@ -54,4 +54,10 @@ internal sealed partial class BoxTextView
     public bool BlockDelete(int line) => BlockEdit(s => BlockOps.Delete(s, line));
     public bool BlockDuplicate(int line) => BlockEdit(s => BlockOps.Duplicate(s, line));
     public bool BlockTurn(int line, string command, string args) => BlockEdit(s => BlockOps.Turn(s, line, command, args));
+    public bool BlockToTask(int line) => BlockEdit(s => BlockOps.ToTask(s, line));
+    public bool BlockAddLineBelow(int line) => BlockEdit(s => BlockOps.AddLineBelow(s, line));
+
+    /// <summary>What the block menu's Turn into task reads for a line: offered (a text line that isn't a task) and whether it makes a subtask (in a task's notes).</summary>
+    public (bool Taskable, bool InTask) BlockTaskable(int line) =>
+        _r is { } r ? (BlockOps.Taskable(r.View.Lines, line), BlockOps.InTaskNotes(r.View.Lines, line)) : (false, false);
 }

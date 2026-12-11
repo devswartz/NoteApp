@@ -23,6 +23,10 @@ enum L10n {
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
     static var appearancePagesPanel: String { NSLocalizedString("appearance.pagesPanel", value: "Show pages in a separate panel", comment: "") }
     static var appearancePagesPanelDetail: String { NSLocalizedString("appearance.pagesPanelDetail", value: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.", comment: "") }
+    static var blockAddLineBelow: String { NSLocalizedString("block.addLineBelow", value: "Add line below", comment: "") }
+    static var blockMakeSubtask: String { NSLocalizedString("block.makeSubtask", value: "Make subtask", comment: "") }
+    static var blockTurnIntoTask: String { NSLocalizedString("block.turnIntoTask", value: "Turn into task", comment: "") }
+    static var canvasNewTextBoxHere: String { NSLocalizedString("canvas.newTextBoxHere", value: "New text box here", comment: "") }
     static var catchUpFollow: String { NSLocalizedString("catchUp.follow", value: "Follow", comment: "") }
     static var catchUpFollowed: String { NSLocalizedString("catchUp.followed", value: "Followed notebooks", comment: "") }
     static var catchUpFollowedDetail: String { NSLocalizedString("catchUp.followedDetail", value: "How much each shared notebook tells you", comment: "") }

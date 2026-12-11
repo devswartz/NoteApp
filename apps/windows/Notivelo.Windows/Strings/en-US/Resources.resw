@@ -17,6 +17,10 @@
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
+  <data name="block_addLineBelow" xml:space="preserve"><value>Add line below</value></data>
+  <data name="block_makeSubtask" xml:space="preserve"><value>Make subtask</value></data>
+  <data name="block_turnIntoTask" xml:space="preserve"><value>Turn into task</value></data>
+  <data name="canvas_newTextBoxHere" xml:space="preserve"><value>New text box here</value></data>
   <data name="catchUp_follow" xml:space="preserve"><value>Follow</value></data>
   <data name="catchUp_followed" xml:space="preserve"><value>Followed notebooks</value></data>
   <data name="catchUp_followedDetail" xml:space="preserve"><value>How much each shared notebook tells you</value></data>

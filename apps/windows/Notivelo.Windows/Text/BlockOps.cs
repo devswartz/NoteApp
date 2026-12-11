@@ -177,4 +177,32 @@ public static class BlockOps
         Place(s, line);
         return s.Command(command, args);
     }
+
+    /// <summary>Whether the block menu offers "Turn into task" for a line: a line of text that isn't a task yet (the web's <c>taskable</c>).</summary>
+    public static bool Taskable(IReadOnlyList<N.ViewLine> lines, int line) =>
+        line >= 0 && line < lines.Count && lines[line].IsText && lines[line].TaskId is null && lines[line].Kind != "codeBlock";
+
+    /// <summary>Whether the line is in a task's notes (its "Turn into task" makes a subtask, and the menu says so).</summary>
+    public static bool InTaskNotes(IReadOnlyList<N.ViewLine> lines, int line) =>
+        line >= 0 && line < lines.Count && lines[line].Containers.Contains("taskRef");
+
+    /// <summary>The block menu's Turn into task: the line becomes a task (Ctrl+Enter at its end, as the keyboard does). False when it can't.</summary>
+    public static bool ToTask(N.EditorSession s, int line)
+    {
+        var v = s.ViewState();
+        if (!Taskable(v.Lines, line)) return false;
+        var end = v.Lines[line].Offset + v.Lines[line].Len;
+        s.SetViewSelection(end, end);
+        return s.Key("Mod+Enter");
+    }
+
+    /// <summary>The block menu's Add line below: a new line after the block, the caret in it (Enter at the block's end: a paragraph after a heading,
+    /// the next item in a list).</summary>
+    public static bool AddLineBelow(N.EditorSession s, int line)
+    {
+        var v = s.ViewState();
+        if (Of(v.Lines, line) is not { } span) return false;
+        s.SetViewSelection((uint)span.To, (uint)span.To);
+        return s.Key("Enter");
+    }
 }
