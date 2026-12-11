@@ -29,7 +29,7 @@ export function installerUrl(arch: WindowsArch): string {
   return `${DOWNLOADS_URL}/Notivelo-Setup-${arch}.exe`;
 }
 
-type UaData = { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string; bitness?: string }> };
+type UaData = { getHighEntropyValues?(hints: string[]): Promise<{ architecture?: string; bitness?: string }> };
 
 /**
  * This PC's architecture. WebView2 (Chromium) answers the "architecture" client hint with "arm" on Windows on ARM; an
