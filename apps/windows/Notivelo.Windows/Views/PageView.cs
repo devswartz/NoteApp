@@ -692,13 +692,13 @@ internal sealed partial class PageView : ThemedControl
         {
             if (box.Field is null) continue;
             wanted.Add(box.Field);
-            if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; continue; }
+            if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; kept.ReadOnly = page.Trashed || !page.CanEdit; continue; }
             try
             {
                 var tasks = new BoxTasks(_source, DispatcherQueue, () => PageId);
                 var session = live is not null ? Notivelo.Native.EditorSession.OpenLive(live, box.Field, tasks) : _source.OpenOfflineBox(PageId, box.Field, tasks);
                 if (session is null) continue;
-                _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed, Ruled = page.Rules != RuleLines.None, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
+                _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed || !page.CanEdit, Ruled = page.Rules != RuleLines.None, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_views[box.Field], "box-" + box.Field.Replace(':', '-'));
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_views[box.Field], "Text box");
             }
