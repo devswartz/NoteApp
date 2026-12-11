@@ -22,6 +22,30 @@ public class Left16Tests
 
     private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
+    /// <summary>Open the code block's language menu from its label and pick an item. The flyout slides in as it opens: a click on an item that is still moving can
+    /// land beside it and only close the menu (CI failed so now and then with the language unchanged), so the item is used once it stands still, by its Toggle
+    /// pattern where it has one, and the whole pick is tried again (menu closed first) if the language didn't take.</summary>
+    private static void PickLanguage(AppHost h, string item, string want, string what)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var r = h.A.Bounds;
+            var scale = r.Width / 420.0;                                 // the sample box is 420 wide
+            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + 14 * scale)));
+            var e = Find(h, item);
+            AppHost.Wait(() => { var a = e.BoundingRectangle; Thread.Sleep(150); return a == e.BoundingRectangle && a.Width > 0 ? "x" : null; }, "the language menu to stop moving", 5000);
+            if (e.Patterns.Toggle.IsSupported) e.Patterns.Toggle.Pattern.Toggle();
+            else if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke();
+            else e.Click();
+            try { h.A.WaitMedia("codelang", v => v == want, what, attempt < 3 ? 6000 : 15000); return; }
+            catch (Exception) when (attempt < 3)
+            {
+                if (h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId(item)) is not null) h.Press(ESCAPE);
+                Thread.Sleep(300);
+            }
+        }
+    }
+
     [Fact]
     public void The_code_language_select_sets_the_language_of_the_block() => AppHost.Run(nameof(The_code_language_select_sets_the_language_of_the_block), h =>
     {
@@ -30,14 +54,8 @@ public class Left16Tests
         h.Type("let x = 1;");
         AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "box a to hold a code block; status: " + h.A.Status);
         h.A.WaitMedia("codelang", v => v == "auto", "a code block with no language");
-        var r = h.A.Bounds;
-        var scale = r.Width / 420.0;                                 // the sample box is 420 wide
-        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + 14 * scale)));
-        Press(h, "code-lang-rust");
-        h.A.WaitMedia("codelang", v => v == "rust", "the language to be Rust");
-        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + 14 * scale)));
-        Press(h, "code-lang-auto");
-        h.A.WaitMedia("codelang", v => v == "auto", "the language to be auto-detect again");
+        PickLanguage(h, "code-lang-rust", "rust", "the language to be Rust");
+        PickLanguage(h, "code-lang-auto", "auto", "the language to be auto-detect again");
     });
 
     [Fact]

@@ -255,7 +255,7 @@ internal sealed partial class BoxTextView
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The state of the box's pictures and cards for the UI tests' readout: <c>images=loaded,loading;files=a.pdf|b.zip;node=image</c>.</summary>
+    /// <summary>The state of the box's pictures and cards for the UI tests' readout: <c>alts=A cat;images=loaded,loading;files=a.pdf|b.zip;node=image</c>.</summary>
     internal string MediaState()
     {
         if (_r is not { } r) return "images=;files=;node=none";
@@ -283,7 +283,12 @@ internal sealed partial class BoxTextView
             }
             catch { }
         }
-        return $"images={string.Join(",", images)};files={string.Join("|", files)};sizes={string.Join(",", sizes)};corner={corner};node={node};upload={_uploading}";
+        var alts = new List<string>();
+        foreach (var l in r.View.Lines)
+            if (l.Kind == "image")
+                try { using var j = JsonDocument.Parse(string.IsNullOrEmpty(l.AttrsJson) ? "{}" : l.AttrsJson); alts.Add((Str(j.RootElement, "alt") ?? "").Replace(";", "%3B").Replace(",", "%2C")); }
+                catch (JsonException) { alts.Add(""); }
+        return $"alts={string.Join(",", alts)};images={string.Join(",", images)};files={string.Join("|", files)};sizes={string.Join(",", sizes)};corner={corner};node={node};upload={_uploading}";
     }
 
     // ---- alt text (Mac audit 61) ------------------------------------------------------------------------------------------------------

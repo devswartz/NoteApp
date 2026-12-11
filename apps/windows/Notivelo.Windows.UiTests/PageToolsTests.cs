@@ -149,4 +149,106 @@ public class PageToolsTests
         Invoke(h, "shared-remove-shared-q4");
         AppHost.Wait(() => Gone(h, "shared-row-shared-q4") ? "x" : null, "the page gone from Shared with me");
     });
+
+    // ---- Apple's rewrite/mac-audit-rest, ported: the page menu, Import PDF…, find in page, alt text ----
+
+    [Fact]
+    public void The_page_menu_offers_Move_to_and_Copy_to_and_Copy_to_opens_the_dialog_copying() => AppHost.Run(nameof(The_page_menu_offers_Move_to_and_Copy_to_and_Copy_to_opens_the_dialog_copying), h =>
+    {
+        Invoke(h, "page-options");
+        Find(h, "menu-move-to");
+        Find(h, "menu-print-colour");
+        Find(h, "menu-import-pdf");
+        Invoke(h, "menu-copy-to");
+        AppHost.Wait(() => (Find(h, "pick-mode-copy").Properties.Name.ValueOrDefault ?? "").Contains("(selected)") ? "x" : null, "the dialog on Copy to");
+        Invoke(h, "pick-cancel");
+    });
+
+    /// <summary>A small PDF of <paramref name="pages"/> blank A6 pages (a real xref table, so any reader takes it).</summary>
+    private static string WritePdf(string name, int pages)
+    {
+        var objs = new List<string> { "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [" + string.Join(" ", Enumerable.Range(0, pages).Select(i => $"{3 + i} 0 R")) + $"] /Count {pages} >>" };
+        for (var i = 0; i < pages; i++) objs.Add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 298 420] >>");
+        var sb = new System.Text.StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objs.Count; i++) { offsets.Add(sb.Length); sb.Append($"{i + 1} 0 obj\n{objs[i]}\nendobj\n"); }
+        var xref = sb.Length;
+        sb.Append($"xref\n0 {objs.Count + 1}\n0000000000 65535 f \n");
+        foreach (var o in offsets) sb.Append($"{o:D10} 00000 n \n");
+        sb.Append($"trailer\n<< /Size {objs.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        var d = Path.Combine(Path.GetTempPath(), "notivelo-uitest-pdf");
+        Directory.CreateDirectory(d);
+        var p = Path.Combine(d, name);
+        File.WriteAllText(p, sb.ToString(), System.Text.Encoding.ASCII);
+        return p;
+    }
+
+    [Fact]
+    public void Import_PDF_makes_a_page_and_puts_the_pages_on_it_as_a_printout()
+    {
+        var pdf = WritePdf("Lease form.pdf", 2);
+        using var h = AppHost.Launch(TestMedia.Pick(pdf));
+        try
+        {
+            Invoke(h, "page-row-sandbox");                              // a page of the tree: the new page goes in its section (the UI test page has none)
+            Find(h, "page-options");
+            PageMenu(h, "menu-import-pdf");
+            // the original and one picture per page go up, then the printout goes on the new page: 298 x 420 pt pages
+            var toasts = new HashSet<string>();
+            try
+            {
+                AppHost.Wait(() =>
+                {
+                    foreach (var t in h.Window.FindAllDescendants(h.Window.ConditionFactory.ByAutomationId("toast"))) toasts.Add(t.Properties.Name.ValueOrDefault ?? "");
+                    return Log(h).Contains("printout Lease form.pdf 2 298x420,298x420") ? "x" : null;
+                }, "the printout on the page", 30000);
+            }
+            catch (TimeoutException) { throw new TimeoutException("no printout; toasts: " + string.Join(" | ", toasts) + "; log: " + Log(h)); }
+            Assert.Contains("upload Lease form.pdf", Log(h));
+            Assert.Contains("upload Lease form p1.png", Log(h));
+            Assert.Contains("upload Lease form p2.png", Log(h));
+        }
+        catch { h.Shot(nameof(Import_PDF_makes_a_page_and_puts_the_pages_on_it_as_a_printout)); throw; }
+    }
+
+    [Fact]
+    public void Find_in_page_counts_the_matches_and_steps_through_them() => AppHost.Run(nameof(Find_in_page_counts_the_matches_and_steps_through_them), h =>
+    {
+        h.A.Focus();
+        h.Type("zebrafish and Zebrafish");
+        h.Chord(LCONTROL, KEY_F);
+        AppHost.Wait(() => Find(h, "find-input").Properties.HasKeyboardFocus.ValueOrDefault ? "x" : null, "the find field to have the keyboard");
+        h.Type("zebrafish");
+        WaitStatus(h, "find-count", "matches=2;current=1");
+        h.Press(F3);
+        WaitStatus(h, "find-count", "matches=2;current=2");
+        h.Press(F3);
+        WaitStatus(h, "find-count", "matches=2;current=1");   // round the page
+        h.Chord(LSHIFT, F3);
+        WaitStatus(h, "find-count", "matches=2;current=2");
+        h.Press(ESCAPE);
+        AppHost.Wait(() => Gone(h, "find-input") ? "x" : null, "the bar closed");
+    });
+
+    [Fact]
+    public void A_pictures_menu_sets_its_alt_text()
+    {
+        var png = TestMedia.WritePng("ui-alt.png", 200, 100);
+        using var h = AppHost.Launch(TestMedia.Pick(png));
+        try
+        {
+            h.A.Focus();
+            Invoke(h, "ribbon-picture");
+            h.A.WaitMedia("images", v => v == "loaded", "the picture drawn");
+            var r = h.A.Bounds;
+            var scale = r.Width / 420.0;
+            FlaUI.Core.Input.Mouse.RightClick(new System.Drawing.Point((int)(r.Left + 40 * scale), (int)(r.Top + 30 * scale)));
+            Invoke(h, "ctx-image-alt");
+            SetText(h, "prompt-input", "A grey cat");
+            Invoke(h, "prompt-ok");
+            AppHost.Wait(() => Gone(h, "prompt-input") ? "x" : null, "the dialog closed");
+            h.A.WaitMedia("alts", v => v == "A grey cat", "the picture's alt text");
+        }
+        catch { h.Shot(nameof(A_pictures_menu_sets_its_alt_text)); throw; }
+    }
 }
