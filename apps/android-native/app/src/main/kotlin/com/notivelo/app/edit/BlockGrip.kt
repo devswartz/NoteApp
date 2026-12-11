@@ -35,7 +35,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.Ic
 import com.notivelo.app.ui.page.MenuCard
-import com.notivelo.app.ui.page.MenuRow
+import com.notivelo.app.ui.page.MenuRow as PageMenuRow
 import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.app.ui.page.PageLayout
 import kotlin.math.roundToInt
@@ -122,10 +122,10 @@ internal fun BlockGrip(view: BoxTextView, spec: GripSpec, boxId: String, env: Pa
             val down = with(LocalDensity.current) { 26.dp.roundToPx() }
             Popup(offset = IntOffset(0, down), onDismissRequest = { menu = false }, properties = PopupProperties(focusable = false)) {
                 MenuCard(p, tag = "block-menu") {
-                    MenuRow("Turn into task", Ic.squareCheckBig, p, null, false, true, "block-turn-into-task") { menu = false; view.turnLineIntoTask() }
-                    MenuRow("Add line below", Ic.plus, p, null, false, true, "block-add-line") { menu = false; view.addLineBelow() }
+                    PageMenuRow("Turn into task", Ic.squareCheckBig, p, null, false, true, "block-turn-into-task") { menu = false; view.turnLineIntoTask() }
+                    PageMenuRow("Add line below", Ic.plus, p, null, false, true, "block-add-line") { menu = false; view.addLineBelow() }
                     Spacer(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(p.border))
-                    MenuRow("Delete line", Ic.trash, p, null, true, true, "block-delete-line") { menu = false; view.deleteCaretLine() }
+                    PageMenuRow("Delete line", Ic.trash, p, null, true, true, "block-delete-line") { menu = false; view.deleteCaretLine() }
                 }
             }
         }
