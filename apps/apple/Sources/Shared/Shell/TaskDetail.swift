@@ -601,6 +601,8 @@ struct TaskSheet: View {
                     .padding(.horizontal, 2)
                     .frame(minHeight: phone ? 44 : 36)
                 }
+                // Viewers get no add field (TaskDetail.tsx: `canEdit`).
+                if canEdit {
                 HStack(spacing: 10) {
                     Icon("plus", 15, p.textMuted.color).frame(width: 18)
                     TextField("", text: $subtask, prompt: Text("Add a subtask…").foregroundStyle(p.textPlaceholder.color))
@@ -616,6 +618,7 @@ struct TaskSheet: View {
                 .padding(.horizontal, 2)
                 .frame(height: 44)
                 .padding(.top, subs.isEmpty ? 10 : 2)
+                }
             }
         }
     }

@@ -79,7 +79,8 @@ struct CalendarScreen: View {
         let who: Bool
         switch shell.calWho {
         case .everyone: who = true
-        case .mine: who = t.assigneeId == me
+        // Mine: assigned to me, or unassigned and created by me (CalendarView.tsx `isMine`).
+        case .mine: who = session.isMine(t)
         case .unassigned: who = t.assigneeId == nil
         case let .person(id): who = t.assigneeId == id
         }
@@ -373,7 +374,7 @@ struct CalendarScreen: View {
         let size: CGFloat = phone && !full ? 10.5 : (full && phone ? 13.5 : 12)
         return HStack(spacing: 4) {
             if let time = t.dueTime {
-                Text(time).font(.web(size, 600)).foregroundStyle(p.text2.color)
+                Text(Due.clock(time)).font(.web(size, 600)).foregroundStyle(p.text2.color)
             }
             Text(t.title.isEmpty ? "Untitled" : t.title).font(.web(size)).strikethrough(done)
                 .foregroundStyle(done ? p.textMuted.color : (late ? p.danger.color : p.text.color))

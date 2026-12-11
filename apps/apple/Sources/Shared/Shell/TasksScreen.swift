@@ -40,8 +40,19 @@ enum Due {
             w = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: Date())
                 ? format(d, "d MMM") : format(d, "d MMM yyyy")
         }
-        if let time { w += " \(time)" }
+        if let time { w += " " + clock(time) }
         return w
+    }
+
+    /// "15:00" in this device's time format ("3:00 PM" or "15:00"), as the web's `formatTime` (Intl, hour numeric, 2-digit
+    /// minutes). Anything that isn't HH:mm comes back as it is.
+    static func clock(_ hhmm: String) -> String {
+        let parts = hhmm.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2, let d = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date()) else { return hhmm }
+        let f = DateFormatter()
+        f.locale = Locale.current
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return f.string(from: d)
     }
 
     /// The tone of a due date: overdue danger, today success, ≤ 6 days warn, later text-2.
@@ -205,8 +216,9 @@ struct TasksScreen: View {
                 }
                 TaskBlocksView(blocks: blocks, palette: p, reorder: list).padding(.top, 20)
             }
-            if tv.showCompleted {
-                CompletedSection(tasks: model.done(tv, session), palette: p).padding(.top, 22)
+            // Status: All lists the finished tasks too, open (ListViews.tsx: `showCompleted || status === 'any'`).
+            if tv.showCompleted || tv.status == .any {
+                CompletedSection(tasks: model.done(tv, session), palette: p, alwaysOpen: tv.status == .any).padding(.top, 22)
             }
         }
     }
@@ -641,12 +653,46 @@ struct TaskRowView: View {
     @ViewBuilder
     private func meta(_ p: Palette) -> some View {
         if Due.words(task.dueDate, time: task.dueTime) != nil || task.priority < 4 || pageTitle != nil || rowTeam != nil || workspaceLabel != nil
-            || !rowTags.isEmpty || showEmpty {
+            || !rowTags.isEmpty || showEmpty || hasIndicators {
             FlowLayout(spacing: phone ? 9 : 6, lineSpacing: 6) {
                 Color.clear.frame(width: 0, height: 18)
                 metaItems(p)
             }
         }
+    }
+
+    /// The checklist under the task on its page (count only), a description, a repeat without a date (the due chip shows it
+    /// otherwise), a reminder still to come (TaskRow.tsx, TaskIndicators.tsx).
+    private var checklist: (done: UInt32, total: UInt32)? {
+        guard let total = task.checklistTotal, total > 0 else { return nil }
+        return (UInt32(task.checklistDone ?? 0), UInt32(total))
+    }
+    private var repeats: Bool { !session.isDone(task) && task.dueDate == nil && session.details[task.id]?.recurrence != nil }
+    private var reminds: Bool {
+        guard !session.isDone(task) else { return false }
+        if (session.reminders[task.id] ?? []).contains(where: { $0.nextFireAt != nil }) { return true }
+        if let at = session.details[task.id]?.reminderAt, let d = Due.instant(at) { return d > Date() }
+        return false
+    }
+    private var hasIndicators: Bool {
+        checklist != nil || !task.description.isEmpty || repeats || reminds
+    }
+
+    @ViewBuilder
+    private func indicators(_ p: Palette) -> some View {
+        if let c = checklist {
+            let all = c.done == c.total
+            HStack(spacing: 3) {
+                Icon("square-check", 12, (all ? p.success : p.textMuted).color)
+                Text("\(c.done)/\(c.total)").font(.web(12)).foregroundStyle((all ? p.success : p.textMuted).color)
+            }
+            .help("Checklist in the note: \(c.done) of \(c.total) ticked")
+        }
+        if !task.description.isEmpty {
+            Icon("text-align-start", 13, p.textMuted.color).accessibilityLabel("Has description").help("Has description")
+        }
+        if repeats { Icon("repeat", 12, p.textMuted.color).accessibilityLabel("Repeats").help("Repeats") }
+        if reminds { Icon("bell", 12, p.textMuted.color).accessibilityLabel("Has reminder").help("Has reminder") }
     }
 
     private var pageTitle: String? {
@@ -663,6 +709,7 @@ struct TaskRowView: View {
             tagsChip(p)
         }
         .allowsHitTesting(!inert)
+        indicators(p)
         if let ws = workspaceLabel { WorkspaceTag(name: ws) }
         if let team = rowTeam {
             HStack(spacing: 4) {

@@ -1170,11 +1170,20 @@ extension SessionModel {
         }
     }
 
-    /// A subtask on the same page as its parent (`Core.createTaskWith` with a parent).
+    /// A subtask on the same page as its parent (`Core.createTaskWith` with a parent). The text is read as a quick-add line
+    /// (date, time, priority, @person), and the subtask goes to the parent's assignee unless it names someone
+    /// (TaskDetail.tsx `Subtasks.add`).
     func addSubtask(to parent: CoreTask, title: String) {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let ws = parent.workspaceId.isEmpty ? workspaceId : Optional(parent.workspaceId) else { return }
-        let input = NewTaskInput(id: nil, title: t, pageId: parent.pageId, parentId: parent.id, done: false)
+        let raw = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, let ws = parent.workspaceId.isEmpty ? workspaceId : Optional(parent.workspaceId) else { return }
+        let q = parseQuickAdd(text: raw, today: SessionModel.todayString)
+        let people = members(in: ws).isEmpty ? members : members(in: ws)
+        let named = q.assignee.flatMap { resolveMember(mention: $0, members: people, me: shownUser?.id ?? "") }
+        let parsed = q.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let input = NewTaskInput(
+            id: nil, title: parsed.isEmpty ? raw : parsed, pageId: parent.pageId, parentId: parent.id, done: false,
+            description: nil, priority: q.priority ?? 4, dueDate: q.dueDate, dueTime: q.dueTime, recurrence: nil, reminderAt: nil,
+            assigneeId: named ?? parent.assigneeId, teamId: nil, tagIds: nil)
         call({ try $0.createTaskWith(workspaceId: ws, task: input) }) { result in
             switch result {
             case let .success(created):

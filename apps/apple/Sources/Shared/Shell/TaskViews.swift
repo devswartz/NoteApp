@@ -582,14 +582,18 @@ struct WeekStrip: View {
 struct CompletedSection: View {
     let tasks: [CoreTask]
     let palette: Palette
-    @State private var open = false
+    /// Status: All shows the list open, without the fold (ListViews.tsx `collapsible={status !== 'any'}`).
+    var alwaysOpen = false
+    @State private var folded = true
+
+    private var open: Bool { alwaysOpen || !folded }
 
     var body: some View {
         let p = palette
         VStack(alignment: .leading, spacing: 0) {
-            Button { open.toggle() } label: {
+            Button { if !alwaysOpen { folded.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Icon(open ? "chevron-down" : "chevron-right", 13, p.textMuted.color)
+                    if !alwaysOpen { Icon(open ? "chevron-down" : "chevron-right", 13, p.textMuted.color) }
                     Text(L10n.taskViewCompleted).font(.web(13.5, 650)).foregroundStyle(p.text.color)
                     Text("\(tasks.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
                     Spacer(minLength: 0)
