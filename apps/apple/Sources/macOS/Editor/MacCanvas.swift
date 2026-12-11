@@ -688,6 +688,10 @@ final class MacCanvasView: NSView {
             guard let self, self.writeHost != nil else { return }
             self.beginEditing(box, at: point) { MediaHub.shared.upload(items, into: box) }
         }
+        view.onDropText = { [weak self] box, html, text, point in
+            guard let self, self.writeHost != nil else { return }
+            self.beginEditing(box, at: point) { [weak box] in box?.pasteDropped(html: html, text: text) }
+        }
         view.onCaretChange = { [weak self] box in
             guard let self, box === self.editing else { return }
             self.keepCaretVisible(box)
@@ -773,7 +777,12 @@ final class MacCanvasView: NSView {
 
     /// The box selected as a whole (click its top bar, or right-click it): the accent outline, and Delete, Cmd-C/X/V/D act on it.
     private var selected: String?
-    private var selectedIds: [String] { selected.map { [$0] } ?? [] }
+    /// Boxes Cmd-clicked besides `selected` (the web's box selection, audit #26): copy, cut, duplicate and delete take them all.
+    private var picked: [String] = []
+    private var selectedIds: [String] {
+        guard let selected else { return [] }
+        return picked.filter { $0 != selected && boxViews[$0] != nil } + [selected]
+    }
 
     /// Whether this person may edit the page (the web's `canEdit`): false for a workspace viewer, a View only notebook or a
     /// view-only page share. The page is then read only: no new boxes, no typing, moving, resizing, pasting or deleting (audit #2).
@@ -791,11 +800,12 @@ final class MacCanvasView: NSView {
     override var acceptsFirstResponder: Bool { selected != nil }
 
     private func applySelection() {
-        for (id, view) in boxViews { view.selectedBox = id == selected }
+        for (id, view) in boxViews { view.selectedBox = id == selected || (selected != nil && picked.contains(id)) }
     }
 
     private func select(_ id: String?) {
         if id != nil { stopEditing() }
+        picked = []
         selected = id
         applySelection()
         if id != nil {
@@ -1528,7 +1538,22 @@ final class MacCanvasView: NSView {
         dragging = false
         // A click on the move bar (no drag) selects the box, so it can be copied, cut, printed or deleted (the web's startDrag).
         if case let .move(id, _, _, _) = hit, !moved {
-            select(id)
+            if NSEvent.modifierFlags.contains(.command), let current = selected {
+                // Cmd-click adds the box to the selection or takes it out.
+                if id == current {
+                    let rest = picked.filter { $0 != id }
+                    selected = rest.last
+                    picked = Array(rest.dropLast())
+                } else if picked.contains(id) {
+                    picked.removeAll { $0 == id }
+                } else {
+                    picked.append(id)
+                }
+                applySelection()
+                if selected == nil, window?.firstResponder === self { window?.makeFirstResponder(nil) }
+            } else {
+                select(id)
+            }
             return
         }
         updateToolbar()
@@ -1727,6 +1752,7 @@ final class MacCanvasView: NSView {
             blockHandle.onBegan = { [weak self] in self?.blockBegan() }
             blockHandle.onMoved = { [weak self] p in self?.blockMoved(to: p) }
             blockHandle.onEnded = { [weak self] p in self?.blockEnded(at: p) }
+            blockHandle.onClick = { [weak self] in self?.blockClicked() }
             dropLine.wantsLayer = true
             dropLine.isHidden = true
             surface.addSubview(blockHandle)
@@ -1766,6 +1792,22 @@ final class MacCanvasView: NSView {
         dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
         dropLine.isHidden = false
         surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+    }
+
+    /// A click on the block handle (no drag): Turn into task, Add line below, Delete line for the caret's line (the web's block
+    /// menu, audit #31).
+    private func blockClicked() {
+        blockFrom = nil
+        blockHandle.alphaValue = 1
+        guard let box = editing, writeHost != nil else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(SurfaceMenuItem("Turn into task") { [weak box] in _ = box?.sendKey("Mod+Enter") })
+        menu.addItem(SurfaceMenuItem("Add line below") { [weak box] in box?.addLineBelow() })
+        menu.addItem(.separator())
+        menu.addItem(SurfaceMenuItem("Delete line") { [weak box] in box?.deleteCaretLine() })
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: blockHandle.bounds.maxY + 2), in: blockHandle)
+        updateBlockHandle()
     }
 
     private func blockEnded(at p: CGPoint) {
@@ -2211,6 +2253,9 @@ final class MacBlockHandle: NSView {
     var onBegan: (() -> Void)?
     var onMoved: ((CGPoint) -> Void)?
     var onEnded: ((CGPoint) -> Void)?
+    /// A click without a drag: the block menu (audit #31).
+    var onClick: (() -> Void)?
+    private var dragged = false
 
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -2229,9 +2274,11 @@ final class MacBlockHandle: NSView {
 
     private func point(_ e: NSEvent) -> CGPoint { superview?.convert(e.locationInWindow, from: nil) ?? .zero }
 
-    override func mouseDown(with event: NSEvent) { onBegan?() }
-    override func mouseDragged(with event: NSEvent) { onMoved?(point(event)) }
-    override func mouseUp(with event: NSEvent) { onEnded?(point(event)) }
+    override func mouseDown(with event: NSEvent) { dragged = false; onBegan?() }
+    override func mouseDragged(with event: NSEvent) { dragged = true; onMoved?(point(event)) }
+    override func mouseUp(with event: NSEvent) {
+        if dragged { onEnded?(point(event)) } else { onClick?() }
+    }
 }
 
 /// A menu item that runs a closure (the canvas's right-click menu).

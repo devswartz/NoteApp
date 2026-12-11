@@ -245,7 +245,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         isGrammarCheckingEnabled = false
         // Not the text view's own types: files and pictures dropped on the box are uploaded (below).
         unregisterDraggedTypes()
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.dropTypes)
         NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
         setAccessibilityIdentifier("box:\(boxId)")
         applyColors()
@@ -278,6 +278,16 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     /// The plain text drawn.
     var shownText: String { rendering.string.string }
+
+    // VoiceOver (audit #32): the box is named, and its task lines (drawn pictures) are read as "Task, done: title".
+    override func accessibilityLabel() -> String? { "Text box" }
+    override func accessibilityHelp() -> String? {
+        let lines = rendering.taskTitles.compactMap { t -> String? in
+            guard case let .shown(title, done, due) = tasks[t.id] else { return nil }
+            return "Task\(done ? ", done" : ""): \(title.isEmpty ? "Untitled" : title)" + (due.map { ", due \($0)" } ?? "")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: ". ")
+    }
 
     func tableState() -> TableState? { editor?.session.tableState() }
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
@@ -1538,6 +1548,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         return true
     }
 
+    /// The block menu's Add line below: an empty line after the caret's line.
+    func addLineBelow() {
+        guard editor != nil, isEditable else { return }
+        refocus()
+        super.doCommand(by: #selector(NSResponder.moveToEndOfParagraph(_:)))
+        sendKey("Enter")
+    }
+
+    /// The block menu's Delete line: the caret's line goes (picked, then deleted, as a picked line's Backspace).
+    func deleteCaretLine() {
+        guard editor != nil, isEditable else { return }
+        let offset = caretOffset
+        PagePicks.clearAll(self)
+        PagePicks.toggleLine(self, at: offset)
+        _ = PagePicks.handle("Backspace", in: self)
+    }
+
     // MARK: Keys
 
     /// A key chord for the engine (EDITOR.md 4 and 10.2). False when the engine didn't use it.
@@ -1725,17 +1752,45 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// the box uploads, so a drop still works after the box has been edited.
     override func updateDragTypeRegistration() {
         unregisterDraggedTypes()
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.dropTypes)
+    }
+
+    /// Files and pictures (uploaded), and text, HTML and web addresses from other apps (pasted where they land, audit #30).
+    static let dropTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff, .html, .string, .URL]
+
+    /// Text, HTML or a web address dropped on the box: (box, html, plain text, the drop point in the box).
+    var onDropText: ((MacBoxView, String, String, CGPoint) -> Void)?
+
+    private func droppedText(_ board: NSPasteboard) -> (html: String, text: String)? {
+        let html = board.string(forType: .html) ?? ""
+        var text = board.string(forType: .string) ?? ""
+        if text.isEmpty, let url = NSURL(from: board) as URL?, !url.isFileURL { text = url.absoluteString }
+        return html.isEmpty && text.isEmpty ? nil : (html, text)
+    }
+
+    /// Paste dropped text through the engine at the caret (the canvas has put it at the drop point).
+    func pasteDropped(html: String, text: String) {
+        guard editor != nil, isEditable else { return }
+        engine { _ = $0.paste(html: html, text: text) }
     }
 
     // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
     // dropped on the box are uploaded and inserted where they land.
-    private func takesDrop(_ sender: NSDraggingInfo) -> Bool { onDropMedia != nil && PlatformMedia.hasMedia(sender.draggingPasteboard) }
+    private func takesDrop(_ sender: NSDraggingInfo) -> Bool {
+        let board = sender.draggingPasteboard
+        if onDropMedia != nil, PlatformMedia.hasMedia(board) { return true }
+        return onDropText != nil && droppedText(board) != nil
+    }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { takesDrop(sender) }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard takesDrop(sender) else { return false }
+        let board = sender.draggingPasteboard
+        if !PlatformMedia.hasMedia(board), let t = droppedText(board) {
+            onDropText?(self, t.html, t.text, convert(sender.draggingLocation, from: nil))
+            return true
+        }
         let items = PlatformMedia.pasteboardFiles(sender.draggingPasteboard)
         guard !items.isEmpty else { return false }
         onDropMedia?(self, items, convert(sender.draggingLocation, from: nil))
