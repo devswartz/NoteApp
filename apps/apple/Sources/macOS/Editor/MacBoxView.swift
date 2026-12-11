@@ -262,6 +262,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
     func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+    func activeState() -> ViewActive? { editor?.session.viewRender().active }
 
     private var isFocused: Bool { window?.firstResponder === self }
 

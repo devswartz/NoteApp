@@ -11,20 +11,22 @@ struct TableRibbonGroup: View {
 
     var body: some View {
         RibbonSeparator(m: m)
-        // On a small window the group is the two most used buttons and the menu (which has the rest, with words).
-        if m.small {
-            RibbonButton(icon: "between-horizontal-end", m: m, help: "Insert row below") { focus.run("addRowAfter") }
-            RibbonButton(icon: "between-vertical-end", m: m, help: "Insert column right") { focus.run("addColumnAfter") }
-        } else {
-            RibbonButton(icon: "between-horizontal-start", m: m, help: "Insert row above") { focus.run("addRowBefore") }
-            RibbonButton(icon: "between-horizontal-end", m: m, help: "Insert row below") { focus.run("addRowAfter") }
-            RibbonButton(icon: "between-vertical-start", m: m, help: "Insert column left") { focus.run("addColumnBefore") }
-            RibbonButton(icon: "between-vertical-end", m: m, help: "Insert column right") { focus.run("addColumnAfter") }
-            RibbonButton(icon: "panel-top", m: m, help: "Header row", pressed: state.headerRow) { focus.run("toggleHeaderRow") }
-            RibbonButton(icon: "table-cells-merge", m: m, help: "Merge cells (select cells first)", enabled: state.canMerge) { focus.run("mergeCells") }
-            RibbonButton(icon: "table-cells-split", m: m, help: "Split cell", enabled: state.canSplit) { focus.run("splitCell") }
+        RibbonGroup(label: "Table", m: m, context: true) {
+            // On a small window the group is the two most used buttons and the menu (which has the rest, with words).
+            if m.small {
+                RibbonButton(icon: "between-horizontal-end", m: m, help: "Insert row below") { focus.run("addRowAfter") }
+                RibbonButton(icon: "between-vertical-end", m: m, help: "Insert column right") { focus.run("addColumnAfter") }
+            } else {
+                RibbonButton(icon: "between-horizontal-start", m: m, help: "Insert row above") { focus.run("addRowBefore") }
+                RibbonButton(icon: "between-horizontal-end", m: m, help: "Insert row below", text: "Row below", wide: true) { focus.run("addRowAfter") }
+                RibbonButton(icon: "between-vertical-start", m: m, help: "Insert column left") { focus.run("addColumnBefore") }
+                RibbonButton(icon: "between-vertical-end", m: m, help: "Insert column right", text: "Column right", wide: true) { focus.run("addColumnAfter") }
+                RibbonButton(icon: "panel-top", m: m, help: "Header row", pressed: state.headerRow) { focus.run("toggleHeaderRow") }
+                RibbonButton(icon: "table-cells-merge", m: m, help: "Merge cells (select cells first)", enabled: state.canMerge) { focus.run("mergeCells") }
+                RibbonButton(icon: "table-cells-split", m: m, help: "Split cell", enabled: state.canSplit) { focus.run("splitCell") }
+            }
+            RibbonButton(icon: "table", m: m, help: "Table", caret: true, anchor: "rb-table") { shell.menu = .tableMenu }
         }
-        RibbonButton(icon: "table", m: m, help: "Table", caret: true, anchor: "rb-table") { shell.menu = .tableMenu }
     }
 }
 
