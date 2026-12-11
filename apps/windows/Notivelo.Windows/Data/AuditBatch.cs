@@ -78,6 +78,16 @@ public static class AuditRules
 
     /// <summary>How many loaded notifications are read (the N of "Show read (N)").</summary>
     public static int ReadCount(IReadOnlyList<InboxItem> items) => items.Count(x => x.IsRead);
+    /// <summary>Dismiss one: it leaves the list, and the count drops if it was unread.</summary>
+    public static (IReadOnlyList<InboxItem> Items, int Unread) Dismiss(IReadOnlyList<InboxItem> items, int unread, string id)
+    {
+        var n = items.FirstOrDefault(x => x.Id == id);
+        if (n is null) return (items, unread);
+        return (items.Where(x => x.Id != id).ToList(), n.IsRead ? unread : Math.Max(0, unread - 1));
+    }
+
+    /// <summary>"Clear read": only the unread ones stay.</summary>
+    public static IReadOnlyList<InboxItem> ClearRead(IReadOnlyList<InboxItem> items) => items.Where(x => !x.IsRead).ToList();
 
     /// <summary>Older items joined below the loaded ones, none twice.</summary>
     public static IReadOnlyList<InboxItem> Append(IReadOnlyList<InboxItem> have, IReadOnlyList<InboxItem> more)

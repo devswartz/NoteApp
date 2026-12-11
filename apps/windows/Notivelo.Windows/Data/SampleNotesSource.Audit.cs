@@ -83,6 +83,8 @@ public sealed partial class SampleNotesSource
     }
 
     public Tsk MarkAllNotificationsRead() { _inbox = Inbox.Select(i => i with { IsRead = true }).ToList(); return Tsk.CompletedTask; }
+    public Tsk DismissNotification(string id) { Inbox.RemoveAll(i => i.Id == id); return Tsk.CompletedTask; }
+    public Tsk ClearReadNotifications() { Inbox.RemoveAll(i => i.IsRead); return Tsk.CompletedTask; }
 
     // ---- public share link (in memory per page; the address is a sample one, never a real link) ----
     private readonly Dictionary<string, string> _links = new();

@@ -49,6 +49,8 @@ internal sealed partial class CoreNotesSource
     public string? MentionMarkerKey => UserId is { Length: > 0 } id ? Notivelo.Windows.Text.MentionCatchUpRules.MarkerKey(_session.ServerUrl, id) : null;
 
     public async Task MarkAllNotificationsRead() { try { await _session.CallAsync(c => { c.MarkAllNotificationsRead(); return 0; }); } catch (Exception) { } }
+    public async Task DismissNotification(string id) { try { await _session.CallAsync(c => { c.DismissNotification(id); return 0; }); } catch (Exception) { } }
+    public async Task ClearReadNotifications() { try { await _session.CallAsync(c => { c.ClearReadNotifications(); return 0; }); } catch (Exception) { } }
 
     // ---- save state ----
 

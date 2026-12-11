@@ -356,6 +356,10 @@ public interface INotesSource
         var m = await MentionCatchUp(mentionsSeenAfter);
         return m is null ? null : new Notivelo.Windows.Text.ReturnSummaryInfo(Notivelo.Windows.Text.MentionCatchUpRules.Text(m), m, 0, 0, 0, Notivelo.Windows.Text.BellTabKind.ForYou);
     }
+    /// <summary>Take one out of the inbox on every device.</summary>
+    Task DismissNotification(string id) => Task.CompletedTask;
+    /// <summary>Take every read one out of the inbox ("Clear read").</summary>
+    Task ClearReadNotifications() => Task.CompletedTask;
     /// <summary>The page bar's save state as last read; <see cref="RefreshSaveState"/> reads it again (a cheap call).</summary>
     SaveState SaveState => SaveState.Saved;
     Task RefreshSaveState() => Task.CompletedTask;

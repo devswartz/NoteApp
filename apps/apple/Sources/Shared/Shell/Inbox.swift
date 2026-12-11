@@ -98,6 +98,22 @@ final class InboxModel {
         session.call({ try $0.markAllNotificationsRead() }) { _ in }
     }
 
+    /// Dismiss one: it leaves the inbox here and, once the server has it, on every device.
+    func dismiss(_ id: String, _ session: SessionModel) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        if !items[i].isRead { unread = max(0, unread - 1) }
+        items.remove(at: i)
+        guard !session.preview else { return }
+        session.call({ try $0.dismissNotification(id: id) }) { _ in }
+    }
+
+    /// "Clear read": dismiss every read one; the unread stay.
+    func clearRead(_ session: SessionModel) {
+        items.removeAll { $0.isRead }
+        guard !session.preview else { return }
+        session.call({ try $0.clearReadNotifications() }) { _ in }
+    }
+
     /// Open what a notification is about (its task, else its page), and mark it read.
     func open(_ n: AppNotification, _ session: SessionModel, _ shell: Shell) {
         markRead(n.id, session)
@@ -171,7 +187,8 @@ struct BellButton: View {
     }
 }
 
-/// The inbox popover (a bottom sheet on the phone): title, "Mark all read", the list, an empty note.
+/// The inbox popover (a bottom sheet on the phone): title, "Mark all read" and "Clear read", the list, an empty note. A row is
+/// dismissed by swiping it left (touch), its x (Mac, on hover) or its context menu (long-press or right-click).
 struct InboxCard: View {
     let palette: Palette
     let width: CGFloat
@@ -200,6 +217,14 @@ struct InboxCard: View {
                         .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                }
+                if !onCatchUp, inbox.items.contains(where: \.isRead) {
+                    Button { inbox.clearRead(session) } label: {
+                        Text(L10n.inboxClearRead).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                            .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
+                    }
+                    .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .accessibilityIdentifier("inbox-clear-read")
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -291,17 +316,25 @@ struct InboxRowView: View {
     var body: some View {
         let p = palette
         let unread = !n.isRead
-        SwipeRow(left: .init(label: L10n.inboxMarkRead, icon: "check", run: { inbox.markRead(n.id, session) }), disabled: !unread) {
+        // Touch: swipe right marks read, swipe left dismisses. Pointer: × marks read, the trash button dismisses.
+        SwipeRow(
+            right: unread ? .init(label: L10n.inboxMarkRead, icon: "check", success: true, run: { inbox.markRead(n.id, session) }) : nil,
+            left: .init(label: L10n.inboxDismiss, icon: "trash", destructive: true, run: { inbox.dismiss(n.id, session) })
+        ) {
             button(p)
                 .onHover { hover = $0 }
                 .overlay(alignment: .topTrailing) {
-                    if unread {
-                        CatchUpXButton(palette: p, icon: "x", label: L10n.inboxMarkRead, shown: hover) { inbox.markRead(n.id, session) }
-                            .padding(4)
+                    HStack(spacing: 0) {
+                        if unread {
+                            CatchUpXButton(palette: p, icon: "x", label: L10n.inboxMarkRead, shown: hover) { inbox.markRead(n.id, session) }
+                        }
+                        CatchUpXButton(palette: p, icon: "trash", label: L10n.inboxDismiss, shown: hover) { inbox.dismiss(n.id, session) }
                     }
+                    .padding(4)
                 }
         }
-        .accessibilityAction(named: L10n.inboxMarkRead) { inbox.markRead(n.id, session) }
+        .accessibilityAction(named: L10n.inboxMarkRead) { if unread { inbox.markRead(n.id, session) } }
+        .accessibilityAction(named: L10n.inboxDismiss) { inbox.dismiss(n.id, session) }
     }
 
     private func button(_ p: Palette) -> some View {
@@ -327,11 +360,17 @@ struct InboxRowView: View {
                         .accessibilityLabel("unread")
                 }
             }
-            .padding(8).padding(.trailing, n.isRead ? 0 : 24)
+            .padding(8).padding(.trailing, n.isRead ? 32 : 60)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgHover.color))
+        .contextMenu {
+            if !n.isRead {
+                Button(L10n.inboxMarkRead) { inbox.markRead(n.id, session) }
+            }
+            Button(L10n.inboxDismiss) { inbox.dismiss(n.id, session) }
+        }
     }
 }
 

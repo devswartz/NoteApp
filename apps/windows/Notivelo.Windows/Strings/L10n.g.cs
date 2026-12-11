@@ -59,6 +59,8 @@ public static class L10n
     public static string CheckEmailResent(object email) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_resent", "We sent a new code and link to {0}. Older ones no longer work."), email);
     public static string CheckEmailSent(object email, object appName) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_sent", "We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}."), email, appName);
     public static string InboxAllCaughtUp => Get("inbox_allCaughtUp", "You’re all caught up.");
+    public static string InboxClearRead => Get("inbox_clearRead", "Clear read");
+    public static string InboxDismiss => Get("inbox_dismiss", "Dismiss");
     public static string InboxHideRead => Get("inbox_hideRead", "Hide read");
     public static string InboxMarkAllRead => Get("inbox_markAllRead", "Mark all read");
     public static string InboxMarkRead => Get("inbox_markRead", "Mark read");
