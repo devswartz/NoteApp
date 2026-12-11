@@ -38,6 +38,14 @@ class TreeDragState(private val slopPx: Float = 12f) {
     var index: TreeIndex? = null
     var onMove: (TreeMove) -> Unit = {}
 
+    /** The Favourites heading (root bounds): a page let go over it becomes a favourite (NotesPanel.tsx `Group dropTarget`). */
+    private var favourites: Rect? = null
+    var overFavourites by mutableStateOf(false)
+        private set
+    var onFavourite: (String) -> Unit = {}
+
+    fun registerFavourites(r: Rect?) { favourites = r }
+
     private fun key(kind: NodeKind, id: String) = "${kind.name}:$id"
 
     fun register(kind: NodeKind, id: String, r: Rect) { bounds[key(kind, id)] = r }
@@ -61,6 +69,12 @@ class TreeDragState(private val slopPx: Float = 12f) {
 
     private fun update() {
         val (dk, did) = dragging ?: return
+        val fav = favourites
+        overFavourites = dk == NodeKind.Page && fav != null && pointerY >= fav.top && pointerY < fav.bottom
+        if (overFavourites) {
+            hit = null
+            return
+        }
         val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) }
         hit = over?.let {
             val kind = NodeKind.valueOf(it.key.substringBefore(':'))
@@ -74,13 +88,15 @@ class TreeDragState(private val slopPx: Float = 12f) {
         val h = hit
         val idx = index
         val wasMoved = moved
+        val toFavourites = overFavourites && dk == NodeKind.Page
         cancel()
         if (!wasMoved) { onTap(); return }
+        if (toFavourites) { onFavourite(did); return }
         if (h == null || idx == null) return
         TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
     }
 
-    fun cancel() { dragging = null; hit = null; moved = false }
+    fun cancel() { dragging = null; hit = null; moved = false; overFavourites = false }
 }
 
 /** Makes a row a drag source and a drop target; [onMenu] runs when it is long-pressed without moving. */

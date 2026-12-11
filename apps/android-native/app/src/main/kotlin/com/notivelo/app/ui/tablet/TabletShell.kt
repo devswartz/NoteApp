@@ -100,6 +100,8 @@ fun TabletShell(
                 Box(Modifier.focusRequester(regions[1]).focusGroup()) { Rail(state, actions, sidebarOpen, onSidebarChange, notYet) }
                 // Settings below 1100 dp gets the room the notes tree would take (the web's settings page has no tree).
                 val roomForSettings = state.settings != null && width < 1100.dp
+                // From 1200 dp the selected section's pages get their own panel (Settings > Appearance can turn it off).
+                val pagesPanel = sidebarOpen && !roomForSettings && index != null && PagesPanelRules.shows(state, width, shellUi.pagesPanel)
                 if (sidebarOpen && !roomForSettings) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
                         Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
@@ -110,12 +112,13 @@ fun TabletShell(
                             com.notivelo.app.ui.calendar.CalendarPanel(state, actions)
                         }
                     } else {
-                        TabletSidebar(state, index, actions, notYet)
+                        TabletSidebar(state, index, actions, notYet, pagesInTree = !pagesPanel)
                     }
                     SidebarResizer(sidebarWidth, Modifier.align(Alignment.CenterEnd))
                 }
+                if (pagesPanel && index != null) Box(Modifier.width(PagesPanelRules.WIDTH).fillMaxHeight()) { PagesPanel(state, index, actions) }
                 Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
-                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen && !roomForSettings, notYet)
+                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen && !roomForSettings, notYet, if (pagesPanel) PagesPanelRules.WIDTH else 0.dp)
                 }
             }
         }
@@ -289,6 +292,8 @@ private fun TabletMain(
     width: Dp,
     sidebarOpen: Boolean,
     onNotYet: (String) -> Unit,
+    /** The pages panel's width when it shows. */
+    panelWidth: Dp = 0.dp,
 ) {
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
@@ -302,7 +307,7 @@ private fun TabletMain(
             EmptySection(section, if (state.canEditNotebook(section.notebookId)) ({ _: String -> actions.pages.newPage(section.id) }) else null)
         else -> {
             // 64 rail + 216 sidebar (when open) + 1 border = 281
-            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp)
+            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp) - panelWidth
             NotesOverview(index, mainWidth, actions)
         }
     }

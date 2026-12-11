@@ -87,6 +87,10 @@ fun SectionTree(
     onPage: (PageMeta) -> Unit,
     onNotYet: (String) -> Unit,
     canEdit: Boolean = true,
+    /** False while the separate pages panel lists the pages (ui/tablet/PagesPanel.kt): sections only here. */
+    pagesInTree: Boolean = true,
+    /** The sidebar's drag (shared with the Favourites heading, a drop target); none: the tree's own. */
+    dragState: TreeDragState? = null,
 ) {
     val collapsed = remember(notebook.id) { mutableStateMapOf<String, Boolean>() }
     // The page open in each section: a tap on the section opens it again (else its first page, else the section).
@@ -98,7 +102,8 @@ fun SectionTree(
     }
     // Drag to reorder (row 83): a long press picks a row up, letting go makes the Move dialog's move at that place.
     val pages = LocalPageActions.current.pages
-    val drag = remember { TreeDragState() }
+    val ownDrag = remember { TreeDragState() }
+    val drag = dragState ?: ownDrag
     drag.index = index
     drag.onMove = { m ->
         when (m) {
@@ -108,7 +113,7 @@ fun SectionTree(
     }
     Column {
         for (section in index.sections(notebook)) {
-            SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit)
+            SectionNode(index, section, 0, collapsed, if (canEdit) drag else null, selectedSectionId, selectedPageId, taskCounts, metrics, openSection, onPage, onNotYet, canEdit, pagesInTree)
         }
     }
 }
@@ -128,13 +133,15 @@ private fun SectionNode(
     onPage: (PageMeta) -> Unit,
     onNotYet: (String) -> Unit,
     canEdit: Boolean,
+    pagesInTree: Boolean,
 ) {
     val p = pal()
     val edits = LocalPageActions.current.pages
     val children = index.sections(section)
-    val pages = index.pages(section)
+    val pages = if (pagesInTree) index.pages(section) else emptyList()
     val isCollapsed = collapsed[section.id] == true
-    val selected = section.id == selectedSectionId && selectedPageId == null
+    // With the pages panel the open page's section stays selected (its pages are listed next to it).
+    val selected = section.id == selectedSectionId && (selectedPageId == null || !pagesInTree)
     val leaf = children.isEmpty() && pages.isEmpty()
     Row(
         Modifier
@@ -184,12 +191,12 @@ private fun SectionNode(
             Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
             Column(Modifier.padding(start = 4.dp).fillMaxWidth()) {
                 for (child in children) {
-                    SectionNode(index, child, depth + 1, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet, canEdit)
+                    SectionNode(index, child, depth + 1, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet, canEdit, pagesInTree)
                 }
                 for (page in pages) {
                     PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet, drag)
                 }
-                if (leaf && canEdit) {
+                if (leaf && canEdit && pagesInTree) {
                     NewPageRow(depth, metrics) { edits.newPage(section.id) }
                 }
             }

@@ -54,7 +54,7 @@ import com.notivelo.core.Section
 
 /** The one sidebar panel (216 dp): notebook picker, RECENT, SECTIONS with the pages folded into the tree. */
 @Composable
-fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onNotYet: (String) -> Unit) {
+fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onNotYet: (String) -> Unit, pagesInTree: Boolean = true) {
     val p = pal()
     val notebook = index?.resolveNotebook(state.notebookId)
     Column(
@@ -83,7 +83,9 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(3.dp))
-                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet) { actions.openPage(it.id) }
+                // One drag for the tree and the Favourites heading (a page dropped on it becomes a favourite).
+                val treeDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet, drag = treeDrag) { actions.openPage(it.id) }
                 com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, false)
                 Spacer(Modifier.height(12.dp))
                 // Viewers can't add sections (notesRows.tsx): no "+" for them, and no New page rows or dragging in the tree.
@@ -111,6 +113,8 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                         onPage = { actions.openPage(it.id) },
                         onNotYet = onNotYet,
                         canEdit = canEdit,
+                        pagesInTree = pagesInTree,
+                        dragState = treeDrag,
                     )
                 }
             }

@@ -88,7 +88,9 @@ fun PhoneDrawer(
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet, onClose)
                 Spacer(Modifier.height(5.dp))
-                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
+                // One drag for the tree and the Favourites heading (a page dropped on it becomes a favourite).
+                val treeDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone, drag = treeDrag) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
                 // Viewers can't add sections (notesRows.tsx): no "+" for them, and no New page rows or dragging in the tree.
                 val canEdit = state.canEditNotebook(notebook.id)
@@ -103,6 +105,7 @@ fun PhoneDrawer(
                         onPage = { actions.openPage(it.id); onClose() },
                         onNotYet = onNotYet,
                         canEdit = canEdit,
+                        dragState = treeDrag,
                     )
                 }
             }
