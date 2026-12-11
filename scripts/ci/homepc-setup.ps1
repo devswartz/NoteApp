@@ -1,0 +1,176 @@
+<#
+.SYNOPSIS
+  One-time setup of homepc as a Notivelo build/test machine: SSH server for remote builds from workpc,
+  "require sign-in on wake = Never", and a GitHub Actions self-hosted runner named "homepc".
+
+.DESCRIPTION
+  Run ON homepc, signed in as the account that will build (Devon), in an ELEVATED Windows PowerShell
+  ("Run as administrator"; it is the same account, just elevated):
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\homepc-setup.ps1
+
+  What it does (each step is idempotent, so it can be re-run):
+    1. OpenSSH server: installs the Windows capability, sshd automatic + started.
+    2. Firewall: the stock "OpenSSH-Server-In-TCP" rule (any address) is disabled; a rule "nvbuild-sshd"
+       allows TCP 22 only from 192.168.12.0/24 (home LAN) and 100.64.0.0/10 (Tailscale).
+    3. sshd_config: PasswordAuthentication no, PubkeyAuthentication yes (key-only).
+    4. Authorised key: workpc's build key (id_ed25519_nvbuild) goes into
+       C:\ProgramData\ssh\administrators_authorized_keys (account is an admin), ACL SYSTEM + Administrators
+       only; for a non-admin account into %USERPROFILE%\.ssh\authorized_keys instead.
+    5. Power: "require sign-in on wake" = Never (CONSOLELOCK 0, AC and DC) on the active power plan.
+       Sleep is NOT changed: homepc sleeps on its own; the CI router wakes it.
+    6. Long paths: LongPathsEnabled=1 and git core.longpaths=true.
+    7. GitHub Actions runner "homepc" (labels self-hosted,Windows,X64; never notivelo-win: the router on
+       CT105 moves that label) in C:\actions-runner, started by the Task Scheduler task "notivelo-runner"
+       at log on (interactive, not elevated, below-normal priority) so FlaUI tests see the desktop.
+       Needs `gh` signed in (gh auth status) or -RegistrationToken. The token is never printed.
+    8. Prints a toolchain check (git, rustup targets, .NET 8 SDK, VS C++ x64 tools, Windows SDK).
+       Nothing is installed for the toolchain; missing pieces are listed.
+
+  -SkipRunner / -SkipSsh skip those parts. Docs: docs/ci/local-runners.md.
+#>
+[CmdletBinding()]
+param(
+  [string[]]$PublicKey = @('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIALjKCooINks2UJ6gDtqY+LdDyEnqb8SRBNCYw6ARVQ/ nvbuild@workpc'),
+  [string]$RunnerName = 'homepc',
+  [string]$RunnerDir = 'C:\actions-runner',
+  [string]$RegistrationToken,
+  [switch]$SkipSsh,
+  [switch]$SkipRunner
+)
+$ErrorActionPreference = 'Stop'
+function Step([string]$m) { Write-Host "`n== $m" -ForegroundColor Cyan }
+function Ok([string]$m) { Write-Host "   ok: $m" }
+function Warn([string]$m) { Write-Host "   WARNING: $m" -ForegroundColor Yellow }
+
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$isElevated = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isElevated) { throw 'Run this in an elevated PowerShell (Run as administrator), signed in as the build account.' }
+$user = $me.Name   # DOMAIN\user of the signed-in account (elevation keeps the same account)
+
+# Is the account in the local Administrators group (directly or through a group)? Then sshd uses
+# administrators_authorized_keys, not the user's own authorized_keys.
+$adminSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')
+$userIsAdmin = @($me.Groups | Where-Object { $_.Value -eq $adminSid.Value }).Count -gt 0
+
+if (-not $SkipSsh) {
+  Step 'OpenSSH server'
+  $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
+  if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null; Ok 'installed' } else { Ok 'already installed' }
+  Set-Service -Name sshd -StartupType Automatic
+  Start-Service sshd   # the first start writes C:\ProgramData\ssh\sshd_config and the host keys
+  Ok 'sshd automatic and running'
+
+  Step 'Firewall: TCP 22 from 192.168.12.0/24 and 100.64.0.0/10 only'
+  Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Disable-NetFirewallRule
+  Get-NetFirewallRule -Name 'nvbuild-sshd' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  New-NetFirewallRule -Name 'nvbuild-sshd' -DisplayName 'OpenSSH Server (nvbuild: LAN + Tailscale only)' -Direction Inbound `
+    -Protocol TCP -LocalPort 22 -RemoteAddress '192.168.12.0/24', '100.64.0.0/10' -Action Allow -Profile Any | Out-Null
+  Ok 'rule nvbuild-sshd; stock OpenSSH-Server-In-TCP disabled'
+
+  Step 'sshd_config: key-only'
+  $cfg = 'C:\ProgramData\ssh\sshd_config'
+  $lines = Get-Content $cfg
+  $lines = $lines | Where-Object { $_ -notmatch '^\s*#?\s*(PasswordAuthentication|PubkeyAuthentication)\s' }
+  # Global options must come before any Match block: put them at the top.
+  $lines = @('# nvbuild (scripts/ci/homepc-setup.ps1): keys only', 'PubkeyAuthentication yes', 'PasswordAuthentication no') + $lines
+  Set-Content -Path $cfg -Value $lines -Encoding ascii
+  Restart-Service sshd
+  Ok 'PasswordAuthentication no, PubkeyAuthentication yes; sshd restarted'
+
+  Step 'Authorised key for remote builds'
+  if ($userIsAdmin) {
+    $keys = 'C:\ProgramData\ssh\administrators_authorized_keys'
+  } else {
+    $keys = Join-Path $env:USERPROFILE '.ssh\authorized_keys'
+    New-Item -ItemType Directory -Force (Split-Path $keys) | Out-Null
+  }
+  $have = if (Test-Path $keys) { @(Get-Content $keys) } else { @() }
+  foreach ($k in $PublicKey) { if ($have -notcontains $k) { $have += $k } }
+  Set-Content -Path $keys -Value $have -Encoding ascii
+  if ($userIsAdmin) {
+    & icacls.exe $keys /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' | Out-Null      # SYSTEM, Administrators only
+  } else {
+    & icacls.exe $keys /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' /grant "$($user):F" | Out-Null
+  }
+  if ($LASTEXITCODE -ne 0) { throw "icacls failed on $keys" }
+  Ok "$keys ($($PublicKey.Count) key(s))"
+}
+
+Step 'Power: require sign-in on wake = Never'
+& powercfg.exe /SETACVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
+& powercfg.exe /SETDCVALUEINDEX SCHEME_CURRENT SUB_NONE CONSOLELOCK 0
+& powercfg.exe /SETACTIVE SCHEME_CURRENT
+Ok 'CONSOLELOCK 0 (AC/DC); sleep settings unchanged'
+Warn 'Also check Settings > Accounts > Sign-in options > "If you have been away" = Never, and no screen saver with "On resume, display logon screen": FlaUI tests need an unlocked desktop.'
+
+Step 'Long paths'
+New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
+& git config --global core.longpaths true
+Ok 'LongPathsEnabled=1, git core.longpaths=true'
+
+if (-not $SkipRunner) {
+  Step "GitHub Actions runner '$RunnerName'"
+  if (-not (Test-Path "$RunnerDir\config.cmd")) {
+    $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/actions/runner/releases/latest' -Headers @{ 'User-Agent' = 'nvbuild-setup' }
+    $asset = $rel.assets | Where-Object { $_.name -match '^actions-runner-win-x64-.*\.zip$' } | Select-Object -First 1
+    $m = [regex]::Match($rel.body, 'actions-runner-win-x64-[0-9.]+\.zip\s*<!-- BEGIN SHA win-x64 -->([0-9a-f]{64})')
+    if (-not $asset -or -not $m.Success) { throw 'could not find the runner zip or its SHA256 in the release notes' }
+    $dl = Join-Path $env:TEMP "nvbuild-runner-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+    New-Item -ItemType Directory -Force $dl | Out-Null
+    $zip = Join-Path $dl $asset.name
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
+    $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    if ($sha -ne $m.Groups[1].Value) { throw "SHA256 mismatch for $($asset.name): got $sha, release notes say $($m.Groups[1].Value)" }
+    Ok "$($asset.name) SHA256 verified"
+    New-Item -ItemType Directory -Force $RunnerDir | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $RunnerDir)
+    Remove-Item -Recurse -Force $dl
+  } else { Ok "$RunnerDir already has the runner" }
+  # The runner runs un-elevated as $user: give that account full control of its folder.
+  & icacls.exe $RunnerDir /grant "$($user):(OI)(CI)F" /T /Q | Out-Null
+
+  if (-not (Test-Path "$RunnerDir\.runner")) {
+    $tok = $RegistrationToken
+    if (-not $tok) { $tok = & gh api -X POST repos/devswartz/NoteApp/actions/runners/registration-token --jq .token }
+    if (-not $tok) { throw 'no registration token: sign in with `gh auth login` or pass -RegistrationToken' }
+    Push-Location $RunnerDir
+    try {
+      & .\config.cmd --unattended --url https://github.com/devswartz/NoteApp --token $tok --name $RunnerName --labels 'self-hosted,Windows,X64' --work _work --replace |
+        ForEach-Object { if ($_ -notmatch [regex]::Escape($tok)) { $_ } }
+      if ($LASTEXITCODE -ne 0) { throw "config.cmd exited with $LASTEXITCODE" }
+    } finally { Pop-Location; Remove-Variable tok }
+    & icacls.exe $RunnerDir /grant "$($user):(OI)(CI)F" /T /Q | Out-Null
+    Ok "registered as $RunnerName"
+  } else { Ok 'already configured (.runner exists)' }
+
+  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c start `"`" /belownormal $RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
+  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+  $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+  $settings = New-ScheduledTaskSettingsSet -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName 'notivelo-runner' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force `
+    -Description "Notivelo GitHub Actions self-hosted runner ($RunnerName), interactive so FlaUI sees the desktop" | Out-Null
+  if (-not (Get-Process Runner.Listener -ErrorAction SilentlyContinue)) { Start-ScheduledTask -TaskName 'notivelo-runner'; Ok 'task notivelo-runner registered and started' }
+  else { Ok 'task notivelo-runner registered (runner already running)' }
+}
+
+Step 'Toolchain check (nothing installed)'
+$missing = @()
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) { $missing += 'git' }
+if (Get-Command rustup -ErrorAction SilentlyContinue) {
+  $t = & rustup target list --installed
+  if ($t -notcontains 'x86_64-pc-windows-msvc') { $missing += 'rustup target x86_64-pc-windows-msvc' }
+} else { $missing += 'rustup (Rust 1.99.1, target x86_64-pc-windows-msvc)' }
+if (-not (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue)) { Warn 'uniffi-bindgen-cs not installed: remote-build.ps1 installs it on first use (cargo install)' }
+if (-not ((& dotnet --list-sdks 2>$null) -match '^8\.')) { $missing += '.NET 8 SDK' }
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path $vswhere) -or -not (& $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)) { $missing += 'VS Build Tools: C++ x64/x86 tools (Microsoft.VisualStudio.Component.VC.Tools.x86.x64)' }
+if (-not (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.2*\x64\makeappx.exe" -ErrorAction SilentlyContinue)) { $missing += 'Windows 11 SDK (10.0.22621 or 26100)' }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Warn 'node not found: third-party notices are skipped in remote builds' }
+if ($missing) { $missing | ForEach-Object { Warn "missing: $_" } } else { Ok 'git, rustup x64, .NET 8, VC x64 tools, Windows SDK present' }
+
+Step 'Done'
+Write-Host "   SSH login for remote builds: $($env:USERNAME)   (set NV_BUILD_SSH_USER to this on workpc if it differs)"
+Write-Host "   Test from workpc:  ssh -i ~/.ssh/id_ed25519_nvbuild $($env:USERNAME)@100.95.55.91 hostname"

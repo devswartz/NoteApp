@@ -1,0 +1,116 @@
+# Local runners: workpc and homepc
+
+Two of Devon's PCs build and test the Windows app, so CI and workers don't wait for hosted
+`windows-latest` runners and FlaUI tests run on a real desktop:
+
+| PC | Role | Tailscale IP | SSH server | Actions runner |
+|---|---|---|---|---|
+| **workpc** (Work PC, Windows name `ENGINEER20`, signs in as domain user `pr\devon`, not a local admin) | Workers run here. Always on, always signed in, never sleeps. | 100.108.132.36 | **no** (no admin rights; not needed) | `workpc`, id 21 |
+| **homepc** | Builds when Devon is away from home. Sleeps on its own; the CI router wakes it. | 100.95.55.91 | yes, key-only | `homepc` (after `scripts/ci/homepc-setup.ps1`) |
+
+Both are **x64 only**. arm64 builds (they need the MSVC ARM64 tools, which workpc doesn't have) stay
+on hosted CI (`windows.yml`) or homepc.
+
+## CI router
+
+Runs on the homelab (192.168.12.191, port 8991; reachable from workpc through Tailscale subnet routes,
+`tailscale set --accept-routes`, already on):
+
+- `GET http://192.168.12.191:8991/ci/target` returns
+  `{"target":"homepc"|"workpc","reason":"...","location":"...","awake":{"homepc":bool,"workpc":bool},"updated":"..."}`.
+  The target is the PC Devon is **not** using (Devon not home: homepc; Devon home: workpc).
+- `POST /ci/wake?target=homepc` wakes it and waits up to 120 s; 429 if called again within 60 s;
+  `&dry=1` tests it.
+- `GET /healthz` returns `{"ok": true}`.
+- The router also moves the `notivelo-win` runner label to the chosen runner **by name**, so the
+  runner names must stay exactly `workpc` and `homepc`, and nobody else adds that label.
+
+## The Actions runners
+
+Not a Windows service: a service runs in session 0 without a desktop, and FlaUI needs one. Instead:
+
+- `C:\actions-runner` (actions-runner-win-x64, SHA256 checked against the release notes), registered
+  with `--name <pc> --labels self-hosted,Windows,X64 --work _work --replace`.
+- Task Scheduler task **`notivelo-runner`**: at log on of the user, "Run only when user is logged on",
+  not elevated, action `cmd /c start "" /belownormal C:\actions-runner\run.cmd`, restart on failure
+  every minute. Below-normal priority keeps the PC responsive while a job runs.
+  (The `start` returns at once, so "restart on failure" only covers a failed launch; `run.cmd` itself
+  restarts the listener after updates. If the runner is gone, run the task again:
+  `schtasks /run /tn notivelo-runner`.)
+- Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
+- Workflows don't target these runners yet. When they do, a job uses `runs-on: [self-hosted, notivelo-win]`.
+
+workpc toolchain (checked 2026-12-11): git 2.54 (core.longpaths true, LongPathsEnabled=1), rustup with
+Rust 1.99.1 and the x64/arm64 Windows targets, uniffi-bindgen-cs, .NET SDK 8.0.428 (+10.0),
+Visual Studio Community 2026 (18.10) with C++ x64 tools, Windows 10/11 SDKs (22621, 26100; makeappx and
+signtool), node 24. No MSVC ARM64 tools (needs admin; arm64 stays off this PC). Power settings are
+untouched (the PC never sleeps).
+
+### homepc setup
+
+On homepc, signed in as Devon, in an elevated PowerShell:
+
+```powershell
+git clone https://github.com/devswartz/NoteApp.git C:\nv-build\NoteApp   # or any checkout with this file
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\nv-build\NoteApp\scripts\ci\homepc-setup.ps1
+```
+
+It installs and starts sshd (key-only, firewall TCP 22 from 192.168.12.0/24 and 100.64.0.0/10 only),
+puts workpc's build key into `C:\ProgramData\ssh\administrators_authorized_keys` (ACL SYSTEM +
+Administrators), sets "require sign-in on wake" to Never, enables long paths, registers the runner
+`homepc` with the same task, and lists any missing toolchain pieces. It needs `gh` signed in for the
+registration token (or `-RegistrationToken`). It prints the SSH login name; if it isn't the same as
+the user name on workpc, set `NV_BUILD_SSH_USER` on workpc.
+
+## scripts/remote-build.ps1
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/remote-build.ps1 <build|unit|ui> [branch] [-Filter <dotnet test filter>] [-Target homepc|workpc|local]
+```
+
+| Mode | What runs (Release, x64) |
+|---|---|
+| `build` | `nv_core.dll` + C# bindings (`crates/nv-core/build-windows.sh`, x64 only) when `crates/`, `Cargo.toml` or `Cargo.lock` changed; restore + third-party notices; `dotnet build` of `Notivelo.Windows.csproj -p:Platform=x64` |
+| `unit` | the core as above; `dotnet test` of `Notivelo.Windows.Tests` and of the core's `Notivelo.Core.Tests` (corpus) |
+| `ui` | the core; app built unpackaged into `out-ui`; FlaUI tests `Notivelo.Windows.UiTests` (without LookShots unless `-Filter` says otherwise), screenshots of failures in `uitest-shots` |
+
+Flow:
+
+1. Asks the router (`NV_CI_TARGET_URL`, default `http://192.168.12.191:8991/ci/target`) for the target.
+   Router down: builds here.
+2. Target is this PC: runs here. Without `[branch]` that is your own checkout as it is (uncommitted
+   changes included); with `[branch]` it builds `origin/<branch>` in `C:\nv-build\NoteApp`.
+3. Otherwise (in practice: on workpc, target homepc): if homepc is asleep it calls `POST /ci/wake` and
+   waits for port 22. If the target has no SSH (e.g. workpc, or homepc before its setup), it builds here.
+4. Without `[branch]` it pushes your committed `HEAD` to a throwaway ref
+   `refs/nvbuild/<user>-<short-sha>` (warns about uncommitted changes, which are not included).
+   It is deliberately **not** under `refs/heads/`: a new branch would start `rust.yml`,
+   `windows-core.yml` and `android-core.yml` on GitHub. With `[branch]` nothing is pushed.
+5. Copies itself to `C:\nv-build\remote-build.ps1` on the target (scp), then runs it over SSH
+   (`ssh -i ~/.ssh/id_ed25519_nvbuild <NV_BUILD_SSH_USER>@<tailscale ip>`). There it clones
+   `C:\nv-build\NoteApp` if missing, fetches the ref, checks it out detached, `git clean -fd`
+   (target/, bin/, obj/ stay as caches), and runs the mode, streaming the output. One build per PC at a
+   time (a lock file `C:\nv-build\NoteApp.lock`; a second one waits).
+6. `ui` over SSH: SSH sessions have no desktop, so the script runs the UI tests as a one-shot
+   scheduled task in the user's interactive session and streams its log. Devon's account must be
+   signed in there with the desktop unlocked (homepc: sign-in on wake = Never; check the screen-saver
+   lock too).
+7. Deletes the throwaway ref and exits with the remote exit code.
+
+Environment variables: `NV_CI_TARGET_URL`, `NV_CI_TARGET` (skip the router), `NV_BUILD_SSH_USER`,
+`NV_BUILD_HOST_HOMEPC` / `NV_BUILD_HOST_WORKPC` (IPs), `NV_CI_SELF` (which PC this is, when the
+Tailscale IP doesn't tell).
+
+## For workers
+
+- Commit first; then from your worktree:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/remote-build.ps1 unit`
+  (or `build`, `ui`). The exit code is the result; the output streams to your terminal.
+- To run a single UI test: `... ui -Filter "FullyQualifiedName~TaskTests"`.
+- To test a pushed branch without your checkout: `... unit rewrite/native`.
+- Don't run `ui` from an SSH session or a service; and don't move the mouse or type on the target PC
+  while UI tests run (FlaUI uses the real mouse and keyboard). On workpc this means: Devon is away
+  (the router only picks workpc when Devon is home, i.e. not at work).
+- The first build on a PC compiles the Rust core (several minutes); later ones reuse it unless the core
+  changed.
+- Never add the `notivelo-win` label to a runner; the router owns it.
