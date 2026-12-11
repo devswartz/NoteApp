@@ -113,6 +113,9 @@ interface Backend {
     /** New tasks like these for copies of boxes pasted onto [pageId] (the web's cloneTask): old id to new id (`Core.cloneTasksForPage`). */
     fun cloneTasksForPage(pageId: String, taskIds: List<String>): Map<String, String> = emptyMap()
 
+    /** A deleted box brought back: its tasks out of the Trash without placing their lines again (`Core.restoreTasksKeepLines`); how many came back. */
+    fun restoreTasksKeepLines(taskIds: List<String>): Int = 0
+
     /** Quick add: parses [text] (the web's words), resolves @people, #tags and +team, creates the task. [dueDate] is the default date. */
     fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =
         throw BackendError.Other("Adding tasks is not available.")
@@ -685,6 +688,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = call { current().updateTask(taskId, changes) }
     override fun deleteTask(taskId: String) = call { current().deleteTask(taskId) }
     override fun cloneTasksForPage(pageId: String, taskIds: List<String>): Map<String, String> = call { current().cloneTasksForPage(pageId, taskIds) }
+    override fun restoreTasksKeepLines(taskIds: List<String>): Int = call { current().restoreTasksKeepLines(taskIds).toInt() }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
 
     override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task = call {

@@ -699,6 +699,9 @@ class AppViewModel(
 
     private var undoSteps: List<Pair<String, TaskChanges>> = emptyList()
 
+    /** The "Text box deleted" toast's Undo: the boxes back (the page's undo) and their tasks out of the Trash (Mac audit #84). */
+    private var boxUndo: (() -> Unit)? = null
+
     override fun toggleSelect(id: String) {
         _state.update { it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id) }
     }
@@ -721,6 +724,7 @@ class AppViewModel(
         val s = _state.value
         if (ids.isEmpty()) return
         taskUndo = null
+        boxUndo = null
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
         _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
         for (id in ids) updateTask(id, changes)
@@ -737,14 +741,18 @@ class AppViewModel(
         undoSteps = emptyList()
         val tu = taskUndo
         taskUndo = null
+        val bu = boxUndo
+        boxUndo = null
         _state.update { it.copy(undoLabel = null) }
         if (tu != null) taskModel.undo(tu)
+        if (bu != null) bu()
         for ((id, c) in steps) updateTask(id, c)
     }
 
     override fun clearUndo() {
         undoSteps = emptyList()
         taskUndo = null
+        boxUndo = null
         _state.update { it.copy(undoLabel = null) }
     }
 
@@ -757,6 +765,7 @@ class AppViewModel(
         }
         undoSteps = emptyList()
         taskUndo = undo
+        boxUndo = null
         _state.update { it.copy(undoLabel = text) }
     }
 
@@ -984,6 +993,7 @@ class AppViewModel(
         val offerUndo = done && _state.value.details[id]?.recurrence == null
         if (offerUndo) {
             undoSteps = listOf(id to TaskChanges(done = false))
+            boxUndo = null
             _state.update { it.copy(undoLabel = "Task completed") }
         }
         viewModelScope.launch {
@@ -1995,8 +2005,33 @@ class AppViewModel(
                     while (p != null) { if (p in taskIds) { under = true; break }; p = parent[p] }
                     if (!under) deleteTask(id)
                 }
+                offerBoxUndo(ids.size, taskIds)
             }
         }
+    }
+
+    /**
+     * The toast after a box delete, with Undo (the web's "Text box deleted"; Mac audit #84): the page's undo brings the boxes back with
+     * their lines (one step per box), and their tasks come back from the Trash without placing their lines again (`restoreTasksKeepLines`).
+     */
+    private fun offerBoxUndo(count: Int, taskIds: List<String>) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        undoSteps = emptyList()
+        taskUndo = null
+        boxUndo = {
+            viewModelScope.launch {
+                if (_state.value.pageId == pid && handle === h) {
+                    blocking { repeat(count) { try { h.undo() } catch (e: Exception) { } } }
+                    reloadPage(pid)
+                }
+                if (taskIds.isNotEmpty()) {
+                    try { blocking { backend.restoreTasksKeepLines(taskIds) } } catch (e: Exception) { }
+                    refreshTasks()
+                }
+            }
+        }
+        _state.update { it.copy(undoLabel = if (count == 1) "Text box deleted" else "$count text boxes deleted") }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {
