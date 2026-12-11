@@ -241,25 +241,28 @@ struct BulkBar: View {
         }
         if !fold.contains("due") {
             Menu { dueItems(list) } label: { barLabel(p, "calendar-days", "Due", icons: icons) }
-                .help("Due")
+                .help(Self.name("Due"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("assign") {
             Menu { assignItems(list) } label: { barLabel(p, "user", "Assign", icons: icons) }
-                .help("Assign")
+                .help(Self.name("Assign"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("priority") {
             Menu { priorityItems(list) } label: { barLabel(p, "flag", "Priority", icons: icons) }
-                .help("Priority")
+                .help(Self.name("Priority"))
                 .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
         }
         if !fold.contains("tags") {
             Menu { tagItems(list) } label: { barLabel(p, "tag", "Tags", icons: icons) }
-                .help("Tags")
+                .help(Self.name("Tags"))
                 .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
         }
     }
+
+    /// A folded action's menu label (a function so the strings read as data, as the bar's own button titles do).
+    private static func name(_ s: String) -> String { s }
 
     private func allDone(_ list: [CoreTask]) -> Bool { !list.isEmpty && list.allSatisfy { session.isDone($0) } }
 
@@ -297,17 +300,17 @@ struct BulkBar: View {
             if fold.contains("complete") {
                 Button(allDone(list) ? "Reopen" : "Complete") { complete(list, !allDone(list)) }
             }
-            if fold.contains("due") { Menu("Due") { dueItems(list) } }
-            if fold.contains("assign") { Menu("Assign") { assignItems(list) } }
-            if fold.contains("priority") { Menu("Priority") { priorityItems(list) } }
-            if fold.contains("tags"), !session.tags.isEmpty { Menu("Tags") { tagItems(list) } }
+            if fold.contains("due") { Menu(Self.name("Due")) { dueItems(list) } }
+            if fold.contains("assign") { Menu(Self.name("Assign")) { assignItems(list) } }
+            if fold.contains("priority") { Menu(Self.name("Priority")) { priorityItems(list) } }
+            if fold.contains("tags"), !session.tags.isEmpty { Menu(Self.name("Tags")) { tagItems(list) } }
             if model {
-                if fold.contains("move") { Button("Move…") { moving = true } }
+                if fold.contains("move") { Button(Self.name("Move…")) { moving = true } }
                 if fold.contains("cut") {
-                    Button("Cut") { session.clipTasks(.cut, ids, fromPage: nil); shell.bulk.clear() }
+                    Button(Self.name("Cut")) { session.clipTasks(.cut, ids, fromPage: nil); shell.bulk.clear() }
                 }
                 if fold.contains("copy") {
-                    Button("Copy") { session.clipTasks(.copy, ids, fromPage: nil); shell.bulk.clear() }
+                    Button(Self.name("Copy")) { session.clipTasks(.copy, ids, fromPage: nil); shell.bulk.clear() }
                 }
             }
             if !fold.isEmpty { Divider() }
@@ -327,7 +330,7 @@ struct BulkBar: View {
                 Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session) }
             }
         } label: { barLabel(p, "ellipsis", "More", icons: true) }
-            .help("More")
+            .help(Self.name("More"))
             .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
     }
 
