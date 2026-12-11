@@ -14,7 +14,7 @@ public enum RibbonMode { Smallest, Compact, Full }
 /// <summary>Ribbon (LOOK 4.1): one per route, no tabs, buttons are placeholders. Smallest (&lt;= 1023), compact (&lt;= 1279) and full (&gt;= 1280, with group names and words).</summary>
 internal sealed class RibbonView : ThemedControl
 {
-    public RibbonView() { BoxTextView.FocusedStateChanged += RefreshStates; PageView.UndoStateChanged += RefreshStates; Loaded += (_, _) => InkTool.Shared.Changed += OnInkChanged; Unloaded += (_, _) => InkTool.Shared.Changed -= OnInkChanged; }
+    public RibbonView() { BoxTextView.FocusedStateChanged += RefreshStates; PageView.UndoStateChanged += RefreshStates; PageView.MissingChanged += () => { if (Route == AppRoute.Notes) Rebuild(); }; Loaded += (_, _) => InkTool.Shared.Changed += OnInkChanged; Unloaded += (_, _) => InkTool.Shared.Changed -= OnInkChanged; }
 
     private bool _drawShown;
     /// <summary>The Draw button shows pressed while the pen row is open.</summary>
@@ -218,6 +218,9 @@ internal sealed class RibbonView : ThemedControl
 
     /// <summary>False on the Notes route while no page is open: the section ribbon (New, Import) shows instead of the page ribbon.</summary>
     public bool HasPage { get; private set; } = true;
+
+    /// <summary>The open page shows "Page not found": the page ribbon's buttons are all off (Mac audit #72).</summary>
+    private bool PageMissing => Route == AppRoute.Notes && HasPage && PageView.Current?.ShowsMissing == true;
 
     public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true, double width = 0)
     {
@@ -522,7 +525,7 @@ internal sealed class RibbonView : ThemedControl
             b = new Button { Style = Ui.Style("GhostButtonStyle") };
         b.Height = h; b.MinWidth = minW; b.Padding = pad; b.CornerRadius = new CornerRadius(6);
         b.Content = content;
-        b.IsEnabled = !it.Disabled;
+        b.IsEnabled = !it.Disabled && !PageMissing;
         ToolTipService.SetToolTip(b, HoverTip(it.Tip));
         if (editing)
         {
@@ -600,6 +603,7 @@ internal sealed class RibbonView : ThemedControl
         ToolTipService.SetToolTip(arrow, "Task menu");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(arrow, "ribbon-task-menu");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(arrow, "Task menu");
+        arrow.IsEnabled = !PageMissing;
         arrow.Click += (_, _) => PageView.Current?.ShowTaskMenu(arrow);
         return new StackPanel { Orientation = Orientation.Horizontal, Children = { task, arrow } };
     }

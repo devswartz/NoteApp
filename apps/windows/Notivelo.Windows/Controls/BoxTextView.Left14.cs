@@ -20,6 +20,15 @@ internal sealed partial class BoxTextView
         Render();
     }
 
+    /// <summary>Take the keyboard with the caret before the first character (Tab from the box before; Mac audit #25).</summary>
+    public void FocusAtStart()
+    {
+        try { _session.SetViewSelection(0, 0); }
+        catch (Exception e) { Log("focus at start", e); }
+        Focus(FocusState.Programmatic);
+        Render();
+    }
+
     // ---- toggles: a click on the arrow (or the block menu) opens or closes one; the state is the reader's, never saved (the web's Toggle is persist: false) ----
 
     private HashSet<int> _toggleFlips = new();
