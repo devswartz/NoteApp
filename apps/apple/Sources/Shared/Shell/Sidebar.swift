@@ -41,8 +41,12 @@ func currentNotebook(_ tree: Tree?, _ shell: Shell) -> Notebook? {
 
 struct NotesPanel: View {
     @Environment(\.phoneLayout) private var phone
+    @Environment(\.sidebarFolded) private var folded
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    /// The tree row with keyboard focus ("fav:", "recent:", "section:" or "page:" and the id): Up/Down, Home/End, Left/Right
+    /// and Return move through the tree as the web's `treeKeys` does.
+    @FocusState private var focusedRow: String?
     let theme = Theme.shared
 
     var body: some View {
@@ -99,45 +103,55 @@ struct NotesPanel: View {
                         let favourites = shell.favouriteIds(session).compactMap { id in tree.pages.first { $0.id == id } }
                         if !favourites.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
-                                GroupHeading(title: "Favourites", icon: "star", open: shell.favouritesOpen, plus: nil) {
+                                GroupHeading(title: "Favourites", icon: nil, open: shell.favouritesOpen, plus: nil) {
                                     shell.favouritesOpen.toggle()
                                 }
+                                .treeDnD(drag: nil, target: .favourites)
                                 if shell.favouritesOpen {
-                                    ForEach(favourites, id: \.id) { page in PageRowView(page: page, depth: -1) }
+                                    ForEach(favourites, id: \.id) { page in PageRowView(page: page, depth: -1, rowKey: "fav:", focus: $focusedRow) }
                                 }
                             }
                         }
-                        let recents = shell.recents.compactMap { id in tree.pages.first { $0.id == id } }
+                        let recents = recentPages(tree, favourites: Set(favourites.map(\.id)))
                         if !recents.isEmpty {
                             VStack(alignment: .leading, spacing: 0) {
                                 GroupHeading(title: "Recent", icon: "clock", open: shell.recentOpen, plus: nil) {
                                     shell.recentOpen.toggle()
                                 }
                                 if shell.recentOpen {
-                                    ForEach(recents, id: \.id) { page in PageRowView(page: page, depth: -1) }
+                                    ForEach(recents, id: \.id) { page in PageRowView(page: page, depth: -1, rowKey: "recent:", focus: $focusedRow) }
                                 }
                             }
                         }
                         VStack(alignment: .leading, spacing: 0) {
-                            GroupHeading(title: "Sections", icon: nil, open: true, plus: { shell.newSection(in: notebook.id, parent: nil, session) }, toggle: {})
-                            let sections = index.sections(in: notebook)
-                            if sections.isEmpty {
-                                HStack(spacing: 4) {
-                                    Text("No sections yet.").foregroundStyle(p.textMuted.color)
-                                    Button { shell.newSection(in: notebook.id, parent: nil, session) } label: { Text("Add one").foregroundStyle(p.accent.color).fontWeight(.medium) }
-                                        .buttonStyle(.plain)
+                            let canEdit = session.canEditTree || session.preview
+                            GroupHeading(title: "Sections", icon: nil, open: shell.sectionsOpen,
+                                         plus: canEdit ? { shell.newSection(in: notebook.id, parent: nil, session) } : nil,
+                                         plusLabel: "New section") { shell.sectionsOpen.toggle() }
+                            if shell.sectionsOpen {
+                                let sections = index.sections(in: notebook)
+                                if sections.isEmpty {
+                                    HStack(spacing: 4) {
+                                        Text("No sections yet.").foregroundStyle(p.textMuted.color)
+                                        if canEdit {
+                                            Button { shell.newSection(in: notebook.id, parent: nil, session) } label: { Text("Add one").foregroundStyle(p.accent.color).fontWeight(.medium) }
+                                                .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .font(.web(12.5)).padding(.horizontal, 6).padding(.vertical, 4)
                                 }
-                                .font(.web(12.5)).padding(.horizontal, 6).padding(.vertical, 4)
-                            }
-                            ForEach(sections, id: \.id) { section in
-                                SectionNode(section: section, index: index, depth: 0)
+                                ForEach(sections, id: \.id) { section in
+                                    SectionNode(section: section, index: index, depth: 0, focus: $focusedRow)
+                                }
                             }
                         }
                     } else if tree != nil {
                         HStack(spacing: 4) {
                             Text("No notebooks yet.").foregroundStyle(p.textMuted.color)
-                            Button { shell.newNotebook(session) } label: { Text("Create one").foregroundStyle(p.accent.color).fontWeight(.medium) }
-                                .buttonStyle(.plain)
+                            if session.preview || session.workspace?.role != "viewer" {
+                                Button { shell.newNotebook(session) } label: { Text("Create one").foregroundStyle(p.accent.color).fontWeight(.medium) }
+                                    .buttonStyle(.plain)
+                            }
                         }
                         .font(.web(phone ? 13 : 12.5))
                         .padding(.horizontal, 6).padding(.top, phone ? 5 : 0)
@@ -152,9 +166,98 @@ struct NotesPanel: View {
                 .padding(.top, 4)
                 .padding(.horizontal, 8)
                 .padding(.bottom, 16)
+                .onKeyPress(keys: [.upArrow, .downArrow, .home, .end, .leftArrow, .rightArrow, .return]) { press in
+                    treeKey(press.key) ? .handled : .ignored
+                }
             }
             .refreshable { await session.refresh() }
             .noEdgeEffect()
+        }
+    }
+
+    /// RECENT: the last five pages opened, without the open page and without favourites (NotesPanel.tsx).
+    private func recentPages(_ tree: Tree, favourites: Set<String>) -> [PageMeta] {
+        let open: String? = { if case let .page(id) = shell.route { return id } else { return nil } }()
+        return Array(shell.recents.filter { $0 != open && !favourites.contains($0) }
+            .compactMap { id in tree.pages.first { $0.id == id } }
+            .prefix(5))
+    }
+
+    /// The rows on screen, top to bottom, as focus keys (the web's `treeKeys` walks the visible rows).
+    private func visibleRows() -> [String] {
+        guard let tree = session.shownTree, let notebook = currentNotebook(tree, shell) else { return [] }
+        let index = TreeIndex(tree)
+        var rows: [String] = []
+        let favourites = shell.favouriteIds(session).compactMap { id in tree.pages.first { $0.id == id } }
+        if shell.favouritesOpen { rows += favourites.map { "fav:" + $0.id } }
+        if shell.recentOpen { rows += recentPages(tree, favourites: Set(favourites.map(\.id))).map { "recent:" + $0.id } }
+        guard shell.sectionsOpen else { return rows }
+        func walk(_ list: [CoreSection]) {
+            for s in list {
+                rows.append("section:" + s.id)
+                guard shell.expanded.contains(s.id) else { continue }
+                walk(index.sections(in: s))
+                if folded { rows += index.pages(in: s).map { "page:" + $0.id } }
+            }
+        }
+        walk(index.sections(in: notebook))
+        return rows
+    }
+
+    private func treeKey(_ key: KeyEquivalent) -> Bool {
+        guard let current = focusedRow else { return false }
+        let rows = visibleRows()
+        let i = rows.firstIndex(of: current) ?? 0
+        switch key {
+        case .upArrow, .downArrow:
+            guard !rows.isEmpty else { return false }
+            focusedRow = rows[max(0, min(rows.count - 1, i + (key == .downArrow ? 1 : -1)))]
+        case .home:
+            focusedRow = rows.first
+        case .end:
+            focusedRow = rows.last
+        case .return:
+            let parts = current.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return false }
+            if parts[0] == "section" { shell.openSection(parts[1], session) } else { shell.open(page: parts[1]) }
+        case .rightArrow, .leftArrow:
+            guard current.hasPrefix("section:") else { return false }
+            let id = String(current.dropFirst("section:".count))
+            if key == .rightArrow {
+                shell.expanded.insert(id)
+            } else if shell.expanded.contains(id) {
+                shell.expanded.remove(id)
+            } else if let parent = session.shownTree?.sections.first(where: { $0.id == id })?.parentId {
+                focusedRow = "section:" + parent
+            }
+        default:
+            return false
+        }
+        return true
+    }
+}
+
+/// Whether the notes tree lists each section's pages under it (true) or the separate pages panel shows them (false).
+private struct SidebarFoldedKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    var sidebarFolded: Bool {
+        get { self[SidebarFoldedKey.self] }
+        set { self[SidebarFoldedKey.self] = newValue }
+    }
+}
+
+extension Shell {
+    /// A section row's click (navState.ts `sectionTarget`): the page last open in it, else its first page, else the
+    /// section's own screen.
+    func openSection(_ id: String, _ session: SessionModel) {
+        guard let tree = session.shownTree, let section = tree.sections.first(where: { $0.id == id }) else { return }
+        let pages = TreeIndex(tree).pages(in: section)
+        if let last = recents.first(where: { r in pages.contains { $0.id == r } }) ?? pages.first?.id {
+            open(page: last)
+        } else {
+            route = .section(id)
+            drawerOpen = false
         }
     }
 }
@@ -165,15 +268,17 @@ struct GroupHeading: View {
     let icon: String?
     let open: Bool
     let plus: (() -> Void)?
+    var plusLabel = "Add"
     var toggle: () -> Void
     let theme = Theme.shared
     @Environment(\.phoneLayout) private var phone
 
-    init(title: String, icon: String?, open: Bool, plus: (() -> Void)?, toggle: @escaping () -> Void) {
+    init(title: String, icon: String?, open: Bool, plus: (() -> Void)?, plusLabel: String = "Add", toggle: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.open = open
         self.plus = plus
+        self.plusLabel = plusLabel
         self.toggle = toggle
     }
 
@@ -194,38 +299,55 @@ struct GroupHeading: View {
             if let plus {
                 Button(action: plus) { Icon("plus", 15, p.text2.color).frame(width: phone ? 36 : 24, height: phone ? 36 : 24) }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .help(plusLabel).accessibilityLabel(plusLabel)
             }
         }
         .frame(minHeight: phone ? (plus == nil ? 30 : 36) : 26)
     }
 }
 
-/// A section row with its pages and subsections folded in (≤ 1199 pt: one sidebar panel).
+/// A section row with its subsections, and its pages folded in when there is no separate pages panel (< 1200 pt, phones, or
+/// the Appearance setting off). A click opens the section (its last page); the chevron folds it (notesRows.tsx).
 struct SectionNode: View {
     let section: CoreSection
     let index: TreeIndex
     let depth: Int
+    var focus: FocusState<String?>.Binding?
     @Environment(\.phoneLayout) private var phone
+    @Environment(\.sidebarFolded) private var folded
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @State private var hovering = false
     let theme = Theme.shared
 
     var body: some View {
         let p = theme.chrome
-        let open = shell.expanded.contains(section.id)
+        let subs = index.sections(in: section)
+        let pages = index.pages(in: section)
+        let canEdit = session.canEditTree || session.preview
+        // Something to fold: subsections, or (folded) its pages or the New page row.
+        let hasChildren = !subs.isEmpty || (folded && (!pages.isEmpty || canEdit))
+        let open = hasChildren && shell.expanded.contains(section.id)
         let selected = isSelected
+        let rowKey = "section:" + section.id
+        let focused = focus?.wrappedValue == rowKey
+        let showActions = !phone && canEdit && (hovering || shell.menu == .section(section.id))
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Icon("chevron-down", 13, p.textMuted.color)
                     .rotationEffect(.degrees(open ? 0 : -90))
-                    .frame(width: 14)
+                    .opacity(hasChildren ? 1 : 0)
+                    .frame(width: 14, height: phone ? 44 : 30)
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggle(open) }
+                    .accessibilityLabel(open ? "Collapse" : "Expand")
                 RoundedRectangle(cornerRadius: 2).fill(PlatformColor(css: section.color).color).frame(width: 4, height: 14)
                 if shell.renaming == "section:\(section.id)" {
                     RenameField(initial: section.name) { shell.commitRename(.section, section.id, to: $0, session) }
                 } else {
                     Text(section.name)
                         .font(.web(phone ? 15 : 14, selected ? 600 : 400))
-                        .foregroundStyle(selected ? p.accent.color : p.text2.color)
+                        .foregroundStyle(selected ? p.accent.color : (hovering ? p.text.color : p.text2.color))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -234,32 +356,52 @@ struct SectionNode: View {
                         .buttonStyle(.plain)
                     Button { shell.menu = .section(section.id) } label: { Icon("ellipsis", 15, p.text2.color).frame(width: 36, height: 36) }
                         .buttonStyle(.plain)
+                } else if showActions {
+                    Button { shell.newPage(in: section.id, session) } label: { Icon("plus", 14, p.text2.color).frame(width: 22, height: 22) }
+                        .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
+                        .help("New page").accessibilityLabel("New page")
+                    Button { shell.menu = .section(section.id) } label: { Icon("ellipsis", 14, p.text2.color).frame(width: 22, height: 22) }
+                        .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
+                        .help("Section options").accessibilityLabel("Section options")
+                } else if !folded && !pages.isEmpty {
+                    Text("\(pages.count)").font(.web(11)).foregroundStyle(p.textMuted.color).opacity(0.8)
+                        .accessibilityLabel("\(pages.count) pages")
                 }
             }
             .padding(.leading, 6 + 14 * CGFloat(depth))
             .padding(.trailing, phone ? 2 : 6)
             .frame(height: phone ? 44 : 30)
-            .background(selected ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(selected ? p.bgActive.color : (hovering || focused ? p.bgHover.color : Color.clear),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture {
-                if open { shell.expanded.remove(section.id) } else { shell.expanded.insert(section.id) }
+                if phone {
+                    // The phone drawer keeps tap-to-fold: its sections list their pages in the drawer.
+                    toggle(open)
+                } else {
+                    focus?.wrappedValue = rowKey
+                    shell.openSection(section.id, session)
+                }
             }
+            .onHover { hovering = $0 }
+            .treeRowFocus(focus, rowKey, label: section.name)
             .treeRowPress(drag: "section:" + section.id, label: section.name) { shell.menu = .section(section.id) }
             .onSecondaryClick { shell.menu = .section(section.id) }
             .anchor("section:\(section.id)", shell)
             .dropRing(.section(section.id), shell)
-            .treeDnD(drag: "section:\(section.id)", target: .section(section.id))
+            .treeDnD(drag: canEdit ? "section:\(section.id)" : nil, target: .section(section.id), zones: .sectionRow)
 
             if open {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(index.sections(in: section), id: \.id) { child in
-                        SectionNode(section: child, index: index, depth: depth + 1)
+                    ForEach(subs, id: \.id) { child in
+                        SectionNode(section: child, index: index, depth: depth + 1, focus: focus)
                     }
-                    let pages = index.pages(in: section)
-                    ForEach(pages, id: \.id) { page in
-                        PageRowView(page: page, depth: depth)
+                    if folded {
+                        ForEach(pages, id: \.id) { page in
+                            PageRowView(page: page, depth: depth, rowKey: "page:", focus: focus)
+                        }
                     }
-                    if pages.isEmpty && index.sections(in: section).isEmpty {
+                    if folded && canEdit && pages.isEmpty && subs.isEmpty {
                         HStack(spacing: 6) {
                             Icon("plus", 14, p.textMuted.color)
                             Text("New page").font(.web(phone ? 15 : 14)).foregroundStyle(p.text2.color)
@@ -278,6 +420,10 @@ struct SectionNode: View {
         }
     }
 
+    private func toggle(_ open: Bool) {
+        if open { shell.expanded.remove(section.id) } else { shell.expanded.insert(section.id) }
+    }
+
     /// The open page is in this section (or it is the open section).
     private var isSelected: Bool {
         switch shell.route {
@@ -291,11 +437,18 @@ struct SectionNode: View {
 /// A page row: 28 high, FileText 14 (or the page's emoji), title, open task count.
 struct PageRowView: View {
     let page: PageMeta
-    /// The section's depth; -1 in RECENT (no indent).
+    /// The section's depth; -1 in RECENT and FAVOURITES (no indent).
     let depth: Int
+    /// The focus key's prefix ("page:", "fav:", "recent:", "panel:"): the same page can be listed twice.
+    var rowKey = "page:"
+    var focus: FocusState<String?>.Binding?
+    /// In the pages panel: no tree indent, and draggable only in manual order.
+    var inPanel = false
+    var draggable = true
     @Environment(\.phoneLayout) private var phone
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @State private var hovering = false
     let theme = Theme.shared
 
     var body: some View {
@@ -319,12 +472,19 @@ struct PageRowView: View {
     @ViewBuilder private var rowBody: some View {
         let p = theme.chrome
         let active = shell.route == .page(page.id)
-        let count = session.openTaskCount(page: page.id)
+        let count = page.locked ? 0 : session.openTaskCount(page: page.id)
+        let key = rowKey + page.id
+        let focused = focus?.wrappedValue == key
+        let tree = depth >= 0 && !inPanel
+        let canDrag = (session.canEditTree || session.preview) && draggable && (tree || inPanel)
         HStack(spacing: 6) {
-            if let icon = page.icon, !icon.isEmpty {
+            if page.locked {
+                // A locked page shows the lock, not its emoji (notesRows.tsx).
+                Icon("lock", 14, p.textMuted.color).accessibilityLabel("Locked")
+            } else if let icon = page.icon, !icon.isEmpty {
                 Text(icon).font(.system(size: 13)).frame(width: 14)
             } else {
-                Icon(page.locked ? "lock" : "file-text", 14, p.textMuted.color)
+                Icon("file-text", 14, p.textMuted.color)
             }
             if shell.renaming == "page:\(page.id)" {
                 RenameField(initial: page.title) { shell.commitRename(.page, page.id, to: $0, session) }
@@ -338,6 +498,10 @@ struct PageRowView: View {
             if phone {
                 Button { shell.menu = .pageRow(page.id) } label: { Icon("ellipsis", 15, p.text2.color).frame(width: 36, height: 36) }
                     .buttonStyle(.plain)
+            } else if hovering || shell.menu == .pageRow(page.id) {
+                Button { shell.menu = .pageRow(page.id) } label: { Icon("ellipsis", 14, p.text2.color).frame(width: 22, height: 22) }
+                    .buttonStyle(PressStyle(radius: 5, pressed: p.bgPressed.color))
+                    .help("Page options").accessibilityLabel("Page options")
             } else if count > 0 {
                 HStack(spacing: 3) {
                     Icon("circle-check", 11, p.textMuted.color)
@@ -345,19 +509,27 @@ struct PageRowView: View {
                 }
                 .foregroundStyle(p.textMuted.color)
                 .opacity(0.8)
+                .help("\(count) open task\(count == 1 ? "" : "s")")
             }
         }
-        .padding(.leading, depth < 0 ? 26 : 6 + 14 * CGFloat(depth + 1) + 20)
+        .padding(.leading, inPanel ? 10 + 12 * CGFloat(max(depth, 0)) : (depth < 0 ? 26 : 6 + 14 * CGFloat(depth + 1) + 20))
         .padding(.trailing, phone ? 2 : 6)
         .frame(height: phone ? 40 : 28)
-        .background(active ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(active ? p.bgActive.color : (hovering || focused ? p.bgHover.color : Color.clear),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture { shell.open(page: page.id) }
-        .treeRowPress(drag: depth < 0 ? nil : "page:" + page.id, label: page.title.isEmpty ? "Untitled" : page.title) { shell.menu = .pageRow(page.id) }
+        .onTapGesture {
+            focus?.wrappedValue = key
+            shell.open(page: page.id)
+        }
+        .onHover { hovering = $0 }
+        .treeRowFocus(focus, key, label: page.title.isEmpty ? "Untitled" : page.title)
+        .treeRowPress(drag: canDrag ? "page:" + page.id : nil, label: page.title.isEmpty ? "Untitled" : page.title) { shell.menu = .pageRow(page.id) }
         .dropRing(.page(page.id), shell)
         .onSecondaryClick { shell.menu = .pageRow(page.id) }
         .anchor("page:\(page.id)", shell)
-        .treeDnD(drag: depth < 0 ? nil : "page:\(page.id)", target: depth < 0 ? nil : .page(page.id))
+        .treeDnD(drag: canDrag || rowKey == "fav:" ? "page:\(page.id)" : nil,
+                 target: rowKey == "fav:" ? .favourite(page.id) : (canDrag ? .page(page.id) : nil), zones: .pageRow)
     }
 }
 

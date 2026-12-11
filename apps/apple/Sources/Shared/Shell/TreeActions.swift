@@ -33,6 +33,8 @@ enum TreeOp: Equatable {
     case rename(TreeKind, String)
     case duplicate(TreeKind, String)
     case move(TreeKind, String)
+    /// A copy of a page in another section (the page menu's "Copy to").
+    case copyPage(String)
     case delete(TreeKind, String)
     case leaveShare(String)
 
@@ -45,6 +47,7 @@ enum TreeOp: Equatable {
         case .rename: return "Renaming"
         case .duplicate: return "Duplicating"
         case .move: return "Moving"
+        case .copyPage: return "Copying"
         case .leaveShare: return "Removing"
         case .delete(let kind, _): return kind == .page ? "Deleting pages" : kind == .section ? "Deleting sections" : "Deleting notebooks"
         }
@@ -466,6 +469,22 @@ extension Shell {
                 case .success:
                     if parent != nil { self.expanded.insert(destination) }
                     self.say(kind == .page ? "Page moved" : "Section moved")
+                case let .failure(e):
+                    self.failed(e)
+                }
+            }
+
+        case let .copyPage(id):
+            guard let destination = to else { return }
+            session.changeTree({ core, _ -> String in
+                try core.copyPage(pageId: id, sectionId: destination, title: nil)
+            }) { result in
+                switch result {
+                case let .success(copy):
+                    session.scheduleTaskRefresh()
+                    self.expanded.insert(destination)
+                    self.say("Page copied")
+                    self.open(page: copy)
                 case let .failure(e):
                     self.failed(e)
                 }

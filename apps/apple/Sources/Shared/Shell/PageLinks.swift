@@ -29,6 +29,16 @@ extension Shell {
         if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
     }
 
+    /// Puts a favourite just before or after another one (a drag in FAVOURITES).
+    func moveFavourite(_ id: String, next over: String, after: Bool, _ session: SessionModel) {
+        guard let key = favouriteKey(session) else { return }
+        var list = (favourites[key] ?? []).filter { $0 != id }
+        let i = list.firstIndex(of: over).map { after ? $0 + 1 : $0 } ?? list.count
+        list.insert(id, at: i)
+        favourites[key] = list
+        if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
+    }
+
     // MARK: Copy link
 
     /// The page's web address (the web's `${origin}/w/${wsId}/p/${pageId}`), on the host this app is signed in to.
