@@ -103,8 +103,8 @@ notificationRoutes.post(
 // Dismiss: removes the notification from your inbox on every device (the row is deleted; there is no "dismissed" state).
 notificationRoutes.post(
   '/notifications/:id/dismiss',
-  h((req) => {
-    db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?').run(param(req, 'id'), req.user.id);
+  h(async (req) => {
+    await withAccountScope(req.user.id, (db) => repo.dismiss(db, param(req, 'id'), req.user.id));
     return { ok: true };
   }),
 );
@@ -112,8 +112,8 @@ notificationRoutes.post(
 // Clear read: dismisses every notification you have already read.
 notificationRoutes.post(
   '/notifications/clear-read',
-  h((req) => {
-    db.prepare('DELETE FROM notifications WHERE user_id = ? AND read_at IS NOT NULL').run(req.user.id);
+  h(async (req) => {
+    await withAccountScope(req.user.id, (db) => repo.clearRead(db, req.user.id));
     return { ok: true };
   }),
 );

@@ -28,6 +28,12 @@ export const markRead = (exec: Db, id: string, userId: string, ts: string) =>
 export const markAllRead = (exec: Db, userId: string, ts: string) =>
   run(exec, 'UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [ts, userId]);
 
+/** Dismiss: delete one of the user's own notifications (no "dismissed" state; it is gone on every device). */
+export const dismiss = (exec: Db, id: string, userId: string) => run(exec, 'DELETE FROM notifications WHERE id = ? AND user_id = ?', [id, userId]);
+
+/** Clear read: delete every notification the user has already read. */
+export const clearRead = (exec: Db, userId: string) => run(exec, 'DELETE FROM notifications WHERE user_id = ? AND read_at IS NOT NULL', [userId]);
+
 /**
  * The unread rows, newest first, at most `cap`: only what the access recheck needs (the bell's count). The count
  * shown is capped ("99+"), so reading more than `cap` is never needed.
