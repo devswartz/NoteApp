@@ -66,6 +66,8 @@ struct BoxDecoration {
     /// Space between the block's edge and its first / last line's text.
     var topPad: CGFloat = 0
     var bottomPad: CGFloat = 0
+    /// A table on rule lines: rows of whole units, each cell line one unit, no padding (`BoxTextRenderer.cellTextTop`).
+    var ruled = false
 }
 
 /// An image or a file card drawn on its own line (the view draws its selection, handles and answers taps from this).
@@ -376,10 +378,11 @@ struct BoxTextRenderer {
                     let h = a.boundingRect(with: CGSize(width: max(colW - 20, 10), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil).height
                     lines = max(lines, Int(((h + Self.cellLeading) / 27.2).rounded()))
                 }
-                return 40.2 + CGFloat(lines - 1) * 27.2
+                // On rule lines one unit per line, no cell padding (the web's `.has-rules` td).
+                return ruled ? CGFloat(lines) * Self.unit : 40.2 + CGFloat(lines - 1) * 27.2
             }
-            var height = heights.reduce(0, +) + 1
-            if ruled { height = Self.toUnit(height) }
+            // The bottom border takes no room on rule lines (drawn over the last row), so the rows stay whole units.
+            let height = heights.reduce(0, +) + (ruled ? 0 : 1)
             out.flush(pad: height)
             var cx = inner
             cx.hidden = true
@@ -387,11 +390,19 @@ struct BoxTextRenderer {
             blocks(c, cx, out)
             var d = BoxDecoration(kind: .table(rows: rows, heights: heights, fixed: fixed), from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = height
+            d.ruled = ruled
             out.decorations.append(d)
         default:
             // table, rows, unknown nodes: their blocks, one line each.
             blocks(c, inner, out)
         }
+    }
+
+    /// Where a cell's text starts below the top of its row: the cell padding (6.5) and half the leading of a 27.2 line, or
+    /// on rule lines (no padding) half the leading of a unit, so the text sits on the page's lines.
+    static func cellTextTop(header: Bool, ruled: Bool) -> CGFloat {
+        let natural = WebType.ui(16, header ? 600 : 400).lineHeight
+        return ruled ? (unit - natural) / 2 : 6.5 + (27.2 - natural) / 2
     }
 
     /// The extra leading that makes wrapped cell lines 27.2 apart (16 pt text, line-height 1.7).
@@ -599,11 +610,15 @@ struct BoxTextRenderer {
     /// paragraph style (fixed line height, indents, the collapsed spacing above it).
     private func line(_ text: NSAttributedString, _ ctx: Context, _ out: Output, lineHeight: CGFloat, font lineFont: PlatformFont? = nil, raise: Bool = true) {
         let style = NSMutableParagraphStyle()
-        var lowered: CGFloat = 0
+        var shift: CGFloat = 0
         let f = lineFont ?? font(bodySize)
         // CSS line-height: the leading is split above and below the text. TextKit gets the natural
         // line height, the half-leading as spacing before/after, and the full leading between wrapped lines.
-        let half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        // On rule lines a line of text is exactly one fixed height (`fixed`), with no leading around it: TextKit's own
+        // height of a line is not the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the
+        // rules), so nothing may depend on it. The glyphs are centred in the line with a baseline offset instead (below).
+        let fixed = ruled && raise && !ctx.hidden
+        let half: CGFloat = (raise && !ctx.hidden && !fixed) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
         let inner = out.addAfter + max(out.pendingTop, out.pendingBottom) + out.addBefore
         if out.capture {
             out.captured = inner + half
@@ -629,12 +644,19 @@ struct BoxTextRenderer {
         } else if !raise {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
+        } else if fixed {
+            // A line taller than its text has the room above the glyphs (the baseline sits the descender above the bottom);
+            // CSS splits it above and below, so the text is raised by half of it (lowered by half the overflow when the text
+            // is taller than the line, an h1).
+            style.minimumLineHeight = lineHeight
+            style.maximumLineHeight = lineHeight
+            shift = (lineHeight - f.lineHeight) / 2
         } else if lineHeight < f.lineHeight {
             // Text taller than its line (an h1 on rule lines): CSS centres it, overflowing both ways; TextKit keeps the
             // descender in the line, so the text is lowered by half the overflow.
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
-            lowered = (f.lineHeight - lineHeight) / 2
+            shift = -(f.lineHeight - lineHeight) / 2
         }
         style.lineSpacing = half * 2
         style.paragraphSpacingBefore = spacing
@@ -650,7 +672,14 @@ struct BoxTextRenderer {
         let line = NSMutableAttributedString(attributedString: text)
         let all = NSRange(location: 0, length: line.length)
         line.addAttribute(.paragraphStyle, value: style, range: all)
-        if lowered > 0 { line.addAttribute(.baselineOffset, value: -lowered, range: all) }
+        if shift != 0 {
+            // Added to any offset of the text's own (superscript, subscript).
+            var runs: [(NSRange, CGFloat)] = []
+            line.enumerateAttribute(.baselineOffset, in: all) { value, range, _ in
+                runs.append((range, ((value as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0) + shift))
+            }
+            for (range, offset) in runs { line.addAttribute(.baselineOffset, value: offset, range: range) }
+        }
         if ctx.hidden {
             line.addAttribute(.foregroundColor, value: PlatformColor.clear, range: all)
             line.addAttribute(.font, value: font(1), range: all)

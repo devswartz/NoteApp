@@ -137,15 +137,16 @@ struct BoxPainter {
                         platformFill(r)
                     }
                     let text = BoxTextRenderer.cellText(cell.0, header: cell.1, color: p.text)
-                    let natural = WebType.ui(16, cell.1 ? 600 : 400).lineHeight
-                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + 6.5 + (27.2 - natural) / 2, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
+                    let textTop = BoxTextRenderer.cellTextTop(header: cell.1, ruled: d.ruled)
+                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + textTop, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
                 }
                 y += h
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { platformFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
-            for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
+            // On rule lines the borders take no room: each row's is its own last point (the web's inset shadow).
+            for yy in ys { platformFill(CGRect(x: left, y: d.ruled ? max(yy - 1, top) : yy, width: xs[cols] - left, height: 1)) }
+            for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + (d.ruled ? 0 : 1))) }
         }
     }
 
