@@ -133,7 +133,12 @@ enum LookData {
         for (i, t) in later.enumerated() { list.append(task("t-later\(i)", t)) }
         list.append(task("tb", "Task in box b", page: pageId("canvas-boxes"), mine: false))
         list.append(task("tb2", "Task in box b", page: pageId("sandbox"), mine: false))
-        list.append(task("t1", "Write the plan", due: 9, page: pageId("tasks"), mine: false))
+        // As the corpus page has them (scripts/corpus/cases.ts "tasks": t1 due 2026-11-30, t2 done), so the page's Tasks
+        // panel and its lines agree (Mac audit 88).
+        var plan = task("t1", "Write the plan", page: pageId("tasks"), mine: false)
+        plan.dueDate = "2026-11-30"
+        list.append(plan)
+        list.append(task("t2", "Ship it", page: pageId("tasks"), mine: false, done: true))
         list.append(task("t3", "Subtask", page: pageId("tasks"), mine: false))
         return list
     }
