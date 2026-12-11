@@ -758,7 +758,8 @@ struct BoxTextRenderer {
         // The line menu (cut, copy, link, select, break free …) and "Add subtask" (top-level tasks), as the web's TaskRef.
         items.append((24 * k, .more, { x in PlatformImage.lucide("ellipsis", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
         items.append((24 * k, .open, { x in PlatformImage.lucide("maximize-2", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
-        if !(d?.subtask ?? false) {
+        // Phones leave it out (the task panel has Subtasks; the web hides it below 760 px).
+        if !(d?.subtask ?? false) && !phone {
             items.append((24 * k, .addSubtask, { x in PlatformImage.lucide("list-tree", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
         }
         let add = NSAttributedString(string: phone ? "" : "Add checklist", attributes: [.font: chipFont, .foregroundColor: p.text2])
@@ -818,6 +819,19 @@ struct BoxTextRenderer {
         }
         var metaWidth: CGFloat = CGFloat(items.count - 1) * 4
         for item in items { metaWidth += item.width }
+        // A box too narrow for every chip: Add subtask goes first, then the "Add checklist" word (its icon stays), so the
+        // open and ⋯ chips stay inside the box (Mac audit 85).
+        if 34 + metaWidth > width - 6, let i = items.firstIndex(where: { $0.kind == .addSubtask }) {
+            metaWidth -= items[i].width + 4
+            items.remove(at: i)
+        }
+        if 34 + metaWidth > width - 6, !phone, let i = items.firstIndex(where: { $0.kind == .addChecklist }) {
+            let w: CGFloat = 24 * k
+            metaWidth -= items[i].width - w
+            items[i] = (w, .addChecklist, { x in
+                PlatformImage.lucide("list-plus", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY))
+            })
+        }
         let titleX: CGFloat = 26
         let titleWidth: CGFloat = width - 14 - metaWidth - titleX
         // A box too narrow for the chips lets them run past its edge, 34 pt from the circle's left, as the web does.
