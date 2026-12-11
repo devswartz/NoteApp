@@ -31,7 +31,7 @@ internal static class ShortcutSheet
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.Children.Add(Ui.Text(s.Title, 14, B("Text")).With(t => t.VerticalAlignment = VerticalAlignment.Center));
                 var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-                foreach (var k in s.Keys) keys.Children.Add(Cap(k, B));
+                foreach (var k in s.Keys) keys.Children.Add(k == "then" ? Ui.Text("then", 12, B("TextMuted")).With(t => t.VerticalAlignment = VerticalAlignment.Center) : Cap(k, B));   // "G then T": the word between the caps, as the web's list
                 Grid.SetColumn(keys, 1);
                 row.Children.Add(keys);
                 AutomationProperties.SetAutomationId(row, "shortcut-" + PopupMenu.Slug(s.Title));

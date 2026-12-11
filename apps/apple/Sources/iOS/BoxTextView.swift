@@ -253,6 +253,7 @@ final class BoxTextView: UIView, UITextInput {
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
     func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+    func activeState() -> ViewActive? { editor?.session.viewRender().active }
 
     /// An engine command (`EditorSession.command`) from the ribbon or a menu, sent like any edit.
     @discardableResult
@@ -1670,7 +1671,7 @@ final class BoxTextView: UIView, UITextInput {
         guard editor != nil, isFirstResponder else { return nil }
         let chords: [(String, UIKeyModifierFlags)] = [
             ("b", .command), ("i", .command), ("u", .command), ("e", .command),
-            ("s", [.command, .shift]), ("b", [.command, .shift]),
+            ("s", [.command, .shift]), ("b", [.command, .shift]), ("h", [.command, .shift]), ("9", [.command, .shift]),
             ("z", .command), ("z", [.command, .shift]), ("y", .command),
             (".", .command), ("8", [.command, .shift]), ("7", [.command, .shift]),
             ("0", [.command, .alternate]), ("1", [.command, .alternate]), ("2", [.command, .alternate]), ("3", [.command, .alternate]),

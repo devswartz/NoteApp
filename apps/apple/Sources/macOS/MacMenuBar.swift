@@ -9,6 +9,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     /// Push categories and the notification delegate before launch finishes, so a tapped push that launched the app is
     /// handled (Push.swift). Not in the CI screenshots.
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // One window: File > New Window is gone, and no window tabs either (their "+" opened a second window).
+        NSWindow.allowsAutomaticWindowTabbing = false
         guard !UserDefaults.standard.bool(forKey: "previewSignedIn") else { return }
         Push.start()
     }

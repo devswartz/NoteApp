@@ -1,4 +1,5 @@
 import AppKit
+import NotiveloCore
 import SwiftUI
 
 // The editing popups of the Mac canvas, as SwiftUI views the canvas hosts over the page: the floating formatting toolbar
@@ -28,17 +29,17 @@ struct MacFormatToolbar: View {
 
     private var bar: some View {
         HStack(spacing: 1) {
-            icon("heading-1", "Heading 1") { run("setHeading", ["level": 1]) }
-            icon("heading-2", "Heading 2") { run("setHeading", ["level": 2]) }
-            icon("heading-3", "Heading 3") { run("setHeading", ["level": 3]) }
-            icon("quote", "Quote") { run("toggleQuote", [:]) }
+            icon("heading-1", "Heading 1", on: heading(1)) { run("toggleHeading", ["level": 1]) }
+            icon("heading-2", "Heading 2", on: heading(2)) { run("toggleHeading", ["level": 2]) }
+            icon("heading-3", "Heading 3", on: heading(3)) { run("toggleHeading", ["level": 3]) }
+            icon("quote", "Quote", on: focus.formatting?.inQuote == true) { run("toggleQuote", [:]) }
             separator
-            icon("letter-b", "Bold") { run("toggleMark", ["mark": "bold"]) }
-            icon("italic", "Italic") { run("toggleMark", ["mark": "italic"]) }
-            icon("underline", "Underline") { run("toggleMark", ["mark": "underline"]) }
-            icon("strikethrough", "Strikethrough") { run("toggleMark", ["mark": "strike"]) }
-            icon("code-xml", "Code") { run("toggleMark", ["mark": "code"]) }
-            icon("link-2", "Link") { onLink() }
+            icon("letter-b", "Bold", on: focus.has(.bold)) { run("toggleMark", ["mark": "bold"]) }
+            icon("italic", "Italic", on: focus.has(.italic)) { run("toggleMark", ["mark": "italic"]) }
+            icon("underline", "Underline", on: focus.has(.underline)) { run("toggleMark", ["mark": "underline"]) }
+            icon("strikethrough", "Strikethrough", on: focus.has(.strike)) { run("toggleMark", ["mark": "strike"]) }
+            icon("code-xml", "Code", on: focus.has(.code)) { run("toggleMark", ["mark": "code"]) }
+            icon("link-2", "Link", on: focus.has(.link)) { onLink() }
             icon("baseline", "Text colour") { onSwatch("color") }
             icon("highlighter", "Highlight") { onSwatch("highlight") }
             separator
@@ -51,12 +52,22 @@ struct MacFormatToolbar: View {
         .shadowLg(palette)
     }
 
-    private func icon(_ name: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+    /// The formatting at the selection (the web's bubble menu marks its active buttons).
+    private var focus: EditorFocus { .shared }
+
+    private func heading(_ level: UInt8) -> Bool {
+        focus.formatting.map { $0.block == "heading" && $0.headingLevel == level } ?? false
+    }
+
+    private func icon(_ name: String, _ label: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Icon(name, 16, palette.text2.color).frame(width: 30, height: 30).contentShape(Rectangle())
+            Icon(name, 16, (on ? palette.accent : palette.text2).color).frame(width: 30, height: 30)
+                .background(on ? palette.accentSoft.color : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(radius: 6, pressed: palette.bgPressed.color))
         .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
         .help(label)
     }
 

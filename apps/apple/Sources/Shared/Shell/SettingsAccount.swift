@@ -565,69 +565,116 @@ struct ShortcutsSection: View {
     private struct Item: Identifiable {
         let title: String
         let keys: [String]
-        var id: String { title }
+        var id: String { title + keys.joined() }
     }
 
-    private static let groups: [(String, [Item])] = [
-        ("General", [
-            Item(title: "Search", keys: ["⇧", "⌘", "F"]),
-            Item(title: "Find", keys: ["⌘", "F"]),
-            Item(title: "Settings", keys: ["⌘", ","]),
-            Item(title: "Toggle sidebar", keys: ["⌃", "⌘", "S"]),
-            Item(title: "Toggle ribbon", keys: ["⌥", "⌘", "R"]),
-            Item(title: "Zoom in", keys: ["⌘", "+"]),
-            Item(title: "Zoom out", keys: ["⌘", "-"]),
-            Item(title: "Actual size", keys: ["⌘", "0"]),
-            Item(title: "Keyboard shortcuts (Mac)", keys: ["⌘", "/"]),
-        ]),
-        ("Create", [
-            Item(title: "New page", keys: ["⌘", "N"]),
-            Item(title: "New section", keys: ["⇧", "⌘", "N"]),
-            Item(title: "New notebook", keys: ["⌥", "⌘", "N"]),
-            Item(title: "New task", keys: ["⇧", "⌘", "T"]),
-        ]),
-        ("Navigation", [
-            Item(title: "Go to Notes", keys: ["⌘", "8"]),
-            Item(title: "Go to Today", keys: ["⌘", "1"]),
-            Item(title: "Go to Upcoming", keys: ["⌘", "2"]),
-            Item(title: "Go to My tasks", keys: ["⌘", "3"]),
-            Item(title: "Go to All tasks", keys: ["⌘", "5"]),
-            Item(title: "Go to Calendar", keys: ["⌘", "6"]),
-        ]),
-        ("Text formatting", [
-            Item(title: "Bold", keys: ["⌘", "B"]),
-            Item(title: "Italic", keys: ["⌘", "I"]),
-            Item(title: "Underline", keys: ["⌘", "U"]),
-            Item(title: "Strikethrough", keys: ["⇧", "⌘", "X"]),
-            Item(title: "Link", keys: ["⌘", "K"]),
-            Item(title: "Normal text", keys: ["⌥", "⌘", "0"]),
-            Item(title: "Heading 1", keys: ["⌥", "⌘", "1"]),
-            Item(title: "Heading 2", keys: ["⌥", "⌘", "2"]),
-            Item(title: "Heading 3", keys: ["⌥", "⌘", "3"]),
-            Item(title: "Code block", keys: ["⌥", "⌘", "C"]),
-            Item(title: "Indent", keys: ["⌘", "]"]),
-            Item(title: "Outdent", keys: ["⌘", "["]),
-        ]),
-        // The task-row keys (the web's list, in its order).
-        ("Task lists", [
-            Item(title: "Next task", keys: ["J"]),
-            Item(title: "Previous task", keys: ["K"]),
-            Item(title: "Complete focused task", keys: ["X"]),
-            Item(title: "Set due date", keys: ["D"]),
-            Item(title: "Assign", keys: ["A"]),
-            Item(title: "Set priority", keys: ["1", "2", "3", "4"]),
-            Item(title: "Rename task", keys: ["R"]),
-            Item(title: "Select task (bulk actions)", keys: ["S"]),
-            Item(title: "Open task details", keys: ["↵"]),
-            Item(title: "Select all tasks", keys: ["⌘", "A"]),
-            Item(title: "Clear selection", keys: ["Esc"]),
-        ]),
-        ("In a page", [
-            Item(title: "Insert block menu", keys: ["/"]),
-            Item(title: "Undo", keys: ["⌘", "Z"]),
-            Item(title: "Redo", keys: ["⇧", "⌘", "Z"]),
-        ]),
-    ]
+    /// The Mac's main menu (MacCommands) or the iPad's hardware-keyboard commands, the shell's plain keys (ShellKeyMap)
+    /// and the editor's keys (crates/nv-editor keymap.rs), grouped as the web's list. "then" joins a sequence's keys.
+    private static let groups: [(String, [Item])] = {
+        #if os(macOS)
+        let general = [
+            Item(title: L10n.shortcutsSearchOrRunACommand, keys: ["⌘", "K"]),
+            Item(title: L10n.shortcutsSearch, keys: ["⇧", "⌘", "F"]),
+            Item(title: L10n.shortcutsKeyboardShortcuts, keys: ["?"]),
+            Item(title: L10n.shortcutsKeyboardShortcutsMenu, keys: ["⌘", "/"]),
+            Item(title: L10n.shortcutsSettings, keys: ["⌘", ","]),
+            Item(title: L10n.shortcutsToggleSidebar, keys: ["⌘", "\\"]),
+            Item(title: L10n.shortcutsToggleRibbon, keys: ["⌥", "⌘", "R"]),
+            Item(title: L10n.shortcutsToggleRibbon, keys: ["⌃", "F1"]),
+            Item(title: L10n.shortcutsNextPreviousRegion, keys: ["F6"]),
+            Item(title: L10n.shortcutsPrint, keys: ["⌘", "P"]),
+            Item(title: L10n.shortcutsQuickCaptureFromAnyApp, keys: ["⌥", "⌘", "N"]),
+            Item(title: L10n.shortcutsZoomInDrawing, keys: ["⌘", "="]),
+            Item(title: L10n.shortcutsZoomOutDrawing, keys: ["⌘", "-"]),
+            Item(title: L10n.shortcutsActualSizeDrawing, keys: ["⌘", "0"]),
+        ]
+        let create = [
+            Item(title: L10n.shortcutsNewTask, keys: ["Q"]),
+            Item(title: L10n.shortcutsNewTask, keys: ["⇧", "⌘", "T"]),
+            Item(title: L10n.shortcutsNewPage, keys: ["N"]),
+            Item(title: L10n.shortcutsNewPage, keys: ["⌘", "N"]),
+            Item(title: L10n.shortcutsNewSection, keys: ["⇧", "⌘", "N"]),
+        ]
+        let nav = [
+            Item(title: L10n.shortcutsGoToToday, keys: ["⌘", "1"]),
+            Item(title: L10n.shortcutsGoToUpcoming, keys: ["⌘", "2"]),
+            Item(title: L10n.shortcutsGoToMyTasks, keys: ["⌘", "3"]),
+            Item(title: L10n.shortcutsGoToTeam, keys: ["⌘", "4"]),
+            Item(title: L10n.shortcutsGoToAllTasks, keys: ["⌘", "5"]),
+            Item(title: L10n.shortcutsGoToCalendar, keys: ["⌘", "6"]),
+            Item(title: L10n.shortcutsGoToNotes, keys: ["⌘", "8"]),
+        ]
+        #else
+        let general = [
+            Item(title: L10n.shortcutsSearchOrRunACommand, keys: ["⌘", "K"]),
+            Item(title: L10n.shortcutsKeyboardShortcuts, keys: ["?"]),
+            Item(title: L10n.shortcutsToggleSidebar, keys: ["⌘", "\\"]),
+            Item(title: L10n.shortcutsPrint, keys: ["⌘", "P"]),
+        ]
+        let create = [
+            Item(title: L10n.shortcutsNewTask, keys: ["Q"]),
+            Item(title: L10n.shortcutsNewPage, keys: ["N"]),
+        ]
+        let nav: [Item] = []
+        #endif
+        let sequences = [
+            Item(title: L10n.shortcutsGoToToday, keys: ["G", "then", "T"]),
+            Item(title: L10n.shortcutsGoToMyTasks, keys: ["G", "then", "M"]),
+            Item(title: L10n.shortcutsGoToUpcoming, keys: ["G", "then", "U"]),
+            Item(title: L10n.shortcutsGoToTeam, keys: ["G", "then", "E"]),
+            Item(title: L10n.shortcutsGoToAllTasks, keys: ["G", "then", "A"]),
+            Item(title: L10n.shortcutsGoToCalendar, keys: ["G", "then", "C"]),
+            Item(title: L10n.shortcutsGoToNotes, keys: ["G", "then", "N"]),
+            Item(title: L10n.shortcutsGoToTrash, keys: ["G", "then", "R"]),
+            Item(title: L10n.shortcutsGoToSettings, keys: ["G", "then", "S"]),
+        ]
+        return [
+            ("General", general),
+            ("Create", create),
+            ("Navigation", nav + sequences),
+            ("Text formatting", [
+                Item(title: L10n.shortcutsBold, keys: ["⌘", "B"]),
+                Item(title: L10n.shortcutsItalic, keys: ["⌘", "I"]),
+                Item(title: L10n.shortcutsUnderline, keys: ["⌘", "U"]),
+                Item(title: L10n.shortcutsStrikethrough, keys: ["⇧", "⌘", "S"]),
+                Item(title: L10n.shortcutsHighlight, keys: ["⇧", "⌘", "H"]),
+                Item(title: L10n.shortcutsInlineCode, keys: ["⌘", "E"]),
+                Item(title: L10n.shortcutsLink, keys: ["⌘", "K"]),
+                Item(title: L10n.shortcutsNormalText, keys: ["⌥", "⌘", "0"]),
+                Item(title: L10n.shortcutsHeading1, keys: ["⌥", "⌘", "1"]),
+                Item(title: L10n.shortcutsHeading2, keys: ["⌥", "⌘", "2"]),
+                Item(title: L10n.shortcutsHeading3, keys: ["⌥", "⌘", "3"]),
+                Item(title: L10n.shortcutsQuote, keys: ["⇧", "⌘", "B"]),
+                Item(title: L10n.shortcutsCodeBlock, keys: ["⌥", "⌘", "C"]),
+                Item(title: L10n.shortcutsBulletedList, keys: ["⌘", "."]),
+                Item(title: L10n.shortcutsNumberedList, keys: ["⇧", "⌘", "7"]),
+                Item(title: L10n.shortcutsChecklist, keys: ["⇧", "⌘", "9"]),
+                Item(title: L10n.shortcutsIndent, keys: ["Tab"]),
+                Item(title: L10n.shortcutsOutdent, keys: ["⇧", "Tab"]),
+            ]),
+            // The task-row keys (the web's list, in its order).
+            ("Task lists", [
+                Item(title: L10n.shortcutsNextTask, keys: ["J"]),
+                Item(title: L10n.shortcutsPreviousTask, keys: ["K"]),
+                Item(title: L10n.shortcutsCompleteFocusedTask, keys: ["X"]),
+                Item(title: L10n.shortcutsSetDueDate, keys: ["D"]),
+                Item(title: L10n.shortcutsAssign, keys: ["A"]),
+                Item(title: L10n.shortcutsSetPriority, keys: ["1", "2", "3", "4"]),
+                Item(title: L10n.shortcutsRenameTask, keys: ["R"]),
+                Item(title: L10n.shortcutsSelectTaskBulkActions, keys: ["S"]),
+                Item(title: L10n.shortcutsOpenTaskDetails, keys: ["↵"]),
+                Item(title: L10n.shortcutsSelectAllTasks, keys: ["⌘", "A"]),
+                Item(title: L10n.shortcutsClearSelection, keys: ["Esc"]),
+            ]),
+            ("In a page", [
+                Item(title: L10n.shortcutsInsertBlockMenu, keys: ["/"]),
+                Item(title: L10n.shortcutsTurnLineIntoTask, keys: ["⌘", "↵"]),
+                Item(title: L10n.shortcutsTurnLineIntoTask, keys: ["⌘", "1"]),
+                Item(title: L10n.shortcutsUndo, keys: ["⌘", "Z"]),
+                Item(title: L10n.shortcutsRedo, keys: ["⇧", "⌘", "Z"]),
+            ]),
+        ]
+    }()
 
     var body: some View {
         let p = theme.chrome
@@ -640,10 +687,14 @@ struct ShortcutsSection: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             HStack(spacing: 4) {
                                 ForEach(Array(item.keys.enumerated()), id: \.offset) { _, k in
+                                    if k == "then" {
+                                        Text("then").font(.web(12)).foregroundStyle(p.textMuted.color)
+                                    } else {
                                     Text(k).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(p.text2.color)
                                         .frame(minWidth: 22).padding(.horizontal, 4).frame(height: 22)
                                         .background(p.bg.color, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(p.border.color, lineWidth: 1))
+                                    }
                                 }
                             }
                         }

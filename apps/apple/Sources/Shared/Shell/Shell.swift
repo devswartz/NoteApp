@@ -619,8 +619,9 @@ struct AppShell: View {
         }
         #else
         .modifier(MacAutoLock(session: session))
-        // The main menu's View commands reach this window's shell (MacCommands).
+        // The main menu's commands reach this window's shell (MacCommands): the key window's, another's once it closes.
         .focusedSceneValue(\.windowShell, shell)
+        .modifier(MacWindowBridge(shell: shell, session: session))
         #endif
         .modifier(ShellRouting(shell: shell, session: session))
         .modifier(TreeExpansionMemory(shell: shell, session: session))

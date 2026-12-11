@@ -262,6 +262,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
     func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+    func activeState() -> ViewActive? { editor?.session.viewRender().active }
 
     private var isFocused: Bool { window?.firstResponder === self }
 
@@ -1519,16 +1520,28 @@ final class MacBoxView: NSTextView, EditorTarget {
         let key = (event.charactersIgnoringModifiers ?? "").lowercased()
         let shift = flags.contains(.shift)
         var chord: String?
+        // The web's editor keys (crates/nv-editor keymap.rs), ahead of the main menu: ⌘1 turns the line into a task here, not
+        // Go > Today; ⇧⌘X is kept as a second strikethrough key.
         switch key {
+        case "b": chord = shift ? "Mod+Shift+b" : "Mod+b"
+        case "i" where !shift: chord = "Mod+i"
+        case "u" where !shift: chord = "Mod+u"
+        case "s" where shift: chord = "Mod+Shift+s"
+        case "x" where shift: chord = "Mod+Shift+s"
+        case "h" where shift: chord = "Mod+Shift+h"
         case "e" where !shift: chord = "Mod+e"
         case "y" where !shift: chord = "Mod+y"
         case "." where !shift: chord = "Mod+."
         case "\r" where !shift: chord = "Mod+Enter"
+        case "1" where !shift: chord = "Mod+1"
         case "8", "*": chord = shift ? "Mod+Shift+8" : nil
         case "7", "&": chord = shift ? "Mod+Shift+7" : nil
+        case "9", "(": chord = shift ? "Mod+Shift+9" : nil
         default: break
         }
         if let chord, sendKey(chord) { return true }
+        // ⌘1 stays the box's even when the engine had nothing to turn into a task: never Go > Today from inside a box.
+        if chord == "Mod+1" { return true }
         return super.performKeyEquivalent(with: event)
     }
 
