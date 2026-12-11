@@ -35,6 +35,8 @@ struct PageCanvasView: UIViewRepresentable {
     var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line: its menu, at the chip (window coordinates).
     var onTaskMenu: ((String, CGRect) -> Void)?
+    /// False: the page is read only for this person (`PageScrollView.canEdit`).
+    var canEdit = true
 
     func makeUIView(context: Context) -> PageScrollView {
         PageScrollView()
@@ -49,6 +51,7 @@ struct PageCanvasView: UIViewRepresentable {
         BoxTextRenderer.phoneChips = stacked
         view.onIcon = onIcon
         view.onRename = onRename
+        view.canEdit = canEdit
         view.setHeader(title: title, subline: subline, palette: palette, showAddIcon: showAddIcon, icon: icon)
         view.decor = decor
         view.show(page, host: host)
@@ -363,7 +366,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// Return in the title moves into the first box (the web's `onEnter`).
     fileprivate func titleReturned() {
         _ = titleField.resignFirstResponder()
-        guard host != nil, let first = boxes.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }), let view = boxViews[first.id] else { return }
+        guard writeHost != nil, let first = boxes.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }), let view = boxViews[first.id] else { return }
         beginEditing(view, at: nil)
     }
 
@@ -489,7 +492,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         view.palette = palette
         view.onHeightChange = { [weak self] _ in self?.relayout() }
         view.onEscape = { [weak self] box in
-            guard let self, self.host != nil, !self.stacked else { return }
+            guard let self, self.writeHost != nil, !self.stacked else { return }
             self.select(box.boxId)
             // An empty box goes when it is left: nothing is left to select.
             if self.boxViews[box.boxId] == nil { self.select(nil) }
@@ -562,7 +565,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         PageBottom.y = stacked || boxes.isEmpty ? nil : Double(maxY - oy)
         // Phones: "Add a text box" (margin-top 4, a hairline, padding-top 14; the button's own padding 4 8 4 2).
-        let showAddBox = stacked && host != nil && onRename != nil
+        let showAddBox = stacked && writeHost != nil && onRename != nil
         addBoxLabel.isHidden = !showAddBox
         if showAddBox {
             addBoxLabel.attributedText = addBoxText()
@@ -701,7 +704,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // doesn't move, the keyboard doesn't come up, and a box being edited stays so. Only where the page can be edited.
         for view in boxViews.values {
             if let offset = view.checkbox(at: view.convert(p, from: surface)) {
-                guard host != nil, onTaskToggle != nil else { return }
+                guard writeHost != nil, onTaskToggle != nil else { return }
                 withEngine(view) { box in
                     if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
                 }
@@ -732,7 +735,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if !picking, let any = boxViews.values.first { PagePicks.clearAll(any) }
         if PickMode.on, picking, box(at: p) == nil { return }
         guard let box = box(at: p) else {
-            if editing != nil || stacked || host == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
+            if editing != nil || stacked || writeHost == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
                 stopEditing()
             } else {
                 createBox(at: p)
@@ -765,7 +768,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind, rect: CGRect) {
         if kind == .addSubtask {
             // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
-            guard host != nil, onTaskToggle != nil else { return }
+            guard writeHost != nil, onTaskToggle != nil else { return }
             if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
             beginEditing(box, at: nil) { [weak box] in
                 guard let box else { return }
@@ -783,7 +786,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return
         }
         // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
-        guard host != nil, onTaskToggle != nil else { return }
+        guard writeHost != nil, onTaskToggle != nil else { return }
         if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
@@ -795,7 +798,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// Run `work` on the session of the box holding task `id`, editing that box.
     private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
-        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        guard writeHost != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
             _ = box.taskCall { work($0) }
@@ -847,7 +850,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// The toolbar's Comment button: mark the selection with a new thread and ask for the comment in the panel.
     private func startComment() {
-        guard let box = editing, host != nil else { return }
+        guard let box = editing, writeHost != nil else { return }
         let quote = box.selectedQuote
         guard !quote.isEmpty else { return }
         CommentsModel.shared.begin(box: box, quote: quote)
@@ -909,7 +912,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// The lasso's Paste Image on blank canvas: a box at the tap point, and the clipboard's picture uploaded into it.
     private func pasteImageFromInk(at p: CGPoint) {
         let providers = UIPasteboard.general.itemProviders.filter(PlatformMedia.wants)
-        guard !providers.isEmpty, host != nil else { return }
+        guard !providers.isEmpty, writeHost != nil else { return }
         // Page point to the surface; the box's top is 12 pt above where it is made.
         let at = CGPoint(x: p.x + ink.origin.x, y: p.y + ink.origin.y + 12)
         createBox(at: at) { view in
@@ -1068,7 +1071,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// The ⋮⋮ handle left of the block the caret is in, while a box is edited: drag it to move the block within the box
     /// (`EditorSession.moveBlock`), a line shows where it lands.
     private func updateBlockHandle() {
-        guard let box = editing, drag == nil, host?.savesBoxes ?? false, !stacked, blockFrom == nil, let rect = box.caretLineRect else {
+        guard let box = editing, drag == nil, writeHost?.savesBoxes ?? false, !stacked, blockFrom == nil, let rect = box.caretLineRect else {
             if blockFrom == nil { blockHandle.isHidden = true }
             return
         }
@@ -1250,7 +1253,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             done(box)
             return
         }
-        guard let host else {
+        guard let host = writeHost else {
             done(nil)
             return
         }
@@ -1298,7 +1301,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 self?.notify?("Link copied")
             },
         ]
-        if case .url = target, host != nil, onTaskToggle != nil {
+        if case .url = target, writeHost != nil, onTaskToggle != nil {
             items.append(UIAction(title: "Edit link", image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
                 guard let self, let box else { return }
                 self.beginEditing(box, at: point) { [weak self] in self?.showLinkEditor() }
@@ -1399,7 +1402,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             focus()
             return
         }
-        guard let host, opening == nil else { return }
+        guard let host = writeHost, opening == nil else { return }
         let id = box.boxId
         opening = id
         BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
@@ -1577,7 +1580,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             let bottom = max(top, contentSize.height - bounds.height + contentInset.bottom)
             setContentOffset(CGPoint(x: contentOffset.x, y: min(max(wanted, top), bottom)), animated: true)
         }
-        if caret, host != nil, let offset {
+        if caret, writeHost != nil, let offset {
             beginEditing(view, at: nil) { [weak view] in view?.placeCaret(offset: offset) }
         }
     }
@@ -1709,11 +1712,25 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     private var selectedIds: [String] { selected.map { [$0] } ?? [] }
 
+    /// Whether this person may edit the page (the web's `canEdit`): false for a viewer, a View only notebook or a view-only page
+    /// share; then nothing on the canvas changes the page (audit #2).
+    var canEdit = true {
+        didSet {
+            guard canEdit != oldValue else { return }
+            if !canEdit { stopEditing(); if selected != nil { select(nil) } }
+            setNeedsLayout()
+        }
+    }
+    /// The host for anything that changes the page: nil when the page is read only.
+    fileprivate var writeHost: PageEditHost? { canEdit ? host : nil }
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         let has = selected != nil && editing == nil && host != nil
+        let canWrite = has && writeHost != nil
         switch action {
-        case #selector(copy(_:)), #selector(cut(_:)), #selector(delete(_:)), #selector(duplicateSelected), #selector(deleteSelected): return has
-        case #selector(paste(_:)): return has && BoxClipboard.canPaste
+        case #selector(copy(_:)): return has
+        case #selector(cut(_:)), #selector(delete(_:)), #selector(duplicateSelected), #selector(deleteSelected): return canWrite
+        case #selector(paste(_:)): return canWrite && BoxClipboard.canPaste
         default: return super.canPerformAction(action, withSender: sender)
         }
     }
@@ -1724,14 +1741,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     override func cut(_ sender: Any?) {
-        guard let host, !selectedIds.isEmpty else { return }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
         BoxActions.cut(selectedIds, host: host) { [weak self] problem in
             if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box cut") }
         }
     }
 
     override func paste(_ sender: Any?) {
-        guard let host else { return }
+        guard let host = writeHost else { return }
         BoxActions.paste(host: host) { [weak self] ids, problem in
             if let problem { self?.notify?(problem); return }
             if let last = ids.last { self?.selected = last; self?.applySelection() }
@@ -1741,14 +1758,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     override func delete(_ sender: Any?) { deleteSelected() }
 
     @objc fileprivate func deleteSelected() {
-        guard let host, !selectedIds.isEmpty else { return }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
         BoxActions.delete(selectedIds, host: host) { [weak self] problem in
             if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?(self?.stacked == true ? "Box deleted. Tap Undo to bring it back." : "Box deleted. Undo with Cmd-Z.") }
         }
     }
 
     @objc fileprivate func duplicateSelected() {
-        guard let host, !selectedIds.isEmpty else { return }
+        guard let host = writeHost, !selectedIds.isEmpty else { return }
         BoxActions.duplicate(selectedIds, host: host) { [weak self] ids, problem in
             if let problem { self?.notify?(problem); return }
             if let last = ids.last { self?.selected = last; self?.applySelection() }
@@ -1770,7 +1787,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// The box (not the one being edited) whose text a long press at `p` (surface coordinates) selects in: not its bar or edges,
     /// nor a chip, tick, circle or link (those have their own taps and menus). Nil: the press isn't a text press.
     private func pressTarget(_ p: CGPoint) -> BoxTextView? {
-        guard host != nil, !InkTool.shared.inking, !PickMode.on, drag == nil else { return nil }
+        guard writeHost != nil, !InkTool.shared.inking, !PickMode.on, drag == nil else { return nil }
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return nil }
         guard let box = box(at: p), box !== editing, !boxMenuZone(box.frame, p) else { return nil }
         let local = box.convert(p, from: surface)
@@ -2053,7 +2070,7 @@ final class PageSurfaceView: UIView {
 /// Pictures and files dropped on a box (Photos, Files, another app, split view): uploaded and inserted at the drop point.
 extension PageScrollView: UIDropInteractionDelegate {
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        host != nil && session.items.contains { PlatformMedia.wants($0.itemProvider) }
+        writeHost != nil && session.items.contains { PlatformMedia.wants($0.itemProvider) }
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -2120,8 +2137,11 @@ extension PageScrollView: UIContextMenuInteractionDelegate {
         select(view.boxId)
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             guard let self else { return nil }
+            let copy = UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in self.copy(nil) }
+            // View only (audit #2): nothing that changes the page.
+            guard self.canEdit else { return UIMenu(children: [copy]) }
             var items: [UIAction] = [
-                UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in self.copy(nil) },
+                copy,
                 UIAction(title: "Cut", image: UIImage(systemName: "scissors")) { _ in self.cut(nil) },
                 UIAction(title: "Duplicate", image: UIImage(systemName: "plus.square.on.square")) { _ in self.duplicateSelected() },
             ]

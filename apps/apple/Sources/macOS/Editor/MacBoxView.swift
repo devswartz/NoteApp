@@ -53,8 +53,26 @@ final class MacBoxView: NSTextView, EditorTarget {
     override func menu(for event: NSEvent) -> NSMenu? {
         if !chrome, let menu = onContextMenu?(self, event) { return menu }
         guard let menu = super.menu(for: event) else { return nil }
+        stripAttributeItems(menu)
         if editor != nil, isEditable { routeLinkItems(menu) }
         return menu
+    }
+
+    /// AppKit's Font and Writing Direction submenus change the text view's attributes, which the engine owns and redraws
+    /// over: they did nothing useful (and used to delete the selection, audit #1). The web's text menu has neither.
+    private func stripAttributeItems(_ menu: NSMenu) {
+        for item in menu.items.reversed() {
+            guard let sub = item.submenu else { continue }
+            let actions = sub.items.compactMap { $0.action.map(NSStringFromSelector) }
+            let isFont = sub === NSFontManager.shared.fontMenu(false) || actions.contains { $0.contains("orderFrontFontPanel") || $0 == "addFontTrait:" || $0 == "underline:" }
+            let isDirection = actions.contains { $0.contains("WritingDirection") || $0.contains("makeBaseWritingDirection") || $0.contains("makeTextWritingDirection") }
+            if isFont || isDirection { menu.removeItem(item) }
+        }
+        // A separator left at either end or doubled.
+        while let first = menu.items.first, first.isSeparatorItem { menu.removeItem(first) }
+        while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
+        var i = menu.items.count - 1
+        while i > 0 { if menu.items[i].isSeparatorItem, menu.items[i - 1].isSeparatorItem { menu.removeItem(at: i) }; i -= 1 }
     }
 
     /// AppKit's own "Make Link" / "Add Link…" / "Edit Link…" items work on the text view's storage (which the engine owns and
@@ -204,6 +222,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         isEditable = false
         isSelectable = false
         isRichText = true
+        usesFontPanel = false
         drawsBackground = false
         isVerticallyResizable = false
         isHorizontallyResizable = false
@@ -1658,7 +1677,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// engine and the text view's own change is refused.
     override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
         guard editor != nil, !syncing else { return false }
-        replaceRange(affectedCharRange, with: replacementString ?? "")
+        // nil means an attribute-only change (AppKit's Font, Writing Direction, Substitutions items): never an edit of the
+        // text. Treating it as "" deleted the selection (audit #1). Formatting goes through the engine.
+        guard let replacementString else { return false }
+        replaceRange(affectedCharRange, with: replacementString)
         return false
     }
 

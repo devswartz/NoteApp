@@ -289,10 +289,12 @@ struct PageScreen: View {
             let title = meta?.title ?? snapshot.title
             let edited = meta.map { "Edited \(Due.ago($0.updatedAt))" + (session.preview ? " by you" : "") } ?? "Edited just now by you"
             // "Add icon" above the title: for a page of the tree that can be edited (the look states keep their own).
-            let canEditIcon = meta != nil && sample == nil && LookData.state == nil && !session.preview && session.canEditTree && (editHost?.savesBoxes ?? false)
+            // The web's `canEdit` (audit #2): a viewer, a View only notebook or a view-only page share gets a read-only canvas.
+            let pageEditable = sample != nil || session.canEdit(page: pageId)
+            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && !session.preview && session.canEditTree && (editHost?.savesBoxes ?? false)
             let onIcon: ((CGRect) -> Void)? = canEditIcon ? { iconTapped($0) } : nil
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
-            let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
+            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
@@ -311,7 +313,7 @@ struct PageScreen: View {
                        onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
                            shell.frames["task-line-menu"] = rect
                            shell.menu = .taskLine(id, pageId)
-                       })
+                       }, canEdit: pageEditable)
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }
