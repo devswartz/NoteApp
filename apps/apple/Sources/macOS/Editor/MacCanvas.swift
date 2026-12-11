@@ -131,6 +131,13 @@ final class MacSurfaceView: NSView {
             }
         }
         subline.draw(with: sublineRect, options: [.usesLineFragmentOrigin], context: nil)
+        if TextKitProbe.enabled {
+            let text = NSAttributedString(string: TextKitProbe.report, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .regular), .foregroundColor: NSColor.black])
+            let r = CGRect(x: 4, y: 230, width: bounds.width - 8, height: 420)
+            NSColor.white.setFill()
+            r.fill()
+            text.draw(with: r, options: [.usesLineFragmentOrigin], context: nil)
+        }
         if let iconEmoji {
             iconEmoji.draw(with: iconRect, options: [.usesLineFragmentOrigin], context: nil)
         } else if showAdd {
