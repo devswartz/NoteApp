@@ -13,6 +13,7 @@ name: Apple native
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
+# A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md).
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
 on:
   workflow_dispatch:
