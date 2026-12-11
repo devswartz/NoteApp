@@ -7,12 +7,22 @@ enum PlatformMedia {
     /// Ask for pictures or files; `done` gets what was chosen (nothing if cancelled) on the main thread.
     static func pick(_ kind: MediaKind, done: @escaping ([PickedFile]) -> Void) {
         let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
+        panel.allowsMultipleSelection = kind != .pdf
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.prompt = kind == .image ? "Insert" : "Attach"
-        panel.message = kind == .image ? "Choose pictures to put on the page" : "Choose files to attach to the page"
-        if kind == .image { panel.allowedContentTypes = [.image] }
+        switch kind {
+        case .image:
+            panel.prompt = "Insert"
+            panel.message = "Choose pictures to put on the page"
+            panel.allowedContentTypes = [.image]
+        case .file:
+            panel.prompt = "Attach"
+            panel.message = "Choose files to attach to the page"
+        case .pdf:
+            panel.prompt = "Import"
+            panel.message = "Choose a PDF to import as a new page"
+            panel.allowedContentTypes = [.pdf]
+        }
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
             let urls = panel.urls

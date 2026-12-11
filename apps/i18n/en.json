@@ -256,5 +256,11 @@
   "quickAdd.tags": "Tags",
   "quickAdd.priority": "Priority",
   "quickAdd.workspace": "Workspace",
-  "quickAdd.whoSeesIt": "Who sees it"
+  "quickAdd.whoSeesIt": "Who sees it",
+  "pageMenu.importPdf": "Import PDFâ€¦",
+  "pageMenu.moveTo": "Move toâ€¦",
+  "pageMenu.copyTo": "Copy toâ€¦",
+  "pageMenu.copyPageTo": "Copy page toâ€¦",
+  "pageMenu.lockNow": "Lock now",
+  "pageMenu.removeLock": "Remove lockâ€¦"
 }

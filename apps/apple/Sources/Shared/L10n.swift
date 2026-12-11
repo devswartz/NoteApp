@@ -92,6 +92,12 @@ enum L10n {
     static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
     static var openingSavedOnDevice: String { NSLocalizedString("opening.savedOnDevice", value: "Saved on this device only.", comment: "") }
     static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
+    static var pageMenuCopyPageTo: String { NSLocalizedString("pageMenu.copyPageTo", value: "Copy page toâ€¦", comment: "") }
+    static var pageMenuCopyTo: String { NSLocalizedString("pageMenu.copyTo", value: "Copy toâ€¦", comment: "") }
+    static var pageMenuImportPdf: String { NSLocalizedString("pageMenu.importPdf", value: "Import PDFâ€¦", comment: "") }
+    static var pageMenuLockNow: String { NSLocalizedString("pageMenu.lockNow", value: "Lock now", comment: "") }
+    static var pageMenuMoveTo: String { NSLocalizedString("pageMenu.moveTo", value: "Move toâ€¦", comment: "") }
+    static var pageMenuRemoveLock: String { NSLocalizedString("pageMenu.removeLock", value: "Remove lockâ€¦", comment: "") }
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
     static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }

@@ -96,7 +96,10 @@ struct PageScreen: View {
         }
         // A page just made from a template or a section default is filled once it is open and in sync.
         .onChange(of: live?.state == .live && live?.info != nil, initial: true) { _, ready in
-            if ready, let live { TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell) }
+            if ready, let live {
+                TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell)
+                PrintoutImport.shared.consume(pageId: pageId, host: live, shell)
+            }
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
         // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.

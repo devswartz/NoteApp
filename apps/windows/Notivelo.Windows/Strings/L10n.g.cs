@@ -100,6 +100,12 @@ public static class L10n
     public static string OpeningOverviewHint => Get("opening_overviewHint", "Its sections and pages.");
     public static string OpeningSavedOnDevice => Get("opening_savedOnDevice", "Saved on this device only.");
     public static string OpeningTitle => Get("opening_title", "Opening");
+    public static string PageMenuCopyPageTo => Get("pageMenu_copyPageTo", "Copy page toâ€¦");
+    public static string PageMenuCopyTo => Get("pageMenu_copyTo", "Copy toâ€¦");
+    public static string PageMenuImportPdf => Get("pageMenu_importPdf", "Import PDFâ€¦");
+    public static string PageMenuLockNow => Get("pageMenu_lockNow", "Lock now");
+    public static string PageMenuMoveTo => Get("pageMenu_moveTo", "Move toâ€¦");
+    public static string PageMenuRemoveLock => Get("pageMenu_removeLock", "Remove lockâ€¦");
     public static string PaletteGoToTrash => Get("palette_goToTrash", "Go to Trash");
     public static string PalettePrintPage => Get("palette_printPage", "Print page…");
     public static string PalettePrintView => Get("palette_printView", "Print this view…");

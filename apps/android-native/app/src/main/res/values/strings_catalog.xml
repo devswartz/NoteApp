@@ -76,6 +76,12 @@
     <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
     <string name="opening_savedOnDevice" formatted="false">Saved on this device only.</string>
     <string name="opening_title" formatted="false">Opening</string>
+    <string name="pageMenu_copyPageTo" formatted="false">Copy page toâ€¦</string>
+    <string name="pageMenu_copyTo" formatted="false">Copy toâ€¦</string>
+    <string name="pageMenu_importPdf" formatted="false">Import PDFâ€¦</string>
+    <string name="pageMenu_lockNow" formatted="false">Lock now</string>
+    <string name="pageMenu_moveTo" formatted="false">Move toâ€¦</string>
+    <string name="pageMenu_removeLock" formatted="false">Remove lockâ€¦</string>
     <string name="palette_goToTrash" formatted="false">Go to Trash</string>
     <string name="palette_printPage" formatted="false">Print page…</string>
     <string name="palette_printView" formatted="false">Print this view…</string>

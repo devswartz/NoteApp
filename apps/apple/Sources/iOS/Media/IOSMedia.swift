@@ -64,6 +64,8 @@ final class MediaPresenter: NSObject, PHPickerViewControllerDelegate, UIDocument
         switch kind {
         case .file:
             documents([.item])
+        case .pdf:
+            documents([.pdf], multiple: false)
         case .image:
             guard let vc = top else { return }
             let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
@@ -107,9 +109,9 @@ final class MediaPresenter: NSObject, PHPickerViewControllerDelegate, UIDocument
 
     // MARK: Files
 
-    private func documents(_ types: [UTType]) {
+    private func documents(_ types: [UTType], multiple: Bool = true) {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        picker.allowsMultipleSelection = true
+        picker.allowsMultipleSelection = multiple
         picker.delegate = self
         top?.present(picker, animated: true)
     }

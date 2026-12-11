@@ -80,6 +80,12 @@
   <data name="opening_overviewHint" xml:space="preserve"><value>Its sections and pages.</value></data>
   <data name="opening_savedOnDevice" xml:space="preserve"><value>Saved on this device only.</value></data>
   <data name="opening_title" xml:space="preserve"><value>Opening</value></data>
+  <data name="pageMenu_copyPageTo" xml:space="preserve"><value>Copy page toâ€¦</value></data>
+  <data name="pageMenu_copyTo" xml:space="preserve"><value>Copy toâ€¦</value></data>
+  <data name="pageMenu_importPdf" xml:space="preserve"><value>Import PDFâ€¦</value></data>
+  <data name="pageMenu_lockNow" xml:space="preserve"><value>Lock now</value></data>
+  <data name="pageMenu_moveTo" xml:space="preserve"><value>Move toâ€¦</value></data>
+  <data name="pageMenu_removeLock" xml:space="preserve"><value>Remove lockâ€¦</value></data>
   <data name="palette_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
   <data name="palette_printPage" xml:space="preserve"><value>Print page…</value></data>
   <data name="palette_printView" xml:space="preserve"><value>Print this view…</value></data>
