@@ -20,6 +20,8 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // One window (File ▸ New Window is gone): no window tabs either, whose "+" opened a second window (Mac audit 41).
+        NSWindow.allowsAutomaticWindowTabbing = false
         // The CI screenshots (corpus preview) have no menu bar icon or global shortcut.
         guard !UserDefaults.standard.bool(forKey: "previewSignedIn") else { return }
         MacMenuBar.shared.start()
