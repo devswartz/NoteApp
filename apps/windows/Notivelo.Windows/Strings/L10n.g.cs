@@ -226,6 +226,11 @@ public static class L10n
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
     public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
+    public static string TaskDetailBreakFree => Get("taskDetail_breakFree", "Break free from page");
+    public static string TaskDetailBreakFreeHint => Get("taskDetail_breakFreeHint", "Its line leaves the page; the notes stay with the task");
+    public static string TaskDetailMoveToPage => Get("taskDetail_moveToPage", "Move to page…");
+    public static string TaskDetailPlaceOnPage => Get("taskDetail_placeOnPage", "Place on page…");
+    public static string TaskDetailPromote => Get("taskDetail_promote", "Promote to a task");
     public static string TaskDetailSetTime => Get("taskDetail_setTime", "Set time");
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");

@@ -202,6 +202,11 @@
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
     <string name="taskBulk_promote" formatted="false">Promote</string>
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
+    <string name="taskDetail_breakFree" formatted="false">Break free from page</string>
+    <string name="taskDetail_breakFreeHint" formatted="false">Its line leaves the page; the notes stay with the task</string>
+    <string name="taskDetail_moveToPage" formatted="false">Move to page…</string>
+    <string name="taskDetail_placeOnPage" formatted="false">Place on page…</string>
+    <string name="taskDetail_promote" formatted="false">Promote to a task</string>
     <string name="taskDetail_setTime" formatted="false">Set time</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>

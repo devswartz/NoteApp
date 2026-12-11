@@ -278,5 +278,10 @@
   "imageAlt.title": "Alt text",
   "imageAlt.hint": "Describe the image for people who can’t see it. Screen readers read this out.",
   "imageAlt.placeholder": "Describe the image for people who can't see it",
-  "common.save": "Save"
+  "common.save": "Save",
+  "taskDetail.placeOnPage": "Place on page…",
+  "taskDetail.moveToPage": "Move to page…",
+  "taskDetail.breakFree": "Break free from page",
+  "taskDetail.breakFreeHint": "Its line leaves the page; the notes stay with the task",
+  "taskDetail.promote": "Promote to a task"
 }

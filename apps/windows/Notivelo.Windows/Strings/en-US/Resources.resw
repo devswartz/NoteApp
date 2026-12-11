@@ -206,6 +206,11 @@
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
+  <data name="taskDetail_breakFree" xml:space="preserve"><value>Break free from page</value></data>
+  <data name="taskDetail_breakFreeHint" xml:space="preserve"><value>Its line leaves the page; the notes stay with the task</value></data>
+  <data name="taskDetail_moveToPage" xml:space="preserve"><value>Move to page…</value></data>
+  <data name="taskDetail_placeOnPage" xml:space="preserve"><value>Place on page…</value></data>
+  <data name="taskDetail_promote" xml:space="preserve"><value>Promote to a task</value></data>
   <data name="taskDetail_setTime" xml:space="preserve"><value>Set time</value></data>
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
