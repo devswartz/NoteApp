@@ -1,5 +1,6 @@
 # Native Apple apps (iPad/iPhone and Mac) of the rewrite. See README.md.
 # Generate the Xcode project with `xcodegen generate` (CI does this; the .xcodeproj is not committed).
+# Build trigger for TestFlight runs (see .github/workflows/apple-native.yml).
 name: Notivelo
 options:
   bundleIdPrefix: com.devswartz
