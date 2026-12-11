@@ -75,7 +75,7 @@ internal fun AppearanceSection(state: AppState, actions: ShellActions) {
             val ui = com.notivelo.app.ui.palette.LocalShellUi.current
             RowGap()
             SettingRow(stringResource(R.string.appearance_pagesPanel), stringResource(R.string.appearance_pagesPanelDetail)) {
-                SwitchToggle(ui.pagesPanel, ui::setPagesPanel, Modifier.testTag("pages-panel"))
+                SwitchToggle(ui.pagesPanel, ui::changePagesPanel, Modifier.testTag("pages-panel"))
             }
         }
     }

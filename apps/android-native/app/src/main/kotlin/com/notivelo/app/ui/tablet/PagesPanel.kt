@@ -114,7 +114,7 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
                         for ((key, label) in PagesPanelRules.SORTS) {
                             MenuRow(label, key == sort, icon = if (key == sort) Ic.check else null) {
                                 sortOpen = false
-                                ui.setPageSort(key)
+                                ui.changePageSort(key)
                             }
                         }
                     }

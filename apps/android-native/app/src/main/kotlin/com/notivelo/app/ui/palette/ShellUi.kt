@@ -65,7 +65,7 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
     var pagesPanel by mutableStateOf(prefs?.pagesPanel ?: true)
         private set
 
-    fun setPagesPanel(on: Boolean) {
+    fun changePagesPanel(on: Boolean) {
         pagesPanel = on
         prefs?.pagesPanel = on
     }
@@ -74,7 +74,7 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
     var pageSort by mutableStateOf(prefs?.pageSort ?: "manual")
         private set
 
-    fun setPageSort(sort: String) {
+    fun changePageSort(sort: String) {
         pageSort = sort
         prefs?.pageSort = sort
     }
