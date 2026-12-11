@@ -79,10 +79,16 @@ final class InboxModel {
 
     private static func now() -> String { ISO8601DateFormatter().string(from: Date()) }
 
+    /// The bell's count from elsewhere (the mention catch-up carries it).
+    func noteUnread(_ n: Int) { unread = n }
+
+    /// Mark one read; also one not in the list (the mention notice's Open, before the inbox was loaded).
     func markRead(_ id: String, _ session: SessionModel) {
-        guard let i = items.firstIndex(where: { $0.id == id }), !items[i].isRead else { return }
-        items[i].isRead = true
-        items[i].readAt = Self.now()
+        if let i = items.firstIndex(where: { $0.id == id }) {
+            guard !items[i].isRead else { return }
+            items[i].isRead = true
+            items[i].readAt = Self.now()
+        }
         unread = max(0, unread - 1)
         guard !session.preview else { return }
         session.call({ try $0.markNotificationRead(id: id) }) { result in
@@ -264,6 +270,7 @@ struct InboxCard: View {
         .onAppear {
             inbox.refresh(session, list: true)
             if !session.preview { catchUp.refreshCount(session) }
+            MentionNotice.markSeen(session)
         }
         .onDisappear { if !session.preview { catchUp.closed() } }
     }
