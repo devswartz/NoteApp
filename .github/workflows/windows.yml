@@ -548,9 +548,10 @@ jobs:
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
     if: ${{ !inputs.store_package && !inputs.store_shots }}
-    # Devon's own PCs (label notivelo-win, the PC he is not using; it needs an unlocked desktop) for pushes, manual runs and pull requests
-    # from branches of THIS repo; fork pull requests get windows-latest. See the comment above the `windows` job.
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
+    # GitHub-hosted for now. On workpc (2026-12-11) 11 keyboard/clipboard/hotkey tests failed (Shift-selection never applied,
+    # Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit; see docs/ci/local-runners.md.
+    # The self-hosted steps below stay so it can move back to notivelo-win (same runs-on guard as the `windows` job) once that is fixed.
+    runs-on: windows-latest
     timeout-minutes: 40
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
