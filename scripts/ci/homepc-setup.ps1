@@ -22,7 +22,7 @@
     6. Long paths: LongPathsEnabled=1 and git core.longpaths=true.
     7. GitHub Actions runner "homepc" (labels self-hosted,Windows,X64; never notivelo-win: the router on
        CT105 moves that label) in C:\actions-runner, started by the Task Scheduler task "notivelo-runner"
-       at log on (interactive, not elevated, below-normal priority) so FlaUI tests see the desktop.
+       at log on (interactive, not elevated, below-normal priority, minimised window) so FlaUI tests see the desktop.
        Needs `gh` signed in (gh auth status) or -RegistrationToken. The token is never printed.
     8. Prints a toolchain check (git, rustup targets, .NET 8 SDK, VS C++ x64 tools, Windows SDK).
        Nothing is installed for the toolchain; missing pieces are listed.
@@ -145,7 +145,7 @@ if (-not $SkipRunner) {
     Ok "registered as $RunnerName"
   } else { Ok 'already configured (.runner exists)' }
 
-  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c start `"`" /belownormal $RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
+  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c start `"notivelo-runner`" /min /belownormal $RunnerDir\run.cmd" -WorkingDirectory $RunnerDir
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
   $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
   $settings = New-ScheduledTaskSettingsSet -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 -ExecutionTimeLimit ([TimeSpan]::Zero) `

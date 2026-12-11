@@ -32,8 +32,10 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
 - `C:\actions-runner` (actions-runner-win-x64, SHA256 checked against the release notes), registered
   with `--name <pc> --labels self-hosted,Windows,X64 --work _work --replace`.
 - Task Scheduler task **`notivelo-runner`**: at log on of the user, "Run only when user is logged on",
-  not elevated, action `cmd /c start "" /belownormal C:\actions-runner\run.cmd`, restart on failure
-  every minute. Below-normal priority keeps the PC responsive while a job runs.
+  not elevated, action `cmd /c start "notivelo-runner" /min /belownormal C:\actions-runner\run.cmd`,
+  restart on failure every minute. Below-normal priority keeps the PC responsive while a job runs.
+  The runner lives in a **minimised console window titled "notivelo-runner": don't close it**; closing
+  it stops the runner (on 2026-12-11 the first, non-minimised window got closed within minutes).
   (The `start` returns at once, so "restart on failure" only covers a failed launch; `run.cmd` itself
   restarts the listener after updates. If the runner is gone, run the task again:
   `schtasks /run /tn notivelo-runner`.)
