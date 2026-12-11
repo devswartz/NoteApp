@@ -190,9 +190,8 @@ public class PageToolsTests
         using var h = AppHost.Launch(TestMedia.Pick(pdf));
         try
         {
-            Invoke(h, "page-row-sandbox");                              // a page of the tree: the new page goes in its section (the UI test page has none)
-            Find(h, "page-options");
-            PageMenu(h, "menu-import-pdf");
+            Invoke(h, "section-more-empty");                           // the section menu's Import PDF… (the UI test page is in no section of the tree)
+            Invoke(h, "menu-import-pdf");
             // the original and one picture per page go up, then the printout goes on the new page: 298 x 420 pt pages
             var toasts = new HashSet<string>();
             try
