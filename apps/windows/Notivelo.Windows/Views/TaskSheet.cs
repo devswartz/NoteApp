@@ -41,6 +41,8 @@ internal sealed class TaskSheet
     private readonly StackPanel _subsList = new();
     private readonly Grid _subsAdd = new() { Height = 40, ColumnSpacing = 10 };
     private readonly TextBlock _crumb = new();
+    /// <summary>Where the task lives (Mac audit 64, the web's detail-place): Place on page… / Move to page…, Break free, Promote or Make subtask of….</summary>
+    private readonly StackPanel _place = new() { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBlock _created = new();
     private Button? _del;
     private bool _syncing;
@@ -134,6 +136,9 @@ internal sealed class TaskSheet
         AutomationProperties.SetName(_desc, "Description");
         _desc.LostFocus += (_, _) => CommitDescription();
         body.Children.Add(_desc);
+
+        AutomationProperties.SetAutomationId(_place, "task-sheet-place");
+        body.Children.Add(_place);
 
         // "From the note": what is written under the task on its page, read-only (hidden when there is none)
         AutomationProperties.SetAutomationId(_note, "task-sheet-from-note");
@@ -243,6 +248,7 @@ internal sealed class TaskSheet
             _crumb.Text = d.ParentId is not null ? "Subtask of " + d.ParentTitle : d.PageTitle is null ? "Standalone task" : d.PageTitle;
             _crumb.Foreground = d.ParentId is not null || d.PageId is not null ? B("Text2") : B("TextMuted");
             _created.Text = d.CreatedLine;
+            FillPlace(d);
             foreach (var b in new Control[] { _assignee, _team, _tags, _dueBtn, _priority, _repeat, _time, _clearTime }) b.IsEnabled = d.Editable;
 
             _assignee.Content = Chip(d.AssigneeName is { } n ? Ui.Avatar(Initials(n), 18) : new Icon("user-round", 15, B("TextMuted")), d.AssigneeName ?? "Unassigned", d.AssigneeName is null);
@@ -488,5 +494,55 @@ internal sealed class TaskSheet
         // the web's sheet: no confirm; the task goes to the Trash (60 days) with its subtasks, and the toast has Undo
         _layer?.Close();
         TaskActions.Delete(_h, _h.Source, new[] { _id });
+    }
+
+    // ---- placement row (Mac audit 64) ----
+
+    private string _placeSig = "";
+
+    private void FillPlace(TaskDetailItem d)
+    {
+        var show = d.Editable && NoteTasks.Supported;
+        var sig = $"{show}|{d.PageId}|{d.ParentId}";
+        if (sig == _placeSig) return;
+        _placeSig = sig;
+        _place.Children.Clear();
+        _place.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        var src = _h.Source;
+        var id = d.Id;
+        if (d.PageId is null && d.ParentId is null) PlaceButton("folder-input", L10n.TaskDetailPlaceOnPage, "task-sheet-place-on-page", null, () => TaskActions.MoveTo(_h, src, new[] { id }));
+        if (d.PageId is not null) PlaceButton("folder-input", L10n.TaskDetailMoveToPage, "task-sheet-move-to-page", null, () => TaskActions.MoveTo(_h, src, new[] { id }));
+        if (d.PageId is not null || d.ParentId is not null) PlaceButton("link-2-off", L10n.TaskDetailBreakFree, "task-sheet-break-free", L10n.TaskDetailBreakFreeHint, () => TaskActions.Detach(_h, src, new[] { id }));
+        if (d.ParentId is not null) PlaceButton("list-indent-decrease", L10n.TaskDetailPromote, "task-sheet-promote", null, () => TaskActions.Promote(_h, src, id));
+        else PlaceButton("list-indent-increase", L10n.TaskBulkMakeSubtaskOf, "task-sheet-make-subtask", null, () => PickParent(id));
+    }
+
+    private void PlaceButton(string icon, string text, string autoId, string? tip, Action click)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        sp.Children.Add(new Icon(icon, 14, B("Text2")) { VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(Ui.Text(text, 12.5, B("Text2"), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = sp };
+        AutomationProperties.SetAutomationId(b, autoId);
+        AutomationProperties.SetName(b, text);
+        ToolTipService.SetToolTip(b, tip ?? text);
+        b.Click += (_, _) => click();
+        _place.Children.Add(b);
+    }
+
+    /// <summary>"Make subtask of…": the open top-level tasks (not this one) to pick the parent from; the task goes under it in one step (with Undo).</summary>
+    private void PickParent(string id)
+    {
+        var src = _h.Source;
+        var tasks = src.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks)
+            .Where(t => t.Id != id && t.ParentId is null && !t.Done && t.Editable).GroupBy(t => t.Id).Select(g => g.First()).ToList();
+        if (tasks.Count == 0) { _h.Toast("There is no other open task to put it under"); return; }
+        var dests = tasks.Select(t => new Dialogs.Dest(t.Title.Length == 0 ? "Untitled" : t.Title, 0, true, t.Id, t.Id)).ToList();
+        Dialogs.Pick(_h.Overlay, L10n.TaskBulkMakeSubtaskOf, dests, dest =>
+        {
+            TaskActions.Run(_h, src, src.MoveTasks(new[] { id }, new Notivelo.Native.TaskPlace(ParentTaskId: dest.NotebookId)), $"Made a subtask of “{dest.Label}”");
+            return Task.FromResult<string?>(null);
+        });
     }
 }

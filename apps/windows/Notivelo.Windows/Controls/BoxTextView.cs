@@ -753,6 +753,9 @@ internal sealed partial class BoxTextView : UserControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(addSub, "task-line-add-subtask-" + taskId);
             addSub.Click += (_, _) => AddSubtaskLine(taskId);
             meta.Children.Add(addSub);
+            // a box too narrow for every chip: Add subtask gives way first, so the open and ⋯ chips stay inside the box (Mac audit 85)
+            meta.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (_width > 0 && 34 + meta.DesiredSize.Width > _width - 6) meta.Children.Remove(addSub);
         }
         // a click on the title picks the line while lines are picked (Ctrl / Shift, or picks on the page); it doesn't open the task
         title.Tapped += (_, _) => TaskPickClick(taskId, always: false);
