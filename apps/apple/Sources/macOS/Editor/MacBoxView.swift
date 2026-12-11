@@ -432,7 +432,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             path.lineWidth = 2
             path.stroke()
         }
-        if rendering.blank, !InkTool.shared.barOpen, let line = lineBox(0) {
+        // Not for people who can only view the page (`resizable` is off then; audit #84).
+        if rendering.blank, resizable, !InkTool.shared.barOpen, let line = lineBox(0) {
             // The lone empty line shows the placeholder (LOOK.md 2.3), on the line's baseline; not in drawing mode (a clean page).
             let f = renderer.font(renderer.bodySize)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
