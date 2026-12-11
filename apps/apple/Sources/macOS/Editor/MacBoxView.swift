@@ -817,6 +817,12 @@ final class MacBoxView: NSTextView, EditorTarget {
             if event.clickCount == 2 { MediaHub.shared.open(m) }
             return
         }
+        // A press inside the selected text and a drag: the text moves (Option: is copied) where it is dropped, in this box or
+        // another (the web's ProseMirror drag, audit #30). A press without a drag puts the caret there.
+        if editor != nil, isEditable, flags.isEmpty || flags == [.option], event.clickCount == 1, hasSelection {
+            let o = closestOffset(to: convert(event.locationInWindow, from: nil))
+            if o >= sel.lo, o < sel.hi, textDrag(from: event) { return }
+        }
         // NSTextView's own click places the caret (its hit test, not `closestOffset`): `clickCaret` keeps it on the row.
         clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
         defer { clickPoint = nil }
@@ -1978,27 +1984,93 @@ final class MacBoxView: NSTextView, EditorTarget {
         engine { _ = $0.paste(html: html, text: text) }
     }
 
-    // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
-    // dropped on the box are uploaded and inserted where they land.
+    // Files and pictures dropped on the box are uploaded and inserted where they land; text is pasted there (from another app a
+    // copy; text dragged from a box moves, `TextMove`).
     private func takesDrop(_ sender: NSDraggingInfo) -> Bool {
         let board = sender.draggingPasteboard
-        if onDropMedia != nil, PlatformMedia.hasMedia(board) { return true }
-        return onDropText != nil && droppedText(board) != nil
+        if onDropMedia != nil, PlatformMedia.hasMedia(board), board.availableType(from: [TextMove.type]) == nil { return true }
+        guard onDropText != nil, droppedText(board) != nil else { return false }
+        // Into the dragged text itself: nothing to do.
+        if board.availableType(from: [TextMove.type]) != nil, let m = TextMove.pending, m.box === self {
+            let o = closestOffset(to: convert(sender.draggingLocation, from: nil))
+            if o > m.lo, o < m.hi { return false }
+        }
+        return true
     }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    /// Always shown as a copy (every drag source allows it); a drag of box text still moves it unless Option is held.
+    private func dropOperation(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { takesDrop(sender) }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard takesDrop(sender) else { return false }
         let board = sender.draggingPasteboard
-        if !PlatformMedia.hasMedia(board), let t = droppedText(board) {
-            onDropText?(self, t.html, t.text, convert(sender.draggingLocation, from: nil))
+        if board.availableType(from: [TextMove.type]) != nil || !PlatformMedia.hasMedia(board), let t = droppedText(board) {
+            let point = convert(sender.draggingLocation, from: nil)
+            // Only a drag that carries the move mark: the text dragged from a box (a stale `pending` from a drop elsewhere is not).
+            if board.availableType(from: [TextMove.type]) != nil, let m = TextMove.pending, !NSEvent.modifierFlags.contains(.option), let source = m.box {
+                TextMove.pending = nil
+                if source === self {
+                    // The same box: paste where it lands, then take the text out of its old place (moved along when the paste
+                    // went in before it).
+                    let lengthBefore = text.length
+                    let at = closestOffset(to: point)
+                    onDropText?(self, t.html, t.text, point)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        let shift = at <= m.lo ? self.text.length - lengthBefore : 0
+                        self.deleteRange(lo: m.lo + shift, hi: m.hi + shift)
+                    }
+                } else {
+                    // Another box: out of the old one first (it still has its editor), then in where it lands.
+                    source.deleteRange(lo: m.lo, hi: m.hi)
+                    onDropText?(self, t.html, t.text, point)
+                }
+                return true
+            }
+            TextMove.pending = nil
+            onDropText?(self, t.html, t.text, point)
             return true
         }
         let items = PlatformMedia.pasteboardFiles(sender.draggingPasteboard)
         guard !items.isEmpty else { return false }
         onDropMedia?(self, items, convert(sender.draggingLocation, from: nil))
         return true
+    }
+
+    /// Take `lo..<hi` (view offsets) out of the box through the engine, one undo step (a moved text's old place).
+    func deleteRange(lo: Int, hi: Int) {
+        guard editor != nil, isEditable, hi > lo else { return }
+        selectByPlatform(lo: lo, hi: hi)
+        _ = engine { $0.key(chord: "Backspace") }
+    }
+
+    /// Wait for the press to become a drag (4 pt); then drag the selection out as HTML and text, marked as a move. False: no drag
+    /// (the mouse went up first), and the caret goes where it was pressed.
+    private func textDrag(from down: NSEvent) -> Bool {
+        guard let window else { return false }
+        let start = down.locationInWindow
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if e.type == .leftMouseUp {
+                let o = closestOffset(to: convert(e.locationInWindow, from: nil))
+                selectByPlatform(lo: o, hi: o)
+                return true
+            }
+            if hypot(e.locationInWindow.x - start.x, e.locationInWindow.y - start.y) >= 4 {
+                guard let c = editor?.session.copy(), !c.text.isEmpty else { return false }
+                let item = NSPasteboardItem()
+                item.setString(c.html, forType: .html)
+                item.setString(c.text, forType: .string)
+                item.setString("1", forType: TextMove.type)
+                TextMove.pending = TextMove(box: self, lo: sel.lo, hi: sel.hi)
+                let drag = NSDraggingItem(pasteboardWriter: item)
+                let local = convert(start, from: nil)
+                drag.setDraggingFrame(CGRect(x: local.x, y: local.y - 10, width: 240, height: 20), contents: TextMove.image(c.text, palette.text))
+                beginDraggingSession(with: [drag], event: down, source: self)
+                return true
+            }
+        }
+        return false
     }
 
     // MARK: Clipboard
@@ -2193,6 +2265,28 @@ private final class FoldArrowsView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         for a in arrows {
             PlatformImage.lucide(a.collapsed ? "chevron-right" : "chevron-down", size: 14, color: color)?.paint(at: a.point)
+        }
+    }
+}
+
+/// Selected text being dragged out of a box (audit #30): where it came from, so the drop can take it out of its old place.
+struct TextMove {
+    weak var box: MacBoxView?
+    let lo: Int
+    let hi: Int
+
+    static var pending: TextMove?
+    /// Marks a drag of box text (a move inside the app).
+    static let type = NSPasteboard.PasteboardType("com.devswartz.notivelo.text-move")
+
+    /// The picture under the pointer while dragging: the start of the text.
+    static func image(_ text: String, _ color: NSColor) -> NSImage {
+        let line = String(text.replacingOccurrences(of: "\n", with: " ").prefix(40))
+        let s = NSAttributedString(string: line, attributes: [.font: WebType.ui(13), .foregroundColor: color.withAlphaComponent(0.7)])
+        let size = CGSize(width: min(ceil(s.size().width) + 4, 240), height: 20)
+        return NSImage(size: size, flipped: true) { _ in
+            s.draw(at: CGPoint(x: 2, y: 2))
+            return true
         }
     }
 }
