@@ -20,6 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
@@ -249,7 +253,8 @@ fun TaskFilterBar(state: AppState, actions: ShellActions, modifier: Modifier = M
                     WText(key, 13.5f, p.text, weight = 500, lineHeight = 1f)
                     if (joiner.isNotEmpty()) WText(joiner, 13.5f, p.textMuted, lineHeight = 1f)
                     WText(value, 13.5f, p.accent, weight = 500, lineHeight = 1f)
-                    Box(Modifier.size(32.dp).tappable { actions.setTaskView(v.cleared(kind)) }, contentAlignment = Alignment.Center) {
+                    val removeLabel = stringResource(R.string.taskView_removeFilter)
+                    Box(Modifier.size(32.dp).tappable { actions.setTaskView(v.cleared(kind)) }.semantics { contentDescription = removeLabel }, contentAlignment = Alignment.Center) {
                         LIcon(Ic.x, 14.dp, p.text2)
                     }
                 }

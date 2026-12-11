@@ -62,7 +62,9 @@ public static class L10n
     public static string CheckEmailSent(object email, object appName) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_sent", "We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}."), email, appName);
     public static string CommonCancel => Get("common_cancel", "Cancel");
     public static string CommonClose => Get("common_close", "Close");
+    public static string CommonNext => Get("common_next", "Next");
     public static string CommonOk => Get("common_ok", "OK");
+    public static string CommonPrevious => Get("common_previous", "Previous");
     public static string ExportSaveFailed => Get("export_saveFailed", "Couldn’t save the file");
     public static string InboxAllCaughtUp => Get("inbox_allCaughtUp", "You’re all caught up.");
     public static string InboxClearRead => Get("inbox_clearRead", "Clear read");
@@ -104,6 +106,7 @@ public static class L10n
     public static string PrintoutOpenFailed => Get("printout_openFailed", "The PDF couldn’t be opened.");
     public static string PrintoutPages(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_pages", "Printout · {0} pages"), count);
     public static string QuickAddKeyHint => Get("quickAdd_keyHint", "↵ add · ⌘↵ add another");
+    public static string QuickAddKeyHintCtrl => Get("quickAdd_keyHintCtrl", "↵ add · Ctrl ↵ add another");
     public static string QuickAddNoTeam => Get("quickAdd_noTeam", "No team");
     public static string QuickAddPickDate => Get("quickAdd_pickDate", "Pick a date…");
     public static string QuickAddThisWeekend => Get("quickAdd_thisWeekend", "This weekend");
@@ -181,6 +184,7 @@ public static class L10n
     public static string SidebarNewPage => Get("sidebar_newPage", "New page");
     public static string SidebarNoPagesYet => Get("sidebar_noPagesYet", "No pages in this section yet.");
     public static string SidebarNoSectionsYet => Get("sidebar_noSectionsYet", "No sections yet.");
+    public static string SidebarNotebookOptions => Get("sidebar_notebookOptions", "Notebook options");
     public static string SidebarPageOptions => Get("sidebar_pageOptions", "Page options");
     public static string SidebarSectionOptions => Get("sidebar_sectionOptions", "Section options");
     public static string SidebarSections => Get("sidebar_sections", "Sections");
@@ -190,6 +194,7 @@ public static class L10n
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
     public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
+    public static string TaskDetailDelete => Get("taskDetail_delete", "Delete task");
     public static string TaskDetailSetTime => Get("taskDetail_setTime", "Set time");
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");
@@ -226,6 +231,7 @@ public static class L10n
     public static string TaskViewOverdue => Get("taskView_overdue", "Overdue");
     public static string TaskViewPaste => Get("taskView_paste", "Paste");
     public static string TaskViewPrint => Get("taskView_print", "Print");
+    public static string TaskViewRemoveFilter => Get("taskView_removeFilter", "Remove filter");
     public static string TaskViewReset => Get("taskView_reset", "Reset");
     public static string TaskViewSearchTasks => Get("taskView_searchTasks", "Search tasks");
     public static string TaskViewSharedWithWorkspace => Get("taskView_sharedWithWorkspace", "Shared with workspace");

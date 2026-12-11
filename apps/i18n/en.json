@@ -238,5 +238,11 @@
   "rail.account": "Account and settings",
   "rail.notifications": "Notifications",
   "export.saveFailed": "Couldn’t save the file",
-  "common.ok": "OK"
+  "common.ok": "OK",
+  "quickAdd.keyHintCtrl": "↵ add · Ctrl ↵ add another",
+  "sidebar.notebookOptions": "Notebook options",
+  "taskDetail.delete": "Delete task",
+  "common.previous": "Previous",
+  "common.next": "Next",
+  "taskView.removeFilter": "Remove filter"
 }

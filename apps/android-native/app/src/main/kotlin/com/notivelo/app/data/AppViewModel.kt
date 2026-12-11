@@ -801,18 +801,30 @@ class AppViewModel(
         }
     }
 
-    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
+    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras, another: Boolean) {
         val s = _state.value
+        // Opened on a page (Q, the palette): the task goes on that page, in its workspace, and follows the page's audience.
+        val pageId = s.quickAdd?.pageId?.takeIf { s.workspaceOfPage(it) != null }
         // A standalone task: the workspace picked in the sheet, else the single workspace chip, else the default workspace.
-        val ws = extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
+        val ws = pageId?.let { s.workspaceOfPage(it) } ?: extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
         val team = extras.teamId.takeIf { extras.audience == com.notivelo.core.TaskAudience.TEAM }
         val audience = if (extras.audience == com.notivelo.core.TaskAudience.TEAM && team == null) com.notivelo.core.TaskAudience.PRIVATE else extras.audience
         viewModelScope.launch {
             try {
-                val made = blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
-                _state.update { it.copy(quickAdd = null, taskInfo = it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience))) }
+                val made = if (pageId != null) {
+                    blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, dueDate, pageId) }
+                } else {
+                    blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
+                }
+                // "Add another" (Ctrl+Enter) keeps the dialog open for the next one.
+                _state.update {
+                    it.copy(
+                        quickAdd = if (another) it.quickAdd else null,
+                        taskInfo = if (pageId != null) it.taskInfo else it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience)),
+                    )
+                }
                 setTasks { list -> list + made }
                 extras.changesFor(made)?.let { updateTask(made.id, it) }
                 loadTaskExtras(ws)
@@ -1055,7 +1067,20 @@ class AppViewModel(
     }
 
     override fun newTask(dueDate: String?) {
-        _state.update { it.copy(quickAdd = QuickAddState(dueDate)) }
+        _state.update { it.copy(quickAdd = QuickAddState(dueDate, pageId = quickAddPage(it))) }
+    }
+
+    override fun newTaskIn(group: QuickAddState) {
+        _state.update { it.copy(quickAdd = group.copy(pageId = null)) }
+    }
+
+    /** The page on screen that a new task goes on (the web's `openQuickAdd({ pageId })`): none off Notes, or on a page you only view. */
+    private fun quickAddPage(s: AppState): String? {
+        if (s.tab != Tab.Notes || s.settings != null || s.membersScreen != null) return null
+        val page = s.pageId?.let { id -> s.tree?.pages?.firstOrNull { it.id == id } } ?: return null
+        val notebook = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId
+        if (s.workspaceNamed(s.workspaceOfPage(page.id))?.role == "viewer" || !s.canEdit(notebook)) return null
+        return page.id
     }
 
     override fun closeQuickAdd() {
@@ -1191,13 +1216,14 @@ class AppViewModel(
 
     override fun addQuickTask(text: String) {
         val s = _state.value
-        val ws = s.newTaskWorkspaceId ?: return
+        val pageId = s.quickAdd?.pageId?.takeIf { s.workspaceOfPage(it) != null }
+        val ws = pageId?.let { s.workspaceOfPage(it) } ?: s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
         val due = s.quickAdd?.dueDate
         viewModelScope.launch {
             try {
-                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, null) }
+                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, pageId) }
                 _state.update { it.copy(quickAdd = null) }
                 setTasks { list -> list + made }
                 loadTaskExtras(ws)

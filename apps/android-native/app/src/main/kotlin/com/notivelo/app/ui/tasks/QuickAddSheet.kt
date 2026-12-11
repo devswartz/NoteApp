@@ -38,10 +38,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Due
 import com.notivelo.app.data.QuickAddState
@@ -91,6 +101,17 @@ data class QuickExtras(
         return if (c == TaskChanges()) null else c
     }
 
+    /**
+     * What goes in when the line is [text]: a task group's assignee ([groupAssignee]) and team ([groupTeam]) give way to the line's
+     * own @person and +team (TaskRow.tsx `InlineAdd`: `assignee ?? group.assigneeId`); chips picked by hand always win.
+     */
+    fun lineFirst(text: String, groupAssignee: Boolean, groupTeam: Boolean): QuickExtras {
+        var out = this
+        if (groupAssignee && Regex("(^|\\s)@\\S").containsMatchIn(text)) out = out.copy(assignee = ME)
+        if (groupTeam && Regex("(^|\\s)\\+\\S").containsMatchIn(text)) out = out.copy(teamId = null)
+        return out
+    }
+
     companion object {
         const val ME = "*me"
     }
@@ -109,11 +130,35 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
     val look = LocalLookEdit.current
     var text by remember { mutableStateOf(q.text) }
     var due by remember { mutableStateOf(q.dueDate) }
-    var extras by remember { mutableStateOf(QuickExtras()) }
+    // "Add task" under a group starts with the group's assignee (or Unassigned) and team.
+    var extras by remember {
+        mutableStateOf(
+            QuickExtras(
+                assignee = when {
+                    q.unassigned -> null
+                    q.assigneeId != null && q.assigneeId != state.user?.id -> q.assigneeId
+                    else -> QuickExtras.ME
+                },
+                teamId = q.teamId,
+            ),
+        )
+    }
+    var groupAssignee by remember { mutableStateOf(q.unassigned || q.assigneeId != null) }
+    var groupTeam by remember { mutableStateOf(q.teamId != null) }
     var picking by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     if (!look) LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { } }
-    val submit = { if (text.isNotBlank()) actions.addQuickTaskWith(text, due, extras) }
+    // On a page (Q, the palette's New task) the task goes on it: the page's workspace, no workspace or audience chips.
+    val pageId = q.pageId
+    val pageTitle = pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.title }
+    val taskWs = pageId?.let { state.workspaceOfPage(it) } ?: extras.workspaceId ?: state.newTaskWorkspaceId
+    // Enter adds; Ctrl+Enter (a keyboard) adds and keeps the dialog open for the next one (QuickAdd.tsx).
+    val submit: (Boolean) -> Unit = { another ->
+        if (text.isNotBlank()) {
+            actions.addQuickTaskWith(text, due, extras.lineFirst(text, groupAssignee, groupTeam), another)
+            if (another) text = ""
+        }
+    }
     val sheet: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val phone = LocalPhone.current || maxWidth <= 760.dp
@@ -133,8 +178,15 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     textStyle = WebType.style(17f, 500, 1.4f).copy(color = p.text),
                     cursorBrush = SolidColor(p.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    keyboardActions = KeyboardActions(onDone = { submit(false) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && !e.isShiftPressed) {
+                            submit(e.isCtrlPressed || e.isMetaPressed)
+                            true
+                        } else {
+                            false
+                        }
+                    },
                     decorationBox = { inner ->
                         Box {
                             if (text.isEmpty()) {
@@ -157,6 +209,8 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     },
                 )
                 FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // The page it goes on (not a menu: it was opened on that page).
+                    if (pageId != null) QuickChip(phone, pageTitle?.ifEmpty { null } ?: "Untitled", false, { LIcon(Ic.fileText, 14.dp, p.text2) }, null)
                     val dueWords = Due.words(due, null, today)
                     QuickChip(phone, dueWords ?: "Due date", dueWords != null, { LIcon(Ic.calendarDays, 14.dp, p.text2) }) { picking = "due" }
                     val pr = extras.priority
@@ -171,14 +225,14 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     QuickChip(phone, if (extras.assignee == QuickExtras.ME) "Me" else who?.name ?: "Unassigned", extras.assignee != QuickExtras.ME, {
                         if (who != null) Avatar(who, 14.dp) else LIcon(Ic.userRound, 14.dp, p.text2)
                     }) { picking = "assignee" }
-                    val ws = extras.workspaceId ?: state.newTaskWorkspaceId
+                    val ws = taskWs
                     val wsTeams = state.teamsIn(ws)
                     val team = extras.teamId?.let { id -> wsTeams.firstOrNull { it.id == id } }
                     QuickChip(phone, team?.let { TaskEdit.teamLabel(it, wsTeams) } ?: "Team", team != null, { LIcon(Ic.users, 14.dp, p.text2) }) { picking = "team" }
                     val tagNames = extras.tagIds.mapNotNull { id -> state.tagsIn(ws).firstOrNull { it.id == id }?.name }
                     QuickChip(phone, if (tagNames.isEmpty()) "Tags" else tagNames.joinToString(", "), tagNames.isNotEmpty(), { LIcon(Ic.tag, 14.dp, p.text2) }) { picking = "tags" }
                     // Unified workspaces: where the task goes (several workspaces) and who sees it.
-                    if (state.workspaces.size > 1) {
+                    if (state.workspaces.size > 1 && pageId == null) {
                         Box {
                             QuickChip(phone, state.workspaceNamed(ws)?.name ?: "Workspace", extras.workspaceId != null, { LIcon(Ic.buildingComplex, 14.dp, p.text2) }) { picking = "workspace" }
                             com.notivelo.app.ui.tablet.Menu(picking == "workspace", { picking = null }) {
@@ -190,7 +244,7 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                             }
                         }
                     }
-                    Box {
+                    if (pageId == null) Box {
                         val seen = when (extras.audience) {
                             com.notivelo.core.TaskAudience.PRIVATE -> "Only me and assignee"
                             com.notivelo.core.TaskAudience.TEAM -> team?.let { "Team: " + it.name } ?: "A Team"
@@ -215,6 +269,7 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                 }
                 Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(p.border))
                 Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!phone) WText(stringResource(R.string.quickAdd_keyHintCtrl), 12f, p.textMuted, lineHeight = 1f)
                     Spacer(Modifier.weight(1f))
                     val bshape = RoundedCornerShape(8.dp)
                     Box(
@@ -223,7 +278,7 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     ) { WText("Cancel", if (phone) 15f else 13.5f, p.text, weight = 600, lineHeight = 1f) }
                     Box(
                         Modifier.height(44.dp).alpha(if (text.isBlank()) 0.5f else 1f).background(p.accentSolid, bshape)
-                            .then(if (text.isBlank()) Modifier else Modifier.tappable { submit() }).padding(horizontal = 12.dp),
+                            .then(if (text.isBlank()) Modifier else Modifier.tappable { submit(false) }).padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) { WText("Add task", if (phone) 15f else 13.5f, p.textOnAccent, weight = 600, lineHeight = 1f) }
                 }
@@ -238,24 +293,26 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
     }
     val close = { picking = null }
     when (picking) {
-        "due" -> DuePicker(due, today, { d -> due = d?.toString(); close() }, close)
+        "due" -> DuePicker(due, today, { d -> due = d?.toString(); close() }, close, weekend = true)
         "priority" -> PriorityPicker(extras.priority, { n -> extras = extras.copy(priority = n); close() }, close)
         "assignee" -> AssigneePicker(state, if (extras.assignee == QuickExtras.ME) state.user?.id else extras.assignee, { id ->
             extras = extras.copy(assignee = if (id != null && id == state.user?.id) QuickExtras.ME else id)
+            groupAssignee = false
             close()
-        }, close, extras.workspaceId ?: state.newTaskWorkspaceId)
-        "team" -> TeamPicker(state.teamsIn(extras.workspaceId ?: state.newTaskWorkspaceId), extras.teamId, { id -> extras = extras.copy(teamId = id); close() }, close)
-        "tags" -> TagPicker(state, extras.tagIds, { ids -> extras = extras.copy(tagIds = ids) }, close, null, extras.workspaceId ?: state.newTaskWorkspaceId)
+        }, close, taskWs)
+        "team" -> TeamPicker(state.teamsIn(taskWs), extras.teamId, { id -> extras = extras.copy(teamId = id); groupTeam = false; close() }, close)
+        "tags" -> TagPicker(state, extras.tagIds, { ids -> extras = extras.copy(tagIds = ids) }, close, null, taskWs)
     }
 }
 
 /** A quick-add chip: 44 high on touch screens, 1 dp border, icon and label (a set chip in the text colour). */
 @Composable
-private fun QuickChip(phone: Boolean, label: String, set: Boolean, icon: @Composable () -> Unit, onClick: () -> Unit) {
+private fun QuickChip(phone: Boolean, label: String, set: Boolean, icon: @Composable () -> Unit, onClick: (() -> Unit)?) {
     val p = pal()
     val shape = RoundedCornerShape(8.dp)
     Row(
-        Modifier.height(44.dp).background(p.bg, shape).border(1.dp, p.border, shape).tappable(onClick).padding(horizontal = if (phone) 14.dp else 9.dp),
+        Modifier.height(44.dp).background(p.bg, shape).border(1.dp, p.border, shape).then(if (onClick != null) Modifier.tappable(onClick) else Modifier)
+            .padding(horizontal = if (phone) 14.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
