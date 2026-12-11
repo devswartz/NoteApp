@@ -36,6 +36,20 @@ export async function markAllRead() {
   await post('/notifications/read-all').catch(() => {});
 }
 
+/** Remove one notification from the inbox, on every device. */
+export async function dismiss(id: string) {
+  const n = st().items.find((x) => x.id === id);
+  if (!n) return;
+  set({ items: st().items.filter((x) => x.id !== id), unread: Math.max(0, st().unread - (n.readAt ? 0 : 1)) });
+  await post(`/notifications/${id}/dismiss`).catch(() => {});
+}
+
+/** Remove every read notification from the inbox, on every device. */
+export async function clearRead() {
+  set({ items: st().items.filter((x) => !x.readAt) });
+  await post('/notifications/clear-read').catch(() => {});
+}
+
 /** Per device and user: when unread mentions were last shown (bell opened or catch-up notice). */
 export const mentionsSeenKey = (userId: string) => `noteapp.mentionsSeen.${userId}`;
 

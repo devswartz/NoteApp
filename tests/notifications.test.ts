@@ -63,6 +63,22 @@ test('mentioning someone in a comment notifies them; replies notify the other pa
   assert.equal((await inbox(ann)).unread, 0);
   await app.call('POST', '/notifications/read-all', bob.token);
   assert.equal((await inbox(bob)).unread, 0);
+
+  // Dismiss: only your own; gone from the list for good.
+  const bobItem = (await inbox(bob)).items[0];
+  await app.call('POST', `/notifications/${bobItem.id}/dismiss`, ann.token); // someone else's: no-op
+  assert.equal((await inbox(bob)).items.length, 1);
+  assert.equal((await app.call('POST', `/notifications/${bobItem.id}/dismiss`, bob.token)).status, 200);
+  assert.equal((await inbox(bob)).items.length, 0);
+
+  // Clear read: removes read ones, keeps unread.
+  assert.equal((await inbox(ann)).items.length, 1);
+  await app.call('POST', '/notifications/clear-read', ann.token);
+  assert.equal((await inbox(ann)).items.length, 0);
+  await app.call('POST', `/pages/${pageId}/comments`, ann.token, { threadId: crypto.randomUUID(), quote: 'q', body: `And ${mention(cat)}` });
+  assert.equal((await inbox(cat)).unread, 1);
+  await app.call('POST', '/notifications/clear-read', cat.token);
+  assert.equal((await inbox(cat)).items.length, 1, 'unread ones stay');
 });
 
 test('mentions of people who cannot see the page are dropped', async () => {

@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.74
+
+### Changed
+- You can now dismiss notifications: a Dismiss button on each row (swipe left on touch screens), and "Clear read" in the inbox header.
+
 ## v1.5.73
 
 ### Changed

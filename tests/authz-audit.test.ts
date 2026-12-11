@@ -429,6 +429,8 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/catchup/pages/:id/edits', path: (f) => `/catchup/pages/${f.page}/edits`, expect: shared(inPrivate(READ), 200) },
   { method: 'GET', route: '/pages/:id/seen', path: (f) => `/pages/${f.page}/seen`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/notifications/:id/read', path: () => `/notifications/${crypto.randomUUID()}/read`, expect: { stranger: 200, ...READ } }, // only ever touches your own
+  { method: 'POST', route: '/notifications/:id/dismiss', path: () => `/notifications/${crypto.randomUUID()}/dismiss`, expect: { stranger: 200, ...READ } }, // only ever touches your own
+  { method: 'POST', route: '/notifications/clear-read', path: () => '/notifications/clear-read', expect: { stranger: 200, ...READ } },
   { method: 'GET', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, body: () => ({ threadId: crypto.randomUUID(), body: 'Hi' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/comment-threads/:id/replies', path: (f) => `/comment-threads/${f.thread}/replies`, body: () => ({ body: 'Reply' }), expect: shared(inPrivate(WRITE), 403, 200) },
