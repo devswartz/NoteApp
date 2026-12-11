@@ -6,10 +6,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { AtSign, Bell, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock, X } from 'lucide-react';
+import { AtSign, Bell, Check, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock, X, Trash2 } from 'lucide-react';
 import { Avatar, Popover, Tabs } from '../ui.tsx';
 import { useStore } from '../../store.ts';
-import { loadInbox, markAllRead, markRead, mentionsSeenKey, notificationHref, resetInbox, useInbox } from './inbox.ts';
+import { SwipeRow } from '../shell/SwipeRow.tsx';
+import { clearRead, dismiss, loadInbox, markAllRead, markRead, mentionsSeenKey, notificationHref, resetInbox, useInbox } from './inbox.ts';
 import { claimOpenRequest, loadCatchUp, markCatchUpRead, refreshCatchUpCount, useCatchUp } from './catchup.ts';
 import { CatchUpList } from './CatchUpList.tsx';
 import { platform } from '../../platform/index.ts';
@@ -92,11 +93,18 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-start" className="inbox-pop">
         <div className="inbox-head">
           <strong>{t('inbox.title')}</strong>
-          {canMarkAll && (
-            <button className="btn-ghost btn-sm" onClick={() => void (onCatchUp ? markCatchUpRead('all') : markAllRead())}>
-              <CheckCheck size={14} /> {t('inbox.markAllRead')}
-            </button>
-          )}
+          <span className="inbox-actions">
+            {canMarkAll && (
+              <button className="btn-ghost btn-sm" onClick={() => void (onCatchUp ? markCatchUpRead('all') : markAllRead())}>
+                <CheckCheck size={14} /> {t('inbox.markAllRead')}
+              </button>
+            )}
+            {!onCatchUp && readCount > 0 && (
+              <button className="btn-ghost btn-sm" onClick={() => void clearRead()}>
+                {t('inbox.clearRead')}
+              </button>
+            )}
+          </span>
         </div>
         {catchUpOn && (
           <Tabs<Tab>
@@ -117,7 +125,7 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
           <div className="inbox-list" role="list">
             {!shown.length && <p className="muted small inbox-empty">{t('inbox.empty')}</p>}
             {shown.map((n) => (
-              <InboxRow key={n.id} n={n} onOpen={() => openItem(n)} />
+              <InboxRow key={n.id} n={n} onOpen={() => openItem(n)} onRead={() => void markRead(n.id)} onDismiss={() => void dismiss(n.id)} />
             ))}
           </div>
         )}
@@ -131,27 +139,38 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
   );
 }
 
-function InboxRow({ n, onOpen }: { n: AppNotification; onOpen: () => void }) {
+// On touch screens: swipe left to dismiss, right to mark read (the buttons do the same for mouse and keyboard).
+function InboxRow({ n, onOpen, onRead, onDismiss }: { n: AppNotification; onOpen: () => void; onRead: () => void; onDismiss: () => void }) {
   const actor = useStore((s) => s.members.find((m) => m.id === n.actorId));
   const Icon = ICON[n.kind] ?? Bell;
   return (
-    <div className={`inbox-item ${n.readAt ? '' : 'is-unread'}`} role="listitem">
-      <button type="button" className={`inbox-row ${n.readAt ? '' : 'is-unread'}`} onClick={onOpen}>
-        <span className="inbox-avatar">
-          {actor ? <Avatar user={actor} size={28} /> : <span className="inbox-icon"><Icon size={15} /></span>}
-        </span>
-        <span className="inbox-text">
-          <span className="inbox-title">{n.title}</span>
-          {n.body && <span className="inbox-body">{n.body}</span>}
-          <span className="muted small">{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
-        </span>
-        {!n.readAt && <span className="inbox-dot" aria-label={t('inbox.unreadDot')} />}
-      </button>
-      {!n.readAt && (
-        <button type="button" className="btn-ghost icon-btn catchup-x" title={t('inbox.markRead')} aria-label={t('inbox.markRead')} onClick={() => void markRead(n.id)}>
-          <X size={14} />
+    <SwipeRow
+      right={n.readAt ? undefined : { label: t('inbox.markRead'), icon: <Check size={18} />, tone: 'success', onTrigger: onRead }}
+      left={{ label: t('inbox.dismiss'), icon: <Trash2 size={18} />, tone: 'danger', onTrigger: onDismiss }}
+    >
+      <div className={`inbox-item ${n.readAt ? '' : 'is-unread'}`} role="listitem">
+        <button type="button" className={`inbox-row ${n.readAt ? '' : 'is-unread'}`} onClick={onOpen}>
+          <span className="inbox-avatar">
+            {actor ? <Avatar user={actor} size={28} /> : <span className="inbox-icon"><Icon size={15} /></span>}
+          </span>
+          <span className="inbox-text">
+            <span className="inbox-title">{n.title}</span>
+            {n.body && <span className="inbox-body">{n.body}</span>}
+            <span className="muted small">{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
+          </span>
+          {!n.readAt && <span className="inbox-dot" aria-label={t('inbox.unreadDot')} />}
         </button>
-      )}
-    </div>
+        <span className="inbox-row-actions">
+          {!n.readAt && (
+            <button type="button" className="btn-ghost icon-btn catchup-x" title={t('inbox.markRead')} aria-label={t('inbox.markRead')} onClick={() => void markRead(n.id)}>
+              <X size={14} />
+            </button>
+          )}
+          <button type="button" className="btn-ghost icon-btn catchup-x" title={t('inbox.dismiss')} aria-label={t('inbox.dismiss')} onClick={onDismiss}>
+            <Trash2 size={14} />
+          </button>
+        </span>
+      </div>
+    </SwipeRow>
   );
 }

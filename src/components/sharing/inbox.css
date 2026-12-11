@@ -16,9 +16,11 @@
 .inbox-item { position: relative; border-radius: 8px; }
 .inbox-item:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .inbox-item .inbox-row:hover { background: none; }
-.inbox-item.is-unread .inbox-row { padding-right: 32px; }
-.inbox-item > .catchup-x { position: absolute; top: 6px; right: 6px; }
-.inbox-item:hover > .catchup-x, .inbox-item:focus-within > .catchup-x { opacity: 1; }
+.inbox-item .inbox-row { padding-right: 62px; }
+.inbox-actions { display: flex; gap: 4px; }
+.inbox-list .swipe-content { background: var(--bg-elevated); }
+.inbox-row-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; }
+.inbox-item:hover .catchup-x, .inbox-item:focus-within .catchup-x { opacity: 1; }
 .inbox-show-read { display: block; margin: 0 12px 10px; font-size: 12px; }
 /* Activity feed (src/components/sharing/ActivityFeed.tsx) */
 .activity-page { max-width: 760px; margin: 0 auto; padding: 32px 24px 64px; }
