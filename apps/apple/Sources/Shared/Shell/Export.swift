@@ -21,27 +21,28 @@ extension Shell {
 }
 
 extension Shell {
-    /// Print the open page (the print sheet; the page colour too when `colour`).
-    func printPage(_ session: SessionModel, colour: Bool = false) {
+    /// Print the open page (the print sheet). The page colour prints when "Print page colour" is ticked (kept on this device,
+    /// as on the web).
+    func printPage(_ session: SessionModel) {
         menu = nil
         guard !session.preview, let live = openLive, let snapshot = live.snapshot else {
             notYet("Printing")
             return
         }
         // With text (or lines) selected, or a box selected as a whole, the web asks: the selection or the whole page.
-        if !colour, let picked = EditorFocus.shared.box?.selectionClipboard() {
+        if let picked = EditorFocus.shared.box?.selectionClipboard() {
             selectionToPrint = picked
             boxToPrint = nil
             sheet = .printSelection
             return
         }
-        if !colour, let box = PagePrinter.selectedBox, snapshot.only(box: box) != nil {
+        if let box = PagePrinter.selectedBox, snapshot.only(box: box) != nil {
             selectionToPrint = nil
             boxToPrint = box
             sheet = .printSelection
             return
         }
-        if !PagePrinter.print(title: snapshot.title, colour: colour) { say("There is nothing to print yet.") }
+        if !PagePrinter.print(title: snapshot.title, colour: PrintPrefs.colour) { say("There is nothing to print yet.") }
     }
 
     /// Save the open page as a PDF (the share sheet on iPad and iPhone, the save panel on the Mac).
@@ -52,6 +53,15 @@ extension Shell {
             return
         }
         if !PagePrinter.savePDF(title: snapshot.title, colour: false) { say("There is nothing to export yet.") }
+    }
+}
+
+/// "Print page colour": off by default, a per-device choice that Print and ⌘P follow (web `printPageColour`).
+enum PrintPrefs {
+    static let key = "printPageColour"
+    static var colour: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 }
 

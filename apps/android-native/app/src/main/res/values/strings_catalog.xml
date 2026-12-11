@@ -13,6 +13,11 @@
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
+    <string name="calendar_addTask" formatted="false">Add task</string>
+    <string name="calendar_nextMonth" formatted="false">Next month</string>
+    <string name="calendar_nextWeek" formatted="false">Next week</string>
+    <string name="calendar_previousMonth" formatted="false">Previous month</string>
+    <string name="calendar_previousWeek" formatted="false">Previous week</string>
     <string name="catchUp_follow" formatted="false">Follow</string>
     <string name="catchUp_followed" formatted="false">Followed notebooks</string>
     <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>
@@ -79,10 +84,17 @@
     <string name="printout_open">Open the original: %1$s</string>
     <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
     <string name="printout_pages">Printout · %1$s pages</string>
+    <string name="quickAdd_assignee" formatted="false">Assignee</string>
+    <string name="quickAdd_dueDate" formatted="false">Due date</string>
     <string name="quickAdd_keyHint" formatted="false">↵ add · ⌘↵ add another</string>
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
+    <string name="quickAdd_priority" formatted="false">Priority</string>
+    <string name="quickAdd_tags" formatted="false">Tags</string>
+    <string name="quickAdd_team" formatted="false">Team</string>
     <string name="quickAdd_thisWeekend" formatted="false">This weekend</string>
+    <string name="quickAdd_whoSeesIt" formatted="false">Who sees it</string>
+    <string name="quickAdd_workspace" formatted="false">Workspace</string>
     <string name="rail_account" formatted="false">Account and settings</string>
     <string name="rail_hideSidebar" formatted="false">Hide sidebar</string>
     <string name="rail_notifications" formatted="false">Notifications</string>
@@ -157,10 +169,12 @@
     <string name="sidebar_newPage" formatted="false">New page</string>
     <string name="sidebar_noPagesYet" formatted="false">No pages in this section yet.</string>
     <string name="sidebar_noSectionsYet" formatted="false">No sections yet.</string>
+    <string name="sidebar_notebookOptions" formatted="false">Notebook options</string>
     <string name="sidebar_pageOptions" formatted="false">Page options</string>
     <string name="sidebar_sectionOptions" formatted="false">Section options</string>
     <string name="sidebar_sections" formatted="false">Sections</string>
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
+    <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
@@ -212,15 +226,19 @@
     <string name="tasks_assignee" formatted="false">Assignee</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
+    <string name="tasks_foldGroup" formatted="false">Fold group</string>
     <string name="tasks_lockedMe" formatted="false">This view always shows your tasks</string>
     <string name="tasks_me" formatted="false">me</string>
     <string name="tasks_modified" formatted="false">modified</string>
     <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_removeFilter">Remove %1$s filter</string>
+    <string name="tasks_reorder" formatted="false">Reorder</string>
     <string name="tasks_reset" formatted="false">Reset</string>
     <string name="tasks_resetTitle" formatted="false">Back to how this view opens</string>
     <string name="tasks_save" formatted="false">Save</string>
     <string name="tasks_saveAsNew" formatted="false">Save as new</string>
+    <string name="tasks_showGroup" formatted="false">Show group</string>
     <string name="tasks_upcomingEmpty" formatted="false">Your tasks due from tomorrow through the next two weeks show here.</string>
     <string name="tasks_viewSaved" formatted="false">View saved</string>
     <string name="tasks_weekStrip">Tasks per day, the next %1$s days</string>

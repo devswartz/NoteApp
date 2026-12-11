@@ -530,7 +530,7 @@ struct TaskFilterChip: View {
                 Icon("x", 12, p.textMuted.color).frame(width: xw, height: h)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(k.label) filter")
+            .help(L10n.tasksRemoveFilter(name: k.label)).accessibilityLabel(L10n.tasksRemoveFilter(name: k.label))
         }
         .frame(height: h)
         .background(p.bgElevated.color, in: Capsule())

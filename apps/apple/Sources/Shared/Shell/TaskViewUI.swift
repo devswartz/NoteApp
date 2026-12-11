@@ -548,7 +548,7 @@ extension TaskBlocksView {
                 .padding(6).frame(width: 180)
                 .presentationCompactAdaptation(.popover)
             }
-            .accessibilityLabel("Reorder")
+            .help(L10n.tasksReorder).accessibilityLabel(L10n.tasksReorder)
     }
 
     /// The pointer's height alone picks the gap: the row under it (or the nearest one in the group), its top half the gap
@@ -657,7 +657,8 @@ extension TaskBlocksView {
                 if isFolded { folded.remove(g.key) } else { folded.insert(g.key) }
             } label: { Icon(isFolded ? "chevron-right" : "chevron-down", 13, p.textMuted.color).frame(width: 24, height: 22) }
             .buttonStyle(.plain)
-            .accessibilityLabel(isFolded ? "Show group" : "Fold group")
+            .help(isFolded ? L10n.tasksShowGroup : L10n.tasksFoldGroup)
+            .accessibilityLabel(isFolded ? L10n.tasksShowGroup : L10n.tasksFoldGroup)
         }
         .padding(.top, 8).padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)

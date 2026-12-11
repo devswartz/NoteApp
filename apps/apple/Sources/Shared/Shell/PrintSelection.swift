@@ -39,7 +39,7 @@ extension Shell {
             }
         } else if selection, let picked {
             if !PagePrinter.printSelection(title: title, html: picked.html, text: picked.text) { say("There is nothing to print yet.") }
-        } else if !PagePrinter.print(title: title, colour: false) {
+        } else if !PagePrinter.print(title: title, colour: PrintPrefs.colour) {
             say("There is nothing to print yet.")
         }
     }

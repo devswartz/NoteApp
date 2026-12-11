@@ -172,12 +172,14 @@ struct CalendarScreen: View {
                         Icon("chevron-left", 18, p.text2.color).frame(width: 40, height: 40)
                     }
                     .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-                    .accessibilityLabel(shell.calMonth ? "Previous month" : "Previous week")
+                    .help(shell.calMonth ? L10n.calendarPreviousMonth : L10n.calendarPreviousWeek)
+                    .accessibilityLabel(shell.calMonth ? L10n.calendarPreviousMonth : L10n.calendarPreviousWeek)
                     Button { shell.calCursor = CalDates.step(cursor, month: shell.calMonth, 1) } label: {
                         Icon("chevron-right", 18, p.text2.color).frame(width: 40, height: 40)
                     }
                     .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-                    .accessibilityLabel(shell.calMonth ? "Next month" : "Next week")
+                    .help(shell.calMonth ? L10n.calendarNextMonth : L10n.calendarNextWeek)
+                    .accessibilityLabel(shell.calMonth ? L10n.calendarNextMonth : L10n.calendarNextWeek)
                 } else {
                     statusSelect(p)
                 }
@@ -356,7 +358,7 @@ struct CalendarScreen: View {
                         Icon("plus", 16, p.textMuted.color).frame(width: 36, height: 30)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Add task")
+                    .help(L10n.calendarAddTask).accessibilityLabel(L10n.calendarAddTask)
                 }
             }
             ForEach(items, id: \.id) { t in chip(p, t, day: day, full: true) }
@@ -462,12 +464,12 @@ struct CalendarPanel: View {
                         Icon("chevron-left", 15, p.text2.color).frame(width: 28, height: 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Previous month")
+                    .help(L10n.calendarPreviousMonth).accessibilityLabel(L10n.calendarPreviousMonth)
                     Button { shown = CalDates.step(month, month: true, 1) } label: {
                         Icon("chevron-right", 15, p.text2.color).frame(width: 28, height: 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                    .accessibilityLabel("Next month")
+                    .help(L10n.calendarNextMonth).accessibilityLabel(L10n.calendarNextMonth)
                 }
                 .padding(.leading, 4)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {

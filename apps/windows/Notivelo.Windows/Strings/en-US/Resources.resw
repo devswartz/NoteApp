@@ -17,6 +17,11 @@
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
+  <data name="calendar_addTask" xml:space="preserve"><value>Add task</value></data>
+  <data name="calendar_nextMonth" xml:space="preserve"><value>Next month</value></data>
+  <data name="calendar_nextWeek" xml:space="preserve"><value>Next week</value></data>
+  <data name="calendar_previousMonth" xml:space="preserve"><value>Previous month</value></data>
+  <data name="calendar_previousWeek" xml:space="preserve"><value>Previous week</value></data>
   <data name="catchUp_follow" xml:space="preserve"><value>Follow</value></data>
   <data name="catchUp_followed" xml:space="preserve"><value>Followed notebooks</value></data>
   <data name="catchUp_followedDetail" xml:space="preserve"><value>How much each shared notebook tells you</value></data>
@@ -83,10 +88,17 @@
   <data name="printout_open" xml:space="preserve"><value>Open the original: {0}</value></data>
   <data name="printout_openFailed" xml:space="preserve"><value>The PDF couldn’t be opened.</value></data>
   <data name="printout_pages" xml:space="preserve"><value>Printout · {0} pages</value></data>
+  <data name="quickAdd_assignee" xml:space="preserve"><value>Assignee</value></data>
+  <data name="quickAdd_dueDate" xml:space="preserve"><value>Due date</value></data>
   <data name="quickAdd_keyHint" xml:space="preserve"><value>↵ add · ⌘↵ add another</value></data>
   <data name="quickAdd_noTeam" xml:space="preserve"><value>No team</value></data>
   <data name="quickAdd_pickDate" xml:space="preserve"><value>Pick a date…</value></data>
+  <data name="quickAdd_priority" xml:space="preserve"><value>Priority</value></data>
+  <data name="quickAdd_tags" xml:space="preserve"><value>Tags</value></data>
+  <data name="quickAdd_team" xml:space="preserve"><value>Team</value></data>
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
+  <data name="quickAdd_whoSeesIt" xml:space="preserve"><value>Who sees it</value></data>
+  <data name="quickAdd_workspace" xml:space="preserve"><value>Workspace</value></data>
   <data name="rail_account" xml:space="preserve"><value>Account and settings</value></data>
   <data name="rail_hideSidebar" xml:space="preserve"><value>Hide sidebar</value></data>
   <data name="rail_notifications" xml:space="preserve"><value>Notifications</value></data>
@@ -161,10 +173,12 @@
   <data name="sidebar_newPage" xml:space="preserve"><value>New page</value></data>
   <data name="sidebar_noPagesYet" xml:space="preserve"><value>No pages in this section yet.</value></data>
   <data name="sidebar_noSectionsYet" xml:space="preserve"><value>No sections yet.</value></data>
+  <data name="sidebar_notebookOptions" xml:space="preserve"><value>Notebook options</value></data>
   <data name="sidebar_pageOptions" xml:space="preserve"><value>Page options</value></data>
   <data name="sidebar_sectionOptions" xml:space="preserve"><value>Section options</value></data>
   <data name="sidebar_sections" xml:space="preserve"><value>Sections</value></data>
   <data name="sidebar_sortPages" xml:space="preserve"><value>Sort pages</value></data>
+  <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
@@ -216,15 +230,19 @@
   <data name="tasks_assignee" xml:space="preserve"><value>Assignee</value></data>
   <data name="tasks_completed" xml:space="preserve"><value>Completed</value></data>
   <data name="tasks_countOf" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="tasks_foldGroup" xml:space="preserve"><value>Fold group</value></data>
   <data name="tasks_lockedMe" xml:space="preserve"><value>This view always shows your tasks</value></data>
   <data name="tasks_me" xml:space="preserve"><value>me</value></data>
   <data name="tasks_modified" xml:space="preserve"><value>modified</value></data>
   <data name="tasks_nothingCompleted" xml:space="preserve"><value>Nothing completed yet.</value></data>
   <data name="tasks_nothingScheduled" xml:space="preserve"><value>Nothing scheduled</value></data>
+  <data name="tasks_removeFilter" xml:space="preserve"><value>Remove {0} filter</value></data>
+  <data name="tasks_reorder" xml:space="preserve"><value>Reorder</value></data>
   <data name="tasks_reset" xml:space="preserve"><value>Reset</value></data>
   <data name="tasks_resetTitle" xml:space="preserve"><value>Back to how this view opens</value></data>
   <data name="tasks_save" xml:space="preserve"><value>Save</value></data>
   <data name="tasks_saveAsNew" xml:space="preserve"><value>Save as new</value></data>
+  <data name="tasks_showGroup" xml:space="preserve"><value>Show group</value></data>
   <data name="tasks_upcomingEmpty" xml:space="preserve"><value>Your tasks due from tomorrow through the next two weeks show here.</value></data>
   <data name="tasks_viewSaved" xml:space="preserve"><value>View saved</value></data>
   <data name="tasks_weekStrip" xml:space="preserve"><value>Tasks per day, the next {0} days</value></data>

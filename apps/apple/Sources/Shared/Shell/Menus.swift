@@ -45,7 +45,11 @@ struct MenuCard<Content: View>: View {
             }
         }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(height: maxHeight, alignment: .top)
+            // A scrolling card fills its height; any other card is as tall as its items, cut at `maxHeight` (the saved views
+            // menu had empty space under Delete view, Mac audit 90).
+            .frame(height: scrolls ? maxHeight : nil, alignment: .top)
+            .frame(maxHeight: scrolls ? nil : maxHeight, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
             .clipped()
             .padding(padding)
             .frame(width: width, alignment: .leading)
@@ -176,6 +180,7 @@ struct MenuLayer: View {
     let focus = EditorFocus.shared
     /// The page menu's Move to / Copy to switch (PageView.tsx).
     @State private var copyTo = false
+    @AppStorage(PrintPrefs.key) private var printColour = false
 
     /// Phones open the notebook, section and page-row menus as bottom sheets over a dimmed screen.
     private func isSheet(_ menu: Shell.Menu) -> Bool {
@@ -606,7 +611,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Export as Markdown", icon: "file-down") { shell.exportMarkdown(session) }
             MenuItem(palette: p, title: "Export as PDF…", icon: "file-down") { shell.exportPDF(session) }
             MenuItem(palette: p, title: "Print", icon: "printer", hint: "⌘P") { shell.printPage(session) }
-            MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
+            MenuItem(palette: p, title: "Print page colour", checked: printColour) { printColour.toggle() }
             MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
             if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             #if canImport(UIKit)

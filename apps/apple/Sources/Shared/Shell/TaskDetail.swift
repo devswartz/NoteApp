@@ -258,6 +258,7 @@ struct TaskSheet: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .accessibilityLabel(label)
+        .help(label)
     }
 
     @ViewBuilder
