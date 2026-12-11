@@ -21,12 +21,13 @@ struct MacPageCanvas: View {
     var onTaskToggle: ((String) -> Void)?
     var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     var onTaskMenu: ((String, CGRect) -> Void)?
+    var canEdit = true
     @Environment(Shell.self) private var shell
 
     var body: some View {
         MacCanvas(page: page, host: host, title: title, subline: subline, palette: palette, decor: decor,
                   zoom: shell.zoom, onZoom: { shell.zoom = $0 }, icon: icon, canEditIcon: canEditIcon, showAddIcon: showAddIcon,
-                  onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
+                  onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu, canEdit: canEdit)
             .background(palette.bg.color)
     }
 }

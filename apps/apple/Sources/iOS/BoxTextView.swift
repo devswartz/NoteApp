@@ -253,6 +253,7 @@ final class BoxTextView: UIView, UITextInput {
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
     func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+    func activeState() -> ViewActive? { editor?.session.viewRender().active }
 
     /// An engine command (`EditorSession.command`) from the ribbon or a menu, sent like any edit.
     @discardableResult
@@ -595,15 +596,16 @@ final class BoxTextView: UIView, UITextInput {
                         UIRectFill(r)
                     }
                     let text = BoxTextRenderer.cellText(cell.0, header: cell.1, color: p.text)
-                    let natural = WebType.ui(16, cell.1 ? 600 : 400).lineHeight
-                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + 6.5 + (27.2 - natural) / 2, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
+                    let textTop = BoxTextRenderer.cellTextTop(header: cell.1, ruled: d.ruled)
+                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + textTop, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
                 }
                 y += h
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { UIRectFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
-            for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
+            // On rule lines the borders take no room: each row's is its own last point (the web's inset shadow).
+            for yy in ys { UIRectFill(CGRect(x: left, y: d.ruled ? max(yy - 1, top) : yy, width: xs[cols] - left, height: 1)) }
+            for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + (d.ruled ? 0 : 1))) }
         }
     }
 
@@ -1217,6 +1219,8 @@ final class BoxTextView: UIView, UITextInput {
             // The engine only removes the typed "/image"; the pickers are the view's.
             if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
             if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+            // Link: the app's link editor at the caret (the web's editLink; Mac audit #23).
+            if r.id == "Link" { DispatchQueue.main.async { EditorFocus.shared.openLinkEditor() } }
         case .page: runCommand("pickPage", ["pageId": r.id])
         case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
         }
@@ -1298,6 +1302,12 @@ final class BoxTextView: UIView, UITextInput {
         // Return or Tab on the software keyboard picks the row of an open `[[` or `@` menu.
         if (s == "\n" || s == "\t") && ownMenuOpen && marked == nil {
             pickMenuRow(menuHighlight)
+            return
+        }
+        // Return or Tab on a slash row the view finishes (Image, File, Link): picked as a tap does (Mac audit #23).
+        if s == "\n" || s == "\t", marked == nil, menuKind == .slash, let sug = suggestion, sug.trigger == .slash,
+           let h = sug.highlighted.map({ Int($0) }), menuRows.indices.contains(h), ["Image", "File attachment", "Link"].contains(menuRows[h].id) {
+            pickMenuRow(h)
             return
         }
         if s == "\t", marked == nil, PagePicks.handle("Tab", in: self) { return }
@@ -1669,7 +1679,7 @@ final class BoxTextView: UIView, UITextInput {
         guard editor != nil, isFirstResponder else { return nil }
         let chords: [(String, UIKeyModifierFlags)] = [
             ("b", .command), ("i", .command), ("u", .command), ("e", .command),
-            ("s", [.command, .shift]), ("b", [.command, .shift]),
+            ("s", [.command, .shift]), ("b", [.command, .shift]), ("h", [.command, .shift]), ("9", [.command, .shift]),
             ("z", .command), ("z", [.command, .shift]), ("y", .command),
             (".", .command), ("8", [.command, .shift]), ("7", [.command, .shift]),
             ("0", [.command, .alternate]), ("1", [.command, .alternate]), ("2", [.command, .alternate]), ("3", [.command, .alternate]),

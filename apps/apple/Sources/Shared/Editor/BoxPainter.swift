@@ -94,7 +94,10 @@ struct BoxPainter {
             path.stroke()
             let e = NSAttributedString(string: emoji, attributes: [.font: PlatformFont.systemFont(ofSize: 19)])
             let s = e.size()
-            e.draw(at: CGPoint(x: left + 13 + (28 - s.width) / 2, y: r.minY + d.inset + (28 - s.height) / 2))
+            // The emoji's 28 pt slot sits 13 pt in from the top; on rule lines the callout has no padding (it can be one line tall),
+            // so the slot is centred on the first line instead and stays inside the callout (audit #16).
+            let slotTop = d.topPad >= 13 ? r.minY + 13 : first.top + (first.height - 28) / 2
+            e.draw(at: CGPoint(x: left + 13 + (28 - s.width) / 2, y: max(r.minY, slotTop) + (28 - s.height) / 2))
         case let .code(language):
             let r = CGRect(x: left, y: first.top - d.topPad, width: right - left, height: bottom - first.top + d.topPad + d.bottomPad)
             let path = PlatformPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8)
@@ -137,15 +140,16 @@ struct BoxPainter {
                         platformFill(r)
                     }
                     let text = BoxTextRenderer.cellText(cell.0, header: cell.1, color: p.text)
-                    let natural = WebType.ui(16, cell.1 ? 600 : 400).lineHeight
-                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + 6.5 + (27.2 - natural) / 2, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
+                    let textTop = BoxTextRenderer.cellTextTop(header: cell.1, ruled: d.ruled)
+                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + textTop, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
                 }
                 y += h
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { platformFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
-            for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
+            // On rule lines the borders take no room: each row's is its own last point (the web's inset shadow).
+            for yy in ys { platformFill(CGRect(x: left, y: d.ruled ? max(yy - 1, top) : yy, width: xs[cols] - left, height: 1)) }
+            for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + (d.ruled ? 0 : 1))) }
         }
     }
 

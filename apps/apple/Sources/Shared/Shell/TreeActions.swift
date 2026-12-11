@@ -14,6 +14,22 @@ extension SessionModel {
         !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
     }
 
+    /// Whether this page's canvas may be edited (the web's `canEdit` from `GET /pages/:id`): the workspace role and the page's
+    /// notebook role, or a page share's own rights. Viewers get a read-only canvas (audit #2).
+    func canEdit(page id: String) -> Bool {
+        if preview { return true }
+        let shared = sharedPages.first { $0.id == id }
+        guard let meta = tree?.pages.first(where: { $0.id == id }) else {
+            // Not in the open tree: a page shared with you, else the open workspace decides.
+            if let shared { return shared.canEdit }
+            return workspace != nil && workspace?.role != "viewer"
+        }
+        let notebook = tree?.sections.first { $0.id == meta.sectionId }?.notebookId
+        let ws = notebook.flatMap { notebookWorkspace[$0] }.flatMap { w in workspaces.first { $0.id == w } } ?? workspace
+        let viaTree = ws != nil && ws?.role != "viewer" && role(notebook: notebook) != .view
+        return viaTree || (shared?.canEdit ?? false)
+    }
+
     /// Whether this task can be ticked and edited: its workspace's role (viewers can't), whatever workspace is open.
     func canEdit(task: CoreTask) -> Bool {
         if preview { return true }

@@ -110,6 +110,9 @@ interface Backend {
     fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = throw BackendError.Other("Editing tasks is not available.")
     fun deleteTask(taskId: String) {}
 
+    /** New tasks like these for copies of boxes pasted onto [pageId] (the web's cloneTask): old id to new id (`Core.cloneTasksForPage`). */
+    fun cloneTasksForPage(pageId: String, taskIds: List<String>): Map<String, String> = emptyMap()
+
     /** Quick add: parses [text] (the web's words), resolves @people, #tags and +team, creates the task. [dueDate] is the default date. */
     fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =
         throw BackendError.Other("Adding tasks is not available.")
@@ -520,6 +523,8 @@ interface PageHandle {
      */
     fun boxesJson(ids: List<String>): String = throw BackendError.Other("This page cannot be changed here.")
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
+    /** Paste with the clip's tasks renamed ([taskMap]: old id to new id, from `Backend.cloneTasksForPage`). */
+    fun pasteBoxes(json: String, x: Double?, y: Double?, taskMap: Map<String, String>): List<String> = pasteBoxes(json, x, y)
 
     /** A Markdown file as one new box (one undo step; [y] page px, null: first box or under the others). The file's `# Title` when it named the page ([namePage]), else null. */
     fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = throw BackendError.Other("This page cannot be changed here.")
@@ -679,6 +684,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun search(workspaceId: String, query: String, limit: Int): SearchResults = call { current().search(workspaceId, query, limit.toUInt()) }
     override fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = call { current().updateTask(taskId, changes) }
     override fun deleteTask(taskId: String) = call { current().deleteTask(taskId) }
+    override fun cloneTasksForPage(pageId: String, taskIds: List<String>): Map<String, String> = call { current().cloneTasksForPage(pageId, taskIds) }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
 
     override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task = call {
@@ -981,6 +987,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun deleteEmptyBox(id: String) = boxCall { page.deleteBox(id) }
     override fun boxesJson(ids: List<String>): String = boxCall { page.boxesJson(ids) }
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
+    override fun pasteBoxes(json: String, x: Double?, y: Double?, taskMap: Map<String, String>): List<String> = boxCall { page.pasteBoxes(json, x, y, taskMap) }
     override fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = boxCall { page.importMarkdownFile(markdown, namePage, y).title }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }

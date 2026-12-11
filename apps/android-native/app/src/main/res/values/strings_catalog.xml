@@ -47,6 +47,17 @@
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>
     <string name="inbox_markRead" formatted="false">Mark read</string>
     <string name="inbox_showRead">Show read (%1$s)</string>
+    <string name="menu_checklist" formatted="false">Checklist</string>
+    <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
+    <string name="menu_hideRibbon" formatted="false">Hide Ribbon</string>
+    <string name="menu_hideSidebar" formatted="false">Hide Sidebar</string>
+    <string name="menu_highlight" formatted="false">Highlight</string>
+    <string name="menu_inlineCode" formatted="false">Inline Code</string>
+    <string name="menu_quickCapture" formatted="false">Quick Capture…</string>
+    <string name="menu_showRibbon" formatted="false">Show Ribbon</string>
+    <string name="menu_showSidebar" formatted="false">Show Sidebar</string>
+    <string name="menu_team" formatted="false">Team</string>
+    <string name="menu_toggleRibbon" formatted="false">Toggle Ribbon</string>
     <string name="opening_default" formatted="false">(default)</string>
     <string name="opening_description" formatted="false">Where notebooks open on this device.</string>
     <string name="opening_deviceNote" formatted="false">Kept on this device.</string>
@@ -60,6 +71,9 @@
     <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
     <string name="opening_savedOnDevice" formatted="false">Saved on this device only.</string>
     <string name="opening_title" formatted="false">Opening</string>
+    <string name="palette_goToTrash" formatted="false">Go to Trash</string>
+    <string name="palette_printPage" formatted="false">Print page…</string>
+    <string name="palette_printView" formatted="false">Print this view…</string>
     <string name="printout_of"> of %1$s</string>
     <string name="printout_one" formatted="false">Printout</string>
     <string name="printout_open">Open the original: %1$s</string>
@@ -79,7 +93,64 @@
     <string name="ribbon_collapse" formatted="false">Collapse the ribbon</string>
     <string name="ribbon_show" formatted="false">Show the ribbon</string>
     <string name="ribbon_taskHelp" formatted="false">Task: make this line a tracked task, or start a new one</string>
-    <string name="settings_backToNotes" formatted="false">Back to notes</string>
+    <string name="shortcuts_actualSizeDrawing" formatted="false">Actual size (drawing)</string>
+    <string name="shortcuts_assign" formatted="false">Assign</string>
+    <string name="shortcuts_bold" formatted="false">Bold</string>
+    <string name="shortcuts_bulletedList" formatted="false">Bulleted list</string>
+    <string name="shortcuts_checklist" formatted="false">Checklist</string>
+    <string name="shortcuts_clearSelection" formatted="false">Clear selection</string>
+    <string name="shortcuts_codeBlock" formatted="false">Code block</string>
+    <string name="shortcuts_completeFocusedTask" formatted="false">Complete focused task</string>
+    <string name="shortcuts_goToAllTasks" formatted="false">Go to All tasks</string>
+    <string name="shortcuts_goToCalendar" formatted="false">Go to Calendar</string>
+    <string name="shortcuts_goToMyTasks" formatted="false">Go to My Tasks</string>
+    <string name="shortcuts_goToNotes" formatted="false">Go to Notes</string>
+    <string name="shortcuts_goToSettings" formatted="false">Go to Settings</string>
+    <string name="shortcuts_goToTeam" formatted="false">Go to Team</string>
+    <string name="shortcuts_goToToday" formatted="false">Go to Today</string>
+    <string name="shortcuts_goToTrash" formatted="false">Go to Trash</string>
+    <string name="shortcuts_goToUpcoming" formatted="false">Go to Upcoming</string>
+    <string name="shortcuts_heading1" formatted="false">Heading 1</string>
+    <string name="shortcuts_heading2" formatted="false">Heading 2</string>
+    <string name="shortcuts_heading3" formatted="false">Heading 3</string>
+    <string name="shortcuts_highlight" formatted="false">Highlight</string>
+    <string name="shortcuts_indent" formatted="false">Indent</string>
+    <string name="shortcuts_inlineCode" formatted="false">Inline code</string>
+    <string name="shortcuts_insertBlockMenu" formatted="false">Insert block menu</string>
+    <string name="shortcuts_italic" formatted="false">Italic</string>
+    <string name="shortcuts_keyboardShortcuts" formatted="false">Keyboard shortcuts</string>
+    <string name="shortcuts_keyboardShortcutsMenu" formatted="false">Keyboard shortcuts (menu)</string>
+    <string name="shortcuts_link" formatted="false">Link</string>
+    <string name="shortcuts_newPage" formatted="false">New page</string>
+    <string name="shortcuts_newSection" formatted="false">New section</string>
+    <string name="shortcuts_newTask" formatted="false">New task</string>
+    <string name="shortcuts_nextPreviousRegion" formatted="false">Next / previous region</string>
+    <string name="shortcuts_nextTask" formatted="false">Next task</string>
+    <string name="shortcuts_normalText" formatted="false">Normal text</string>
+    <string name="shortcuts_numberedList" formatted="false">Numbered list</string>
+    <string name="shortcuts_openTaskDetails" formatted="false">Open task details</string>
+    <string name="shortcuts_outdent" formatted="false">Outdent</string>
+    <string name="shortcuts_previousTask" formatted="false">Previous task</string>
+    <string name="shortcuts_print" formatted="false">Print</string>
+    <string name="shortcuts_quickCaptureFromAnyApp" formatted="false">Quick capture (from any app)</string>
+    <string name="shortcuts_quote" formatted="false">Quote</string>
+    <string name="shortcuts_redo" formatted="false">Redo</string>
+    <string name="shortcuts_renameTask" formatted="false">Rename task</string>
+    <string name="shortcuts_search" formatted="false">Search</string>
+    <string name="shortcuts_searchOrRunACommand" formatted="false">Search or run a command</string>
+    <string name="shortcuts_selectAllTasks" formatted="false">Select all tasks</string>
+    <string name="shortcuts_selectTaskBulkActions" formatted="false">Select task (bulk actions)</string>
+    <string name="shortcuts_setDueDate" formatted="false">Set due date</string>
+    <string name="shortcuts_setPriority" formatted="false">Set priority</string>
+    <string name="shortcuts_settings" formatted="false">Settings</string>
+    <string name="shortcuts_strikethrough" formatted="false">Strikethrough</string>
+    <string name="shortcuts_toggleRibbon" formatted="false">Toggle ribbon</string>
+    <string name="shortcuts_toggleSidebar" formatted="false">Toggle sidebar</string>
+    <string name="shortcuts_turnLineIntoTask" formatted="false">Turn line into task</string>
+    <string name="shortcuts_underline" formatted="false">Underline</string>
+    <string name="shortcuts_undo" formatted="false">Undo</string>
+    <string name="shortcuts_zoomInDrawing" formatted="false">Zoom in (drawing)</string>
+    <string name="shortcuts_zoomOutDrawing" formatted="false">Zoom out (drawing)</string>
     <string name="sidebar_addOne" formatted="false">Add one</string>
     <string name="sidebar_createOne" formatted="false">Create one</string>
     <string name="sidebar_favourites" formatted="false">Favourites</string>

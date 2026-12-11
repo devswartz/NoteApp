@@ -35,6 +35,17 @@ internal sealed class SearchPalette
     private OverlayHost.Layer? _layer;
 
     public static void Show(ShellHost host, string initial = "") => new SearchPalette(host) { _initial = initial }.Open();
+
+    /// <summary>The palette on screen, if any (Ctrl+K closes it again, as the web's app.palette toggles).</summary>
+    private static SearchPalette? _showing;
+
+    /// <summary>Closes the palette when it is open; false when it was not.</summary>
+    public static bool CloseIfOpen()
+    {
+        if (_showing?._layer is not { } l) return false;
+        l.Close();
+        return true;
+    }
     private string _initial = "";
 
     private Brush B(string k) => ThemeBrushes.Get(k, _o);
@@ -84,7 +95,8 @@ internal sealed class SearchPalette
             Width = 620, Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = root,
         };
         AutomationProperties.SetAutomationId(card, "search-palette");
-        _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, Math.Max(40, _o.XamlRoot.Size.Height * 0.12), 0, 0), closed: () => _timer.Stop());
+        _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, Math.Max(40, _o.XamlRoot.Size.Height * 0.12), 0, 0), closed: () => { _timer.Stop(); if (_showing == this) _showing = null; });
+        _showing = this;
         _input.TextChanged += (_, _) => OnText();
         _input.KeyDown += OnKey;
         _input.Loaded += (_, _) => _input.Focus(FocusState.Programmatic);
@@ -110,6 +122,11 @@ internal sealed class SearchPalette
             case VirtualKey.Down: e.Handled = true; Move(1); break;
             case VirtualKey.Up: e.Handled = true; Move(-1); break;
             case VirtualKey.Enter: e.Handled = true; if (_active >= 0 && _active < _hits.Count) Choose(_hits[_active]); break;
+            // Ctrl+K again closes it (the web's app.palette toggles)
+            case VirtualKey.K when Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down):
+                e.Handled = true;
+                _layer?.Close();
+                break;
         }
     }
 

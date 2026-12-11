@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The commands of the search palette (src/components/shell/commands.tsx, listed under "Actions" in CommandPalette.tsx):
-// Keyboard shortcuts, Toggle sidebar, Switch theme, New task, New notebook, New page, Go to … and Settings. With nothing
+// Keyboard shortcuts, Toggle sidebar, Switch theme, New task, New notebook, New page, Print, Go to … and Settings. With nothing
 // typed they are listed after the recent pages; with a query, the ones whose title, group or keywords have every word.
 
 struct PaletteCommand {
@@ -27,6 +27,8 @@ enum PaletteCommands {
         PaletteCommand(id: "tasks.new", icon: "plus", title: "New task", group: "Create", keys: "Q", keywords: "add todo quick", needsEdit: true),
         PaletteCommand(id: "notebooks.new", icon: "book-plus", title: "New notebook…", group: "Create", keywords: "template project personal meetings", needsEdit: true),
         PaletteCommand(id: "pages.new", icon: "file-plus", title: "New page", group: "Create", keys: "N", keywords: "page note canvas", needsEdit: true),
+        PaletteCommand(id: "page.print", icon: "printer", title: L10n.palettePrintPage, group: "Notes", keys: printKey, keywords: "pdf save paper"),
+        PaletteCommand(id: "view.print", icon: "printer", title: L10n.palettePrintView, group: "General", keys: printKey, keywords: "pdf save paper tasks"),
         PaletteCommand(id: "nav.today", icon: "sun", title: "Go to Today", group: "Navigation", keys: "G T"),
         PaletteCommand(id: "nav.my", icon: "inbox", title: "Go to My Tasks", group: "Navigation", keys: "G M"),
         PaletteCommand(id: "nav.upcoming", icon: "calendar-range", title: "Go to Upcoming", group: "Navigation", keys: "G U"),
@@ -34,19 +36,39 @@ enum PaletteCommands {
         PaletteCommand(id: "nav.all", icon: "list-checks", title: "Go to All tasks", group: "Navigation", keys: "G A"),
         PaletteCommand(id: "nav.calendar", icon: "calendar-days", title: "Go to Calendar", group: "Navigation", keys: "G C"),
         PaletteCommand(id: "nav.notes", icon: "notebook-text", title: "Go to Notes", group: "Navigation", keys: "G N"),
+        PaletteCommand(id: "nav.trash", icon: "trash", title: L10n.paletteGoToTrash, group: "Navigation", keys: "G R"),
         PaletteCommand(id: "nav.settings", icon: "settings", title: "Go to Settings", group: "Navigation", keys: "G S"),
         PaletteCommand(id: "nav.workspaceSettings", icon: "settings", title: "Go to Workspace settings", group: "Navigation", keywords: "members teams tags general invite"),
     ]
 
-    /// The commands that apply here (creating needs a role that can edit).
-    static func available(_ session: SessionModel) -> [PaletteCommand] {
+    #if os(macOS)
+    private static let printKey: String? = "⌘P"
+    #else
+    private static let printKey: String? = nil
+    #endif
+
+    /// The commands that apply here (creating needs a role that can edit; Print page… on an open page, Print this view…
+    /// on a task list, the only other view the native apps print).
+    static func available(_ session: SessionModel, _ shell: Shell? = nil) -> [PaletteCommand] {
         let canEdit = session.preview || session.workspace?.role != "viewer"
-        return all.filter { !$0.needsEdit || canEdit }
+        var onPage = false
+        var onTasks = false
+        switch (shell ?? ShellBridge.shared.shell)?.route {
+        case .page: onPage = true
+        case .tasks: onTasks = true
+        default: break
+        }
+        return all.filter { c in
+            if c.needsEdit && !canEdit { return false }
+            if c.id == "page.print" { return onPage }
+            if c.id == "view.print" { return onTasks }
+            return true
+        }
     }
 
-    static func matching(_ query: String, session: SessionModel) -> [PaletteCommand] {
+    static func matching(_ query: String, session: SessionModel, shell: Shell? = nil) -> [PaletteCommand] {
         let words = query.lowercased().split(whereSeparator: { $0 == " " }).map(String.init)
-        let list = available(session)
+        let list = available(session, shell)
         if words.isEmpty { return list }
         return list.filter { c in words.allSatisfy { c.match.contains($0) } }
     }
@@ -62,9 +84,13 @@ enum PaletteCommands {
             let modes = ThemeMode.allCases
             let theme = Theme.shared
             theme.mode = modes[((modes.firstIndex(of: theme.mode) ?? 0) + 1) % modes.count]
-        case "tasks.new": shell.openQuickAdd(session)
+        // On an open page the task goes on it (commands.tsx: `ui.openQuickAdd(pageId ? { pageId } : {})`).
+        case "tasks.new": shell.openQuickAdd(session, pageId: shell.livePageId)
         case "notebooks.new": shell.newNotebook(session)
         case "pages.new": bridge.newPage()
+        case "page.print": shell.printPage(session)
+        case "view.print": shell.printTasks(session)
+        case "nav.trash": shell.openSheet(.trash, session, "Trash")
         case "nav.today": shell.route = .tasks(.today)
         case "nav.my": shell.route = .tasks(.my)
         case "nav.upcoming": shell.route = .tasks(.upcoming)

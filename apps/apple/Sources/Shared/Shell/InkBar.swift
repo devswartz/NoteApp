@@ -52,7 +52,7 @@ struct InkBar: View {
         let p = theme.chrome
         let hl = ink.kind == .highlighter
         let drawing = ink.kind == .pen || hl
-        Group {
+        RibbonGroup(label: "Draw", m: m) {
             RibbonButton(icon: "mouse-pointer-2", m: m, help: "Select and type", pressed: ink.kind == .select) { ink.setKind(.select) }
                 .accessibilityLabel("Select and type")
             InkToolButton(icon: "pen", kind: .pen, label: "Pen", m: m) { InkStrokeOptions() }
@@ -61,8 +61,10 @@ struct InkBar: View {
                           label: ink.eraserPartial ? "Partial eraser" : "Eraser (whole strokes)", m: m) { InkEraserOptions() }
             RibbonButton(icon: "lasso", m: m, help: "Lasso: select, move and delete strokes", pressed: ink.kind == .lasso) { ink.setKind(.lasso) }
                 .accessibilityLabel("Lasso: select, move and delete strokes")
-            if drawing {
-                RibbonSeparator(m: m)
+        }
+        if drawing {
+            RibbonSeparator(m: m)
+            RibbonGroup(label: "Colour", m: m) {
                 ForEach(hl ? InkTool.highlighterColors : InkTool.penColors, id: \.hex) { swatch in
                     let on = (hl ? ink.highlighterColor : ink.penColor) == swatch.hex
                     Button { if hl { ink.setHighlighterColor(swatch.hex) } else { ink.setPenColor(swatch.hex) } } label: {
@@ -75,7 +77,9 @@ struct InkBar: View {
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
                     .accessibilityLabel(swatch.name)
                 }
-                RibbonSeparator(m: m)
+            }
+            RibbonSeparator(m: m)
+            RibbonGroup(label: "Width", m: m) {
                 let widths = hl ? InkTool.highlighterWidths : InkTool.penWidths
                 ForEach(Array(widths.enumerated()), id: \.offset) { i, w in
                     let on = (hl ? ink.highlighterWidth : ink.penWidth) == w
@@ -89,14 +93,16 @@ struct InkBar: View {
                     .accessibilityLabel(InkTool.widthNames[i])
                 }
             }
-            #if os(iOS)
-            RibbonSeparator(m: m)
+        }
+        #if os(iOS)
+        RibbonSeparator(m: m)
+        RibbonGroup(label: "Touch", m: m) {
             RibbonButton(icon: "hand", m: m, help: "Draw with a finger", pressed: ink.fingerDrawing) { ink.setFingerDrawing(!ink.fingerDrawing) }
                 .accessibilityLabel("Draw with a finger")
                 .accessibilityValue(ink.fingerDrawing ? "On, a finger draws" : "Off, a finger scrolls")
                 .accessibilityIdentifier("ink-finger")
-            #endif
         }
+        #endif
     }
 
     static func color(_ hex: UInt32) -> Color {

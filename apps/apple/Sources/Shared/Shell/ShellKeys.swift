@@ -3,12 +3,15 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The web's `?` (src/hooks/useShortcuts.ts, `app.shortcuts`): with a hardware keyboard, opens the keyboard-shortcuts list.
-/// Like the web it is ignored while a text field has the key (the field takes the character first) and while a dialog,
+/// The shell's keys with a hardware keyboard: F6, Esc, and the web's plain keys (`?`, Q, N, "G then …"; useShortcuts.ts).
+/// Like the web the plain keys are ignored while a text field has the key (the field takes the character first) and while a dialog,
 /// menu, sheet, task or the search is open. The shell takes keyboard focus once, so the key has somewhere to land.
 struct ShellKeys: ViewModifier {
     let shell: Shell
+    @Environment(SessionModel.self) private var session
     @FocusState private var focused: Bool
+    /// When G was pressed (a "G then …" shortcut is waiting for its second key).
+    @State private var gAt: Date?
 
     func body(content: Content) -> some View {
         content
@@ -41,20 +44,44 @@ struct ShellKeys: ViewModifier {
                 CanvasNav.shared.stopFollowing()
                 return .handled
             }
-            .onKeyPress(characters: CharacterSet(charactersIn: "?")) { _ in
-                guard !shell.hasOverlay, !typing else { return .ignored }
-                shell.openSettings("shortcuts")
+            // The web's single keys and "G then …" (useShortcuts.ts, commands.tsx): ? shortcuts, Q new task, N new page,
+            // G T/M/U/E/A/C/N/R/S to Today, My Tasks, Upcoming, Team, All tasks, Calendar, Notes, Trash, Settings.
+            .onKeyPress(phases: .down) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { gAt = nil; return .ignored }
+                guard !shell.hasOverlay, !typing, let id = command(press.characters.lowercased()) else { return .ignored }
+                if id == "g" { return .handled }
+                guard PaletteCommands.available(session, shell).contains(where: { $0.id == id }) else { return .ignored }
+                PaletteCommands.run(id, shell, session)
                 return .handled
             }
     }
 
+    /// The command for a key, following a pending G (1.2 s, as the web's sequence timeout); "g" starts a sequence.
+    private func command(_ key: String) -> String? {
+        let after = gAt.map { Date().timeIntervalSince($0) < 1.2 } ?? false
+        gAt = nil
+        if after, let id = ShellKeyMap.afterG[key] { return id }
+        if key == "g" { gAt = Date(); return "g" }
+        return ShellKeyMap.single[key]
+    }
+
     /// A text field or the page editor has the keyboard: the web ignores `?` then.
     private var typing: Bool {
-        if EditorFocus.shared.active { return true }
         #if os(macOS)
+        // The responder decides (a box is an NSTextView): `EditorFocus` keeps the last box after the caret has left it.
         return NSApp.keyWindow?.firstResponder is NSText
         #else
-        return false
+        return EditorFocus.shared.active
         #endif
     }
+}
+
+/// The web's plain-key shortcuts (src/components/shell/commands.tsx) as palette command ids. The palette, the Q badge and
+/// Settings > Keyboard shortcuts show the same keys. (G V, Activity, has no screen in the native apps.)
+enum ShellKeyMap {
+    static let single: [String: String] = ["?": "app.shortcuts", "q": "tasks.new", "n": "pages.new"]
+    static let afterG: [String: String] = [
+        "t": "nav.today", "m": "nav.my", "u": "nav.upcoming", "e": "nav.team", "a": "nav.all",
+        "c": "nav.calendar", "n": "nav.notes", "r": "nav.trash", "s": "nav.settings",
+    ]
 }

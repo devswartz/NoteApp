@@ -387,6 +387,14 @@ public interface INotesSource
     PageToolResult<IReadOnlyList<string>> DuplicateBoxes(string pageId, IReadOnlyList<string> boxIds) => PageToolResult<IReadOnlyList<string>>.Fail("Not available.");
     /// <summary>Remove boxes with what they hold (the core's <c>DeleteBoxWithContent</c>).</summary>
     PageToolResult<bool> DeleteBoxesWithContent(string pageId, IReadOnlyList<string> boxIds) => PageToolResult<bool>.Fail("Not available.");
+    /// <summary>Paste a clip with its tasks renamed (<paramref name="taskMap"/>: old id to new id, from <see cref="CloneClipTasks"/>).</summary>
+    PageToolResult<IReadOnlyList<string>> PasteBoxes(string pageId, string clipJson, double? x, double? y, IReadOnlyDictionary<string, string> taskMap) => PasteBoxes(pageId, clipJson, x, y);
+    /// <summary>New tasks like the clip's (the web's cloneTask) for pasting it onto <paramref name="pageId"/>: old id to new id; empty when there are none.</summary>
+    Task<IReadOnlyDictionary<string, string>> CloneClipTasks(string pageId, string clipJson) => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
+    /// <summary>The tasks of deleted boxes go to the Trash (the web's deleteTasksRemovedFromPage).</summary>
+    void TrashBoxTasks(IReadOnlyList<string> taskIds) { }
+    /// <summary>A box delete undone: its tasks come back from the Trash without placing their lines again.</summary>
+    void RestoreBoxTasks(IReadOnlyList<string> taskIds) { }
     /// <summary>The page tells an offline source how to read a box's text (the sample has no document to ask).</summary>
     void SetBoxTextProbe(Func<string, string>? probe) { }
 

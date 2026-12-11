@@ -259,8 +259,7 @@ struct AppearanceSettings: View {
                 }
                 if !phone {
                     // Phones always list pages under their section (AppearanceSettings.tsx).
-                    SettingsRow(title: L10n.appearancePagesPanel,
-                                detail: L10n.appearancePagesPanelDetail) {
+                    SettingsRow(title: L10n.appearancePagesPanel, detail: L10n.appearancePagesPanelDetail) {
                         Toggle(L10n.appearancePagesPanel, isOn: $pagesPanel).labelsHidden()
                     }
                 }
@@ -543,14 +542,16 @@ struct AboutSettings: View {
     }
 }
 
-/// The Settings ribbon (`ribbon-settings.png`): Back to notes.
+/// The Settings ribbon (`ribbon-settings.png`): Navigate · Back to notes, which goes to Notes as the web's does (the last
+/// notes place, `showNotes`).
 struct SettingsRibbon: View {
     let m: RibbonMetrics
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
 
     var body: some View {
-        // "Back to notes" goes to Notes (SectionRibbons.tsx), not to the screen before Settings.
-        RibbonButton(icon: "arrow-left", m: m, help: L10n.settingsBackToNotes) { shell.showNotes(session) }
+        RibbonGroup(label: "Navigate", m: m) {
+            RibbonButton(icon: "arrow-left", m: m, help: "Back to notes", text: "Back to notes") { shell.showNotes(session) }
+        }
     }
 }

@@ -24,16 +24,18 @@ struct PageCanvas: View {
     var onTaskChip: ((String, BoxTaskChip.Kind, CGRect) -> Void)?
     /// The ⋯ chip of a task line (task id, the chip in window coordinates): the line menu.
     var onTaskMenu: ((String, CGRect) -> Void)?
+    /// False: the person may only view the page (the web's `canEdit`): no typing, new, moved, resized or deleted boxes.
+    var canEdit = true
 
     var body: some View {
         #if os(iOS)
         PageCanvasView(page: page, host: host, title: title, subline: subline, palette: palette,
-                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
+                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu, canEdit: canEdit)
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard)
         #else
         MacPageCanvas(page: page, host: host, title: title, subline: subline, palette: palette, decor: decor, canEditIcon: onIcon != nil,
-                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
+                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu, canEdit: canEdit)
         #endif
     }
 }

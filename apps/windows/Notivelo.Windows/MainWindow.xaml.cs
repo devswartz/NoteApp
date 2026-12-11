@@ -272,6 +272,10 @@ public sealed partial class MainWindow : Window
     /// <summary>Ctrl+Alt+N (global, or inside the app) and the tray's Quick Capture.</summary>
     public void ToggleQuickCapture() => _quick?.Toggle();
 
+    /// <summary>F11: full screen and back (the desktop app's "Toggle full screen").</summary>
+    public void ToggleFullScreen() =>
+        AppWindow.SetPresenter(AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen ? AppWindowPresenterKind.Overlapped : AppWindowPresenterKind.FullScreen);
+
     private void RunTrayCommand(TrayCommand c)
     {
         switch (c)

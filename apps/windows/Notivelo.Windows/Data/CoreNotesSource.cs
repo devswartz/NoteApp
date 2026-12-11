@@ -502,7 +502,18 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     // ---- canvas boxes and ink ---------------------------------------------------------------------------------------
 
-    public bool CanEditBoxes(string pageId) => LivePageOf(pageId) is not null && _info?.Kind == N.PageKind.Canvas;
+    public bool CanEditBoxes(string pageId) => LivePageOf(pageId) is not null && _info?.Kind == N.PageKind.Canvas && PageEditable(pageId);
+
+    /// <summary>Whether this person may edit the page (the web's canEdit): not a workspace viewer, and the page's notebook isn't View only for them
+    /// (Mac audit #2: viewers got an editable canvas).</summary>
+    private bool PageEditable(string pageId)
+    {
+        if (WorkspaceRole == "viewer") return false;
+        var meta = _tree?.Pages.FirstOrDefault(p => p.Id == pageId);
+        var sec = meta is null ? null : _tree!.Sections.FirstOrDefault(s => s.Id == meta.SectionId);
+        var nb = sec is null ? null : _tree!.Notebooks.FirstOrDefault(n => n.Id == sec.NotebookId);
+        return nb is null || AccessOf(nb, WorkspaceRole ?? "member").Role != GrantLevel.View;
+    }
 
     /// <summary>One box call on the open page, then show the page as it is (the call is a local edit of the page document).</summary>
     private bool BoxCall(string pageId, Action<N.LivePage> call)
@@ -825,7 +836,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return new NotePage(
             pageId, meta.Title.Length == 0 ? "Untitled" : meta.Title, "Edited " + Ago(meta.UpdatedAt), nb?.Name ?? "", nb?.Color ?? "#6366f1", path,
             ParseColour(settings?.Color), ParseRules(settings?.Rules), boxes, _tasks.Count(t => !t.Done && t.PageId == pageId), OpenCommentCount(pageId),
-            live ? _state : PageState.Connecting, live ? _stateMessage : null, meta.Locked, meta.Icon is { Length: > 0 } icon ? icon : null, WorkspaceRole != "viewer");
+            live ? _state : PageState.Connecting, live ? _stateMessage : null, meta.Locked, meta.Icon is { Length: > 0 } icon ? icon : null, PageEditable(pageId));
     }
 
     private static PageColour ParseColour(string? c) => Enum.TryParse<PageColour>(c, true, out var v) ? v : PageColour.None;

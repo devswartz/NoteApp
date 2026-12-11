@@ -66,8 +66,8 @@ struct BoxDecoration {
     /// Space between the block's edge and its first / last line's text.
     var topPad: CGFloat = 0
     var bottomPad: CGFloat = 0
-    /// A callout's own top padding (13, or 0 on rule lines): its emoji sits that far below the block's top edge.
-    var inset: CGFloat = 13
+    /// A table on rule lines: rows of whole units, each cell line one unit, no padding (`BoxTextRenderer.cellTextTop`).
+    var ruled = false
 }
 
 /// An image or a file card drawn on its own line (the view draws its selection, handles and answers taps from this).
@@ -189,6 +189,10 @@ struct BoxTextRenderer {
         var base: CGFloat = 0
         /// The previous line's half-leading (CSS puts it below the text).
         var prevHalf: CGFloat = 0
+        /// The last line's space above its text in its line (CSS) and from its text's bottom to its line's bottom, for
+        /// block backgrounds drawn around the text.
+        var lastHalf: CGFloat = 0
+        var below: CGFloat = 0
         var topMargin: CGFloat = 0
         /// The spacing above the next line, inside a just-opened padded block (for its background).
         var capture = false
@@ -332,14 +336,13 @@ struct BoxTextRenderer {
             var bottomPad: CGFloat = pad
             if !ctx.hidden {
                 let tail = out.pendingBottom + out.addAfter
-                bottomPad = pad + tail + out.prevHalf
+                bottomPad = pad + tail + out.below
                 out.addAfter = tail + pad
                 out.pendingBottom = 0
             }
             var d = BoxDecoration(kind: .callout(emoji: c.string("emoji").flatMap { $0.isEmpty ? nil : $0 } ?? "💡"),
                                   from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = pad + out.captured
-            d.inset = pad
             d.bottomPad = bottomPad
             out.decorations.append(d)
         case "details":
@@ -379,10 +382,11 @@ struct BoxTextRenderer {
                     let h = a.boundingRect(with: CGSize(width: max(colW - 20, 10), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil).height
                     lines = max(lines, Int(((h + Self.cellLeading) / 27.2).rounded()))
                 }
-                return 40.2 + CGFloat(lines - 1) * 27.2
+                // On rule lines one unit per line, no cell padding (the web's `.has-rules` td).
+                return ruled ? CGFloat(lines) * Self.unit : 40.2 + CGFloat(lines - 1) * 27.2
             }
-            var height = heights.reduce(0, +) + 1
-            if ruled { height = Self.toUnit(height) }
+            // The bottom border takes no room on rule lines (drawn over the last row), so the rows stay whole units.
+            let height = heights.reduce(0, +) + (ruled ? 0 : 1)
             out.flush(pad: height)
             var cx = inner
             cx.hidden = true
@@ -390,11 +394,19 @@ struct BoxTextRenderer {
             blocks(c, cx, out)
             var d = BoxDecoration(kind: .table(rows: rows, heights: heights, fixed: fixed), from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = height
+            d.ruled = ruled
             out.decorations.append(d)
         default:
             // table, rows, unknown nodes: their blocks, one line each.
             blocks(c, inner, out)
         }
+    }
+
+    /// Where a cell's text starts below the top of its row: the cell padding (6.5) and half the leading of a 27.2 line, or
+    /// on rule lines (no padding) half the leading of a unit, so the text sits on the page's lines.
+    static func cellTextTop(header: Bool, ruled: Bool) -> CGFloat {
+        let natural = WebType.ui(16, header ? 600 : 400).lineHeight
+        return ruled ? (unit - natural) / 2 : 6.5 + (27.2 - natural) / 2
     }
 
     /// The extra leading that makes wrapped cell lines 27.2 apart (16 pt text, line-height 1.7).
@@ -580,8 +592,8 @@ struct BoxTextRenderer {
             if !ctx.hidden { out.addAfter += bottomPad }
             var d = BoxDecoration(kind: .code(language: c.string("language") ?? ""), from: from, to: out.string.length,
                                   left: ctx.left, right: ctx.right)
-            d.topPad = topPad + out.prevHalf
-            d.bottomPad = bottomPad + out.prevHalf
+            d.topPad = topPad + out.lastHalf
+            d.bottomPad = bottomPad + out.below
             out.decorations.append(d)
         case "detailsSummary":
             line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodyLine)
@@ -606,7 +618,29 @@ struct BoxTextRenderer {
         let f = lineFont ?? font(bodySize)
         // CSS line-height: the leading is split above and below the text. TextKit gets the natural
         // line height, the half-leading as spacing before/after, and the full leading between wrapped lines.
-        let half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        // On rule lines (`fixed`) every line must be exactly `lineHeight` apart, and TextKit 2's own height of a line is not
+        // the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the rules), so the space above
+        // and between lines comes from what TextKit itself does with this font (`TextKitLine`): the baseline lands where CSS
+        // puts it (half the leading above the font's ascent) and the next line one `lineHeight` further down.
+        // TextKit 2 puts a paragraph's lineSpacing (and its spacing before) above each of its lines, never below, and none
+        // above the container's first line: so the gap is part of the space above this line, and nothing of it sits below.
+        let fixed = ruled && raise && !ctx.hidden
+        var half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        var gap = half * 2
+        var carry = half
+        var below = half
+        var above: CGFloat = 0
+        if fixed {
+            let m = TextKitLine.metrics(f)
+            let baseline = (lineHeight - f.lineHeight) / 2 + f.ascender
+            // The text's top (TextKit's line top) below the top of its band, the gap that makes wrapped lines one band apart,
+            // and how far the text reaches past the bottom of its band (negative: it ends above it).
+            half = baseline - m.ascent
+            gap = max((lineHeight - m.pitch) / m.gain, 0)
+            carry = half + m.pitch - lineHeight
+            below = -carry
+            if out.lines > 0 { above = gap * m.gain }
+        }
         let inner = out.addAfter + max(out.pendingTop, out.pendingBottom) + out.addBefore
         if out.capture {
             out.captured = inner + half
@@ -616,6 +650,11 @@ struct BoxTextRenderer {
         if out.lines == 0 {
             out.topMargin = spacing + half
             spacing = 0
+        } else if fixed {
+            // From the previous text's bottom (`prevHalf` past its band) to this text's top (`half` into its band), less the
+            // gap TextKit adds above the line itself. It may be negative (a heading's descender reaches further down than a
+            // body line's gap reaches up): TextKit adds it to the gap, which stays larger.
+            spacing = max(spacing + half - out.prevHalf - above, -above)
         } else {
             // The previous line's lineSpacing (its full leading) already sits below it: CSS wants
             // half of it there and this line's half above, so the difference goes before this line.
@@ -632,6 +671,8 @@ struct BoxTextRenderer {
         } else if !raise {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
+        } else if fixed {
+            // Laid out at its own height (above).
         } else if lineHeight < f.lineHeight {
             // Text taller than its line (an h1 on rule lines): CSS centres it, overflowing both ways; TextKit keeps the
             // descender in the line, so the text is lowered by half the overflow.
@@ -639,7 +680,7 @@ struct BoxTextRenderer {
             style.maximumLineHeight = lineHeight
             lowered = (f.lineHeight - lineHeight) / 2
         }
-        style.lineSpacing = half * 2
+        style.lineSpacing = gap
         style.paragraphSpacingBefore = spacing
         style.firstLineHeadIndent = ctx.left
         style.headIndent = ctx.left
@@ -663,7 +704,9 @@ struct BoxTextRenderer {
         if let marker = ctx.marker, !ctx.hidden {
             out.markers.append(BoxMarker(offset: start, kind: marker, x: ctx.left))
         }
-        out.prevHalf = half
+        out.prevHalf = carry
+        out.lastHalf = half
+        out.below = below
         out.lastStyle = style
         out.lastLineEmpty = line.length == 0
         out.lines += 1
@@ -1039,5 +1082,58 @@ struct BoxTextRenderer {
     func font(_ size: CGFloat, weight: Int = 400, italic: Bool = false, mono: Bool = false) -> PlatformFont {
         let base: PlatformFont = mono ? WebType.mono(size, weight) : WebType.ui(size, weight)
         return italic ? base.italicVariant(size) : base
+    }
+}
+
+/// How TextKit 2 itself lays out lines of one font, measured once per font: where the first baseline sits below the top
+/// (`ascent`), how far apart two paragraphs' baselines are with no spacing (`pitch`), and how much of a paragraph style's
+/// `lineSpacing` that distance gains (`gain`, 1 when TextKit adds it in full). They need not match the font's own metrics
+/// (on the Mac, 16 pt lines set from `lineHeight` came out 27.2 apart instead of 28), so text set on the page's rule lines
+/// uses these to land exactly one rule apart.
+enum TextKitLine {
+    struct Metrics {
+        var ascent: CGFloat
+        var pitch: CGFloat
+        var gain: CGFloat
+    }
+
+    private static var cache: [String: Metrics] = [:]
+
+    static func metrics(_ font: PlatformFont) -> Metrics {
+        let key = "\(font.fontName) \(font.pointSize)"
+        if let m = cache[key] { return m }
+        let plain = baselines(font, spacing: 0)
+        let spaced = baselines(font, spacing: 10)
+        var m = Metrics(ascent: font.ascender, pitch: font.lineHeight, gain: 1)
+        if plain.count >= 2, spaced.count >= 2 {
+            m.ascent = plain[0]
+            m.pitch = plain[1] - plain[0]
+            let gain = ((spaced[1] - spaced[0]) - m.pitch) / 10
+            if gain > 0.1 { m.gain = gain }
+        }
+        cache[key] = m
+        return m
+    }
+
+    /// The baselines of two one-line paragraphs in `font`, from the top of the container.
+    private static func baselines(_ font: PlatformFont, spacing: CGFloat) -> [CGFloat] {
+        let storage = NSTextContentStorage()
+        let layout = NSTextLayoutManager()
+        storage.addTextLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 2000, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.textContainer = container
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        storage.attributedString = NSAttributedString(string: "Hg\nHg", attributes: [.font: font, .paragraphStyle: style])
+        layout.ensureLayout(for: layout.documentRange)
+        var ys: [CGFloat] = []
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+            for line in fragment.textLineFragments {
+                ys.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.glyphOrigin.y)
+            }
+            return true
+        }
+        return ys
     }
 }

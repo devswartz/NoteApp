@@ -114,30 +114,49 @@ internal sealed partial class PageView
         if (PageId is null || SelectedIds() is not { Count: > 0 } ids) return;
         var clip = _source.BoxClip(PageId, ids);
         if (!clip.Ok) { Fail(clip.Error); return; }
-        BoxClipboard.Set(clip.Value!);
-        if (!cut) { Host?.Toast("Box copied"); return; }
+        if (!cut) { BoxClipboard.Set(clip.Value!); Host?.Toast("Box copied"); return; }
+        if (!_source.CanEditBoxes(PageId)) return;
+        // a cut's first paste moves its tasks; later pastes copy them (the web's clip.cut)
+        BoxClipboard.Set(Notivelo.Native.NvCore.BoxClipSetCut(clip.Value!, true));
         var gone = _source.DeleteBoxesWithContent(PageId, ids);
         if (!gone.Ok) { Fail(gone.Error); return; }
         Select(null);
         Host?.Toast("Box cut");
     }
 
-    private void DuplicateSelected()
+    /// <summary>The boxes again, nudged, with copies of their tasks (Mac audit #3: the copies shared the original tasks).</summary>
+    private async void DuplicateSelected()
     {
-        if (PageId is null || SelectedIds() is not { Count: > 0 } ids) return;
-        var r = _source.DuplicateBoxes(PageId, ids);
+        if (PageId is not { } pid || !_source.CanEditBoxes(pid) || SelectedIds() is not { Count: > 0 } ids) return;
+        var clip = _source.BoxClip(pid, ids);
+        if (!clip.Ok) { Fail(clip.Error); return; }
+        var map = await _source.CloneClipTasks(pid, clip.Value!);
+        if (PageId != pid) return;
+        var r = _source.PasteBoxes(pid, clip.Value!, null, null, map);
         if (!r.Ok) { Fail(r.Error); return; }
         SelectNew(r.Value);
+        UndoStateChanged?.Invoke();
     }
 
     private void DeleteSelected()
     {
-        if (PageId is null || SelectedIds() is not { Count: > 0 } ids) return;
+        if (PageId is null || !_source.CanEditBoxes(PageId) || SelectedIds() is not { Count: > 0 } ids) return;
+        // the box's tasks go to the Trash with it (Mac audit #4), and come back with the toast's Undo
+        var taskIds = _source.BoxClip(PageId, ids) is { Ok: true } c ? (IReadOnlyList<string>)Notivelo.Native.NvCore.BoxClipTaskIds(c.Value!) : Array.Empty<string>();
         // the web selects the next box (else the previous one) after a delete
         var all = _frames.Values.Where(x => x.Box?.Field is not null).Select(x => (x.Box!.Field!, x.X, x.Y)).ToList();
         var next = _selectedBox is { } cur ? BoxKeyRules.Adjacent(all, cur, 1) ?? BoxKeyRules.Adjacent(all, cur, -1) : null;
         var r = _source.DeleteBoxesWithContent(PageId, ids);
         if (!r.Ok) { Fail(r.Error); return; }
+        _source.TrashBoxTasks(taskIds);
+        var pid = PageId;
+        Host?.Toast("Text box deleted", undo: () =>
+        {
+            if (PageId != pid) return;
+            _source.PageUndo(pid, true);
+            _source.RestoreBoxTasks(taskIds);
+            UndoStateChanged?.Invoke();
+        });
         Select(null);
         if (next is not null) DispatcherQueue.TryEnqueue(() => Select(next));
         UndoStateChanged?.Invoke();
@@ -149,8 +168,14 @@ internal sealed partial class PageView
         if (PageId is null || !_source.CanEditBoxes(PageId)) return;
         var clip = await BoxClipboard.GetAsync();
         if (clip is null) { if (at is not null) Host?.Toast("There are no boxes to paste"); return; }
-        var r = _source.PasteBoxes(PageId, clip, at?.X, at?.Y);
+        // pasted boxes get new tasks, except the first paste of a cut (it moves them; later pastes are copies) (Mac audit #3)
+        var pid = PageId;
+        var cut = Notivelo.Native.NvCore.BoxClipIsCut(clip);
+        var map = cut ? new Dictionary<string, string>() : await _source.CloneClipTasks(pid, clip);
+        if (PageId != pid) return;
+        var r = _source.PasteBoxes(pid, clip, at?.X, at?.Y, map);
         if (!r.Ok) { Fail(r.Error); return; }
+        if (cut) BoxClipboard.Set(Notivelo.Native.NvCore.BoxClipSetCut(clip, false));
         SelectNew(r.Value);
         UndoStateChanged?.Invoke();
     }
@@ -165,6 +190,16 @@ internal sealed partial class PageView
     private void ShowBoxMenu(Point at)
     {
         if (Host is null || _selectedBox is null) return;
+        // view only (Mac audit #2): Copy and Print
+        if (PageId is null || !_source.CanEditBoxes(PageId))
+        {
+            PopupMenu.Show(Host.Overlay, new List<MenuEntry>
+            {
+                new("Copy", "copy", () => RunBoxAction("copy"), Hint: "Ctrl+C", Id: "menu-box-copy"),
+                new("Print selection", "printer", () => PrintSelectionOnly(), Id: "menu-box-print"),
+            }, null, at: at, id: "menu-box");
+            return;
+        }
         var items = new List<MenuEntry>
         {
             new("Cut", "scissors", () => RunBoxAction("cut"), Hint: "Ctrl+X", Id: "menu-box-cut"),

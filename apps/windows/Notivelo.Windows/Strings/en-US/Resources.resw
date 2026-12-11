@@ -51,6 +51,17 @@
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
   <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
   <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
+  <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
+  <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
+  <data name="menu_hideRibbon" xml:space="preserve"><value>Hide Ribbon</value></data>
+  <data name="menu_hideSidebar" xml:space="preserve"><value>Hide Sidebar</value></data>
+  <data name="menu_highlight" xml:space="preserve"><value>Highlight</value></data>
+  <data name="menu_inlineCode" xml:space="preserve"><value>Inline Code</value></data>
+  <data name="menu_quickCapture" xml:space="preserve"><value>Quick Capture…</value></data>
+  <data name="menu_showRibbon" xml:space="preserve"><value>Show Ribbon</value></data>
+  <data name="menu_showSidebar" xml:space="preserve"><value>Show Sidebar</value></data>
+  <data name="menu_team" xml:space="preserve"><value>Team</value></data>
+  <data name="menu_toggleRibbon" xml:space="preserve"><value>Toggle Ribbon</value></data>
   <data name="opening_default" xml:space="preserve"><value>(default)</value></data>
   <data name="opening_description" xml:space="preserve"><value>Where notebooks open on this device.</value></data>
   <data name="opening_deviceNote" xml:space="preserve"><value>Kept on this device.</value></data>
@@ -64,6 +75,9 @@
   <data name="opening_overviewHint" xml:space="preserve"><value>Its sections and pages.</value></data>
   <data name="opening_savedOnDevice" xml:space="preserve"><value>Saved on this device only.</value></data>
   <data name="opening_title" xml:space="preserve"><value>Opening</value></data>
+  <data name="palette_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
+  <data name="palette_printPage" xml:space="preserve"><value>Print page…</value></data>
+  <data name="palette_printView" xml:space="preserve"><value>Print this view…</value></data>
   <data name="printout_of" xml:space="preserve"><value> of {0}</value></data>
   <data name="printout_one" xml:space="preserve"><value>Printout</value></data>
   <data name="printout_open" xml:space="preserve"><value>Open the original: {0}</value></data>
@@ -83,7 +97,64 @@
   <data name="ribbon_collapse" xml:space="preserve"><value>Collapse the ribbon</value></data>
   <data name="ribbon_show" xml:space="preserve"><value>Show the ribbon</value></data>
   <data name="ribbon_taskHelp" xml:space="preserve"><value>Task: make this line a tracked task, or start a new one</value></data>
-  <data name="settings_backToNotes" xml:space="preserve"><value>Back to notes</value></data>
+  <data name="shortcuts_actualSizeDrawing" xml:space="preserve"><value>Actual size (drawing)</value></data>
+  <data name="shortcuts_assign" xml:space="preserve"><value>Assign</value></data>
+  <data name="shortcuts_bold" xml:space="preserve"><value>Bold</value></data>
+  <data name="shortcuts_bulletedList" xml:space="preserve"><value>Bulleted list</value></data>
+  <data name="shortcuts_checklist" xml:space="preserve"><value>Checklist</value></data>
+  <data name="shortcuts_clearSelection" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="shortcuts_codeBlock" xml:space="preserve"><value>Code block</value></data>
+  <data name="shortcuts_completeFocusedTask" xml:space="preserve"><value>Complete focused task</value></data>
+  <data name="shortcuts_goToAllTasks" xml:space="preserve"><value>Go to All tasks</value></data>
+  <data name="shortcuts_goToCalendar" xml:space="preserve"><value>Go to Calendar</value></data>
+  <data name="shortcuts_goToMyTasks" xml:space="preserve"><value>Go to My Tasks</value></data>
+  <data name="shortcuts_goToNotes" xml:space="preserve"><value>Go to Notes</value></data>
+  <data name="shortcuts_goToSettings" xml:space="preserve"><value>Go to Settings</value></data>
+  <data name="shortcuts_goToTeam" xml:space="preserve"><value>Go to Team</value></data>
+  <data name="shortcuts_goToToday" xml:space="preserve"><value>Go to Today</value></data>
+  <data name="shortcuts_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
+  <data name="shortcuts_goToUpcoming" xml:space="preserve"><value>Go to Upcoming</value></data>
+  <data name="shortcuts_heading1" xml:space="preserve"><value>Heading 1</value></data>
+  <data name="shortcuts_heading2" xml:space="preserve"><value>Heading 2</value></data>
+  <data name="shortcuts_heading3" xml:space="preserve"><value>Heading 3</value></data>
+  <data name="shortcuts_highlight" xml:space="preserve"><value>Highlight</value></data>
+  <data name="shortcuts_indent" xml:space="preserve"><value>Indent</value></data>
+  <data name="shortcuts_inlineCode" xml:space="preserve"><value>Inline code</value></data>
+  <data name="shortcuts_insertBlockMenu" xml:space="preserve"><value>Insert block menu</value></data>
+  <data name="shortcuts_italic" xml:space="preserve"><value>Italic</value></data>
+  <data name="shortcuts_keyboardShortcuts" xml:space="preserve"><value>Keyboard shortcuts</value></data>
+  <data name="shortcuts_keyboardShortcutsMenu" xml:space="preserve"><value>Keyboard shortcuts (menu)</value></data>
+  <data name="shortcuts_link" xml:space="preserve"><value>Link</value></data>
+  <data name="shortcuts_newPage" xml:space="preserve"><value>New page</value></data>
+  <data name="shortcuts_newSection" xml:space="preserve"><value>New section</value></data>
+  <data name="shortcuts_newTask" xml:space="preserve"><value>New task</value></data>
+  <data name="shortcuts_nextPreviousRegion" xml:space="preserve"><value>Next / previous region</value></data>
+  <data name="shortcuts_nextTask" xml:space="preserve"><value>Next task</value></data>
+  <data name="shortcuts_normalText" xml:space="preserve"><value>Normal text</value></data>
+  <data name="shortcuts_numberedList" xml:space="preserve"><value>Numbered list</value></data>
+  <data name="shortcuts_openTaskDetails" xml:space="preserve"><value>Open task details</value></data>
+  <data name="shortcuts_outdent" xml:space="preserve"><value>Outdent</value></data>
+  <data name="shortcuts_previousTask" xml:space="preserve"><value>Previous task</value></data>
+  <data name="shortcuts_print" xml:space="preserve"><value>Print</value></data>
+  <data name="shortcuts_quickCaptureFromAnyApp" xml:space="preserve"><value>Quick capture (from any app)</value></data>
+  <data name="shortcuts_quote" xml:space="preserve"><value>Quote</value></data>
+  <data name="shortcuts_redo" xml:space="preserve"><value>Redo</value></data>
+  <data name="shortcuts_renameTask" xml:space="preserve"><value>Rename task</value></data>
+  <data name="shortcuts_search" xml:space="preserve"><value>Search</value></data>
+  <data name="shortcuts_searchOrRunACommand" xml:space="preserve"><value>Search or run a command</value></data>
+  <data name="shortcuts_selectAllTasks" xml:space="preserve"><value>Select all tasks</value></data>
+  <data name="shortcuts_selectTaskBulkActions" xml:space="preserve"><value>Select task (bulk actions)</value></data>
+  <data name="shortcuts_setDueDate" xml:space="preserve"><value>Set due date</value></data>
+  <data name="shortcuts_setPriority" xml:space="preserve"><value>Set priority</value></data>
+  <data name="shortcuts_settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="shortcuts_strikethrough" xml:space="preserve"><value>Strikethrough</value></data>
+  <data name="shortcuts_toggleRibbon" xml:space="preserve"><value>Toggle ribbon</value></data>
+  <data name="shortcuts_toggleSidebar" xml:space="preserve"><value>Toggle sidebar</value></data>
+  <data name="shortcuts_turnLineIntoTask" xml:space="preserve"><value>Turn line into task</value></data>
+  <data name="shortcuts_underline" xml:space="preserve"><value>Underline</value></data>
+  <data name="shortcuts_undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="shortcuts_zoomInDrawing" xml:space="preserve"><value>Zoom in (drawing)</value></data>
+  <data name="shortcuts_zoomOutDrawing" xml:space="preserve"><value>Zoom out (drawing)</value></data>
   <data name="sidebar_addOne" xml:space="preserve"><value>Add one</value></data>
   <data name="sidebar_createOne" xml:space="preserve"><value>Create one</value></data>
   <data name="sidebar_favourites" xml:space="preserve"><value>Favourites</value></data>

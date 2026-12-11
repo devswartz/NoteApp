@@ -43,6 +43,20 @@ object ShortcutList {
         Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
         Shortcut("Next region", listOf("F6")),
         Shortcut("Previous region", listOf("Shift", "F6")),
+        // The web's plain keys (PlainKeys), when nothing is being typed.
+        Shortcut("Keyboard shortcuts", listOf("?")),
+        Shortcut("New task", listOf("Q")),
+        Shortcut("New page", listOf("N")),
+        Shortcut("Go to Today", listOf("G", "then", "T")),
+        Shortcut("Go to My Tasks", listOf("G", "then", "M")),
+        Shortcut("Go to Upcoming", listOf("G", "then", "U")),
+        Shortcut("Go to Team", listOf("G", "then", "E")),
+        Shortcut("Go to All tasks", listOf("G", "then", "A")),
+        Shortcut("Go to Calendar", listOf("G", "then", "C")),
+        Shortcut("Go to Notes", listOf("G", "then", "N")),
+        Shortcut("Go to Activity", listOf("G", "then", "V")),
+        Shortcut("Go to Trash", listOf("G", "then", "R")),
+        Shortcut("Go to Settings", listOf("G", "then", "S")),
     )
 
     val groups: List<Pair<String, List<Shortcut>>> = listOf(shell) + Shortcuts.groups

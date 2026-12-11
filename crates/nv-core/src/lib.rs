@@ -51,6 +51,7 @@ mod versions;
 mod workspace_admin;
 pub use account::*;
 pub use admin_stats::*;
+pub use box_clipboard::{box_clip_is_cut, box_clip_set_cut, box_clip_task_ids};
 pub use boxes::*;
 pub use catch_up::MentionCatchUp;
 pub use catch_up_feed::*;
