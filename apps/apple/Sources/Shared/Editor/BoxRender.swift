@@ -916,7 +916,8 @@ struct BoxTextRenderer {
         return Self.image(CGSize(width: width, height: 40)) { _ in
             PlatformImage.lucide("file-x-corner", size: 15, color: p.textMuted)?.paint(at: CGPoint(x: 0, y: 6))
             text.draw(at: CGPoint(x: 23, y: 6 + (15 - WebType.ui(12.5).lineHeight) / 2 + 1))
-            remove.draw(at: CGPoint(x: 23 + text.size().width + 18, y: 12 + (15 - WebType.ui(13).lineHeight) / 2 + 1))
+            // On the text's line, as the web's flex row centres them (Mac audit 80).
+            remove.draw(at: CGPoint(x: 23 + text.size().width + 18, y: 6 + (15 - WebType.ui(13).lineHeight) / 2 + 1))
         }
     }
 
