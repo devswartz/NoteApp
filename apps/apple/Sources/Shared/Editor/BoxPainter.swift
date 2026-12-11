@@ -94,7 +94,7 @@ struct BoxPainter {
             path.stroke()
             let e = NSAttributedString(string: emoji, attributes: [.font: PlatformFont.systemFont(ofSize: 19)])
             let s = e.size()
-            e.draw(at: CGPoint(x: left + 13 + (28 - s.width) / 2, y: r.minY + 13 + (28 - s.height) / 2))
+            e.draw(at: CGPoint(x: left + 13 + (28 - s.width) / 2, y: r.minY + d.inset + (28 - s.height) / 2))
         case let .code(language):
             let r = CGRect(x: left, y: first.top - d.topPad, width: right - left, height: bottom - first.top + d.topPad + d.bottomPad)
             let path = PlatformPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 8)

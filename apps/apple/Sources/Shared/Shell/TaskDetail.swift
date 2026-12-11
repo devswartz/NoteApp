@@ -34,6 +34,8 @@ struct TaskSheet: View {
     @State private var title: String
     @State private var desc: String
     @State private var subtask = ""
+    /// The time being picked in an empty Time field (nil: the field shows "--:-- --"); nothing is saved until a pick.
+    @State private var timeDraft: Date?
     @State private var picker: TaskPick?
     @State private var frames: [TaskPick: CGRect] = [:]
     @State private var pickDetent: PresentationDetent = .medium
@@ -462,12 +464,32 @@ struct TaskSheet: View {
                         .buttonStyle(.plain).accessibilityLabel("Clear time")
                 }
             }
+        } else if timeDraft != nil {
+            // Opened but nothing saved yet (as the web's empty time input): the time is written only once the user picks
+            // one (changes the picker) or confirms the shown one with the tick. Clicking the empty field never saves.
+            HStack(spacing: 10) {
+                DatePicker("Time", selection: Binding(
+                    get: { timeDraft ?? Date() },
+                    set: { d in timeDraft = nil; setTime(Self.clock.string(from: d)) }
+                ), displayedComponents: .hourAndMinute)
+                    .labelsHidden().tint(p.accent.color)
+                Button { if let d = timeDraft { timeDraft = nil; setTime(Self.clock.string(from: d)) } } label: {
+                    Icon("check", 14, p.accent.color).frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Set time").help("Set time")
+                Button { timeDraft = nil } label: { Icon("x", 14, p.textMuted.color).frame(width: 30, height: 30) }
+                    .buttonStyle(.plain).accessibilityLabel("Cancel").help("Cancel")
+            }
         } else {
             HStack(spacing: 30) {
                 Text("--:-- --").foregroundStyle(p.textMuted.color)
                 Icon("clock", 14, p.textMuted.color)
             }
-            .onTapGesture { if canEdit { setTime("09:00") } }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard canEdit else { return }
+                timeDraft = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
+            }
         }
     }
 

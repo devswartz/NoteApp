@@ -228,6 +228,7 @@ struct SettingsRow<Control: View>: View {
 
 struct AppearanceSettings: View {
     @Environment(\.phoneLayout) private var phone
+    @AppStorage(PagesPanel.settingKey) private var pagesPanel = true
     let theme = Theme.shared
 
     var body: some View {
@@ -255,6 +256,13 @@ struct AppearanceSettings: View {
                     .padding(2)
                     .background(p.bgSubtle.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
+                }
+                if !phone {
+                    // Phones always list pages under their section (AppearanceSettings.tsx).
+                    SettingsRow(title: "Show pages in a separate panel",
+                                detail: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.") {
+                        Toggle("Show pages in a separate panel", isOn: $pagesPanel).labelsHidden()
+                    }
                 }
                 if !phone {
                     SettingsRow(title: "Full width pages", detail: "Let a page use the whole window width. Off keeps boxes at their own width. Saved on this device only.") {

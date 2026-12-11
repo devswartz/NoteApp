@@ -66,6 +66,8 @@ struct BoxDecoration {
     /// Space between the block's edge and its first / last line's text.
     var topPad: CGFloat = 0
     var bottomPad: CGFloat = 0
+    /// A callout's own top padding (13, or 0 on rule lines): its emoji sits that far below the block's top edge.
+    var inset: CGFloat = 13
 }
 
 /// An image or a file card drawn on its own line (the view draws its selection, handles and answers taps from this).
@@ -337,6 +339,7 @@ struct BoxTextRenderer {
             var d = BoxDecoration(kind: .callout(emoji: c.string("emoji").flatMap { $0.isEmpty ? nil : $0 } ?? "💡"),
                                   from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = pad + out.captured
+            d.inset = pad
             d.bottomPad = bottomPad
             out.decorations.append(d)
         case "details":

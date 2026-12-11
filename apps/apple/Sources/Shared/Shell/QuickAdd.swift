@@ -358,8 +358,8 @@ extension SessionModel {
     }
 }
 
-private extension View {
-    /// A menu whose label is drawn as given (the chips), on the Mac too.
+extension View {
+    /// A menu whose label is drawn as given (the chips, the bulk bar's buttons), on the Mac too: no system bezel, no chevron.
     @ViewBuilder func plainMenu() -> some View {
         #if os(macOS)
         self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
