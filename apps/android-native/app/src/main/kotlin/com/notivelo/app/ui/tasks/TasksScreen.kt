@@ -96,7 +96,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
-        if (!order.on) blocks else blocks.map { b -> TaskBlock(b.key, b.title, b.overdue, b.date, b.canAdd, ManualOrder.apply(b.tasks, order.order)) }
+        if (!order.on) blocks else blocks.map { b -> b.withTasks(ManualOrder.apply(b.tasks, order.order)) }
     }
     // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
     LaunchedEffect(Unit) { actions.taskModel.check() }
@@ -180,7 +180,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             if (list == TaskList.Today && view.activeFilters.isEmpty()) {
                 Column(Modifier.padding(top = 20.dp)) {
                     GroupHeading("Today · " + Due.fmt(today, "EEE d MMM"), null, false)
-                    AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(today.toString()) }
+                    if (canAddTasks(state)) AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(today.toString()) }
                 }
             }
             EmptyState(list, phone, Modifier.padding(top = if (list == TaskList.Today) 36.dp else 20.dp))
@@ -206,6 +206,9 @@ internal fun GroupHeading(title: String, count: Int?, overdue: Boolean) {
         if (count != null) WText("$count", 12f, p.textMuted, weight = 500, lineHeight = 1.3f)
     }
 }
+
+/** Viewers can't add tasks: no "Add task" under a group for them (TaskRow.tsx `InlineAdd`). */
+internal fun canAddTasks(state: AppState): Boolean = state.preview || state.workspaceNamed(state.newTaskWorkspaceId)?.role != "viewer"
 
 @Composable
 internal fun AddTaskRow(modifier: Modifier, onClick: () -> Unit) {

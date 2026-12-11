@@ -170,6 +170,14 @@ internal sealed partial class SettingsView : ThemedControl
         full.Loaded += (_, _) => { AppSettings.FullWidthChanged += sync; sync(); };
         full.Unloaded += (_, _) => AppSettings.FullWidthChanged -= sync;
         p.Children.Add(full);
+        // the web's Appearance › "Show pages in a separate panel" (on by default; from 1200 wide)
+        p.Children.Add(Ui.Text(L10n.AppearancePagesPanel, 14, B("Text"), 600).With(t => t.Margin = new Thickness(0, 28, 0, 4)));
+        p.Children.Add(Ui.Text(L10n.AppearancePagesPanelDetail, 13, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 0, 0, 12); }));
+        var panel = new ToggleSwitch { IsOn = AppSettings.PagesPanel };
+        AutomationProperties.SetAutomationId(panel, "settings-pages-panel");
+        AutomationProperties.SetName(panel, L10n.AppearancePagesPanel);
+        panel.Toggled += (_, _) => AppSettings.PagesPanel = panel.IsOn;
+        p.Children.Add(panel);
         return p;
     }
 

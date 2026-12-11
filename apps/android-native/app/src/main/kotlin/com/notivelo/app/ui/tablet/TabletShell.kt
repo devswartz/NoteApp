@@ -33,7 +33,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
+import com.notivelo.app.ui.pages.canEditNotebook
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.look.Ic
@@ -93,7 +98,11 @@ fun TabletShell(
             Box(Modifier.focusRequester(regions[0]).focusGroup()) { Ribbon(width, state, actions, index, notYet) }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.focusRequester(regions[1]).focusGroup()) { Rail(state, actions, sidebarOpen, onSidebarChange, notYet) }
-                if (sidebarOpen) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
+                // Settings below 1100 dp gets the room the notes tree would take (the web's settings page has no tree).
+                val roomForSettings = state.settings != null && width < 1100.dp
+                // From 1200 dp the selected section's pages get their own panel (Settings > Appearance can turn it off).
+                val pagesPanel = sidebarOpen && !roomForSettings && index != null && PagesPanelRules.shows(state, width, shellUi.pagesPanel)
+                if (sidebarOpen && !roomForSettings) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
                         Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
@@ -103,12 +112,13 @@ fun TabletShell(
                             com.notivelo.app.ui.calendar.CalendarPanel(state, actions)
                         }
                     } else {
-                        TabletSidebar(state, index, actions, notYet)
+                        TabletSidebar(state, index, actions, notYet, pagesInTree = !pagesPanel)
                     }
                     SidebarResizer(sidebarWidth, Modifier.align(Alignment.CenterEnd))
                 }
+                if (pagesPanel && index != null) Box(Modifier.width(PagesPanelRules.WIDTH).fillMaxHeight()) { PagesPanel(state, index, actions) }
                 Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
-                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen, notYet)
+                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen && !roomForSettings, notYet, if (pagesPanel) PagesPanelRules.WIDTH else 0.dp)
                 }
             }
         }
@@ -147,15 +157,17 @@ private fun Rail(
             .padding(top = 10.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // A view button also brings a hidden sidebar back (Rail.tsx).
+        val showSidebar = { if (!sidebarOpen) onSidebarChange(true) }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            RailButton("Notes", Ic.bookOpen, active = state.tab == Tab.Notes) { actions.goNotes() }
-            RailButton("Tasks", Ic.listChecks, active = state.tab == Tab.Tasks) { actions.goTasks() }
-            RailButton("Calendar", Ic.calendarDays, active = state.tab == Tab.Calendar) { actions.goCalendar() }
+            RailButton("Notes", Ic.bookOpen, active = state.tab == Tab.Notes) { actions.goNotes(); showSidebar() }
+            RailButton("Tasks", Ic.listChecks, active = state.tab == Tab.Tasks) { actions.goTasks(); showSidebar() }
+            RailButton("Calendar", Ic.calendarDays, active = state.tab == Tab.Calendar) { actions.goCalendar(); showSidebar() }
         }
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
-            FootIcon(Ic.search) { actions.openSearch() }
+            FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen, stringResource(if (sidebarOpen) R.string.rail_hideSidebar else R.string.rail_showSidebar)) { onSidebarChange(!sidebarOpen) }
+            FootIcon(Ic.search, stringResource(R.string.rail_search)) { actions.openSearch() }
             com.notivelo.app.ui.notifications.BellButton(40, Ic.bell)
             AccountButton(state, actions)
         }
@@ -194,8 +206,8 @@ private fun RailButton(label: String, icon: Int, active: Boolean, onClick: () ->
 }
 
 @Composable
-private fun FootIcon(icon: Int, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).tappable(onClick), contentAlignment = Alignment.Center) {
+private fun FootIcon(icon: Int, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).tappable(onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         LIcon(icon, 19.dp, pal().text2)
     }
 }
@@ -204,8 +216,9 @@ private fun FootIcon(icon: Int, onClick: () -> Unit) {
 private fun AccountButton(state: AppState, actions: ShellActions) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.rail_account)
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.tappable { open = true }) { Avatar(state.user, 26.dp) }
+        Box(Modifier.tappable { open = true }.semantics { contentDescription = label }) { Avatar(state.user, 26.dp) }
         Menu(open, { open = false }) {
             // `menu-account.png`: name and email, then Settings, then Sign out.
             Column(Modifier.width(240.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -279,6 +292,8 @@ private fun TabletMain(
     width: Dp,
     sidebarOpen: Boolean,
     onNotYet: (String) -> Unit,
+    /** The pages panel's width when it shows. */
+    panelWidth: Dp = 0.dp,
 ) {
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
@@ -289,17 +304,17 @@ private fun TabletMain(
         state.tab == Tab.Calendar -> com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = false)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->
-            EmptySection(section) { actions.pages.newPage(section.id) }
+            EmptySection(section, if (state.canEditNotebook(section.notebookId)) ({ _: String -> actions.pages.newPage(section.id) }) else null)
         else -> {
             // 64 rail + 216 sidebar (when open) + 1 border = 281
-            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp)
+            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp) - panelWidth
             NotesOverview(index, mainWidth, actions)
         }
     }
 }
 
 @Composable
-private fun EmptySection(section: Section, onNotYet: (String) -> Unit) {
+private fun EmptySection(section: Section, onNotYet: ((String) -> Unit)?) {
     val p = pal()
     Column(
         Modifier.fillMaxSize(),
@@ -311,6 +326,8 @@ private fun EmptySection(section: Section, onNotYet: (String) -> Unit) {
         WText(section.name, 22f, p.text, weight = 700, lineHeight = 1.3f, tracking = -0.02f)
         Spacer(Modifier.height(23.dp))
         WText("This section has no pages yet.", 13f, p.textMuted, lineHeight = 1.5f)
+        // Viewers can't add pages: no button for them.
+        if (onNotYet == null) return@Column
         Spacer(Modifier.height(21.dp))
         Row(
             Modifier

@@ -24,6 +24,9 @@
   <data name="ax_page" xml:space="preserve"><value>Page link</value></data>
   <data name="ax_task" xml:space="preserve"><value>Task: {0}</value></data>
   <data name="ax_taskGone" xml:space="preserve"><value>This task was deleted or is not visible to you</value></data>
+  <data name="block_addLineBelow" xml:space="preserve"><value>Add line below</value></data>
+  <data name="block_makeSubtask" xml:space="preserve"><value>Make subtask</value></data>
+  <data name="block_turnIntoTask" xml:space="preserve"><value>Turn into task</value></data>
   <data name="calendar_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="calendar_nextMonth" xml:space="preserve"><value>Next month</value></data>
   <data name="calendar_nextWeek" xml:space="preserve"><value>Next week</value></data>
@@ -32,6 +35,7 @@
   <data name="calendar_previousWeek" xml:space="preserve"><value>Previous week</value></data>
   <data name="calendar_removeTeamFilter" xml:space="preserve"><value>Remove Team filter</value></data>
   <data name="calendar_teamFilter" xml:space="preserve"><value>Team filter</value></data>
+  <data name="canvas_newTextBoxHere" xml:space="preserve"><value>New text box here</value></data>
   <data name="catchUp_follow" xml:space="preserve"><value>Follow</value></data>
   <data name="catchUp_followed" xml:space="preserve"><value>Followed notebooks</value></data>
   <data name="catchUp_followedDetail" xml:space="preserve"><value>How much each shared notebook tells you</value></data>
@@ -57,7 +61,9 @@
   <data name="checkEmail_sent" xml:space="preserve"><value>We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}.</value></data>
   <data name="common_cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="common_close" xml:space="preserve"><value>Close</value></data>
+  <data name="common_next" xml:space="preserve"><value>Next</value></data>
   <data name="common_ok" xml:space="preserve"><value>OK</value></data>
+  <data name="common_previous" xml:space="preserve"><value>Previous</value></data>
   <data name="common_save" xml:space="preserve"><value>Save</value></data>
   <data name="export_saveFailed" xml:space="preserve"><value>Couldn’t save the file</value></data>
   <data name="find_count" xml:space="preserve"><value>{0} of {1}</value></data>
@@ -77,6 +83,14 @@
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
   <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
   <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
+  <data name="lock_forgot" xml:space="preserve"><value>Forgot the password?</value></data>
+  <data name="lock_intro" xml:space="preserve"><value>This page is locked. Enter your locked-notes password to open it.</value></data>
+  <data name="lock_note" xml:space="preserve"><value>Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</value></data>
+  <data name="lock_password" xml:space="preserve"><value>Locked-notes password</value></data>
+  <data name="lock_paused" xml:space="preserve"><value>Too many wrong tries. You can try again at {0}.</value></data>
+  <data name="lock_triesLeft" xml:space="preserve"><value>{0} tries left before unlocking is paused for 15 minutes.</value></data>
+  <data name="lock_triesLeftOne" xml:space="preserve"><value>1 try left before unlocking is paused for 15 minutes.</value></data>
+  <data name="lock_unlock" xml:space="preserve"><value>Unlock</value></data>
   <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
   <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
   <data name="menu_findInPage" xml:space="preserve"><value>Find in Page…</value></data>
@@ -121,6 +135,7 @@
   <data name="quickAdd_assignee" xml:space="preserve"><value>Assignee</value></data>
   <data name="quickAdd_dueDate" xml:space="preserve"><value>Due date</value></data>
   <data name="quickAdd_keyHint" xml:space="preserve"><value>↵ add · ⌘↵ add another</value></data>
+  <data name="quickAdd_keyHintCtrl" xml:space="preserve"><value>↵ add · Ctrl+↵ add another</value></data>
   <data name="quickAdd_noTeam" xml:space="preserve"><value>No team</value></data>
   <data name="quickAdd_pickDate" xml:space="preserve"><value>Pick a date…</value></data>
   <data name="quickAdd_priority" xml:space="preserve"><value>Priority</value></data>
@@ -209,7 +224,10 @@
   <data name="sidebar_pageOptions" xml:space="preserve"><value>Page options</value></data>
   <data name="sidebar_sectionOptions" xml:space="preserve"><value>Section options</value></data>
   <data name="sidebar_sections" xml:space="preserve"><value>Sections</value></data>
+  <data name="sidebar_sortEdited" xml:space="preserve"><value>Last edited</value></data>
+  <data name="sidebar_sortManual" xml:space="preserve"><value>Manual order</value></data>
   <data name="sidebar_sortPages" xml:space="preserve"><value>Sort pages</value></data>
+  <data name="sidebar_sortTitle" xml:space="preserve"><value>Title</value></data>
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
@@ -218,6 +236,7 @@
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskDetail_breakFree" xml:space="preserve"><value>Break free from page</value></data>
   <data name="taskDetail_breakFreeHint" xml:space="preserve"><value>Its line leaves the page; the notes stay with the task</value></data>
+  <data name="taskDetail_delete" xml:space="preserve"><value>Delete task</value></data>
   <data name="taskDetail_moveToPage" xml:space="preserve"><value>Move to page…</value></data>
   <data name="taskDetail_placeOnPage" xml:space="preserve"><value>Place on page…</value></data>
   <data name="taskDetail_promote" xml:space="preserve"><value>Promote to a task</value></data>
@@ -257,6 +276,7 @@
   <data name="taskView_overdue" xml:space="preserve"><value>Overdue</value></data>
   <data name="taskView_paste" xml:space="preserve"><value>Paste</value></data>
   <data name="taskView_print" xml:space="preserve"><value>Print</value></data>
+  <data name="taskView_removeFilter" xml:space="preserve"><value>Remove filter</value></data>
   <data name="taskView_reset" xml:space="preserve"><value>Reset</value></data>
   <data name="taskView_searchTasks" xml:space="preserve"><value>Search tasks</value></data>
   <data name="taskView_sharedWithWorkspace" xml:space="preserve"><value>Shared with workspace</value></data>
@@ -264,10 +284,12 @@
   <data name="taskView_sort" xml:space="preserve"><value>Sort: {0}</value></data>
   <data name="taskView_today" xml:space="preserve"><value>Today</value></data>
   <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="tasks_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="tasks_assignee" xml:space="preserve"><value>Assignee</value></data>
   <data name="tasks_completed" xml:space="preserve"><value>Completed</value></data>
   <data name="tasks_countOf" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="tasks_foldGroup" xml:space="preserve"><value>Fold group</value></data>
+  <data name="tasks_inlineAddPlaceholder" xml:space="preserve"><value>Task name — try “tomorrow p2 @name”</value></data>
   <data name="tasks_lockedMe" xml:space="preserve"><value>This view always shows your tasks</value></data>
   <data name="tasks_me" xml:space="preserve"><value>me</value></data>
   <data name="tasks_modified" xml:space="preserve"><value>modified</value></data>
@@ -275,6 +297,7 @@
   <data name="tasks_nothingScheduled" xml:space="preserve"><value>Nothing scheduled</value></data>
   <data name="tasks_removeFilter" xml:space="preserve"><value>Remove {0} filter</value></data>
   <data name="tasks_reorder" xml:space="preserve"><value>Reorder</value></data>
+  <data name="tasks_reorderGrip" xml:space="preserve"><value>Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</value></data>
   <data name="tasks_reset" xml:space="preserve"><value>Reset</value></data>
   <data name="tasks_resetTitle" xml:space="preserve"><value>Back to how this view opens</value></data>
   <data name="tasks_save" xml:space="preserve"><value>Save</value></data>

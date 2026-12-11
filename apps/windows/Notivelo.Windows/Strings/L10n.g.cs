@@ -44,6 +44,9 @@ public static class L10n
     public static string AxPage => Get("ax_page", "Page link");
     public static string AxTask(object title) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("ax_task", "Task: {0}"), title);
     public static string AxTaskGone => Get("ax_taskGone", "This task was deleted or is not visible to you");
+    public static string BlockAddLineBelow => Get("block_addLineBelow", "Add line below");
+    public static string BlockMakeSubtask => Get("block_makeSubtask", "Make subtask");
+    public static string BlockTurnIntoTask => Get("block_turnIntoTask", "Turn into task");
     public static string CalendarAddTask => Get("calendar_addTask", "Add task");
     public static string CalendarNextMonth => Get("calendar_nextMonth", "Next month");
     public static string CalendarNextWeek => Get("calendar_nextWeek", "Next week");
@@ -52,6 +55,7 @@ public static class L10n
     public static string CalendarPreviousWeek => Get("calendar_previousWeek", "Previous week");
     public static string CalendarRemoveTeamFilter => Get("calendar_removeTeamFilter", "Remove Team filter");
     public static string CalendarTeamFilter => Get("calendar_teamFilter", "Team filter");
+    public static string CanvasNewTextBoxHere => Get("canvas_newTextBoxHere", "New text box here");
     public static string CatchUpFollow => Get("catchUp_follow", "Follow");
     public static string CatchUpFollowed => Get("catchUp_followed", "Followed notebooks");
     public static string CatchUpFollowedDetail => Get("catchUp_followedDetail", "How much each shared notebook tells you");
@@ -77,7 +81,9 @@ public static class L10n
     public static string CheckEmailSent(object email, object appName) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("checkEmail_sent", "We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}."), email, appName);
     public static string CommonCancel => Get("common_cancel", "Cancel");
     public static string CommonClose => Get("common_close", "Close");
+    public static string CommonNext => Get("common_next", "Next");
     public static string CommonOk => Get("common_ok", "OK");
+    public static string CommonPrevious => Get("common_previous", "Previous");
     public static string CommonSave => Get("common_save", "Save");
     public static string ExportSaveFailed => Get("export_saveFailed", "Couldn’t save the file");
     public static string FindCount(object current, object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("find_count", "{0} of {1}"), current, total);
@@ -97,6 +103,14 @@ public static class L10n
     public static string InboxMarkAllRead => Get("inbox_markAllRead", "Mark all read");
     public static string InboxMarkRead => Get("inbox_markRead", "Mark read");
     public static string InboxShowRead(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("inbox_showRead", "Show read ({0})"), count);
+    public static string LockForgot => Get("lock_forgot", "Forgot the password?");
+    public static string LockIntro => Get("lock_intro", "This page is locked. Enter your locked-notes password to open it.");
+    public static string LockNote => Get("lock_note", "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).");
+    public static string LockPassword => Get("lock_password", "Locked-notes password");
+    public static string LockPaused(object time) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_paused", "Too many wrong tries. You can try again at {0}."), time);
+    public static string LockTriesLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_triesLeft", "{0} tries left before unlocking is paused for 15 minutes."), count);
+    public static string LockTriesLeftOne => Get("lock_triesLeftOne", "1 try left before unlocking is paused for 15 minutes.");
+    public static string LockUnlock => Get("lock_unlock", "Unlock");
     public static string MenuChecklist => Get("menu_checklist", "Checklist");
     public static string MenuClearFormatting => Get("menu_clearFormatting", "Clear Formatting");
     public static string MenuFindInPage => Get("menu_findInPage", "Find in Page…");
@@ -141,6 +155,7 @@ public static class L10n
     public static string QuickAddAssignee => Get("quickAdd_assignee", "Assignee");
     public static string QuickAddDueDate => Get("quickAdd_dueDate", "Due date");
     public static string QuickAddKeyHint => Get("quickAdd_keyHint", "↵ add · ⌘↵ add another");
+    public static string QuickAddKeyHintCtrl => Get("quickAdd_keyHintCtrl", "↵ add · Ctrl+↵ add another");
     public static string QuickAddNoTeam => Get("quickAdd_noTeam", "No team");
     public static string QuickAddPickDate => Get("quickAdd_pickDate", "Pick a date…");
     public static string QuickAddPriority => Get("quickAdd_priority", "Priority");
@@ -229,7 +244,10 @@ public static class L10n
     public static string SidebarPageOptions => Get("sidebar_pageOptions", "Page options");
     public static string SidebarSectionOptions => Get("sidebar_sectionOptions", "Section options");
     public static string SidebarSections => Get("sidebar_sections", "Sections");
+    public static string SidebarSortEdited => Get("sidebar_sortEdited", "Last edited");
+    public static string SidebarSortManual => Get("sidebar_sortManual", "Manual order");
     public static string SidebarSortPages => Get("sidebar_sortPages", "Sort pages");
+    public static string SidebarSortTitle => Get("sidebar_sortTitle", "Title");
     public static string SidebarSwitchNotebook => Get("sidebar_switchNotebook", "Switch notebook");
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
@@ -238,6 +256,7 @@ public static class L10n
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
     public static string TaskDetailBreakFree => Get("taskDetail_breakFree", "Break free from page");
     public static string TaskDetailBreakFreeHint => Get("taskDetail_breakFreeHint", "Its line leaves the page; the notes stay with the task");
+    public static string TaskDetailDelete => Get("taskDetail_delete", "Delete task");
     public static string TaskDetailMoveToPage => Get("taskDetail_moveToPage", "Move to page…");
     public static string TaskDetailPlaceOnPage => Get("taskDetail_placeOnPage", "Place on page…");
     public static string TaskDetailPromote => Get("taskDetail_promote", "Promote to a task");
@@ -277,6 +296,7 @@ public static class L10n
     public static string TaskViewOverdue => Get("taskView_overdue", "Overdue");
     public static string TaskViewPaste => Get("taskView_paste", "Paste");
     public static string TaskViewPrint => Get("taskView_print", "Print");
+    public static string TaskViewRemoveFilter => Get("taskView_removeFilter", "Remove filter");
     public static string TaskViewReset => Get("taskView_reset", "Reset");
     public static string TaskViewSearchTasks => Get("taskView_searchTasks", "Search tasks");
     public static string TaskViewSharedWithWorkspace => Get("taskView_sharedWithWorkspace", "Shared with workspace");
@@ -284,10 +304,12 @@ public static class L10n
     public static string TaskViewSort(object value) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskView_sort", "Sort: {0}"), value);
     public static string TaskViewToday => Get("taskView_today", "Today");
     public static string TaskViewUnassigned => Get("taskView_unassigned", "Unassigned");
+    public static string TasksAddTask => Get("tasks_addTask", "Add task");
     public static string TasksAssignee => Get("tasks_assignee", "Assignee");
     public static string TasksCompleted => Get("tasks_completed", "Completed");
     public static string TasksCountOf(object count, object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_countOf", "{0} of {1}"), count, total);
     public static string TasksFoldGroup => Get("tasks_foldGroup", "Fold group");
+    public static string TasksInlineAddPlaceholder => Get("tasks_inlineAddPlaceholder", "Task name — try “tomorrow p2 @name”");
     public static string TasksLockedMe => Get("tasks_lockedMe", "This view always shows your tasks");
     public static string TasksMe => Get("tasks_me", "me");
     public static string TasksModified => Get("tasks_modified", "modified");
@@ -295,6 +317,7 @@ public static class L10n
     public static string TasksNothingScheduled => Get("tasks_nothingScheduled", "Nothing scheduled");
     public static string TasksRemoveFilter(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_removeFilter", "Remove {0} filter"), name);
     public static string TasksReorder => Get("tasks_reorder", "Reorder");
+    public static string TasksReorderGrip => Get("tasks_reorderGrip", "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)");
     public static string TasksReset => Get("tasks_reset", "Reset");
     public static string TasksResetTitle => Get("tasks_resetTitle", "Back to how this view opens");
     public static string TasksSave => Get("tasks_save", "Save");

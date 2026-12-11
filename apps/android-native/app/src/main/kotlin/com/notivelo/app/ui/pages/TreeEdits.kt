@@ -276,6 +276,15 @@ object TreeRules {
         return false
     }
 
+    /**
+     * What a tap on a section row opens (navState.ts `sectionTarget`): the page last open in it ([last]) while it is still there, else
+     * its first page; none when it has no pages (the section's own screen opens).
+     */
+    fun sectionTarget(index: TreeIndex, section: Section, last: String?): PageMeta? {
+        val pages = index.pages(section)
+        return pages.firstOrNull { it.id == last } ?: pages.firstOrNull()
+    }
+
     /** "Notebook › Section" path of a page (the Move dialog's "from"). */
     fun path(index: TreeIndex, page: PageMeta): String {
         val s = index.section(page.sectionId) ?: return ""
@@ -283,3 +292,18 @@ object TreeRules {
         return listOfNotNull(nb?.name, s.name).joinToString(" › ")
     }
 }
+
+/**
+ * You can change what is in notebook [notebookId] (`canEdit` in notesRows.tsx): not as a viewer of the notebook or of its workspace.
+ * Viewers aren't offered New page, Rename, Duplicate, Move, Delete and the like (they would only end in "You can only view").
+ */
+fun com.notivelo.app.data.AppState.canEditNotebook(notebookId: String?): Boolean =
+    preview || (canEdit(notebookId) && workspaceNamed(workspaceOfNotebook(notebookId))?.role != "viewer")
+
+/** [canEditNotebook] for the notebook a section is in. */
+fun com.notivelo.app.data.AppState.canEditSection(sectionId: String?): Boolean =
+    canEditNotebook(tree?.sections?.firstOrNull { it.id == sectionId }?.notebookId)
+
+/** [canEditNotebook] for the notebook a page is in. */
+fun com.notivelo.app.data.AppState.canEditPage(pageId: String?): Boolean =
+    canEditSection(tree?.pages?.firstOrNull { it.id == pageId }?.sectionId)

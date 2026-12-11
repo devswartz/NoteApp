@@ -54,9 +54,21 @@ data class PageView(
     val reveal: Reveal? = null,
 )
 
-/** The quick-add dialog: the date the group it was opened from stands for. */
+/**
+ * The quick-add dialog: the date the group it was opened from stands for, and what else the group stands for (its assignee, or
+ * Unassigned, and its team: TaskRow.tsx `InlineAdd`); [pageId]: the page open when it was opened (Q, the palette's New task), the task
+ * goes on it (commands.tsx `openQuickAdd({ pageId })`).
+ */
 @Immutable
-data class QuickAddState(val dueDate: String? = null, /** What the dialog starts with (the search's "Create task"). */ val text: String = "")
+data class QuickAddState(
+    val dueDate: String? = null,
+    /** What the dialog starts with (the search's "Create task"). */
+    val text: String = "",
+    val pageId: String? = null,
+    val assigneeId: String? = null,
+    val unassigned: Boolean = false,
+    val teamId: String? = null,
+)
 
 /** The search palette: what is typed and what the core found for it (the last answer stays up while the next one loads). */
 @Immutable
@@ -329,6 +341,8 @@ interface ShellActions {
 
     /** The quick-add dialog (the lists' Add task, the FAB), with the date of the group it was opened from. */
     fun newTask(dueDate: String? = null) {}
+    /** "Add task" under a task group: its date, assignee (or Unassigned) and team. */
+    fun newTaskIn(group: QuickAddState) {}
     fun closeQuickAdd() {}
 
     /** The search palette: open, close, type; "Create task" opens the quick add with the typed text. */
@@ -433,7 +447,7 @@ interface ShellActions {
     fun createTag(taskId: String, name: String) {}
 
     /** Quick add with its chips: the line (parsed by the core), the chips' date, and what the other chips set. */
-    fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {}
+    fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras, another: Boolean = false) {}
 
     /** Settings, the inbox and the workspace screens' calls (see [com.notivelo.app.ui.settings.AccountActions]). */
     val account: com.notivelo.app.ui.settings.AccountActions get() = com.notivelo.app.ui.settings.NoAccountActions

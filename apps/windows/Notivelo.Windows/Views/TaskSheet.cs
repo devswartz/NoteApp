@@ -42,6 +42,7 @@ internal sealed class TaskSheet
     private readonly Grid _subsAdd = new() { Height = 40, ColumnSpacing = 10 };
     private readonly TextBlock _crumb = new();
     private readonly TextBlock _created = new();
+    private Button? _del;
     private bool _syncing;
     private TaskDetailItem? _d;
 
@@ -177,7 +178,7 @@ internal sealed class TaskSheet
         AutomationProperties.SetAutomationId(_crumb, "task-sheet-crumb");
         _crumb.Tapped += (_, _) => OpenCrumb();
         head.Children.Add(_crumb);
-        var del = Ui.IconButton("trash", 16, 32, 32, "Delete task");
+        var del = _del = Ui.IconButton("trash", 16, 32, 32, "Delete task");
         AutomationProperties.SetAutomationId(del, "task-sheet-delete");
         del.Click += (_, _) => DeleteTask();
         Grid.SetColumn(del, 1);
@@ -236,6 +237,9 @@ internal sealed class TaskSheet
             _title.Foreground = d.Done ? B("TextMuted") : B("Text");
             if (first || _desc.FocusState == FocusState.Unfocused) { if (_desc.Text != d.Description) _desc.Text = d.Description; }
             _desc.IsEnabled = d.Editable;
+            // viewers get no Delete and a read-only title (the web's TaskDetail canEdit)
+            _title.IsReadOnly = !d.Editable;
+            if (_del is not null) _del.Visibility = d.Editable ? Visibility.Visible : Visibility.Collapsed;
             _crumb.Text = d.ParentId is not null ? "Subtask of " + d.ParentTitle : d.PageTitle is null ? "Standalone task" : d.PageTitle;
             _crumb.Foreground = d.ParentId is not null || d.PageId is not null ? B("Text2") : B("TextMuted");
             _created.Text = d.CreatedLine;

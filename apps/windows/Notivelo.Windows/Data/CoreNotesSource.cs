@@ -969,11 +969,12 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         var today = Today();
         var groups = new List<TaskGroup>();
-        void Add(string title, bool overdue, IEnumerable<N.Task> tasks)
+        void Add(string title, bool overdue, IEnumerable<N.Task> tasks, GroupAdds? adds = null)
         {
             var items = tasks.OrderBy(t => t.DueTime ?? "99").ThenByDescending(t => t.Priority).ThenBy(t => t.CreatedAt, StringComparer.Ordinal).Select(t => ToItem(t, today)).ToList();
-            if (items.Count > 0) groups.Add(new TaskGroup(title, items.Count, overdue, items));
+            if (items.Count > 0) groups.Add(new TaskGroup(title, items.Count, overdue, items, Adds: adds));
         }
+        var todayAdds = new GroupAdds(SetsDue: true, DueDate: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         string Day(DateOnly d) => d.ToString("ddd d MMM", CultureInfo.CurrentCulture);
         switch (view)
         {
@@ -981,7 +982,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             {
                 var open = Mine().Where(t => !t.Done).ToList();
                 Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today));
+                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
                 break;
             }
             case TaskViewKind.Upcoming:
@@ -989,7 +990,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var week = today.AddDays(7);
                 var open = Mine().Where(t => !t.Done && Due(t) is { } d && d > today && d <= week).ToList();
                 foreach (var g in open.GroupBy(t => Due(t)!.Value).OrderBy(g => g.Key))
-                    Add(g.Key.ToString("dddd d MMM", CultureInfo.CurrentCulture), false, g);
+                    Add(g.Key.ToString("dddd d MMM", CultureInfo.CurrentCulture), false, g, new GroupAdds(SetsDue: true, DueDate: g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
                 break;
             }
             case TaskViewKind.Team:
@@ -999,9 +1000,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var all = view == TaskViewKind.MyTasks ? Mine() : Visible();
                 var open = all.Where(t => !t.Done).ToList();
                 Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today));
-                Add("Later", false, open.Where(t => Due(t) is { } d && d > today));
-                Add("No date", false, open.Where(t => Due(t) is null));
+                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
+                Add("Later", false, open.Where(t => Due(t) is { } d && d > today), new GroupAdds());
+                Add("No date", false, open.Where(t => Due(t) is null), new GroupAdds(SetsDue: true));
                 if (view == TaskViewKind.All) Add("Done", false, all.Where(t => t.Done).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Take(20));
                 break;
             }
@@ -1115,6 +1116,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     });
 
     public Task<TreeResult> Duplicate(TreeKind kind, string id) => Change(c => (kind == TreeKind.Section ? c.CopySection(id) : c.CopyPage(id), null));
+
+    public Task<TreeResult> CopyPageTo(string pageId, string sectionId) => Change(c => (c.CopyPage(pageId, sectionId), null));
 
     public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Queue(c =>
     {

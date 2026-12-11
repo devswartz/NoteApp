@@ -34,8 +34,9 @@ public sealed record MemberInfo(string Id, string Name, string Email, string Col
 /// <summary>A page someone shared with you (the sidebar's "Shared with me").</summary>
 public sealed record SharedPageInfo(string Id, string Title, string? Icon, string WorkspaceId, string WorkspaceName, bool CanEdit, string? SharedBy);
 
-/// <summary>The locked-pages state of this sign-in: a password is set, and the locked pages are open now.</summary>
-public sealed record LockInfo(bool HasPassword, bool Unlocked, int LockedPages = 0, IReadOnlyList<LockDevice>? Devices = null);
+/// <summary>The locked-pages state of this sign-in: a password is set, and the locked pages are open now. <paramref name="Failures"/>: wrong tries in a row;
+/// <paramref name="BlockedUntil"/>: unlocking is paused until then (ISO instant); <paramref name="TriesLeft"/>: wrong tries left before the pause.</summary>
+public sealed record LockInfo(bool HasPassword, bool Unlocked, int LockedPages = 0, IReadOnlyList<LockDevice>? Devices = null, int Failures = 0, string? BlockedUntil = null, int TriesLeft = 5);
 
 /// <summary>A device that unlocks the locked pages with biometrics (the web, iPhone or Mac apps register them; this app has no Windows Hello yet).</summary>
 public sealed record LockDevice(string Id, string Label);
@@ -67,6 +68,13 @@ public static class PageToolRules
         hasPassword ? $"Set · {lockedPages} locked page{(lockedPages == 1 ? "" : "s")}" : "Not set yet. You’ll be asked to create one when you first lock a page.";
 
     public static string PasswordButton(bool hasPassword) => hasPassword ? "Change…" : "Create…";
+
+    /// <summary>The lock screen's pause (the web's LockedNotes): when unlocking is refused until a time still to come, that time; else null.</summary>
+    public static DateTimeOffset? PausedUntil(LockInfo info, DateTimeOffset now) =>
+        info.BlockedUntil is { } s && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var until) && until > now ? until : null;
+
+    /// <summary>The lock screen's "n tries left" shows after a wrong try, while unlocking isn't paused: the tries left, else null.</summary>
+    public static int? TriesLeftShown(LockInfo info, DateTimeOffset now) => info.Failures > 0 && PausedUntil(info, now) is null ? info.TriesLeft : null;
 
     /// <summary>"Status on this device": unlocked or not, and when locked pages lock again (this app: after 5 idle minutes and on sign-out; there is no background state to lock on).</summary>
     public static string StatusLine(bool unlocked) =>

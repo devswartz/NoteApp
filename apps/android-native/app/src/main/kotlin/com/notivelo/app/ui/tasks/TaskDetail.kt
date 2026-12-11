@@ -37,6 +37,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.window.Dialog
@@ -99,6 +103,8 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         picking = null
         actions.updateTask(task.id, c)
     }
+    // Viewers see the task as it is (TaskDetail.tsx `canEdit`): no pickers, no Delete, the title and details read-only.
+    fun pick(k: Picking): (() -> Unit)? = if (canEdit) ({ picking = k }) else null
     fun saveTitle() {
         val t = title.trim()
         if (t.isEmpty()) title = task.title else if (t != task.title) actions.updateTask(task.id, TaskChanges(title = t))
@@ -111,8 +117,16 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WText(if (task.pageId != null) "On “${pageTitle ?: "a page"}”" else "Standalone task", if (phone) 14.5f else 13f, p.text2, Modifier.weight(1f), lineHeight = 1.3f)
-            Box(Modifier.size(40.dp).tappable { confirmDelete = true }, contentAlignment = Alignment.Center) { LIcon(Ic.trash, 18.dp, p.text2) }
-            Box(Modifier.size(40.dp).tappable { actions.openTask(null) }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 20.dp, p.text2) }
+            val deleteLabel = stringResource(R.string.taskDetail_delete)
+            val closeLabel = stringResource(R.string.common_close)
+            if (canEdit) {
+                Box(Modifier.size(40.dp).tappable { confirmDelete = true }.semantics { contentDescription = deleteLabel }, contentAlignment = Alignment.Center) {
+                    LIcon(Ic.trash, 18.dp, p.text2)
+                }
+            }
+            Box(Modifier.size(40.dp).tappable { actions.openTask(null) }.semantics { contentDescription = closeLabel }, contentAlignment = Alignment.Center) {
+                LIcon(Ic.x, 20.dp, p.text2)
+            }
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = if (phone) 16.dp else 24.dp),
@@ -120,7 +134,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             Row(Modifier.padding(top = if (phone) 24.dp else 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.tappable { actions.toggleTask(task.id) }) { TaskCircle(priority, task.done, p, if (phone) 22.dp else 18.dp) }
                 BasicTextField(
-                    value = title, onValueChange = { title = it },
+                    value = title, onValueChange = { title = it }, readOnly = !canEdit,
                     textStyle = WebType.style(if (phone) 22f else 17f, 650, 1.3f, -0.01f).copy(
                         color = if (task.done) p.textMuted else p.text, textDecoration = if (task.done) TextDecoration.LineThrough else null,
                     ),
@@ -131,7 +145,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                 )
             }
             Spacer(Modifier.height(if (phone) 12.dp else 8.dp))
-            Prop(Ic.user, "Assignee", phone, { picking = Picking.Assignee }) {
+            Prop(Ic.user, "Assignee", phone, pick(Picking.Assignee)) {
                 if (who != null) {
                     Avatar(who, if (phone) 20.dp else 18.dp)
                     WText(who.name, fs, p.text, lineHeight = 1.3f)
@@ -139,7 +153,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText(if (task.assigneeId == null) "Unassigned" else "Another member", fs, p.textMuted, lineHeight = 1.3f)
                 }
             }
-            Prop(Ic.usersRound, "Team", phone, { picking = Picking.Team }) {
+            Prop(Ic.usersRound, "Team", phone, pick(Picking.Team)) {
                 if (team != null) {
                     Box(Modifier.size(9.dp).background(parseHex(team.color), CircleShape))
                     WText(TaskEdit.teamLabel(team, state.teams), fs, p.text, lineHeight = 1.3f)
@@ -183,7 +197,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     }
                 }
             }
-            Prop(Ic.tag, "Tags", phone, { picking = Picking.Tags }) {
+            Prop(Ic.tag, "Tags", phone, pick(Picking.Tags)) {
                 if (tags.isEmpty()) {
                     WText("No tags", fs, p.textMuted, lineHeight = 1.3f)
                 } else {
@@ -197,16 +211,16 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     }
                 }
             }
-            Prop(Ic.calendarDays, "Due date", phone, { picking = Picking.Due }) {
+            Prop(Ic.calendarDays, "Due date", phone, pick(Picking.Due)) {
                 val words = Due.words(task.dueDate, null, today)
                 WText(words ?: "No date", fs, if (words == null) p.textMuted else toneColor(p, Due.tone(task.dueDate, today)), lineHeight = 1.3f)
             }
-            Prop(Ic.clock, "Time", phone, { picking = Picking.Time }) {
+            Prop(Ic.clock, "Time", phone, pick(Picking.Time)) {
                 WText(Due.time(task.dueTime) ?: "--:-- --", fs, if (task.dueTime == null) p.textMuted else p.text, lineHeight = 1.3f)
                 Spacer(Modifier.width(24.dp))
                 LIcon(Ic.clock, 14.dp, p.text)
             }
-            Prop(Ic.flag, "Priority", phone, { picking = Picking.Priority }) {
+            Prop(Ic.flag, "Priority", phone, pick(Picking.Priority)) {
                 if (priority < 4) {
                     LIcon(Ic.flagFilled, 14.dp, priorityColor(p, priority))
                     WText("Priority $priority", fs, p.text, lineHeight = 1.3f)
@@ -214,7 +228,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText("No priority", fs, p.textMuted, lineHeight = 1.3f)
                 }
             }
-            Prop(Ic.repeat, "Repeat", phone, { picking = Picking.Repeat }) {
+            Prop(Ic.repeat, "Repeat", phone, pick(Picking.Repeat)) {
                 WText(repeatLabel(detail?.recurrence, task.dueDate), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
             }
             androidx.compose.runtime.LaunchedEffect(task.id) { actions.loadReminders(task.id) }
@@ -230,7 +244,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             }
             val shape = RoundedCornerShape(8.dp)
             BasicTextField(
-                value = description, onValueChange = { description = it },
+                value = description, onValueChange = { description = it }, readOnly = !canEdit,
                 textStyle = WebType.style(fs, 400, 1.5f).copy(color = p.text),
                 cursorBrush = SolidColor(p.accent),
                 modifier = Modifier.padding(top = 18.dp).fillMaxWidth().heightIn(min = 120.dp).background(p.bgSubtle, shape).border(1.dp, p.border, shape)

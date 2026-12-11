@@ -48,6 +48,11 @@ import com.notivelo.app.ui.WorkspaceLogo
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.rightRule
 import com.notivelo.app.ui.tappable
+import com.notivelo.app.ui.pages.canEditNotebook
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.notivelo.app.R
 
 /** The phone's sidebar (LOOK.md 3.2): notebook picker (every workspace's notebooks, grouped), sections tree, the user row. */
 @Composable
@@ -83,9 +88,13 @@ fun PhoneDrawer(
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet, onClose)
                 Spacer(Modifier.height(5.dp))
-                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
+                // One drag for the tree and the Favourites heading (a page dropped on it becomes a favourite).
+                val treeDrag = remember { com.notivelo.app.ui.pages.TreeDragState() }
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone, drag = treeDrag) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
-                SectionsHeading { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) }
+                // Viewers can't add sections (notesRows.tsx): no "+" for them, and no New page rows or dragging in the tree.
+                val canEdit = state.canEditNotebook(notebook.id)
+                SectionsHeading(if (canEdit) ({ actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) }) else null)
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     SectionTree(
@@ -95,6 +104,8 @@ fun PhoneDrawer(
                         onSection = { actions.openSection(it.id); onClose() },
                         onPage = { actions.openPage(it.id); onClose() },
                         onNotYet = onNotYet,
+                        canEdit = canEdit,
+                        dragState = treeDrag,
                     )
                 }
             }
@@ -162,7 +173,12 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                 })
             }
         }
-        Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
+        val optionsLabel = stringResource(R.string.sidebar_notebookOptions)
+        Box(
+            Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }
+                .semantics { contentDescription = optionsLabel },
+            contentAlignment = Alignment.Center,
+        ) {
             LIcon(Ic.ellipsis, 15.dp, p.text2)
         }
     }
@@ -202,12 +218,15 @@ private fun RecentHeading() {
 }
 
 @Composable
-private fun SectionsHeading(onNotYet: (String) -> Unit) {
+private fun SectionsHeading(onAdd: (() -> Unit)?) {
     val p = pal()
     Row(Modifier.fillMaxWidth().height(26.dp).padding(start = 18.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         WText("SECTIONS", 11.5f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)
-        Box(Modifier.size(24.dp).tappable { onNotYet("New section") }, contentAlignment = Alignment.Center) {
-            LIcon(Ic.plus, 15.dp, p.text2)
+        if (onAdd != null) {
+            val label = stringResource(R.string.shortcuts_newSection)
+            Box(Modifier.size(24.dp).tappable(onAdd).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                LIcon(Ic.plus, 15.dp, p.text2)
+            }
         }
     }
 }

@@ -40,8 +40,24 @@ enum class FilterKind(val label: String, val negatable: Boolean) {
     Page("Page", false),
 }
 
-/** One heading and its rows. [date]: the day it stands for; [canAdd]: "Add task" under it (with that day). */
-class TaskBlock(val key: String, val title: String, val overdue: Boolean, val date: String?, val canAdd: Boolean, val tasks: List<Task>)
+/**
+ * One heading and its rows. [date]: the day it stands for; [canAdd]: "Add task" under it (with that day). The group's "Add task" also
+ * starts with what the group stands for (TaskRow.tsx `InlineAdd`): its person [assigneeId] or [unassigned], and its team [teamId].
+ */
+class TaskBlock(
+    val key: String,
+    val title: String,
+    val overdue: Boolean,
+    val date: String?,
+    val canAdd: Boolean,
+    val tasks: List<Task>,
+    val assigneeId: String? = null,
+    val unassigned: Boolean = false,
+    val teamId: String? = null,
+) {
+    /** The same group with other rows (manual order). */
+    fun withTasks(rows: List<Task>) = TaskBlock(key, title, overdue, date, canAdd, rows, assigneeId, unassigned, teamId)
+}
 
 /** What filtering and grouping read besides the tasks. */
 class TaskContext(
@@ -294,9 +310,10 @@ data class TaskView(
             val order = mutableListOf<String>()
             val heads = HashMap<String, TaskBlock>()
             val rows = HashMap<String, MutableList<Task>>()
-            fun add(k: String, title: String, t: Task, overdue: Boolean = false, date: String? = null, canAdd: Boolean = false) {
+            // "Add task" under every group but Overdue (TaskRow.tsx), with the group's day, person or team.
+            fun add(k: String, title: String, t: Task, overdue: Boolean = false, date: String? = null, assignee: String? = null, unassigned: Boolean = false, team: String? = null) {
                 if (k !in heads) {
-                    heads[k] = TaskBlock(k, title, overdue, date, canAdd, emptyList())
+                    heads[k] = TaskBlock(k, title, overdue, date, !overdue, emptyList(), assignee, unassigned, team)
                     order += k
                 }
                 rows.getOrPut(k) { mutableListOf() } += t
@@ -308,19 +325,19 @@ data class TaskView(
                     TaskGrouping.None -> {}
                     TaskGrouping.Due -> {
                         val d = t.dueDate
-                        if (d == null) add("~none", "No date", t, canAdd = true)
+                        if (d == null) add("~none", "No date", t)
                         else if (d < today) add("!overdue", "Overdue", t, overdue = true)
-                        else add(d, dayTitle(d, ctx.today), t, date = d, canAdd = true)
+                        else add(d, dayTitle(d, ctx.today), t, date = d)
                     }
                     TaskGrouping.Assignee -> {
                         val m = ctx.members.firstOrNull { it.id == t.assigneeId }
-                        if (m != null) add("a" + m.name + m.id, m.name, t) else add("~", "Unassigned", t)
+                        if (m != null) add("a" + m.name + m.id, m.name, t, assignee = m.id) else add("~", "Unassigned", t, unassigned = true)
                     }
                     TaskGrouping.Priority -> add(t.priority.toString(), if (t.priority.toInt() == 4) "No priority" else "Priority ${t.priority}", t)
                     TaskGrouping.Team -> {
                         val id = ctx.details[t.id]?.teamId
                         val i = teamOrder.indexOfFirst { it.id == id }
-                        if (id != null && i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t) else add("~", "No team", t)
+                        if (id != null && i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t, team = id) else add("~", "No team", t)
                     }
                     TaskGrouping.Note -> {
                         val page = t.pageId?.let { id -> ctx.tree?.pages?.firstOrNull { it.id == id } }
@@ -331,7 +348,7 @@ data class TaskView(
             fun rank(k: String) = if (k.startsWith("!")) 0 else if (k.startsWith("~")) 2 else 1
             return order.sortedWith(compareBy<String>({ rank(it) }, { it })).map { k ->
                 val h = heads.getValue(k)
-                TaskBlock(h.key, h.title, h.overdue, h.date, h.canAdd, rows.getValue(k))
+                h.withTasks(rows.getValue(k))
             }
         }
 

@@ -32,6 +32,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.ui.settings.ButtonKind
 import com.notivelo.app.ui.settings.SettingsButton
 import com.notivelo.app.ui.settings.SettingsField
+import com.notivelo.app.ui.tappable
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -80,6 +81,16 @@ fun LockedPageGate(state: AppState, actions: ShellActions, title: String, p: Pal
                         enabled = !g.busy && blocked == null,
                     )
                 }
+            // LockedNotes.tsx: what unlocking does, and the way to Settings > Security when the password is forgotten.
+            WText(LockText.UNLOCK_NOTE, 12.5f, p.textMuted, Modifier.padding(top = 6.dp), lineHeight = 1.45f, align = TextAlign.Center, maxLines = 4)
+            WText(
+                "Forgot the password?", 12.5f, p.accent,
+                Modifier.tappable {
+                    actions.openSettings()
+                    actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Security)
+                }.padding(vertical = 6.dp).testTag("lock-forgot"),
+                weight = 500, lineHeight = 1.3f, align = TextAlign.Center,
+            )
         }
     }
 }

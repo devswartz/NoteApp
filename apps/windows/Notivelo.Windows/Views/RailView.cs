@@ -50,7 +50,9 @@ internal sealed class RailView : ThemedControl
         root.Children.Add(top);
 
         var foot = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
-        var toggle = Ui.IconButton(SidebarOpen ? "panel-left-close" : "panel-left-open", 19, 40, 40, SidebarOpen ? "Hide sidebar" : "Show sidebar", 9);
+        var toggle = Ui.IconButton(SidebarOpen ? "panel-left-close" : "panel-left-open", 19, 40, 40, (SidebarOpen ? Notivelo.Windows.Text.L10n.RailHideSidebar : Notivelo.Windows.Text.L10n.RailShowSidebar) + " (Ctrl+\\)", 9);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(toggle, "rail-sidebar");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, SidebarOpen ? Notivelo.Windows.Text.L10n.RailHideSidebar : Notivelo.Windows.Text.L10n.RailShowSidebar);
         toggle.Click += (_, _) => ToggleSidebar?.Invoke();
         foot.Children.Add(toggle);
         var search = Ui.IconButton("search", 19, 40, 40, "Search (Ctrl+K)", 9);
@@ -63,7 +65,7 @@ internal sealed class RailView : ThemedControl
         // unified workspaces: no workspace button (nothing to switch). Everything it reached is in Settings › Workspaces (the account menu's "Workspaces").
 
         var acct = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 40, Height = 40, CornerRadius = new CornerRadius(9), Content = Ui.Avatar(_ws.UserInitials, 26) };
-        ToolTipService.SetToolTip(acct, "Account");
+        ToolTipService.SetToolTip(acct, Notivelo.Windows.Text.L10n.RailAccount);
         // LOOK 4.9 account menu: name and email, the theme switch, then Sign out; opens to the right, bottom-aligned
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(acct, "rail-account");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(acct, "Account");

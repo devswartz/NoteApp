@@ -20,6 +20,9 @@
     <string name="ax_page" formatted="false">Page link</string>
     <string name="ax_task">Task: %1$s</string>
     <string name="ax_taskGone" formatted="false">This task was deleted or is not visible to you</string>
+    <string name="block_addLineBelow" formatted="false">Add line below</string>
+    <string name="block_makeSubtask" formatted="false">Make subtask</string>
+    <string name="block_turnIntoTask" formatted="false">Turn into task</string>
     <string name="calendar_addTask" formatted="false">Add task</string>
     <string name="calendar_nextMonth" formatted="false">Next month</string>
     <string name="calendar_nextWeek" formatted="false">Next week</string>
@@ -28,6 +31,7 @@
     <string name="calendar_previousWeek" formatted="false">Previous week</string>
     <string name="calendar_removeTeamFilter" formatted="false">Remove Team filter</string>
     <string name="calendar_teamFilter" formatted="false">Team filter</string>
+    <string name="canvas_newTextBoxHere" formatted="false">New text box here</string>
     <string name="catchUp_follow" formatted="false">Follow</string>
     <string name="catchUp_followed" formatted="false">Followed notebooks</string>
     <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>
@@ -53,7 +57,9 @@
     <string name="checkEmail_sent">We sent a 6-digit code and a link to %1$s. Type the code here, or open the link, to start using %2$s.</string>
     <string name="common_cancel" formatted="false">Cancel</string>
     <string name="common_close" formatted="false">Close</string>
+    <string name="common_next" formatted="false">Next</string>
     <string name="common_ok" formatted="false">OK</string>
+    <string name="common_previous" formatted="false">Previous</string>
     <string name="common_save" formatted="false">Save</string>
     <string name="export_saveFailed" formatted="false">Couldn’t save the file</string>
     <string name="find_count">%1$s of %2$s</string>
@@ -73,6 +79,14 @@
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>
     <string name="inbox_markRead" formatted="false">Mark read</string>
     <string name="inbox_showRead">Show read (%1$s)</string>
+    <string name="lock_forgot" formatted="false">Forgot the password?</string>
+    <string name="lock_intro" formatted="false">This page is locked. Enter your locked-notes password to open it.</string>
+    <string name="lock_note" formatted="false">Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</string>
+    <string name="lock_password" formatted="false">Locked-notes password</string>
+    <string name="lock_paused">Too many wrong tries. You can try again at %1$s.</string>
+    <string name="lock_triesLeft">%1$s tries left before unlocking is paused for 15 minutes.</string>
+    <string name="lock_triesLeftOne" formatted="false">1 try left before unlocking is paused for 15 minutes.</string>
+    <string name="lock_unlock" formatted="false">Unlock</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
     <string name="menu_findInPage" formatted="false">Find in Page…</string>
@@ -117,6 +131,7 @@
     <string name="quickAdd_assignee" formatted="false">Assignee</string>
     <string name="quickAdd_dueDate" formatted="false">Due date</string>
     <string name="quickAdd_keyHint" formatted="false">↵ add · ⌘↵ add another</string>
+    <string name="quickAdd_keyHintCtrl" formatted="false">↵ add · Ctrl+↵ add another</string>
     <string name="quickAdd_noTeam" formatted="false">No team</string>
     <string name="quickAdd_pickDate" formatted="false">Pick a date…</string>
     <string name="quickAdd_priority" formatted="false">Priority</string>
@@ -205,7 +220,10 @@
     <string name="sidebar_pageOptions" formatted="false">Page options</string>
     <string name="sidebar_sectionOptions" formatted="false">Section options</string>
     <string name="sidebar_sections" formatted="false">Sections</string>
+    <string name="sidebar_sortEdited" formatted="false">Last edited</string>
+    <string name="sidebar_sortManual" formatted="false">Manual order</string>
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
+    <string name="sidebar_sortTitle" formatted="false">Title</string>
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
@@ -214,6 +232,7 @@
     <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
     <string name="taskDetail_breakFree" formatted="false">Break free from page</string>
     <string name="taskDetail_breakFreeHint" formatted="false">Its line leaves the page; the notes stay with the task</string>
+    <string name="taskDetail_delete" formatted="false">Delete task</string>
     <string name="taskDetail_moveToPage" formatted="false">Move to page…</string>
     <string name="taskDetail_placeOnPage" formatted="false">Place on page…</string>
     <string name="taskDetail_promote" formatted="false">Promote to a task</string>
@@ -253,6 +272,7 @@
     <string name="taskView_overdue" formatted="false">Overdue</string>
     <string name="taskView_paste" formatted="false">Paste</string>
     <string name="taskView_print" formatted="false">Print</string>
+    <string name="taskView_removeFilter" formatted="false">Remove filter</string>
     <string name="taskView_reset" formatted="false">Reset</string>
     <string name="taskView_searchTasks" formatted="false">Search tasks</string>
     <string name="taskView_sharedWithWorkspace" formatted="false">Shared with workspace</string>
@@ -260,10 +280,12 @@
     <string name="taskView_sort">Sort: %1$s</string>
     <string name="taskView_today" formatted="false">Today</string>
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
+    <string name="tasks_addTask" formatted="false">Add task</string>
     <string name="tasks_assignee" formatted="false">Assignee</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
     <string name="tasks_foldGroup" formatted="false">Fold group</string>
+    <string name="tasks_inlineAddPlaceholder" formatted="false">Task name — try “tomorrow p2 @name”</string>
     <string name="tasks_lockedMe" formatted="false">This view always shows your tasks</string>
     <string name="tasks_me" formatted="false">me</string>
     <string name="tasks_modified" formatted="false">modified</string>
@@ -271,6 +293,7 @@
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
     <string name="tasks_removeFilter">Remove %1$s filter</string>
     <string name="tasks_reorder" formatted="false">Reorder</string>
+    <string name="tasks_reorderGrip" formatted="false">Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</string>
     <string name="tasks_reset" formatted="false">Reset</string>
     <string name="tasks_resetTitle" formatted="false">Back to how this view opens</string>
     <string name="tasks_save" formatted="false">Save</string>

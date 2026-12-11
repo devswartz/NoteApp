@@ -125,24 +125,36 @@ internal sealed partial class BoxTextView
 
     // ---- paste and drop ------------------------------------------------------------------------------------------------------------
 
-    /// <summary>A clipboard with files, or only a bitmap, adds them instead of pasting text. True when it did (or tried to).</summary>
-    private async Task<bool> PasteMediaAsync(DataPackageView v)
+    /// <summary>A clipboard with files, or a picture that wins over the text beside it (<paramref name="picture"/>, <see cref="PasteRules.PastePicture"/>), adds them
+    /// instead of pasting text. True when it did (or tried to).</summary>
+    private async Task<bool> PasteMediaAsync(DataPackageView v, bool picture)
     {
-        if (!v.Contains(StandardDataFormats.StorageItems) && !v.Contains(StandardDataFormats.Bitmap)) return false;
+        if (!v.Contains(StandardDataFormats.StorageItems) && !(picture && v.Contains(StandardDataFormats.Bitmap))) return false;
         List<PickedFile> files;
-        try { files = await MediaPicker.FromDataView(v, bitmapOnly: true); }
+        try { files = await MediaPicker.FromDataView(v, bitmapOnly: !picture); }
         catch (Exception e) { Log("paste media", e); return false; }
         if (files.Count == 0) return false;
         await AddFilesAsync(files);
         return true;
     }
 
+    private static bool HasDropMedia(DataPackageView v) =>
+        v.Contains(StandardDataFormats.StorageItems) || (v.Contains(StandardDataFormats.Bitmap) && !v.Contains(StandardDataFormats.Html));
+
+    /// <summary>Text, HTML or a web address from another app (Mac audit #30): pasted where it is dropped. The app's own drags (sidebar rows, calendar tasks:
+    /// a move-only package of "notivelo:…" text) are not.</summary>
+    private static bool HasDropText(DataPackageView v) =>
+        v.RequestedOperation != DataPackageOperation.Move
+        && (v.Contains(StandardDataFormats.Text) || v.Contains(StandardDataFormats.Html) || v.Contains(StandardDataFormats.WebLink));
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         var v = e.DataView;
-        if (!Interactive || !(v.Contains(StandardDataFormats.StorageItems) || (v.Contains(StandardDataFormats.Bitmap) && !v.Contains(StandardDataFormats.Html)))) return;
+        if (!Interactive) return;
+        var media = HasDropMedia(v);
+        if (!media && !HasDropText(v)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "Add to page";
+        if (media) e.DragUIOverride.Caption = "Add to page";
         e.DragUIOverride.IsGlyphVisible = true;
         e.Handled = true;
     }
@@ -151,21 +163,41 @@ internal sealed partial class BoxTextView
     {
         if (!Interactive) return;
         var def = e.GetDeferral();
-        List<PickedFile> files;
+        List<PickedFile> files = new();
+        (string Html, string Text)? dropped = null;
         try
         {
-            files = await MediaPicker.FromDataView(e.DataView, bitmapOnly: true);
-            e.Handled = files.Count > 0;
-            // the caret goes where it was dropped
-            if (files.Count > 0 && _r is not null)
+            var v = e.DataView;
+            if (HasDropMedia(v)) files = await MediaPicker.FromDataView(v, bitmapOnly: true);
+            else if (HasDropText(v))
             {
+                var html = v.Contains(StandardDataFormats.Html) ? CfHtml.Fragment(await v.GetHtmlFormatAsync()) : "";
+                var text = v.Contains(StandardDataFormats.Text) ? await v.GetTextAsync() : "";
+                var uri = v.Contains(StandardDataFormats.WebLink) ? (await v.GetWebLinkAsync())?.AbsoluteUri : null;
+                dropped = PasteRules.DroppedText(html, text, uri);
+            }
+            e.Handled = files.Count > 0 || dropped is not null;
+            // the caret goes where it was dropped (the box takes the keyboard for a text drop, as a paste there would)
+            if (e.Handled && Interactive && _r is not null)
+            {
+                if (dropped is not null && !_focused) Focus(FocusState.Pointer);
                 var off = HitOffset(e.GetPosition(_root));
                 _session.SetViewSelection((uint)off, (uint)off);
                 Render();
             }
         }
-        catch (Exception ex) { Log("drop", ex); files = new(); }
+        catch (Exception ex) { Log("drop", ex); files = new(); dropped = null; }
         finally { def.Complete(); }
+        if (dropped is { } d && Interactive)
+        {
+            try
+            {
+                if (_composing || _r?.View.Marked is not null) { _session.FinishComposition(); _composing = false; _ime.Clear(); }
+                _session.Paste(d.Html, d.Text);
+                Render();
+            }
+            catch (Exception ex) { Log("drop text", ex); }
+        }
         if (files.Count > 0) await AddFilesAsync(files);
     }
 

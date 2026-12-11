@@ -27,8 +27,8 @@ internal sealed partial class PageView : ThemedControl
         _saveTimer.Tick += (_, _) => PollSave();
         KeyDown += OnPageKey;
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
-        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; Current = this; ShowCarets(); HookNoteTasks(true); };
-        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
+        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; BoxTextView.TabOut = TabOutOf; Current = this; ShowCarets(); HookNoteTasks(true); };
+        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; if (ReferenceEquals(BoxTextView.TabOut?.Target, this)) BoxTextView.TabOut = null; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
     }
 
     /// <summary>The page on screen, for the ribbon and the page-level undo keys.</summary>
@@ -124,7 +124,7 @@ internal sealed partial class PageView : ThemedControl
         MediaCache.Clear();
         foreach (var f in _frames.Values) if (f.Parent is Panel fp) fp.Children.Remove(f);
         _frames.Clear();
-        _selectedBox = null;
+        _selectedBox = null; _picked.Clear();
         _viewsFor = null;
     }
 
@@ -223,9 +223,11 @@ internal sealed partial class PageView : ThemedControl
         // "Tasks on this page" docks at the right of the page (and its top bar)
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var missing = page is null && !(PageId is null || _source.Loading || _source.LoadError is not null);
+        if (missing != ShowsMissing) { ShowsMissing = missing; MissingChanged?.Invoke(); }
         if (page is null)
         {
-            var e = PageId is null || _source.Loading || _source.LoadError is not null ? Overview() : Missing();
+            var e = missing ? Missing() : Overview();
             Grid.SetRowSpan((FrameworkElement)e, 2);
             root.Children.Add(e);
             return root;
@@ -402,42 +404,6 @@ internal sealed partial class PageView : ThemedControl
         Rebuild();
     }
 
-    /// <summary>The locked page's screen: the password (Apple's UnlockPrompt). The source reopens the page once it is unlocked.</summary>
-    private FrameworkElement UnlockPrompt(NotePage page)
-    {
-        var col = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 300 };
-        col.Children.Add(new Icon("lock", 28, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center });
-        col.Children.Add(Ui.Text("Locked page", 22, B("Text"), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
-        col.Children.Add(Ui.Text("Enter your locked pages password to open it.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; }));
-        var pw = new PasswordBox { PlaceholderText = "Password", Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 0) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pw, "unlock-password");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pw, "Locked pages password");
-        col.Children.Add(pw);
-        var err = Ui.Text("", 12.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; t.Visibility = Visibility.Collapsed; });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(err, "unlock-error");
-        col.Children.Add(err);
-        var ok = new Button { Style = Ui.Style("SolidButtonStyle"), Height = 32, Padding = new Thickness(18, 0, 18, 0), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0), Background = B("AccentSolid"), Content = Ui.Text("Unlock", 14, B("TextOnAccent"), 600) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ok, "unlock-ok");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ok, "Unlock");
-        col.Children.Add(ok);
-        var busy = false;
-        async void Go()
-        {
-            if (busy || pw.Password.Length == 0) return;
-            busy = true; ok.IsEnabled = false; err.Visibility = Visibility.Collapsed;
-            var e = await _source.UnlockLocked(pw.Password);
-            busy = false; ok.IsEnabled = true;
-            if (e is not null) { pw.Password = ""; err.Text = e; err.Visibility = Visibility.Visible; }
-        }
-        ok.Click += (_, _) => Go();
-        pw.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; Go(); } };
-        pw.Loaded += (_, _) => pw.Focus(FocusState.Programmatic);
-        var wrap = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Children = { col } };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(wrap, "locked-page");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(wrap, "Locked page");
-        return wrap;
-    }
-
     /// <summary>Page colours (LOOK 1.3), light / dark.</summary>
     private static global::Windows.UI.Color? PageTint(PageColour c, ElementTheme theme)
     {
@@ -477,6 +443,12 @@ internal sealed partial class PageView : ThemedControl
         layer.SizeChanged += (_, e) => Fill(e.NewSize.Width);
         return layer;
     }
+
+    /// <summary>"Page not found" is shown: only its message, no page bar (Mac audit #72), and the ribbon's page buttons are off.</summary>
+    public bool ShowsMissing { get; private set; }
+
+    /// <summary>Raised when <see cref="ShowsMissing"/> changes (the ribbon builds again).</summary>
+    public static event Action? MissingChanged;
 
     private UIElement Missing()
     {
@@ -909,8 +881,8 @@ internal sealed partial class PageView : ThemedControl
         if (_inkOverlay is null && InkTool.Shared.BarOpen && PageId is not null && _source.GetPage(PageId) is { } page) UpdateInk(page);
     }
 
-    /// <summary>A click on empty canvas: while a box is being edited it only stops that (and removes the box if it was left empty);
-    /// else it makes a box 360 wide, 12 pt above the click, in front, and opens it for typing (LOOK 4.5.1, Apple's createBox).</summary>
+    /// <summary>A click on empty canvas: it stops the editing of a box (and removes the box if it was left empty), and in the same click makes a box 360 wide,
+    /// 12 pt above the click, in front, and opens it for typing (LOOK 4.5.1, Apple's createBox; the web's click-to-create, Mac audit #29).</summary>
     private void OnSurfacePressed(object sender, PointerRoutedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, sender) || PageId is null) return;
@@ -919,22 +891,19 @@ internal sealed partial class PageView : ThemedControl
         Select(null);
         ClearAllPicks(false);
         e.Handled = true;
-        var wasEditing = BoxTextView.Focused is not null || BoxTextView.AnyLinkEditorOpen;
         BoxTextView.CloseLinkEditor();
         BoxTextView.Focused?.Unfocus();
         BoxTextView.LeaveEditing();
-        if (wasEditing || !_source.CanEditBoxes(PageId)) return;
-        var front = (_source.GetPage(PageId)?.Boxes.Select(b => b.Z).DefaultIfEmpty(0).Max() ?? 0) + 1;
-        var id = _source.CreateBox(PageId, Math.Max(pt.Position.X, 0), Notivelo.Windows.Text.PageSettingsRules.BoxY(Math.Max(pt.Position.Y - 12, 0), _rules), 360, front);
-        if (id is not null) FocusBox("box:" + id);
+        if (!_source.CanEditBoxes(PageId)) return;
+        NewBoxAt(pt.Position);
     }
 
-    /// <summary>A box just made by a click takes the keyboard once it is on the page.</summary>
-    private void FocusBox(string field)
+    /// <summary>A box just made by a click takes the keyboard once it is on the page; <paramref name="then"/> runs after that (a paste into it).</summary>
+    private void FocusBox(string field, Action<BoxTextView>? then = null)
     {
         if (!_frames.TryGetValue(field, out var f)) return;
         var v = f.View;
-        void Go() { try { v.Focus(FocusState.Programmatic); } catch { } }
+        void Go() { try { v.Focus(FocusState.Programmatic); } catch { } then?.Invoke(v); }
         if (v.IsLoaded) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Go);
         else { RoutedEventHandler? once = null; once = (_, _) => { v.Loaded -= once; DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Go); }; v.Loaded += once; }
     }
@@ -962,6 +931,8 @@ internal sealed partial class PageView : ThemedControl
             el.PointerPressed += (_, e) =>
             {
                 if (_surface is null || !e.GetCurrentPoint(el).Properties.IsLeftButtonPressed) return;
+                // Ctrl-click on the move bar picks the box too, or lets it go (no drag)
+                if (!resize && Down(global::Windows.System.VirtualKey.Control) && f.Box?.Field is { } pick) { TogglePick(pick); e.Handled = true; return; }
                 BoxTextView.CloseLinkEditor();
                 if (f.Box?.Field is { } sel) Select(sel);
                 FlushNudge(); start = e.GetCurrentPoint(_surface).Position; orig = (f.X, f.Y, f.BoxWidth); moved = false;
@@ -992,9 +963,10 @@ internal sealed partial class PageView : ThemedControl
             el.PointerReleased += (_, e) => { End(e); e.Handled = true; };
             el.PointerCaptureLost += (_, _) => { if (ReferenceEquals(_dragging, f)) _dragging = null; };
         }
-        f.Bar.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
-        f.Handle.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
-        f.Corner.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        // the box right-clicked is selected, unless it is already one of the selected boxes (the menu then acts on them all)
+        f.Bar.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        f.Handle.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        f.Corner.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
         Hook(f.Bar, false);
         Hook(f.Handle, true);
         Hook(f.Corner, true);   // the corner sets the width too: a text box's height follows its text

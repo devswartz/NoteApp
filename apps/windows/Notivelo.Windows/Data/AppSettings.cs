@@ -41,6 +41,10 @@ internal static class AppSettings
         public Dictionary<string, List<string>> FoldedWorkspaces { get; set; } = new();
         /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
         public bool FullWidth { get; set; }
+        /// <summary>Appearance › "Show pages in a separate panel" turned off (it is on by default).</summary>
+        public bool NoPagesPanel { get; set; }
+        /// <summary>The pages panel's sort: "manual" (default), "title" or "updated" (the web's pageSort).</summary>
+        public string? PageSort { get; set; }
         /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
         public Dictionary<string, string> MentionSeen { get; set; } = new();
         /// <summary>Catch up's return toast: per server and account, when the window was last in front (ISO), so a return after 8 h away (or a start) is known.</summary>
@@ -112,6 +116,14 @@ internal static class AppSettings
     public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
 
     public static event Action? FullWidthChanged;
+
+    /// <summary>Settings › Appearance › "Show pages in a separate panel" (per device, on by default): from 1200 wide the sidebar lists the sections, and a second panel
+    /// the pages of the open section (the web's NotesPanel).</summary>
+    public static bool PagesPanel { get => !Load().NoPagesPanel; set { if (Load().NoPagesPanel == !value) return; Load().NoPagesPanel = !value; Save(); PagesPanelChanged?.Invoke(); } }
+
+    public static event Action? PagesPanelChanged;
+
+    public static string PageSort { get => Load().PageSort ?? "manual"; set { if (Load().PageSort == value) return; Load().PageSort = value; Save(); } }
 
     /// <summary>The invite link waiting to finish (sign-up, confirmation, then opening its workspace), or null.</summary>
     public static Notivelo.Windows.Text.PendingInvite? PendingInvite
@@ -200,6 +212,8 @@ internal static class AppSettings
         public string? LastPage { get; set; }
         public Dictionary<string, string> NotebookPages { get; set; } = new();
         public Dictionary<string, string> TaskViews { get; set; } = new();
+        /// <summary>The page last open in each section (section id → page id): a click on a section opens it (the web's navState lastPage).</summary>
+        public Dictionary<string, string> SectionPages { get; set; } = new();
     }
 
     /// <summary>The signed-in account (set by the shell when it starts): the <see cref="Place"/> read and written ("" when no account is known: the sample data).</summary>
@@ -227,6 +241,14 @@ internal static class AppSettings
     public static string? LastNotebook { get => Mine.LastNotebook; set { var m = Mine; if (m.LastNotebook != value) { m.LastNotebook = value; Save(); } } }
     public static string? LastPage { get => Mine.LastPage; set { var m = Mine; if (m.LastPage != value) { m.LastPage = value; Save(); } } }
     public static string? NotebookPage(string notebookId) => Mine.NotebookPages.GetValueOrDefault(notebookId);
+    public static string? SectionPage(string sectionId) => Mine.SectionPages.GetValueOrDefault(sectionId);
+    public static void SetSectionPage(string sectionId, string pageId)
+    {
+        var d = Mine.SectionPages;
+        if (d.TryGetValue(sectionId, out var was) && was == pageId) return;
+        d[sectionId] = pageId;
+        Save();
+    }
     public static void SetNotebookPage(string notebookId, string pageId)
     {
         var d = Mine.NotebookPages;

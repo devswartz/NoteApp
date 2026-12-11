@@ -22,6 +22,8 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
     override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
         // Return or Tab on the software keyboard picks the row of an open `[[` or `@` menu.
         if ((text == "\n" || text == "\t") && !input.composing && view.ownMenuOpen() && view.pickOwnHighlight()) return true
+        // ...and on the slash menu's Image, File attachment or Link, the picker or the link editor (Mac audit #23).
+        if ((text == "\n" || text == "\t") && view.pickViewSlashRow()) return true
         return input.commitText(text, newCursorPosition)
     }
 

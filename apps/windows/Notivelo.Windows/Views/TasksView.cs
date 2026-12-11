@@ -154,6 +154,7 @@ internal sealed partial class TasksView : ThemedControl
             if (t.ParentId is { } pid && t.ParentTitle is { } ptitle) panel.Children.Add(ParentLink(pid, ptitle));
             if (NoteTasks.Supported && t.ParentId is null) Subtasks(panel, t);
         }
+        if (GroupAddable(g)) panel.Children.Add(GroupAdd(g));   // the group's own Add task (TasksView.GroupAdd)
         return panel;
     }
 

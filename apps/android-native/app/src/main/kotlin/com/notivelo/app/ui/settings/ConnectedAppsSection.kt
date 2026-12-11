@@ -95,5 +95,6 @@ internal fun ConfirmDialog(title: String, message: String, confirmLabel: String,
             Box(Modifier.padding(start = 8.dp))
             SettingsButton(confirmLabel, onConfirm, kind = if (danger) ButtonKind.Danger else ButtonKind.Primary)
         },
+        onEnter = onConfirm,
     ) { Box(Modifier.height(0.dp)) }
 }
