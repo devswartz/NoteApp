@@ -289,6 +289,14 @@ final class MacBoxView: NSTextView, EditorTarget {
         return lines.isEmpty ? nil : lines.joined(separator: ". ")
     }
 
+    /// Whether the floating text toolbar may show: not over a selected picture, file card or other node, nor in a code block
+    /// (the web's bubble menu, audit #59).
+    var toolbarAllowed: Bool {
+        guard let s = editor?.session else { return false }
+        if case .node = s.state().selection { return false }
+        return s.codeLanguage() == nil
+    }
+
     func tableState() -> TableState? { editor?.session.tableState() }
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
@@ -687,6 +695,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             pickPress(event)
             return
         }
+        // A code block's header: its language opens the language menu, "Copy" copies the code (audit #60).
+        if editor != nil, isEditable, flags.isEmpty, codeHeaderClick(at: convert(event.locationInWindow, from: nil)) { return }
         // A click on a picture or file card selects it (a double click opens it); the text view would put a caret beside it.
         if editor != nil, isEditable, let m = mediaItem(at: convert(event.locationInWindow, from: nil)) {
             selectMedia(m)
@@ -697,6 +707,48 @@ final class MacBoxView: NSTextView, EditorTarget {
         clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
         defer { clickPoint = nil }
         super.mouseDown(with: event)
+    }
+
+    /// The code block header drawn by `BoxPainter` (language on the left, "Copy" on the right): true when the click hit one.
+    private func codeHeaderClick(at p: CGPoint) -> Bool {
+        let inset = textContainerInset
+        let attrs: [NSAttributedString.Key: Any] = [.font: WebType.ui(12)]
+        for d in rendering.decorations {
+            guard case let .code(language) = d.kind, d.to > d.from, let first = lineBox(d.from) else { continue }
+            let left = inset.width + d.left, right = inset.width + layoutWidth - d.right
+            let top = first.top - d.topPad
+            guard p.y >= top + 3, p.y <= top + 30 else { continue }
+            let labelW = NSAttributedString(string: BoxPainter.codeLabel(language), attributes: attrs).size().width
+            let copyW = NSAttributedString(string: "Copy", attributes: attrs).size().width
+            if p.x >= right - 20 - copyW, p.x <= right - 8 {
+                let lo = min(d.from, text.length), hi = min(d.to, text.length)
+                let code = text.substring(with: NSRange(location: lo, length: hi - lo)).replacingOccurrences(of: "\u{FFFC}", with: "")
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(code, forType: .string)
+                MediaHub.shared.shell?.say("Code copied")
+                return true
+            }
+            if p.x >= left + 8, p.x <= left + 20 + labelW {
+                selectByPlatform(lo: d.from, hi: d.from)
+                let menu = NSMenu()
+                for l in codeLanguages() {
+                    let item = NSMenuItem(title: l.label, action: #selector(_nvSetCodeLanguage(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = l.id
+                    item.state = l.id == language ? .on : .off
+                    menu.addItem(item)
+                }
+                menu.popUp(positioning: nil, at: CGPoint(x: left + 8, y: top + 30), in: self)
+                return true
+            }
+        }
+        return false
+    }
+
+    @objc private func _nvSetCodeLanguage(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String,
+              let json = (try? JSONSerialization.data(withJSONObject: ["language": id])).flatMap({ String(data: $0, encoding: .utf8) }) else { return }
+        command("setCodeLanguage", json)
     }
 
     /// Where a plain single click went down (this view's coordinates) while NSTextView tracks it.
@@ -1862,8 +1914,21 @@ final class MacBoxView: NSTextView, EditorTarget {
             MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self)
             return
         }
-        let html = board.string(forType: .html) ?? ""
+        var html = board.string(forType: .html) ?? ""
         let plain = board.string(forType: .string) ?? ""
+        // A picture with no HTML (Safari's Copy Image puts its address beside it): the picture, not the address (audit #62).
+        let hasRTF = board.types?.contains(where: { $0 == .rtf || $0 == .rtfd }) ?? false
+        if editor != nil, html.isEmpty, !hasRTF, board.data(forType: .tiff) != nil || board.data(forType: .png) != nil {
+            MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self)
+            return
+        }
+        // RTF only (TextEdit, Pages): as HTML, so bold, lists and links come along.
+        if html.isEmpty, let rtf = board.data(forType: .rtf) ?? board.data(forType: .rtfd),
+           let a = NSAttributedString(rtf: rtf, documentAttributes: nil) ?? NSAttributedString(rtfd: rtf, documentAttributes: nil),
+           let data = try? a.data(from: NSRange(location: 0, length: a.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html]),
+           let converted = String(data: data, encoding: .utf8) {
+            html = converted
+        }
         guard !html.isEmpty || !plain.isEmpty else {
             if editor != nil { MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self) }
             return

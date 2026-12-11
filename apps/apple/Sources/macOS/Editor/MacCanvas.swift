@@ -1978,7 +1978,7 @@ final class MacCanvasView: NSView {
     /// Show the toolbar over the selected text of the box being edited, or hide it.
     private func updateToolbar() {
         updateBlockHandle()
-        guard let box = editing, !dragging, !linkEditorShown, menuHost?.isHidden ?? true, let rect = box.selectionBounds else {
+        guard let box = editing, !dragging, !linkEditorShown, menuHost?.isHidden ?? true, box.toolbarAllowed, let rect = box.selectionBounds else {
             hideToolbar()
             return
         }
