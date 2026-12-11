@@ -192,7 +192,7 @@ internal sealed class QuickAddDialog
             var diff = d.DayNumber - DateOnly.FromDateTime(DateTime.Now).DayNumber;
             s = diff == 0 ? "Today" : diff == 1 ? "Tomorrow" : diff == -1 ? "Yesterday" : d.ToString("ddd d MMM");
         }
-        return time is { Length: > 0 } ? s + " " + time : s;
+        return time is { Length: > 0 } ? s + " " + TaskLogic.FormatTime(time) : s;
     }
 
     private void Chip(string id, string icon, string label, bool active, Action<Button>? menu, Brush? iconBrush = null)

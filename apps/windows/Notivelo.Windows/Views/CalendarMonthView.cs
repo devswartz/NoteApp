@@ -287,7 +287,7 @@ internal sealed class CalendarMonthView : ThemedControl
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(new Border { Background = bar });
-        var text = (t.DueTime is { Length: > 0 } tm ? tm + " " : "") + (item.Title.Length == 0 ? "Untitled" : item.Title);
+        var text = (t.DueTime is { Length: > 0 } tm ? TaskLogic.FormatTime(tm) + " " : "") + (item.Title.Length == 0 ? "Untitled" : item.Title);
         var label = Ui.Text(text, 12, item.Done ? B("TextMuted") : late ? B("Danger") : B("Text"));
         label.Margin = new Thickness(6, 0, 4, 0);
         if (item.Done) label.TextDecorations = TextDecorations.Strikethrough;

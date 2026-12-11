@@ -79,11 +79,22 @@ public class TaskLogicTests
     }
 
     [Fact]
+    public void Times_in_the_locale_format()
+    {
+        static string Sp(string x) => x.Replace(' ', ' ').Replace(' ', ' ');   // ICU puts a narrow space before AM/PM
+        Assert.Equal("3:00 PM", Sp(TaskLogic.FormatTime("15:00", new System.Globalization.CultureInfo("en-US"))));
+        Assert.Equal("15:00", TaskLogic.FormatTime("15:00", new System.Globalization.CultureInfo("en-GB")));
+        Assert.Equal("9:05 AM", Sp(TaskLogic.FormatTime("09:05", new System.Globalization.CultureInfo("en-US"))));
+        Assert.Equal("", TaskLogic.FormatTime(null));
+        Assert.Equal("soon", TaskLogic.FormatTime("soon"));
+    }
+
+    [Fact]
     public void Due_dates_in_words()
     {
         var today = new DateOnly(2026, 11, 23);
         Assert.Equal("Today", TaskLogic.DueWords("2026-11-23", null, today));
-        Assert.Equal("Tomorrow 09:00", TaskLogic.DueWords("2026-11-24", "09:00", today));
+        Assert.Equal("Tomorrow " + new TimeOnly(9, 0).ToString("t"), TaskLogic.DueWords("2026-11-24", "09:00", today));
         Assert.Equal("Yesterday", TaskLogic.DueWords("2026-11-22", null, today));
         Assert.Equal(new DateOnly(2026, 11, 26).ToString("dddd"), TaskLogic.DueWords("2026-11-26", null, today));
         Assert.Equal(new DateOnly(2026, 12, 10).ToString("d MMM"), TaskLogic.DueWords("2026-12-10", null, today));

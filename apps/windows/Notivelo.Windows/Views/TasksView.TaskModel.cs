@@ -78,16 +78,19 @@ internal sealed partial class TasksView
         return sp;
     }
 
-    /// <summary>A parent's open subtasks: "▸ 3 subtasks", and their rows when opened.</summary>
+    /// <summary>A parent's subtasks (the web's subtasksUnder: finished ones too, listed last): "▸ 3 subtasks", and their rows with "done/total" when opened.</summary>
     private void Subtasks(StackPanel panel, TaskItem t)
     {
         var subs = _source.OpenSubtasks(t.Id);
         if (subs.Count == 0) return;
         var open = _openSubs.Contains(t.Id);
+        var done = subs.Count(s => s.Done);
+        var tone = done == subs.Count ? B("Success") : B("TextMuted");
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(46, 4, 0, 4), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         sp.Children.Add(new Icon(open ? "chevron-down" : "chevron-right", 12, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
         var label = subs.Count + " subtask" + (subs.Count == 1 ? "" : "s");
-        sp.Children.Add(Ui.Text(label, 12, B("TextMuted"), 500));
+        sp.Children.Add(Ui.Text(open ? $"{done}/{subs.Count}" : label, 12, tone, 500));
+        ToolTipService.SetToolTip(sp, $"{done} of {subs.Count} subtasks done · {(open ? "hide" : "show")} them");
         AutomationProperties.SetAutomationId(sp, "task-subtasks-" + t.Id);
         AutomationProperties.SetName(sp, (open ? "Hide " : "Show ") + label);
         sp.Tapped += (_, e) =>
