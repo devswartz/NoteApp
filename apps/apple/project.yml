@@ -289,4 +289,4 @@ schemes:
         NotiveloMac: all
     archive:
       config: Release
-# TestFlight trigger: Mac polish, Import PDF, find in page
+# TestFlight trigger: page task count, ink self-undo, image resize, task click cursors, Mac insert image
