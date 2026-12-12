@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.77
+
+### Changed
+- Pointing-hand cursor over task lines in select mode on the web, and a grabbing cursor while holding a task's drag handle.
+- Windows app: task circles tick on click, hand cursor over task circles and select-mode lines, open/closed hand on row grips; image resize is one undo step.
+
 ## v1.5.76
 
 ### Changed
