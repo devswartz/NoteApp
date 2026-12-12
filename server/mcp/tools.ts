@@ -506,7 +506,7 @@ export const listTasks = async (ctx: McpCtx, f: TaskFilter) => {
   // The view is read through its own (account) scope first.
   const view = f.viewId ? (await listSavedViews(ctx.userId)).find((v) => v.id === f.viewId) : undefined;
   if (f.viewId && !view) throw new HttpError(404, 'View not found (list_task_views lists the views you have)');
-  return withAccountScope(ctx.userId, (db) => (view ? listViewTasksIn(db, ctx, f, view) : listTasksIn(db, ctx, f)));
+  return withAccountScope<unknown>(ctx.userId, (db) => (view ? listViewTasksIn(db, ctx, f, view) : listTasksIn(db, ctx, f)));
 };
 
 async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTaskView) {

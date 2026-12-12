@@ -26,7 +26,7 @@ export function inBase(base: string, me: string, t = today()): (x: Task) => bool
   return () => true;
 }
 
-interface Pick {
+interface FilterPick {
   values: string[];
   not: boolean;
 }
@@ -34,7 +34,7 @@ interface Pick {
 const strings = (v: unknown, max = 50): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 200).slice(0, max) : []);
 
 /** A filter pick from JSON: {values, not}, or one value as older versions stored it ('any' = off). */
-function pickOf(raw: unknown): Pick {
+function pickOf(raw: unknown): FilterPick {
   if (typeof raw === 'string') return { values: raw === 'any' || raw.length > 200 ? [] : [raw], not: false };
   if (raw && typeof raw === 'object') {
     const r = raw as Record<string, unknown>;
@@ -93,7 +93,7 @@ export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) 
   const teamNames = new Set(team.values.filter((v) => v !== 'none').map((id) => ctx.team(id)?.name).filter((n): n is string => !!n));
   const teamNone = team.values.includes('none');
   // Any value matches (or, with "not", none does); no values: no condition.
-  const matches = (p: Pick, test: (v: string) => boolean) => !p.values.length || p.values.some(test) !== p.not;
+  const matches = (p: FilterPick, test: (v: string) => boolean) => !p.values.length || p.values.some(test) !== p.not;
   return (x) => {
     if (!base(x)) return false;
     if (status !== 'any' && x.status !== status) return false;
