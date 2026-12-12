@@ -1048,6 +1048,21 @@ final class MacCanvasView: NSView {
         }
     }
 
+    /// Follows a press on a control drawn into `box` until the button comes up: true for a click (released over the
+    /// control, `over` in the box's coordinates, without leaving it or moving more than a few points), false when the
+    /// pointer moved off it or the press became a drag. A button's behaviour (NSButton, SwiftUI's Button).
+    private func trackClick(_ box: MacBoxView, _ down: NSEvent, over: (CGPoint) -> Bool) -> Bool {
+        guard let window = box.window else { return true }
+        let start = down.locationInWindow
+        var cancelled = false
+        while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            let p = e.locationInWindow
+            if hypot(p.x - start.x, p.y - start.y) > 4 || !over(box.convert(p, from: nil)) { cancelled = true }
+            if e.type == .leftMouseUp { return !cancelled }
+        }
+        return false
+    }
+
     /// A press in a box. True when the canvas took it (start editing, move, resize, fold arrow, a link); false: the box's own
     /// text selection handles it.
     private func boxMouseDown(_ box: MacBoxView, _ event: NSEvent) -> Bool {
@@ -1075,8 +1090,10 @@ final class MacCanvasView: NSView {
             box.rerender()
             return true
         }
-        // A task's circle: ticks or unticks it.
+        // A task's circle: ticks or unticks it on the click (press and release over the circle, as the Tasks view's
+        // TaskCircle button), not on the press; moving off the circle or dragging cancels.
         if let onTaskToggle, let id = box.taskCircle(at: local) {
+            guard trackClick(box, event, over: { box.taskCircle(at: $0) == id }) else { return true }
             // Cmd- or Shift-click on the circle picks the line for the bulk bar (the web's tick-box gutter).
             if !event.modifierFlags.intersection([.command, .shift]).isEmpty, let page = MediaHub.shared.pageId {
                 NoteTasks.shared.toggle(id, page: page)
@@ -2287,9 +2304,25 @@ final class MacBlockHandle: NSView {
 
     private func point(_ e: NSEvent) -> CGPoint { superview?.convert(e.locationInWindow, from: nil) ?? .zero }
 
-    override func mouseDown(with event: NSEvent) { dragged = false; onBegan?() }
-    override func mouseDragged(with event: NSEvent) { dragged = true; onMoved?(point(event)) }
+    /// The open hand over the handle, the closed hand while the row is held and dragged (the web's `grab` / `grabbing`):
+    /// the window's cursor rects are off until the button comes up, so the boxes passed over don't put the I-beam back.
+    private func grab(_ on: Bool) {
+        if on, let window {
+            grabbedIn = window
+            window.disableCursorRects()
+            NSCursor.closedHand.set()
+        } else if !on, let window = grabbedIn {
+            grabbedIn = nil
+            window.enableCursorRects()
+            window.resetCursorRects()
+        }
+    }
+    private weak var grabbedIn: NSWindow?
+
+    override func mouseDown(with event: NSEvent) { dragged = false; grab(true); onBegan?() }
+    override func mouseDragged(with event: NSEvent) { dragged = true; NSCursor.closedHand.set(); onMoved?(point(event)) }
     override func mouseUp(with event: NSEvent) {
+        grab(false)
         if dragged { onEnded?(point(event)) } else { onClick?() }
     }
 }

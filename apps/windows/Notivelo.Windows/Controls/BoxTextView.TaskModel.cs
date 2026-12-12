@@ -56,7 +56,7 @@ internal sealed partial class BoxTextView
 
     /// <summary>Selection mode (the Task menu's "Select tasks"): a press anywhere on the line picks it or lets it go (Shift: every line from the last one
     /// toggled, in page order); the title doesn't open, the tick doesn't complete, the chips don't open (they stop taking the pointer). The press never reaches
-    /// the box, so no caret goes into the line and nothing of it is selected; the pointer is the arrow (UpdateCursor).</summary>
+    /// the box, so no caret goes into the line and nothing of it is selected; the pointer is the hand (UpdateCursor).</summary>
     private void TaskSelectRow(Grid row, string taskId)
     {
         if (!NoteTasks.SelectMode(PageId) || PageId is not { } page) return;

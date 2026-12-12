@@ -127,4 +127,10 @@ internal sealed class CursorGrid : Grid
     {
         set { try { ProtectedCursor = value is { } s ? InputSystemCursor.Create(s) : null; } catch (Exception) { } }
     }
+
+    /// <summary>A cursor that isn't a system shape (the move grip's open and closed hand, <see cref="GrabCursors"/>).</summary>
+    public InputCursor? Cursor { set { try { ProtectedCursor = value; } catch (Exception) { } } }
+
+    /// <summary>The XamlRoot's rasterization scale (1 before the grid is shown).</summary>
+    public double Scale => XamlRoot?.RasterizationScale ?? 1;
 }

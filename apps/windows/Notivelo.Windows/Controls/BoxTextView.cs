@@ -675,8 +675,10 @@ internal sealed partial class BoxTextView : UserControl
         // the circle ticks the task (written through the core's update_task); the date, flag and avatar open their menus in place; only the open icon
         // opens the detail sheet (Devon's task-row spec, 2026-12-10)
         var taskId = t.Id; var wasDone = t.Done;
-        var circle = new Button
+        // the pointing hand over it (the web's cursor: pointer); it ticks on the click (press and release over it), never on the press
+        var circle = new CursorButton
         {
+            Cursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand),
             Style = (Style)Application.Current.Resources["GhostButtonStyle"], Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 1, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done),
         };

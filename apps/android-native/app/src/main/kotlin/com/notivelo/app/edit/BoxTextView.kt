@@ -783,9 +783,19 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return line.line.taskId
     }
 
-    /** Select mode: the hand over task lines (a mouse), showing they can be picked, not a text cursor. */
+    /** A task line's circle is under (x, y) (view px): the part of the line a tap ticks (`taskTapAt`). */
+    private fun taskCircleAt(x: Float, y: Float): Boolean {
+        val ly = y - padY
+        val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return false
+        return x - padX - line.x >= 0f && TaskLines.hit(x - padX - line.x, d) == TaskLines.Hit.Circle
+    }
+
+    /** Select mode: the hand over task lines (a mouse), showing they can be picked, not a text cursor. Otherwise the hand over a
+     * task's circle (a button: a click ticks it; the web's cursor: pointer). */
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? {
-        if (env.selecting && taskLineAt(event.getX(pointerIndex), event.getY(pointerIndex)) != null) {
+        val x = event.getX(pointerIndex)
+        val y = event.getY(pointerIndex)
+        if ((env.selecting && taskLineAt(x, y) != null) || (onToggleTask != null && taskCircleAt(x, y))) {
             return android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_HAND)
         }
         return super.onResolvePointerIcon(event, pointerIndex)
