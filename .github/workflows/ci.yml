@@ -1,30 +1,31 @@
 name: CI
 
-# What runs when:
-#   pull_request   check ∥ docker ∥ e2e (4 shards in parallel) -> "e2e" summary. Nothing is published.
-#                  A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see `changes`) skips all
-#                  three; skipped jobs count as passed for the required checks.
-#   push to main   check ∥ docker -> publish :staging -> verify deploy. No e2e: the pull request that produced
-#                  the merge just ran it, so it would only repeat it.
-#   push of a tag  docker -> publish :prod -> verify deploy. No check and no e2e: a release tag points at a commit
-#                  main has already tested (and its docker build still has to pass before anything is published).
-#                  Only a tag pushed BY HAND gets here: release.yml (the normal way to release) promotes main's image
-#                  instead, and the tag it pushes with GITHUB_TOKEN starts no workflow.
+# What runs when (docs/ci/test-policy.md: slow suites only on demand or on release runs):
+#   pull_request       check ∥ check-pg ∥ docker, plus an instant "e2e" status (no Playwright: see below). Nothing is
+#                      published. A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see
+#                      `changes`) skips check, check-pg and docker; skipped jobs count as passed for the required checks.
+#   push to main       check ∥ check-pg ∥ docker -> publish :staging -> verify deploy. No e2e.
+#   workflow_dispatch  everything that can test: check ∥ check-pg ∥ docker ∥ e2e (e2e.yml, four shards). Nothing is
+#                      published. On demand: gh workflow run ci.yml --ref <branch>  (e2e alone: gh workflow run e2e.yml --ref <branch>)
+#   push of a tag      docker ∥ e2e -> publish :prod -> verify deploy. No check (main already ran it for that commit).
+#                      Only a tag pushed BY HAND gets here (the fallback release): release.yml (the normal way to release)
+#                      runs e2e itself and promotes main's image, and the tag it pushes with GITHUB_TOKEN starts no workflow.
 on:
   pull_request:
   push:
     branches: [main]
     tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's run in progress. Pushes to main and
+# A new push to a PR cancels that PR's run in progress (manual runs: per ref). Pushes to main and
 # tags never cancel each other (each one may publish an image). A tag and the main
 # commit it points at share a group, so the tag run waits for main's (now short) run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   # Does this pull request change anything but documentation? (Pushes: always "yes".) Docs-only = every changed file is
@@ -178,123 +179,57 @@ jobs:
           docker run --rm noteapp:ci sh -c 'mkdir -p /tmp/x && DB_FILE=/tmp/x/a.db node --import tsx --input-type=module -e "await import(\"./server/db.ts\")" && node scripts/pg-cutover/cutover.mjs snapshot --from /tmp/x/a.db --to /tmp/x/snap.db'
 
   # ---------------------------------------------------------------------------
-  # E2E — the Playwright suite (tests/e2e/), pull requests only, in four shards that run in
-  # parallel with `check` (it builds the app itself: playwright.config.ts' webServer runs
-  # `npm run build && npm start`, so it doesn't wait for `check`). The "e2e" job below is the
-  # one status to require: it passes only if every shard did. Four shards (two workers each) keep the slowest one near
-  # `check`'s length; with two, e2e was the PR's critical path (about 4 of its 5 minutes).
+  # E2E: the Playwright suite (tests/e2e/) lives in e2e.yml (four shards + one summary). Slow, so it runs only on
+  # workflow_dispatch and on release runs (a tag pushed by hand here; release.yml calls it for normal releases).
+  # FUTURE (BDD): when .github/workflows/bdd.yml (on: workflow_call) exists, add next to this job
+  #   bdd:
+  #     needs: changes
+  #     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+  #     uses: ./.github/workflows/bdd.yml
+  # and `needs: bdd` (result 'success' on tags) on `publish` below, like e2e-suite.
   # ---------------------------------------------------------------------------
-  e2e-shards:
-    name: e2e shard ${{ matrix.shard }}
+  e2e-suite:
+    name: e2e suite
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false # let the other shard finish: a failure in one shouldn't hide the other's
-      matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
-    steps:
-      - uses: actions/checkout@v4
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    uses: ./.github/workflows/e2e.yml
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci --no-audit --no-fund
-
-      # 'playwright install --with-deps' hung for 20 minutes several times on the Ubuntu apt
-      # mirror. GitHub's Ubuntu runners already ship Chrome and the libraries it needs, so only
-      # the browser is downloaded (from Playwright's CDN, cached per version). The system packages
-      # are installed only if Chromium then fails to launch, and every download is time-limited.
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-
-      - name: Install Chromium (browser only)
-        timeout-minutes: 10
-        run: |
-          for attempt in 1 2 3; do
-            if timeout 180 npx playwright install chromium; then exit 0; fi
-            echo "::warning::Chromium download attempt $attempt failed or timed out; retrying"
-            sleep 5
-          done
-          exit 1
-
-      - name: Check Chromium launches (install system packages only if needed)
-        timeout-minutes: 12
-        run: |
-          probe='require("@playwright/test").chromium.launch().then(b => b.close())'
-          if node -e "$probe"; then exit 0; fi
-          echo "::warning::Chromium needs system packages on this runner; installing them"
-          for attempt in 1 2; do
-            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
-            echo "::warning::install-deps attempt $attempt failed or timed out"
-          done
-          exit 1
-
-      # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
-      - id: e2e
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
-        run: npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,github,json
-
-      # A test that failed and then passed on its retry (retries: 1 in CI) is "flaky": the shard stays green, but it is
-      # named in the job summary and as a warning, and its report (with the failed try's trace) is kept, so it gets fixed.
-      - name: Flaky tests
-        id: flaky
-        if: always() && steps.e2e.outcome != 'skipped'
-        run: node tests/e2e/flaky-summary.mjs e2e-results.json
-
-      - name: Upload Playwright report
-        if: failure() || steps.flaky.outputs.flaky == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          # Artifact names can't contain "/": one report per shard.
-          name: playwright-report-shard-${{ strategy.job-index }}
-          path: |
-            playwright-report/
-            e2e-results.json
-          retention-days: 7
-
-  # The single "e2e" status (what branch protection can require): green only if every shard passed, or if the shards
-  # were skipped because the pull request changes only documentation.
+  # The single "e2e" status that branch protection requires. On pull requests it passes at once (e2e runs on demand and
+  # on releases only), so the ruleset needs no change; on dispatch and tag runs it reports the suite's result.
   e2e:
     name: e2e
-    needs: [changes, e2e-shards]
-    if: always() && github.event_name == 'pull_request'
+    needs: [changes, e2e-suite]
+    if: always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: All shards passed
+      - name: e2e result
+        env:
+          BRANCH: ${{ github.head_ref }} # via env, never ${{ }} inside the script: a branch name is untrusted input
         run: |
-          if [ "${{ needs.changes.outputs.code }}" = "false" ] && [ "${{ needs.e2e-shards.result }}" = "skipped" ]; then
-            echo "Docs-only pull request: e2e skipped"; exit 0
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "e2e does not run on pull requests (docs/ci/test-policy.md). On demand: gh workflow run e2e.yml --ref $BRANCH"
+            echo "e2e not run on pull requests: it runs on demand (\`gh workflow run e2e.yml --ref <branch>\`) and gates every release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          if [ "${{ needs.e2e-shards.result }}" != "success" ]; then
-            echo "::error::e2e shards: ${{ needs.e2e-shards.result }}"
+          if [ "${{ needs.e2e-suite.result }}" != "success" ]; then
+            echo "::error::e2e suite: ${{ needs.e2e-suite.result }}"
             exit 1
           fi
 
   # Publishes to GHCR only after the checks passed. main -> :staging + :sha-<short>;
   # tag vX.Y.Z -> :vX.Y.Z + :prod. See .github/workflows/publish.yml.
   # On a tag `check` and `check-pg` are skipped on purpose (main tested that commit), so skipped counts as passed there only;
-  # on main it must have succeeded. There is no e2e on pushes.
+  # on main they must have succeeded. On a tag the e2e suite must have passed (release gate); on main it doesn't run.
   publish:
     name: publish
-    needs: [check, check-pg, docker]
+    needs: [check, check-pg, docker, e2e-suite]
     if: >-
       github.event_name == 'push' && !cancelled() &&
       needs.docker.result == 'success' &&
       (needs.check.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check.result == 'skipped')) &&
-      (needs.check-pg.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check-pg.result == 'skipped'))
+      (needs.check-pg.result == 'success' || (startsWith(github.ref, 'refs/tags/v') && needs.check-pg.result == 'skipped')) &&
+      (!startsWith(github.ref, 'refs/tags/v') || needs.e2e-suite.result == 'success')
     permissions:
       contents: read
       packages: write

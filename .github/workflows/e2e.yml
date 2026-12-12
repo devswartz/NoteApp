@@ -1,0 +1,122 @@
+name: E2E
+
+# The Playwright suite (tests/e2e/, playwright.config.ts) in four parallel shards, plus one "e2e" summary status.
+# Slow, so it does NOT run on ordinary pushes or pull requests (docs/ci/test-policy.md). It runs:
+#   - on demand:      gh workflow run e2e.yml --ref <branch>      (or the whole CI: gh workflow run ci.yml --ref <branch>)
+#   - on a release:   release.yml calls it for the release commit; `promote` needs it, so a failure stops the release.
+#   - on a tag pushed by hand (fallback release): ci.yml calls it; `publish` needs it.
+# It builds the app itself (playwright.config.ts' webServer runs `npm run build && npm start`).
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit or ref to test (default: the calling run''s commit)'
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit or ref to test (default: the branch it is run on)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # Four shards (two workers each) keep the slowest one near `check`'s length.
+  e2e-shards:
+    name: e2e shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false # let the other shards finish: a failure in one shouldn't hide the others'
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # 'playwright install --with-deps' hung for 20 minutes several times on the Ubuntu apt
+      # mirror. GitHub's Ubuntu runners already ship Chrome and the libraries it needs, so only
+      # the browser is downloaded (from Playwright's CDN, cached per version). The system packages
+      # are installed only if Chromium then fails to launch, and every download is time-limited.
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+
+      - name: Install Chromium (browser only)
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 180 npx playwright install chromium; then exit 0; fi
+            echo "::warning::Chromium download attempt $attempt failed or timed out; retrying"
+            sleep 5
+          done
+          exit 1
+
+      - name: Check Chromium launches (install system packages only if needed)
+        timeout-minutes: 12
+        run: |
+          probe='require("@playwright/test").chromium.launch().then(b => b.close())'
+          if node -e "$probe"; then exit 0; fi
+          echo "::warning::Chromium needs system packages on this runner; installing them"
+          for attempt in 1 2; do
+            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
+            echo "::warning::install-deps attempt $attempt failed or timed out"
+          done
+          exit 1
+
+      # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
+      - id: e2e
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
+        run: npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,github,json
+
+      # A test that failed and then passed on its retry (retries: 1 in CI) is "flaky": the shard stays green, but it is
+      # named in the job summary and as a warning, and its report (with the failed try's trace) is kept, so it gets fixed.
+      - name: Flaky tests
+        id: flaky
+        if: always() && steps.e2e.outcome != 'skipped'
+        run: node tests/e2e/flaky-summary.mjs e2e-results.json
+
+      - name: Upload Playwright report
+        if: failure() || steps.flaky.outputs.flaky == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          # Artifact names can't contain "/": one report per shard.
+          name: playwright-report-shard-${{ strategy.job-index }}
+          path: |
+            playwright-report/
+            e2e-results.json
+          retention-days: 7
+
+  # One status: green only if every shard passed.
+  e2e:
+    name: e2e
+    needs: e2e-shards
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All shards passed
+        run: |
+          if [ "${{ needs.e2e-shards.result }}" != "success" ]; then
+            echo "::error::e2e shards: ${{ needs.e2e-shards.result }}"
+            exit 1
+          fi
+          echo "### e2e: all four shards passed" >> "$GITHUB_STEP_SUMMARY"

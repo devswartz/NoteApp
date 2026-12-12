@@ -9,6 +9,9 @@
 #
 # The PR must carry the version bump and CHANGELOG section (node scripts/release-prep.mjs patch). Merging needs the
 # owner's OK like any merge; this never bypasses the ruleset (no --admin).
+# Tests (docs/ci/test-policy.md): the PR's required checks are the fast ones (build, typecheck, unit tests, lint); the slow
+# suites (Playwright e2e) run inside the Release run, and its promote job needs them: a failure stops the release before
+# anything is tagged or promoted. This script follows that run and prints the result of each job, the e2e gate first.
 set -euo pipefail
 
 pr=""; targets=auto; store=false; watch=1
@@ -17,7 +20,7 @@ while [ $# -gt 0 ]; do
     --targets|--apps) targets="$2"; shift 2 ;;
     --store) store=true; shift ;;
     --no-watch) watch=0; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) pr="$1"; shift ;;
   esac
 done
@@ -49,6 +52,30 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 echo "Release run: $(gh run view "$id" --json url -q .url)"
-[ "$watch" = 1 ] && gh run watch "$id" --exit-status --interval 10
+if [ "$watch" != 1 ]; then
+  echo "Not following it (--no-watch). The e2e gate still applies: promote only runs if e2e passes."
+  exit 0
+fi
+rc=0
+gh run watch "$id" --exit-status --interval 10 || rc=$?
+
+# Per-job results. Jobs of the called e2e workflow are named "e2e / e2e shard 1/4", ..., "e2e / e2e".
+jobs=$(gh run view "$id" --json jobs -q '.jobs[] | "\(.conclusion // .status)\t\(.name)"')
+gate='$2 ~ /^(e2e|bdd)( |$)/'
+echo
+echo "Release gate (slow test suites):"
+printf '%s\n' "$jobs" | awk -F'\t' "$gate"' {printf "  %-10s %s\n", $1, $2}'
+echo "Release jobs:"
+printf '%s\n' "$jobs" | awk -F'\t' '!('"$gate"') {printf "  %-10s %s\n", $1, $2}'
+if [ "$rc" != 0 ]; then
+  if printf '%s\n' "$jobs" | awk -F'\t' "$gate"' && $1 != "success" {f=1} END {exit !f}'; then
+    echo "RELEASE STOPPED: the test gate failed, so nothing was tagged or promoted (prod unchanged)." >&2
+    echo "  Failed tests: gh run view $id --log-failed   (Playwright reports: artifacts playwright-report-shard-*)" >&2
+    echo "  After a fix is merged, run scripts/release.sh again (the version was not tagged, so it can stay)." >&2
+  else
+    echo "Release run failed (see the jobs above): gh run view $id --log-failed" >&2
+  fi
+  exit "$rc"
+fi
 # The builds, store submissions and publishing continue in "Release results" (release-finish.yml), linked in the run summary.
 echo "Builds and results: $(gh run list --workflow release-finish.yml --limit 1 --json url -q '.[0].url')"
