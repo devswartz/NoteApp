@@ -40,10 +40,12 @@ jobs:
   # ---------------------------------------------------------------------------
   # E2E / screenshots: the Flow Playwright spec (tests/e2e/62-flow.spec.ts) against the production build, seeded
   # with the demo graph (scripts/flow-seed.ts). Its screenshots are uploaded as the `flow-screenshots` artifact.
-  # Same Chromium steps as ci.yml's `e2e-shards`.
+  # Same Chromium steps as e2e.yml's `e2e-shards`. Slow, so on demand only (docs/ci/test-policy.md):
+  #   gh workflow run flow-ci.yml --ref feat/flow
   # ---------------------------------------------------------------------------
   e2e-flow:
     name: e2e-flow
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

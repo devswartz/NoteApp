@@ -3,8 +3,9 @@
 #   gh workflow run release.yml                      # releases main's HEAD as v<package.json version>
 #   gh workflow run release.yml -f store=true        # ... and submits to the App Store and the Microsoft Store
 #
-# It promotes the image main's CI already built and tested (:sha-<short>, the same digest as :staging) to :vX.Y.Z and
-# :prod. Nothing is rebuilt and no check runs again. Then it tags the commit, writes the GitHub release from CHANGELOG.md,
+# It runs the slow test suites for the release commit first (the Playwright e2e suite, e2e.yml; docs/ci/test-policy.md:
+# they don't run on ordinary pushes or pull requests), and only if they pass promotes the image main's CI already built and
+# checked (:sha-<short>, the same digest as :staging) to :vX.Y.Z and :prod. Nothing is rebuilt. Then it tags the commit, writes the GitHub release from CHANGELOG.md,
 # and starts only the builds of the targets that changed (scripts/release-plan.mjs, each target on its own):
 #   windows  desktop.yml        native Windows installer + portable + auto-update (and the Tauri bundles)
 #   apple    apple-release.yml  native iPhone/iPad + Mac to TestFlight at the release version
@@ -138,10 +139,27 @@ jobs:
           path: ${{ runner.temp }}/notes.md
           retention-days: 7
 
+  # The release gate: the full slow-suite set for the release commit (docs/ci/test-policy.md). promote needs it, so a failed
+  # suite stops the release before anything is tagged or promoted. Runs while main's CI is still publishing the image.
+  e2e:
+    name: e2e
+    needs: plan
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  # FUTURE (BDD): when .github/workflows/bdd.yml (on: workflow_call) exists, add here
+  #   bdd:
+  #     needs: plan
+  #     uses: ./.github/workflows/bdd.yml
+  #     with:
+  #       ref: ${{ needs.plan.outputs.sha }}
+  # and add `bdd` to promote's needs below: needs: [plan, e2e, bdd]
+
   # Retag the image main's CI built for this commit. Same digest as :staging; no rebuild.
   promote:
     name: promote image
-    needs: plan
+    needs: [plan, e2e] # FUTURE: needs: [plan, e2e, bdd]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

@@ -27,9 +27,11 @@ scripts/release.sh <PR number>            # ordinary release: web + whatever cha
 scripts/release.sh <PR number> --store    # STORE release: also App Store (iOS + Mac) and Microsoft Store
 ```
 
-`scripts/release.sh` waits for the PR's required checks (`check`, `docker`, `e2e`), merges it (a normal merge: the
-ruleset applies, never `--admin`), starts the **Release** workflow (`.github/workflows/release.yml`) for the merge commit
-and follows it. `scripts/release.sh` with no PR releases `main`'s HEAD. Options: `--store`, `--targets
+`scripts/release.sh` waits for the PR's required checks (`check`, `docker`, `e2e`; on pull requests these are the fast
+checks only, `e2e` passes at once), merges it (a normal merge: the ruleset applies, never `--admin`), starts the **Release**
+workflow (`.github/workflows/release.yml`) for the merge commit and follows it. The Release run runs the full Playwright e2e
+suite first and only promotes if it passes; the script prints each job's result and says `RELEASE STOPPED` if the tests
+failed. **Test policy** (what runs on push/PR, on demand and on releases): `docs/ci/test-policy.md`. `scripts/release.sh` with no PR releases `main`'s HEAD. Options: `--store`, `--targets
 auto|all|none|web,windows,apple,android` (override the automatic choice), `--no-watch`.
 Without the script: merge, then `gh workflow run release.yml -f store=false` (optional `-f sha=<commit> -f targets=...`).
 
@@ -82,15 +84,17 @@ by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`
 
 1. **plan**: reads the version from `package.json` at the commit, refuses if `vX.Y.Z` already exists on another commit
    or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and decides the targets (above).
-2. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
-   copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt or
-   re-tested: prod runs exactly the image staging ran.
-3. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes:
+2. **e2e** (the release gate): runs the Playwright suite (`e2e.yml`, four shards) on the release commit, in parallel with
+   the wait below. Nothing after it runs unless it passes (`docs/ci/test-policy.md`).
+3. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
+   copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt:
+   prod runs exactly the image staging ran.
+4. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes:
    a **draft** when Windows or Android builds (they upload into it), otherwise published at once, not marked Latest.
-4. **start builds**: dispatches `desktop.yml`, `apple-release.yml` and `mobile.yml` on the tag for the planned targets,
+5. **start builds**: dispatches `desktop.yml`, `apple-release.yml` and `mobile.yml` on the tag for the planned targets,
    pinned to the native commit (and with the store inputs on a store release).
-5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
-6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
+6. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
+7. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
    run ids, so this run ends in minutes and the next release isn't held up. That run (`scripts/release-finish.sh`) follows the
    builds for up to 5 hours; once the installers are in, **publishes the release as
    Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
@@ -111,7 +115,7 @@ From the merge; the targets run in parallel after the ~5 minutes of plan + promo
 
 | Target | Time | Measured on |
 |---|---|---|
-| Web / server (prod) | ~5–6 min (main CI ~3.5, promote <1, homelab pickup ≤1) | v1.5.17 and later |
+| Web / server (prod) | ~6–8 min (e2e gate ~4–5 in parallel with main CI ~3.5, promote <1, homelab pickup ≤1) | v1.5.17 and later, plus the e2e gate |
 | Windows (installer, portable, Tauri bundles, auto-update) | ~15 min after the start (native installer ~14, draft ~1) | desktop.yml v1.5.32 |
 | Microsoft Store (store releases) | +~15 min for the Store package, then the commit reaches PreProcessing in minutes; certification hours to 3 days | desktop.yml / microsoft-store.yml |
 | Apple TestFlight (iOS + Mac) | ~30–55 min (xcode-27 runner queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08 |
@@ -119,7 +123,7 @@ From the merge; the targets run in parallel after the ~5 minutes of plan + promo
 | Android | ~10 min | mobile.yml |
 | Website downloads | the homelab's sync after the release is published as Latest (= when Windows/Android finished) | — |
 
-A web-only release is done in ~6 minutes; a release with Windows ~20 minutes; with Apple ~35–60 minutes to TestFlight.
+A web-only release is done in ~6–8 minutes; a release with Windows ~20 minutes; with Apple ~35–60 minutes to TestFlight.
 
 ### Website downloads
 
@@ -140,7 +144,7 @@ git fetch origin main
 git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
 git push origin v1.2.3
 ```
-CI then rebuilds the image for the tag (`docker` -> `publish` -> `verify deploy`) and the tag-triggered workflows run
+CI then rebuilds the image for the tag and runs the e2e suite (`docker` ∥ `e2e` -> `publish` -> `verify deploy`) and the tag-triggered workflows run
 (`desktop.yml`: installers + an uncommitted Microsoft Store draft; `mobile.yml`: Android). Apple builds, store submissions,
 publishing and the `native-*` records are NOT done on this path: start `apple-release.yml` by hand and publish the draft.
 
@@ -149,9 +153,10 @@ Merge a PR into `main`. CI publishes `:staging`, and the homelab timer (`noteapp
 Check: `curl -s https://staging.notiveloapp.com/api/health`.
 
 ### Pull requests: what CI runs
-`check` ∥ `docker` ∥ `e2e` (four Playwright shards). A docs-only PR (only `docs/`, `site/`, `deploy/` or Markdown
-outside the app's folders) skips all three; skipped counts as passed for the required checks. Rust, Mobile and the
-site have their own path-filtered workflows.
+`check` ∥ `check (postgres)` ∥ `docker`, and an `e2e` status that passes at once: the Playwright suite runs only on demand
+(`gh workflow run e2e.yml --ref <branch>`) and on release runs (`docs/ci/test-policy.md`). A docs-only PR (only `docs/`,
+`site/`, `deploy/` or Markdown outside the app's folders) skips the checks; skipped counts as passed for the required
+checks. Rust, Mobile and the site have their own path-filtered workflows.
 
 ### After the release
 - Prod: `curl -s https://app.notiveloapp.com/api/health` (the Release run's **verify prod** job does this).
