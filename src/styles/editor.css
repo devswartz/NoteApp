@@ -559,11 +559,11 @@
 /* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line looks selectable and the only
    thing a click or tap does is pick or unpick the line (TaskRef.tsx); nothing in it (title, tick, chips, buttons) takes
    the press, and there is no select box: a picked line shows the accent wash, its round tick stays a round tick. */
-/* Every line is a selectable card: a rounded 2px accent outline, the plain arrow cursor, nothing inside it reacts (the
-   click lands on the line, which toggles it). Cut lines keep their fade with a lighter outline. */
-.task-ref.is-select-mode > .task-ref-inner { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; cursor: default; }
+/* Every line is a selectable card: a rounded 2px accent outline, the pointing-hand cursor (a click picks it), nothing inside
+   it reacts (the click lands on the line, which toggles it). Cut lines keep their fade with a lighter outline. */
+.task-ref.is-select-mode > .task-ref-inner { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; cursor: pointer; }
 .task-ref.is-select-mode + .task-ref.is-select-mode > .task-ref-inner { margin-top: 3px; }
-.task-ref.is-select-mode > .task-ref-inner * { cursor: default !important; pointer-events: none; }
+.task-ref.is-select-mode > .task-ref-inner * { cursor: pointer !important; pointer-events: none; }
 .task-ref.is-select-mode.is-cut > .task-ref-inner { outline: 2px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
 /* Nothing appears on hover either: no empty due/priority/assignee chips, no block drag handle. */
 .task-ref.is-select-mode > .task-ref-inner :is(.chip-empty, .avatar-btn-empty) { opacity: 0 !important; }

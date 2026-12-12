@@ -1241,6 +1241,7 @@ body.is-resizing .sidebar { transition: none; }
   padding: 2px;
 }
 .task-ref-inner:hover > .drag-handle { opacity: 0.7; }
+.drag-handle:active { cursor: grabbing; }
 .task-ref-title {
   flex: 1;
   min-width: 0;
