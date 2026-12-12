@@ -120,13 +120,13 @@ impl Fake {
                 db.tasks.push(t.clone());
                 ok(t)
             }
-            ("GET", ["workspaces", ws, "members"]) => ok(match *ws {
+            ("GET", ["workspaces", ws, "members"]) => ok(json!({ "members": (match *ws {
                 "w1" => json!([{ "id": "u1", "name": "Ann", "email": "ann@x.y", "color": "#111", "role": "owner" }]),
                 _ => json!([
                     { "id": "u1", "name": "Ann", "email": "ann@x.y", "color": "#111", "role": "member" },
                     { "id": "u2", "name": "Bob Stone", "email": "bob@x.y", "color": "#222", "role": "member" }
                 ]),
-            }),
+            }) })),
             ("GET", ["workspaces", ws, "tags"]) => ok(match *ws {
                 "w1" => json!([{ "id": "tg1", "name": "Waiting", "color": "#aaa" },
                                { "id": "tg2", "name": "Home", "color": "#bbb" }]),
