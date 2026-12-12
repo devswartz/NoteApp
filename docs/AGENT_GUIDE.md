@@ -2,6 +2,10 @@
 
 Read this, then `PLAN.md`, then `ARCHITECTURE.md` (once it exists) before writing code.
 
+**CI tests:** pushes and PRs run only fast build, unit and lint checks; slow UI/emulator/look suites run only on demand
+(`gh workflow run <file> --ref <branch>`, input `run_ui_tests`) or on release runs (`[testflight]`), which gate the upload.
+`[checks]`, `[looks]` and `[uitests]` no longer do anything. Details: `docs/ci/test-policy.md`.
+
 ## How the team works
 - A **manager session** coordinates. It splits work, reviews PRs and merges them into `main`. You are a **worker** that owns one area (see `PLAN.md` §6 and your kickoff prompt).
 - **`main`** is the integration branch, and CI must stay green on it. Work on your own branch (`feat/<area>`) and land work through **PRs into `main`**.

@@ -1,19 +1,21 @@
 name: Apple native
-# The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Every push to a rewrite branch that touches them runs
-# job `apple` only: the core, the iPad/iPhone simulator build and the Mac build, plus the TestFlight upload on request. No screenshot
-# or UI test runs by default. The built core (target/apple/NotiveloCore) is cached by a hash of crates/, Cargo.* and the
-# toolchain, so a Swift-only change skips the Rust build.
-# The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
-#   - the head commit message contains [looks], or
-#   - it is run by hand with "looks" ticked.
-# A commit with [uitests] runs the same job with only the UI and unit tests (scripts/scroll-test.sh; about 30 min): no Mac build,
-# Mac screenshots, look side-by-sides or typing shots.
-# It runs in parallel, is never a dependency of `apple`, and TestFlight never waits for it.
-# The old [checks] tag no longer starts it: it now means the same as a plain push (job `apple`; the build always runs).
+# The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Test policy: docs/ci/test-policy.md.
+# Every push to a rewrite branch that touches them runs job `apple` only: the core, the iPad/iPhone simulator build and the Mac
+# build. No screenshot or UI test runs on an ordinary push. The built core (target/apple/NotiveloCore) is cached by a hash of
+# crates/, Cargo.* and the toolchain, so a Swift-only change skips the Rust build.
+# The slow job `checks` (XCUITests incl. the scroll test; Mac screenshots, look side-by-sides, iPad typing shots; about 90-115 min)
+# runs ONLY
+#   - on demand: run by hand (workflow_dispatch) with run_ui_tests ticked (the default). Untick `looks` for the UI tests alone
+#     (scripts/scroll-test.sh, about 30 min, no Mac build or screenshots);
+#   - on a release run (always the full set): a pushed head commit with [testflight], or a manual run with testflight ticked.
+# On a release run job `apple` (which does the TestFlight upload) needs `checks` and is skipped if it fails: the upload is gated
+# on the slow suites. On other runs `apple` still builds after `checks`, whatever its result, and uploads nothing.
+# The old [checks], [looks] and [uitests] commit tags no longer start anything (docs/ci/test-policy.md).
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
-# A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md).
+# A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md);
+# that is an artifact for screenshots, not a release, so it does not start `checks`.
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
 on:
   workflow_dispatch:
@@ -22,10 +24,14 @@ on:
         description: Upload the iPad/iPhone build to TestFlight as 1.99.x
         type: boolean
         default: false
-      looks:
-        description: Also run the slow look/scroll/screenshot checks (job checks, about 90 min)
+      run_ui_tests:
+        description: Run the slow checks job (UI tests; with "looks" also the screenshots and side-by-sides). Forced on when testflight is ticked
         type: boolean
-        default: false
+        default: true
+      looks:
+        description: With run_ui_tests, also the Mac/iPad screenshots and look side-by-sides (about 90 min; off = UI tests only, about 30 min)
+        type: boolean
+        default: true
   push:
     branches: ['rewrite/**']
     paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
@@ -51,8 +57,19 @@ env:
 jobs:
   apple:
     name: apple (iPad/iPhone + Mac build; TestFlight on request)
+    # Release gate: on a release run (TestFlight upload) this job runs only if `checks` succeeded. On any other run `checks` is
+    # skipped (ordinary push) or optional (manual run without testflight), and the build runs regardless. Waiting for `checks`
+    # also keeps to one macOS job at a time (NOTES.md: parallel Apple jobs get dropped).
+    # BDD hook: when the reusable .github/workflows/bdd.yml (workflow_call) exists, add a job `bdd: uses: ./.github/workflows/bdd.yml`
+    # and make this `needs: [checks, bdd]`, with `&& needs.bdd.result == 'success'` after `needs.checks.result == 'success'` below.
+    needs: checks
+    if: >-
+      ${{ !cancelled() && (
+        !((github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]'))) ||
+        needs.checks.result == 'success'
+      ) }}
     runs-on: xcode-27
-    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in the optional parallel `checks` job
+    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in `checks` (before this job)
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
@@ -456,19 +473,22 @@ jobs:
         if: env.HAS_ASC != 'true' && env.UPLOAD == 'true'
         run: echo "::notice::App Store Connect secrets are not set; skipped the TestFlight upload."
 
-  # The checks (look side-by-sides, Mac screenshots, scroll test, iPad typing shots): a SEPARATE job that runs in parallel with the
-  # build + TestFlight job above and is NOT a dependency of it, so a TestFlight upload never waits on slow screenshots. It builds
-  # the iPad/iPhone simulator app and the Mac app itself (same Xcode and runner setup as above), because the jobs do not share a
-  # machine. Only for commits with [looks], or by hand with looks=true.
+  # The checks (UI tests incl. the scroll test, look side-by-sides, Mac screenshots, iPad typing shots): a SEPARATE job that builds the
+  # iPad/iPhone simulator app and the Mac app itself (same Xcode and runner setup as above). It runs first; job `apple` waits for it
+  # and, on a release run, only uploads if it succeeded. Runs only by hand (run_ui_tests, default on) or on a release run
+  # ([testflight] push or testflight ticked); never on an ordinary push. docs/ci/test-policy.md.
   checks:
-    name: checks (look, scroll test, typing and Mac screenshots)
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.looks) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[looks]') || contains(github.event.head_commit.message, '[uitests]'))) }}
+    name: checks (UI tests, look, scroll test, typing and Mac screenshots)
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && (inputs.run_ui_tests || inputs.testflight)) ||
+          (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
     runs-on: xcode-27
     timeout-minutes: 150 # the slow image takes ~115 min for these steps
     env:
       CHECKS: 'true'
-      # 'false' for a [uitests] commit (without [looks]): the Mac build and the screenshot steps are skipped.
-      SHOTS: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[looks]')) && 'true' || 'false' }}
+      # 'false' only for a manual run with run_ui_tests on, looks off and testflight off: UI tests alone (no Mac build, no screenshots).
+      # A release run always gets the full set.
+      SHOTS: ${{ (github.event_name == 'push' || inputs.looks || inputs.testflight) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -560,8 +580,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # Checks (about 25 min), only for commits with [looks] or by hand with looks=true (when chasing a visual bug): the look side-by-sides,
-      # the scroll XCUITest and the typing screenshots. Every push gets the build gate above (core, iPad/iPhone, Mac).
+      # Checks (about 25 min): the look side-by-sides, the scroll XCUITest and the typing screenshots (by hand, or on a release run).
+      # Every push gets the build gate in job `apple` (core, iPad/iPhone, Mac).
       # The look step (docs/rewrite/LOOK.md): the native app in the states of docs/rewrite/look/reference/ at the same
       # viewports (iPad 820×1180 pt portrait and landscape, iPhone 390×844 pt), and side-by-side pictures (reference | native).
       # Artifacts "look-side-by-side" and "look-native". Corpus mode only: no network, no credentials.
@@ -586,7 +606,7 @@ jobs:
           retention-days: 14
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
-      # view or gesture recognizer fails). This step fails the checks job only (TestFlight is in the other job).
+      # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
         timeout-minutes: 35
