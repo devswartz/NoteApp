@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.78
+
+### Changed
+- Tasks view across all workspaces with a List/Calendar toggle (the separate Calendar tab is gone), backed by user-owned saved views (migration 037, new /saved-views API).
+- AI connector: list_task_views, and list_tasks accepts a view_id (#307).
+
 ## v1.5.77
 
 ### Changed
