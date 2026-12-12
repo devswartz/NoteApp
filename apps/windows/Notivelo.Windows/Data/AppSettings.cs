@@ -43,6 +43,9 @@ internal static class AppSettings
         public bool FullWidth { get; set; }
         /// <summary>Appearance › "Show pages in a separate panel" turned off (it is on by default).</summary>
         public bool NoPagesPanel { get; set; }
+        /// <summary>The notes sidebar's and the pages panel's widths, dragged on their right edge (the web's sidebarState width / pagesWidth); null: the default.</summary>
+        public double? SidebarWidth { get; set; }
+        public double? PagesWidth { get; set; }
         /// <summary>The page menu's "Print page colour" (per device, off by default; the web's printPageColour): Print fills the paper with the page's colour.</summary>
         public bool PrintPageColour { get; set; }
         /// <summary>The pages panel's sort: "manual" (default), "title" or "updated" (the web's pageSort).</summary>
@@ -127,6 +130,10 @@ internal static class AppSettings
     public static bool PagesPanel { get => !Load().NoPagesPanel; set { if (Load().NoPagesPanel == !value) return; Load().NoPagesPanel = !value; Save(); PagesPanelChanged?.Invoke(); } }
 
     public static event Action? PagesPanelChanged;
+
+    /// <summary>The panel widths (per device; the shell clamps them to the web's ranges). Set them when a drag ends, not on every move: each set writes the file.</summary>
+    public static double? SidebarWidth { get => Load().SidebarWidth; set { if (Load().SidebarWidth == value) return; Load().SidebarWidth = value; Save(); } }
+    public static double? PagesWidth { get => Load().PagesWidth; set { if (Load().PagesWidth == value) return; Load().PagesWidth = value; Save(); } }
 
     public static string PageSort { get => Load().PageSort ?? "manual"; set { if (Load().PageSort == value) return; Load().PageSort = value; Save(); } }
 
