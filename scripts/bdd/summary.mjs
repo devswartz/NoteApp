@@ -5,7 +5,8 @@
 //                                [--label "release v1.6.0"] [--web-sha <sha>] [--native-sha <sha>]
 //
 // Per platform dir (web, windows, mac, ipad, android): every *.xml below it (JUnit), flaky.txt (lines "<platform>\t<Feature ›
-// Scenario>", written by the runtimes when attempt 2 passed) and setup-failed.txt (written by a CI job whose setup broke).
+// Scenario>", written by the runtimes when attempt 2 passed), setup-failed.txt (written by a CI job whose setup broke) and
+// ui-suite-failed.txt (bdd.yml with ui_suites: the platform's existing slow UI suite failed; counted as one failure).
 // A skipped test is pending or known gap by its message prefix ("pending:" / "known-gap:"); where a reporter drops the
 // message, by the scenario's tags in features/ (a runtime only skips for a tag or a missing step).
 //
@@ -122,6 +123,12 @@ export function classifyPlatform(dir, platform, index) {
   };
   const setup = path.join(dir, 'setup-failed.txt');
   if (fs.existsSync(setup)) res.setupFailed = fs.readFileSync(setup, 'utf8').trim() || 'setup failed';
+  // bdd.yml with ui_suites: the platform's existing slow suite (FlaUI, emulator, XCUITest, e2e) ran in the same job.
+  const uiFailed = path.join(dir, 'ui-suite-failed.txt');
+  if (fs.existsSync(uiFailed)) {
+    res.failed++;
+    res.failures.push({ name: 'existing UI suite', message: fs.readFileSync(uiFailed, 'utf8').trim().split(/\r?\n/)[0] || 'failed' });
+  }
   const flakyNames = new Set();
   const flakyFile = path.join(dir, 'flaky.txt');
   if (fs.existsSync(flakyFile)) {

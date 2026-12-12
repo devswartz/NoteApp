@@ -135,6 +135,15 @@ test('summary: a missing platform or setup-failed.txt makes exit 1', () => {
   assert.match(r.markdown, /\| windows \| setup failed: Mac UI automation not authorised \|/);
 });
 
+test('summary: a failed existing UI suite (ui_suites) counts as a failure', () => {
+  const out = tempDir();
+  put(out, 'windows/junit.xml', WINDOWS);
+  put(out, 'windows/ui-suite-failed.txt', 'FlaUI suite: 2 failed\n');
+  const r = summarize(out, { platforms: 'windows', featuresDir: FEATURES });
+  assert.equal(r.exitCode, 1);
+  assert.match(r.markdown, /- windows · existing UI suite — FlaUI suite: 2 failed/);
+});
+
 test('writeJunit output reads back the same', () => {
   const xml = writeJunit([
     {
