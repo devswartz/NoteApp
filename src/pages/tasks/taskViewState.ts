@@ -9,6 +9,7 @@ import { setTaskWorkspaceFilter, useUnified } from '../../store/unified.ts';
 import { platform } from '../../platform/index.ts';
 import { viewDefaults, type BaseId, type ViewSetup } from './viewSetup.ts';
 import { manualOrder, orderKey } from './manualOrder.ts';
+import type { CalendarMode, Presentation } from './savedViewTypes.ts';
 
 /** How a built-in view opens: its defaults, sorted Manual once the user ordered it by hand (./manualOrder.ts). */
 function builtIn(wsId: string | null, base: BaseId): ViewSetup {
@@ -28,11 +29,16 @@ interface TaskViewState extends ViewSetup {
   savedWorkspaces?: string[];
   /** The user's own workspace chips from before a saved view set them (restored when it is left); null: untouched. */
   prevWorkspaces: string[] | null;
+  /** List or calendar, and the calendar's week or month (the URL's ?show and ?mode; TasksView keeps them in step). */
+  presentation: Presentation;
+  calendarMode: CalendarMode;
+  /** How the open view opened as: a saved view's own (Reset puts it back; "modified" compares with it). */
+  openedPresentation: { presentation: Presentation; calendarMode: CalendarMode };
 }
 
 const initial = (wsId: string | null): TaskViewState => {
   const d = viewDefaults('today');
-  return { wsId, base: 'today', savedId: null, opened: d, ...d, prevWorkspaces: null };
+  return { wsId, base: 'today', savedId: null, opened: d, ...d, prevWorkspaces: null, presentation: 'list', calendarMode: 'month', openedPresentation: { presentation: 'list', calendarMode: 'month' } };
 };
 
 export const useTaskView = create<TaskViewState>(() => initial(null));
@@ -51,16 +57,39 @@ export const taskView = {
   forWorkspace(wsId: string) {
     if (useTaskView.getState().wsId !== wsId) useTaskView.setState(initial(wsId));
   },
-  /** Open a view: a built-in one clean, or a saved one as stored (with its workspace chips, when it remembers them). */
-  open(base: BaseId, saved?: { id: string; setup: ViewSetup; workspaces?: string[] }) {
+  /**
+   * Open a view: a built-in one clean, or a saved one as stored (with its workspace chips, when it remembers them, and
+   * list or calendar). `show`: what the link asks for (a built-in view keeps it; a saved one opens as it was saved).
+   */
+  open(base: BaseId, saved?: { id: string; setup: ViewSetup; workspaces?: string[]; presentation?: Presentation; calendarMode?: CalendarMode | null }, show?: { presentation: Presentation; calendarMode: CalendarMode }) {
     const setup = saved?.setup ?? builtIn(useTaskView.getState().wsId, base);
+    const cur = useTaskView.getState();
+    const pres = saved
+      ? { presentation: saved.presentation ?? 'list', calendarMode: saved.calendarMode ?? 'month' }
+      : (show ?? { presentation: cur.presentation, calendarMode: cur.calendarMode });
     if (saved?.workspaces) {
       const s = useTaskView.getState();
       // Remember the user's own chips once, so leaving the view puts them back.
       useTaskView.setState({ prevWorkspaces: s.prevWorkspaces ?? useUnified.getState().taskWorkspaceFilter });
       setTaskWorkspaceFilter(saved.workspaces);
     } else restoreChips();
-    useTaskView.setState({ base, savedId: saved?.id ?? null, opened: setup, ...setup, savedWorkspaces: saved?.workspaces });
+    useTaskView.setState({ base, savedId: saved?.id ?? null, opened: setup, ...setup, savedWorkspaces: saved?.workspaces, ...pres, openedPresentation: pres });
+  },
+  /** List or calendar (the header's toggle, G C). On a saved view a change marks it modified, like a filter. */
+  setPresentation(presentation: Presentation) {
+    useTaskView.setState((s) => (s.savedId ? { presentation } : { presentation, openedPresentation: { presentation, calendarMode: s.calendarMode } }));
+  },
+  togglePresentation() {
+    taskView.setPresentation(useTaskView.getState().presentation === 'calendar' ? 'list' : 'calendar');
+  },
+  setCalendarMode(calendarMode: CalendarMode) {
+    useTaskView.setState((s) => (s.savedId ? { calendarMode } : { calendarMode, openedPresentation: { presentation: s.presentation, calendarMode } }));
+  },
+  /** The URL said list or calendar (a link, back/forward): follow it without marking anything modified. */
+  followUrl(presentation: Presentation, calendarMode: CalendarMode) {
+    const s = useTaskView.getState();
+    if (s.presentation === presentation && s.calendarMode === calendarMode) return;
+    useTaskView.setState(s.savedId ? { presentation, calendarMode } : { presentation, calendarMode, openedPresentation: { presentation, calendarMode } });
   },
   setFilters: (f: Filters | ((f: Filters) => Filters)) => useTaskView.setState((s) => ({ filters: typeof f === 'function' ? f(s.filters) : f })),
   setQuery: (q: string) => useTaskView.setState((s) => ({ filters: { ...s.filters, q } })),
@@ -83,17 +112,21 @@ export const taskView = {
       return { filters: { ...s.filters, assignee: on ? { values: [], not: false } : { values: ['me'], not: false } } };
     });
   },
-  /** Back to how the view opened: its filters, search, group, sort and Completed; a saved view's own chips too. */
+  /** Back to how the view opened: its filters, search, group, sort and Completed; a saved view's own chips and list or calendar too. */
   reset() {
     const s = useTaskView.getState();
     if (s.savedWorkspaces) setTaskWorkspaceFilter(s.savedWorkspaces);
-    useTaskView.setState({ ...s.opened });
+    useTaskView.setState({ ...s.opened, ...(s.savedId ? s.openedPresentation : {}) });
   },
   /** The open saved view was saved (or saved as a new view): the current setup is now what it opens with. */
   saved(id: string, workspaces?: string[]) {
-    useTaskView.setState((s) => ({ savedId: id, opened: currentSetup(s), savedWorkspaces: workspaces }));
+    useTaskView.setState((s) => ({ savedId: id, opened: currentSetup(s), savedWorkspaces: workspaces, openedPresentation: { presentation: s.presentation, calendarMode: s.calendarMode } }));
   },
 };
+
+/** A saved view is open and shows as something other than it was saved as (list or calendar, week or month). */
+export const presentationChanged = (s: TaskViewState): boolean =>
+  !!s.savedId && (s.presentation !== s.openedPresentation.presentation || (s.presentation === 'calendar' && s.calendarMode !== s.openedPresentation.calendarMode));
 
 /** "Me" is on: Assignee is exactly "me". */
 export const meOn = (f: Filters) => !f.assignee.not && f.assignee.values.length === 1 && f.assignee.values[0] === 'me';

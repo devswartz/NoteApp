@@ -36,9 +36,15 @@ import { useMyWorkspaces } from './WorkspaceChips.tsx';
 import { useFilterWords } from './FilterChips.tsx';
 import { applyOrder } from './manualOrder.ts';
 import { moveRows, useViewOrder } from './viewOrder.ts';
+import { useScopeFacets, type ScopeFacets } from './scopeFacets.ts';
+import { expandFilters } from './scope.ts';
+import { useCanAddTasks } from './rights.ts';
 
 /** The filters as they apply to a view: Today, Upcoming and My Tasks are mine by their base, so Assignee doesn't apply there. */
 export const effectiveFilters = (base: BaseId, f: Filters): Filters => (lockedMe(base) ? { ...f, assignee: NO_PICK } : f);
+
+/** The filters as they match across the shown workspaces: tag and Team picks match by name in each (§4). */
+export const matchingFilters = (base: BaseId, f: Filters, facets: Pick<ScopeFacets, 'tags' | 'teams'>): Filters => expandFilters(effectiveFilters(base, f), facets.tags, facets.teams);
 
 export interface ViewModel {
   base: BaseId;
@@ -57,16 +63,16 @@ export interface ViewModel {
 export function useViewModel(base: BaseId): ViewModel {
   const open = useOpen();
   const me = useStore((s) => s.user!.id);
-  const tree = useStore((s) => s.tree);
-  const teams = useStore((s) => s.teams);
+  const facets = useScopeFacets();
+  const { tree, teams } = facets;
   const loaded = useTasksLoaded();
   const state = useTaskView();
   // Filtering thousands of tasks shouldn't block typing in the search box.
   const filters = useDeferredValue(state.filters);
   const opened = state.opened;
   const baseList = useMemo(() => open.filter(inBase(base, me)), [open, base, me]);
-  const list = useMemo(() => applyFilters(baseList, { ...effectiveFilters(base, filters), status: 'any' }, me, tree, teams), [baseList, base, filters, me, tree, teams]);
-  const total = useMemo(() => applyFilters(baseList, { ...effectiveFilters(base, opened.filters), status: 'any' }, me, tree, teams).length, [baseList, base, opened, me, tree, teams]);
+  const list = useMemo(() => applyFilters(baseList, { ...matchingFilters(base, filters, facets), status: 'any' }, me, tree, teams), [baseList, base, filters, me, tree, teams, facets]);
+  const total = useMemo(() => applyFilters(baseList, { ...matchingFilters(base, opened.filters, facets), status: 'any' }, me, tree, teams).length, [baseList, base, opened, me, tree, teams, facets]);
   const setup = currentSetup(state);
   return { base, list, total, narrowed: narrows(setup, opened), dirty: !sameSetup(setup, opened), loaded };
 }
@@ -74,9 +80,8 @@ export function useViewModel(base: BaseId): ViewModel {
 /** The groups a view shows: Today and Upcoming have their own date groups when grouped by due date. */
 function useGroups(m: ViewModel): Group[] {
   const me = useStore((s) => s.user!.id);
-  const tree = useStore((s) => s.tree);
-  const members = useStore((s) => s.members);
-  const teams = useStore((s) => s.teams);
+  // Across workspaces: everyone in them (by user id), their Teams (grouped by name) and all their pages.
+  const { tree, members, teams } = useScopeFacets();
   const sort = useTaskView((s) => s.sort);
   const group = useTaskView((s) => s.group);
   const tasks = useTasks();
@@ -94,7 +99,7 @@ function useGroups(m: ViewModel): Group[] {
       // The old Team cards' numbers, in each group's header.
       const all = Object.values(tasks);
       groups = groups.map((g) => {
-        const scoped = group === 'assignee' ? all : all.filter((t) => (g.teamId ? t.teamId === g.teamId : !t.teamId));
+        const scoped = group === 'assignee' ? all : all.filter((t) => (g.teamIds ? !!t.teamId && g.teamIds.includes(t.teamId) : g.teamId ? t.teamId === g.teamId : !t.teamId));
         const ids = group === 'assignee' ? [g.assigneeId ?? null] : [...new Set(scoped.map((t) => t.assigneeId))];
         const s = ids.reduce(
           (acc, id) => {
@@ -115,8 +120,8 @@ function useGroups(m: ViewModel): Group[] {
 /** The finished tasks that belong to a view (its Completed section, or Status: Completed). */
 function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
   const me = useStore((s) => s.user!.id);
-  const tree = useStore((s) => s.tree);
-  const teams = useStore((s) => s.teams);
+  const facets = useScopeFacets();
+  const { tree, teams } = facets;
   const filters = useDeferredValue(useTaskView((s) => s.filters));
   return useMemo(() => {
     const t = today();
@@ -128,9 +133,9 @@ function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
           : base === 'my'
             ? (x: Task) => isMine(x, me)
             : () => true;
-    const f = { ...effectiveFilters(base, filters), status: 'any' as const };
+    const f = { ...matchingFilters(base, filters, facets), status: 'any' as const };
     return (list: Task[]) => applyFilters(list.filter(fits), f, me, tree, teams);
-  }, [base, filters, me, tree, teams]);
+  }, [base, filters, me, tree, teams, facets]);
 }
 
 export function ViewBody({ m }: { m: ViewModel }) {
@@ -230,7 +235,8 @@ function Empty({ emoji, title, text, action }: { emoji?: string; title: string; 
 
 function EmptyView({ m }: { m: ViewModel }) {
   const wsId = useStore((s) => s.wsId);
-  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  // New tasks can go to any shown workspace the user may add to (quick-add asks which when there are several).
+  const canEdit = useCanAddTasks();
   const filters = useTaskView((s) => s.filters);
   const words = useFilterWords(effectiveFilters(m.base, filters));
   const chips = useUnified((s) => s.taskWorkspaceFilter);

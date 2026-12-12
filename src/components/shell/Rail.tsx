@@ -1,11 +1,11 @@
-// The left rail: the three views (Notes, Tasks, Calendar) at the top; the sidebar
+// The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top; the sidebar
 // toggle, search, notifications and the user menu at the bottom. Unified workspaces
 // have no workspace switching (notebooks of every workspace are in the notebook
 // dropdown, workspaces are managed in Settings → Workspaces); the old workspace
 // switcher stays only for servers without them (unified !== true).
 // Each view button reopens the last place visited in that view (navState.ts).
 import { useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, Building2, CalendarDays, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, Building2, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
 import { useUnified } from '../../store/unified.ts';
 import { post } from '../../api.ts';
 import { errorToast, loadWorkspaces, signOut, ui, useStore } from '../../store.ts';
@@ -21,7 +21,6 @@ import type { RailView } from './sidebarState.ts';
 const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
   { id: 'notes', label: 'Notes', icon: BookOpen },
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
 ];
 
 export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {

@@ -2,8 +2,7 @@
 //   Notes    → shell/NotesPanel.tsx: notebook picker + section tree, and a second
 //              panel with the selected section's pages (folded into the first
 //              on narrow windows and phones)
-//   Tasks    → shell/TasksPanel.tsx
-//   Calendar → shell/CalendarPanel.tsx
+//   Tasks    → shell/TasksPanel.tsx (with a small month calendar when Tasks shows as a calendar)
 // Settings and Activity keep the panel of the last view. On phones this is the
 // drawer behind the top bar's menu button, with the user menu (there is no rail
 // there; on servers without unified workspaces also the workspace switcher). Device-local state (widths, collapsed
@@ -18,7 +17,6 @@ import { MoveDialog } from './shell/MoveDialog.tsx';
 import { useNotesSelection, viewOf } from './shell/navState.ts';
 import { NotesPanel, PagesPanel } from './shell/NotesPanel.tsx';
 import { TasksPanel } from './shell/TasksPanel.tsx';
-import { CalendarPanel } from './shell/CalendarPanel.tsx';
 import { UserMenu, WorkspaceSwitcher } from './shell/Rail.tsx';
 import { unifiedNotebook, useUnified } from '../store/unified.ts';
 import { platform } from '../platform/index.ts';
@@ -98,7 +96,6 @@ export function Sidebar() {
       <div className="sb-panel" data-panel={panel}>
         {panel === 'notes' && <NotesPanel sel={sel} folded={folded} isAdmin={isAdmin} {...nodeProps} />}
         {panel === 'tasks' && <TasksPanel wsId={wsId} canEdit={canEdit} />}
-        {panel === 'calendar' && <CalendarPanel wsId={wsId} />}
         {!isMobile && <PanelResizer which="panel" />}
       </div>
       {twoPanels && (

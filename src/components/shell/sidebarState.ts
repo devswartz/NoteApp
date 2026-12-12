@@ -17,7 +17,8 @@ export const PAGES_MAX = 380;
 export const PAGES_DEFAULT = 200;
 const RECENT_MAX = 8;
 
-export type RailView = 'notes' | 'tasks' | 'calendar';
+/** The rail's views. Calendar was one until it moved inside Tasks (List | Calendar); stored 'calendar' reads as Tasks. */
+export type RailView = 'notes' | 'tasks';
 export type PageSort = 'manual' | 'title' | 'updated';
 export type NotebookOpen = 'last' | 'overview' | 'first';
 
@@ -80,7 +81,7 @@ function load(): Persisted {
     if (v && typeof v === 'object') {
       // Older installs saved the wider v0.2.0 defaults; start them on the narrower ones.
       if ((v.layout ?? 1) < LAYOUT) Object.assign(v, { width: SIDEBAR_DEFAULT, pagesWidth: PAGES_DEFAULT, layout: LAYOUT });
-      return migrateLists({ ...base, ...v });
+      return migrateCalendar(migrateLists({ ...base, ...v }));
     }
     // Migrate the older collapsed-only key.
     const old = JSON.parse(platform.kv.get('noteapp.collapsed') ?? 'null');
@@ -89,6 +90,22 @@ function load(): Persisted {
     /* fall through */
   }
   return base;
+}
+
+/**
+ * Calendar is inside Tasks now: a remembered Calendar view reopens Tasks, and its last place (…/tasks/calendar?…,
+ * which redirects to My Tasks as a calendar) becomes Tasks' last place where Tasks had none.
+ */
+export function migrateCalendar(v: Persisted): Persisted {
+  type Old = Partial<Record<RailView | 'calendar', string>>;
+  const fold = (m: Old | undefined): Partial<Record<RailView, string>> | undefined => {
+    if (!m || typeof m !== 'object' || !('calendar' in m)) return m;
+    const { calendar, ...rest } = m;
+    return { ...rest, tasks: rest.tasks ?? calendar };
+  };
+  const lastLoc: Persisted['lastLoc'] = {};
+  for (const [ws, m] of Object.entries(v.lastLoc ?? {})) lastLoc[ws] = fold(m as Old) ?? {};
+  return { ...v, lastLoc, lastAny: fold(v.lastAny as Old), lastView: (v.lastView as string) === 'calendar' ? 'tasks' : v.lastView };
 }
 
 /** Merge the older per-workspace favourites and recent pages into the account-wide lists (once). */

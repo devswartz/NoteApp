@@ -181,7 +181,7 @@ function OpenFile() {
 }
 
 /**
- * The app reopens where you left off on this device: the rail view you used last (Notes, Tasks or Calendar) at the
+ * The app reopens where you left off on this device: the rail view you used last (Notes or Tasks) at the
  * place you were in it (the task view with its filters, the page). First run: desktop opens the last page you were on,
  * mobile opens Today.
  */

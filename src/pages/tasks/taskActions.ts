@@ -7,11 +7,23 @@ import { cancelCut, copyTaskLinks, copyTasks, cutTasks, pasteTasks, useTaskClip 
 import { detachTasks, makeSubtasks, moveToWorkspace, promoteTasks } from '../../store/taskPlacement.ts';
 import { openPlaceDialog } from '../../components/TaskPlaceDialog.tsx';
 import { selection, useSelection } from './selection.ts';
+import { editableTargets, onEditable, reportSkipped } from './rights.ts';
+import type { TaskPatch } from '../../../shared/types.ts';
+
+// Across workspaces (docs/rewrite/tasks-workspaces-calendar.md §4) every action below changes only the tasks the caller
+// may edit (by the role in each task's own workspace); the rest are skipped and counted ("3 not changed: view only").
+
+/** Due, assignee, priority… on several tasks: one toast with Undo. */
+export function bulkSet(ids: string[], p: TaskPatch, label: string) {
+  onEditable(ids, (ok) => void bulkUpdate(ok, p, label));
+}
 
 /** Complete (or reopen, when every one is done). One task keeps its check animation. */
-export function completeTasks(ids: string[], allDone: boolean) {
+export function completeTasks(all: string[], allDone: boolean) {
+  const { ids, skipped } = editableTargets(all);
+  reportSkipped(skipped);
   if (ids.length === 1) toggleTask(ids[0]);
-  else void bulkUpdate(ids, { status: allDone ? 'open' : 'done' }, allDone ? 'Reopened' : 'Completed');
+  else if (ids.length) void bulkUpdate(ids, { status: allDone ? 'open' : 'done' }, allDone ? 'Reopened' : 'Completed');
   selection.clear();
 }
 
@@ -23,7 +35,9 @@ export function commonTags(ids: string[]): string[] {
 }
 
 /** The tag menu changed the common tags from `before` to `after`: add or remove that tag on every task, with Undo. */
-export function setTags(ids: string[], before: string[], after: string[]) {
+export function setTags(all: string[], before: string[], after: string[]) {
+  const { ids, skipped } = editableTargets(all);
+  reportSkipped(skipped);
   const added = after.filter((t) => !before.includes(t));
   const removed = before.filter((t) => !after.includes(t));
   if (!added.length && !removed.length) return;
@@ -41,7 +55,7 @@ export function setTags(ids: string[], before: string[], after: string[]) {
 /** Delete to Trash: one request for many (POST /tasks/batch), one toast with Undo. */
 export function deleteTasks(ids: string[]) {
   if (!ids.length) return;
-  void bulkDelete(ids);
+  onEditable(ids, (ok) => void bulkDelete(ok));
   selection.clear();
 }
 
@@ -65,7 +79,7 @@ export function pasteIntoList() {
   void pasteTasks(clip, to).then((ok) => ok && selection.clear());
 }
 
-export const cutSelected = (ids: string[]) => void (ids.length && cutTasks(ids));
+export const cutSelected = (ids: string[]) => void (ids.length && onEditable(ids, cutTasks));
 export const copySelected = (ids: string[]) => void (ids.length && copyTasks(ids));
 export const copyLinks = (ids: string[]) => void (ids.length && copyTaskLinks(ids));
 
@@ -87,19 +101,19 @@ export const anyPlaced = (ids: string[]) =>
 export const anySubtask = (ids: string[]) => ids.some((id) => !!lookupTask(id)?.parentId);
 
 export function detachSelected(ids: string[]) {
-  void detachTasks(ids).then((ok) => ok && selection.clear());
+  onEditable(ids, (ok) => void detachTasks(ok).then((done) => done && selection.clear()));
 }
 export function promoteSelected(ids: string[]) {
-  void promoteTasks(ids).then(() => selection.clear());
+  onEditable(ids, (ok) => void promoteTasks(ok).then(() => selection.clear()));
 }
 export function moveSelectedToPage(ids: string[]) {
-  if (ids.length) openPlaceDialog(ids, 'page');
+  if (ids.length) onEditable(ids, (ok) => openPlaceDialog(ok, 'page'));
 }
 export function makeSubtaskOf(ids: string[]) {
-  if (ids.length) openPlaceDialog(ids, 'parent');
+  if (ids.length) onEditable(ids, (ok) => openPlaceDialog(ok, 'parent'));
 }
 export function moveSelectedToWorkspace(ids: string[], workspaceId: string) {
-  void moveToWorkspace(ids, workspaceId).then(() => selection.clear());
+  onEditable(ids, (ok) => void moveToWorkspace(ok, workspaceId).then(() => selection.clear()));
 }
 
 /**
@@ -114,7 +128,7 @@ export function indentUnderAbove(ids: string[]) {
   for (let i = first - 1; i >= 0; i--) {
     const t = lookupTask(rows[i]);
     if (t && !set.has(t.id) && !t.parentId) {
-      void makeSubtasks(ids, t.id).then(() => selection.clear());
+      onEditable(ids, (ok) => void makeSubtasks(ok, t.id).then(() => selection.clear()));
       return;
     }
   }

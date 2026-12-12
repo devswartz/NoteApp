@@ -1,8 +1,8 @@
 // The ribbon in every section (desktop and tablet; phones have none): the note's ribbon on a
-// page (src/editor/Toolbar.tsx), and here the Tasks, Calendar, Notes overview and Settings
-// ribbons. Same frame, look and collapse state everywhere. They drive the state the pages
-// already use, so the two stay in sync both ways: the task views' store
-// (src/pages/tasks/taskViewState.ts), saved views, and the calendar's URL (?d, mode, who, tags, team).
+// page (src/editor/Toolbar.tsx), and here the Tasks, Notes overview and Settings ribbons. Same frame, look and
+// collapse state everywhere. They drive the state the pages already use, so the two stay in sync both ways: the task
+// views' store (src/pages/tasks/taskViewState.ts: filters, list or calendar, week or month), saved views, the task
+// workspace filter, and the calendar's date (?d).
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   FolderInput,
   Link2,
   Link2Off,
+  ListChecks,
   ListIndentDecrease,
   ListIndentIncrease,
   ListTree,
@@ -44,7 +45,6 @@ import {
   User,
   UserRound,
   Users,
-  UsersRound,
 } from 'lucide-react';
 import { Group, Ribbon, RibbonButton, RibbonFrame, RibbonMenu, Sep } from '../../editor/Toolbar.tsx';
 import { pickMarkdownFiles, setPendingImport } from '../../editor/exportPage.ts';
@@ -53,26 +53,24 @@ import { post } from '../../api.ts';
 import { errorToast, toast, ui, useStore } from '../../store.ts';
 import { MenuItem, MenuLabel, MenuSeparator } from '../ui.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
-import { LabelDot } from '../Labels.tsx';
 import { useOneNoteEnabled } from '../OneNoteImport.tsx';
 import { promptDialog } from './dialogs.tsx';
 import { NewFromTemplateItems } from './SectionTemplates.tsx';
 import { createPageIn } from '../../editor/defaultTemplates.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { useNotesSelection, viewTarget } from './navState.ts';
-import { orderedTeams, teamLabel } from '../../lib/taskViews.ts';
 import { today } from '../../../shared/dates.ts';
-import { currentSetup, meOn, setDensity, subtaskFold, taskView, useDensity, useSubtaskFold, useTaskView } from '../../pages/tasks/taskViewState.ts';
+import { currentSetup, meOn, presentationChanged, setDensity, subtaskFold, taskView, useDensity, useSubtaskFold, useTaskView } from '../../pages/tasks/taskViewState.ts';
 import { AddFilterMenu, KINDS, activeKinds, type Kind } from '../../pages/tasks/FilterChips.tsx';
 import { GROUP_OPTIONS, SORT_OPTIONS, SavedViewActions, saveOpenView, saveViewAs, useCanSaveOver, useIsWsAdmin } from '../../pages/tasks/ViewActions.tsx';
-import { savedViewPath, useSavedViews, type SavedView } from '../../pages/tasks/savedViews.ts';
+import { chipsDiffer, savedViewPath, useSavedViews, viewGroups, type SavedView } from '../../pages/tasks/savedViews.ts';
 import { BASE_LABELS, lockedMe, sameSetup } from '../../pages/tasks/viewSetup.ts';
 import { viewFilterCount } from '../../pages/tasks/ListViews.tsx';
 import { actionTargets, selection, useSelection } from '../../pages/tasks/selection.ts';
 import {
   anyPlaced,
   anySubtask,
-  commonTags,
+  bulkSet,
   completeTasks,
   copyLinks,
   copySelected,
@@ -84,29 +82,21 @@ import {
   moveSelectedToWorkspace,
   pasteIntoList,
   promoteSelected,
-  setTags,
 } from '../../pages/tasks/taskActions.ts';
 import { useCanPaste } from '../../store/taskClipboard.ts';
-import { bulkUpdate, lookupTask, useTasks } from '../../store/tasks.ts';
-import { useUnified } from '../../store/unified.ts';
-import { AssigneeMenu, DueMenu, PriorityMenu } from '../TaskControls.tsx';
-import { TagMenu } from '../Labels.tsx';
-import {
-  calendarDate,
-  calendarMode,
-  calendarTags,
-  calendarTeam,
-  calendarWho,
-  setCalendarDate,
-  setCalendarMode,
-  stepCalendar,
-} from '../../pages/tasks/CalendarView.tsx';
+import { lookupTask, useTasks } from '../../store/tasks.ts';
+import { setTaskWorkspaceFilter, useUnified } from '../../store/unified.ts';
+import { DueMenu, PriorityMenu } from '../TaskControls.tsx';
+import { calendarDate, setCalendarDate, stepCalendar } from '../../pages/tasks/CalendarView.tsx';
+import { BulkAssignMenu, BulkTagMenu } from '../../pages/tasks/BulkMenus.tsx';
+import { useCanAddTasks, useCanEditSome } from '../../pages/tasks/rights.ts';
+import { useMyWorkspaces, useShowWorkspaces } from '../../pages/tasks/WorkspaceChips.tsx';
+import { t } from '../../i18n/index.ts';
 
 /** Picks the ribbon for the current route. */
 export function AppRibbon({ wsId, pathname }: { wsId: string; pathname: string }) {
   const rest = pathname.slice(`/w/${wsId}/`.length);
   if (rest.startsWith('p/')) return <Ribbon />;
-  if (rest.startsWith('tasks/calendar')) return <CalendarRibbon />;
   if (rest.startsWith('tasks/')) return <TasksRibbon wsId={wsId} />;
   if (rest.startsWith('settings')) return <SettingsRibbon wsId={wsId} />;
   return <NotesRibbon wsId={wsId} />;
@@ -118,15 +108,25 @@ const end = <span className="tb-spacer" />;
 
 // ───────────── Tasks ─────────────
 // docs/design/tasks-page.md §2: the panel is for going places, the ribbon is for doing things. New · Clipboard · Task ·
-// Place (these act on the selection, or the focused row) · View · Filter · Views. Viewers get Copy and Copy link only.
+// Place (these act on the selection, or the focused row) · View (List | Calendar, Group, Sort…) · Calendar (shown as
+// a calendar: Today, ◀ ▶, Week | Month) · Filter (Workspaces, Filter, Me, Reset) · Views. Task and Place act on the
+// tasks the user may edit (by each task's own workspace); someone who can edit none gets Copy and Copy link only.
 
 const PICK_FIRST = 'Select tasks first (Select, or click the box left of a task)';
 
 function TasksRibbon({ wsId }: { wsId: string }) {
   const navigate = useNavigate();
-  const canEdit = useCanEdit();
+  const canEdit = useCanEditSome();
+  const canAdd = useCanAddTasks();
   const isAdmin = useIsWsAdmin();
   const state = useTaskView();
+  const [params, setParams] = useSearchParams();
+  const calendar = state.presentation === 'calendar';
+  const calMode = state.calendarMode;
+  const cursor = calendarDate(params);
+  const setDate = (d: string) => setParams((p) => setCalendarDate(p, d), { replace: true });
+  const unit = calMode === 'week' ? t('tasks.calendar.week').toLowerCase() : t('tasks.calendar.month').toLowerCase();
+  const chips = useUnified((s) => s.taskWorkspaceFilter);
   const { base, filters, sort, group, showCompleted } = state;
   const density = useDensity((d) => d.density);
   const views = useSavedViews(wsId);
@@ -140,11 +140,12 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const noTargets = !targets.length && PICK_FIRST;
   const allDone = targets.length > 0 && targets.every((id) => (tasks[id] ?? lookupTask(id))?.status === 'done');
   const locked = lockedMe(base);
-  const dirty = !sameSetup(currentSetup(state), state.opened);
+  const dirty = !sameSetup(currentSetup(state), state.opened) || presentationChanged(state);
   const count = viewFilterCount(base, filters);
   const hide: Kind[] = locked ? ['assignee'] : [];
-  const tags = commonTags(targets);
   const openView = (v: SavedView) => navigate(savedViewPath(wsId, v));
+  const myWs = useMyWorkspaces();
+  const groups = viewGroups(views, chips, myWs.map((w) => w.id));
   const label = BASE_LABELS[base];
   const canPaste = useCanPaste();
   const subsAll = useSubtaskFold((s) => s.all);
@@ -152,9 +153,9 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const editableWs = allWs.filter((w) => w.role !== 'viewer');
 
   return (
-    <RibbonFrame strip="New · Clipboard · Task · Place · View · Filter · Views" section>
+    <RibbonFrame strip={calendar ? 'New · Clipboard · Task · Place · View · Calendar · Filter · Views' : 'New · Clipboard · Task · Place · View · Filter · Views'} section>
       <Group label="New">
-        <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canEdit && VIEWER} onClick={() => ui.openQuickAdd({})} />
+        <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canAdd && VIEWER} onClick={() => ui.openQuickAdd({})} />
         {canEdit && (
           <RibbonButton
             label={selectMode ? 'Done selecting' : 'Select tasks'}
@@ -192,16 +193,16 @@ function TasksRibbon({ wsId }: { wsId: string }) {
               onClick={() => completeTasks(targets, allDone)}
             />
             <RibbonMenu label="Due date" text="Due" compact icon={<CalendarDays />} disabled={noTargets} bare>
-              <DueMenu value={null} onChange={(dueDate) => void bulkUpdate(targets, { dueDate }, 'Rescheduled')} />
+              <DueMenu value={null} onChange={(dueDate) => bulkSet(targets, { dueDate }, 'Rescheduled')} />
             </RibbonMenu>
             <RibbonMenu label="Assign" text="Assign" compact icon={<UserRound />} disabled={noTargets} bare>
-              <AssigneeMenu value={null} onChange={(assigneeId) => void bulkUpdate(targets, { assigneeId }, 'Reassigned')} />
+              <BulkAssignMenu ids={targets} />
             </RibbonMenu>
             <RibbonMenu label="Priority" text="Priority" compact icon={<Flag />} disabled={noTargets} bare>
-              <PriorityMenu value={4} onChange={(priority) => void bulkUpdate(targets, { priority }, 'Priority set')} />
+              <PriorityMenu value={4} onChange={(priority) => bulkSet(targets, { priority }, 'Priority set')} />
             </RibbonMenu>
             <RibbonMenu label="Tags" text="Tags" compact icon={<Tag />} disabled={noTargets} bare>
-              <TagMenu value={tags} onChange={(next) => setTags(targets, tags, next)} />
+              <BulkTagMenu ids={targets} />
             </RibbonMenu>
             <RibbonButton label="Delete" icon={<Trash2 />} disabled={noTargets} title="Move to Trash (Delete)" onClick={() => deleteTasks(targets)} />
           </Group>
@@ -238,6 +239,22 @@ function TasksRibbon({ wsId }: { wsId: string }) {
       )}
       <Sep />
       <Group label="View">
+        <RibbonButton
+          label={t('tasks.presentation.list')}
+          text={t('tasks.presentation.list')}
+          icon={<ListChecks />}
+          active={!calendar}
+          title={t('tasks.presentation.showList')}
+          onClick={() => taskView.setPresentation('list')}
+        />
+        <RibbonButton
+          label={t('tasks.presentation.calendar')}
+          text={t('tasks.presentation.calendar')}
+          icon={<CalendarDays />}
+          active={calendar}
+          title={t('tasks.presentation.calendarHint')}
+          onClick={() => taskView.setPresentation('calendar')}
+        />
         <RibbonMenu label="Group by" text={`Group: ${GROUP_OPTIONS.find(([g]) => g === group)?.[1] ?? 'None'}`} compact icon={<Layers />}>
           {GROUP_OPTIONS.map(([g, l]) => (
             <MenuItem key={g} checked={group === g} onSelect={() => taskView.setGroup(g)}>
@@ -274,8 +291,21 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
         />
       </Group>
+      {calendar && (
+        <>
+          <Sep />
+          <Group label={t('tasks.presentation.calendar')}>
+            <RibbonButton label={t('tasks.calendar.goToday')} text={t('tasks.calendar.today')} icon={<CalendarDays />} disabled={cursor === today() && t('tasks.calendar.alreadyToday')} onClick={() => setDate(today())} />
+            <RibbonButton label={t('tasks.calendar.previous', { unit })} icon={<ChevronLeft />} onClick={() => setDate(stepCalendar(cursor, calMode, -1))} />
+            <RibbonButton label={t('tasks.calendar.next', { unit })} icon={<ChevronRight />} onClick={() => setDate(stepCalendar(cursor, calMode, 1))} />
+            <RibbonButton label={t('tasks.calendar.week')} text={t('tasks.calendar.week')} icon={<CalendarRange />} active={calMode === 'week'} onClick={() => taskView.setCalendarMode('week')} />
+            <RibbonButton label={t('tasks.calendar.month')} text={t('tasks.calendar.month')} icon={<CalendarDays />} active={calMode === 'month'} onClick={() => taskView.setCalendarMode('month')} />
+          </Group>
+        </>
+      )}
       <Sep />
       <Group label="Filter">
+        <WorkspacesMenu />
         <RibbonMenu label={count ? `Filter (${count} on)` : 'Filter'} text="Filter" icon={<SlidersHorizontal />} count={count} bare>
           {(close) => <AddFilterMenu filters={filters} onChange={taskView.setFilters} active={activeKinds(filters).filter((k) => !hide.includes(k))} close={close} kinds={KINDS.filter((k) => !hide.includes(k.key))} />}
         </RibbonMenu>
@@ -293,12 +323,24 @@ function TasksRibbon({ wsId }: { wsId: string }) {
       <Sep />
       <Group label="Views">
         <RibbonMenu label={saved ? `Saved views: ${saved.name}` : 'Saved views'} text="Views" icon={<Bookmark />} count={saved ? 1 : 0}>
-          {views.length ? (
-            views.map((v) => (
-              <MenuItem key={v.id} icon={v.shared ? <Users size={15} /> : <Bookmark size={15} />} checked={saved?.id === v.id} onSelect={() => openView(v)}>
-                {v.name}
-              </MenuItem>
-            ))
+          {groups.mine.length || groups.shared.length ? (
+            <>
+              {groups.mine.length > 0 && <MenuLabel>{t('tasks.views.mine')}</MenuLabel>}
+              {groups.mine.map((v) => (
+                <MenuItem key={v.id} icon={<Bookmark size={15} />} checked={saved?.id === v.id} onSelect={() => openView(v)}>
+                  {v.name}
+                </MenuItem>
+              ))}
+              {groups.shared.map((g) => (
+                <SharedViewsLabel key={g.workspaceId} workspaceId={g.workspaceId}>
+                  {g.views.map((v) => (
+                    <MenuItem key={v.id} icon={<Users size={15} />} checked={saved?.id === v.id} onSelect={() => openView(v)}>
+                      {v.name}
+                    </MenuItem>
+                  ))}
+                </SharedViewsLabel>
+              ))}
+            </>
           ) : (
             <div className="muted small rb-menu-empty">No saved views yet. Filter any view, then Save.</div>
           )}
@@ -306,7 +348,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         <RibbonMenu label="Save view" text="Save" icon={<BookmarkPlus />}>
           {saved && (
             <MenuItem
-              disabled={!canSaveOver || (!dirty && !savedChipsChanged(saved))}
+              disabled={!canSaveOver || (!dirty && !saved.scopeGone && !chipsDiffer(saved.workspaces, chips))}
               onSelect={() => void saveOpenView(wsId, saved)}
             >
               {canSaveOver ? `Save “${saved.name}”` : `Only the owner can save “${saved.name}”`}
@@ -328,99 +370,42 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   );
 }
 
-/** The saved view remembers workspaces and the chips differ from them. */
-function savedChipsChanged(v: SavedView): boolean {
-  const chips = useUnified.getState().taskWorkspaceFilter;
-  return !!v.workspaces && (v.workspaces.length !== chips.length || v.workspaces.some((w) => !chips.includes(w)));
+/** "Shared in <Workspace>" over the views shared there. */
+function SharedViewsLabel({ workspaceId, children }: { workspaceId: string; children: React.ReactNode }) {
+  const name = useMyWorkspaces().find((w) => w.id === workspaceId)?.name ?? '';
+  return (
+    <>
+      <MenuLabel>{t('tasks.views.sharedIn', { workspace: name })}</MenuLabel>
+      {children}
+    </>
+  );
 }
 
-// ───────────── Calendar ─────────────
-
-function CalendarRibbon() {
-  const [params, setParams] = useSearchParams();
-  const canEdit = useCanEdit();
-  const tags = useStore((s) => s.tags);
-  const teams = useStore((s) => s.teams);
-  const mode = calendarMode(params);
-  const who = calendarWho(params);
-  const tagIds = calendarTags(params);
-  const team = calendarTeam(params);
-  const cursor = calendarDate(params);
-  const set = (fn: (p: URLSearchParams) => URLSearchParams | void) =>
-    setParams(
-      (p) => {
-        fn(p);
-        return p;
-      },
-      { replace: true },
-    );
-  const setParam = (k: string, v: string | null) => set((p) => (v ? p.set(k, v) : p.delete(k)));
-  const toggleTag = (id: string) => {
-    const next = tagIds.includes(id) ? tagIds.filter((x) => x !== id) : [...tagIds, id];
-    setParam('tags', next.join(',') || null);
+/** The ribbon's workspace menu: the same choice as the chips in the filter bar (All, or several). */
+function WorkspacesMenu() {
+  const show = useShowWorkspaces();
+  const workspaces = useMyWorkspaces();
+  const value = useUnified((s) => s.taskWorkspaceFilter);
+  if (!show) return null;
+  const picked = value.filter((id) => workspaces.some((w) => w.id === id));
+  const toggle = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+    setTaskWorkspaceFilter(next.length === workspaces.length ? [] : next);
   };
-  const unit = mode === 'week' ? 'week' : 'month';
+  const text = picked.length === 0 ? t('tasks.workspaces.all') : picked.length === 1 ? (workspaces.find((w) => w.id === picked[0])?.name ?? '') : t('tasks.workspaces.some', { count: picked.length });
   return (
-    <RibbonFrame strip="New · Navigate · View · Filter" section>
-      <Group label="New">
-        <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canEdit && VIEWER} onClick={() => ui.openQuickAdd({})} />
-      </Group>
-      <Sep />
-      <Group label="Navigate">
-        <RibbonButton label="Go to today" text="Today" icon={<CalendarDays />} disabled={cursor === today() && 'Already showing today'} onClick={() => set((p) => setCalendarDate(p, today()))} />
-        <RibbonButton label={`Previous ${unit}`} icon={<ChevronLeft />} onClick={() => set((p) => setCalendarDate(p, stepCalendar(cursor, mode, -1)))} />
-        <RibbonButton label={`Next ${unit}`} icon={<ChevronRight />} onClick={() => set((p) => setCalendarDate(p, stepCalendar(cursor, mode, 1)))} />
-      </Group>
-      <Sep />
-      <Group label="View">
-        <RibbonButton label="Week" text="Week" icon={<CalendarRange />} active={mode === 'week'} onClick={() => set((p) => setCalendarMode(p, 'week'))} />
-        <RibbonButton label="Month" text="Month" icon={<CalendarDays />} active={mode === 'month'} onClick={() => set((p) => setCalendarMode(p, 'month'))} />
-      </Group>
-      <Sep />
-      <Group label="Filter">
-        <RibbonButton label="Mine" text="Mine" icon={<User />} active={who === 'mine'} onClick={() => setParam('who', null)} />
-        <RibbonButton label="Everyone" text="Everyone" icon={<Users />} active={who === 'all'} onClick={() => setParam('who', 'all')} />
-        <RibbonMenu label="Tags filter" text="Tags" icon={<Tag />} count={tagIds.length}>
-          {tags.length ? (
-            tags.map((t) => (
-              <MenuItem key={t.id} icon={<LabelDot color={t.color} />} checked={tagIds.includes(t.id)} keepOpen onSelect={() => toggleTag(t.id)}>
-                {t.name}
-              </MenuItem>
-            ))
-          ) : (
-            <div className="muted small rb-menu-empty">No tags yet.</div>
-          )}
-          {tagIds.length > 0 && (
-            <>
-              <MenuSeparator />
-              <MenuItem icon={<FilterX size={15} />} onSelect={() => setParam('tags', null)}>
-                Remove Tags filter
-              </MenuItem>
-            </>
-          )}
-        </RibbonMenu>
-        <RibbonMenu label="Team filter" text="Team" icon={<UsersRound />} count={team ? 1 : 0}>
-          {teams.length ? (
-            [...orderedTeams(teams).map((t) => ({ id: t.id, label: teamLabel(t, teams), icon: <LabelDot color={t.color} /> })), { id: 'none', label: 'No team', icon: null }].map((t) => (
-              <MenuItem key={t.id} icon={t.icon} checked={team === t.id} onSelect={() => setParam('team', t.id)}>
-                {t.label}
-              </MenuItem>
-            ))
-          ) : (
-            <div className="muted small rb-menu-empty">No teams yet. Owners and admins add them in Settings → Teams.</div>
-          )}
-          {team && (
-            <>
-              <MenuSeparator />
-              <MenuItem icon={<FilterX size={15} />} onSelect={() => setParam('team', null)}>
-                Remove Team filter
-              </MenuItem>
-            </>
-          )}
-        </RibbonMenu>
-      </Group>
-      {end}
-    </RibbonFrame>
+    <RibbonMenu label={`${t('tasks.workspaces.label')}: ${text}`} text={text} icon={<Building2 />} count={picked.length}>
+      <MenuLabel>{t('tasks.workspaces.label')}</MenuLabel>
+      <MenuItem keepOpen checked={!picked.length} onSelect={() => setTaskWorkspaceFilter([])}>
+        {t('tasks.workspaces.all')}
+      </MenuItem>
+      <MenuSeparator />
+      {workspaces.map((w) => (
+        <MenuItem key={w.id} keepOpen icon={<WorkspaceIcon ws={w} size={18} />} checked={picked.includes(w.id)} onSelect={() => toggle(w.id)}>
+          {w.name}
+        </MenuItem>
+      ))}
+    </RibbonMenu>
   );
 }
 

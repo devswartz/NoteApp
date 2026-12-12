@@ -3,7 +3,7 @@
 // Rendered by AppShell only at phone widths (useIsMobile).
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, CalendarDays, ChevronLeft, ListChecks, Lock, Menu, Plus, Search } from 'lucide-react';
+import { BookOpen, ChevronLeft, ListChecks, Lock, Menu, Plus, Search } from 'lucide-react';
 import { useLockedNotes } from '../../lib/lockedNotes.ts';
 import { ui, useStore } from '../../store.ts';
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
@@ -19,7 +19,6 @@ const VIEW_TITLES: Record<string, string> = {
   upcoming: 'Upcoming',
   team: 'Team',
   all: 'All tasks',
-  calendar: 'Calendar',
 };
 
 /**
@@ -167,7 +166,7 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
   const { pathname } = useLocation();
   // Not on Settings, and not on a page: there the task sheet and inline tasks sit where the button would.
   const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname);
-  // The same views as the desktop rail; each reopens where you last were in it.
+  // The same views as the desktop rail (Notes · Tasks · Search; Calendar is inside Tasks); each reopens where you last were in it.
   const current = viewOf(pathname);
   const tab = (view: RailView, icon: React.ReactNode, label: string) => (
     <Link
@@ -183,7 +182,6 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
     <nav className="tabbar" aria-label="Primary">
       {tab('notes', <BookOpen size={22} />, 'Notes')}
       {tab('tasks', <ListChecks size={22} />, 'Tasks')}
-      {tab('calendar', <CalendarDays size={22} />, 'Calendar')}
       <button className={`tab ${paletteOpen ? 'is-active' : ''}`} onClick={ui.openPalette}>
         <Search size={22} />
         <span>Search</span>
