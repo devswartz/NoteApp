@@ -117,6 +117,7 @@ enum L10n {
     static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
+    static var menuFileAttachment: String { NSLocalizedString("menu.fileAttachment", value: "File Attachment…", comment: "") }
     static var menuFindInPage: String { NSLocalizedString("menu.findInPage", value: "Find in Page…", comment: "") }
     static var menuFindNext: String { NSLocalizedString("menu.findNext", value: "Find Next", comment: "") }
     static var menuFindPrevious: String { NSLocalizedString("menu.findPrevious", value: "Find Previous", comment: "") }
@@ -124,6 +125,9 @@ enum L10n {
     static var menuHideSidebar: String { NSLocalizedString("menu.hideSidebar", value: "Hide Sidebar", comment: "") }
     static var menuHighlight: String { NSLocalizedString("menu.highlight", value: "Highlight", comment: "") }
     static var menuInlineCode: String { NSLocalizedString("menu.inlineCode", value: "Inline Code", comment: "") }
+    static var menuInsert: String { NSLocalizedString("menu.insert", value: "Insert", comment: "") }
+    static var menuPictureFromFile: String { NSLocalizedString("menu.pictureFromFile", value: "Picture from File…", comment: "") }
+    static var menuPictureFromPhotos: String { NSLocalizedString("menu.pictureFromPhotos", value: "Picture from Photos…", comment: "") }
     static var menuQuickCapture: String { NSLocalizedString("menu.quickCapture", value: "Quick Capture…", comment: "") }
     static var menuShowRibbon: String { NSLocalizedString("menu.showRibbon", value: "Show Ribbon", comment: "") }
     static var menuShowSidebar: String { NSLocalizedString("menu.showSidebar", value: "Show Sidebar", comment: "") }

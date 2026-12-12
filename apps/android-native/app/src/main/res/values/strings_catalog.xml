@@ -89,6 +89,7 @@
     <string name="lock_unlock" formatted="false">Unlock</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
+    <string name="menu_fileAttachment" formatted="false">File Attachment…</string>
     <string name="menu_findInPage" formatted="false">Find in Page…</string>
     <string name="menu_findNext" formatted="false">Find Next</string>
     <string name="menu_findPrevious" formatted="false">Find Previous</string>
@@ -96,6 +97,9 @@
     <string name="menu_hideSidebar" formatted="false">Hide Sidebar</string>
     <string name="menu_highlight" formatted="false">Highlight</string>
     <string name="menu_inlineCode" formatted="false">Inline Code</string>
+    <string name="menu_insert" formatted="false">Insert</string>
+    <string name="menu_pictureFromFile" formatted="false">Picture from File…</string>
+    <string name="menu_pictureFromPhotos" formatted="false">Picture from Photos…</string>
     <string name="menu_quickCapture" formatted="false">Quick Capture…</string>
     <string name="menu_showRibbon" formatted="false">Show Ribbon</string>
     <string name="menu_showSidebar" formatted="false">Show Sidebar</string>

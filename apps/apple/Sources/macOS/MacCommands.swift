@@ -163,11 +163,11 @@ struct MacCommands: Commands {
 
         // Insert: the ribbon's Image and File attachment, with the picture's source named. Into the box being edited, or with
         // none, into a new box on the page (`EditorFocus.addBox`).
-        CommandMenu("Insert") {
+        CommandMenu(L10n.menuInsert) {
             Group {
-                Button("Picture from Photos…") { MediaHub.shared.pick(.image, source: .photos, into: focus.box) }
-                Button("Picture from File…") { MediaHub.shared.pick(.image, source: .files, into: focus.box) }
-                Button("File Attachment…") { MediaHub.shared.pick(.file, into: focus.box) }
+                Button(L10n.menuPictureFromPhotos) { MediaHub.shared.pick(.image, source: .photos, into: focus.box) }
+                Button(L10n.menuPictureFromFile) { MediaHub.shared.pick(.image, source: .files, into: focus.box) }
+                Button(L10n.menuFileAttachment) { MediaHub.shared.pick(.file, into: focus.box) }
             }
             .disabled(blocked || !(focus.active || focus.canAddBox))
         }

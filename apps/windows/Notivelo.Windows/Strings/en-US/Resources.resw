@@ -93,6 +93,7 @@
   <data name="lock_unlock" xml:space="preserve"><value>Unlock</value></data>
   <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
   <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
+  <data name="menu_fileAttachment" xml:space="preserve"><value>File Attachment…</value></data>
   <data name="menu_findInPage" xml:space="preserve"><value>Find in Page…</value></data>
   <data name="menu_findNext" xml:space="preserve"><value>Find Next</value></data>
   <data name="menu_findPrevious" xml:space="preserve"><value>Find Previous</value></data>
@@ -100,6 +101,9 @@
   <data name="menu_hideSidebar" xml:space="preserve"><value>Hide Sidebar</value></data>
   <data name="menu_highlight" xml:space="preserve"><value>Highlight</value></data>
   <data name="menu_inlineCode" xml:space="preserve"><value>Inline Code</value></data>
+  <data name="menu_insert" xml:space="preserve"><value>Insert</value></data>
+  <data name="menu_pictureFromFile" xml:space="preserve"><value>Picture from File…</value></data>
+  <data name="menu_pictureFromPhotos" xml:space="preserve"><value>Picture from Photos…</value></data>
   <data name="menu_quickCapture" xml:space="preserve"><value>Quick Capture…</value></data>
   <data name="menu_showRibbon" xml:space="preserve"><value>Show Ribbon</value></data>
   <data name="menu_showSidebar" xml:space="preserve"><value>Show Sidebar</value></data>

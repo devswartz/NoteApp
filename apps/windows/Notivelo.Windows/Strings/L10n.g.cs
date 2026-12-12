@@ -113,6 +113,7 @@ public static class L10n
     public static string LockUnlock => Get("lock_unlock", "Unlock");
     public static string MenuChecklist => Get("menu_checklist", "Checklist");
     public static string MenuClearFormatting => Get("menu_clearFormatting", "Clear Formatting");
+    public static string MenuFileAttachment => Get("menu_fileAttachment", "File Attachment…");
     public static string MenuFindInPage => Get("menu_findInPage", "Find in Page…");
     public static string MenuFindNext => Get("menu_findNext", "Find Next");
     public static string MenuFindPrevious => Get("menu_findPrevious", "Find Previous");
@@ -120,6 +121,9 @@ public static class L10n
     public static string MenuHideSidebar => Get("menu_hideSidebar", "Hide Sidebar");
     public static string MenuHighlight => Get("menu_highlight", "Highlight");
     public static string MenuInlineCode => Get("menu_inlineCode", "Inline Code");
+    public static string MenuInsert => Get("menu_insert", "Insert");
+    public static string MenuPictureFromFile => Get("menu_pictureFromFile", "Picture from File…");
+    public static string MenuPictureFromPhotos => Get("menu_pictureFromPhotos", "Picture from Photos…");
     public static string MenuQuickCapture => Get("menu_quickCapture", "Quick Capture…");
     public static string MenuShowRibbon => Get("menu_showRibbon", "Show Ribbon");
     public static string MenuShowSidebar => Get("menu_showSidebar", "Show Sidebar");
