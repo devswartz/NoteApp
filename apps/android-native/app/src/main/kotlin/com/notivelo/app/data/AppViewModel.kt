@@ -2258,6 +2258,7 @@ class AppViewModel(
     /** Reads the page again after a local write (the core does not report those): boxes, ink, the undo flags; a box being edited that is gone (its creation undone) stops being edited. */
     private suspend fun reloadPage(pid: String) {
         val h = handle ?: return
+        val seq = ++pageReadSeq
         val snap = blocking {
             val info = try { h.info() } catch (e: Exception) { null }
             val ink = if (info != null) try { h.ink() } catch (e: Exception) { null } else null
@@ -2265,6 +2266,8 @@ class AppViewModel(
             val r = try { h.canRedo() } catch (e: Exception) { false }
             Reloaded(info, ink, u, r)
         }
+        // An older read finished after a newer one: its ink lacks the strokes drawn since (they would vanish until the next read).
+        if (!freshRead(seq)) return
         var gone: EditingBox? = null
         editPage(pid) { pv ->
             var next = pv.copy(canUndo = snap.canUndo, canRedo = snap.canRedo, rev = pv.rev + 1)
@@ -2288,9 +2291,25 @@ class AppViewModel(
 
     private suspend fun applyPage(id: String, info: PageInfo) {
         val h = handle ?: return
+        val seq = ++pageReadSeq
         val (fresh, ink) = blocking { info to h.ink() }
-        editPage(id) { keepPick(it.copy(info = fresh, ink = ink)) }
+        if (freshRead(seq)) editPage(id) { keepPick(it.copy(info = fresh, ink = ink)) }
         refreshFlags(id)
+    }
+
+    /**
+     * Page reads (`reloadPage` after each local write, `applyPage` after a remote change) run on [io], several at once: two strokes
+     * drawn quickly each start one, and the first can finish last. Each read takes a number on the main thread before it starts
+     * (so it sees every write finished by then) and is shown only if no later-numbered read was shown already; otherwise the
+     * stroke just drawn disappeared from the page until the next read.
+     */
+    private var pageReadSeq = 0L
+    private var pageShownSeq = 0L
+
+    private fun freshRead(seq: Long): Boolean {
+        if (seq < pageShownSeq) return false
+        pageShownSeq = seq
+        return true
     }
 
     private fun editPage(id: String, f: (PageView) -> PageView) {

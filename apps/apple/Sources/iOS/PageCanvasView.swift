@@ -1620,8 +1620,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Ink and undo
 
-    /// A pen tool was chosen: no box is being edited then, and the page takes the keyboard's and the three-finger undo
-    /// (`PageUndoManager`, Cmd-Z below), which reach the ink through `EditorFocus`.
+    /// A pen tool was chosen: no box is being edited then, and the page takes the keyboard's undo and shake to undo
+    /// (`PageUndoManager`, Cmd-Z below), which reach the ink through `EditorFocus`; not the three-finger gestures
+    /// (`editingInteractionConfiguration`).
     /// Zoom belongs to ink mode: with a pen tool chosen two fingers pinch the page (and a double tap zooms); typing keeps plain scroll and
     /// text selection, and leaving ink puts the page back at 100%.
     ///
@@ -1686,6 +1687,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     private let pageUndoManager = PageUndoManager()
     override var undoManager: UndoManager? { pageUndoManager }
+
+    /// With a pen tool chosen the system's three-finger editing gestures are off (double-tap or swipe left to undo, swipe
+    /// right to redo, the copy and paste pinches), as drawing apps do. The hand resting on the glass while writing with the
+    /// Pencil set them off: each one undid the newest stroke and `beginHistoryStep` cancelled the stroke being drawn, so
+    /// strokes and whole letters "undid themselves". Undo stays on the ribbon, Cmd-Z and shake.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration {
+        InkTool.shared.inking ? .none : super.editingInteractionConfiguration
+    }
 
     /// Cmd-Z and Shift-Cmd-Z on a hardware keyboard while the page (not a box) has the keyboard.
     override var keyCommands: [UIKeyCommand]? {
