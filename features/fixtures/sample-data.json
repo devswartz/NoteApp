@@ -1,0 +1,102 @@
+{
+  "$comment": "The BDD sample data (docs/testing/bdd.md, 'Sample data'). Every platform loads exactly this before each scenario: web seeds it through the test-only fixture route, the native apps load it into their offline source. Ids are stable; names are what the scenarios refer to. Change it only together with the scenarios that use it.",
+  "version": 1,
+  "user": { "id": "u-sample", "name": "Sample User", "email": "sample@bdd.test" },
+  "people": [
+    { "id": "u-ana", "name": "Ana Lima" },
+    { "id": "u-ben", "name": "Ben Okafor" },
+    { "id": "u-chen", "name": "Chen Wei" }
+  ],
+  "workspace": { "id": "ws-sample", "name": "Sample Team" },
+  "lockedNotesPassword": "bdd-locked-notes-1",
+  "notebooks": [
+    {
+      "id": "nb-sample",
+      "name": "Sample notebook",
+      "sections": [
+        {
+          "id": "s-work",
+          "name": "Work",
+          "pages": [
+            {
+              "id": "p-welcome",
+              "title": "Welcome",
+              "boxes": [ { "id": "bx-welcome", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "paragraph", "text": "Welcome to the sample notebook" } ] } ]
+            },
+            {
+              "id": "p-ribbon",
+              "title": "Ribbon page",
+              "boxes": [ { "id": "bx-ribbon", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "paragraph", "text": "First line" }, { "type": "paragraph", "text": "Second line" } ] } ]
+            },
+            {
+              "id": "p-tasks",
+              "title": "Task page",
+              "boxes": [ { "id": "bx-tasks", "x": 48, "y": 48, "width": 520, "blocks": [
+                { "type": "paragraph", "text": "Today's tasks" },
+                { "type": "task", "task": "t-review" },
+                { "type": "task", "task": "t-notes" },
+                { "type": "task", "task": "t-retro" }
+              ] } ]
+            },
+            {
+              "id": "p-other",
+              "title": "Other tasks",
+              "boxes": [ { "id": "bx-other", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "task", "task": "t-offsite" } ] } ]
+            },
+            {
+              "id": "p-long",
+              "title": "Long task page",
+              "boxes": [ { "id": "bx-long", "x": 48, "y": 48, "width": 520, "blocks": [
+                { "type": "repeat", "count": 60, "block": { "type": "paragraph", "text": "Filler line {n}" } },
+                { "type": "task", "task": "t-far" },
+                { "type": "repeat", "count": 20, "block": { "type": "paragraph", "text": "Closing line {n}" } }
+              ] } ]
+            },
+            {
+              "id": "p-blank",
+              "title": "Blank line page",
+              "boxes": [ { "id": "bx-blank", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "paragraph", "text": "Line one" }, { "type": "paragraph", "text": "" }, { "type": "paragraph", "text": "Line two" } ] } ]
+            },
+            {
+              "id": "p-image",
+              "title": "Image page",
+              "boxes": [ { "id": "bx-image", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "paragraph", "text": "Before the image" }, { "type": "image", "file": "sample.png", "width": 160 } ] } ]
+            },
+            {
+              "id": "p-ink",
+              "title": "Ink page",
+              "boxes": [ { "id": "bx-ink", "x": 48, "y": 48, "width": 320, "blocks": [ { "type": "paragraph", "text": "Draw below this box" } ] } ],
+              "inkStrokes": []
+            }
+          ]
+        },
+        {
+          "id": "s-private",
+          "name": "Private",
+          "private": true,
+          "pages": [
+            {
+              "id": "p-locked",
+              "title": "Locked page",
+              "locked": true,
+              "boxes": [ { "id": "bx-locked", "x": 48, "y": 48, "width": 520, "blocks": [ { "type": "paragraph", "text": "Secret plans" } ] } ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    { "id": "t-review", "title": "Review the launch checklist", "page": "p-tasks", "done": false },
+    { "id": "t-notes", "title": "Draft release notes", "page": "p-tasks", "done": false, "assignee": "u-sample", "assignedBy": "u-ben" },
+    { "id": "t-retro", "title": "Book the team retro", "page": "p-tasks", "done": true },
+    { "id": "t-offsite", "title": "Plan the offsite", "page": "p-other", "done": false },
+    { "id": "t-far", "title": "Task far down", "page": "p-long", "done": false },
+    { "id": "t-errand", "title": "Standalone errand", "page": null, "done": false }
+  ],
+  "notifications": [
+    { "id": "n-mention", "kind": "mention", "from": "u-ana", "page": "p-tasks", "text": "Ana Lima mentioned you on Task page", "read": false },
+    { "id": "n-assign", "kind": "assignment", "from": "u-ben", "task": "t-notes", "text": "Ben Okafor assigned you Draft release notes", "read": false },
+    { "id": "n-reply", "kind": "reply", "from": "u-chen", "page": "p-welcome", "text": "Chen Wei replied on Welcome", "read": true }
+  ]
+}
