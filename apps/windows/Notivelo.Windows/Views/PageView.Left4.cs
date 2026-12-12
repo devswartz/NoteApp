@@ -237,7 +237,7 @@ internal sealed partial class PageView
 
     // ---- the block handle ----
 
-    private Button? _handle;
+    private CursorButton? _handle;
     private BoxFrame? _hoverFrame;
     private int _hoverLine = -1;
     private bool _overHandle;
@@ -248,9 +248,10 @@ internal sealed partial class PageView
     /// <summary>The handle: a grip at the left of the block the caret (or the pointer) is on; a click opens the block menu. It never takes the keyboard from the box.</summary>
     private UIElement NewHandle()
     {
-        var b = new Button
+        // the open hand over it, the closed hand while a block is held (BeginHandleDrag / EndHandleDrag): the web's grab / grabbing
+        var b = new CursorButton
         {
-            Style = Ui.Style("GhostButtonStyle"), Width = 22, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Visibility = Visibility.Collapsed,
+            Cursor = GrabCursors.Open(), Style = Ui.Style("GhostButtonStyle"), Width = 22, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Visibility = Visibility.Collapsed,
             Content = new Icon("grip-vertical", 15, B("TextMuted")), AllowFocusOnInteraction = false, IsTabStop = false,
         };
         AutomationProperties.SetAutomationId(b, "block-handle");
@@ -262,7 +263,7 @@ internal sealed partial class PageView
         b.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => MoveHandleDrag(e)), true);
         b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, false)), true);
         b.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, true)), true);
-        b.PointerEntered += (_, _) => { _overHandle = true; _hoverTimer.Stop(); };
+        b.PointerEntered += (_, _) => { _overHandle = true; _hoverTimer.Stop(); if (_dragSrc is null) b.Cursor = GrabCursors.Open(b.Scale); };
         b.PointerExited += (_, _) => { _overHandle = false; _hoverTimer.Start(); };
         b.Click += (_, _) => { if (_suppressClick) { _suppressClick = false; return; } if (HandleTarget() is { } t) ShowBlockMenu(t.Frame.View, t.Line, b); };
         _handle = b;

@@ -111,6 +111,7 @@ internal sealed partial class PageView
         var picks = t.Frame.View.HasPicks && t.Frame.View.BlockSpanAt(t.Line) is { } s && PickRules.Touches(t.Frame.View.PickSpans, s.From, s.To);
         _dragSrc = (t.Frame, t.Line, picks);
         _dragStart = e.GetCurrentPoint(_surface).Position;
+        if (_handle is { } h) h.Cursor = GrabCursors.Closed(h.Scale);
     }
 
     private void MoveHandleDrag(PointerRoutedEventArgs e)
@@ -136,6 +137,7 @@ internal sealed partial class PageView
 
     private void EndHandleDrag(PointerRoutedEventArgs e, bool cancelled)
     {
+        if (_handle is { } h) h.Cursor = GrabCursors.Open(h.Scale);
         if (_dragSrc is not { } src) return;
         var moved = _dragMoving;
         _dragSrc = null; _dragMoving = false;

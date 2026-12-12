@@ -166,7 +166,7 @@ internal sealed partial class TasksView
         var grip = new CursorGrid
         {
             Width = 16, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(-15, -11, 0, -11),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Opacity = TouchOnly ? 1 : 0, Shape = InputSystemCursorShape.SizeAll,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Opacity = TouchOnly ? 1 : 0, Cursor = GrabCursors.Open(),
         };
         grip.Children.Add(new Icon("grip-vertical", 13, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumnSpan(grip, Math.Max(1, row.ColumnDefinitions.Count));
@@ -183,6 +183,7 @@ internal sealed partial class TasksView
             if (_dragLayer is null || (!pt.Properties.IsLeftButtonPressed && e.Pointer.PointerDeviceType == PointerDeviceType.Mouse)) return;
             if (!_groupOf.TryGetValue(id, out var group)) return;
             _drag = new RowDrag { Id = id, Group = group, Grip = grip, Start = pt.Position };
+            grip.Cursor = GrabCursors.Closed(grip.Scale);   // held: the closed hand (the web's grabbing) until EndDrag
             grip.CapturePointer(e.Pointer);
             e.Handled = true;
         };
@@ -263,6 +264,7 @@ internal sealed partial class TasksView
         _dragLayer?.Children.Clear();
         if (_rows.TryGetValue(d.Id, out var r)) r.Opacity = NoteTasks.IsCut(d.Id) ? 0.45 : 1;
         if (!TouchOnly && _hoverRow != d.Id) d.Grip.Opacity = 0;
+        if (d.Grip is CursorGrid g) g.Cursor = GrabCursors.Open(g.Scale);   // let go: the open hand again
     }
 
     /// <summary>Esc while dragging: nothing moves. True when a drag was going.</summary>
