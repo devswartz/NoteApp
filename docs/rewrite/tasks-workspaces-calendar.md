@@ -3,11 +3,12 @@
 Design, 2026-12-12. Ships **before 2.0**: on `main` (server, MCP, web) first, then on the native apps (`rewrite/native`).
 Decisions A (workspace-aware Tasks, saved views above workspaces) and B (Calendar merges into Tasks) are Devon's.
 
-> **No database migration.** This needs no schema change and fits the Postgres schema freeze (rollback window until
-> about 2026-12-23, `docs/design/postgres-cutover-runbook.md`). The workspace filter and the List/Calendar choice go in
-> the existing `task_views.query` JSON. "User-owned" means listed per user: a personal view keeps its `workspace_id` as
-> an anchor (its home), and a new user-level endpoint lists it across all the user's workspaces. `scripts/pg-cutover`
-> (copy, verify, reverse) needs no change. §3 has a fallback migration, which is **not recommended**.
+> **Recommendation: a new user-owned table, `saved_task_views`, created by migration 037 (or the next free number)
+> with a Postgres twin. The migration copies every existing view.** A personal view belongs to its owner, not to a
+> workspace, and it has a workspace scope: all of the owner's workspaces, or the ones picked, kept in a join table
+> whose foreign keys tidy up after a workspace is deleted. List or calendar is a column. A shared view is the same row
+> with `shared_workspace_id` set. `/workspaces/:id/task-views` keeps working as a compatibility layer over the new
+> table. `task_views` is no longer written after 037, and migration 038 drops it before 2.0 reaches production (§3).
 
 ## 1. Current state
 
@@ -62,7 +63,7 @@ Decisions A (workspace-aware Tasks, saved views above workspaces) and B (Calenda
   `nv-api/src/unified.rs` (`tasks_in`, `completed_tasks_in`, `unified_tree`) and `nv-core/src/unified.rs`
   (`account_tasks`, `cached_account_tasks`, `sync_all`). `account_tasks` falls back to a per-workspace loop without
   the "unified" feature.
-- **Apps rebuild the query and drop fields they don't know.** This is why the server merge in §2.1 is needed:
+- **Apps rebuild the query and drop fields they don't know.** This is why the compatibility PATCH in §2.3 only replaces the fields old clients own:
   - Apple `Shell/SavedViews.swift:144-160` hard-codes `layout:"list"` but keeps `filters.workspaces`.
   - Windows `Data/SavedViews.cs` `ToQueryJson` writes only filters, group, showCompleted and sort, so today it
     already drops `base`, `workspaces` and `order` on save.
@@ -85,82 +86,178 @@ Decisions A (workspace-aware Tasks, saved views above workspaces) and B (Calenda
 - **Docs:** PARITY rows 50, 175-181 and 187, and LOOK §3.2 (phone tabs), §4.1 (Calendar ribbon), §4.2 (rail), §4.3
   (Calendar panel) and §4.10 (calendar grid) all describe the separate Calendar and must be updated with this change.
 
-## 2. Data model and API (no schema change)
+## 2. Data model and API
 
-### 2.1 The query JSON (`TaskViewQuery`, `shared/types.ts:440`)
-| Field | Status | Meaning |
-|---|---|---|
-| `filters.workspaces: string[]` | **exists** (web, chunk D) | Workspace filter, `[]` = all of my workspaces, absent = legacy view (only its home workspace for native clients; web leaves the chips as they are). This is the canonical field; we do **not** add a second top-level `workspaceIds`. Two places for one fact would drift, and current web clients already read and write this one. |
-| `presentation: 'list' \| 'calendar'` | **new**, top level | The view opens as a list or a calendar (absent = list). |
-| `calendarMode: 'week' \| 'month'` | **new**, optional | The calendar's period when `presentation` is `calendar`. |
-| `layout` | exists, always `'list'` | Left as it is. Old web writes `layout:'list'` on every save, so it can't carry the choice without being reset. |
-| `filters.tagsAny/tagsNone/teamId/assignee/notebookId/sectionId/pageId` | exist | Ids as today. Tags and teams **match by name** across the selected workspaces (§4). User ids are global already. |
+### 2.1 Tables (migration 037, SQLite and Postgres twin)
+```sql
+-- A saved task view, owned by a user. Personal unless shared_workspace_id is set (then every member of that workspace
+-- sees it, and its scope is that workspace alone; only owners/admins share).
+CREATE TABLE saved_task_views (
+  id TEXT PRIMARY KEY,                       -- old task_views ids are kept (links ?view=<id> and client caches stay valid)
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  shared_workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
+  workspace_scope TEXT NOT NULL DEFAULT 'all' CHECK (workspace_scope IN ('all', 'picked')),
+  presentation TEXT NOT NULL DEFAULT 'list' CHECK (presentation IN ('list', 'calendar')),
+  calendar_mode TEXT CHECK (calendar_mode IN ('week', 'month')),
+  name TEXT NOT NULL,
+  query TEXT NOT NULL,                       -- {filters, sort, group, base?, showCompleted?, order?} as today, no workspaces
+  position REAL NOT NULL,                    -- the owner's order (shared views: the order set by owners/admins)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX saved_task_views_owner ON saved_task_views(owner_id, position);
+CREATE INDEX saved_task_views_shared ON saved_task_views(shared_workspace_id) WHERE shared_workspace_id IS NOT NULL;
 
-Server changes in `viewQuery()`:
-- Keep `presentation` (`list|calendar`) and `calendarMode` (`week|month`).
-- **Merge on PATCH (and on an idempotent re-POST):** keep the stored value of each of these fields when the incoming
-  query lacks it: `presentation`, `calendarMode`, `filters.workspaces`, `base`, `order`. Old clients rewrite the whole
-  query; Apple, Windows and Android all rebuild it and drop fields they don't know (§1). Without the merge they would
-  turn a calendar view into a list or drop the workspace filter. This also fixes today's Windows save, which drops
-  `base`, `workspaces` and `order`. A new client that wants to clear a field sends it explicitly (`workspaces: []` = all).
-- **Shared views:** when `shared` is true, the server sets `filters.workspaces = [workspace_id]` (§2.3).
-- Drop ids in `filters.workspaces` that are not workspaces the owner belongs to (the list call does this too).
+-- The picked workspaces of a personal view (workspace_scope = 'picked'). Rows go with the view and the workspace.
+CREATE TABLE saved_task_view_workspaces (
+  view_id TEXT NOT NULL REFERENCES saved_task_views(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  PRIMARY KEY (view_id, workspace_id)
+);
+CREATE INDEX saved_task_view_workspaces_ws ON saved_task_view_workspaces(workspace_id);
+```
+The PG twin uses `text COLLATE "C"`, `double precision`, and FKs `DEFERRABLE INITIALLY IMMEDIATE`, as
+`pg/036-catch-up.sql` does. Column names and order match SQLite exactly, because `cutover` compares them.
 
-### 2.2 Endpoints
-| Call | Change |
+Why this shape:
+- **A join table, not a JSON column, for the scope.** Deleting a workspace removes it from every view through the
+  cascade, so there is nothing to re-home and no stale ids. "Which views include workspace X" (the compatibility list)
+  is an indexed join.
+- **Membership is not stored.** Reads intersect the scope with the caller's current memberships. If someone leaves a
+  workspace and comes back, their view is still there.
+- **The view is never deleted when its workspaces go.** A `picked` view whose picks have all gone is kept and opens
+  with "This view's workspaces are gone. Pick workspaces." No data is lost.
+- **`presentation` and `calendar_mode` are columns.** The server owns them, so old clients that rewrite `query` can't
+  reset them.
+- **Shared views are the same row, with `shared_workspace_id`.** They behave as today (§2.4). Their scope is
+  implicitly `[shared_workspace_id]`, and the server ignores or clears their join rows.
+
+`query` keeps today's client-validated JSON (`viewQuery()` rules, 8 KB, `order` ≤ 1500 ids), with one change: the server
+moves `filters.workspaces` out of it into the scope on write, and puts it back in compatibility responses.
+
+### 2.2 New API (feature `saved-views` in `/api/health`)
+```ts
+interface SavedTaskView {
+  id: string; ownerId: string;
+  sharedWorkspaceId: string | null;          // null = personal
+  workspaces: 'all' | string[];              // personal: 'all' or picked ids (only ones the caller is in); shared: [sharedWorkspaceId]
+  presentation: 'list' | 'calendar'; calendarMode: 'week' | 'month' | null;
+  name: string; query: TaskViewQuery;        // no filters.workspaces
+  position: number; createdAt: string; updatedAt: string;
+  canEdit: boolean;                          // own view, or shared and caller is owner/admin there
+}
+```
+| Call | Behaviour |
 |---|---|
-| `GET /task-views` (**new**, account scope) | The caller's personal views from **every** workspace, plus shared views of every workspace they are a member of. Rows are the existing `TaskView` shape (`workspaceId` = home), in `position` order: personal first, then shared, grouped by workspace. SQL: `WHERE (owner_id = @me AND workspace_id IN my memberships) OR (shared = 1 AND workspace_id IN my memberships)`. |
-| `POST /task-views` (**new**) | Body `{id?, name, query, homeWorkspaceId?}`, personal only. The home is `homeWorkspaceId`, else the single workspace in `filters.workspaces`, else the user's default workspace (`users.default_workspace_id`), else the first membership. The caller needs viewer or higher there. The 200-per-home cap stays. Sharing stays on the per-workspace POST and PATCH. |
-| `GET/POST /workspaces/:id/task-views` | Unchanged, so old clients see the views anchored in that workspace exactly as today. |
-| `PATCH /task-views/:id` | Same permissions; merge rules above. A new optional body field `homeWorkspaceId` re-anchors a personal view. Personal views get position across all of the user's views, which is fine because positions are REAL. |
-| `DELETE /task-views/:id` | Unchanged. |
-| `/api/health` `features` | Add `task-views-user`. New clients use `GET /task-views` only when they see it, otherwise they fall back to the per-workspace list for each of their workspaces (merged client-side). |
+| `GET /saved-views` | Account scope. Returns the caller's personal views and the shared views of every workspace they belong to. A shared view whose owner left still shows. |
+| `POST /saved-views` `{id?, name, query, workspaces, presentation, calendarMode?}` | Creates a personal view. The id may be chosen by the client (idempotent, as today). Limit: 500 per owner. |
+| `PATCH /saved-views/:id` `{name?, query?, workspaces?, presentation?, calendarMode?, position?, sharedWorkspaceId?}` | Owner, or an owner/admin of the workspace for shared views. Setting `sharedWorkspaceId` shares the view: it needs admin there and narrows the scope to that workspace. Setting it to `null` unshares (owner only). |
+| `DELETE /saved-views/:id` | Same rights as PATCH. |
 
-Realtime: unchanged event `{type:'task-views', workspaceId}`, with the same recipients. New clients reload the user-level
-list on any `task-views` event (debounced). Old clients reload that one workspace as today.
+"Save as new" on a shared view is a plain `POST /saved-views` (a personal copy).
 
-### 2.3 Shared views: they stay workspace-anchored
-A shared view belongs to its workspace (owners and admins create it for *that* workspace's members). It is listed for
-every member of that workspace, **when the Tasks workspace filter includes that workspace** (All counts). Opening it sets
-the workspace chips to its workspace. Its `filters.workspaces` is pinned to `[home]`.
-*Why:* a shared view that spans workspaces would show other members a filter for workspaces they are not in. It would
-also leak those workspaces' ids and names, and its tag and team ids would not be theirs. Anchoring keeps today's meaning,
-so old clients and the `verify --api` comparison see no difference. If a user shares a personal multi-workspace view,
-the UI says "Sharing limits this view to <Workspace>" and the server narrows it.
+Realtime: a new event `{type:'saved-views'}` goes to the owner for a personal view, and to the members of the workspace
+for a shared view. Clients on the new API reload `GET /saved-views` (debounced).
 
-### 2.4 Lifecycle without a schema change
-- **Workspace deleted** (FK cascade would delete personal views anchored there). Before the delete, in the same
-  transaction, `repo.rehomeViews(wsId)` moves each member's personal views to another of their workspaces (default
-  first) and strips `wsId` from `filters.workspaces`. A view whose filter becomes empty because its only workspace went
-  is deleted, just as it is today. Shared views go with the workspace, also as today.
-- **Member removed or leaves**: the same re-homing for that user, in `server/data/identity/repo.ts:112`'s path.
-  Otherwise the view would stay hidden until they rejoin.
-- **Export/import** (`server/export.ts`): export is unchanged (views anchored in the workspace). Import keeps `base`,
-  `layout`, `showCompleted`, `order`, `presentation` and `calendarMode`, and sets `filters.workspaces` to `[target]`
-  (other workspaces' ids are meaningless there). This also fixes the existing bug where those fields were dropped.
+### 2.3 Compatibility layer (old clients: shipped web/Tauri/Capacitor, TestFlight 1.99.x, Windows prototypes)
+`/workspaces/:id/task-views` and `/task-views/:id` keep their shapes. They now read from and write to the new tables:
+- **GET `/workspaces/:id/task-views`** returns two kinds of view:
+  - The caller's personal views whose scope includes `:id` (scope `all`, or `:id` among the picks).
+  - The shared views of `:id`.
 
-### 2.5 Tasks for a view
-No new task endpoint. `GET /tasks?workspace=<filter>` plus `GET /tasks/completed?workspace=` already do it. Members,
-teams and tags come from each selected workspace (`/workspaces/:id/members|teams|tags`, cached). An optional later
-optimisation is `GET /task-facets?workspace=a,b` returning `{members, teams, tags}` in one call (a read only, no
-schema change).
+  Each one is mapped to the old `TaskView` shape: `workspaceId = :id`, `shared = sharedWorkspaceId != null`,
+  `query = {...query, layout: 'list', filters: {...filters, workspaces: <scope as ids, or [] for all>}}`. Old web
+  reads `filters.workspaces`, so it still applies the scope. A view with scope `all` appears in each workspace's list,
+  which is right for a view above workspaces.
+- **POST `/workspaces/:id/task-views`** creates a personal view. Its scope comes from `query.filters.workspaces`
+  (`[]` → all, a list → picked) when present, otherwise `[:id]`. With `shared:true` it creates a shared view of `:id`
+  (admin). Idempotent ids work as today, but a 409 now only happens when the id belongs to another owner.
+- **PATCH `/task-views/:id`** updates `name`, `position`, `shared` and `query`. Setting `shared: true` shares the view
+  to the view's single picked workspace if it has exactly one; otherwise the server returns 409 and the client must
+  pick a workspace in a new app. On `query`, the server **only replaces what the old client owns**: `filters` except
+  `workspaces`, `sort`, `group`, `showCompleted` and `order`. It keeps `base` when the client omits it. It updates the
+  scope only if `filters.workspaces` is present. It never touches `presentation`. All three native apps rebuild the
+  query and drop fields they don't know (§1: Apple forces `layout:'list'`; Windows drops `base`, `workspaces` and
+  `order`), so without this rule they would reset new views.
+- **DELETE `/task-views/:id`** deletes the view everywhere (it's one view), with today's rights.
+- **Realtime**: every change also publishes the old `{type:'task-views', workspaceId}` for each workspace whose
+  compatibility list changed: the owner only for personal views, the members for shared ones. Old web reloads that
+  workspace.
+- **Export/import** (`server/export.ts`):
+  - Export writes the old `taskViews` list (compatibility shape) plus a new `savedViews` list with the fields from §2.2.
+  - Import prefers `savedViews` and falls back to `taskViews`. Personal views get scope `[target workspace]`.
+    `presentation`, `calendarMode`, `base`, `showCompleted` and `order` are kept, which fixes today's import that drops them.
 
-## 3. Migration: none (fallback described, not recommended)
+### 2.4 Shared views stay anchored to a workspace
+A shared view is made by an owner or admin *for one workspace's members*. It stays that way:
+- Its scope is `[sharedWorkspaceId]`.
+- It is listed for every member of that workspace, under "Shared in <Workspace>", **only while the Tasks workspace
+  filter includes that workspace** (All counts).
+- Opening it sets the workspace filter to that workspace.
 
-**Recommended: no migration.** Everything above is JSON inside `query`, routes, and UPDATEs of existing rows. Nothing
-changes in SQLite, the PG twin, `cutover copy/verify/reverse`, or the rollback (R2 reverse copies `task_views` as today,
-`query` is TEXT on both sides). Existing views are untouched. A legacy view without `filters.workspaces` means "my home
-workspace" for new native clients (web keeps today's behaviour: chips unchanged) and is upgraded to `[home]` the next
-time it is saved. That needs no backfill. *Optional, after the freeze:* `cutover verify --api` can add `task-views`
-at account level (`GET /task-views`) to its URL list.
+*Why:*
+- A cross-workspace shared view would show members workspaces they aren't in, or leak their names and ids.
+- Its tag, team and member ids belong to that workspace.
+- Old clients already understand "shared = this workspace".
 
-**Fallback (only if Devon wants real user-owned rows, e.g. views with no home workspace at all).** This would be migration
-`0NN-task-views-user.sql` plus a twin in `pg/0NN-task-views-user.sql`, additive only. It makes `workspace_id` nullable,
-which SQLite cannot do with ALTER, so the alternative is a new `user_task_views` table (`id, owner_id, name, query,
-position, created_at`) with dual reads. It also needs `cutover.ts` and `lib.ts` table lists, `reverse`, the CI
-rehearsal and a fresh pg_dump before release, like 036. Old clients would no longer see moved views unless they are
-mirrored. Cost: two tables or a mirror, a second rehearsal during the freeze, and no user-visible gain over §2.4.
-**Not recommended.**
+Sharing a personal multi-workspace view narrows it after a confirmation: "Sharing limits this view to <Workspace>".
+Members can "Save as new" to get a personal copy that they can widen.
+
+### 2.5 Query fields (unchanged in meaning)
+`filters` (assignee, assignedBy, priority, due, source, notebookId, sectionId, pageId, teamId, includeSubteams, tagsAny,
+tagsNone, status, q), `sort`, `group`, `base` (today/upcoming/my/team/all), `showCompleted`, `order`. Tag and team ids
+**match by name** across the scope (§4). User ids are global already. `layout` is no longer stored; compatibility
+responses send `'list'`.
+
+### 2.6 Tasks for a view
+No new task endpoint: `GET /tasks?workspace=<scope>` and `GET /tasks/completed?workspace=` already do it. Members,
+teams and tags come per workspace (`/workspaces/:id/members|teams|tags`, cached). An optional
+`GET /task-facets?workspace=a,b` → `{members, teams, tags}` would save round trips on phones.
+
+## 3. Migration
+
+**037 `saved-task-views.sql`** (SQLite) and **`pg/037-saved-task-views.sql`** (twin, same number and name):
+1. Create the two tables and indexes (§2.1). Use `IF NOT EXISTS`, as 036 does.
+2. **Backfill every row of `task_views`**, keeping its `id`, `owner_id`, `name`, `created_at` (also as `updated_at`)
+   and `position`:
+   - `shared = 1` → `shared_workspace_id = workspace_id`, `workspace_scope = 'picked'`, no join rows.
+   - `shared = 0` with `query.filters.workspaces` an array:
+     - `[]` → scope `all`.
+     - Otherwise → `picked`, with join rows for the ids that still exist as workspaces the owner belongs to (SQLite
+       `json_each`, PG `jsonb_array_elements_text`). If none of the picks survive, the join gets the old
+       `workspace_id`, so the view never ends up empty.
+   - `shared = 0` with no `filters.workspaces` (a legacy view) → `picked` = `[workspace_id]`. Native and old clients
+     showed it inside that workspace, so its meaning is preserved.
+   - `presentation = 'calendar'` if `query.layout = 'calendar'`, else `'list'`.
+   - `query` is copied with `filters.workspaces` and `layout` removed (SQLite `json_remove`, PG `jsonb - / #-`).
+   - Personal `position` is renumbered per owner, because positions from different workspaces collide:
+     `ROW_NUMBER() OVER (PARTITION BY owner_id ORDER BY ws.created_at, tv.position, tv.id)`. Both engines support it.
+   - `INSERT ... ON CONFLICT(id) DO NOTHING` makes the backfill idempotent. A test runs it twice, like
+     `tests/unified-migration.test.ts`.
+3. `task_views` is **left in place, read-only** (no code writes it after 037). If the app has to be rolled back to the
+   previous image, it still finds its old views. Views created after 037 would be missing there, which is acceptable
+   for a rollback.
+
+**038 `drop-task-views.sql`** (+ twin) drops `task_views`. It ships in a later release, once 037 is verified in
+production, and before 2.0 goes to production (Devon wants all schema changes done before 2.0).
+
+**Tests**: migration test (counts before and after; every old id present; the old GET returns the same set and
+filters for each user and workspace; shared stays shared). There is also a SQLite-vs-PG schema parity check (the
+cutover `tableInfos` check fails on any column mismatch), and API tests for both route families on both drivers
+(`DB_DRIVER=postgres` CI job).
+
+**pg-cutover** (`scripts/pg-cutover`):
+- `copy`, `verify` and `reverse` discover tables and columns from the live schemas (`lib.ts` `tableInfos`), and FK
+  order comes from `PRAGMA foreign_key_list`. The new tables are therefore copied, checksummed and reversed with **no
+  table list to edit**, provided the twin's columns match.
+- Changes needed:
+  - `seed-test-db.ts` seeds a personal view with scope `all`, a picked two-workspace view, a calendar view and a
+    shared view, so the CI rehearsal (`ci.yml:126`, copy → verify → API → reverse) covers them.
+  - `cutover.ts` `verify --api` adds the account URL `/saved-views` when 037 is applied (as it does for 036 catch-up,
+    `cutover.ts:385,538`). The workspace URL `task-views` stays on the list.
+  - Update the runbook's expected `schema 37` line.
+- Rollback: reverse copies the new tables. App rollback to before 037 works because `task_views` is still there
+  until 038.
 
 ## 4. Cross-workspace semantics (every Tasks control)
 "Selected" = the workspaces in the filter (All = every membership). One rule for all platforms:
@@ -199,7 +296,7 @@ calendar mode the ribbon adds Today, Prev, Next and Week|Month after the toggle.
   `VIEWS` (`G C` toggles the presentation), and `CalendarPanel.tsx` (its mini-month moves into the Tasks panel in calendar
   mode). `SectionRibbons.tsx`: `CalendarRibbon` becomes the calendar group of the Tasks ribbon, which adds the toggle
   and the workspace menu. The pickers in `FilterChips.tsx` and `ListViews.tsx` get their members, teams and tags from
-  `wsPeople` for the selected workspaces (merged by name). `TasksPanel.tsx`: views from `GET /task-views`, a "My views"
+  `wsPeople` for the selected workspaces (merged by name). `TasksPanel.tsx` and `savedViews.ts`: views from `GET /saved-views` (store keyed by account, not `byWs`), a "My views"
   list (always shown) and "Shared in <Workspace>" groups (filtered by the chips). `canEdit` checks are per task.
 - **Web mobile** (`MobileChrome.tsx:186`): the bottom tabs become Notes · Tasks · Search (no Calendar). The Tasks top bar
   title menu lists bases and views. The toggle is an icon button in the top bar, and the workspace chips scroll in the
@@ -215,22 +312,22 @@ calendar mode the ribbon adds Today, Prev, Next and Week|Month after the toggle.
     in the filter row when there are more than 3 workspaces.
   - Delete the calendar route's own `calWho`/`calStatus` state (`Shell.swift:18-25,148-156`).
   - Calendar-mode ribbon groups go into the Tasks ribbon (`Ribbon.swift`).
-  - `SavedViews.swift` writes `presentation` and keeps unknown fields (edit the stored JSON in place, as `saveOrder` does).
+  - `SavedViews.swift` moves to the new API: `workspaces`, `presentation` and `calendarMode` become fields of the model, not parts of the query JSON.
 - **Windows.**
   - Remove `AppRoute.Calendar` and its rail button (`RailView.cs`), and remap `ShellKey.Calendar` to the toggle.
   - `TasksView` hosts `CalendarMonthView` as a body.
   - The toggle sits in the Tasks header next to the title, and its calendar ribbon group moves into the Tasks ribbon.
-  - `SavedViews.cs` `ToQueryJson` keeps the stored JSON and overwrites only the fields it owns, adding `presentation`
-    and `workspaces`. Chips: `WorkspaceChips.cs` (finish PARITY 321).
+  - `SavedViews.cs` moves to the new API (scope and presentation are fields), and `ToQueryJson` writes `base` and
+    `order` too. Chips: `WorkspaceChips.cs` (finish PARITY 321).
 - **Android (phone and tablet)**, last:
   - Remove the Calendar phone tab (`PhoneShell.kt`) and tablet rail entry (`TabletShell.kt`), and drop `goCalendar`
     as a destination (`AppState.kt`).
   - `TasksScreen` shows `CalendarScreen` content by presentation, using an icon toggle in the top bar.
-  - `SavedViews.kt` keeps unknown fields and writes `workspaces` and `presentation`.
+  - `SavedViews.kt` and `Backend.kt` move to the new API (scope and presentation are fields).
 - **Docs:** update LOOK §3.2, §4.1-4.3 and §4.10, and the Calendar screenshots, together with the UI change. Mark
   PARITY rows 50 and 176 as "Calendar inside Tasks" per platform.
-- **Realtime on native:** nv-core handles `task-views` from the event feed and calls the app's existing views-changed
-  callback (today there is none, so views only refresh on screen open).
+- **Realtime on native:** nv-core handles `saved-views` from the event feed and calls a new views-changed callback.
+  Today there is none, so views only refresh when the screen opens.
 
 i18n keys (add to `apps/i18n/en.json`, then run `node scripts/i18n-native.mjs`; web `src/i18n/en.json` gets the same
 keys where the string is translated):
@@ -244,7 +341,7 @@ team named {name} in their workspace", `tasks.calendar.undated` "No date". Exist
 
 ## 6. MCP connector (`server/mcp`)
 Nothing is required: `list_tasks` and `create_task` already work across workspaces. Small, additive (directory
-listing unaffected): a `list_task_views` tool (read: id, name, home workspace, shared, workspaces, presentation) and
+listing unaffected): a `list_task_views` tool (read: id, name, shared workspace, workspaces, presentation) and
 `list_tasks({view_id})`, which applies a view's base, workspaces and simple filters (assignee, tags by name, status,
 due) on the server with the shared predicates moved from `src/lib/taskViews.ts` into `shared/`. Update
 `plugins/notivelo/skills` text. No write tools for views.
@@ -255,17 +352,19 @@ clients, so nothing needs a flag day.
 
 | # | Stream | Branch base | Files | Runs alongside |
 |---|---|---|---|---|
-| 1 | Server + MCP | `main` | `server/routes/teams.ts`, `server/data/teams/repo.ts`, `server/routes/health.ts`, `server/export.ts`, `server/data/identity/repo.ts` + workspace delete (re-home), `server/mcp/*`, `shared/types.ts`, tests `tests/*task-views*` | first; others code against §2 contract |
+| 1 | Server + MCP | `main` | `server/migrations/037-saved-task-views.sql` + `pg/037-…` (and 038 later), new `server/routes/savedViews.ts` + `server/data/savedViews/repo.ts`, compatibility layer in `server/routes/teams.ts` (task-views routes) and `server/data/teams/repo.ts`, `server/routes/health.ts`, `server/events.ts` + `shared/types.ts` (event, types), `server/export.ts`, `server/mcp/*`, `scripts/pg-cutover/{seed-test-db,cutover}.ts`, `docs/design/postgres-cutover-runbook.md` (expected schema line), tests (migration twice, compat GET equivalence, both drivers) | first; others code against §2 contract |
 | 2 | Web | `main` | `src/pages/TasksView.tsx`, `src/pages/tasks/*`, `src/lib/taskViews.ts`, `src/components/shell/{TasksPanel,CalendarPanel,SectionRibbons,MobileChrome,Rail,navRules,navState}.tsx/ts`, `src/App.tsx`, `src/store/unified.ts`, `src/i18n/en.json`, e2e `05,31,37,60,64` | with 1 (merge after 1) |
-| 3 | Rust core | `rewrite/native` | `crates/nv-api/src/{saved_views,types}.rs` (`account_task_views()` → `GET /task-views`, `create_account_task_view`, feature `task-views-user`, fallback loop), `crates/nv-core/src/saved_views.rs` (new uniffi calls, no new fields on records Kotlin constructs), `nv-core` feed (`task-views` → callback), `crates/nv-core/tests/server.rs`, `apps/i18n/en.json` + generated files | with 1–2 (against the §2 contract and a local server) |
+| 3 | Rust core | `rewrite/native` | `crates/nv-api/src/{saved_views,types}.rs` (new `SavedTaskView` type; `saved_views()`, `create_saved_view`, `update_saved_view`, `delete_saved_view` on `/saved-views`; feature `saved-views`, fallback to the per-workspace calls merged by id), `crates/nv-core/src/saved_views.rs` (new uniffi calls and a new record type `SavedViewInfo`, no new fields on records Kotlin constructs), `nv-core` feed (`saved-views` → callback), `crates/nv-core/tests/server.rs`, `apps/i18n/en.json` + generated files | with 1–2 (against the §2 contract and a local server) |
 | 4 | Apple | `rewrite/native` | `apps/apple/Sources/Shared/Shell/{TasksScreen,TaskViews,TaskViewState,TaskViewUI,SavedViews,CalendarScreen,Rail,Sidebar,Ribbon,Shell,NavMemory,PageLinks,PaletteCommands}.swift`, `iOS/Phone/PhoneShell.swift`, `macOS/MacCommands.swift`, `Shared/Unified/WorkspaceChips.swift` | after 3 merges |
 | 5 | Windows | `rewrite/native` | `apps/windows/Notivelo.Windows/Views/{TasksView*.cs,CalendarMonthView.cs,RailView.cs,SavedViewsUi.cs,WorkspaceChips.cs}`, `ShellView.xaml.cs`, `Data/{SavedViews.cs,CoreNotesSource.Left4.cs,CoreNotesSource.Unified.cs}` | with 4 |
 | 6 | Android | `rewrite/native` | `apps/android-native/.../ui/{tasks,calendar,phone,tablet}/*`, `data/{AppState,AppViewModel,Backend,CalendarModel}.kt` | last (NOTES rule: only when other platforms have no buildable rows) |
 | 7 | Docs | `rewrite/native` | `docs/rewrite/{LOOK,PARITY}.md` | with 4/5 |
 | – | i18n | `rewrite/native` | `apps/i18n/en.json` (one owner: stream 3 adds all keys once) | with 3 |
 
-Server release: a normal tag on `main` with no migration. It can ship during the freeze, but check with Devon because
-it is a server release in the window. Web ships with it or after it.
+Server release: a tag on `main` carrying migration 037. Take a fresh pg_dump before deploying, as for 036. Run the
+cutover rehearsal in CI and the migration test on a copy of production data (the homelab executor) first. Web ships
+in the same tag or the next one. Migration 038 (drop `task_views`) goes in a later tag, once production has run 037
+cleanly and no client uses the old table, and before 2.0 goes to production.
 
 ## 8. Open questions and risks
 1. **Shared-view visibility**: listed only when their workspace is in the filter (recommended), or always under
@@ -273,14 +372,20 @@ it is a server release in the window. Web ships with it or after it.
 2. **Tag merge colour/case**: merge case-insensitively, one colour from the first workspace. Is that acceptable?
 3. **Bulk tag into a workspace without that tag**: create it (recommended) or skip?
 4. **Old clients**:
-   - Shipped web, Tauri and Capacitor builds run today's web code. They keep listing views per workspace, so a
-     personal view shows under its home workspace. They already honour `filters.workspaces`, and they open a calendar
-     view as a list.
-   - TestFlight 1.99.x and Windows prototypes PATCH whole queries. The server merge (§2.1) keeps `presentation` and
-     `workspaces`, but an old client that edits a multi-workspace view's filters applies them to the home workspace only.
-     That is acceptable for a prototype track.
-   - New clients must not write `presentation` before the server with the §2.1 changes is live, because today's
-     `viewQuery` strips unknown keys. Gate on the `task-views-user` feature.
+   - Shipped web, Tauri and Capacitor builds run today's web code and use the compatibility layer (§2.3).
+     - A personal view with scope `all` shows under every workspace, and one with picks shows under each picked
+       workspace, with `filters.workspaces` set so old web applies the scope.
+     - A calendar view opens as a list.
+     - Deleting a view from any workspace deletes it everywhere.
+   - TestFlight 1.99.x and Windows prototypes apply a view's filters to their current workspace only, which is
+     acceptable for a prototype track. Their whole-query PATCHes can't reset scope or presentation (§2.3).
+   - New clients use `/saved-views` only when `/api/health` lists `saved-views`, so a new client against an old server
+     falls back to the per-workspace calls.
 5. **Default for "/tasks/calendar" redirect**: base `my` (matches today's Calendar `who=mine`). Confirm.
-6. Re-homing on leave/delete is new server behaviour. It needs tests (`tests/unified-*`) and runs inside the delete transaction.
-7. **Risk:** large "All workspaces" lists on phones. `/tasks` already limits completed tasks to 30 days, so this is fine at today's sizes.
+6. **Picked workspaces that no longer exist.** If every picked workspace of a view is deleted, the view stays and
+   asks the user to pick workspaces again (recommended), rather than being deleted or falling back to All.
+7. **When to drop `task_views` (migration 038).** Recommended: the release after 037 is verified in production. Until
+   then the table goes stale, and only an app rollback would read it.
+8. **Shared views the sharer later leaves.** They stay owned by the sharer and editable by the workspace's admins, as
+   today.
+9. **Risk:** large "All workspaces" lists on phones. `/tasks` already limits completed tasks to 30 days, so this is fine at today's sizes.
