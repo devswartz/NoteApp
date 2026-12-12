@@ -37,10 +37,10 @@ test.describe('notes: the Task menu', () => {
     const bar = page.getByRole('toolbar', { name: 'Selected tasks' });
     await expect(bar).toContainText('Click tasks to select them');
     // Suggestions spec "Selectable Task": no select box; the round tick stays as it is; each line is a card with a 2px
-    // accent outline and the plain arrow cursor; its own controls are inert (a click lands on the line).
+    // accent outline and the pointing-hand cursor; its own controls are inert (a click lands on the line).
     await expect(page.getByRole('checkbox', { name: 'Select task' })).toHaveCount(0);
     await expect(taskRef(page, 'Beta').locator('.task-check')).toBeVisible();
-    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('cursor', 'default');
+    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('cursor', 'pointer');
     await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('outline-width', '2px');
     await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('outline-style', 'solid');
 
