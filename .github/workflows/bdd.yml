@@ -16,6 +16,9 @@ name: BDD
 #   android        generates the Kotlin and compiles it with the androidTest sources (Gradle init script adds the srcDir
 #                  until app/build.gradle.kts does); the emulator run comes with the Android driver. Results: pending.
 on:
+  # TEMPORARY (phase 1 verification): bdd.yml is not on the default branch yet, so it can't be dispatched. Removed before hand-off.
+  push:
+    branches: [casa/fe4a1479-bdd-phase-1-generator-ki]
   workflow_dispatch:
     inputs:
       platforms:
