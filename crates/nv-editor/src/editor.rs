@@ -2276,7 +2276,9 @@ mod gap_and_blank_line_tests {
 
     #[test]
     fn a_click_right_of_a_picture_is_the_spot_after_it() {
-        let ed = editor(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"));
+        let ed = editor(&format!(
+            "<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"
+        ));
         // "a\n\u{fffc}\nb": the end of the picture's line is offset 3, the position after it 4.
         assert_eq!(ed.view_offset_to_pos(3), 4);
         assert_eq!(ed.pos_to_view_offset(4), 3);
@@ -2287,60 +2289,90 @@ mod gap_and_blank_line_tests {
 
     #[test]
     fn typing_right_of_a_picture_makes_a_line_after_it() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"), 4);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
         ed.insert_text("x");
         ed.insert_text("y");
         ed.finish();
         doc_is(
             &ed,
-            &format!("<paragraph>a</paragraph>{IMG}<paragraph>xy</paragraph><paragraph>b</paragraph>"),
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>xy</paragraph><paragraph>b</paragraph>"
+            ),
         );
         assert_eq!(ed.sel, Selection::caret(7));
     }
 
     #[test]
     fn typing_right_of_the_last_picture() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph></paragraph>"), 4);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph></paragraph>"),
+            4,
+        );
         ed.insert_text("x");
         ed.finish();
-        doc_is(&ed, &format!("<paragraph>a</paragraph>{IMG}<paragraph>x</paragraph><paragraph></paragraph>"));
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>x</paragraph><paragraph></paragraph>"
+            ),
+        );
     }
 
     #[test]
     fn composing_right_of_a_picture_makes_a_line_after_it() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"), 4);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
         ed.set_composition("k", None);
         ed.commit_composition("k");
         ed.finish();
         doc_is(
             &ed,
-            &format!("<paragraph>a</paragraph>{IMG}<paragraph>k</paragraph><paragraph>b</paragraph>"),
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>k</paragraph><paragraph>b</paragraph>"
+            ),
         );
     }
 
     #[test]
     fn enter_right_of_a_picture_makes_a_line_below_it() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"), 4);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
         assert!(ed.key("Enter"));
         doc_is(
             &ed,
-            &format!("<paragraph>a</paragraph>{IMG}<paragraph></paragraph><paragraph>b</paragraph>"),
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph></paragraph><paragraph>b</paragraph>"
+            ),
         );
         assert_eq!(ed.sel, Selection::caret(5));
         ed.insert_text("z");
         doc_is(
             &ed,
-            &format!("<paragraph>a</paragraph>{IMG}<paragraph>z</paragraph><paragraph>b</paragraph>"),
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>z</paragraph><paragraph>b</paragraph>"
+            ),
         );
     }
 
     #[test]
     fn enter_left_of_a_picture_makes_a_line_above_it() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"), 3);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            3,
+        );
         assert!(ed.key("Enter"));
         doc_is(
             &ed,
-            &format!("<paragraph>a</paragraph><paragraph></paragraph>{IMG}<paragraph>b</paragraph>"),
+            &format!(
+                "<paragraph>a</paragraph><paragraph></paragraph>{IMG}<paragraph>b</paragraph>"
+            ),
         );
         assert_eq!(ed.sel, Selection::caret(5));
         assert!(node_after(&ed.doc, 5).is_some_and(|n| n.is("image")));
@@ -2348,7 +2380,10 @@ mod gap_and_blank_line_tests {
 
     #[test]
     fn backspace_right_of_a_picture_deletes_it() {
-        let mut ed = at(&format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"), 4);
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
         assert!(ed.key("Backspace"));
         doc_is(&ed, "<paragraph>a</paragraph><paragraph>b</paragraph>");
         assert_eq!(ed.sel, Selection::caret(2));
@@ -2356,18 +2391,27 @@ mod gap_and_blank_line_tests {
 
     #[test]
     fn backspace_on_an_empty_line_after_a_picture_leaves_the_caret_right_of_it() {
-        let mut ed = at(&format!("{IMG}<paragraph></paragraph><paragraph>b</paragraph>"), 2);
+        let mut ed = at(
+            &format!("{IMG}<paragraph></paragraph><paragraph>b</paragraph>"),
+            2,
+        );
         assert!(ed.key("Backspace"));
         doc_is(&ed, &format!("{IMG}<paragraph>b</paragraph>"));
         assert_eq!(ed.sel, Selection::caret(1));
         // And typing there makes a line after the picture again.
         ed.insert_text("x");
-        doc_is(&ed, &format!("{IMG}<paragraph>x</paragraph><paragraph>b</paragraph>"));
+        doc_is(
+            &ed,
+            &format!("{IMG}<paragraph>x</paragraph><paragraph>b</paragraph>"),
+        );
     }
 
     #[test]
     fn backspace_on_an_empty_line_joins_up_to_the_line_above() {
-        let mut ed = at("<heading level=1>h</heading><paragraph></paragraph><paragraph>b</paragraph>", 4);
+        let mut ed = at(
+            "<heading level=1>h</heading><paragraph></paragraph><paragraph>b</paragraph>",
+            4,
+        );
         assert!(ed.key("Backspace"));
         doc_is(&ed, "<heading level=1>h</heading><paragraph>b</paragraph>");
         assert_eq!(ed.sel, Selection::caret(2));
@@ -2377,7 +2421,10 @@ mod gap_and_blank_line_tests {
         doc_is(&ed, "<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><paragraph>b</paragraph>");
         assert_eq!(ed.sel, Selection::caret(4));
 
-        let mut ed = at("<paragraph>a</paragraph><paragraph></paragraph><paragraph>b</paragraph>", 4);
+        let mut ed = at(
+            "<paragraph>a</paragraph><paragraph></paragraph><paragraph>b</paragraph>",
+            4,
+        );
         assert!(ed.key("Backspace"));
         doc_is(&ed, "<paragraph>a</paragraph><paragraph>b</paragraph>");
         assert_eq!(ed.sel, Selection::caret(2));
@@ -2387,7 +2434,10 @@ mod gap_and_blank_line_tests {
     fn backspace_on_an_empty_line_after_a_task_goes_to_its_title() {
         let mut ed = at("<paragraph>a</paragraph><taskRef taskId=\"t1\"/><paragraph></paragraph><paragraph>b</paragraph>", 6);
         assert!(ed.key("Backspace"));
-        doc_is(&ed, "<paragraph>a</paragraph><taskRef taskId=\"t1\"/><paragraph>b</paragraph>");
+        doc_is(
+            &ed,
+            "<paragraph>a</paragraph><taskRef taskId=\"t1\"/><paragraph>b</paragraph>",
+        );
         assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
     }
 
@@ -2396,14 +2446,20 @@ mod gap_and_blank_line_tests {
         let src = "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph></paragraph><paragraph>b</paragraph>";
         let mut ed = at(src, 6);
         assert!(ed.key("Backspace"));
-        doc_is(&ed, "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>");
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>",
+        );
         assert_eq!(ed.sel, Selection::caret(3));
         assert_eq!(ed.focus, Focus::Doc);
         // Folded, its notes aren't shown: the title.
         let mut ed = at(src, 6);
         ed.folded_tasks = vec!["t1".into()];
         assert!(ed.key("Backspace"));
-        doc_is(&ed, "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>");
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>",
+        );
         assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
     }
 
@@ -2411,12 +2467,21 @@ mod gap_and_blank_line_tests {
     fn backspace_on_an_empty_first_note_line_goes_to_the_title() {
         let mut ed = at("<taskRef taskId=\"t1\"><paragraph></paragraph><paragraph>m</paragraph></taskRef><paragraph></paragraph>", 2);
         assert!(ed.key("Backspace"));
-        doc_is(&ed, "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>");
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+        );
         assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
         // A first note line with text stays.
-        let mut ed = at("<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>", 2);
+        let mut ed = at(
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+            2,
+        );
         ed.key("Backspace");
-        doc_is(&ed, "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>");
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+        );
         assert_eq!(ed.focus, Focus::Doc);
     }
 }
