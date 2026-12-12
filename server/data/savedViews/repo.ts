@@ -70,10 +70,20 @@ export const memberships = (exec: Db, userId: string) =>
 /** The user ids of a workspace's members (who hears about its shared views). */
 export const memberIds = (exec: Db, wsId: string) => column<string>(exec, 'SELECT user_id FROM workspace_members WHERE workspace_id = ? ORDER BY user_id', [wsId]);
 
-/** How many views the user owns, and the highest position among them. */
+/** How many personal views the user owns, and the highest position among all their views. */
 export async function ownerStats(exec: Db, ownerId: string): Promise<{ n: number; maxPos: number | null }> {
-  const r = await first<{ n: number; maxPos: number | null }>(exec, 'SELECT COUNT(*) AS n, MAX(position) AS maxPos FROM saved_task_views WHERE owner_id = ?', [ownerId]);
+  const r = await first<{ n: number; maxPos: number | null }>(
+    exec,
+    'SELECT SUM(CASE WHEN shared_workspace_id IS NULL THEN 1 ELSE 0 END) AS n, MAX(position) AS maxPos FROM saved_task_views WHERE owner_id = ?',
+    [ownerId],
+  );
   return { n: Number(r?.n ?? 0), maxPos: r?.maxPos ?? null };
+}
+
+/** How many views are shared in the workspace. */
+export async function sharedCount(exec: Db, wsId: string): Promise<number> {
+  const r = await first<{ n: number }>(exec, 'SELECT COUNT(*) AS n FROM saved_task_views WHERE shared_workspace_id = ?', [wsId]);
+  return Number(r?.n ?? 0);
 }
 
 export async function insertView(exec: Db, v: SavedViewRow): Promise<void> {

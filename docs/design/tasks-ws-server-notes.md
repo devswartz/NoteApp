@@ -28,7 +28,9 @@ questions, and the places where the design left a choice open.
     `[the former shared workspace]`.
   - `position` is a number.
   - `calendarMode` is kept when `presentation` switches back to `list`.
-- **The 500-view limit** counts every view the user owns, shared ones included.
+- **Limits**: 500 personal views per user (§2.2). Shared views don't count towards that; instead a workspace can have
+  200 shared views (the old per-workspace limit). This deviates from "500 per owner": an admin who shares many views
+  in many workspaces would otherwise hit their personal limit, and the authorization audit does exactly that.
 - **Old API, `PATCH /task-views/:id` response `workspaceId`**: there is no workspace in the URL, so the server picks one:
   - the shared workspace, for a shared view;
   - otherwise the first picked workspace;

@@ -22,8 +22,10 @@ import type { SavedViewRow } from './data/savedViews/repo.ts';
 import { publish } from './events.ts';
 import type { Role, SavedTaskView, TaskView, TaskViewQuery } from '../shared/types.ts';
 
-/** Views one user may own (personal and shared together). */
+/** Personal views one user may have. */
 export const MAX_SAVED_VIEWS = 500;
+/** Views shared in one workspace (the old per-workspace limit). */
+export const MAX_SHARED_VIEWS = 200;
 const MAX_PICKS = 200;
 
 type Scope = 'all' | string[];
@@ -234,7 +236,9 @@ async function notifyPlan(db: Db, audiences: (Audience | null)[]) {
 async function insertNew(db: Db, c: Ctx, row: Omit<SavedViewRow, 'position'> & { position?: number }, picks: string[]): Promise<SavedViewRow> {
   return inTx(db, async (tx) => {
     const { n, maxPos } = await repo.ownerStats(tx, c.userId);
-    if (n >= MAX_SAVED_VIEWS) throw new HttpError(400, `You can save up to ${MAX_SAVED_VIEWS} views`);
+    if (row.shared_workspace_id) {
+      if ((await repo.sharedCount(tx, row.shared_workspace_id)) >= MAX_SHARED_VIEWS) throw new HttpError(400, `A workspace can have up to ${MAX_SHARED_VIEWS} shared views`);
+    } else if (n >= MAX_SAVED_VIEWS) throw new HttpError(400, `You can save up to ${MAX_SAVED_VIEWS} views`);
     const full: SavedViewRow = { ...row, position: row.position ?? (maxPos ?? 0) + 1 };
     await repo.insertView(tx, full);
     await repo.setPicks(tx, full.id, picks);
