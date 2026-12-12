@@ -2,6 +2,9 @@
 
 Decision (Devon, 2026-12-12): *"Tests should only run on demand or on full releases - I want to keep development cycles fast."*
 
+Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight upload is never gated on the slow suites
+(the native track's `[testflight]` runs are build + unit tests + upload only).
+
 This page covers `main` (today's shipping web/server app and its release flow). The native track (`rewrite/native`) has its
 own version of this page with the same rule.
 
@@ -12,10 +15,17 @@ own version of this page with the same rule.
   2. **on a release run**: `release.yml` (what `scripts/release.sh` starts) runs the full e2e suite for the release commit,
      and its `promote` job `needs:` it. A failed suite stops the release before anything is tagged, promoted or built. The
      fallback release (a `vX.Y.Z` tag pushed by hand) runs it too: `ci.yml`'s `publish` needs it on tags.
-- There are no desktop/mobile UI-test or look-screenshot suites on `main` (those are on the native track). The app builds in
-  `desktop.yml`, `mobile.yml` and `apple-release.yml` are builds, not test suites, and keep their triggers.
+  3. **on a store release** (`scripts/release.sh --store` → `release.yml` `store=true` → `apple-release.yml` `submit=true`):
+     `apple-release.yml` runs the slow Apple suites (`checks`, the reusable `apple-checks.yml`: XCUITests incl. the scroll
+     test, Mac/iPad look shots, against the release's native commit) and its `build` (archive, upload, then `submit`) needs
+     them. A failure uploads and submits nothing. The Windows Store MSIX (`desktop.yml` `windows-store`) has no UI-test gate
+     yet: the FlaUI suite lives in `windows.yml` on the native track (follow-up: make it reusable like `apple-checks.yml`).
+- The only desktop/mobile UI-test suite on `main` is `apple-checks.yml` (shared with the native track's `apple-native.yml`,
+  which runs it on dispatch only), used as the store-release gate above. The app builds in `desktop.yml`, `mobile.yml` and
+  `apple-release.yml` keep their triggers.
 - Self-hosted runners: none of `main`'s workflows runs on a self-hosted Windows runner. The only non-GitHub-hosted label is
-  `xcode-27` in `apple-release.yml`, which only runs on `workflow_dispatch` (never on pull requests, so never on fork code).
+  `xcode-27` in `apple-release.yml` and the `apple-checks.yml` it calls, which only run on `workflow_dispatch` /
+  `workflow_call` (never on pull requests, so never on fork code).
   Nothing uses `pull_request_target`. Any future self-hosted job must keep the guard used on the native track: self-hosted only
   for `push`, `workflow_dispatch` and pull requests whose `head.repo.full_name == github.repository`.
 
@@ -37,7 +47,10 @@ own version of this page with the same rule.
 | `rust.yml` | `rust` (fmt, clippy, cargo test), `ink-wasm` | push (core paths) | runs | — | — |
 | `mobile.yml` | `android`, `ios` (builds) | tags | PR (mobile paths) | runs | started by `release.yml` |
 | `desktop.yml` | builds, installers, Store package | tags | — | runs | started by `release.yml` |
-| `apple-release.yml` | native build + TestFlight (`xcode-27`) | — | — | runs | started by `release.yml` |
+| `apple-release.yml` | `source` (pins the native commit) | — | — | runs | started by `release.yml` |
+| | `checks` (calls `apple-checks.yml`: XCUITests, scroll test, Mac/iPad look shots; up to ~115 min) | — | — | if `run_ui_tests` | **store release (`submit=true`) only**; `build` needs it |
+| | `build` (native archive + upload, `xcode-27`) → `submit` | — | — | runs (after `checks` if it ran; skipped if it failed) | runs; on a store release only after `checks` passed |
+| `apple-checks.yml` (new, reusable) | the slow Apple suites | — | — | via callers | called by `apple-release.yml` (here) and `apple-native.yml` (native track, dispatch only) |
 | `site.yml` | build + container smoke test (seconds) | push (site paths) | PR (site paths) | runs | — |
 | `publish.yml`, `release-finish.yml`, `store-submit.yml`, `microsoft-store.yml`, `mac-app-store.yml` | (no tests) | unchanged | | | |
 
@@ -52,6 +65,7 @@ gh workflow run e2e.yml --ref <branch>                 # the Playwright suite (4
 gh workflow run e2e.yml --ref main -f ref=<sha>        # ... on a given commit
 gh workflow run ci.yml --ref <branch>                  # everything that tests: check, check (postgres), docker, e2e (publishes nothing)
 gh workflow run flow-ci.yml --ref feat/flow            # Flow checks + the Flow Playwright spec and its screenshots
+gh workflow run apple-release.yml --ref main -f version=1.5.99 -f native_ref=<sha> -f run_ui_tests=true -f upload=false   # Apple suites, no upload
 gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.[0].databaseId')"
 ```
 
@@ -73,6 +87,14 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
    only starts the run; the gate applies all the same.
 4. Cost: the suite (~4–5 min) runs in parallel with the wait for main's CI (~3.5 min), so a release takes about 1–2 minutes
    longer to reach prod than before.
+5. **Store release (`--store`)**: after `promote`/`tag`, `start builds` dispatches `apple-release.yml` with `submit=true`. There
+   `source` pins the native commit, `checks` (`apple-checks.yml`, `looks: true`) runs, and `build` has `needs: [source, checks]`
+   with `if: !cancelled() && source succeeded && (checks succeeded || (checks skipped && not submit && not run_ui_tests))`, so
+   a failed or cancelled `checks` skips `build` and `submit`: nothing reaches App Store Connect or App Review. **Release
+   results** (`release-finish.yml`) reports the Apple row as failed. This adds up to ~115 min to the Apple leg of a store
+   release; `release-finish.sh` follows builds for 300 min (`TIMEOUT_MIN`), which should still cover checks + build, but a
+   slow submit could pass it (raise `TIMEOUT_MIN` if that happens). The web is already in prod by then (store builds start
+   after `promote`).
 
 ## Hook for BDD (`.github/workflows/bdd.yml`)
 
@@ -81,5 +103,9 @@ A reusable `bdd.yml` (`on: workflow_call`, input `ref`) is planned. Comments mar
 - `release.yml`: a `bdd` job next to `e2e` (`needs: plan`, `uses: ./.github/workflows/bdd.yml`, `with: ref: ${{ needs.plan.outputs.sha }}`),
   and `promote`'s `needs: [plan, e2e, bdd]`.
 - `ci.yml`: a `bdd` job next to `e2e-suite` (same `if:`: dispatch or tag), and on tags `publish` requires its success.
+- `apple-release.yml`: a `bdd` job next to `checks` (`platforms: apple`, same `if:`), and `build`'s `needs: [source, checks, bdd]`.
+
+`release.yml` calls `e2e.yml` and `bdd.yml` as two separate jobs; `bdd.yml`'s `ui_suites` input (the platforms' own slow suites
+in the same job) is optional and only meant for dispatch (docs/testing/bdd.md §12 on the native track).
 
 `scripts/release.sh` already lists jobs named `bdd…` with the gate.
