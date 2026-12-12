@@ -1,18 +1,20 @@
 // Tags, teams and saved task views (migration 014, track 1 of docs/PLAN_FEEDBACK_1.md). Owner: Tasks.
 //   Tags: every member sees them; anyone who can edit creates one; owners/admins rename, recolour and delete.
 //   Teams: every member sees them; owners/admins manage teams, subteams (one level) and members.
-//   Task views: personal by default (only the owner sees them); owners/admins can share one with everyone.
-import { Router, type Request } from 'express';
+//   Task views: personal by default (only the owner sees them); owners/admins can share one with everyone. Since
+//   migration 037 they live above workspaces (server/savedViews.ts); the calls here are the old API over them.
+import { Router } from 'express';
 import { newId, now } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
-import { atLeast, requireRole, roleIn } from '../data/access/repo.ts';
+import { requireRole, roleIn } from '../data/access/repo.ts';
 import * as repo from '../data/teams/repo.ts';
-import type { TagRow, TeamRow, ViewRow } from '../data/teams/repo.ts';
+import type { TagRow, TeamRow } from '../data/teams/repo.ts';
+import * as savedViews from '../savedViews.ts';
 import { publish } from '../events.ts';
 import { getTask } from '../data/tasks/repo.ts';
 import { HttpError, h, param, str } from '../http.ts';
-import type { Tag, TaskView, Team } from '../../shared/types.ts';
+import type { Tag, Team } from '../../shared/types.ts';
 
 export const teamRoutes = Router();
 
@@ -27,7 +29,6 @@ const color = (v: unknown, fallback: string) => {
 const nextColor = async (db: Db, table: 'tags' | 'teams', wsId: string) => LABEL_COLORS[(await repo.countIn(db, table, wsId)) % LABEL_COLORS.length];
 const MAX_TAGS = 500;
 const MAX_TEAMS = 200;
-const MAX_VIEWS = 200;
 
 /** Re-publish tasks whose tags or team just changed underneath them (delete, merge), with a fresh updated_at. */
 async function republishTasks(db: Db, ids: string[]) {
@@ -254,142 +255,18 @@ teamRoutes.put(
   }),
 );
 
-// ───────────── Saved task views ─────────────
+// ───────────── Saved task views (old per-workspace API) ─────────────
+// Since migration 037 views live above workspaces (server/savedViews.ts, GET /saved-views). These calls keep their
+// shapes for older clients and read and write the new tables (docs/rewrite/tasks-workspaces-calendar.md §2.3).
 
-const toView = (r: ViewRow): TaskView => ({
-  id: r.id,
-  workspaceId: r.workspace_id,
-  ownerId: r.owner_id,
-  shared: !!r.shared,
-  name: r.name,
-  query: JSON.parse(r.query),
-  position: r.position,
-  createdAt: r.created_at,
-});
+const viewBody = (b: unknown): Record<string, unknown> => (b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 
-export async function listViews(db: Db, wsId: string, userId: string): Promise<TaskView[]> {
-  return (await repo.listViews(db, wsId, userId)).map(toView);
-}
-
-/**
- * The view's query: { filters: object, sort: string, group: string } plus, since the Tasks page redesign, the view it
- * starts from (base), its layout and the Completed toggle (showCompleted); at most 8 KB. The client validates field
- * values. Optional `order`: the view's manual order, up to 1500 task ids.
- */
-function viewQuery(v: unknown): string {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Invalid view');
-  const q = v as Record<string, unknown>;
-  if (!q.filters || typeof q.filters !== 'object' || Array.isArray(q.filters) || typeof q.sort !== 'string' || typeof q.group !== 'string')
-    throw new HttpError(400, 'Invalid view');
-  const json = JSON.stringify({
-    filters: q.filters,
-    sort: q.sort.slice(0, 20),
-    group: q.group.slice(0, 20),
-    ...(typeof q.base === 'string' ? { base: q.base.slice(0, 20) } : {}),
-    ...(typeof q.layout === 'string' ? { layout: q.layout.slice(0, 20) } : {}),
-    ...(typeof q.showCompleted === 'boolean' ? { showCompleted: q.showCompleted } : {}),
-  });
-  if (json.length > 8192) throw new HttpError(400, 'That view is too large');
-  // The view's manual order ("Manual" sort): top-level task ids, on top of the 8 KB above.
-  if (q.order === undefined) return json;
-  if (!Array.isArray(q.order) || q.order.length > 1500 || !q.order.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64))
-    throw new HttpError(400, 'Invalid view order');
-  return JSON.stringify({ ...JSON.parse(json), order: [...new Set(q.order as string[])] });
-}
-
-/** Notify whoever can see the view: everyone for a shared one, else only its owner. */
-function viewsChanged(wsId: string, ownerId: string, shared: boolean) {
-  publish({ type: 'task-views', workspaceId: wsId }, shared ? {} : { userIds: [ownerId] });
-}
-
-/** A view the caller may change: their own, or a shared one if they're an owner/admin. Others' personal views are 404. */
-async function viewForChange(id: string, userId: string): Promise<ViewRow> {
-  return withAccountScope(userId, async (db) => {
-    const r = await repo.getView(db, id);
-    const role = r ? await roleIn(db, r.workspace_id, userId) : null;
-    if (!r || !role || (r.owner_id !== userId && !r.shared)) throw new HttpError(404, 'View not found');
-    if (r.owner_id !== userId && !atLeast(role, 'admin')) throw new HttpError(403, 'Only owners and admins can change shared views');
-    return r;
-  });
-}
-
-teamRoutes.get(
-  '/workspaces/:id/task-views',
-  h((req) =>
-    withOrgScope(param(req, 'id'), async (db) => {
-      await requireRole(db, param(req, 'id'), req.user.id, 'viewer');
-      return listViews(db, param(req, 'id'), req.user.id);
-    }),
-  ),
-);
+teamRoutes.get('/workspaces/:id/task-views', h((req) => savedViews.listCompat(req.user.id, param(req, 'id'))));
 
 // Anyone who can read the workspace can save personal views; sharing one needs owner/admin.
 // A client-chosen id makes the upload of device-only views idempotent.
-teamRoutes.post(
-  '/workspaces/:id/task-views',
-  h((req) => withOrgScope(param(req, 'id'), (db) => createView(db, req))),
-);
+teamRoutes.post('/workspaces/:id/task-views', h((req) => savedViews.createCompat(req.user.id, param(req, 'id'), viewBody(req.body))));
 
-async function createView(db: Db, req: Request): Promise<TaskView> {
-  const wsId = param(req, 'id');
-  const role = await requireRole(db, wsId, req.user.id, 'viewer');
-  const b = req.body ?? {};
-  const shared = b.shared === true;
-  if (shared && !atLeast(role, 'admin')) throw new HttpError(403, 'Only owners and admins can share views');
-  const name = str(b.name, 'Name', 60);
-  const query = viewQuery(b.query);
-  let id = newId();
-  if (b.id !== undefined) {
-    if (typeof b.id !== 'string' || !/^[\w-]{8,64}$/.test(b.id)) throw new HttpError(400, 'Invalid id');
-    const existing = await repo.getView(db, b.id);
-    if (existing) {
-      if (existing.owner_id !== req.user.id || existing.workspace_id !== wsId) throw new HttpError(409, 'View id already used');
-      return toView(existing);
-    }
-    id = b.id;
-  }
-  // Count, position and insert in one transaction (one uninterrupted run before).
-  const row = await inTx(db, async (tx) => {
-    const { n, maxPos } = await repo.viewStats(tx, wsId, req.user.id);
-    if (n >= MAX_VIEWS) throw new HttpError(400, `You can save up to ${MAX_VIEWS} views`);
-    await repo.insertView(tx, { id, workspace_id: wsId, owner_id: req.user.id, shared: shared ? 1 : 0, name, query, position: (maxPos ?? 0) + 1, created_at: now() });
-    return (await repo.getView(tx, id))!;
-  });
-  viewsChanged(wsId, req.user.id, shared);
-  return toView(row);
-}
+teamRoutes.patch('/task-views/:id', h((req) => savedViews.updateCompat(req.user.id, param(req, 'id'), viewBody(req.body))));
 
-teamRoutes.patch(
-  '/task-views/:id',
-  h(async (req) => {
-    const r = await viewForChange(param(req, 'id'), req.user.id);
-    const b = req.body ?? {};
-    const name = b.name !== undefined ? str(b.name, 'Name', 60) : r.name;
-    const query = b.query !== undefined ? viewQuery(b.query) : r.query;
-    const position = b.position !== undefined ? Number(b.position) : r.position;
-    if (!Number.isFinite(position)) throw new HttpError(400, 'Invalid position');
-    let shared = !!r.shared;
-    if (b.shared !== undefined) {
-      if (typeof b.shared !== 'boolean') throw new HttpError(400, 'Invalid shared');
-      if (b.shared !== shared && !atLeast(await withAccountScope(req.user.id, (db) => roleIn(db, r.workspace_id, req.user.id)), 'admin'))
-        throw new HttpError(403, 'Only owners and admins can share views');
-      shared = b.shared;
-    }
-    const row = await withOrgScope(r.workspace_id, async (db) => {
-      await repo.updateView(db, r.id, { name, query, position, shared });
-      return (await repo.getView(db, r.id))!;
-    });
-    viewsChanged(r.workspace_id, r.owner_id, shared || !!r.shared);
-    return toView(row);
-  }),
-);
-
-teamRoutes.delete(
-  '/task-views/:id',
-  h(async (req) => {
-    const r = await viewForChange(param(req, 'id'), req.user.id);
-    await withOrgScope(r.workspace_id, (db) => repo.deleteView(db, r.id));
-    viewsChanged(r.workspace_id, r.owner_id, !!r.shared);
-    return { ok: true };
-  }),
-);
+teamRoutes.delete('/task-views/:id', h((req) => savedViews.deleteSavedView(req.user.id, param(req, 'id'))));

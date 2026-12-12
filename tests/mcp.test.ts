@@ -101,7 +101,7 @@ test('the official MCP client connects, and tools/list has every tool with the r
   await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
-  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
+  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'list_task_views', 'get_task', ...FLOW_READ_TOOLS];
   const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {

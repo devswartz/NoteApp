@@ -342,6 +342,8 @@ async function api() {
       email: String(u.email),
     }));
     const catchUp = !!sq.prepare('SELECT 1 FROM schema_migrations WHERE version = 36').get();
+    // Saved task views above workspaces (migration 037): the account-wide list joins the per-workspace one.
+    const savedViews = !!sq.prepare('SELECT 1 FROM schema_migrations WHERE version = 37').get();
     sq.close();
     let requests = 0;
     let diffs = 0;
@@ -386,6 +388,7 @@ async function api() {
       if (catchUp) {
         for (const url of ['/catchup', '/catchup/count', '/follow']) await both(url);
       }
+      if (savedViews) await both('/saved-views');
       const ws = (await both('/workspaces')).body as { id: string }[];
       for (const w of Array.isArray(ws) ? ws : []) {
         for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'tags', 'task-views', 'notebooks/all', 'reminders', 'webhooks', 'flow/graphs', ...API_SEARCH_QUERIES.map((x) => `search?q=${encodeURIComponent(x)}`), 'flow/search?q=a'])
@@ -537,8 +540,11 @@ async function smoke() {
   const users = (pgQuery(pg, "SELECT id FROM users WHERE id <> 'deleted-user' ORDER BY created_at").rows as { id: string }[]).map((u) => u.id);
   // Catch up (migration 036): when applied, its read endpoints are part of the smoke.
   const m36 = pgQuery(pg, 'SELECT name, applied_at FROM schema_migrations WHERE version = 36').rows[0] as { name: string; applied_at: string } | undefined;
+  // Saved task views above workspaces (migration 037): GET /saved-views joins the smoke.
+  const m37 = pgQuery(pg, 'SELECT name, applied_at FROM schema_migrations WHERE version = 37').rows[0] as { name: string; applied_at: string } | undefined;
   pg.close();
   log(m36 ? `migration 036: ${m36.name} applied at ${m36.applied_at}` : 'migration 036: not applied');
+  log(m37 ? `migration 037: ${m37.name} applied at ${m37.applied_at}` : 'migration 037: not applied');
   const counts = { users: 0, requests: 0, workspaces: 0, pages: 0, tasks: 0 };
   const bad: string[] = [];
   for (const id of users) {
@@ -562,6 +568,7 @@ async function smoke() {
     await get('/me');
     await get('/tree');
     if (m36) for (const url of ['/catchup', '/catchup/count', '/follow']) await get(url);
+    if (m37) await get('/saved-views');
     const wss = (await get('/workspaces')) as { id: string }[] | null;
     for (const w of wss ?? []) {
       counts.workspaces++;

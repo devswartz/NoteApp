@@ -1,4 +1,4 @@
-// Tags, teams and saved task views (migration 014). Rules live in server/routes/teams.ts.
+// Tags and teams (migration 014). Rules live in server/routes/teams.ts. Saved task views: server/data/savedViews/repo.ts.
 import { all, column, first, run, value } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
 
@@ -18,17 +18,6 @@ export interface TeamRow {
   name: string;
   color: string;
   position: number;
-}
-
-export interface ViewRow {
-  id: string;
-  workspace_id: string;
-  owner_id: string;
-  shared: number;
-  name: string;
-  query: string;
-  position: number;
-  created_at: string;
 }
 
 /** How many tags or teams a workspace has (picks the next default colour, enforces caps). */
@@ -112,30 +101,4 @@ export async function deleteTeam(exec: Db, id: string): Promise<void> {
 export async function replaceTeamMembers(exec: Db, teamId: string, userIds: string[]): Promise<void> {
   await run(exec, 'DELETE FROM team_members WHERE team_id = ?', [teamId]);
   for (const u of userIds) await run(exec, 'INSERT INTO team_members (team_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [teamId, u]);
-}
-
-// ── Saved task views ──
-
-export const listViews = (exec: Db, wsId: string, userId: string) =>
-  all<ViewRow>(exec, 'SELECT * FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, created_at, id', [wsId, userId]);
-
-export const getView = (exec: Db, id: string) => first<ViewRow>(exec, 'SELECT * FROM task_views WHERE id = ?', [id]);
-
-export const viewStats = (exec: Db, wsId: string, ownerId: string) =>
-  first<{ n: number; maxPos: number | null }>(exec, 'SELECT COUNT(*) AS n, MAX(position) AS maxPos FROM task_views WHERE workspace_id = ? AND owner_id = ?', [
-    wsId, ownerId,
-  ]) as Promise<{ n: number; maxPos: number | null }>;
-
-export async function insertView(exec: Db, v: ViewRow): Promise<void> {
-  await run(exec, 'INSERT INTO task_views (id, workspace_id, owner_id, shared, name, query, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
-    v.id, v.workspace_id, v.owner_id, v.shared, v.name, v.query, v.position, v.created_at,
-  ]);
-}
-
-export async function updateView(exec: Db, id: string, f: { name: string; query: string; position: number; shared: boolean }): Promise<void> {
-  await run(exec, 'UPDATE task_views SET name = ?, query = ?, position = ?, shared = ? WHERE id = ?', [f.name, f.query, f.position, f.shared ? 1 : 0, id]);
-}
-
-export async function deleteView(exec: Db, id: string): Promise<void> {
-  await run(exec, 'DELETE FROM task_views WHERE id = ?', [id]);
 }
