@@ -214,8 +214,10 @@ struct PageScreen: View {
         return live
     }
 
+    /// Open tasks on this page (the web's count: tasks whose page is this one). A live page's snapshot holds the task lines
+    /// of the whole workspace (any task can be written on it), so only a bundled corpus page counts its own lines.
     private var taskCount: Int {
-        if let s = currentSnapshot {
+        if sample != nil, let s = currentSnapshot {
             return s.tasks.values.filter { line in
                 if case let .shown(_, done, _) = line { return !done }
                 return false
