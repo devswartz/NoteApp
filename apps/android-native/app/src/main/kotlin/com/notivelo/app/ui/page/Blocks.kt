@@ -732,7 +732,11 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     // BoxView); a picked line shows the accent wash.
                     TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-select-$id"))
                 } else {
-                    TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
+                    // The hand over it (a mouse): a button, ticked on the click (`tappable` fires on release, not on the press).
+                    TaskCircle(
+                        priority, done, p, 18.dp,
+                        Modifier.testTag("task-circle-$id").pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).tappable { actions.toggleTask(id) },
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 val found = findMarked(AnnotatedString(task.title))
