@@ -1,0 +1,123 @@
+import AppKit
+import SwiftUI
+
+/// The root on the Mac: sign-in or the shell, in the theme's colours, in a window with no title bar of its own (the
+/// traffic lights sit over the ribbon's left). The shell is the same SwiftUI one the iPad uses (Shared/Shell), which is
+/// the web app's desktop look; the window, the main menu and the keyboard are Mac-specific (MacCommands).
+struct MacRoot: View {
+    @Environment(SessionModel.self) private var session
+    let theme = Theme.shared
+
+    var body: some View {
+        let scheme: ColorScheme? = theme.mode == .system ? nil : (theme.chrome.isDark ? .dark : .light)
+        Group {
+            if session.needsEmailCheck {
+                CheckEmailScreen()
+            } else if session.phase == .signedIn {
+                AppShell()
+            } else {
+                SignInScreen()
+            }
+        }
+        .frame(minWidth: 960, minHeight: 600)
+        .ignoresSafeArea()
+        .textFieldStyle(.plain)
+        .focusEffectDisabled()
+        .background(WindowChrome(background: theme.chrome.bgSidebar))
+        .preferredColorScheme(scheme)
+    }
+}
+
+/// Configures the hosting NSWindow: transparent title bar over the content (full-size content view), no title, painted in
+/// the chrome colour so there is no seam while resizing. The window is dragged by the ribbon's background (`WindowDragArea`),
+/// not by any background: with `isMovableByWindowBackground` the SwiftUI content (one non-opaque NSHostingView, so
+/// `mouseDownCanMoveWindow` is true everywhere) moved the window instead of the sidebar's resize edge and the tree's drags.
+struct WindowChrome: NSViewRepresentable {
+    let background: NSColor
+
+    final class Coordinator { var observing = false; var placed = false }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { configure(view.window, context.coordinator) }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { configure(view.window, context.coordinator) }
+    }
+
+
+    private func configure(_ window: NSWindow?, _ coordinator: Coordinator) {
+        guard let window else { return }
+        WindowInsets.shared.measureFrom(window)
+        if !coordinator.observing {
+            coordinator.observing = true
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification, NSWindow.didResizeNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { note in
+                    if let w = note.object as? NSWindow { WindowInsets.shared.measureFrom(w) }
+                }
+            }
+        }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = background
+        window.minSize = NSSize(width: 960, height: 600)
+        // Corpus preview (CI screenshots): 1024 x 740 at the top left of the screen's usable area, so the whole window is in the shot.
+        if !coordinator.placed, UserDefaults.standard.bool(forKey: "previewSignedIn"), let screen = window.screen ?? NSScreen.main {
+            coordinator.placed = true
+            let area = screen.visibleFrame
+            let w = min(1024, area.width), h = min(740, area.height)
+            window.setFrame(NSRect(x: area.minX, y: area.maxY - h, width: w, height: h), display: true)
+        }
+    }
+}
+
+extension WindowInsets {
+    /// The ribbon starts after the traffic lights: the zoom button's right edge plus a gap; none in full screen.
+    func measureFrom(_ window: NSWindow) {
+        let inset: CGFloat
+        if window.styleMask.contains(.fullScreen) {
+            inset = 0
+        } else if let zoom = window.standardWindowButton(.zoomButton), zoom.superview != nil {
+            inset = zoom.convert(zoom.bounds, to: nil).maxX + 12
+        } else {
+            inset = 92
+        }
+        if abs(leading - inset) > 0.5 { leading = inset }
+    }
+}
+
+/// The ribbon's background on the Mac: drags the window (the title bar is hidden under the ribbon), a double click zooms or
+/// minimises as the system setting says, and a click that does not move the window runs `onClick`.
+struct WindowDragArea: NSViewRepresentable {
+    var onClick: (() -> Void)?
+
+    final class DragView: NSView {
+        var onClick: (() -> Void)?
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+                if action == "Minimize" { window.performMiniaturize(nil) } else if action != "None" { window.performZoom(nil) }
+                return
+            }
+            let before = window.frame.origin
+            window.performDrag(with: event)
+            if window.frame.origin == before { onClick?() }
+        }
+    }
+
+    func makeNSView(context: Context) -> DragView {
+        let view = DragView()
+        view.onClick = onClick
+        return view
+    }
+
+    func updateNSView(_ view: DragView, context: Context) { view.onClick = onClick }
+}

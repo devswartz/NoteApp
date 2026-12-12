@@ -1,0 +1,164 @@
+package com.notivelo.app
+
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import androidx.fragment.app.FragmentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import android.widget.Toast
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import com.notivelo.app.data.AppViewModel
+import com.notivelo.app.data.MemorySessionStore
+import com.notivelo.app.data.OfflineBackend
+import com.notivelo.app.look.LookRoot
+import com.notivelo.app.look.NotiveloTheme
+import com.notivelo.app.look.ThemeMode
+import com.notivelo.app.look.pal
+import com.notivelo.app.media.LocalMedia
+import com.notivelo.app.media.MediaPickers
+import com.notivelo.app.media.openWithSystem
+import com.notivelo.app.ui.NotiveloRoot
+
+class MainActivity : FragmentActivity() {
+    /** Debug builds only: `--es source offline` opens a sample page with no server (OfflineBackend; the UI tests use it). */
+    private val offline: Boolean by lazy {
+        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("source") == "offline"
+    }
+
+    private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0" } catch (e: Exception) { "0.0.0" }
+
+    private val model: AppViewModel by viewModels {
+        val app = application as NotiveloApp
+        if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media, com.notivelo.app.data.HttpUpdateSource(versionName()))
+    }
+
+    /** Local-first sync (M7): sync when the app comes to the front and when the network comes back. Not for the offline test source. */
+    private var network: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** A debug look scene (`--es lookState ...`) has no session: no sync. */
+    private val lookMode: Boolean by lazy {
+        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("lookState") != null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (offline || lookMode) return
+        model.onForeground()
+        if (network == null) {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(n: android.net.Network) {
+                    runOnUiThread { model.onNetworkBack() }
+                }
+            }
+            try {
+                cm.registerDefaultNetworkCallback(cb)
+                network = cb
+            } catch (e: Exception) {
+                // Too many callbacks or no permission: foreground and the timer still sync.
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (offline || lookMode) return
+        model.onBackground()
+        network?.let { cb -> try { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (e: Exception) { } }
+        network = null
+    }
+
+    /** Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)
+
+    private val links by lazy {
+        com.notivelo.app.ui.palette.DeepLinkFollower(model) { Toast.makeText(this, "You don’t have access to that workspace.", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
+    private fun followLinks(i: android.content.Intent?) {
+        val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
+        links.set(link)
+        lifecycleScope.launch { model.state.first { links.onState(it) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        followLinks(intent)
+        if (!offline) com.notivelo.app.system.ShareIntake.take(intent)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as NotiveloApp
+        val mode = when (app.store.theme) {
+            "light" -> ThemeMode.Light
+            "dark" -> ThemeMode.Dark
+            "system" -> ThemeMode.System
+            else -> ThemeMode.Hybrid
+        }
+        // Debug builds can open a look scene without a server: adb shell am start -n <id>/com.notivelo.app.MainActivity --es lookState notes-home
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val look = if (debuggable) intent.getStringExtra("lookState") else null
+        if (offline) {
+            lifecycleScope.launch {
+                model.state.first { it.tree != null }
+                model.openPage(OfflineBackend.PAGE_ID)
+            }
+        }
+        followLinks(intent)
+        // Shared text (share sheet > Notivelo): ui/system/ShareHost.kt asks Add as task or Save as note.
+        if (!offline && look == null && savedInstanceState == null) com.notivelo.app.system.ShareIntake.take(intent)
+        // Reminders, badge, widget (system/): not for look scenes or the offline test source.
+        if (!offline && look == null) com.notivelo.app.system.SystemSync(this, model, app.backend, app.store).start()
+        setContent {
+            if (look != null) {
+                LookRoot(look)
+            } else {
+                val state by model.state.collectAsStateWithLifecycle()
+                NotiveloTheme(com.notivelo.app.ui.settings.Accents.themeMode(state.account.theme), state.account.accent) {
+                    SystemBars()
+                    CompositionLocalProvider(LocalMedia provides (if (offline) null else app.media.cache)) {
+                        NotiveloRoot(state = state, actions = model, onSignIn = model::signIn)
+                        MediaPickers(state.pickRequest, model::clearPickRequest, model::uploadMedia)
+                        val context = LocalContext.current
+                        LaunchedEffect(state.openFile) {
+                            val f = state.openFile ?: return@LaunchedEffect
+                            if (!openWithSystem(context, f)) Toast.makeText(context, "No app can open this file.", Toast.LENGTH_SHORT).show()
+                            model.clearOpenFile()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Dark icons on a light palette, light icons on a dark one. */
+@Composable
+private fun SystemBars() {
+    val view = LocalView.current
+    val dark = pal().dark
+    SideEffect {
+        val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
+}

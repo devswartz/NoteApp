@@ -1,0 +1,174 @@
+using System.Text.Json;
+
+namespace Notivelo.Windows.Data;
+
+/// <summary>Small per-user settings in %LOCALAPPDATA%\Notivelo\settings.json (works packaged and unpackaged): the server choice and
+/// the last workspace per server. No secrets here; the refresh token lives in the Credential Locker.</summary>
+internal static class AppSettings
+{
+    private sealed class Data
+    {
+        public bool Staging { get; set; }
+        public Dictionary<string, string> Workspaces { get; set; } = new();
+        public uint? PenColor { get; set; }
+        public float? PenWidth { get; set; }
+        public uint? HighlighterColor { get; set; }
+        public float? HighlighterWidth { get; set; }
+        /// <summary>The Calendar's view, kept on this device (the server stores no calendar filters): week or month, everyone's tasks or yours, the status select (0 open, 1 completed, 2 all).</summary>
+        public bool CalendarWeek { get; set; }
+        public bool CalendarEveryone { get; set; }
+        public int CalendarStatus { get; set; }
+        /// <summary>The Calendar ribbon's Tags filter (tasks with any of these tags) and Team filter (a team id, or "none"; a team includes its subteams).</summary>
+        public List<string> CalendarTags { get; set; } = new();
+        public string? CalendarTeam { get; set; }
+        /// <summary>Pages whose "Show completed tasks" is off (the note's Task menu), on this device.</summary>
+        public List<string> HideDoneTasks { get; set; } = new();
+        /// <summary>Appearance, per device: the theme (hybrid, light, dark, system) and the accent colour key (blue ...).</summary>
+        public string? Theme { get; set; }
+        public string? Accent { get; set; }
+        /// <summary>The task views' filters, sort and group, per view (a JSON <c>TaskViewState</c> each): kept on this device, the server stores none.</summary>
+        public Dictionary<string, string> TaskViews { get; set; } = new();
+        /// <summary>The Tasks lists' manual orders kept on this device (task ids): built-in views by "ws:&lt;workspace&gt;:&lt;base&gt;", saved views the person may not change
+        /// by "view:&lt;id&gt;".</summary>
+        public Dictionary<string, List<string>> TaskOrders { get; set; } = new();
+        /// <summary>The user last signed in per server (JSON of <c>OfflineStart.Kept</c>), so a cold start without network can open the shell from the stored data.</summary>
+        public Dictionary<string, string> LastUsers { get; set; } = new();
+        /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
+        public Dictionary<string, List<string>> Favourites { get; set; } = new();
+        /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
+        public bool FullWidth { get; set; }
+        /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
+        public Dictionary<string, string> MentionSeen { get; set; } = new();
+        /// <summary>Catch up's return toast: per server and account, when the window was last in front (ISO), so a return after 8 h away (or a start) is known.</summary>
+        public Dictionary<string, string> LastActive { get; set; } = new();
+        /// <summary>Where the app reopens (OpeningRules), on this device: the last main area ("notes", "tasks", "calendar"), the last Tasks view (a TaskViewKind name;
+        /// its filters, search, group and sort are in <see cref="TaskViews"/>), the last notebook and page, and the page last open in each notebook (notebook id → page id).</summary>
+        public string? LastArea { get; set; }
+        public string? LastTaskView { get; set; }
+        public string? LastNotebook { get; set; }
+        public string? LastPage { get; set; }
+        public Dictionary<string, string> NotebookPages { get; set; } = new();
+        /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
+        public string? NotebookOpening { get; set; }
+        /// <summary>The one-time "Welcome to the new Notivelo" sheet (2.0) was dismissed on this device (WelcomeRules).</summary>
+        public bool WelcomeDismissed { get; set; }
+        /// <summary>Servers whose sign-in import from the old Tauri app is settled (SignInImport): it worked or was rejected, or the person signed in here.</summary>
+        public List<string> ImportSettled { get; set; } = new();
+        /// <summary>The one-time "You're signed in. You can uninstall the old Notivelo app." hint is still to show (set by a successful import).</summary>
+        public bool ImportHintPending { get; set; }
+        /// <summary>The rescue of the old Tauri app's unsynced page edits (TauriRescue) has settled every page it found.</summary>
+        public bool TauriRescueDone { get; set; }
+        /// <summary>Launches that ran the rescue so far (it gives up after <see cref="TauriRescueRules.MaxRuns"/>).</summary>
+        public int TauriRescueRuns { get; set; }
+    }
+
+    private static readonly object Gate = new();
+    private static Data? _data;
+
+    public static string Folder
+    {
+        get
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Notivelo");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    private static string FilePath => Path.Combine(Folder, "settings.json");
+
+    /// <summary>The offline sample mode (NOTIVELO_SOURCE=offline, the UI tests and look shots) starts from defaults and keeps its changes in memory only.</summary>
+    private static bool Memory => Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") == "offline";
+
+    private static Data Load()
+    {
+        lock (Gate)
+        {
+            if (_data is not null) return _data;
+            if (!Memory) try { _data = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath)); } catch { }
+            return _data ??= new Data();
+        }
+    }
+
+    private static void Save()
+    {
+        if (Memory) return;
+        lock (Gate) { try { File.WriteAllText(FilePath, JsonSerializer.Serialize(_data)); } catch { } }
+    }
+
+    /// <summary>View > Full width, one source of truth: the ribbon's pressed state and Settings > Appearance both follow <see cref="FullWidthChanged"/>.</summary>
+    public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
+
+    public static event Action? FullWidthChanged;
+
+    public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
+
+    /// <summary>Pages whose completed task lines are hidden (the Task menu's "Show completed tasks", off).</summary>
+    public static IReadOnlyList<string> HideDoneTasks => Load().HideDoneTasks;
+
+    public static void SetHideDoneTasks(string page, bool hide)
+    {
+        var l = Load().HideDoneTasks;
+        l.Remove(page);
+        if (hide) l.Add(page);
+        Save();
+    }
+
+    public static uint? PenColor { get => Load().PenColor; set { Load().PenColor = value; Save(); } }
+    public static float? PenWidth { get => Load().PenWidth; set { Load().PenWidth = value; Save(); } }
+    public static uint? HighlighterColor { get => Load().HighlighterColor; set { Load().HighlighterColor = value; Save(); } }
+    public static float? HighlighterWidth { get => Load().HighlighterWidth; set { Load().HighlighterWidth = value; Save(); } }
+
+    public static bool CalendarWeek { get => Load().CalendarWeek; set { Load().CalendarWeek = value; Save(); } }
+    public static bool CalendarEveryone { get => Load().CalendarEveryone; set { Load().CalendarEveryone = value; Save(); } }
+    public static IReadOnlyList<string> CalendarTags { get => Load().CalendarTags; set { Load().CalendarTags = value.ToList(); Save(); } }
+    public static string? CalendarTeam { get => Load().CalendarTeam; set { Load().CalendarTeam = value; Save(); } }
+    public static int CalendarStatus { get => Load().CalendarStatus; set { Load().CalendarStatus = value; Save(); } }
+
+    public static string? Theme { get => Load().Theme; set { Load().Theme = value; Save(); } }
+    public static string? Accent { get => Load().Accent; set { Load().Accent = value; Save(); } }
+
+    public static string? TaskView(string view) => Load().TaskViews.GetValueOrDefault(view);
+    public static void SetTaskView(string view, string json) { Load().TaskViews[view] = json; Save(); }
+
+    public static List<string>? TaskOrder(string key) => Load().TaskOrders.TryGetValue(key, out var l) ? new List<string>(l) : null;
+    public static void SetTaskOrder(string key, IEnumerable<string> ids) { Load().TaskOrders[key] = ids.ToList(); Save(); }
+
+    public static string? LastUser(string server) => Load().LastUsers.GetValueOrDefault(server);
+    public static void SetLastUser(string server, string json) { Load().LastUsers[server] = json; Save(); }
+    public static void ClearLastUser(string server) { if (Load().LastUsers.Remove(server)) Save(); }
+
+    public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
+    public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
+
+    public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
+    public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
+    public static string? LastActive(string key) => Load().LastActive.GetValueOrDefault(key);
+    public static void SetLastActive(string key, string iso) { Load().LastActive[key] = iso; Save(); }
+
+    // ---- where the app reopens (written only when it changes: the shell sets these on every redraw) ----
+
+    public static string? LastArea { get => Load().LastArea; set { if (Load().LastArea != value) { Load().LastArea = value; Save(); } } }
+    public static string? LastTaskView { get => Load().LastTaskView; set { if (Load().LastTaskView != value) { Load().LastTaskView = value; Save(); } } }
+    public static string? LastNotebook { get => Load().LastNotebook; set { if (Load().LastNotebook != value) { Load().LastNotebook = value; Save(); } } }
+    public static string? LastPage { get => Load().LastPage; set { if (Load().LastPage != value) { Load().LastPage = value; Save(); } } }
+    public static string? NotebookPage(string notebookId) => Load().NotebookPages.GetValueOrDefault(notebookId);
+    public static void SetNotebookPage(string notebookId, string pageId)
+    {
+        var d = Load().NotebookPages;
+        if (d.TryGetValue(notebookId, out var was) && was == pageId) return;
+        d[notebookId] = pageId;
+        Save();
+    }
+    public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
+    public static bool WelcomeDismissed { get => Load().WelcomeDismissed; set { Load().WelcomeDismissed = value; Save(); } }
+    public static bool ImportSettled(string server) => Load().ImportSettled.Contains(server);
+    public static void SettleImport(string server) { if (ImportSettled(server)) return; Load().ImportSettled.Add(server); Save(); }
+    public static bool ImportHintPending { get => Load().ImportHintPending; set { if (Load().ImportHintPending != value) { Load().ImportHintPending = value; Save(); } } }
+    public static bool TauriRescueDone { get => Load().TauriRescueDone; set { if (Load().TauriRescueDone != value) { Load().TauriRescueDone = value; Save(); } } }
+    public static int TauriRescueRuns { get => Load().TauriRescueRuns; set { if (Load().TauriRescueRuns != value) { Load().TauriRescueRuns = value; Save(); } } }
+
+    public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
+
+    public static void SetWorkspace(string server, string id) { Load().Workspaces[server] = id; Save(); }
+}

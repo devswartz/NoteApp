@@ -1,0 +1,113 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Store identity (name, publisher, display name) lives in Notivelo.Identity.props only. -->
+  <Import Project="..\Notivelo.Identity.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>Notivelo.Windows</RootNamespace>
+    <AssemblyName>Notivelo</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <!-- Dev/CI builds: no certificate, so the MSIX is unsigned (sideload it after signing with a test cert). -->
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+    <AppxBundle>Never</AppxBundle>
+    <UseRidGraph>true</UseRidGraph>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- All sources are UTF-8 (one invalid byte made csc read a whole file as ANSI: mojibake). -->
+    <CodePage>65001</CodePage>
+    <!-- The core's generated bindings (crates/nv-core/build-windows.sh) are compiled in; their warnings are not ours. -->
+    <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767</NoWarn>
+    <!-- WnsEntraObjectId (the Entra service principal's object id for WNS push) comes from Notivelo.Identity.props and is set for the Store build only
+         (-p:NvStoreBuild=true); empty: no push channel is requested. See docs/audit/windows-store-setup.md. -->
+    <NvCoreDir>$(MSBuildThisFileDirectory)..\..\..\target\windows\NotiveloCore\</NvCoreDir>
+  </PropertyGroup>
+
+  <!-- apple-left4 core calls (saved task views, backlinks): compiled in only when the generated bindings have them (the core of rewrite/apple-left4 or later). Without them
+       the app builds and those two features answer "not available" on a live account; the offline sample has both. -->
+  <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
+    <NvLeft4 Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('TaskViewInfo CreateTaskView'))">true</NvLeft4>
+  </PropertyGroup>
+  <!-- unified workspaces (phase 5): the account-wide core calls (sync_all, cached_account_tree, grants, search_all, create_task_with_audience) are compiled in once the
+       bindings have them (the core of rewrite/unified-workspaces); without them the same screens run on the per-workspace calls. -->
+  <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
+    <NvUnified Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('AccountSyncSummary SyncAll'))">true</NvUnified>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvUnified)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_UNIFIED</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvLeft4)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_LEFT4</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Platform)' == 'ARM64'">
+    <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)' != 'ARM64'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <!-- The package manifest is generated from Package.appxmanifest.template + Notivelo.Identity.props into obj/generated (the file the packaging reads), so the identity
+       is not repeated in the manifest. -->
+  <PropertyGroup>
+    <NvManifestDir>$(MSBuildProjectDirectory)\obj\generated\</NvManifestDir>
+    <NvManifestPath>$(NvManifestDir)Package.appxmanifest</NvManifestPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+    <AppxManifest Include="$(NvManifestPath)">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+  <Target Name="NvGenerateManifest" Condition="'$(WindowsPackageType)' != 'None'" BeforeTargets="PrepareForBuild;_ValidatePresenceOfAppxManifestItems">
+    <PropertyGroup>
+      <_NvPublisher>$(NvPublisher)</_NvPublisher>
+      <_NvPublisher Condition="'$(NvUnsignedSideload)' == 'true'">$(NvPublisher), $(NvUnsignedPublisherOid)</_NvPublisher>
+      <_NvManifestText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Package.appxmanifest.template').Replace('@@IDENTITY_NAME@@', '$(NvIdentityName)').Replace('@@PUBLISHER@@', '$(_NvPublisher)').Replace('@@PUBLISHER_DISPLAY_NAME@@', '$(NvPublisherDisplayName)').Replace('@@DISPLAY_NAME@@', '$(NvDisplayName)').Replace('@@VERSION@@', '$(NvPackageVersion)').Replace('@@PUSH_CLSID@@', '$(NvPushClsid)').Replace('@@TOAST_CLSID@@', '$(NvToastClsid)'))</_NvManifestText>
+    </PropertyGroup>
+    <MakeDir Directories="$(NvManifestDir)" />
+    <WriteLinesToFile File="$(NvManifestPath)" Lines="$([MSBuild]::Escape('$(_NvManifestText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Error Condition="'$(NvStoreBuild)' == 'true' And '$(NvUnsignedSideload)' == 'true'" Text="NvStoreBuild and NvUnsignedSideload cannot be combined: the Store package must carry the exact Partner Center Publisher." />
+    <Error Condition="$(_NvManifestText.Contains('@@'))" Text="Package.appxmanifest.template has a token Notivelo.Identity.props does not fill." />
+    <Message Importance="high" Text="Package identity: $(NvIdentityName) / $(_NvPublisher) / $(NvPackageVersion) (store build: '$(NvStoreBuild)', push: '$(WnsEntraObjectId)')" />
+  </Target>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="WnsEntraObjectId" Value="$(WnsEntraObjectId)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+    <Content Include="Assets\**" />
+    <!-- Third-party notices (Settings → About), written before the build by scripts/notices.mjs (gitignored; the app says "couldn't be loaded" without it).
+         Copied next to the exe too, so the unpackaged/portable build has it, not only the MSIX. -->
+    <Content Update="Assets\third-party-notices.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The Rust core: bindings compiled into the app, nv_core.dll for the build's RID copied next to the exe (and into the MSIX).
+       Run `bash crates/nv-core/build-windows.sh` first (NV_TARGETS="x86_64-pc-windows-msvc" for x64 only). -->
+  <Target Name="NvCoreCheck" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(NvCoreDir)generated\nv_core.cs')" Text="The Rust core is not built: run 'bash crates/nv-core/build-windows.sh' (see docs/rewrite/status/windows.md)." />
+    <Error Condition="!Exists('$(NvCoreDir)runtimes\$(RuntimeIdentifier)\native\nv_core.dll')" Text="Missing $(NvCoreDir)runtimes\$(RuntimeIdentifier)\native\nv_core.dll: build the core for this platform." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
+    <Content Include="$(NvCoreDir)runtimes\$(RuntimeIdentifier)\native\nv_core.dll" Link="nv_core.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250228001" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+  </ItemGroup>
+</Project>

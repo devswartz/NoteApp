@@ -1,0 +1,60 @@
+package com.notivelo.app
+
+import android.view.KeyEvent
+import com.notivelo.app.ui.palette.Regions
+import com.notivelo.app.ui.palette.ShellKey
+import com.notivelo.app.ui.palette.ShellKeys
+import com.notivelo.app.ui.palette.ShortcutList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The hardware shortcuts and the overlay's list. */
+class ShellKeysTest {
+    private fun key(code: Int, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false, editing: Boolean = false) =
+        ShellKeys.resolve(code, ctrl, shift, alt, editing)
+
+    @Test fun `ctrl K and ctrl F open the palette`() {
+        assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_K, ctrl = true))
+        assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true))
+    }
+
+    @Test fun `ctrl K in an edited box is the link editor's`() {
+        assertNull(key(KeyEvent.KEYCODE_K, ctrl = true, editing = true))
+        assertEquals(ShellKey.Palette, key(KeyEvent.KEYCODE_F, ctrl = true, editing = true))
+    }
+
+    @Test fun `overlay sidebar and regions`() {
+        assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true))
+        assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true, shift = true))
+        assertEquals(ShellKey.ToggleSidebar, key(KeyEvent.KEYCODE_BACKSLASH, ctrl = true))
+        assertEquals(ShellKey.ToggleRibbon, key(KeyEvent.KEYCODE_F1, ctrl = true))
+        assertNull(key(KeyEvent.KEYCODE_F1))
+        assertEquals(ShellKey.NextRegion, key(KeyEvent.KEYCODE_F6))
+        assertEquals(ShellKey.PreviousRegion, key(KeyEvent.KEYCODE_F6, shift = true))
+    }
+
+    @Test fun `bare letters and other chords are left alone`() {
+        assertNull(key(KeyEvent.KEYCODE_K))
+        assertNull(key(KeyEvent.KEYCODE_SLASH))
+        assertNull(key(KeyEvent.KEYCODE_K, ctrl = true, alt = true))
+        assertNull(key(KeyEvent.KEYCODE_B, ctrl = true))
+    }
+
+    @Test fun `region order starts after the current one and wraps`() {
+        assertEquals(listOf(1, 2, 3, 0), Regions.order(4, 0, 1))
+        assertEquals(listOf(3, 2, 1, 0), Regions.order(4, 0, -1))
+        assertEquals(listOf(0, 1, 2, 3), Regions.order(4, -1, 1))
+        assertTrue(Regions.order(0, 0, 1).isEmpty())
+    }
+
+    @Test fun `overlay filter keeps matching rows and drops empty groups`() {
+        assertEquals("Navigation", ShortcutList.groups.first().first)
+        val bold = ShortcutList.filtered("BOLD")
+        assertEquals(listOf("Text"), bold.map { it.first })
+        assertEquals(listOf("Bold"), bold.single().second.map { it.title })
+        assertTrue(ShortcutList.filtered("zzz").isEmpty())
+        assertEquals(ShortcutList.groups.size, ShortcutList.filtered(" ").size)
+    }
+}

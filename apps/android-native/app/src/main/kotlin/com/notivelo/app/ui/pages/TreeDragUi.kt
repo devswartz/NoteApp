@@ -1,0 +1,114 @@
+package com.notivelo.app.ui.pages
+
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.notivelo.app.data.TreeIndex
+
+/** The row a drag is over, and where on it. */
+data class DropHit(val kind: NodeKind, val id: String, val zone: DropZone)
+
+/**
+ * Drag to reorder in the sections tree: a long press on a page or section row picks it up (a long press that does not move still opens the row's menu),
+ * moving shows where it would land, letting go makes the move ([TreeDrop]) through [onMove]. Rows register their bounds; the pointer is kept in root coordinates.
+ */
+class TreeDragState(private val slopPx: Float = 12f) {
+    private val bounds = mutableStateMapOf<String, Rect>()
+    var dragging by mutableStateOf<Pair<NodeKind, String>?>(null)
+        private set
+    var hit by mutableStateOf<DropHit?>(null)
+        private set
+    private var pointerY = 0f
+    private var startY = 0f
+    private var moved = false
+
+    var index: TreeIndex? = null
+    var onMove: (TreeMove) -> Unit = {}
+
+    private fun key(kind: NodeKind, id: String) = "${kind.name}:$id"
+
+    fun register(kind: NodeKind, id: String, r: Rect) { bounds[key(kind, id)] = r }
+    fun forget(kind: NodeKind, id: String) { bounds.remove(key(kind, id)) }
+
+    fun start(kind: NodeKind, id: String, localY: Float) {
+        val r = bounds[key(kind, id)] ?: return
+        dragging = kind to id
+        pointerY = r.top + localY
+        startY = pointerY
+        moved = false
+        update()
+    }
+
+    fun move(dy: Float) {
+        if (dragging == null) return
+        pointerY += dy
+        if (kotlin.math.abs(pointerY - startY) > slopPx) moved = true
+        update()
+    }
+
+    private fun update() {
+        val (dk, did) = dragging ?: return
+        val over = bounds.entries.firstOrNull { pointerY >= it.value.top && pointerY < it.value.bottom && it.key != key(dk, did) }
+        hit = over?.let {
+            val kind = NodeKind.valueOf(it.key.substringBefore(':'))
+            DropHit(kind, it.key.substringAfter(':'), TreeDrop.zone(kind, pointerY, it.value.top, it.value.bottom))
+        }
+    }
+
+    /** Let go: the move the drop makes (done through [onMove]), or [onTap] when the finger never moved (the row's menu). */
+    fun end(onTap: () -> Unit) {
+        val (dk, did) = dragging ?: return
+        val h = hit
+        val idx = index
+        val wasMoved = moved
+        cancel()
+        if (!wasMoved) { onTap(); return }
+        if (h == null || idx == null) return
+        TreeDrop.resolve(idx, dk, did, h.kind, h.id, h.zone)?.let(onMove)
+    }
+
+    fun cancel() { dragging = null; hit = null; moved = false }
+}
+
+/** Makes a row a drag source and a drop target; [onMenu] runs when it is long-pressed without moving. */
+@Composable
+fun Modifier.treeDrag(drag: TreeDragState?, kind: NodeKind, id: String, onMenu: () -> Unit): Modifier {
+    if (drag == null) return this
+    DisposableEffect(kind, id) { onDispose { drag.forget(kind, id) } }
+    return this
+        .onGloballyPositioned { drag.register(kind, id, it.boundsInRoot()) }
+        .pointerInput(kind, id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { o: Offset -> drag.start(kind, id, o.y) },
+                onDrag = { change, amount -> change.consume(); drag.move(amount.y) },
+                onDragEnd = { drag.end(onMenu) },
+                onDragCancel = { drag.cancel() },
+            )
+        }
+        .alpha(if (drag.dragging == (kind to id)) 0.45f else 1f)
+}
+
+/** The drop indicator on a row: a line above or below it, or a tinted row when a drop lands inside. */
+fun Modifier.dropMark(drag: TreeDragState?, kind: NodeKind, id: String, color: Color): Modifier {
+    val h = drag?.hit?.takeIf { it.kind == kind && it.id == id } ?: return this
+    return drawBehind {
+        when (h.zone) {
+            DropZone.Before -> drawRect(color, topLeft = Offset(0f, 0f), size = androidx.compose.ui.geometry.Size(size.width, 3f))
+            DropZone.After -> drawRect(color, topLeft = Offset(0f, size.height - 3f), size = androidx.compose.ui.geometry.Size(size.width, 3f))
+            DropZone.Into -> drawRect(color.copy(alpha = 0.18f))
+        }
+    }
+}

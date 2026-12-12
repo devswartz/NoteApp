@@ -1,0 +1,120 @@
+package com.notivelo.app.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+
+/** What survives a restart: the server, the refresh token (encrypted), the last workspace and the theme. */
+interface SessionStore {
+    var server: String
+    var refreshToken: String?
+    var workspaceId: String?
+    var theme: String?
+    /** The accent colour id (Settings > Appearance), per device. */
+    var accent: String?
+        get() = null
+        set(value) {}
+
+    /** The key for fingerprint unlock of locked notes ([UnlockKey.encode]), encrypted, per device. */
+    var unlockDevice: String?
+        get() = null
+        set(value) {}
+
+    /** The version whose "new version available" toast was closed, so it is not offered again until a newer one comes out. */
+    var dismissedUpdate: String?
+        get() = null
+        set(value) {}
+
+    /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
+    var favourites: String?
+        get() = null
+        set(value) {}
+
+    /** Where you were (NavMemory JSON): main area, notebook / section / page, Tasks view, each notebook's last page. Per device. */
+    var navMemory: String?
+        get() = null
+        set(value) {}
+
+    /** Settings › "When opening a notebook" (NotebookOpen key), per device. */
+    var notebookOpen: String?
+        get() = null
+        set(value) {}
+
+    /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
+    fun mentionMarker(userId: String): String? = null
+    fun setMentionMarker(userId: String, iso: String) {}
+
+    /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
+    var leftAt: Long?
+        get() = null
+        set(value) {}
+}
+
+/** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
+class EncryptedSessionStore(context: Context) : SessionStore {
+    private val prefs: SharedPreferences = open(context.applicationContext)
+
+    private fun put(key: String, value: String?) {
+        prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+    }
+
+    override var server: String
+        get() = prefs.getString("server", null) ?: DEFAULT_SERVER
+        set(v) = put("server", v)
+    override var refreshToken: String?
+        get() = prefs.getString("refreshToken", null)
+        set(v) = put("refreshToken", v)
+    override var workspaceId: String?
+        get() = prefs.getString("workspaceId", null)
+        set(v) = put("workspaceId", v)
+    override var theme: String?
+        get() = prefs.getString("theme", null)
+        set(v) = put("theme", v)
+    override var accent: String?
+        get() = prefs.getString("accent", null)
+        set(v) = put("accent", v)
+    override var favourites: String?
+        get() = prefs.getString("favourites", null)
+        set(v) = put("favourites", v)
+    override var unlockDevice: String?
+        get() = prefs.getString("unlockDevice", null)
+        set(v) = put("unlockDevice", v)
+    override var dismissedUpdate: String?
+        get() = prefs.getString("dismissedUpdate", null)
+        set(v) = put("dismissedUpdate", v)
+    override var navMemory: String?
+        get() = prefs.getString("navMemory", null)
+        set(v) = put("navMemory", v)
+    override var notebookOpen: String?
+        get() = prefs.getString("notebookOpen", null)
+        set(v) = put("notebookOpen", v)
+    override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
+    override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
+    override var leftAt: Long?
+        get() = prefs.getString("leftAt", null)?.toLongOrNull()
+        set(v) = put("leftAt", v?.toString())
+
+    private companion object {
+        const val FILE = "notivelo_session"
+
+        fun create(context: Context): SharedPreferences {
+            val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            return EncryptedSharedPreferences.create(
+                context,
+                FILE,
+                key,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
+
+        /** A keystore that lost its key (a restored device, wiped credentials) cannot open the old file: start fresh, signed out. */
+        fun open(context: Context): SharedPreferences = try {
+            create(context)
+        } catch (e: Exception) {
+            context.deleteSharedPreferences(FILE)
+            create(context)
+        }
+    }
+}

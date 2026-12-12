@@ -8,6 +8,10 @@ name: Rust
 #             size budget. The web, Docker and app builds use the committed files and need no Rust.
 #             When it fails because the files differ, the job's `ink-wasm` artifact holds the right
 #             ones: copy them into src/ink/generated/ and commit.
+#   apple     builds the core for iOS and macOS as the NotiveloCore Swift package (an XCFramework plus
+#             the uniffi Swift bindings; crates/nv-core/build-xcframework.sh), runs its Swift tests
+#             against the page corpus, and uploads it as the `NotiveloCore` artifact. macOS minutes
+#             are dear, so on pull requests it runs only for the rewrite (branches rewrite/*).
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
 # Pull requests, and any push (a branch before it has a PR, main after a merge) that touches the Rust core or its build.
 on:
@@ -15,11 +19,14 @@ on:
   push:
     paths:
       - 'crates/**'
+      - 'tests/editor/**'
+      - 'tests/corpus/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'src/ink/generated/**'
       - 'scripts/build-ink-wasm.sh'
       - '.github/workflows/rust.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +61,8 @@ jobs:
 
   ink-wasm:
     name: ink wasm
+    # The rewrite doesn't touch the ink engine: skip it on rewrite feature branches (it still runs on PRs, main and rewrite/native).
+    if: github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -94,3 +103,34 @@ jobs:
           name: ink-wasm
           path: src/ink/generated/
           retention-days: 7
+
+  apple:
+    name: apple core
+    # Rewrite feature branches skip it: the Apple native workflow builds the same package on every apple push.
+    # It runs on rewrite/native (after a merge), on main and on PRs to or from rewrite/*.
+    if: (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/')))
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple
+
+      - name: Build the NotiveloCore Swift package
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: Swift tests (the bindings on the page corpus)
+        working-directory: target/apple/NotiveloCore
+        run: NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus" swift test
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotiveloCore
+          path: target/apple/NotiveloCore/
+          retention-days: 14
