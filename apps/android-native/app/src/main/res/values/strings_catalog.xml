@@ -79,6 +79,10 @@
     <string name="inbox_markAllRead" formatted="false">Mark all read</string>
     <string name="inbox_markRead" formatted="false">Mark read</string>
     <string name="inbox_showRead">Show read (%1$s)</string>
+    <string name="link_copy" formatted="false">Copy link</string>
+    <string name="link_edit" formatted="false">Edit link</string>
+    <string name="link_open" formatted="false">Open link</string>
+    <string name="link_remove" formatted="false">Remove link</string>
     <string name="lock_forgot" formatted="false">Forgot the password?</string>
     <string name="lock_intro" formatted="false">This page is locked. Enter your locked-notes password to open it.</string>
     <string name="lock_note" formatted="false">Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</string>
@@ -128,6 +132,9 @@
     <string name="palette_goToTrash" formatted="false">Go to Trash</string>
     <string name="palette_printPage" formatted="false">Print page…</string>
     <string name="palette_printView" formatted="false">Print this view…</string>
+    <string name="panel_resizeHint" formatted="false">Drag to resize · double-click to reset</string>
+    <string name="panel_resizePages" formatted="false">Resize pages panel</string>
+    <string name="panel_resizeSidebar" formatted="false">Resize sidebar</string>
     <string name="printout_of"> of %1$s</string>
     <string name="printout_one" formatted="false">Printout</string>
     <string name="printout_open">Open the original: %1$s</string>

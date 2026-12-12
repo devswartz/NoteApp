@@ -752,9 +752,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        // A link (an address or a page pill) shows its bubble: Open, Copy link, Edit link. A tap beside it edits as usual.
+        // A link (an address or a page pill) in a box that isn't being edited opens (iPhone 1.99.615: a tap did nothing): the
+        // browser, or here for a page pill or a link into the app; a long press has Open, Copy link, Edit link (the context
+        // menu). In the box being edited a tap shows those as a bubble. A tap beside it edits as usual.
         if !picking, let hit = box.linkTarget(at: tap.location(in: box)) {
-            showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
+            if box === editing {
+                showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
+            } else {
+                Haptics.tap()
+                PageLinkActions.follow(hit.target)
+            }
             return
         }
         if picking {
@@ -1317,14 +1324,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// Open, Copy link and (where the page can be edited, for an address) Edit link: the Make Link editor on the whole link.
     fileprivate func linkActions(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint) -> [UIAction] {
         var items = [
-            UIAction(title: "Open", image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
-            UIAction(title: "Copy link", image: UIImage(systemName: "link")) { [weak self] _ in
+            UIAction(title: L10n.linkOpen, image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
+            UIAction(title: L10n.linkCopy, image: UIImage(systemName: "link")) { [weak self] _ in
                 UIPasteboard.general.string = PageLinkActions.copyText(target)
                 self?.notify?("Link copied")
             },
         ]
         if case .url = target, writeHost != nil, onTaskToggle != nil {
-            items.append(UIAction(title: "Edit link", image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
+            items.append(UIAction(title: L10n.linkEdit, image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
                 guard let self, let box else { return }
                 self.beginEditing(box, at: point) { [weak self] in self?.showLinkEditor() }
             })
