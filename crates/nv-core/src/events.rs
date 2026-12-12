@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 
 use nv_api::ApiError;
 use nv_sync::live::Stream;
+use nv_sync::tungstenite::protocol::frame::coding::CloseCode;
+use nv_sync::tungstenite::{Message as WsMessage, WebSocket};
 use nv_sync::{open_socket, ConnectError};
 use serde_json::Value;
-use tungstenite::protocol::frame::coding::CloseCode;
-use tungstenite::{Message as WsMessage, WebSocket};
 
 use crate::Core;
 
@@ -85,8 +85,8 @@ fn set_read_timeout(s: &WebSocket<Stream>, t: Option<Duration>) {
     tcp.set_read_timeout(t).ok();
 }
 
-fn would_block(e: &tungstenite::Error) -> bool {
-    matches!(e, tungstenite::Error::Io(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
+fn would_block(e: &nv_sync::tungstenite::Error) -> bool {
+    matches!(e, nv_sync::tungstenite::Error::Io(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
 }
 
 /// How a connection ended.

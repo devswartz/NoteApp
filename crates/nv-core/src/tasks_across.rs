@@ -702,7 +702,7 @@ impl Core {
     }
 
     /// A view from the older per-workspace API, as an account view.
-    fn from_legacy(&self, v: api::TaskView) -> SavedTaskView {
+    fn legacy_view(&self, v: api::TaskView) -> SavedTaskView {
         let role = self
             .stored_roles()
             .get(&v.workspace_id)
@@ -1182,7 +1182,7 @@ impl Core {
         } else {
             let home = self.legacy_home(&scope)?;
             let q = api::legacy_view_query(&q, &scope, presentation_str(presentation));
-            self.from_legacy(self.api.create_task_view(&home, &name, &q, false)?)
+            self.legacy_view(self.api.create_task_view(&home, &name, &q, false)?)
         };
         self.store_view(&made.id, Some(&made));
         self.views_changed();
@@ -1251,7 +1251,7 @@ impl Core {
                 shared.map(|s| s.is_some()),
                 changes.position,
             )?;
-            self.from_legacy(v)
+            self.legacy_view(v)
         };
         self.store_view(&made.id, Some(&made));
         self.views_changed();
