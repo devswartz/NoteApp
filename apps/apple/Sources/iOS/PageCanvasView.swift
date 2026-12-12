@@ -1028,8 +1028,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 let dx = p.x - start.x
                 imageWanted = min(max(w + (handle.growsLeft ? -dx : dx), 80), maxW).rounded()
                 if abs(imageWanted - imageSent.width) >= 2, Date().timeIntervalSince(imageSent.at) > 0.08 {
+                    let more = imageSent.at != .distantPast
                     imageSent = (Date(), imageWanted)
-                    boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect)
+                    boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect, more: more)
                 }
                 return
             }
@@ -1059,7 +1060,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             switch finished {
             case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
             case let .image(id, _, _, _, aspect, _):
-                if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
+                if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect, more: imageSent.at != .distantPast) }
             case let .column(id, col, start, w):
                 if pan.state == .ended { boxViews[id]?.commitColumn(col, width: max(w + (p.x - start.x), TableColumns.minWidth), from: w) } else { boxViews[id]?.previewColumn(col, width: nil) }
             }

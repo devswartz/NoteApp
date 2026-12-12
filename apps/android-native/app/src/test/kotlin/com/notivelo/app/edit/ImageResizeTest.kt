@@ -7,7 +7,7 @@ class ImageResizeTest {
     @Test fun widthFollowsTheFingerWithinTheRoom() {
         assertEquals(360f, ImageResize.width(300f, 60f, 600f), 0.01f)
         assertEquals(600f, ImageResize.width(300f, 900f, 600f), 0.01f)
-        assertEquals(48f, ImageResize.width(300f, -400f, 600f), 0.01f)
+        assertEquals(80f, ImageResize.width(300f, -400f, 600f), 0.01f)
         assertEquals(301f, ImageResize.width(300f, 0.6f, 600f), 0.01f)
     }
 

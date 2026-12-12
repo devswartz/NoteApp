@@ -1513,8 +1513,9 @@ final class MacCanvasView: NSView {
                 let dx = p.x - start.x
                 imageWanted = min(max(w + (handle.growsLeft ? -dx : dx), 80), maxW).rounded()
                 if abs(imageWanted - imageSent.width) >= 2, Date().timeIntervalSince(imageSent.at) > 0.05 {
+                    let more = imageSent.at != .distantPast
                     imageSent = (Date(), imageWanted)
-                    boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect)
+                    boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect, more: more)
                 }
                 continue
             }
@@ -1543,7 +1544,7 @@ final class MacCanvasView: NSView {
         switch hit {
         case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
         case let .image(id, _, _, _, aspect, _):
-            if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
+            if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect, more: imageSent.at != .distantPast) }
         case let .column(id, col, _, w):
             boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w, from: w)
         }
