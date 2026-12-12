@@ -7,8 +7,9 @@
 // Per platform dir (web, windows, mac, ipad, android): every *.xml below it (JUnit), flaky.txt (lines "<platform>\t<Feature ›
 // Scenario>", written by the runtimes when attempt 2 passed), setup-failed.txt (written by a CI job whose setup broke) and
 // ui-suite-failed.txt (bdd.yml with ui_suites: the platform's existing slow UI suite failed; counted as one failure).
-// A skipped test is pending or known gap by its message prefix ("pending:" / "known-gap:"); where a reporter drops the
-// message, by the scenario's tags in features/ (a runtime only skips for a tag or a missing step).
+// A skipped test is pending or known gap by its message prefix ("pending:" / "known-gap:"). Where a reporter drops the
+// message (JunitXml.TestLogger, the Android runner), from skips.tsv ("<Feature> › <Scenario>\t<message>", written by the
+// runtimes), else from the scenario's tags in features/ (a runtime only skips for a tag or a missing step).
 //
 // Writes <bdd-out>/summary.md, appends it to $GITHUB_STEP_SUMMARY when set, prints it.
 // Exit 1 if any requested platform has a failed scenario, has no results, or reported setup failed. Pending, known gap,
@@ -137,6 +138,15 @@ export function classifyPlatform(dir, platform, index) {
       if (name.trim()) flakyNames.add(norm(name.trim()));
     }
   }
+  // skips.tsv: "<Feature> › <Scenario>\t<reason>" from the runtimes, for reporters that drop the skip message.
+  const skips = new Map();
+  const skipsFile = path.join(dir, 'skips.tsv');
+  if (fs.existsSync(skipsFile)) {
+    for (const line of fs.readFileSync(skipsFile, 'utf8').split(/\r?\n/)) {
+      const tab = line.indexOf('\t');
+      if (tab > 0) skips.set(norm(line.slice(0, tab)), line.slice(tab + 1).trim());
+    }
+  }
   for (const file of xmlFiles(dir)) {
     let parsed;
     try {
@@ -154,8 +164,12 @@ export function classifyPlatform(dir, platform, index) {
         res.failed++;
         res.failures.push({ name, message: tc.message.split(/\r?\n/)[0] });
       } else if (tc.outcome === 'skipped') {
-        let reason = skipReason(tc);
-        if (!reason) reason = sc?.skip ?? 'pending: skipped (no reason reported)';
+        const reason =
+          skipReason(tc) ||
+          skips.get(norm(name)) ||
+          skips.get(norm(tc.name)) ||
+          sc?.skip ||
+          'pending: skipped (the reason was not reported)';
         if (reason.startsWith('known-gap:')) {
           res.knownGap++;
           res.listed.push({ name, reason: reason.replace(/^known-gap:\s*/, 'known gap: ') });

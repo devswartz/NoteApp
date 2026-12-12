@@ -3,6 +3,7 @@
 //
 //   1. skip set by the generator ("pending: …" / "known-gap: …") -> skipped with that message;
 //   2. a step id missing from Steps.Registry -> skipped "pending: step "<id>" is not implemented on windows";
+//      (1 and 2 also append "<Feature> › <Scenario>\t<message>" to $BDD_OUT/windows/skips.tsv for the summary)
 //   3. attempt 1 with a fresh BddWorld; on failure a screenshot <feature>--<scenario>--1.png in $BDD_OUT/windows/shots/,
 //      then attempt 2 with a fresh world;
 //   4. attempt 2 passes -> passed, and "windows\t<Feature> › <Scenario>" is appended to $BDD_OUT/windows/flaky.txt;
@@ -65,7 +66,12 @@ public static class BddRuntime
     public static void Run(string feature, string featureName, string scenario, string? skip, BddStep[] steps)
     {
         var reason = SkipReason(skip, steps);
-        if (reason is not null) throw new SkipException(reason);
+        if (reason is not null)
+        {
+            // JunitXml.TestLogger writes <skipped/> without the reason: summary.mjs reads it from here.
+            Append("skips.tsv", $"{featureName} › {scenario}\t{reason}");
+            throw new SkipException(reason);
+        }
 
         var first = Attempt(feature, scenario, steps, 1);
         if (first is null) return;

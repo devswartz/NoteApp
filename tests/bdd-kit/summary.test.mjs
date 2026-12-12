@@ -135,6 +135,34 @@ test('summary: a missing platform or setup-failed.txt makes exit 1', () => {
   assert.match(r.markdown, /\| windows \| setup failed: Mac UI automation not authorised \|/);
 });
 
+test('summary: JunitXml.TestLogger drops skip messages; skips.tsv from the runtime fills them in', () => {
+  // As produced on windows-latest (run 49040990347): method names, <skipped />, traits as properties.
+  const xml = `<testsuites>
+  <testsuite name="Notivelo.Windows.UiTests.dll" tests="2" skipped="2" failures="0" errors="0" time="0.031">
+    <properties />
+    <testcase classname="Notivelo.Windows.UiTests.Bdd.Generated.Bdd_Layout" name="The_sidebar_width_follows_a_drag_and_is_kept_after_a_restart" time="0.0010000">
+      <skipped />
+      <properties><property name="Category" value="bdd" /><property name="Tag" value="smoke" /></properties>
+    </testcase>
+    <testcase classname="Notivelo.Windows.UiTests.Bdd.Generated.Bdd_Smoke" name="Rename_a_page_from_the_page_list" time="0.0010000">
+      <skipped />
+    </testcase>
+  </testsuite>
+</testsuites>`;
+  const out = tempDir();
+  put(out, 'windows/junit.xml', xml);
+  put(
+    out,
+    'windows/skips.tsv',
+    'Resizing the sidebar and the page list › The sidebar width follows a drag and is kept after a restart\tpending: step "app.signed_in_sample" is not implemented on windows\n' +
+      'Smoke: open the app and work with pages › Rename a page from the page list\tknown-gap: Known gap windows: PARITY.md §1 "Row"\n',
+  );
+  const { results, markdown } = summarize(out, { platforms: 'windows', featuresDir: FEATURES });
+  assert.deepEqual([results[0].pending, results[0].knownGap], [1, 1]);
+  assert.match(markdown, /- windows · Smoke: open the app and work with pages › Rename a page from the page list — known gap: Known gap windows/);
+  assert.match(markdown, /- windows · 1 scenario\(s\) pending on steps not implemented yet: `app\.signed_in_sample` ×1/);
+});
+
 test('summary: a failed existing UI suite (ui_suites) counts as a failure', () => {
   const out = tempDir();
   put(out, 'windows/junit.xml', WINDOWS);

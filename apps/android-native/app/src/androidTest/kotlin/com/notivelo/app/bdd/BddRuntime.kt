@@ -64,6 +64,8 @@ object BddRuntime {
     fun run(feature: BddFeature, scenario: String, skip: String?, steps: List<BddStep>) {
         val reason = skipReason(skip, steps)
         if (reason != null) {
+            // The instrumentation runner's JUnit XML has no skip message: summary.mjs reads it from here.
+            append("skips.tsv", "${feature.name} › $scenario\t$reason")
             Assume.assumeTrue(reason, false)
             return
         }

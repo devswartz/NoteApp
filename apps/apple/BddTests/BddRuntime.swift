@@ -80,6 +80,8 @@ enum BddRuntime {
 
     static func run(_ test: XCTestCase, feature: BddFeature, scenario: String, skip: String?, steps: [BddStep]) throws {
         if let reason = skipReason(skip, steps) {
+            // For summary.mjs, in case the JUnit conversion loses the skip message.
+            append("skips.tsv", "\(feature.name) \u{203A} \(scenario)\t\(reason)")
             throw XCTSkip(reason)
         }
         guard let first = attempt(test, feature: feature, scenario: scenario, steps: steps, number: 1) else { return }

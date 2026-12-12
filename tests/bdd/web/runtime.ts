@@ -57,6 +57,8 @@ export function scenario(feature: BddFeature, sc: BddScenario): void {
     test(sc.name, { tag, annotation: { type: 'skip', description: reason } }, () => {
       // Also on stdout, so the reason is in the JUnit <system-out> whatever the reporter does with skip annotations.
       console.log(reason);
+      fs.mkdirSync(outDir(), { recursive: true });
+      fs.appendFileSync(path.join(outDir(), 'skips.tsv'), `${feature.name} › ${sc.name}\t${reason}\n`);
       test.skip(true, reason);
     });
     return;
