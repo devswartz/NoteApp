@@ -134,11 +134,6 @@ function resync() {
 function handle(ev: ServerEvent) {
   const { wsId } = st();
   unifiedEvent(ev);
-  // Account-level saved views changed (servers with 'saved-views'; the event isn't in shared/types.ts yet).
-  if ((ev as { type: string }).type === 'saved-views') {
-    debounce('views:account', () => savedViewsChanged(wsId));
-    return;
-  }
   switch (ev.type) {
     case 'resync':
       resync();
@@ -162,6 +157,10 @@ function handle(ev: ServerEvent) {
       break;
     case 'teams':
       if (ev.workspaceId === wsId) debounce('teams', () => void loadTeams());
+      break;
+    case 'saved-views':
+      // Account-level saved views (servers with 'saved-views').
+      debounce('views:account', () => savedViewsChanged(wsId));
       break;
     case 'task-views':
       debounce(`views:${ev.workspaceId}`, () => savedViewsChanged(ev.workspaceId));

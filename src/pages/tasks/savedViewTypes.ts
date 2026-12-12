@@ -1,30 +1,12 @@
-// The account-level saved views API (docs/rewrite/tasks-workspaces-calendar.md §2.2, feature 'saved-views').
-// TEMPORARY: these mirror the server's types until shared/types.ts has them (the server stream owns shared/);
-// then this file re-exports those and goes away.
-import type { TaskViewQuery } from '../../../shared/types.ts';
+// The account-level saved views API (docs/rewrite/tasks-workspaces-calendar.md §2.2, feature 'saved-views'): the
+// shared type, plus the request bodies and short names the web client uses.
+import type { SavedTaskView, TaskViewQuery } from '../../../shared/types.ts';
 
-export type Presentation = 'list' | 'calendar';
-export type CalendarMode = 'week' | 'month';
+export type { SavedTaskView };
+export type Presentation = SavedTaskView['presentation'];
+export type CalendarMode = NonNullable<SavedTaskView['calendarMode']>;
 
-export interface SavedTaskView {
-  id: string;
-  ownerId: string;
-  /** null = personal. */
-  sharedWorkspaceId: string | null;
-  /** Personal: 'all' or the picked ids (only ones the caller is in); shared: [sharedWorkspaceId]. */
-  workspaces: 'all' | string[];
-  presentation: Presentation;
-  calendarMode: CalendarMode | null;
-  name: string;
-  /** No filters.workspaces. */
-  query: TaskViewQuery;
-  position: number;
-  createdAt: string;
-  updatedAt: string;
-  /** Own view, or shared and the caller is owner/admin there. */
-  canEdit: boolean;
-}
-
+/** POST /saved-views. `workspaces` is 'all' or a non-empty list ([] is refused). */
 export interface SavedTaskViewCreate {
   id?: string;
   name: string;
@@ -34,6 +16,7 @@ export interface SavedTaskViewCreate {
   calendarMode?: CalendarMode | null;
 }
 
+/** PATCH /saved-views/:id. */
 export type SavedTaskViewPatch = Partial<{
   name: string;
   query: TaskViewQuery;

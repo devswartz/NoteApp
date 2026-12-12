@@ -3,7 +3,7 @@
 // workspace, search across workspaces with the same chips, and live updates from any workspace.
 // With SCREENS=1 it also saves docs/design/screens/task-filter.png and search-filter.png.
 import { expect, test, type Page } from '@playwright/test';
-import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, wsChips, SHOT, openTaskRow } from './helpers.ts';
+import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, ribbon, signInContext, taskRow, tasksUrl, wsChips, SHOT, openTaskRow } from './helpers.ts';
 
 const shot = async (page: Page, name: string) => {
   if (process.env.SCREENS) await page.screenshot({ path: `docs/design/screens/${name}.png`, ...SHOT });
@@ -169,4 +169,68 @@ test('a task another person creates in another workspace appears without a reloa
   const t = (await api<ApiTask[]>(request, 'GET', `/workspaces/${work}/tasks`, mate.token)).find((x) => x.title === 'Unload the barge')!;
   await api(request, 'PATCH', `/tasks/${t.id}`, mate.token, { status: 'done' });
   await expect(taskRow(page, 'Unload the barge')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('across workspaces: tags match by name, a saved view keeps its workspaces and calendar, shared views follow the chips', async ({ page, context, request }) => {
+  const owner = await createUser(request, 'Ida Across');
+  const work = await createTeam(request, owner, [], 'Dock Co');
+  const personal = owner.wsId;
+  const mineTag = await api<{ id: string }>(request, 'POST', `/workspaces/${personal}/tags`, owner.token, { name: 'Urgent' });
+  const workTag = await api<{ id: string }>(request, 'POST', `/workspaces/${work}/tags`, owner.token, { name: 'urgent' });
+  await createTask(request, owner, personal, { title: 'Fix the gate', tagIds: [mineTag.id], audience: 'private' });
+  await createTask(request, owner, work, { title: 'Load the ship', tagIds: [workTag.id], audience: 'workspace' });
+  await createTask(request, owner, work, { title: 'Paint the hull', audience: 'workspace' });
+
+  await signInContext(context, owner);
+  await page.goto(tasksUrl(personal, 'all'));
+  await expect(taskRow(page, 'Paint the hull')).toBeVisible();
+
+  // One "Urgent" in the Tags picker; it matches the tag of that name in both workspaces.
+  await page.locator('.tv-filterbar .add-filter').click();
+  await page.getByRole('menuitem', { name: 'Tags', exact: true }).click();
+  await expect(page.locator('.popover .fp-opt')).toHaveCount(1);
+  await page.locator('.popover .fp-opt').first().click();
+  await page.keyboard.press('Escape');
+  await expect(taskRow(page, 'Fix the gate')).toBeVisible();
+  await expect(taskRow(page, 'Load the ship')).toBeVisible();
+  await expect(taskRow(page, 'Paint the hull')).toHaveCount(0);
+
+  // Saved above workspaces (all of them), then shown as a calendar and saved again.
+  await ribbon(page).getByRole('button', { name: 'Save view' }).click();
+  await page.getByRole('menuitem', { name: 'Save as new view…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Urgent everywhere');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page).toHaveURL(/[?&]view=/);
+  type View = { id: string; name: string; workspaces: 'all' | string[]; presentation: string; sharedWorkspaceId: string | null };
+  const find = async () => (await api<View[]>(request, 'GET', '/saved-views', owner.token)).find((v) => v.name === 'Urgent everywhere');
+  await eventually(find, (v) => v?.workspaces === 'all' && v.presentation === 'list', 'the view is saved for all workspaces, as a list');
+  await page.getByTestId('pres-toggle').getByRole('button', { name: 'Calendar' }).click();
+  await expect(page.locator('.view-modified')).toBeVisible();
+  await page.locator('.view-modified-actions').getByRole('button', { name: 'Save' }).click();
+  await eventually(find, (v) => v?.presentation === 'calendar', 'list or calendar is saved with the view');
+  const viewId = (await find())!.id;
+  // Reopening it (from a plain link) shows the calendar again.
+  await page.goto(tasksUrl(personal, 'all'));
+  await page.goto(`${tasksUrl(personal, 'all')}?view=${viewId}`);
+  await expect(page).toHaveURL(/show=calendar/);
+  await expect(page.locator('.calendar')).toBeVisible();
+
+  // A view shared in Dock Co is listed under "Shared in Dock Co" only while Dock Co is shown.
+  const shared = await api<View>(request, 'POST', '/saved-views', owner.token, { name: 'Dock board', query: { filters: {}, sort: 'due', group: 'none', base: 'all' }, workspaces: [work], presentation: 'list' });
+  await api(request, 'PATCH', `/saved-views/${shared.id}`, owner.token, { sharedWorkspaceId: work });
+  await page.goto(tasksUrl(personal, 'all'));
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await expect(sidebar.locator(`[data-shared-in="${work}"]`)).toContainText('Dock board');
+  await expect(sidebar.locator('.sb-section').filter({ hasText: 'Urgent everywhere' })).toBeVisible();
+  const personalName = (await api<{ id: string; name: string }[]>(request, 'GET', '/workspaces', owner.token)).find((w) => w.id === personal)!.name;
+  await wsChips(page).getByRole('button', { name: personalName }).click();
+  await expect(sidebar.locator(`[data-shared-in="${work}"]`)).toHaveCount(0);
+  await expect(sidebar.getByRole('link', { name: /Urgent everywhere/ })).toBeVisible(); // My views stay
+  // Opening the shared view shows its workspace.
+  await wsChips(page).getByRole('button', { name: 'All workspaces' }).click();
+  await sidebar.locator(`[data-shared-in="${work}"]`).getByRole('link', { name: /Dock board/ }).click();
+  await expect(wsChips(page).getByRole('button', { name: 'Dock Co' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(taskRow(page, 'Paint the hull')).toBeVisible();
+  await expect(taskRow(page, 'Fix the gate')).toHaveCount(0);
 });

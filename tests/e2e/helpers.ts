@@ -264,8 +264,8 @@ export async function eventually<T>(fn: () => Promise<T>, check: (v: T) => boole
   await expect.poll(async () => check(await fn()), { message, timeout }).toBe(true);
 }
 
-/** Switches the desktop rail to a view (Notes, Tasks or Calendar). */
-export async function railTo(page: Page, view: 'Notes' | 'Tasks' | 'Calendar') {
+/** Switches the desktop rail to a view (Notes or Tasks; Calendar is shown inside Tasks). */
+export async function railTo(page: Page, view: 'Notes' | 'Tasks') {
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view, exact: true }).click();
 }
 

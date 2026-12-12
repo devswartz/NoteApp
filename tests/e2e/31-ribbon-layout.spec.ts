@@ -73,7 +73,7 @@ test('collapse shrinks the ribbon to a strip, remembered across a reload; a clic
   await expect(ribbon.getByRole('button', { name: /^Bold/ })).toBeVisible();
 });
 
-test('the ribbon is contextual: Tasks, Calendar, Notes and Settings each get their own groups', async ({ page, context, request }) => {
+test('the ribbon is contextual: Tasks (as a list or a calendar), Notes and Settings each get their own groups', async ({ page, context, request }) => {
   const user = await createUser(request, 'Tad Tasks');
   await signInContext(context, user);
   const ribbon = page.getByRole('toolbar', { name: 'Ribbon' });
@@ -84,8 +84,10 @@ test('the ribbon is contextual: Tasks, Calendar, Notes and Settings each get the
   await groups(['New', 'Task', 'View', 'Filter', 'Views']);
   // The view switches live in the Tasks panel only, not duplicated in the ribbon.
   await expect(ribbon.getByRole('button', { name: 'Today', exact: true })).toHaveCount(0);
-  await page.goto(tasksUrl(user.wsId, 'calendar'));
-  await groups(['New', 'Navigate', 'View', 'Filter']);
+  // Shown as a calendar, the Tasks ribbon adds a Calendar group (Today, ◀ ▶, Week | Month).
+  await ribbon.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await groups(['New', 'View', 'Calendar', 'Filter', 'Views']);
+  await expect(ribbon.getByRole('button', { name: 'Next month' })).toBeVisible();
   await page.goto(`/w/${user.wsId}/settings`);
   await groups(['Navigate']);
   await ribbon.getByRole('button', { name: 'Back to notes' }).click();
@@ -100,7 +102,7 @@ test('collapsed stays collapsed across sections', async ({ page, context, reques
   const ribbon = page.getByRole('toolbar', { name: 'Ribbon' });
   await ribbon.getByRole('button', { name: 'Collapse the ribbon' }).click();
   await expect(ribbon).toContainText('New · Clipboard · Task · Place · View · Filter · Views');
-  await page.goto(tasksUrl(user.wsId, 'calendar'));
+  await page.goto(`${tasksUrl(user.wsId, 'my')}?show=calendar`);
   await expect(ribbon.getByRole('button', { name: 'Show the ribbon' })).toBeVisible();
   await expect(ribbon.getByRole('button', { name: 'Next month' })).toHaveCount(0);
   await openPage(page, user.wsId, pageId);
