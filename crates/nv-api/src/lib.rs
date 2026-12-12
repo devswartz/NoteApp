@@ -34,6 +34,7 @@ use serde_json::{json, Value};
 pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use placement::*;
+pub use saved_views::legacy_view_query;
 pub use types::*;
 pub use unified::*;
 
@@ -492,16 +493,24 @@ impl Client {
         &self.base
     }
 
-    /// The collab socket's URL for a page (`ws(s)://…/collab/<page id>`).
-    pub fn collab_url(&self, page_id: &str) -> String {
-        let ws = if let Some(rest) = self.base.strip_prefix("https://") {
+    fn ws_base(&self) -> String {
+        if let Some(rest) = self.base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = self.base.strip_prefix("http://") {
             format!("ws://{rest}")
         } else {
             self.base.clone()
-        };
-        format!("{ws}/collab/{}", encode_component(page_id))
+        }
+    }
+
+    /// The collab socket's URL for a page (`ws(s)://…/collab/<page id>`).
+    pub fn collab_url(&self, page_id: &str) -> String {
+        format!("{}/collab/{}", self.ws_base(), encode_component(page_id))
+    }
+
+    /// The live events socket's URL (`ws(s)://…/api/events`, server/events.ts).
+    pub fn events_url(&self) -> String {
+        format!("{}/api/events", self.ws_base())
     }
 
     /// Take a new session. The app hears a rotated refresh token *before* the session is

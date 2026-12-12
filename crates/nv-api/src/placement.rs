@@ -109,6 +109,9 @@ pub struct Batched {
     /// duplicate: original id → copy id.
     #[serde(default)]
     pub ids: HashMap<String, String>,
+    /// `batch_tasks_partial`: the tasks left unchanged and why (empty otherwise).
+    #[serde(default)]
+    pub skipped: Vec<crate::BatchSkip>,
 }
 
 /// A task's notes (GET /tasks/:id/notes).
@@ -191,6 +194,23 @@ impl Client {
         }
         if let Some(to) = to {
             b["to"] = body(to)?;
+        }
+        self.call("POST", "/tasks/batch", Some(&b))
+    }
+
+    /// The bulk bar across workspaces (POST /tasks/batch `{partial: true}`, servers with
+    /// `saved-views`): tasks the caller can't change are left alone and listed in `skipped`
+    /// instead of failing the whole request; the rest change all or nothing. Only `Complete`,
+    /// `Reopen`, `Set` (with `patch`) and `Delete`.
+    pub fn batch_tasks_partial(
+        &self,
+        ids: &[String],
+        action: BatchAction,
+        patch: Option<&Value>,
+    ) -> Result<Batched, ApiError> {
+        let mut b = json!({ "ids": ids, "action": action, "partial": true });
+        if let Some(p) = patch {
+            b["patch"] = p.clone();
         }
         self.call("POST", "/tasks/batch", Some(&b))
     }
