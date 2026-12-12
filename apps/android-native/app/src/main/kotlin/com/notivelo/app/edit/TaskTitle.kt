@@ -35,7 +35,16 @@ import com.notivelo.core.Task
  * A task line's title being edited inside a box (the web's `TaskRef.tsx` title input): the engine's frame says which
  * task line has the keyboard (`focus_task_id`); the view asks for a field over that line's title, in view px.
  */
-data class TaskTitleRequest(val taskId: String, val title: String, val x: Int, val y: Int, val width: Int, val height: Int)
+data class TaskTitleRequest(
+    val taskId: String,
+    val title: String,
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    /** Where the caret starts in the title (a tap's character offset); -1: at its end. */
+    val caret: Int = -1,
+)
 
 /** Where a tap on a task line lands, and which title to draw. Pure, for the tests. */
 object TaskLines {
@@ -54,6 +63,9 @@ object TaskLines {
         else -> "Task"
     }
 
+    /** The title field's first caret: a tap's offset in the title, clamped; -1 (focused by a key): the end. */
+    fun caret(requested: Int, title: String): Int = if (requested < 0) title.length else requested.coerceAtMost(title.length)
+
     /** Drop typed titles the task list now agrees with (kept small; the view calls this on each frame). */
     fun settle(local: MutableMap<String, String>, tasks: Map<String, Task>) {
         local.entries.removeAll { (id, t) -> tasks[id]?.title == t }
@@ -68,7 +80,8 @@ object TaskLines {
 @Composable
 fun TaskTitleField(req: TaskTitleRequest, body: Float, color: Color, accent: Color, onTitle: (String) -> Unit, onKey: (String) -> Unit) {
     val density = LocalDensity.current
-    var value by remember(req.taskId) { mutableStateOf(TextFieldValue(req.title, TextRange(req.title.length))) }
+    // The caret starts where the title was tapped (one tap, as in the box's text), else at the title's end.
+    var value by remember(req.taskId) { mutableStateOf(TextFieldValue(req.title, TextRange(TaskLines.caret(req.caret, req.title)))) }
     val focus = remember(req.taskId) { FocusRequester() }
     LaunchedEffect(req.taskId) { runCatching { focus.requestFocus() } }
     BasicTextField(

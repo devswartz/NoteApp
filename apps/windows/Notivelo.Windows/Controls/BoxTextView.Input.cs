@@ -538,6 +538,9 @@ internal sealed partial class BoxTextView
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
         // selection mode: a press on a task line is the line's pick (its row takes it); it never puts a caret or a selection there
         if (Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && _r is not null && (TaskLineAtPoint(pt.Position) || TaskLineAtOffset(HitOffset(pt.Position)))) { e.Handled = !right; return; }
+        // a checklist item's box ticks before the box takes the keyboard: focusing the box made the page's scroll viewer bring it into
+        // view, which scrolled the page on a tick (Devon, 1.99.615); the caret stays where it was
+        if (!right && _r is not null && CheckboxAt(pt.Position) is >= 0 and var tick) { ToggleChecked(tick); e.Handled = true; return; }
         var wasFocused = _focused;
         Focus(FocusState.Pointer);
         try
@@ -579,7 +582,16 @@ internal sealed partial class BoxTextView
             var pickGesture = Down(VirtualKey.Control) && !Down(VirtualKey.Menu) && !shift;
             if (!pickGesture && !shift && !Down(VirtualKey.Menu)) { _ctrlToggle = false; Notivelo.Windows.Views.PageView.Current?.ClearAllPicks(false); }
             var line = media is { Line: >= 0 } hit ? _r.View.Lines[hit.Line] : _r.View.Lines.Length > 0 ? _r.View.Lines[Math.Max(0, RunMap.LineAt(_r.View.Lines, off))] : null;
-            if (line is not null && !line.IsText)
+            if (line is not null && !line.IsText && line.Kind == "image" && media is null && !pickGesture && !shift && _clicks == 1)
+            {
+                // right of a picture (not on it): the caret goes beside it, between blocks (typing makes a line after it, Enter a line below:
+                // the core's gap caret), not on the picture, which typing would replace (Devon, 1.99.615)
+                var end = line.Offset + line.Len;
+                var pos = _session.ViewOffsetToPos(end);
+                _session.SetSelection(pos, pos);
+                _anchor = (int)end;
+            }
+            else if (line is not null && !line.IsText)
             {
                 // a double-click on a picture or file card opens it (downloaded to a temp folder); a click on the card's download icon saves it
                 var openIt = _clicks >= 2 && media is { Line: >= 0 };
