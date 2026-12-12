@@ -1,4 +1,5 @@
 import AppKit
+import PhotosUI
 import SwiftUI
 
 /// The root on the Mac: sign-in or the shell, in the theme's colours, in a window with no title bar of its own (the
@@ -10,6 +11,8 @@ struct MacRoot: View {
 
     var body: some View {
         let scheme: ColorScheme? = theme.mode == .system ? nil : (theme.chrome.isDark ? .dark : .light)
+        // Insert > Picture from Photos (MacPhotos): read here so the picker shows when it is asked for.
+        let photosShown = MacPhotos.shared.shown
         Group {
             if session.needsEmailCheck {
                 CheckEmailScreen()
@@ -25,6 +28,9 @@ struct MacRoot: View {
         .focusEffectDisabled()
         .background(WindowChrome(background: theme.chrome.bgSidebar))
         .preferredColorScheme(scheme)
+        .photosPicker(isPresented: Binding(get: { photosShown }, set: { MacPhotos.shared.shown = $0 }),
+                      selection: Binding(get: { [] }, set: { MacPhotos.shared.chose($0) }),
+                      maxSelectionCount: 10, matching: .images, preferredItemEncoding: .compatible)
     }
 }
 

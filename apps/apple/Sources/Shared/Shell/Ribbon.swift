@@ -43,6 +43,27 @@ final class EditorFocus {
     /// The choices of the language menu (read from the focused box when the menu opens).
     var codeLanguages: [CodeLanguage] { box?.codeLanguages() ?? [] }
 
+    /// The open page can take a new box (the person may edit it): the ribbon's Image and File attachment and the Mac's Insert
+    /// menu work with no box being edited, putting what was picked in a new box under the others (the canvas sets both).
+    private(set) var canAddBox = false
+    /// Make a new box on the open page, opened in the editor, and give it to `then` (the canvas sets it).
+    @ObservationIgnored private(set) var addBox: ((@escaping (EditorTarget) -> Void) -> Void)?
+    @ObservationIgnored private weak var addBoxOwner: AnyObject?
+
+    /// The page canvas showing (`owner`) says whether it can take a new box now, and how.
+    func offerAddBox(_ owner: AnyObject, can: Bool, _ add: @escaping (@escaping (EditorTarget) -> Void) -> Void) {
+        addBoxOwner = owner
+        addBox = add
+        if canAddBox != can { canAddBox = can }
+    }
+
+    /// The canvas went away: nothing to add a box to (unless another canvas has offered since).
+    func withdrawAddBox(_ owner: AnyObject) {
+        guard addBoxOwner === owner || addBoxOwner == nil else { return }
+        addBox = nil
+        canAddBox = false
+    }
+
     func set(_ box: EditorTarget?) {
         self.box = box
         active = box != nil
@@ -587,8 +608,9 @@ struct NoteRibbon: View {
             if focus.table == nil {
                 RibbonButton(icon: "table", m: m, help: "Table", enabled: on, text: "Table") { focus.run("insertTable", ["rows": 3, "cols": 3, "header": true]) }
             }
-            RibbonButton(icon: "image-plus", m: m, help: "Image", enabled: on) { MediaHub.shared.pick(.image, into: focus.box) }
-            RibbonButton(icon: "paperclip", m: m, help: "File attachment", enabled: on) { MediaHub.shared.pick(.file, into: focus.box) }
+            // With no box being edited these still work: what was picked goes in a new box (`EditorFocus.addBox`).
+            RibbonButton(icon: "image-plus", m: m, help: "Image", enabled: on || focus.canAddBox) { MediaHub.shared.pick(.image, into: focus.box) }
+            RibbonButton(icon: "paperclip", m: m, help: "File attachment", enabled: on || focus.canAddBox) { MediaHub.shared.pick(.file, into: focus.box) }
             RibbonButton(icon: "link-2", m: m, help: "Link (⌘K)", enabled: on, pressed: focus.has(.link)) { focus.openLinkEditor() }
             RibbonButton(icon: "file-symlink", m: m, help: "Link to page", enabled: on) { focus.box?.startPageLink() }
             RibbonButton(icon: "minus", m: m, help: "Divider", enabled: on) { focus.box?.insertDivider() }

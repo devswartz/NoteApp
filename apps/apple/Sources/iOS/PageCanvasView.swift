@@ -173,6 +173,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
         TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
         TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
+        publishAddBox()
         ink.notify = { [weak self] in self?.notify?($0) }
         ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
@@ -259,6 +260,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit { EditorFocus.shared.withdrawAddBox(self) }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -410,6 +413,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         if self.host !== host {
             self.host = host
+            publishAddBox()
             host?.onRemoteChange = { [weak self] in self?.remoteChanged() }
             host?.onCursors = { [weak self] list in self?.setRemoteCursors(list) }
             host?.onSynced = { [weak self] in
@@ -928,10 +932,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// Phones' "Add a text box": a new box 24 px under the lowest one (the web's `boxBelow`; heights as drawn here), opened
     /// in the editor. Stacked, it shows last.
-    private func addBoxBelow() {
+    private func addBoxBelow(then: ((BoxTextView) -> Void)? = nil) {
         let bottom = boxes.reduce(0.0) { m, b in max(m, b.y + Double(boxViews[b.id]?.contentHeight ?? 40)) }
         let y = boxes.isEmpty ? 0 : bottom + 24
-        createBox(at: CGPoint(x: Self.originX, y: originYNow + 12 + CGFloat(y)))
+        createBox(at: CGPoint(x: Self.originX, y: originYNow + 12 + CGFloat(y)), then: then)
+    }
+
+    /// The ribbon's Image and File attachment with no box being edited can still put what was picked on the page: in a new
+    /// box under the others (`EditorFocus.addBox`).
+    private func publishAddBox() {
+        EditorFocus.shared.offerAddBox(self, can: writeHost != nil) { [weak self] then in
+            guard let self, self.writeHost != nil else { return }
+            self.addBoxBelow { then($0) }
+        }
     }
 
     private func addBoxText() -> NSAttributedString {
@@ -1726,6 +1739,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             guard canEdit != oldValue else { return }
             if !canEdit { stopEditing(); if selected != nil { select(nil) } }
             setNeedsLayout()
+            publishAddBox()
         }
     }
     /// The host for anything that changes the page: nil when the page is read only.

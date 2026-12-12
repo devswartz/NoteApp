@@ -15,6 +15,10 @@ struct PickedFile {
 /// What a picker asks for: pictures, any file, or one PDF (Import PDF…).
 enum MediaKind { case image, file, pdf }
 
+/// Where a picture comes from: the Photos library or a file. nil asks (Photos first, then a file; the iPhone and iPad offer
+/// the camera too).
+enum MediaSource { case photos, files }
+
 /// Images and attachments in the editor (src/editor/upload.ts, `insertFiles` in NoteEditor.tsx): upload a picked, pasted or dropped
 /// file to the page's workspace, then insert an image block (a picture the web can draw) or a file card at the caret; open a file
 /// card's file or an image full size. Everything that talks to the core runs through `SessionModel.call` (off the main thread).
@@ -45,14 +49,25 @@ final class MediaHub {
 
     // MARK: Insert
 
-    /// Ask for a picture or a file (the slash menu's Image and File attachment, the ribbon's Insert group), then upload and insert it.
-    func pick(_ kind: MediaKind, into target: EditorTarget?) {
-        guard let target else { return }
+    /// Ask for a picture or a file (the slash menu's Image and File attachment, the ribbon's Insert group, the Mac's Insert menu),
+    /// then upload and insert it at the caret of `target`. With no box being edited (or the box gone while the picker was up),
+    /// what was picked goes in a new box on the page (`EditorFocus.addBox`) instead of nothing happening.
+    func pick(_ kind: MediaKind, source: MediaSource? = nil, into target: EditorTarget?) {
         if session?.preview == true {
             shell?.notYet(kind == .image ? "Images" : "File attachments")
             return
         }
-        PlatformMedia.pick(kind) { [weak self] items in self?.upload(items, into: target) }
+        let focus = EditorFocus.shared
+        guard target != nil || (focus.canAddBox && focus.addBox != nil) else { return }
+        weak var box = target
+        PlatformMedia.pick(kind, source: source) { [weak self] items in
+            guard let self else { return }
+            if let target = box {
+                self.upload(items, into: target)
+            } else if let addBox = focus.addBox {
+                addBox { [weak self] fresh in self?.upload(items, into: fresh) }
+            }
+        }
     }
 
     /// Upload each file in turn and insert it at the caret of `target`, as the web's `insertFiles` does.

@@ -161,6 +161,17 @@ struct MacCommands: Commands {
             }.keyboardShortcut("k", modifiers: .command)
         }
 
+        // Insert: the ribbon's Image and File attachment, with the picture's source named. Into the box being edited, or with
+        // none, into a new box on the page (`EditorFocus.addBox`).
+        CommandMenu("Insert") {
+            Group {
+                Button("Picture from Photos…") { MediaHub.shared.pick(.image, source: .photos, into: focus.box) }
+                Button("Picture from File…") { MediaHub.shared.pick(.image, source: .files, into: focus.box) }
+                Button("File Attachment…") { MediaHub.shared.pick(.file, into: focus.box) }
+            }
+            .disabled(blocked || !(focus.active || focus.canAddBox))
+        }
+
         // View
         // Not in the `.sidebar` placement: SwiftUI ties that group to the system's sidebar (NavigationSplitView and the
         // `toggleSidebar:` action), which this window has not got (its sidebar is the shell's own, `ResizableSidebar`), so the

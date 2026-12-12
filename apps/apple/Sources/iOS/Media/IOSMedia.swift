@@ -6,9 +6,10 @@ import UniformTypeIdentifiers
 /// The iPad and iPhone side of images and attachments: the pickers (Photos, Files, the camera), what a paste or a drop
 /// carries, and the preview (Quick Look, which also shares).
 enum PlatformMedia {
-    /// Ask for pictures or files; `done` gets what was chosen (nothing if cancelled) on the main thread.
-    static func pick(_ kind: MediaKind, done: @escaping ([PickedFile]) -> Void) {
-        MediaPresenter.shared.pick(kind, done)
+    /// Ask for pictures or files; `done` gets what was chosen (nothing if cancelled) on the main thread. A picture comes from
+    /// `source`, or with none the person chooses (Photo Library, Take Photo, Choose from Files).
+    static func pick(_ kind: MediaKind, source: MediaSource? = nil, done: @escaping ([PickedFile]) -> Void) {
+        MediaPresenter.shared.pick(kind, source: source, done)
     }
 
     /// Show a downloaded file in Quick Look (open in another app and share from there); an address opens in the browser.
@@ -59,13 +60,17 @@ final class MediaPresenter: NSObject, PHPickerViewControllerDelegate, UIDocument
         return vc
     }
 
-    func pick(_ kind: MediaKind, _ done: @escaping ([PickedFile]) -> Void) {
+    func pick(_ kind: MediaKind, source: MediaSource? = nil, _ done: @escaping ([PickedFile]) -> Void) {
         self.done = done
         switch kind {
         case .file:
             documents([.item])
         case .pdf:
             documents([.pdf], multiple: false)
+        case .image where source == .photos:
+            photos()
+        case .image where source == .files:
+            documents([.image])
         case .image:
             guard let vc = top else { return }
             let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
