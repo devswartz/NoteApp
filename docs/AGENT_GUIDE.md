@@ -2,9 +2,11 @@
 
 Read this, then `PLAN.md`, then `ARCHITECTURE.md` (once it exists) before writing code.
 
-**CI tests:** pushes and PRs run only fast build, unit and lint checks; slow UI/emulator/look suites run only on demand
-(`gh workflow run <file> --ref <branch>`, input `run_ui_tests`) or on release runs (`[testflight]`), which gate the upload.
-`[checks]`, `[looks]` and `[uitests]` no longer do anything. Details: `docs/ci/test-policy.md`.
+**CI tests:** pushes and PRs run only fast build, unit and lint checks. `[testflight]` (or a TestFlight dispatch) is build +
+unit tests + upload only, never gated. Slow UI/emulator/look suites (and later BDD) run only on demand
+(`gh workflow run <file> --ref <branch>`, input `run_ui_tests`) or on full releases, which gate on them: `release.yml` on `main`
+(e2e, later bdd) and the store releases (`apple-release.yml` submit, the Windows Store package). `[checks]`, `[looks]` and
+`[uitests]` are removed. Details: `docs/ci/test-policy.md`, `docs/testing/bdd.md` §12–13.
 
 ## How the team works
 - A **manager session** coordinates. It splits work, reviews PRs and merges them into `main`. You are a **worker** that owns one area (see `PLAN.md` §6 and your kickoff prompt).
