@@ -245,6 +245,7 @@ final class MacCanvasView: NSView {
         // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
         TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
         TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY > $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
+        publishAddBox()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -309,6 +310,7 @@ final class MacCanvasView: NSView {
     deinit {
         NotificationCenter.default.removeObserver(self)
         if EditorFocus.shared.box == nil { EditorFocus.shared.onLink = nil }
+        EditorFocus.shared.withdrawAddBox(self)
     }
 
     /// A menu, sheet or dialog drawn over the page (SwiftUI, `coversCanvas`) has the mouse there: SwiftUI drawn over this view
@@ -591,6 +593,7 @@ final class MacCanvasView: NSView {
         if self.host !== host {
             self.host = host
             ink.host = host
+            publishAddBox()
             host?.onRemoteChange = { [weak self] in self?.remoteChanged() }
             host?.onCursors = { [weak self] list in self?.setRemoteCursors(list) }
             host?.onSynced = { [weak self] in
@@ -803,6 +806,7 @@ final class MacCanvasView: NSView {
             guard canEdit != oldValue else { return }
             if !canEdit { stopEditing(); if selected != nil { select(nil) } }
             for view in boxViews.values { view.resizable = writeHost != nil }
+            publishAddBox()
             window?.invalidateCursorRects(for: surface)
         }
     }
@@ -1409,6 +1413,24 @@ final class MacCanvasView: NSView {
             view.chrome = true
             relayout()
             EditorFocus.shared.set(nil)
+        }
+    }
+
+    /// The ribbon's Image and File attachment (and Insert in the menu bar) with no box being edited can still put what was
+    /// picked on the page: in a new box (`EditorFocus.addBox`).
+    private func publishAddBox() {
+        EditorFocus.shared.offerAddBox(self, can: writeHost != nil) { [weak self] then in self?.addBoxBelow(then) }
+    }
+
+    /// A new box 24 px under the lowest one (the web's `boxBelow`, as the phone's "Add a text box"), opened in the editor
+    /// and scrolled to, then given to `then`.
+    private func addBoxBelow(_ then: @escaping (EditorTarget) -> Void) {
+        guard writeHost != nil else { return }
+        let bottom = boxes.reduce(0.0) { m, b in max(m, b.y + Double(boxViews[b.id]?.contentHeight ?? 40)) }
+        let y = boxes.isEmpty ? 0 : bottom + 24
+        createBox(at: CGPoint(x: Self.originX, y: originYNow + 12 + CGFloat(y))) { view in
+            view.scrollToVisible(view.bounds)
+            then(view)
         }
     }
 
