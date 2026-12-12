@@ -257,6 +257,7 @@
   <data name="taskRow_priorityNamed" xml:space="preserve"><value>Priority {0}</value></data>
   <data name="taskRow_setDue" xml:space="preserve"><value>Set due date</value></data>
   <data name="taskRow_setPriority" xml:space="preserve"><value>Set priority</value></data>
+  <data name="taskRow_titleField" xml:space="preserve"><value>Task title</value></data>
   <data name="taskSelect_all" xml:space="preserve"><value>All</value></data>
   <data name="taskSelect_clickToSelect" xml:space="preserve"><value>Click tasks to select them</value></data>
   <data name="taskSelect_done" xml:space="preserve"><value>Done</value></data>

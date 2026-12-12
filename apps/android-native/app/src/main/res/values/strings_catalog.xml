@@ -253,6 +253,7 @@
     <string name="taskRow_priorityNamed">Priority %1$s</string>
     <string name="taskRow_setDue" formatted="false">Set due date</string>
     <string name="taskRow_setPriority" formatted="false">Set priority</string>
+    <string name="taskRow_titleField" formatted="false">Task title</string>
     <string name="taskSelect_all" formatted="false">All</string>
     <string name="taskSelect_clickToSelect" formatted="false">Click tasks to select them</string>
     <string name="taskSelect_done" formatted="false">Done</string>

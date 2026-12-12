@@ -49,6 +49,7 @@
   "taskSelect.done": "Done",
   "taskSelect.doneSelecting": "Done selecting",
   "taskSelect.endTitle": "End selecting (Esc)",
+  "taskRow.titleField": "Task title",
   "taskRow.openDetails": "Open task details",
   "taskRow.openNamed": "Open “{title}”",
   "taskRow.setDue": "Set due date",

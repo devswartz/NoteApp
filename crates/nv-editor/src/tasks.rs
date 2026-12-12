@@ -626,9 +626,34 @@ pub fn exit_empty_last_child(ed: &mut Editor) -> bool {
     ed.exit_empty_last_child()
 }
 
-/// Backspace at the start of a task's first note line (TaskRef.tsx): the caret goes to the title.
-pub fn backspace_at_note_start(_ed: &mut Editor) -> bool {
-    false
+/// Backspace on an empty first note line of a task (TaskRef.tsx): the line goes and the caret
+/// goes to the end of the task's title (its own field). A note line with text stays as it is.
+pub fn backspace_at_note_start(ed: &mut Editor) -> bool {
+    let Some(pos) = ed.sel.head() else {
+        return false;
+    };
+    if !ed.sel.is_empty() || ed.focus != Focus::Doc {
+        return false;
+    }
+    let r = ed.resolve(pos);
+    let d = r.depth();
+    if d < 2 || !r.at_start() {
+        return false;
+    }
+    let line = r.parent(&ed.doc);
+    if !line.is_textblock() || !line.content.is_empty() {
+        return false;
+    }
+    let task = r.node(&ed.doc, d - 1);
+    if !task.is(TASK) || r.index_at(d - 1) != 0 {
+        return false;
+    }
+    let id = task.attr("taskId").as_str().unwrap_or("").to_string();
+    let task_path = r.path_to(d - 1);
+    ed.doc.at_mut(&task_path).content.remove(0);
+    ed.sel = Selection::caret(r.before(d - 1));
+    ed.focus = Focus::TaskTitle(id);
+    true
 }
 
 #[cfg(test)]

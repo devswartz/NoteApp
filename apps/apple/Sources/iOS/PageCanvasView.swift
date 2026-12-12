@@ -81,6 +81,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let addBoxLabel = UILabel()
     private var palette = Palette.light
     private var paletteKey = ""
+    /// Where the keyboard was when the page last followed it (`onCaretChange`).
+    private var followedCaret: CaretFollow.Mark?
     var decor: [String: TaskDecor] = [:]
     var stacked = false
     /// Phones: the article's padding is 12 20, the title 28 pt.
@@ -510,7 +512,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
         view.onLinkKey = { [weak self] in self?.showLinkEditor() }
         view.onCaretChange = { [weak self] box in
-            self?.keepCaretVisible(box)
+            // Only a caret that moved (or a title that took the keyboard) is followed: ticking a task or a checklist item draws
+            // the box again with the caret where it was, and the page keeps its scroll (`CaretFollow.follows`).
+            if let self, box === self.editing {
+                let now = box.viewSelectionNow.map { CaretFollow.Mark(box: box.boxId, anchor: $0.anchor, head: $0.head, title: box.focusedTitleId) }
+                if let now, CaretFollow.follows(last: self.followedCaret, now: now) { self.keepCaretVisible(box) }
+                self.followedCaret = now
+            }
             if box === self?.editing {
                 EditorFocus.shared.refreshTable()
                 if let s = box.viewSelectionNow { self?.host?.setLocalCursor(boxId: box.boxId, anchor: s.anchor, head: s.head) }

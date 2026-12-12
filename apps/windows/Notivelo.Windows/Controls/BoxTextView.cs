@@ -681,6 +681,9 @@ internal sealed partial class BoxTextView : UserControl
             Cursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand),
             Style = (Style)Application.Current.Resources["GhostButtonStyle"], Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 1, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done),
+            // the tick doesn't take the keyboard: the focused circle went with the row the tick redraws, and focus landing elsewhere made
+            // the page's scroll viewer bring that into view (a tick scrolled the page, Devon 1.99.615)
+            AllowFocusOnInteraction = false,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-line-circle-" + taskId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, wasDone ? "Mark not done" : "Mark done");
@@ -699,8 +702,12 @@ internal sealed partial class BoxTextView : UserControl
         title.TextWrapping = TextWrapping.Wrap;
         title.Padding = new Thickness(0, 2, 0, 2);
         if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
-        Grid.SetColumn(title, 1);
-        g.Children.Add(title);
+        // a press on the title edits it in place, the caret where it was pressed (BoxTextView.TitleEdit.cs); the line isn't selected
+        var editTitle = t.Editable && !ReadOnly && !NoteTasks.SelectMode(PageId);
+        if (editTitle) HookTitleEdit(title, taskId, t.Title);
+        FrameworkElement titleEl = editTitle && _titleEditId == taskId ? TitleEditor(taskId, B("Text")) : title;
+        Grid.SetColumn(titleEl, 1);
+        g.Children.Add(titleEl);
         var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0) };
         Border Chip(UIElement content) => new()
         {

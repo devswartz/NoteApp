@@ -297,6 +297,7 @@ enum L10n {
     }
     static var taskRowSetDue: String { NSLocalizedString("taskRow.setDue", value: "Set due date", comment: "") }
     static var taskRowSetPriority: String { NSLocalizedString("taskRow.setPriority", value: "Set priority", comment: "") }
+    static var taskRowTitleField: String { NSLocalizedString("taskRow.titleField", value: "Task title", comment: "") }
     static var taskSelectAll: String { NSLocalizedString("taskSelect.all", value: "All", comment: "") }
     static var taskSelectClickToSelect: String { NSLocalizedString("taskSelect.clickToSelect", value: "Click tasks to select them", comment: "") }
     static var taskSelectDone: String { NSLocalizedString("taskSelect.done", value: "Done", comment: "") }

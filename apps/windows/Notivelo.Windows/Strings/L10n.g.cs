@@ -277,6 +277,7 @@ public static class L10n
     public static string TaskRowPriorityNamed(object level) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskRow_priorityNamed", "Priority {0}"), level);
     public static string TaskRowSetDue => Get("taskRow_setDue", "Set due date");
     public static string TaskRowSetPriority => Get("taskRow_setPriority", "Set priority");
+    public static string TaskRowTitleField => Get("taskRow_titleField", "Task title");
     public static string TaskSelectAll => Get("taskSelect_all", "All");
     public static string TaskSelectClickToSelect => Get("taskSelect_clickToSelect", "Click tasks to select them");
     public static string TaskSelectDone => Get("taskSelect_done", "Done");
