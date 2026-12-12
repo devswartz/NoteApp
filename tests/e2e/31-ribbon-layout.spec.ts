@@ -85,7 +85,7 @@ test('the ribbon is contextual: Tasks (as a list or a calendar), Notes and Setti
   // The view switches live in the Tasks panel only, not duplicated in the ribbon.
   await expect(ribbon.getByRole('button', { name: 'Today', exact: true })).toHaveCount(0);
   // Shown as a calendar, the Tasks ribbon adds a Calendar group (Today, ◀ ▶, Week | Month).
-  await ribbon.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.getByTestId('pres-toggle').getByRole('button', { name: 'Calendar' }).click();
   await groups(['New', 'View', 'Calendar', 'Filter', 'Views']);
   await expect(ribbon.getByRole('button', { name: 'Next month' })).toBeVisible();
   await page.goto(`/w/${user.wsId}/settings`);

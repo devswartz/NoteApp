@@ -71,7 +71,7 @@ test.describe('dashboard', () => {
     await signInContext(context, user);
     await page.goto(tasksUrl(user.wsId, 'all'));
     const bar = ribbon(page);
-    await bar.getByRole('button', { name: 'Calendar', exact: true }).click();
+    await page.getByTestId('pres-toggle').getByRole('button', { name: 'Calendar' }).click();
     await expect(page).toHaveURL(/show=calendar/);
     await expect(page.locator('.cal-day.is-today')).toContainText('Plain today');
     // The undated open tasks of the same set are in the tray.
@@ -87,7 +87,8 @@ test.describe('dashboard', () => {
     await bar.getByRole('button', { name: 'Go to today' }).click();
     await expect(title).toHaveText(month!);
 
-    await bar.getByRole('button', { name: 'Week', exact: true }).click();
+    await bar.getByRole('button', { name: 'Week or month' }).click();
+    await page.getByRole('menuitem', { name: 'Week', exact: true }).click();
     await expect(page.locator('.calendar')).toHaveClass(/cal-week/);
     await expect(page).toHaveURL(/mode=week/);
     await bar.getByRole('button', { name: 'Previous week' }).click();
@@ -95,7 +96,7 @@ test.describe('dashboard', () => {
     await expect(page.locator('.cal-day.is-today')).toContainText('Tagged today');
 
     // The same filters as the list.
-    await bar.getByRole('button', { name: /^Filter/ }).click();
+    await page.locator('.tv-filterbar .add-filter').click();
     await page.getByRole('menuitem', { name: 'Tags', exact: true }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Errand' }).click();
     await page.keyboard.press('Escape');

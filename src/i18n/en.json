@@ -156,6 +156,7 @@
   "tasks.calendar.alreadyToday": "Already showing today",
   "tasks.calendar.week": "Week",
   "tasks.calendar.month": "Month",
+  "tasks.calendar.weekOrMonth": "Week or month",
   "tasks.calendar.previous": "Previous {unit}",
   "tasks.calendar.next": "Next {unit}",
   "tasks.calendar.previousMonth": "Previous month",

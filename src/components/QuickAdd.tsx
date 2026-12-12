@@ -35,7 +35,8 @@ function QuickAddInner() {
   const standalone = !defaults.pageId;
   const [placement, setPlacement] = useState<Placement | null>(() => (standalone ? defaultPlacement() : null));
   // Tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md §4): one workspace shown, the task goes there;
-  // several (or all), the user picks among the shown ones they can add to (starting on the last one used).
+  // several (or all), the user picks among the shown ones they can add to (starting on the last one used). The chip
+  // always names where it goes.
   const [target] = useState(() => newTaskTarget());
   const taskWs = (standalone && unified && placement?.workspaceId) || currentWs || '';
   const elsewhere = taskWs !== currentWs;
@@ -151,7 +152,7 @@ function QuickAddInner() {
           <Dropdown buttonClass={`chip chip-btn ${final.priority < 4 ? 'chip-active' : ''}`} trigger={<><Flag size={13} color={PRIORITY_COLORS[final.priority]} />{final.priority < 4 ? `P${final.priority}` : 'Priority'}</>}>
             <PriorityMenu value={final.priority as Priority} onChange={setPriority} />
           </Dropdown>
-          {standalone && unified && showWs && placement && target.ask && (
+          {standalone && unified && showWs && placement && (
             <WorkspacePicker
               choices={target.choices}
               value={placement.workspaceId}

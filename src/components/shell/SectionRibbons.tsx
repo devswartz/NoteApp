@@ -153,7 +153,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const editableWs = allWs.filter((w) => w.role !== 'viewer');
 
   return (
-    <RibbonFrame strip={calendar ? 'New · Clipboard · Task · Place · View · Calendar · Filter · Views' : 'New · Clipboard · Task · Place · View · Filter · Views'} section>
+    <RibbonFrame strip={calendar ? 'New · View · Calendar · Filter · Views' : 'New · Clipboard · Task · Place · View · Filter · Views'} section>
       <Group label="New">
         <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canAdd && VIEWER} onClick={() => ui.openQuickAdd({})} />
         {canEdit && (
@@ -166,6 +166,9 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           />
         )}
       </Group>
+      {/* Shown as a calendar there are no rows to select: the Clipboard, Task and Place groups step aside. */}
+      {!calendar && (
+        <>
       <Sep />
       <Group label="Clipboard">
         {canEdit && (
@@ -237,24 +240,17 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           </Group>
         </>
       )}
+        </>
+      )}
       <Sep />
       <Group label="View">
-        <RibbonButton
-          label={t('tasks.presentation.list')}
-          text={t('tasks.presentation.list')}
-          icon={<ListChecks />}
-          active={!calendar}
-          title={t('tasks.presentation.showList')}
-          onClick={() => taskView.setPresentation('list')}
-        />
-        <RibbonButton
-          label={t('tasks.presentation.calendar')}
-          text={t('tasks.presentation.calendar')}
-          icon={<CalendarDays />}
-          active={calendar}
-          title={t('tasks.presentation.calendarHint')}
-          onClick={() => taskView.setPresentation('calendar')}
-        />
+        {/* List | Calendar is beside the view's title; shown as a calendar, the ribbon has a way back too. (The list's
+            ribbon is full: nothing more fits on one row.) */}
+        {calendar && (
+          <RibbonButton label={t('tasks.presentation.list')} icon={<ListChecks />} title={t('tasks.presentation.showList')} onClick={() => taskView.setPresentation('list')} />
+        )}
+        {!calendar && (
+          <>
         <RibbonMenu label="Group by" text={`Group: ${GROUP_OPTIONS.find(([g]) => g === group)?.[1] ?? 'None'}`} compact icon={<Layers />}>
           {GROUP_OPTIONS.map(([g, l]) => (
             <MenuItem key={g} checked={group === g} onSelect={() => taskView.setGroup(g)}>
@@ -269,6 +265,8 @@ function TasksRibbon({ wsId }: { wsId: string }) {
             </MenuItem>
           ))}
         </RibbonMenu>
+          </>
+        )}
         <RibbonButton
           label="Completed"
           icon={<Eye />}
@@ -276,6 +274,8 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           title={showCompleted ? 'Hide completed tasks' : 'Show completed tasks at the bottom of the list'}
           onClick={() => taskView.setShowCompleted(!showCompleted)}
         />
+        {!calendar && (
+          <>
         <RibbonButton
           label="Expand subtasks"
           icon={<ListTree />}
@@ -290,6 +290,8 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           title="Compact rows: one line per task"
           onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
         />
+          </>
+        )}
       </Group>
       {calendar && (
         <>
@@ -298,14 +300,21 @@ function TasksRibbon({ wsId }: { wsId: string }) {
             <RibbonButton label={t('tasks.calendar.goToday')} text={t('tasks.calendar.today')} icon={<CalendarDays />} disabled={cursor === today() && t('tasks.calendar.alreadyToday')} onClick={() => setDate(today())} />
             <RibbonButton label={t('tasks.calendar.previous', { unit })} icon={<ChevronLeft />} onClick={() => setDate(stepCalendar(cursor, calMode, -1))} />
             <RibbonButton label={t('tasks.calendar.next', { unit })} icon={<ChevronRight />} onClick={() => setDate(stepCalendar(cursor, calMode, 1))} />
-            <RibbonButton label={t('tasks.calendar.week')} text={t('tasks.calendar.week')} icon={<CalendarRange />} active={calMode === 'week'} onClick={() => taskView.setCalendarMode('week')} />
-            <RibbonButton label={t('tasks.calendar.month')} text={t('tasks.calendar.month')} icon={<CalendarDays />} active={calMode === 'month'} onClick={() => taskView.setCalendarMode('month')} />
+            <RibbonMenu label={t('tasks.calendar.weekOrMonth')} text={calMode === 'week' ? t('tasks.calendar.week') : t('tasks.calendar.month')} compact icon={<CalendarRange />}>
+              <MenuItem checked={calMode === 'week'} onSelect={() => taskView.setCalendarMode('week')}>
+                {t('tasks.calendar.week')}
+              </MenuItem>
+              <MenuItem checked={calMode === 'month'} onSelect={() => taskView.setCalendarMode('month')}>
+                {t('tasks.calendar.month')}
+              </MenuItem>
+            </RibbonMenu>
           </Group>
         </>
       )}
       <Sep />
       <Group label="Filter">
-        <WorkspacesMenu />
+        {/* The workspace chips are in the filter bar; shown as a calendar the ribbon has room for the same choice. */}
+        {calendar && <WorkspacesMenu />}
         <RibbonMenu label={count ? `Filter (${count} on)` : 'Filter'} text="Filter" icon={<SlidersHorizontal />} count={count} bare>
           {(close) => <AddFilterMenu filters={filters} onChange={taskView.setFilters} active={activeKinds(filters).filter((k) => !hide.includes(k))} close={close} kinds={KINDS.filter((k) => !hide.includes(k.key))} />}
         </RibbonMenu>
@@ -394,7 +403,7 @@ function WorkspacesMenu() {
   };
   const text = picked.length === 0 ? t('tasks.workspaces.all') : picked.length === 1 ? (workspaces.find((w) => w.id === picked[0])?.name ?? '') : t('tasks.workspaces.some', { count: picked.length });
   return (
-    <RibbonMenu label={`${t('tasks.workspaces.label')}: ${text}`} text={text} icon={<Building2 />} count={picked.length}>
+    <RibbonMenu label={`${t('tasks.workspaces.label')}: ${text}`} text={text} compact icon={<Building2 />} count={picked.length}>
       <MenuLabel>{t('tasks.workspaces.label')}</MenuLabel>
       <MenuItem keepOpen checked={!picked.length} onSelect={() => setTaskWorkspaceFilter([])}>
         {t('tasks.workspaces.all')}
