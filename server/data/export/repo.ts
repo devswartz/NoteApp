@@ -33,12 +33,6 @@ export const taskTags = (exec: Db, workspaceId: string) =>
 export const teams = (exec: Db, workspaceId: string) =>
   all<Row>(exec, 'SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position, id', [workspaceId]);
 export const teamMemberRows = (exec: Db, teamId: string) => all<Row>(exec, 'SELECT user_id FROM team_members WHERE team_id = ? ORDER BY user_id', [teamId]);
-export const taskViews = (exec: Db, workspaceId: string, userId: string) =>
-  all<Row>(
-    exec,
-    'SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, id',
-    [workspaceId, userId],
-  );
 export const templates = (exec: Db, workspaceId: string, userId: string) =>
   all<Row>(exec, `SELECT * FROM templates WHERE workspace_id = ? AND (visibility = 'workspace' OR created_by = ?) ORDER BY created_at, id`, [workspaceId, userId]);
 export const templateSections = (exec: Db, workspaceId: string) =>
@@ -84,8 +78,6 @@ export const insertTask = (exec: Db, v: unknown[]) =>
   );
 export const setTaskNotes = (exec: Db, notes: string, id: string) => run(exec, 'UPDATE tasks SET notes = ? WHERE id = ?', [notes, id]);
 export const tagTask = (exec: Db, taskId: string, tagId: string) => run(exec, 'INSERT INTO task_tags (task_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [taskId, tagId]);
-export const insertTaskView = (exec: Db, v: unknown[]) =>
-  run(exec, 'INSERT INTO task_views (id, workspace_id, owner_id, shared, name, query, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', v);
 export const linkTask = (exec: Db, parent: string | null, occ: string | null, id: string | undefined) =>
   run(exec, 'UPDATE tasks SET parent_id = ?, occurrence_of = ? WHERE id = ?', [parent, occ, id]);
 export const insertTemplate = (exec: Db, v: unknown[]) =>

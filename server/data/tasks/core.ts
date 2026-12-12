@@ -169,7 +169,7 @@ export function* listCompletedIn(workspaceIds: string[], userId: string, before:
   return yield* rowsToTasks(rows);
 }
 
-function* validate(p: TaskPatch, workspaceId: string): Q<void> {
+export function* validate(p: TaskPatch, workspaceId: string): Q<void> {
   if (p.title !== undefined && (typeof p.title !== 'string' || p.title.length > 1000)) throw new HttpError(400, 'Invalid title');
   if (p.description !== undefined && (typeof p.description !== 'string' || p.description.length > 50_000))
     throw new HttpError(400, 'Invalid description');
@@ -201,7 +201,7 @@ function* validate(p: TaskPatch, workspaceId: string): Q<void> {
  * outside the workspace (assigning a task on a page shared with them) may pick anyone who can
  * open that page, and nobody else: the page's people are all they know of the workspace.
  */
-function* checkAssignee(assigneeId: string | null | undefined, workspaceId: string, pageId: string | null, actorIsMember: boolean): Q<void> {
+export function* checkAssignee(assigneeId: string | null | undefined, workspaceId: string, pageId: string | null, actorIsMember: boolean): Q<void> {
   if (!assigneeId) return;
   const ok = actorIsMember
     ? !!(yield* roleIn(workspaceId, assigneeId)) || (!!pageId && !!(yield* pageShare(pageId, assigneeId)))

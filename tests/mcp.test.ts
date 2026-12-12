@@ -101,7 +101,7 @@ test('the official MCP client connects, and tools/list has every tool with the r
   await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
-  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
+  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'list_task_views', 'get_task', ...FLOW_READ_TOOLS];
   const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
@@ -784,4 +784,45 @@ test('flow: an agent arrange is recorded as the agent and can be undone with flo
   await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
   assert.equal((await call(tokenFor(v), 'flow_history', { graph_id: g.id })).isError, false);
   assert.equal((await call(tokenFor(v), 'flow_restore', { graph_id: g.id, revision_id: arr.undo_point.revision_id })).isError, true);
+});
+
+test('saved views: list_task_views lists them across workspaces; list_tasks with view_id applies scope, base and filters (tags by name)', async () => {
+  const u = await app.signUp('Viewlister');
+  const t = tokenFor(u);
+  const other = (await app.call('POST', '/workspaces', u.token, { name: 'Second place' })).data.id as string;
+  const third = (await app.call('POST', '/workspaces', u.token, { name: 'Third place' })).data.id as string;
+  // A tag named "Urgent" in two workspaces (different ids); the view was saved with the first one's id.
+  const tag1 = (await app.call('POST', `/workspaces/${u.wsId}/tags`, u.token, { name: 'Urgent' })).data.id as string;
+  const tag2 = (await app.call('POST', `/workspaces/${other}/tags`, u.token, { name: 'urgent' })).data.id as string;
+  const tag3 = (await app.call('POST', `/workspaces/${third}/tags`, u.token, { name: 'Urgent' })).data.id as string;
+  const mk = (ws: string, title: string, extra: Record<string, unknown> = {}) => app.call('POST', `/workspaces/${ws}/tasks`, u.token, { title, ...extra });
+  await mk(u.wsId, 'Here urgent', { tagIds: [tag1] });
+  await mk(other, 'There urgent', { tagIds: [tag2] });
+  await mk(third, 'Elsewhere urgent', { tagIds: [tag3] }); // outside the view's workspaces
+  await mk(other, 'There plain');
+  await mk(other, 'There urgent too', { tagIds: [tag2] });
+  const v = (
+    await app.call('POST', '/saved-views', u.token, {
+      name: 'Urgent here and there',
+      query: { filters: { status: 'open', tagsAny: [tag1] }, sort: 'due', group: 'none', base: 'my' },
+      workspaces: [u.wsId, other],
+      presentation: 'calendar',
+    })
+  ).data;
+  const views = await json(t, 'list_task_views');
+  const mine = views.views.find((x: { id: string }) => x.id === v.id);
+  assert.deepEqual(mine, { id: v.id, name: 'Urgent here and there', shared_workspace_id: null, workspaces: [u.wsId, other], presentation: 'calendar' });
+  const r = await json(t, 'list_tasks', { view_id: v.id });
+  assert.deepEqual(r.tasks.map((x: { title: string }) => x.title).sort(), ['Here urgent', 'There urgent too', 'There urgent'].sort());
+  assert.equal(r.view.id, v.id);
+  // Narrowed to one of its workspaces; a workspace outside it is refused.
+  const one = await json(t, 'list_tasks', { view_id: v.id, workspace_id: other });
+  assert.ok(one.tasks.every((x: { workspace_id: string }) => x.workspace_id === other));
+  assert.equal((await call(t, 'list_tasks', { view_id: v.id, workspace_id: third })).isError, true);
+  // Someone else's personal view is not found.
+  const stranger = await app.signUp('Viewstranger');
+  assert.equal((await call(tokenFor(stranger), 'list_tasks', { view_id: v.id })).isError, true);
+  assert.equal((await json(tokenFor(stranger), 'list_task_views')).views.some((x: { id: string }) => x.id === v.id), false);
+  // Without view_id, list_tasks is unchanged (open tasks by default).
+  assert.ok((await json(t, 'list_tasks', {})).tasks.length >= 5);
 });

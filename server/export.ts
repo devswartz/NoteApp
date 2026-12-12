@@ -23,6 +23,8 @@ import { inTx } from './platform/db/index.ts';
 import { withAccountScope, withOrgScope } from './data/db.ts';
 import { lockOpen } from './data/access/repo.ts';
 import * as repo from './data/export/repo.ts';
+import * as viewsRepo from './data/savedViews/repo.ts';
+import { viewsForExport } from './savedViews.ts';
 import { extractPage, newBoxId } from './collab.ts';
 import { convertPageDoc, hasInk, pageFragments } from '../shared/pageDoc.ts';
 import { FILES_DIR, VERSION } from './config.ts';
@@ -91,7 +93,8 @@ export async function exportWorkspace(workspaceId: string, userId: string): Prom
       const taskTags = (await repo.taskTags(tx, workspaceId)).filter((x) => exportedTasks.has(x.task_id));
       const teams: Row[] = [];
       for (const t of await repo.teams(tx, workspaceId)) teams.push({ ...t, member_ids: (await repo.teamMemberRows(tx, t.id)).map((x) => x.user_id) });
-      const taskViews = (await repo.taskViews(tx, workspaceId, userId)).map((v) => ({ ...v, query: JSON.parse(v.query) }));
+      // Views (migration 037): the old shape (taskViews, for older importers) and the new one (savedViews).
+      const { taskViews, savedViews } = await viewsForExport(tx, workspaceId, userId);
       const pageIds = new Set(pages.map((pg) => pg.id));
       // Templates: the workspace-wide ones and the exporter's own private ones (same rule as GET /workspaces/:id/templates).
       const templates = await repo.templates(tx, workspaceId, userId);
@@ -101,10 +104,10 @@ export async function exportWorkspace(workspaceId: string, userId: string): Prom
       // A file goes with its page or its template, so nothing in a private notebook or another
       // person's private template is exported.
       const files = (await repo.files(tx, workspaceId)).filter((f) => (f.template_id ? tplIds.has(f.template_id) : !f.page_id || pageIds.has(f.page_id)));
-      return { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, templates, templateSections, files };
+      return { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, savedViews, templates, templateSections, files };
     }),
   );
-  const { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, templates, templateSections, files } = data;
+  const { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, savedViews, templates, templateSections, files } = data;
 
   const entries: ZipEntry[] = [];
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -147,6 +150,7 @@ export async function exportWorkspace(workspaceId: string, userId: string): Prom
     taskTags,
     teams,
     taskViews,
+    savedViews,
     files,
     templates: templates.map(({ content, tasks: snaps, ...t }) => ({ ...t, content: JSON.parse(content), tasks: JSON.parse(snaps) })),
     templateSections,
@@ -214,6 +218,7 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
   const taskTags = list(m.taskTags, 'taskTags');
   const teams = list(m.teams, 'teams');
   const taskViews = list(m.taskViews, 'taskViews');
+  const savedViews = list(m.savedViews, 'savedViews');
 
   const me = (await withAccountScope(userId, (db) => repo.userIdEmail(db, userId)))!;
   const exportedIdsForMe = new Set(members.filter((x) => typeof x.email === 'string' && x.email.toLowerCase() === me.email.toLowerCase()).map((x) => x.id));
@@ -370,15 +375,43 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         const tag = typeof x.tag_id === 'string' ? tagIds.get(x.tag_id) : undefined;
         if (task && tag) await repo.tagTask(tx, task, tag);
       }
-      // Saved views: the importer's own and shared ones, all owned by the importer now; ids inside the filters are rewritten.
+      // Saved views (savedViews, else the old taskViews): the importer's own and shared ones, all owned by the importer
+      // now. Personal ones cover the new workspace; shared ones are shared in it. Ids inside the filters and the
+      // manual order are rewritten; presentation, base, showCompleted and order are kept.
       const remap = (v: unknown): unknown =>
         typeof v === 'string' ? (map.get(v) ?? tagIds.get(v) ?? v) : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)])) : v;
-      for (const [i, v] of taskViews.slice(0, 200).entries()) {
+      const viewsIn = savedViews.length
+        ? savedViews.map((v) => ({ name: v.name, query: v.query, shared: typeof v.sharedWorkspaceId === 'string', presentation: v.presentation, calendarMode: v.calendarMode, position: v.position }))
+        : taskViews.map((v) => ({ name: v.name, query: v.query, shared: !!v.shared, presentation: v.query?.layout, calendarMode: null, position: v.position }));
+      for (const [i, v] of viewsIn.slice(0, 200).entries()) {
         const q = v.query;
-        if (!q || typeof q !== 'object' || !q.filters || typeof q.filters !== 'object' || typeof q.sort !== 'string' || typeof q.group !== 'string') continue;
-        const query = JSON.stringify({ filters: remap(q.filters), sort: q.sort.slice(0, 20), group: q.group.slice(0, 20) });
-        if (query.length > 8192) continue;
-        await repo.insertTaskView(tx, [newId(), workspaceId, userId, v.shared ? 1 : 0, text(v.name, 60) || 'View', query, Number(v.position) || i, ts]);
+        if (!q || typeof q !== 'object' || !q.filters || typeof q.filters !== 'object' || Array.isArray(q.filters) || typeof q.sort !== 'string' || typeof q.group !== 'string') continue;
+        const { workspaces: _scope, ...filters } = remap(q.filters) as Record<string, unknown>;
+        const rest = JSON.stringify({
+          filters,
+          sort: q.sort.slice(0, 20),
+          group: q.group.slice(0, 20),
+          ...(typeof q.base === 'string' ? { base: q.base.slice(0, 20) } : {}),
+          ...(typeof q.showCompleted === 'boolean' ? { showCompleted: q.showCompleted } : {}),
+        });
+        if (rest.length > 8192) continue;
+        const order = Array.isArray(q.order) ? [...new Set((q.order as unknown[]).filter((x): x is string => typeof x === 'string' && taskIds.has(x)).map((x) => map.get(x)!))].slice(0, 1500) : [];
+        const query = order.length ? JSON.stringify({ ...JSON.parse(rest), order }) : rest;
+        const id = newId();
+        await viewsRepo.insertView(tx, {
+          id,
+          owner_id: userId,
+          shared_workspace_id: v.shared ? workspaceId : null,
+          workspace_scope: 'picked',
+          presentation: v.presentation === 'calendar' ? 'calendar' : 'list',
+          calendar_mode: v.calendarMode === 'week' || v.calendarMode === 'month' ? v.calendarMode : null,
+          name: text(v.name, 60) || 'View',
+          query,
+          position: Number(v.position) || i,
+          created_at: ts,
+          updated_at: ts,
+        });
+        if (!v.shared) await viewsRepo.setPicks(tx, id, [workspaceId]);
       }
       for (const t of tasks) {
         const parent = taskIds.has(String(t.parent_id)) && t.parent_id !== t.id ? map.get(String(t.parent_id))! : null;

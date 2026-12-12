@@ -131,6 +131,18 @@ await call('POST', '/catchup/seen', ana.token, { items: [{ pageId: pages[0].id, 
 await call('POST', '/catchup/read', cy.token, { scope: 'all', upTo: new Date().toISOString() });
 await call('PATCH', '/notifications/settings', cy.token, { pushMentions: false, catchUpToast: false });
 
+// Saved task views above workspaces (migration 037): a personal view over all workspaces, one picked across two
+// workspaces (tags, base, manual order), a calendar view, a shared one, and one made through the old per-workspace API.
+{
+  const q = (filters: Record<string, unknown> = {}) => ({ filters: { status: 'open', ...filters }, sort: 'due', group: 'none' });
+  await call('POST', '/saved-views', ana.token, { name: 'Everything open', query: q(), workspaces: 'all' });
+  await call('POST', '/saved-views', ana.token, { name: 'Two places', query: { ...q({ tagsAny: tagIds.slice(0, 2) }), base: 'my', showCompleted: true, order: [] }, workspaces: [team.id, ana.ws] });
+  await call('POST', '/saved-views', ben.token, { name: 'Calendar', query: q(), workspaces: [team.id], presentation: 'calendar', calendarMode: 'month' });
+  const board = await call('POST', '/saved-views', ana.token, { name: 'Team board', query: q({ assignee: { values: [ben.id], not: false } }), workspaces: [team.id] });
+  await call('PATCH', `/saved-views/${board.id}`, ana.token, { sharedWorkspaceId: team.id });
+  await call('POST', `/workspaces/${cy.ws}/task-views`, cy.token, { name: 'Old client view', query: { ...q(), layout: 'list' } });
+}
+
 // Search (scripts/pg-cutover/search-parity.ts and the API check's search?q=… queries): stop words ("the", "a",
 // "to do"), one-letter and prefix queries ("a", "chu"), stemmed words ("running" → run, runs, ran not), accents
 // ("cafe" ⇄ "café"), words inside URLs and e-mail addresses (FTS5 splits them, Postgres does not), and more hits

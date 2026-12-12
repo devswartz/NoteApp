@@ -446,7 +446,10 @@ export interface TaskViewQuery {
   group: string;
   /** The view it starts from: today, upcoming, my, all or team (absent: all). */
   base?: string;
-  /** list (calendar comes later). */
+  /**
+   * Old clients only (GET /workspaces/:id/task-views always sends 'list'). Not stored since migration 037: the
+   * presentation is a field of SavedTaskView.
+   */
   layout?: string;
   /** Finished tasks are listed too. */
   showCompleted?: boolean;
@@ -454,7 +457,38 @@ export interface TaskViewQuery {
   order?: string[];
 }
 
-/** A saved task view (GET /workspaces/:id/task-views): the caller's own plus shared ones. */
+/**
+ * A saved task view above workspaces (GET /saved-views, feature "saved-views"; migration 037). Personal views belong
+ * to their owner and cover all of the owner's workspaces or the picked ones; a shared view is anchored to one
+ * workspace (sharedWorkspaceId) and every member of it sees it.
+ */
+export interface SavedTaskView {
+  id: string;
+  ownerId: string;
+  /** null = personal. */
+  sharedWorkspaceId: string | null;
+  /**
+   * Personal: 'all' or the picked ids (only workspaces the owner is in; [] when every pick has gone: ask the user to
+   * pick again). Shared: [sharedWorkspaceId].
+   */
+  workspaces: 'all' | string[];
+  presentation: 'list' | 'calendar';
+  calendarMode: 'week' | 'month' | null;
+  name: string;
+  /** No filters.workspaces and no layout (those are `workspaces` and `presentation`). */
+  query: TaskViewQuery;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  /** The caller may change or delete it: their own view, or a shared one and they are an owner/admin there. */
+  canEdit: boolean;
+}
+
+/**
+ * A saved task view in the old per-workspace shape (GET /workspaces/:id/task-views, kept for older clients): the
+ * caller's personal views whose scope includes the workspace, plus that workspace's shared views. `workspaceId` is
+ * the workspace asked about; query.filters.workspaces carries the scope ([] = all) and query.layout is 'list'.
+ */
 export interface TaskView {
   id: string;
   workspaceId: string;
@@ -638,8 +672,10 @@ export type ServerEvent =
   /** Tags or teams changed: refetch them. */
   | { type: 'tags'; workspaceId: string }
   | { type: 'teams'; workspaceId: string }
-  /** Saved task views changed: refetch. Personal views only reach their owner. */
+  /** Saved task views changed (old per-workspace list): refetch that workspace's. Personal views only reach their owner. */
   | { type: 'task-views'; workspaceId: string }
+  /** Saved task views changed (GET /saved-views): refetch. Sent to the owner, or to the members for a shared view. */
+  | { type: 'saved-views' }
   /** The pages shared with you (GET /shared-pages) changed: refetch. Sent only to the people affected. */
   | { type: 'shared-pages' }
   /** The server can't replay what was missed: reload tree, tasks and members. */
