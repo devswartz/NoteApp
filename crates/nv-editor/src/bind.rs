@@ -108,6 +108,13 @@ pub struct Binding {
     /// Opened on a doc that already holds the content (`new_lazy`) and not written since: the
     /// first write also carries what opening adds (the trailing paragraph), outside undo.
     lazy: bool,
+    /// A held undo step (`hold`): while not 0, the undo clock stands at this time, so every
+    /// write marked `keep_hold` joins the step however long apart they are.
+    hold: Arc<AtomicU64>,
+    /// What the held step is about (an image's position while it is being resized).
+    held: Option<usize>,
+    /// The next write belongs to the held step (set just before it; any other write ends it).
+    pub(crate) keep_hold: bool,
 }
 
 impl Binding {
@@ -131,13 +138,18 @@ impl Binding {
     fn build(doc: Doc, field: &str, clock: Clock, lazy: bool) -> Binding {
         let fragment = doc.get_or_insert_xml_fragment(field);
         let c = clock.clone();
+        let hold = Arc::new(AtomicU64::new(0));
+        let h = hold.clone();
         let mut tracked = HashSet::new();
         tracked.insert(Origin::from(LOCAL));
         let options = Options {
             capture_timeout_millis: 500,
             tracked_origins: tracked,
             capture_transaction: None,
-            timestamp: Arc::new(move || c.now()),
+            timestamp: Arc::new(move || match h.load(Ordering::SeqCst) {
+                0 => c.now(),
+                held => held,
+            }),
             init_undo_stack: Vec::new(),
             init_redo_stack: Vec::new(),
         };
@@ -155,6 +167,9 @@ impl Binding {
             undo_seq: Vec::new(),
             redo_seq: Vec::new(),
             lazy,
+            hold,
+            held: None,
+            keep_hold: false,
         }
     }
 
@@ -172,6 +187,7 @@ impl Binding {
 
     /// Write a new tree (after a local change), recording the selections around it for undo.
     pub fn write(&mut self, tree: &Node, before: &Selection, after: &Selection) {
+        let keep = std::mem::take(&mut self.keep_hold);
         let mut old = read_children(&self.doc, &self.field);
         if self.lazy {
             if old == tree.content {
@@ -191,6 +207,9 @@ impl Binding {
         }
         if old == tree.content {
             return;
+        }
+        if !keep {
+            self.release_hold();
         }
         let n = self.undo.undo_stack().len();
         {
@@ -218,7 +237,30 @@ impl Binding {
 
     /// The next change starts a new undo step, however soon it comes.
     pub fn stop_capturing(&mut self) {
+        self.release_hold();
         self.undo.reset();
+    }
+
+    /// Start a held undo step about `what` (one gesture, like dragging an image's handle): what
+    /// comes next starts a new step, and every write marked `keep_hold` until another write,
+    /// an undo or a redo joins it, however long the gesture pauses.
+    pub fn hold(&mut self, what: usize) {
+        self.undo.reset();
+        self.hold.store(self.clock.now().max(1), Ordering::SeqCst);
+        self.held = Some(what);
+    }
+
+    /// What the held step is about, while one is held.
+    pub fn held(&self) -> Option<usize> {
+        self.held
+    }
+
+    /// End the held step: the next change starts a new one.
+    pub fn release_hold(&mut self) {
+        if self.held.take().is_some() {
+            self.hold.store(0, Ordering::SeqCst);
+            self.undo.reset();
+        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -264,6 +306,7 @@ impl Binding {
 
     /// Undo the newest change; returns the tree and the selection to show.
     pub fn undo(&mut self) -> Option<(Node, Selection)> {
+        self.release_hold();
         if !self.undo.can_undo() {
             return None;
         }
@@ -279,6 +322,7 @@ impl Binding {
     }
 
     pub fn redo(&mut self) -> Option<(Node, Selection)> {
+        self.release_hold();
         if !self.undo.can_redo() {
             return None;
         }

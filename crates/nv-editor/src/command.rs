@@ -143,6 +143,7 @@ impl Editor {
                     a["pos"].as_u64().map(|p| p as usize),
                     w,
                     a["height"].as_f64(),
+                    a["more"].as_bool().unwrap_or(false),
                 ),
                 None => false,
             },

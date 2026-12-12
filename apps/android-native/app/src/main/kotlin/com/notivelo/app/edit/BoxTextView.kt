@@ -662,7 +662,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             }
             MotionEvent.ACTION_MOVE -> if (resizing != null) {
                 val r = resizing!!
-                resizing = ImageResize.Drag(r.line, r.pos, r.startDp, r.availDp, r.downX, ImageResize.width(r.startDp, (event.x - r.downX) / d, r.availDp), r.naturalW, r.naturalH)
+                val dx = (event.x - r.downX) / d
+                resizing = ImageResize.Drag(r.line, r.pos, r.startDp, r.availDp, r.downX, ImageResize.width(r.startDp, if (r.left) -dx else dx, r.availDp), r.naturalW, r.naturalH, r.left)
                 invalidate()
                 return true
             } else if (dragging != 0) {
@@ -690,7 +691,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return gestures.onTouchEvent(event)
     }
 
-    // Image resize: a selected picture shows a corner handle; dragging it sets the width (one setImageWidth at the end) ----------
+    // Image resize: a selected picture shows a handle on each bottom corner; dragging one sets the width (one setImageWidth at the end) ----------
 
     private var resizing: ImageResize.Drag? = null
 
@@ -712,26 +713,30 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return Triple(RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d), img.naturalW, img.naturalH)
     }
 
-    /** The web's selected image: a 2 dp accent outline and a corner handle (bottom right). */
+    /** The web's selected image: a 2 dp accent outline and corner handles (bottom left and right). */
     private fun drawImageHandle(c: Canvas, l: LineBox) {
         val (rect, _, _) = imageRect(l) ?: return
         stroke.strokeWidth = 2f * d
         stroke.color = px(env.palette.accent)
         c.drawRoundRect(rect, 8f * d, 8f * d, stroke)
         fill.style = Paint.Style.FILL
-        fill.color = px(env.palette.accent)
-        c.drawCircle(rect.right, rect.bottom, 7f * d, fill)
-        fill.color = px(env.palette.bg)
-        c.drawCircle(rect.right, rect.bottom, 3.5f * d, fill)
+        for (cx in floatArrayOf(rect.left, rect.right)) {
+            fill.color = px(env.palette.accent)
+            c.drawCircle(cx, rect.bottom, 7f * d, fill)
+            fill.color = px(env.palette.bg)
+            c.drawCircle(cx, rect.bottom, 3.5f * d, fill)
+        }
     }
 
-    /** A touch on the selected picture's corner handle starts a resize. */
+    /** A touch on one of the selected picture's corner handles starts a resize. */
     private fun startImageResize(x: Float, y: Float): Boolean {
         val l = selectedImageLine() ?: return false
         val (rect, nw, nh) = imageRect(l) ?: return false
-        if (hypot(x - padX - rect.right, y - padY - rect.bottom) > 24f * d) return false
+        val right = hypot(x - padX - rect.right, y - padY - rect.bottom)
+        val left = hypot(x - padX - rect.left, y - padY - rect.bottom)
+        if (min(right, left) > 24f * d) return false
         val w = rect.width() / d
-        resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh)
+        resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh, left < right)
         return true
     }
 

@@ -599,9 +599,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// Resize the selected image (the web's resize handles): the width, and the height that keeps its shape.
-    func resizeImage(width: CGFloat, aspect: CGFloat) {
+    /// `more` is a later width of the same drag: the engine keeps the whole drag as one undo step.
+    func resizeImage(width: CGFloat, aspect: CGFloat, more: Bool) {
         let w = max(width, 80).rounded()
-        runCommand("setImageWidth", ["width": w, "height": (w * aspect).rounded()])
+        runCommand("setImageWidth", ["width": w, "height": (w * aspect).rounded(), "more": more])
     }
 
     func selectMedia(_ m: BoxMedia) {
