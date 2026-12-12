@@ -1256,9 +1256,18 @@ final class MacBoxView: NSTextView, EditorTarget {
     func beginTitleEdit(at p: CGPoint) -> Bool {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
         guard editor != nil, let id = titleHit(at: p) else { return false }
+        // The caret goes where the title was clicked (`updateTitleField`), in this one click.
+        titleClickX = p.x
         runCommand("focusTitle", ["id": id])
+        titleClickX = nil
         return true
     }
+
+    /// While a click on a title focuses it: the click's x (view coordinates), where the field's caret goes.
+    private var titleClickX: CGFloat?
+
+    /// The task whose title field has the keyboard (the canvas follows it: `CaretFollow.Mark`).
+    var focusedTitleId: String? { titleTask }
 
     private func updateTitleField(_ id: String?) {
         // Selection mode: titles can't be edited (a field taking first responder would select its whole title).
@@ -1287,7 +1296,10 @@ final class MacBoxView: NSTextView, EditorTarget {
         field.textColor = palette.text
         field.backgroundColor = palette.bg
         field.placeholderAttributedString = NSAttributedString(string: "Task", attributes: [.foregroundColor: palette.textPlaceholder, .font: WebType.ui(16)])
-        field.frame = CGRect(x: textContainerInset.width + t.x, y: line.top + 16, width: max(t.width, 60), height: 24)
+        // The field's text sits exactly on the title drawn in the row (`TitleFieldCell`): focusing it never moves the text. The
+        // field starts `lead` left of the title so the field editor's own padding fits inside it.
+        let lead = TitleFieldCell.lead
+        field.frame = CGRect(x: textContainerInset.width + t.x - lead, y: line.top + 16, width: max(t.width, 60) + lead, height: 24)
         // A cut line is faded until pasted: its title field too.
         field.alphaValue = decor[id]?.cut == true ? 0.45 : 1
         if titleTask != id {
@@ -1298,10 +1310,20 @@ final class MacBoxView: NSTextView, EditorTarget {
         }
         // Cmd+Z and the ribbon's Undo take this title's typing first while it is edited (EditorFocus).
         EditorFocus.shared.titleUndo = field.titleUndo
-        if field.currentEditor() == nil {
+        let focusing = field.currentEditor() == nil
+        if focusing {
             syncing = true
             window?.makeFirstResponder(field)
             syncing = false
+        }
+        // A field taking first responder selects its whole title: the caret goes where the title was clicked, or (focused by a
+        // key: Enter, Backspace on the line below) at the end of the title, as the engine types there.
+        if focusing || titleClickX != nil, let editorText = field.currentEditor() {
+            let length = (field.stringValue as NSString).length
+            let at = titleClickX.map {
+                TitleCaret.offset(in: field.stringValue, attributes: [.font: WebType.ui(16)], x: $0 - (textContainerInset.width + t.x))
+            } ?? length
+            editorText.selectedRange = NSRange(location: min(at, length), length: 0)
         }
     }
 
@@ -2224,10 +2246,66 @@ final class MacBoxView: NSTextView, EditorTarget {
 final class TitleTextField: NSTextField {
     let titleUndo = TitleUndo()
 
+    override class var cellClass: AnyClass? {
+        get { TitleFieldCell.self }
+        set {}
+    }
+
     override var undoManager: UndoManager? { titleUndo }
 
     @objc(undoManagerForTextView:)
     func titleUndoManager(for view: NSTextView) -> UndoManager? { titleUndo }
+}
+
+/// The task title field's cell: its text lies exactly where BoxRender's task row draws the title (`taskRow`: the title's
+/// left edge, the line centred in the 24 pt band the field covers), editing or not, so a click on a title never shifts its
+/// text (Devon, Mac 1.99.615: the text moved a little and looked selected). A plain cell puts it at the top of its frame and
+/// 2 pt in, and the field editor adds its own line padding.
+final class TitleFieldCell: NSTextFieldCell {
+    /// How far left of the title the field starts (MacBoxView.updateTitleField): room for the field editor's line padding.
+    static let lead: CGFloat = 4
+
+    /// Where the title's text goes in a frame `r` (the field's bounds).
+    private func textRect(_ r: NSRect) -> NSRect {
+        let height = (font ?? WebType.ui(16)).lineHeight
+        return NSRect(x: r.minX + Self.lead, y: r.minY + (r.height - height) / 2, width: max(r.width - Self.lead, 1), height: height)
+    }
+
+    /// The field editor's frame: the text rect less the editor's line padding on the left, so its glyphs start where the
+    /// drawn title's do.
+    private func editorRect(_ r: NSRect, _ text: NSText) -> NSRect {
+        let pad = (text as? NSTextView)?.textContainer?.lineFragmentPadding ?? 0
+        let t = textRect(r)
+        return NSRect(x: t.minX - pad, y: t.minY, width: t.width + pad, height: t.height)
+    }
+
+    /// What AppKit lays the field editor out in when it does so itself: the text rect less the field editor's usual 2 pt line
+    /// padding (`editorRect` uses the editor's actual padding).
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        let t = textRect(rect)
+        return NSRect(x: t.minX - 2, y: t.minY, width: t.width + 2, height: t.height)
+    }
+
+    override func titleRect(forBounds rect: NSRect) -> NSRect { drawingRect(forBounds: rect) }
+
+    override func edit(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, event: NSEvent?) {
+        super.edit(withFrame: editorRect(rect, textObj), in: controlView, editor: textObj, delegate: delegate, event: event)
+    }
+
+    override func select(withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?, start selStart: Int, length selLength: Int) {
+        super.select(withFrame: editorRect(rect, textObj), in: controlView, editor: textObj, delegate: delegate, start: selStart, length: selLength)
+    }
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        // While the field editor shows the text, it draws it.
+        if (controlView as? NSTextField)?.currentEditor() != nil { return }
+        let r = textRect(cellFrame)
+        if stringValue.isEmpty {
+            placeholderAttributedString?.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        } else {
+            attributedStringValue.draw(with: r, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
+    }
 }
 
 /// The task title field's delegate: Return goes to the engine (the next task or a note line), Backspace in an empty title too.

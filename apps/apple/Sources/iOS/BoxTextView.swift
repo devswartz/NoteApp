@@ -740,9 +740,18 @@ final class BoxTextView: UIView, UITextInput {
     func beginTitleEdit(at p: CGPoint) -> Bool {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
         guard editor != nil, let id = titleHit(at: p) else { return false }
+        // The caret goes where the title was tapped (`updateTitleField`), in this one tap.
+        titleTapX = p.x
         runCommand("focusTitle", ["id": id])
+        titleTapX = nil
         return true
     }
+
+    /// While a tap on a title focuses it: the tap's x (view coordinates), where the field's caret goes.
+    private var titleTapX: CGFloat?
+
+    /// The task whose title field has the keyboard (the canvas follows it: `CaretFollow.Mark`).
+    var focusedTitleId: String? { titleTask }
 
     /// Show the title field over the focused task's title (the engine's focus), or take it away.
     private func updateTitleField(_ id: String?) {
@@ -802,7 +811,16 @@ final class BoxTextView: UIView, UITextInput {
         }
         // Cmd+Z, shake and the three-finger swipe take this title's typing first while it is edited (EditorFocus).
         EditorFocus.shared.titleUndo = field.titleUndo
-        if !field.isFirstResponder { field.becomeFirstResponder() }
+        let focusing = !field.isFirstResponder
+        if focusing { field.becomeFirstResponder() }
+        // The caret goes where the title was tapped (one tap, as in the box's text), else at the title's end.
+        if focusing || titleTapX != nil {
+            let length = ((field.text ?? "") as NSString).length
+            let at = titleTapX.map { TitleCaret.offset(in: field.text ?? "", attributes: [.font: WebType.ui(16)], x: $0 - (inset.left + t.x)) } ?? length
+            if let p = field.position(from: field.beginningOfDocument, offset: min(at, length)) {
+                field.selectedTextRange = field.textRange(from: p, to: p)
+            }
+        }
     }
 
     private func removeTitleField() {
