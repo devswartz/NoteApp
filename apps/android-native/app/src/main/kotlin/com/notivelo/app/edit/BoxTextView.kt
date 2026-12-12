@@ -1261,7 +1261,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val line = g.lineAt(o)
         // Right of a picture: the caret goes beside it (typing makes a line after it, Enter a line below; the core's gap
         // caret), not on the picture, which typing would replace (Devon, 1.99.615).
-        val pictureRight = line?.takeIf { it.layout == null && it.line.kind == "image" }?.let { imageRect(it)?.right }
+        val pictureRight = line?.takeIf { it.layout == null && it.line.kind == "image" }?.let { imageRect(it)?.first?.right }
         if (line != null && pictureRight != null && x - padX > pictureRight) {
             input.setCaretBeside(line.end)
         } else if (line != null && line.layout == null && line.end > line.start) {
