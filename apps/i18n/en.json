@@ -321,5 +321,12 @@
   "lock.triesLeft": "{count} tries left before unlocking is paused for 15 minutes.",
   "lock.paused": "Too many wrong tries. You can try again at {time}.",
   "lock.note": "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).",
-  "lock.forgot": "Forgot the password?"
+  "lock.forgot": "Forgot the password?",
+  "panel.resizeSidebar": "Resize sidebar",
+  "panel.resizePages": "Resize pages panel",
+  "panel.resizeHint": "Drag to resize · double-click to reset",
+  "link.open": "Open link",
+  "link.copy": "Copy link",
+  "link.edit": "Edit link",
+  "link.remove": "Remove link"
 }

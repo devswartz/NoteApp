@@ -103,6 +103,10 @@ public static class L10n
     public static string InboxMarkAllRead => Get("inbox_markAllRead", "Mark all read");
     public static string InboxMarkRead => Get("inbox_markRead", "Mark read");
     public static string InboxShowRead(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("inbox_showRead", "Show read ({0})"), count);
+    public static string LinkCopy => Get("link_copy", "Copy link");
+    public static string LinkEdit => Get("link_edit", "Edit link");
+    public static string LinkOpen => Get("link_open", "Open link");
+    public static string LinkRemove => Get("link_remove", "Remove link");
     public static string LockForgot => Get("lock_forgot", "Forgot the password?");
     public static string LockIntro => Get("lock_intro", "This page is locked. Enter your locked-notes password to open it.");
     public static string LockNote => Get("lock_note", "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).");
@@ -152,6 +156,9 @@ public static class L10n
     public static string PaletteGoToTrash => Get("palette_goToTrash", "Go to Trash");
     public static string PalettePrintPage => Get("palette_printPage", "Print page…");
     public static string PalettePrintView => Get("palette_printView", "Print this view…");
+    public static string PanelResizeHint => Get("panel_resizeHint", "Drag to resize · double-click to reset");
+    public static string PanelResizePages => Get("panel_resizePages", "Resize pages panel");
+    public static string PanelResizeSidebar => Get("panel_resizeSidebar", "Resize sidebar");
     public static string PrintoutOf(object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_of", " of {0}"), total);
     public static string PrintoutOne => Get("printout_one", "Printout");
     public static string PrintoutOpen(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_open", "Open the original: {0}"), name);

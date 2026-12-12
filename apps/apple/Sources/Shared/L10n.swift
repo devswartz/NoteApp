@@ -103,6 +103,10 @@ enum L10n {
     static func inboxShowRead(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("inbox.showRead", value: "Show read (%1$@)", comment: ""), count.description)
     }
+    static var linkCopy: String { NSLocalizedString("link.copy", value: "Copy link", comment: "") }
+    static var linkEdit: String { NSLocalizedString("link.edit", value: "Edit link", comment: "") }
+    static var linkOpen: String { NSLocalizedString("link.open", value: "Open link", comment: "") }
+    static var linkRemove: String { NSLocalizedString("link.remove", value: "Remove link", comment: "") }
     static var lockForgot: String { NSLocalizedString("lock.forgot", value: "Forgot the password?", comment: "") }
     static var lockIntro: String { NSLocalizedString("lock.intro", value: "This page is locked. Enter your locked-notes password to open it.", comment: "") }
     static var lockNote: String { NSLocalizedString("lock.note", value: "Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).", comment: "") }
@@ -156,6 +160,9 @@ enum L10n {
     static var paletteGoToTrash: String { NSLocalizedString("palette.goToTrash", value: "Go to Trash", comment: "") }
     static var palettePrintPage: String { NSLocalizedString("palette.printPage", value: "Print page…", comment: "") }
     static var palettePrintView: String { NSLocalizedString("palette.printView", value: "Print this view…", comment: "") }
+    static var panelResizeHint: String { NSLocalizedString("panel.resizeHint", value: "Drag to resize · double-click to reset", comment: "") }
+    static var panelResizePages: String { NSLocalizedString("panel.resizePages", value: "Resize pages panel", comment: "") }
+    static var panelResizeSidebar: String { NSLocalizedString("panel.resizeSidebar", value: "Resize sidebar", comment: "") }
     static func printoutOf(total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("printout.of", value: " of %1$@", comment: ""), total.description)
     }
