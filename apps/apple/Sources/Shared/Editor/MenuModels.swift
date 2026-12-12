@@ -43,13 +43,24 @@ enum LinkTarget: Equatable {
 enum PageLinkActions {
     static var open: ((String) -> Void)?
     static var address: ((String) -> String?)?
+    /// A link into the app (`notivelo://…`, or this server's own web address of a page, list or task): followed here (the
+    /// shell's deep-link path) instead of the browser. False: not the app's.
+    static var openInApp: ((URL) -> Bool)?
 
-    /// Open a link: an address in the system browser (mail app for mailto), a page here in the app.
+    /// Open a link: a link into the app here, an address in the system browser (mail app for mailto), a page here in the app.
     static func follow(_ target: LinkTarget) {
         switch target {
         case let .page(id): open?(id)
         case let .url(href):
+            let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+            // notivelo://page/<id>, notivelo://w/<ws>/p/<id> (iPhone 1.99.615: these did nothing, the browser path takes only
+            // http, https and mailto).
+            if trimmed.lowercased().hasPrefix("notivelo:") {
+                if let url = URL(string: trimmed) { _ = openInApp?(url) }
+                return
+            }
             guard let url = LinkURL.forOpen(href) else { return }
+            if openInApp?(url) == true { return }
             #if canImport(UIKit)
             UIApplication.shared.open(url)
             #elseif canImport(AppKit)

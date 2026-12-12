@@ -135,13 +135,7 @@ struct BulkBar: View {
                 barRow(p, list, lv).fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: 48)
-        .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.color, lineWidth: 1))
-        .shadowLg(p)
-        .frame(maxWidth: phone ? .infinity : nil)
-        .padding(.horizontal, 12).padding(.bottom, 12)
+        .selectBarChrome(p, phone: phone)
         .sheet(isPresented: $moving) {
             TaskMovePicker(palette: p, exclude: nil) { page in
                 moving = false
@@ -168,14 +162,10 @@ struct BulkBar: View {
         return HStack(spacing: 4) {
             if n == 0 && sticky {
                 // "Select tasks" mode with nothing picked (as the page's bar): a hint, Select all, Done.
-                if !icons {
-                    Text(phone ? L10n.taskSelectTapToSelect : L10n.taskSelectClickToSelect).font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
-                        .lineLimit(1).padding(.horizontal, 8)
-                }
+                if !icons { SelectBarParts.hint(p, phone: phone) }
                 barButton(p, "check-check", L10n.taskSelectSelectAll, enabled: true, icons: icons) { shell.bulk.ids = Set(selectable) }
             } else {
-                Text(n == 0 ? L10n.taskSelectSelectTasks : "\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color)
-                    .lineLimit(1).padding(.horizontal, 8)
+                SelectBarParts.count(p, n == 0 ? L10n.taskSelectSelectTasks : "\(n) selected")
                 if n > 0, selectable.count > n, !fold.contains("all") {
                     barButton(p, "square-check-big", L10n.taskSelectAll, enabled: true, icons: icons) { shell.bulk.ids = Set(selectable) }
                 }
@@ -187,20 +177,8 @@ struct BulkBar: View {
     }
 
     /// Done: in "Select tasks" mode the web's primary button (ends the mode, as Esc does); else the plain one.
-    @ViewBuilder
     private func doneButton(_ p: Palette, _ sticky: Bool, icons: Bool) -> some View {
-        if sticky {
-            Button { shell.bulk.end() } label: {
-                Text(L10n.taskSelectDone).font(.web(13, 600)).foregroundStyle(Color.white)
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.taskSelectDoneSelecting)
-            .padding(.leading, 4)
-        } else {
-            barButton(p, "x", L10n.taskSelectDone, enabled: true, icons: icons) { shell.bulk.end() }
-        }
+        SelectBarParts.done(p, sticky: sticky, icons: icons) { shell.bulk.end() }
     }
 
     // The menus' items, shared by the bar's own menus and the "…" menu's submenus.
@@ -339,24 +317,12 @@ struct BulkBar: View {
             .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
     }
 
-    /// A bar button's face: icon and label, or the icon alone (with a tooltip and VoiceOver label) when `icons`.
     private func barLabel(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false, icons: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Icon(icon, 15, danger ? p.danger.color : p.text2.color)
-            if !icons {
-                Text(title).font(.web(13, 500)).foregroundStyle(danger ? p.danger.color : p.text2.color).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, icons ? 9 : 8).frame(minWidth: icons ? 34 : 0).frame(height: 34)
-        .contentShape(Rectangle())
-        .accessibilityLabel(title)
+        SelectBarParts.label(p, icon, title, danger: danger, icons: icons)
     }
 
     private func barButton(_ p: Palette, _ icon: String, _ title: String, enabled: Bool, danger: Bool = false, icons: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) { barLabel(p, icon, title, danger: danger, icons: icons) }
-            .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-            .help(title)
-            .disabled(!enabled).opacity(enabled ? 1 : 0.4)
+        SelectBarParts.button(p, icon, title, enabled: enabled, danger: danger, icons: icons, action: action)
     }
 
     private static func day(_ offset: Int) -> String {
@@ -410,6 +376,75 @@ struct BulkBar: View {
         let shell = self.shell
         session.deleteWithUndo(list.map { $0.id }) { text, undo in shell.say(text, undo: undo) }
         shell.bulk.clear()
+    }
+}
+
+/// The pieces both select bars are made of (the Tasks pane's `BulkBar` and a note's `NoteBulkBar`, TaskModel.swift), so the
+/// two look the same (Mac 1.99.615): the floating rounded bar, the count or hint, the buttons, and Done.
+enum SelectBarParts {
+    /// "Click tasks to select them" (Tap… on a phone), while nothing is picked.
+    static func hint(_ p: Palette, phone: Bool) -> some View {
+        Text(phone ? L10n.taskSelectTapToSelect : L10n.taskSelectClickToSelect).font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
+            .lineLimit(1).padding(.horizontal, 8)
+    }
+
+    /// "3 selected".
+    static func count(_ p: Palette, _ text: String) -> some View {
+        Text(text).font(.web(13.5, 600)).foregroundStyle(p.text.color).lineLimit(1).padding(.horizontal, 8)
+    }
+
+    /// A bar button's face: icon and label, or the icon alone (with a tooltip and VoiceOver label) when `icons`.
+    static func label(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false, icons: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            Icon(icon, 15, danger ? p.danger.color : p.text2.color)
+            if !icons {
+                Text(title).font(.web(13, 500)).foregroundStyle(danger ? p.danger.color : p.text2.color).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, icons ? 9 : 8).frame(minWidth: icons ? 34 : 0).frame(height: 34)
+        .contentShape(Rectangle())
+        .accessibilityLabel(title)
+    }
+
+    static func button(_ p: Palette, _ icon: String, _ title: String, enabled: Bool = true, danger: Bool = false, icons: Bool = false,
+                       action: @escaping () -> Void) -> some View {
+        Button(action: action) { label(p, icon, title, danger: danger, icons: icons) }
+            .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+            .help(title)
+            .disabled(!enabled).opacity(enabled ? 1 : 0.4)
+    }
+
+    /// Done: in "Select tasks" mode the web's primary button (ends the mode, as Esc does); else the plain one.
+    @ViewBuilder
+    static func done(_ p: Palette, sticky: Bool, icons: Bool, action: @escaping () -> Void) -> some View {
+        if sticky {
+            Button(action: action) {
+                Text(L10n.taskSelectDone).font(.web(13, 600)).foregroundStyle(Color.white)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.taskSelectDoneSelecting)
+            .help(L10n.taskSelectEndTitle)
+            .padding(.leading, 4)
+        } else {
+            button(p, "x", L10n.taskSelectDone, icons: icons, action: action)
+        }
+    }
+}
+
+extension View {
+    /// The select bar's body: 48 pt high, elevated, rounded 14, a hairline border and the large shadow, hugging its buttons
+    /// (full width on a phone), 12 pt off the bottom and the sides.
+    func selectBarChrome(_ p: Palette, phone: Bool) -> some View {
+        self
+            .padding(.horizontal, 8)
+            .frame(height: 48)
+            .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.color, lineWidth: 1))
+            .shadowLg(p)
+            .frame(maxWidth: phone ? .infinity : nil)
+            .padding(.horizontal, 12).padding(.bottom, 12)
     }
 }
 

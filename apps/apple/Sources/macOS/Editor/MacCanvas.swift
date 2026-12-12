@@ -709,7 +709,11 @@ final class MacCanvasView: NSView {
         }
         view.onCaretChange = { [weak self] box in
             guard let self, box === self.editing else { return }
-            self.keepCaretVisible(box)
+            // Only a caret that moved (or a title that took the keyboard) is followed: ticking a task or a checklist item draws
+            // the box again with the caret where it was, and the page keeps its scroll (`CaretFollow.follows`).
+            let now = box.viewSelectionNow.map { CaretFollow.Mark(box: box.boxId, anchor: $0.anchor, head: $0.head, title: box.focusedTitleId) }
+            if let now, CaretFollow.follows(last: self.followedCaret, now: now) { self.keepCaretVisible(box) }
+            self.followedCaret = now
             EditorFocus.shared.refreshTable()
             if let s = box.viewSelectionNow { self.host?.setLocalCursor(boxId: box.boxId, anchor: s.anchor, head: s.head) }
             self.updateToolbar()
@@ -722,6 +726,8 @@ final class MacCanvasView: NSView {
 
     /// Box frames, the surface and the scroll size from the boxes' geometry and their text's height.
     private var relaying = false
+    /// Where the keyboard was when the page last followed it (`onCaretChange`).
+    private var followedCaret: CaretFollow.Mark?
     /// Each box's drawn y (page coordinates) from the last layout: its stored y, or lower when pushed (`PushDown`).
     private var drawnY: [String: CGFloat] = [:]
 

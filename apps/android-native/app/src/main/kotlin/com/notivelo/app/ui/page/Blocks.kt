@@ -25,6 +25,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -75,6 +77,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextLayoutResult
 import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.media.MediaSizing
@@ -220,6 +225,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                     var bg: Color = Color.Unspecified
                     var underline = false
                     var strike = false
+                    var href: String? = null
                     if (ctx.checked) {
                         color = p.textMuted
                         strike = true
@@ -235,6 +241,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                         is Mark.Link -> {
                             color = p.accent
                             underline = true
+                            href = m.href
                         }
                         is Mark.Comment -> {
                             bg = Color(250 / 255f, 204 / 255f, 21 / 255f, 0.28f)
@@ -249,6 +256,8 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                         strike -> TextDecoration.LineThrough
                         else -> null
                     }
+                    // A link's address on its text, for a tap or long-press on it (NoteLinks.kt).
+                    if (href != null) pushStringAnnotation(LINK_HREF, href)
                     withStyle(
                         SpanStyle(
                             color = color,
@@ -260,6 +269,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                             textDecoration = deco,
                         ),
                     ) { append(run.text) }
+                    if (href != null) pop()
                 }
                 NodeKind.HardBreak -> append("\n")
                 NodeKind.Mention -> {
@@ -273,10 +283,13 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                     ) { append(" @" + (node.str("label") ?: "") + " ") }
                 }
                 NodeKind.PageLink -> {
+                    val target = node.str("pageId")
+                    if (target != null) pushStringAnnotation(LINK_PAGE, target)
                     appendInlineContent(PAGE_LINK_ICON, "□")
                     withStyle(SpanStyle(color = p.text, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) {
-                        append(" " + (env.pageTitles[node.str("pageId") ?: ""] ?: "Page"))
+                        append(" " + (env.pageTitles[target ?: ""] ?: "Page"))
                     }
+                    if (target != null) pop()
                 }
                 is NodeKind.Unknown -> if ((node.kind as NodeKind.Unknown).name == "taskLink") {
                     // "Copy link" chip (task model): the task's tick and live title (the web's TaskLink.tsx).
@@ -320,13 +333,20 @@ fun InlineText(
     )
     // Find in page: the query marked, the current match scrolled into view (PageFind.kt).
     val found = findMarked(text)
+    // Links: a tap opens, a long-press shows the link menu (NoteLinks.kt); the text's layout and place are kept for that.
+    val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val links = Modifier.noteLinkPresses(found.text, { laidOut[0] }, { placed[0] })
     Text(
         text = found.text,
-        modifier = modifier.then(found.modifier),
+        modifier = modifier.then(found.modifier).then(if (NoteLinks.has(found.text)) Modifier.onGloballyPositioned { placed[0] = it } else Modifier).then(links),
         color = ctx.color ?: p.text,
         style = WebType.style(size, weight, lineHeight, tracking).let { if (mono) it.copy(fontFamily = WebType.mono) else it },
         inlineContent = icon,
-        onTextLayout = found.onLayout,
+        onTextLayout = { r ->
+            laidOut[0] = r
+            found.onLayout(r)
+        },
     )
 }
 
@@ -701,8 +721,17 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     }
                 }
                 .alpha(if (cut) 0.45f else 1f)
-            // Select mode: the hand over the whole line (a mouse), showing it can be picked; the line is read-only.
-            val hover = if (env.selecting) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand, overrideDescendants = true) else Modifier
+            // Select mode: the hand over the whole line (a mouse), showing it can be picked; the line is read-only. An unpicked line under
+            // the pointer gets the hover wash (`--bg-hover`, where the picked wash goes; no change to the line's size or padding).
+            val hoverSource = remember(id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val hovered by hoverSource.collectIsHoveredAsState()
+            val hover = if (env.selecting) {
+                Modifier.hoverable(hoverSource)
+                    .drawBehind {
+                        if (hovered && !picked) drawRoundRect(p.bgHover, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()))
+                    }
+                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand, overrideDescendants = true)
+            } else Modifier
             // A box too narrow for every chip (Mac audit 85): Add subtask goes first, then the "Add checklist" word (its icon stays),
             // so the open and ⋯ chips stay inside the box.
             val density = androidx.compose.ui.platform.LocalDensity.current.density

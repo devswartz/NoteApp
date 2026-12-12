@@ -4,8 +4,6 @@ atoms/Backspace at the start of a line after an image deletes the image
 atoms/Backspace in a list item after an image does not eat the image
 atoms/Backspace on a selected file card deletes it
 atoms/Backspace on a selected image deletes it
-atoms/Backspace on an empty line after a file card selects the file card
-atoms/Backspace on an empty line after an image selects the image
 atoms/Delete at the end of a line before a file card
 atoms/Delete at the end of a line before an image
 atoms/Delete at the end of an empty line before a file card

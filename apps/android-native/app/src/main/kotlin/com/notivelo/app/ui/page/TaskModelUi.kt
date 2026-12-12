@@ -45,6 +45,7 @@ import com.notivelo.app.ui.tablet.MenuRow
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.ui.tasks.PickerDialog
 import com.notivelo.app.ui.tasks.UNDO_WINDOW_MS
+import com.notivelo.app.ui.tasks.selectBarInsets
 import com.notivelo.core.Task
 import com.notivelo.core.TaskBulkAction
 import com.notivelo.core.TaskClipOp
@@ -122,9 +123,9 @@ fun TaskLineMenuItems(task: Task, env: PageEnv, actions: ShellActions, close: ()
 fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone: Boolean, modifier: Modifier = Modifier) {
     val ids = state.taskModel.picks(pageId)
     val undo = state.undoLabel
-    Box(modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
+    // The same bar, at the same place, as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt, BulkBar.kt `BulkLayer`).
+    Box(modifier.selectBarInsets(phone), contentAlignment = Alignment.BottomCenter) {
         if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) {
-            // The same bar as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt).
             val tm = actions.taskModel
             val all = state.tasks.filter { it.pageId == pageId && !it.locked }.map { it.id }
             com.notivelo.app.ui.tasks.TaskSelectBar(

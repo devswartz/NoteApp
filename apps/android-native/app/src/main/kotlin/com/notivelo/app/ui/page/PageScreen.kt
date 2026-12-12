@@ -658,25 +658,35 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         }
     }
     val selected = sel?.isSelected(boxId) == true
+    // Links in the drawn text (NoteLinks.kt): where the box is, and the link menu a long-press on a link opens.
+    val links = remember(boxId) { NoteLinkHost(boxId) }
+    val canType = LocalCanType.current
     Box(placed) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .testTag("box-$boxId")
+                .onGloballyPositioned { links.coords = it }
                 .then(if (selected) Modifier.border(2.dp, p.accent, RoundedCornerShape(6.dp)) else Modifier)
                 .then(tap)
                 .padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp),
         ) {
             if (isBlank(nodes)) {
-                if (LocalCanType.current) WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
+                if (canType) WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
                 else Spacer(Modifier.height((env.body * 1.7f).dp))
             } else {
-                CompositionLocalProvider(LocalFindBox provides boxId) { BlockList(nodes, env) }
+                CompositionLocalProvider(LocalFindBox provides boxId, LocalNoteLinkHost provides links) { BlockList(nodes, env) }
             }
         }
         val m = sel?.menu
         if (sel != null && m is BoxMenu.OnBox && m.boxId == boxId) {
             ContextPopup(m.x, m.y, { sel.closeMenu() }) { BoxMenuCard(sel, actions, p, env.phone) }
+        }
+        val lm = links.menu
+        if (lm != null) {
+            ContextPopup(lm.x.toInt(), lm.y.toInt(), { links.menu = null }) {
+                LinkMenuCard(links, lm, p, editable = canType && env.pageId != null && !env.selecting)
+            }
         }
     }
 }
