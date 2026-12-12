@@ -1088,6 +1088,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             let pan = UIPanGestureRecognizer(target: self, action: #selector(blockPanned(_:)))
             pan.maximumNumberOfTouches = 1
             blockHandle.addGestureRecognizer(pan)
+            // iPad pointer: the grip lifts under the pointer (iPadOS has no open/closed-hand pointer; the lift is its "grab").
+            blockHandle.addInteraction(UIPointerInteraction(delegate: GripPointer.shared))
             dropLine.isUserInteractionEnabled = false
             dropLine.isHidden = true
             surface.addSubview(blockHandle)
@@ -2308,5 +2310,16 @@ extension PageScrollView: UIEditMenuInteractionDelegate {
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         guard interaction === linkBubble, let link = bubbleLink else { return nil }
         return UIMenu(children: linkActions(link.box, link.target, at: link.point))
+    }
+}
+
+/// The iPad pointer over the ⋮⋮ block handle: the handle lifts (the system's effect for things that can be picked up and
+/// moved); iPadOS has no grab/grabbing pointer shape like the Mac's open and closed hand.
+private final class GripPointer: NSObject, UIPointerInteractionDelegate {
+    static let shared = GripPointer()
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        guard let view = interaction.view, view.window != nil else { return nil }
+        return UIPointerStyle(effect: .lift(UITargetedPreview(view: view)))
     }
 }

@@ -129,6 +129,8 @@ final class BoxTextView: UIView, UITextInput {
         isOpaque = false
         contentMode = .redraw
         accessibilityIdentifier = "box:\(boxId)"
+        // iPad pointer: a task's circle (and, while selecting, a whole task line) is a button: the pointer takes its shape.
+        addInteraction(UIPointerInteraction(delegate: self))
         // A box is one element for VoiceOver (and UI tests: TemplateOverlayTests taps it): "Text box", its text as the value.
         isAccessibilityElement = true
         accessibilityLabel = "Text box"
@@ -706,10 +708,24 @@ final class BoxTextView: UIView, UITextInput {
         return nil
     }
 
-    func taskCircle(at p: CGPoint) -> String? {
+    func taskCircle(at p: CGPoint) -> String? { taskCircleHit(at: p)?.id }
+
+    /// The task circle at `p` (view coordinates): its task and its hit rect.
+    private func taskCircleHit(at p: CGPoint) -> (id: String, rect: CGRect)? {
         for t in rendering.taskTitles {
             guard let line = lineBox(t.offset) else { continue }
-            if CGRect(x: inset.left + t.x - 26, y: line.top + 11, width: 24, height: 34).contains(p) { return t.id }
+            let r = CGRect(x: inset.left + t.x - 26, y: line.top + 11, width: 24, height: 34)
+            if r.contains(p) { return (t.id, r) }
+        }
+        return nil
+    }
+
+    /// The task line's row at `p` (view coordinates), as `taskLine(at:)` finds it.
+    private func taskLineRect(at p: CGPoint) -> (id: String, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            let r = CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34)
+            if r.contains(p) { return (t.id, r) }
         }
         return nil
     }
@@ -2033,5 +2049,32 @@ extension BoxTextView: UIEditMenuInteractionDelegate {
             self.runCommand("setImageAlt", ["alt": text])
         })
         top.present(alert, animated: true)
+    }
+}
+
+/// The iPad pointer over a box: over a task's circle (a button that ticks on the click) it becomes a highlight round the
+/// circle, as over any iPad button; while selecting (the Task menu's "Select tasks") over a whole task line. Elsewhere no
+/// region, so the text's own I-beam (UITextInteraction) stays.
+extension BoxTextView: UIPointerInteractionDelegate {
+    func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest,
+                            defaultRegion: UIPointerRegion) -> UIPointerRegion? {
+        let selecting = MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false
+        if selecting, let hit = taskLineRect(at: request.location) {
+            return UIPointerRegion(rect: hit.rect, identifier: "line:\(hit.id)" as NSString)
+        }
+        if let hit = taskCircleHit(at: request.location) {
+            return UIPointerRegion(rect: hit.rect, identifier: "circle:\(hit.id)" as NSString)
+        }
+        return nil
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        let r = region.rect
+        if (region.identifier as? String)?.hasPrefix("line:") == true {
+            return UIPointerStyle(shape: .roundedRect(r.insetBy(dx: 2, dy: 1), radius: 8))
+        }
+        let side: CGFloat = 26
+        let circle = CGRect(x: r.midX - side / 2, y: r.midY - side / 2, width: side, height: side)
+        return UIPointerStyle(shape: .roundedRect(circle, radius: side / 2))
     }
 }

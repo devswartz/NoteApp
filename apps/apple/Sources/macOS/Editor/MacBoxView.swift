@@ -773,6 +773,10 @@ final class MacBoxView: NSTextView, EditorTarget {
             guard let self, !self.inSelectMode else { return [] }
             return self.controlRects()
         }
+        foldOverlay.handRects = { [weak self] in
+            guard let self, !self.inSelectMode else { return [] }
+            return self.circleRects()
+        }
         foldOverlay.needsDisplay = true
         // The controls moved with the layout: their arrow-cursor rects (`resetCursorRects`, here and on the overlay) follow.
         window?.invalidateCursorRects(for: self)
@@ -920,13 +924,16 @@ final class MacBoxView: NSTextView, EditorTarget {
             // whole visible rect, gutters and fold arrows included) won on real Macs.
             let visible = visibleRect
             let controls = controlRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            // A task's circle is a button that ticks on the click: the pointing hand (the web's `cursor: pointer`).
+            let circles = circleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let handles = handleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let links = linkRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             // The move bar over an edited box: the open hand (the web's `cursor: move`).
             let bar = chrome ? [moveBarRect.intersection(visible)].filter { !$0.isNull && !$0.isEmpty } : []
             let text = isEditable ? visible : boxRect.intersection(visible)
-            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles + links + bar) { addCursorRect(r, cursor: .iBeam) } }
+            if !text.isNull { for r in Self.cursorBands(text, minus: controls + circles + handles + links + bar) { addCursorRect(r, cursor: .iBeam) } }
             for r in controls { addCursorRect(r, cursor: .arrow) }
+            for r in circles { addCursorRect(r, cursor: .pointingHand) }
             for r in links { addCursorRect(r, cursor: .pointingHand) }
             for r in bar { addCursorRect(r, cursor: .openHand) }
             for r in handles { addCursorRect(r, cursor: .resizeLeftRight) }
@@ -974,7 +981,14 @@ final class MacBoxView: NSTextView, EditorTarget {
             .sorted { $0.minY < $1.minY }
     }
 
-    /// The controls drawn into the box's text, in view coordinates: task circles, fold arrows, task chips (date, assignee,
+    /// The task circles drawn into the box's text, in view coordinates (`taskCircle(at:)`): the pointing hand over them.
+    private func circleRects() -> [CGRect] {
+        rendering.taskTitles.compactMap { t in
+            lineBox(t.offset).map { CGRect(x: textContainerInset.width + t.x - 26, y: $0.top + 11, width: 24, height: 34) }
+        }
+    }
+
+    /// The other controls drawn into the box's text, in view coordinates: fold arrows, task chips (date, assignee,
     /// priority, checklist, more…), checklist boxes, pictures and file cards. A click there is a button (MacCanvas's
     /// `onMouseDown`), never a caret, so the pointer over them is the arrow, not the I-beam.
     private func controlRects() -> [CGRect] {
@@ -982,7 +996,6 @@ final class MacBoxView: NSTextView, EditorTarget {
         let left = textContainerInset.width
         for t in rendering.taskTitles {
             guard let line = lineBox(t.offset) else { continue }
-            rects.append(CGRect(x: left + t.x - 26, y: line.top + 11, width: 24, height: 34))
             for c in t.chips { rects.append(CGRect(x: left + t.x - 26 + c.x, y: line.top + 11, width: c.width, height: 34).insetBy(dx: -2, dy: 0)) }
         }
         for m in rendering.markers {
@@ -1021,11 +1034,12 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
-    /// over text): the arrow over task lines in selection mode (they are cards to pick; Devon's task-row spec), the arrow over
-    /// drawn controls.
+    /// over text): the pointing hand over task lines in selection mode (a click picks the line) and over a task's circle (a
+    /// click ticks it), the arrow over the other drawn controls.
     private func ownCursor(at p: CGPoint) -> NSCursor? {
         if let h = resizeHandle(at: p) { return Self.cursor(for: h) }
-        if inSelectMode { return taskLine(at: p) != nil ? .arrow : nil }
+        if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
+        if taskCircle(at: p) != nil { return .pointingHand }
         return overControl(p) ? .arrow : nil
     }
 
@@ -2242,6 +2256,8 @@ private final class FoldArrowsView: NSView {
     var color: NSColor = .secondaryLabelColor
     /// The drawn controls, in the box's coordinates (none in selection mode).
     var arrowRects: () -> [CGRect] = { [] }
+    /// The task circles (buttons: the pointing hand), in the box's coordinates (none in selection mode).
+    var handRects: () -> [CGRect] = { [] }
     /// Selection mode was on when the cursor rects were last set.
     private(set) var shownSelect = false
 
@@ -2259,6 +2275,10 @@ private final class FoldArrowsView: NSView {
         for r in arrowRects() {
             let local = convert(r, from: box).intersection(visible)
             if !local.isNull, !local.isEmpty { addCursorRect(local, cursor: .arrow) }
+        }
+        for r in handRects() {
+            let local = convert(r, from: box).intersection(visible)
+            if !local.isNull, !local.isEmpty { addCursorRect(local, cursor: .pointingHand) }
         }
     }
 
