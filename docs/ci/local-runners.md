@@ -48,11 +48,12 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
     `Start-ScheduledTask -TaskName notivelo-runner` and check the runner is online again.
   - Created by `scripts/ci/homepc-setup.ps1` (re-run safe; it re-registers the task with `-Force`).
 - Status: `gh api repos/devswartz/NoteApp/actions/runners --jq '.runners[]|{id,name,status,busy}'`.
-- Workflows using them (branch `ci/windows-local-runners`, 2026-12-11): `windows.yml` (x64 build, unit tests, portable,
-  MSIX; FlaUI UI tests) and `windows-core.yml` (x64 core build + C# smoke test) use
+- Workflows using them (merged into rewrite/native as 42aafb6e, 2026-12-11): `windows.yml` (x64 build, unit tests, portable,
+  MSIX) and `windows-core.yml` (x64 core build + C# smoke test) use
   `runs-on: [self-hosted, Windows, notivelo-win]`, but only for `push`, `workflow_dispatch` and pull requests whose
   head repo is this repo (`github.event.pull_request.head.repo.full_name == github.repository`); fork PRs get
-  `windows-latest`, and there is no `pull_request_target`. arm64 (workpc has no MSVC ARM64 tools), the installers,
+  `windows-latest`, and there is no `pull_request_target`. The FlaUI UI tests (`windows-uitest`) are on `windows-latest` for
+  now (see below); their self-hosted steps are kept so they can move back. arm64 (workpc has no MSVC ARM64 tools), the installers,
   signing, the installer smoke test (it would install into Devon's profile) and the core NuGet layout stay GitHub-hosted.
   - `scripts/ci/self-hosted-bootstrap.ps1` (first step, `shell: cmd`): puts Git Bash on PATH (workpc's Git is a per-user
     install with only `git\cmd` on PATH) and sets `core.autocrlf=false` in the runner's checkout only (CRLF breaks the .sh scripts).
@@ -63,8 +64,15 @@ Not a Windows service: a service runs in session 0 without a desktop, and FlaUI 
   - No `pwsh` on the PCs: steps that run there use `shell: powershell` or `cmd`.
   - homepc: Smart App Control / Application Control blocked a cargo build-script exe (os error 4551) on 2026-12-11; Rust
     builds there need it off (Devon's decision).
-  - UI tests need an unlocked desktop that nobody is using: keyboard/clipboard/global-hotkey tests fail when the PC is in
-    use or Devon's own Notivelo is running (it holds Ctrl+Alt+N).
+  - UI tests on workpc (2026-12-11, twice): 11 of 203 failed and the suite overran the 25-min step. Failing:
+    InputTests.{System_clipboard_round_trip, Select_all_and_ctrl_arrows, Copy_and_paste_within_and_across_boxes,
+    Shift_arrows_select_and_typing_replaces}, Left4Tests.{Ctrl_Shift_M_opens_the_block_menu_from_the_keyboard,
+    Shift_picks_a_range_and_the_bar_sets_a_priority_and_deletes}, Left6Tests (two Ctrl+Alt+N Quick Capture tests),
+    InkTests.{Rotate_handle_turns_the_selection, Resize_handle_scales_the_selection}, Left3Tests.A_team_takes_a_member_from_its_Members_menu
+    (first run also Left13Tests.Arrow_keys_nudge_the_selected_box). Pattern: Shift never applied to injected input (caret moves,
+    nothing selected). Session not locked, layout en-US, Sticky Keys off, no clipboard manager. Running on workpc: Parsec
+    (parsecd, remote session/virtual input), TeamViewer, Logi Options+ (keyboard hooks) and Devon's own Notivelo (holds Ctrl+Alt+N).
+    Best guess: Parsec/TeamViewer resyncing modifier state, or a Logi Options+ hook; plus Devon's Notivelo for Quick Capture.
 
 workpc toolchain (checked 2026-12-11): git 2.54 (core.longpaths true, LongPathsEnabled=1), rustup with
 Rust 1.99.1 and the x64/arm64 Windows targets, uniffi-bindgen-cs, .NET SDK 8.0.428 (+10.0),
