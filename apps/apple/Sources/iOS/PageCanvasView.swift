@@ -1626,9 +1626,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let box = editing { keepCaretVisible(box) }
         // The keyboard was swiped away (`keyboardDismissMode = .interactive`): the box is no longer typed in, so it stops being
         // edited (as a tap on empty space would), and the next tap on it brings the caret and the keyboard back.
+        // A tap on the ribbon can also take the keyboard (its F6 region is focusable): the box stays edited then, so the
+        // ribbon's buttons still find it (`EditorFocus.box`) and act on its selection, as on the Mac (MacBoxView).
         if hiding {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let box = self.editing, !box.holdsKeyboard, !self.linkEditor.isShown else { return }
+                if let v = UIResponder.nvCurrentFirst as? UIView, !(v is UIWindow), v !== self, !(v is UITextInput) { return }
                 self.stopEditing()
             }
         }
@@ -2346,4 +2349,18 @@ private final class GripPointer: NSObject, UIPointerInteractionDelegate {
         guard let view = interaction.view, view.window != nil else { return nil }
         return UIPointerStyle(effect: .lift(UITargetedPreview(view: view)))
     }
+}
+
+extension UIResponder {
+    private static weak var nvFound: UIResponder?
+
+    /// The first responder of the app (UIKit has no getter: an action sent to nil lands on it). With nothing focused the
+    /// action may reach the window or the application instead, so callers look for a view other than a window.
+    static var nvCurrentFirst: UIResponder? {
+        nvFound = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.nvCaptureFirst), to: nil, from: nil, for: nil)
+        return nvFound
+    }
+
+    @objc private func nvCaptureFirst() { UIResponder.nvFound = self }
 }

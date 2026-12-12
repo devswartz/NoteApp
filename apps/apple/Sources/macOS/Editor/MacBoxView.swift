@@ -1412,16 +1412,32 @@ final class MacBoxView: NSTextView, EditorTarget {
         let resigned = super.resignFirstResponder()
         // The keyboard went outside the page (Quick Add, a sidebar rename, the task sheet): the Format menu and the ribbon no
         // longer act on this hidden box (audit #9). Its own title field, the link editor or the canvas keep it.
+        // Only another text field ends it: a click on the ribbon (its F6 region is focusable, so the click hands the first
+        // responder to the SwiftUI hosting view before the button's action runs on mouse-up), the rail or the sidebar must
+        // leave the box to the ribbon, or every ribbon button that acts on the box found none and did nothing (Make task, the
+        // Task menu, lists, Table, marks…). The ribbon's commands give the box the keyboard back (`MacBoxView.command`).
         if resigned {
             DispatchQueue.main.async { [weak self] in
                 guard let self, EditorFocus.shared.box === self else { return }
-                var canvas: NSView? = self.superview
-                while let c = canvas, !(c is MacCanvasView) { canvas = c.superview }
-                if let r = self.window?.firstResponder as? NSView, let canvas, r.isDescendant(of: canvas) { return }
+                if !Self.typingElsewhere(than: self) { return }
                 EditorFocus.shared.set(nil)
             }
         }
         return resigned
+    }
+
+    /// After `box` gave up the keyboard: a text field outside its page (Quick Add, a sidebar rename, the search, the task sheet)
+    /// has it now, so the ribbon and the Format menu should stop acting on the box. False when the keyboard went to the
+    /// box's own canvas (its title field, the link editor, another box), to a control that takes no typing (a ribbon button,
+    /// the rail, the sidebar's rows), or nowhere.
+    static func typingElsewhere(than box: NSView) -> Bool {
+        guard let window = box.window, let responder = window.firstResponder as? NSView else { return false }
+        var canvas: NSView? = box.superview
+        while let c = canvas, !(c is MacCanvasView) { canvas = c.superview }
+        if let canvas, responder.isDescendant(of: canvas) { return false }
+        if let text = responder as? NSText { return text.isEditable }
+        if let field = responder as? NSTextField { return field.isEditable }
+        return false
     }
 
     override func becomeFirstResponder() -> Bool {
