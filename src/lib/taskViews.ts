@@ -4,7 +4,8 @@ import type { Task, Team, Tree } from '../../shared/types.ts';
 import { describeDue, longDate } from './format.ts';
 import { sectionDescendants } from '../../shared/sections.ts';
 
-export type ViewId = 'today' | 'my' | 'upcoming' | 'team' | 'all' | 'calendar';
+/** The built-in views. (Calendar is a way to show any of them: ?show=calendar, pages/tasks/presentation.ts.) */
+export type ViewId = 'today' | 'my' | 'upcoming' | 'team' | 'all';
 
 export const VIEWS: { id: ViewId; label: string; shortcut: string }[] = [
   { id: 'today', label: 'Today', shortcut: 'G T' },
@@ -12,7 +13,6 @@ export const VIEWS: { id: ViewId; label: string; shortcut: string }[] = [
   { id: 'upcoming', label: 'Upcoming', shortcut: 'G U' },
   { id: 'team', label: 'Team', shortcut: 'G E' },
   { id: 'all', label: 'All tasks', shortcut: 'G A' },
-  { id: 'calendar', label: 'Calendar', shortcut: 'G C' },
 ];
 
 export interface Group {
@@ -24,6 +24,10 @@ export interface Group {
   assigneeId?: string | null;
   /** Team the group represents (group by team): new tasks added inside it get this team. */
   teamId?: string | null;
+  /** Group by team across workspaces: the team's name (a task added in another workspace gets that workspace's team
+   * of the same name) and every id it has there. */
+  teamName?: string;
+  teamIds?: string[];
   /** The workspace the group sits under (My Tasks, Group by workspace & page): a heading above its first group. */
   workspace?: { id: string; label: string };
   /** A short line of numbers after the count (Group by assignee or team: open, overdue, done this week). */
@@ -190,8 +194,16 @@ export function groupBy(
         add(String(t.priority), t.priority === 4 ? 'No priority' : `Priority ${t.priority}`, t);
         break;
       case 'team': {
+        // Teams of several workspaces group by name ("Staff" in two workspaces is one group), in the order of the first.
         const team = ctx.teams?.find((x) => x.id === t.teamId);
-        add(team ? `t${String(teamOrder(team, ctx.teams!)).padStart(5, '0')}` : '~', team ? teamLabel(team, ctx.teams!) : 'No team', t, { teamId: team?.id ?? null });
+        if (!team) {
+          add('~', 'No team', t, { teamId: null });
+          break;
+        }
+        const label = teamLabel(team, ctx.teams!);
+        const first = teamByLabel(label, ctx.teams!);
+        const k = `t${String(teamOrder(first, ctx.teams!)).padStart(5, '0')}`;
+        add(k, label, t, { teamId: first.id, teamName: team.name, teamIds: teamIdsByLabel(label, ctx.teams!) });
         break;
       }
       case 'note': {
@@ -405,6 +417,16 @@ export function orderedTeams(teams: Team[]): Team[] {
   const byPos = (a: Team, b: Team) => a.position - b.position || a.name.localeCompare(b.name);
   const top = teams.filter((t) => !t.parentId || !teams.some((p) => p.id === t.parentId)).sort(byPos);
   return top.flatMap((t) => [t, ...teams.filter((s) => s.parentId === t.id).sort(byPos)]);
+}
+
+/** The first team (in display order) with this label ("Parent › Child" for subteams; names compared without case). */
+function teamByLabel(label: string, teams: Team[]): Team {
+  const k = label.trim().toLocaleLowerCase();
+  return orderedTeams(teams).find((t) => teamLabel(t, teams).trim().toLocaleLowerCase() === k)!;
+}
+function teamIdsByLabel(label: string, teams: Team[]): string[] {
+  const k = label.trim().toLocaleLowerCase();
+  return teams.filter((t) => teamLabel(t, teams).trim().toLocaleLowerCase() === k).map((t) => t.id);
 }
 
 function teamOrder(team: Team, teams: Team[]): number {

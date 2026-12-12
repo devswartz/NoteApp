@@ -18,6 +18,7 @@ import { st as appState } from './state.ts';
 import { platform } from '../platform/index.ts';
 import { sortWorkspaces, syncWorkspaceOrder, useWorkspaceOrder } from './workspaceOrder.ts';
 import { detectAccessRequests } from './accessRequests.ts';
+import { quickAddTarget } from '../pages/tasks/scope.ts';
 import type { OtherNotebook, PageMeta, Section, Task, TaskAudience, TreeNotebook, UnifiedTree, Workspace } from '../../shared/types.ts';
 
 /** platform.kv keys (per device; cleared with the rest on sign-out by resetUnified). */
@@ -35,6 +36,8 @@ export interface TaskAudienceChoice {
 export interface UnifiedState {
   /** null: not known yet; false: older server (no account-wide calls). */
   unified: boolean | null;
+  /** /api/health's features once known (null until then; [] when it couldn't be read). */
+  features: string[] | null;
   /** GET /tree, as loaded (null until the first load). */
   tree: UnifiedTree | null;
   treeLoaded: boolean;
@@ -58,6 +61,7 @@ function readFilter(): string[] {
 
 export const useUnified = create<UnifiedState>(() => ({
   unified: null,
+  features: null,
   tree: null,
   treeLoaded: false,
   tasks: {},
@@ -79,14 +83,21 @@ export function detectUnified(): Promise<boolean> {
   if (known !== null) return Promise.resolve(known);
   detecting ??= unifiedApi
     .health()
-    .then((h) => !!h.features?.includes('unified'))
-    .catch(() => false)
-    .then((yes) => {
-      set({ unified: yes });
+    .then((h) => h.features ?? [])
+    .catch(() => [] as string[])
+    .then((features) => {
+      const yes = features.includes('unified');
+      set({ unified: yes, features });
       return yes;
     })
     .finally(() => (detecting = null));
   return detecting;
+}
+
+/** Does the server list this feature in /api/health? (Asks once per session; false until known or on error.) */
+export async function hasFeature(name: string): Promise<boolean> {
+  await detectUnified();
+  return !!ust().features?.includes(name);
 }
 
 /** Forget everything (sign-out, or another user signing in). Device preferences stay in kv unless `prefs`. */
@@ -98,6 +109,7 @@ export function resetUnified(prefs = false) {
   }
   set({
     unified: null,
+    features: null,
     tree: null,
     treeLoaded: false,
     tasks: {},
@@ -311,19 +323,26 @@ function readAudiences(): Record<string, TaskAudienceChoice> {
 }
 
 /**
- * Where a new task lands (design §4 "Where new things land"):
+ * Where a new task lands (design §4 "Where new things land"; docs/rewrite/tasks-workspaces-calendar.md §4 Quick-add):
  * - on a page: the page's workspace (pass pageWorkspaceId, e.g. workspaceOfPage(pageId));
- * - standalone: the single workspace the task filter is set to, else the last one used for a standalone task
- *   (if still a member), else the default workspace, else the current one.
+ * - standalone: the single workspace the task filter is set to, else (several or all shown) the last one used for a
+ *   standalone task, else the default workspace, among the shown ones the user can add to (not as a viewer).
  */
 export function newTaskWorkspace(o: { pageWorkspaceId?: string | null } = {}): string | null {
   if (o.pageWorkspaceId) return o.pageWorkspaceId;
-  const mine = new Set(allWorkspaceIds());
-  const f = ust().taskWorkspaceFilter.filter((id) => mine.has(id));
-  if (f.length === 1) return f[0];
-  const last = ust().lastTaskWorkspaceId;
-  if (last && mine.has(last)) return last;
-  return defaultWorkspaceId() ?? appState().wsId;
+  return newTaskTarget().workspaceId ?? appState().wsId;
+}
+
+/** The standalone task target and the workspaces to choose from (`ask`: several, so quick-add shows a picker). */
+export function newTaskTarget() {
+  const all = allWorkspaceIds();
+  const roles = appState().workspaces;
+  const writable = all.filter((id) => {
+    const role = roles.find((w) => w.id === id)?.role;
+    // Not known yet (GET /workspaces still loading): assume they may.
+    return role === undefined ? !roles.length : role !== 'viewer';
+  });
+  return quickAddTarget({ filter: ust().taskWorkspaceFilter, all, writable, last: ust().lastTaskWorkspaceId, defaultWs: defaultWorkspaceId() });
 }
 
 /**

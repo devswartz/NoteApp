@@ -129,7 +129,7 @@ test('mobile: create a page from search, add a task with /task, see it on Today,
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('mobile: no ribbon; the task views and Calendar keep their in-page filters and switches', async ({ page, context, request }) => {
+test('mobile: no ribbon; the task views keep their in-page filters and switches, and show as a calendar from the top bar', async ({ page, context, request }) => {
   const user = await createUser(request, 'Phil Phone');
   await createTask(request, user, user.wsId, { title: 'Urgent phone task', priority: 1 });
   await createTask(request, user, user.wsId, { title: 'Calm phone task', priority: 4 });
@@ -144,7 +144,12 @@ test('mobile: no ribbon; the task views and Calendar keep their in-page filters 
   await page.getByRole('button', { name: 'View options' }).tap();
   await expect(page.getByRole('menuitem', { name: 'Newest' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.goto(`/w/${user.wsId}/tasks/calendar`);
-  await expect(page.locator('.cal-head').getByRole('tab', { name: 'Week' })).toBeVisible();
-  await expect(page.locator('.cal-head').getByRole('button', { name: 'Next month' })).toBeVisible();
+  // Calendar is inside Tasks: the top bar's icon shows the same (filtered) tasks as a calendar, a week at a time.
+  await page.getByTestId('pres-toggle-icon').tap();
+  await expect(page).toHaveURL(/show=calendar/);
+  await expect(page.locator('.calendar')).toHaveClass(/cal-week/);
+  await expect(page.locator('.cal-head').getByRole('button', { name: 'Next week' })).toBeVisible();
+  await expect(page.locator('.filter-chip[data-filter="priority"]')).toBeVisible();
+  // The bottom tabs: Notes · Tasks · Search (no Calendar).
+  await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Calendar' })).toHaveCount(0);
 });

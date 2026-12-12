@@ -1,4 +1,4 @@
-// Priority 5: dashboard views (Today/Upcoming/Calendar/All, with Status), filters, quick add parsing.
+// Priority 5: dashboard views (Today/Upcoming/All, shown as a list or a calendar, with Status), filters, quick add parsing.
 import { expect, test } from '@playwright/test';
 import { addFilter, api, createTask, createUser, isoDay, listTasks, removeFilter, ribbon, setStatus, signInContext, taskRow, tasksUrl, eventually } from './helpers.ts';
 
@@ -38,11 +38,13 @@ test.describe('dashboard', () => {
     await expect(taskRow(page, 'Someday thing')).toBeVisible();
   });
 
-  test('Calendar shows tasks on their due day', async ({ page, context, request }) => {
+  test('Calendar shows tasks on their due day (the old route opens My Tasks as a calendar)', async ({ page, context, request }) => {
     const user = await createUser(request, 'Cal Endar');
     await createTask(request, user, user.wsId, { title: 'Calendar today item', dueDate: isoDay(0) });
     await signInContext(context, user);
     await page.goto(tasksUrl(user.wsId, 'calendar'));
+    await expect(page).toHaveURL(/\/tasks\/my\?show=calendar$/);
+    await expect(page.getByRole('heading', { name: 'My Tasks', level: 1 })).toBeVisible();
     await expect(page.locator('.cal-day.is-today')).toContainText('Calendar today item');
 
     // Add from a calendar day pre-fills that date.
@@ -53,22 +55,31 @@ test.describe('dashboard', () => {
     await qa.locator('.qa-input').fill('Added from calendar');
     await qa.getByRole('button', { name: 'Add task' }).click();
     await expect(page.locator('.cal-day.is-today')).toContainText('Added from calendar');
+
+    // List | Calendar in the header switches back, and the URL follows.
+    await page.getByTestId('pres-toggle').getByRole('button', { name: 'List' }).click();
+    await expect(page).not.toHaveURL(/show=calendar/);
+    await expect(taskRow(page, 'Added from calendar')).toBeVisible();
   });
 
-  test('Calendar: the ribbon navigates, switches Week / Month and filters', async ({ page, context, request }) => {
+  test('Calendar: the ribbon navigates, switches Week / Month; the list’s filters apply', async ({ page, context, request }) => {
     const user = await createUser(request, 'Rib Calendar');
     const tag = await api<{ id: string }>(request, 'POST', `/workspaces/${user.wsId}/tags`, user.token, { name: 'Errand' });
     await createTask(request, user, user.wsId, { title: 'Tagged today', dueDate: isoDay(0), tagIds: [tag.id] });
     await createTask(request, user, user.wsId, { title: 'Plain today', dueDate: isoDay(0) });
+    await createTask(request, user, user.wsId, { title: 'Someday undated' });
     await signInContext(context, user);
-    await page.goto(tasksUrl(user.wsId, 'calendar'));
+    await page.goto(tasksUrl(user.wsId, 'all'));
     const bar = ribbon(page);
+    await bar.getByRole('button', { name: 'Calendar', exact: true }).click();
+    await expect(page).toHaveURL(/show=calendar/);
     await expect(page.locator('.cal-day.is-today')).toContainText('Plain today');
+    // The undated open tasks of the same set are in the tray.
+    await expect(page.locator('.cal-tray')).toContainText('Someday undated');
     // The in-page switches are on phones only; here they live in the ribbon.
     await expect(page.locator('.cal-head').getByRole('button', { name: 'Next month' })).toHaveCount(0);
-    await expect(page.locator('.sidebar select')).toHaveCount(0); // the panel's Assignee select is phones-only
 
-    const title = page.locator('.cal-head h1');
+    const title = page.locator('.cal-head .cal-title');
     const month = await title.textContent();
     await bar.getByRole('button', { name: 'Next month' }).click();
     await expect(title).not.toHaveText(month!);
@@ -78,21 +89,19 @@ test.describe('dashboard', () => {
 
     await bar.getByRole('button', { name: 'Week', exact: true }).click();
     await expect(page.locator('.calendar')).toHaveClass(/cal-week/);
-    await expect(bar.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/mode=week/);
     await bar.getByRole('button', { name: 'Previous week' }).click();
     await bar.getByRole('button', { name: 'Next week' }).click();
     await expect(page.locator('.cal-day.is-today')).toContainText('Tagged today');
 
-    await bar.getByRole('button', { name: /^Tags filter/ }).click();
-    await page.getByRole('menuitem', { name: 'Errand' }).click();
+    // The same filters as the list.
+    await bar.getByRole('button', { name: /^Filter/ }).click();
+    await page.getByRole('menuitem', { name: 'Tags', exact: true }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Errand' }).click();
     await page.keyboard.press('Escape');
     await expect(page.locator('.cal-day.is-today')).toContainText('Tagged today');
     await expect(page.locator('.cal-day.is-today')).not.toContainText('Plain today');
-    await expect(bar.getByRole('button', { name: /^Tags filter/ })).toHaveClass(/is-active/);
-
-    await bar.getByRole('button', { name: 'Everyone' }).click();
-    await expect(page).toHaveURL(/who=all/);
-    await expect(bar.getByRole('button', { name: 'Everyone' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.filter-chip[data-filter="tagsAny"]')).toBeVisible();
   });
 
   test('All Tasks: text filter, priority filter, source filter', async ({ page, context, request }) => {

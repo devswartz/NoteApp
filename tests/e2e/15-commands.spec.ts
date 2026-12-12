@@ -17,10 +17,14 @@ test('palette runs commands; "g" shortcuts navigate; "?" lists the shortcuts', a
   await expect(page).toHaveURL(/\/tasks\/upcoming$/);
   await expect(palette).toHaveCount(0);
 
-  // Two-key navigation.
+  // Two-key navigation. G C shows the view as a calendar (Calendar is inside Tasks), and again as a list.
   await page.keyboard.press('g');
   await page.keyboard.press('c');
-  await expect(page).toHaveURL(/\/tasks\/calendar$/);
+  await expect(page).toHaveURL(/\/tasks\/upcoming\?show=calendar$/);
+  await expect(page.locator('.calendar')).toBeVisible();
+  await page.keyboard.press('g');
+  await page.keyboard.press('c');
+  await expect(page).toHaveURL(/\/tasks\/upcoming$/);
   await page.keyboard.press('g');
   await page.keyboard.press('m');
   await expect(page).toHaveURL(/\/tasks\/my$/);

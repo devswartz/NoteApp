@@ -465,3 +465,16 @@ button.cal-more:hover { color: var(--accent); }
 .task-groups.is-selecting .task-row.is-select-mode, .task-groups.is-selecting .task-row.is-select-mode * { cursor: default !important; }
 .task-row.is-select-mode.is-selected, .task-row.is-select-mode.is-selected:hover { background: var(--accent-soft); }
 .task-row.is-select-mode.is-cut { outline: 2px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* Tasks shown as a calendar (docs/rewrite/tasks-workspaces-calendar.md §5): the grid sits under the view's header and
+   filter bar, so it drops the old Calendar page's own padding; the List | Calendar toggle sits beside the title. */
+.task-views.is-calendar .tasks-inner { max-width: none; padding-bottom: 40px; }
+.task-views .calendar { padding: 0; min-height: 0; }
+.task-views .cal-head { margin: 4px 0 10px; }
+.task-views .cal-title { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; min-width: 200px; }
+.pres-toggle .segment svg { flex: none; }
+.view-scope-gone { margin: 6px 0 0; color: var(--danger); font-size: var(--text-sm); }
+@media (max-width: 760px) {
+  /* Phones switch list and calendar from the top bar. */
+  .view-title-row .pres-toggle { display: none; }
+}

@@ -10,6 +10,9 @@ import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
 import { TaskWorkspaceLabel } from '../pages/tasks/WorkspaceChips.tsx';
 import { defaultPlacement, placeStandalone } from '../pages/tasks/newTask.ts';
+import { useCanAddTasks } from '../pages/tasks/rights.ts';
+import { carryGroupValues } from '../pages/tasks/scope.ts';
+import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
@@ -354,7 +357,13 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
   const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
   const wsId = useStore((s) => s.wsId);
-  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  const canEditHere = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  // A standalone task can go to any shown workspace the user may add to (the task list spans them).
+  const canAddAnywhere = useCanAddTasks();
+  const canEdit = defaults?.pageId ? canEditHere : canAddAnywhere;
+  // Where a standalone task goes, and that workspace's Teams and people (a group's values carry over by name).
+  const target = open && !defaults?.pageId ? defaultPlacement() : null;
+  const targetPeople = useWsPeople(target?.workspaceId);
   if (!canEdit) return null;
   if (!open)
     return (
@@ -382,8 +391,15 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
     // another workspace only "me" (or nobody) carries over.
     const placed = defaults?.pageId ? null : defaultPlacement();
     if (placed && placed.workspaceId !== wsId && useUnified.getState().unified) {
-      if (input.assigneeId && input.assigneeId !== me) input.assigneeId = me;
-      delete (input as { teamId?: string | null }).teamId;
+      // Across workspaces: the group's Team by name in that workspace (or none), its assignee only if they're a member there.
+      const people = placed.workspaceId === target?.workspaceId ? targetPeople : { members: [], teams: [] };
+      const carried = carryGroupValues(
+        { teamName: group?.teamName ?? null, assigneeId: input.assigneeId },
+        { teams: people.teams, memberIds: [me, ...people.members.map((m) => m.id)] },
+      );
+      input.assigneeId = carried.assigneeId === undefined ? me : carried.assigneeId;
+      if (carried.teamId) (input as { teamId?: string | null }).teamId = carried.teamId;
+      else delete (input as { teamId?: string | null }).teamId;
     }
     void createTask(...placeStandalone(input, placed));
     setValue('');

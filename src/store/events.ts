@@ -158,6 +158,10 @@ function handle(ev: ServerEvent) {
     case 'teams':
       if (ev.workspaceId === wsId) debounce('teams', () => void loadTeams());
       break;
+    case 'saved-views':
+      // Account-level saved views (servers with 'saved-views').
+      debounce('views:account', () => savedViewsChanged(wsId));
+      break;
     case 'task-views':
       debounce(`views:${ev.workspaceId}`, () => savedViewsChanged(ev.workspaceId));
       break;

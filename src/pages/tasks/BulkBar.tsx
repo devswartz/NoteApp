@@ -21,12 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { useStore, useTasks } from '../../store.ts';
-import { bulkUpdate } from '../../store/tasks.ts';
-import { TagMenu } from '../../components/Labels.tsx';
 import {
   anyPlaced,
   anySubtask,
-  commonTags,
+  bulkSet,
   completeTasks,
   copyLinks,
   copySelected,
@@ -37,18 +35,20 @@ import {
   moveSelectedToPage,
   moveSelectedToWorkspace,
   promoteSelected,
-  setTags,
 } from './taskActions.ts';
+import { BulkAssignMenu, BulkTagMenu } from './BulkMenus.tsx';
+import { useCanEditSome } from './rights.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator, useIsMobile } from '../../components/ui.tsx';
 import { WorkspaceIcon } from '../../components/WorkspaceIcon.tsx';
-import { AssigneeMenu, DueMenu, PriorityMenu } from '../../components/TaskControls.tsx';
+import { DueMenu, PriorityMenu } from '../../components/TaskControls.tsx';
 import { selection, useSelection } from './selection.ts';
 import { t } from '../../i18n/index.ts';
 
 export function BulkBar() {
   const ids = useSelection((s) => s.ids);
   const tasks = useTasks();
-  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  // Rows from several workspaces: the bar is there when the user may edit some of them (actions skip the rest).
+  const canEdit = useCanEditSome();
   const workspaces = useStore((s) => s.workspaces).filter((w) => w.role !== 'viewer');
   const location = useLocation();
   const isMobile = useIsMobile();
@@ -79,7 +79,6 @@ export function BulkBar() {
   const list = [...ids];
   const allDone = list.every((id) => tasks[id]?.status === 'done');
   const done = () => selection.clear();
-  const tags = commonTags(list);
   const placed = anyPlaced(list);
   const subs = anySubtask(list);
   return (
@@ -96,14 +95,14 @@ export function BulkBar() {
         {allDone ? <RotateCcw size={15} /> : <CheckCircle2 size={15} />} {allDone ? 'Reopen' : 'Complete'}
       </button>
       <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><CalendarDays size={15} /> Due</>} title="Due date (D)" placement="top-start">
-        <DueMenu value={null} onChange={(dueDate) => void bulkUpdate(list, { dueDate }, 'Rescheduled')} />
+        <DueMenu value={null} onChange={(dueDate) => bulkSet(list, { dueDate }, 'Rescheduled')} />
       </Dropdown>
       <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><UserRound size={15} /> Assign</>} title="Assign (A)" placement="top-start">
-        <AssigneeMenu value={null} onChange={(assigneeId) => void bulkUpdate(list, { assigneeId }, 'Reassigned')} />
+        <BulkAssignMenu ids={list} />
       </Dropdown>
       {!isMobile && (
         <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><Tag size={15} /> Tags</>} title="Tags" placement="top-start">
-          <TagMenu value={tags} onChange={(next) => setTags(list, tags, next)} />
+          <BulkTagMenu ids={list} />
         </Dropdown>
       )}
       <button className="btn-ghost btn-sm" title="Move to page… (M)" onClick={() => moveSelectedToPage(list)}>
@@ -123,7 +122,7 @@ export function BulkBar() {
               </MenuItem>
             )}
             <MenuLabel>Priority</MenuLabel>
-            <PriorityMenu value={4} onChange={(priority) => (close(), void bulkUpdate(list, { priority }, 'Priority set'))} />
+            <PriorityMenu value={4} onChange={(priority) => (close(), bulkSet(list, { priority }, 'Priority set'))} />
             <MenuSeparator />
             <MenuItem icon={<Copy size={15} />} onSelect={() => copySelected(list)}>
               Copy

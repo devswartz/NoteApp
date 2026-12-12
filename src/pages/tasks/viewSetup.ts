@@ -30,7 +30,7 @@ export function viewDefaults(base: BaseId): ViewSetup {
 export const lockedMe = (base: BaseId) => base === 'today' || base === 'upcoming' || base === 'my';
 
 export const isBase = (v: unknown): v is BaseId => BASES.includes(v as BaseId);
-/** The base of a route's view id (Calendar and unknown ids have none). */
+/** The base of a route's view id (the old Calendar route and unknown ids have none). */
 export const baseOfView = (v: ViewId | string): BaseId | null => (isBase(v) ? v : null);
 
 export function sameSetup(a: ViewSetup, b: ViewSetup): boolean {
@@ -72,6 +72,21 @@ export function queryOf(base: BaseId, s: ViewSetup, workspaces?: string[], order
     base,
     layout: 'list' as const,
     filters: workspaces ? { ...s.filters, workspaces } : s.filters,
+    sort: s.sort,
+    group: s.group,
+    showCompleted: s.showCompleted,
+    ...(order?.length ? { order } : {}),
+  };
+}
+
+/**
+ * The query stored on /saved-views (account-level views): no workspaces (the scope is its own field) and no layout
+ * (list or calendar is `presentation`).
+ */
+export function accountQueryOf(base: BaseId, s: ViewSetup, order?: string[]) {
+  return {
+    base,
+    filters: s.filters as unknown as Record<string, unknown>,
     sort: s.sort,
     group: s.group,
     showCompleted: s.showCompleted,
