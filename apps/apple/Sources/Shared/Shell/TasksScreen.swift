@@ -370,7 +370,7 @@ struct TaskRowView: View {
         let p = theme.chrome
         let done = session.isDone(task)
         return rowLine(p, done)
-            .modifier(TaskRowChrome(task: task, compact: compact, palette: p))
+            .modifier(TaskRowChrome(task: task, compact: compact, hovering: hovering, palette: p))
             .modifier(TaskRowFocusKeys(task: task, nav: nav, canEditTask: canEditTask, canEditTitle: canEditTitle, renaming: renaming,
                                        rename: { startRename() }, handle: rowKey))
             .background {
@@ -935,6 +935,8 @@ private struct TaskRowKeys: ViewModifier {
 private struct TaskRowChrome: ViewModifier {
     let task: CoreTask
     let compact: Bool
+    /// The pointer is over the row: in select mode an unpicked card gets the hover wash (the web's `.task-row:hover`).
+    let hovering: Bool
     let palette: Palette
     @Environment(\.phoneLayout) private var phone
     @Environment(Shell.self) private var shell
@@ -947,18 +949,30 @@ private struct TaskRowChrome: ViewModifier {
         // around the whole row, a picked one tinted inside it.
         let card = shell.bulk.active && !task.locked
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        // The row's own padding never changes with the mode or a pick (Mac 1.99.615: rows shifted and the card's insides were
+        // uneven): the card is drawn around the same content, reaching past it sideways (`cardOut`) so the space inside the
+        // outline is even all round, and every row (a locked one too) keeps the same height.
+        let vPad: CGFloat = compact ? 6 : (phone ? 12 : 13)
+        let gap: CGFloat = compact ? 1 : 2
+        let cardOut: CGFloat = phone ? -2 : (compact ? 0 : 5)
         content
-            .padding(.vertical, compact ? 6 : (phone ? 12 : 13)).padding(.horizontal, phone ? 12 : 6)
+            .padding(.vertical, vPad).padding(.horizontal, phone ? 12 : 6)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1).opacity(card ? 0 : 1) }
             .contentShape(Rectangle())
             .background {
                 if card {
-                    shape.fill(picked ? p.accentSoft.color : Color.clear).padding(.vertical, 2)
+                    shape.fill(picked ? p.accentSoft.color : (hovering ? p.bgHover.color : Color.clear))
+                        .padding(.vertical, gap).padding(.horizontal, -cardOut)
                 } else if picked {
                     p.accentSoft.color
                 }
             }
-            .overlay { if card { shape.strokeBorder(p.accent.color, lineWidth: 2).padding(.vertical, 2) } }
+            .overlay {
+                if card {
+                    shape.strokeBorder(p.accent.color, lineWidth: 2)
+                        .padding(.vertical, gap).padding(.horizontal, -cardOut)
+                }
+            }
             // A pending cut (task model): faded, dashed, until pasted.
             .opacity(cut ? 0.45 : 1)
             .overlay {
@@ -1003,8 +1017,8 @@ private struct TaskRowFocusKeys: ViewModifier {
     }
 }
 
-/// Selecting (the Tasks pane's Select): the arrow over the whole row on the Mac (Devon's task-row spec: nothing in the row
-/// acts, so no I-beam over the title and no hand over its chips).
+/// Selecting (the Tasks pane's Select): the pointing hand over the whole row on the Mac, as over a page's task lines in the
+/// mode (Mac 1.99.615: the row is one click target; no I-beam over the title, nothing in the row acts on its own).
 private struct SelectHandCursor: ViewModifier {
     let on: Bool
 
@@ -1012,7 +1026,10 @@ private struct SelectHandCursor: ViewModifier {
         #if os(macOS)
         content.onContinuousHover { phase in
             guard on else { return }
-            if case .active = phase { NSCursor.arrow.set() }
+            switch phase {
+            case .active: NSCursor.pointingHand.set()
+            case .ended: NSCursor.arrow.set()
+            }
         }
         #else
         content
