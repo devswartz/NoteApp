@@ -9,7 +9,7 @@ name: BDD
 # bdd-<platform> whatever happened. Only the summary job decides pass or fail (scripts/bdd/summary.mjs): a failed scenario,
 # a failed existing UI suite (ui_suites) or a platform without results fails it; pending, known gap, n/a and flaky never do.
 #
-# Drivers (phase 2): web = Playwright against the Node server (tests/bdd/web, server/routes/bddFixture.ts on main);
+# Drivers (phase 2): web = Playwright against the Node server (tests/bdd/web, server/bddFixture.ts on main);
 #   windows = FlaUI (apps/windows/Notivelo.Windows.UiTests/Bdd); apple = XCUITest targets NotiveloBddTests (iPad) and
 #   NotiveloMacBddTests (Mac); android = Compose UI tests on the emulator (apps/android-native/scripts/bdd-android.sh).
 # Steps a driver doesn't define yet, and scenarios tagged @pending-<platform>, report pending.
@@ -115,8 +115,8 @@ jobs:
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
       - run: npm ci
 
-      # main gets its own driver (tests/bdd/web/steps.ts, world, fixture) and playwright.bdd.config.ts in phase 2.
-      # Until then the minimal phase-1 runtime and config come from the kit.
+      # main has its own driver (tests/bdd/web/steps.ts, runtime.ts) and playwright.bdd.config.ts; a web_ref without
+      # them (an older main, rewrite/native's fork) gets the kit's minimal runtime and config (every scenario pending).
       - name: BDD runtime and Playwright config
         run: |
           mkdir -p tests/bdd/web
@@ -133,7 +133,14 @@ jobs:
         run: node .bdd/scripts/bdd/gen.mjs --platform web --out tests/bdd/web/.gen --features .bdd/features --tags "$BDD_TAGS"
       - name: Chromium
         run: npx playwright install --with-deps chromium
+      # main's playwright.bdd.config.ts starts the server (npx tsx server/index.ts) with NODE_ENV=test and
+      # E2E_TEST_HOOKS=1 (the test-only fixture route, server/bddFixture.ts) and serves this build (E2E_NO_BUILD=1).
+      - name: Build the web app
+        if: ${{ env.PW_CONFIG == 'playwright.bdd.config.ts' }}
+        run: npm run build
       - name: BDD scenarios
+        env:
+          E2E_NO_BUILD: '1'
         run: npx playwright test -c "$PW_CONFIG"
       - name: Existing e2e suite (ui_suites)
         if: ${{ !cancelled() && env.UI_SUITES == 'true' }}
@@ -152,7 +159,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,' }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -273,7 +280,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,' }}
     runs-on: xcode-27
     timeout-minutes: 100
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
@@ -440,7 +447,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:
