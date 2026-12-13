@@ -374,7 +374,17 @@ object Steps {
         w.tap(n, Offset(minOf(box.right + 2f, n.size.width - 1f), (box.top + box.bottom) / 2), unmerged = true)
         waitEditing(w, "the box with \"$text\" to take the caret")
         // The tap's own caret (placed by the editor a frame after it opens) first, so the keys below are not overtaken by it.
-        w.waitUntil("the caret at the end of \"$text\"", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":1:${w.textOf(n).length}") == true }
+        var last: String? = null
+        var since = 0L
+        w.waitUntil("the caret to settle", detail = { w.stateText() }) {
+            val c = w.state()["caret"]
+            val now = android.os.SystemClock.uptimeMillis()
+            if (c == null || c == "none" || c != last) {
+                last = c
+                since = now
+                false
+            } else now - since >= 300
+        }
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
         repeat(line - 1) { w.key(KeyEvent.KEYCODE_DPAD_DOWN) }
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
