@@ -232,7 +232,7 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   try {
     const m2 = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json();
     assert.deepEqual(m2.authorization_servers, [core.issuer]);
-    assert.deepEqual(m2.scopes_supported, ['notivelo:read'], 'the core\'s minimal set');
+    assert.deepEqual(m2.scopes_supported, ['notivelo:read', 'notivelo:write'], 'the core names, write up front');
     assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 5, method: 'tools/list' })).status, 200);
   } finally {
     process.env.AUTH_MODE = 'both';
@@ -421,11 +421,11 @@ test('ADR-082: the MCP_AS switch (own / both / core) and the N4 end date', async
     assert.equal((await me()).needed, false, 'no prompt before N2');
     assert.equal((await me()).appsUrl, `${core.issuer.replace(/\/$/, '')}/account/apps`);
 
-    // MCP_AS=core (N2): the core alone, its minimal scope; no new connections here; old ones refresh; the prompt shows.
+    // MCP_AS=core (N2): the core alone, its names with write up front; no new connections here; old ones refresh; the prompt shows.
     process.env.MCP_AS = 'core';
     assert.deepEqual((await prm()).authorization_servers, [core.issuer]);
-    assert.deepEqual((await prm()).scopes_supported, ['notivelo:read']);
-    assert.match(await challenge(), /scope="notivelo:read"/);
+    assert.deepEqual((await prm()).scopes_supported, ['notivelo:read', 'notivelo:write']);
+    assert.match(await challenge(), /scope="notivelo:read notivelo:write"/);
     const reg = await register();
     assert.equal(reg.status, 410);
     const regBody = await reg.json();

@@ -40,12 +40,12 @@ Both are read from the environment on each request; changing them means editing 
 |---|---|---|---|---|---|---|---|---|
 | unset, `AUTH_MODE=local` or `both` (**default = today**) | before N2 | ours | `notes:read notes:write` | open | open | yes | served | no |
 | unset, `AUTH_MODE=both`, `MCP_CORE_AS=1` (v1.5.80 flag) | = `both` | core, ours | all four / `notivelo:read notivelo:write` | open | open | yes | served | no |
-| unset, `AUTH_MODE=oidc` | = `core` (legacy) | core | `notivelo:read` | **404** (as before) | code refused, refresh open | yes | served | yes (no date) |
+| unset, `AUTH_MODE=oidc` | = `core` (legacy) | core | `notivelo:read notivelo:write` | **404** (as before) | code refused, refresh open | yes | served | yes (no date) |
 | `MCP_AS=own` (alias `notivelo`) | N1 | ours | `notes:read notes:write` | open (in every `AUTH_MODE`) | open | yes | served | no |
 | `MCP_AS=both` | staging / rollback | core, ours | all four / `notivelo:read notivelo:write` | open | open | yes | served | no (Settings links the core's apps page) |
-| `MCP_AS=core` | **N2 / N3** | core | `notivelo:read` | **410** `invalid_request` + pointer (register); authorize → `/oauth/consent?error=connector_moved` (the reconnect guide) | code refused (`unsupported_grant_type`), **refresh and revoke open** | yes | served | **yes** |
-| `MCP_AS=core` + `MCP_OAUTH_END_DATE` in the future | N3 with the date announced | core | `notivelo:read` | as above | as above | yes | served | yes, with the date |
-| `MCP_AS=core` + `MCP_OAUTH_END_DATE` passed | **N4** | core | `notivelo:read` | as above | **everything `invalid_grant`**; revoke still answers 200 | **refused (401)** | **404** | yes, "ended on <date>" |
+| `MCP_AS=core` | **N2 / N3** | core | `notivelo:read notivelo:write` | **410** `invalid_request` + pointer (register); authorize → `/oauth/consent?error=connector_moved` (the reconnect guide) | code refused (`unsupported_grant_type`), **refresh and revoke open** | yes | served | **yes** |
+| `MCP_AS=core` + `MCP_OAUTH_END_DATE` in the future | N3 with the date announced | core | `notivelo:read notivelo:write` | as above | as above | yes | served | yes, with the date |
+| `MCP_AS=core` + `MCP_OAUTH_END_DATE` passed | **N4** | core | `notivelo:read notivelo:write` | as above | **everything `invalid_grant`**; revoke still answers 200 | **refused (401)** | **404** | yes, "ended on <date>" |
 
 Rules:
 - `MCP_AS` is independent of `AUTH_MODE` (which only decides how people sign in to the app). With `MCP_AS` unset the
@@ -99,7 +99,7 @@ Steps:
    with the date.
 3. Set `MCP_AS=core` and `MCP_OAUTH_END_DATE=<date>` in the prod env; restart. (Remove `MCP_CORE_AS` and any
    `MCP_AUTHORIZATION_SERVER=https://app.notiveloapp.com` stop-gap: with `MCP_AS` set they are ignored or wrong.)
-4. Check: `GET /.well-known/oauth-protected-resource/mcp` lists only the core and `scopes_supported: ["notivelo:read"]`;
+4. Check: `GET /.well-known/oauth-protected-resource/mcp` lists only the core and `scopes_supported: ["notivelo:read", "notivelo:write"]`;
    `POST /oauth/register` answers 410; one fresh connect in Claude goes through the core; an existing connection still
    refreshes; a user with an old connection sees the banner.
 5. Ship plugin 1.3.0 (`plugins/notivelo/.mcp.json` scopes `notivelo:read notivelo:write`) and the directory text in
@@ -134,10 +134,10 @@ drop the `oauth_*` tables (migration with its Postgres twin). The `notes:*` alia
    Activity shows the CIMD host ("via claude.ai") instead of "via Claude".
 3. The alias at the core accepts `notes:read` / `notes:write` at `/auth`, consent and refresh (tokens carry
    `notivelo:*` only), so plugin 1.2.0 (hard-coded `notes:*`) keeps write access.
-4. The design's 401 challenge and PRM ask for `notivelo:read` only (least privilege), so new core connections start
-   read-only unless the client asks for write; edits then depend on the client doing the step-up. Confirm Claude and
-   ChatGPT do it on staging (if not, Notivelo can widen the challenge to `notivelo:read notivelo:write` with a one-line
-   change in `mcpChallengeScope`).
+4. The design's 401 challenge and PRM asked for `notivelo:read` only (least privilege). On Church Platform's
+   recommendation Notivelo asks for `notivelo:read notivelo:write` up front in `core` and `both` (`mcpAdvertisedScopes`,
+   `mcpChallengeScope`), so a new core connection can edit from the start. The 403 `insufficient_scope` step-up is kept
+   for tokens that were granted read only.
 5. Staging test of N3 client behaviour (a client keeps refreshing at the AS it registered with).
 
 ## 6. Not in N1 (open)

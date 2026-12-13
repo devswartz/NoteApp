@@ -81,22 +81,22 @@ export function checkMcpAsConfig(env: NodeJS.ProcessEnv = process.env): string |
 
 /**
  * Scope names for the PRM's `scopes_supported` (no token yet: which AS the client goes to decides the names).
- * own: ours, read and write (as before). both: every name (both servers know all of them). core: the core's minimal
- * set, `notivelo:read` (design §3.2; a write is asked for by the 403 step-up). Either name works at either server.
+ * own: ours, read and write (as before). both: every name (both servers know all of them). core: the core's names,
+ * read and write up front (Church Platform's recommendation, so a new core connection can edit from the start; the
+ * 403 insufficient_scope step-up stays for tokens granted read only). Either name works at either server.
  */
 export function mcpAdvertisedScopes(env: NodeJS.ProcessEnv = process.env): string[] {
   const as = mcpAs(env);
-  if (as === 'core') return ['notivelo:read'];
+  if (as === 'core') return ['notivelo:read', 'notivelo:write'];
   if (as === 'both') return ['notivelo:read', 'notivelo:write', 'notes:read', 'notes:write'];
   return ['notes:read', 'notes:write'];
 }
 
-/** The `scope` of /mcp's 401 challenge: own → `notes:read notes:write` (as before); both → the core's names for the
- * same; core → `notivelo:read` (design §3.2). */
+/** The `scope` of /mcp's 401 challenge: own → `notes:read notes:write` (as before); both and core → the core's names
+ * for the same, `notivelo:read notivelo:write` (write asked for up front; the 403 step-up remains). */
 export function mcpChallengeScope(env: NodeJS.ProcessEnv = process.env): string {
   const as = mcpAs(env);
-  if (as === 'core') return 'notivelo:read';
-  return as === 'both' ? 'notivelo:read notivelo:write' : 'notes:read notes:write';
+  return as === 'own' ? 'notes:read notes:write' : 'notivelo:read notivelo:write';
 }
 
 /** The core's Connected apps page (core-v1.12 design §4.2), where connections made through the core are listed. */
