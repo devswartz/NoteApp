@@ -406,6 +406,7 @@ public static class L10n
     public static string WelcomeStart => Get("welcome_start", "Get started");
     public static string WelcomeTitle => Get("welcome_title", "Welcome to the new Notivelo");
     public static string WelcomeWhatsNew => Get("welcome_whatsNew", "What’s new");
+    public static string WindowsMediaPickFailed => Get("windows_media_pickFailed", "Couldn't open the file dialog.");
     public static string WindowsTasksGoToToday => Get("windows_tasks_goToToday", "Go to today");
     public static string WindowsTasksPickWorkspaces => Get("windows_tasks_pickWorkspaces", "Pick workspaces");
     public static string WindowsTasksScopeGone => Get("windows_tasks_scopeGone", "This view’s workspaces are gone. Pick workspaces.");

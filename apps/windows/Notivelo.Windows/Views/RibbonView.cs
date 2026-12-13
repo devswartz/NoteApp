@@ -69,6 +69,8 @@ internal sealed class RibbonView : ThemedControl
             // a live page undoes through the core's page undo (boxes, ink, text); an offline page through the focused box
             if (tip == "Undo") { b.IsEnabled = PageView.Current?.CanUndo(true) ?? box?.CanUndo ?? false; continue; }
             if (tip == "Redo") { b.IsEnabled = PageView.Current?.CanUndo(false) ?? box?.CanRedo ?? false; continue; }
+            // Picture and File also work with no box being edited: what is picked goes into a new box (PageView.PickMediaIntoNewBoxAsync)
+            if (tip is "Picture" or "File" && box is null) { b.IsEnabled = PageView.Current?.CanAddBox ?? false; continue; }
             b.IsEnabled = box is not null && (tip != "Split cell" || _tableSplit);
             if (b is ToggleButton t && spec?.Active is { } f) t.IsChecked = act is not null && f(act);
         }
@@ -557,7 +559,11 @@ internal sealed class RibbonView : ThemedControl
                 // the dialog opens at the focused box's caret; the box is held now because the dialog takes the window's focus
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 var picture = it.Tip == "Picture";
-                b.Click += (_, _) => { if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture); };
+                b.Click += (_, _) =>
+                {
+                    if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture);
+                    else if (PageView.Current is { CanAddBox: true } page) _ = page.PickMediaIntoNewBoxAsync(picture);
+                };
             }
             else if (spec is not null)
             {

@@ -382,6 +382,7 @@
     <string name="welcome_start" formatted="false">Get started</string>
     <string name="welcome_title" formatted="false">Welcome to the new Notivelo</string>
     <string name="welcome_whatsNew" formatted="false">What’s new</string>
+    <string name="windows_media_pickFailed" formatted="false">Couldn\'t open the file dialog.</string>
     <string name="windows_tasks_goToToday" formatted="false">Go to today</string>
     <string name="windows_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
     <string name="windows_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
