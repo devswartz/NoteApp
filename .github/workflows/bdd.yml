@@ -378,7 +378,9 @@ jobs:
           mkdir -p "$BDD_OUT/ipad"
           TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloBdd \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
-            -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 || true
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+            -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 &
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-ios-test.log" ipad
           grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-ios-test.log" | head -n 80 || true
           tail -n 15 "$RUNNER_TEMP/bdd-ios-test.log"
           [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
@@ -410,7 +412,9 @@ jobs:
           if [ -f "$BDD_OUT/mac-build-failed" ]; then cp "$BDD_OUT/mac-build-failed" "$BDD_OUT/mac/setup-failed.txt"; exit 1; fi
           TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloMacBdd \
             -destination platform=macOS -derivedDataPath "$DD-mac" \
-            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 || true
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 &
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-mac-test.log" mac
           grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
           tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
           if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then

@@ -321,6 +321,8 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Pending/skip: `throw XCTSkip("pending: …")`. JUnit: `node scripts/bdd/xcresult-junit.mjs <xcresult> > junit.xml` (reads `xcrun xcresulttool get test-results tests --format json`; skipped tests carry the skip message).
 - Destinations: iPad = the newest "iPad Air 11-inch" simulator (as `scroll-test.sh` picks), landscape; Mac = `platform=macOS`. Mac UI tests need the runner's Accessibility permission for the test runner. The hosted macOS images allow it; if `xcodebuild test` reports "not authorized for UI automation", the Mac column reports a setup failure, not app failures (the summary shows it as `setup failed`).
 - Run: `xcodebuild test -project Notivelo.xcodeproj -scheme NotiveloBdd -destination "platform=iOS Simulator,id=$IPAD" -resultBundlePath $BDD_OUT/ipad.xcresult CODE_SIGNING_ALLOWED=NO`, then the same with `-scheme NotiveloMacBdd -destination platform=macOS`.
+- **As built (phase 2, `casa/d33b2e10-bdd-driver-apple-mac-ipa`).** BDD mode lives in `apps/apple/Sources/Shared/Bdd/Bdd.swift` (`Bdd.on` is the constant `false` in Release, so TestFlight and App Store builds have no hooks). The shell runs in corpus mode with the tree, tasks, notifications and locked-notes password from `sample-data.json` (`BddStore`). Pages open **live on an offline core**: `Core.withStore` with a store in `Application Support/BDD/<-bddSession>/` and `resumeOffline` against an unreachable server, seeded on first open with the page's document. The documents come from `apps/apple/scripts/bdd-fixtures.ts` (the corpus builder's schema and y-prosemirror conversion), which `bdd.yml` runs into the gitignored `apps/apple/BDDFixtures/` before xcodegen; project.yml bundles that folder only when it exists. Typing, lists, tables, task lines, ink and printouts therefore go through the same `LivePage` calls as a real page, and stay across leaving and reopening the page and across a restart (same session). Tree changes (new page, rename), ticks and the unlock are handled by `BddStore`; pictures are drawn with the corpus picture (no upload). `bdd-page-state` carries the section 6 keys plus `taskList=<id>~<title>~<0|1>|…` and `lines=<boxId>~<line>~<line>|…` (block lines; an image is `[image]`), which the steps use for text, line and task checks. A new `-bddSession` wipes the app's UserDefaults domain and other sessions' folders; the same one (restart) keeps them. iPad: the runtime turns the simulator to landscape (`XCUIDevice.orientation`); Mac: `-NVWindowSize 1440x900`. Clicks in text use equal-height block lines inside the box's frame (`Driver.clickInBox`).
+- **Core calls a full writable sample source would need** (instead of `BddStore` for the tree, tasks and inbox; a crates/ change): exported store writers such as `Core.seedStore(workspaces, trees, tasks, pageDocs, notifications)` over nv-store's `put_workspaces` / `put_tree` / `put_tasks` / page documents, plus offline task ticks (`set_task_done` already queues) and local notifications. Not needed for the scenarios today.
 
 ### Android: Compose UI test (JUnit4) on the emulator
 
@@ -397,7 +399,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 6. **No hover-only paths** when another way exists (right-click a row instead of its hover-revealed ⋯; `docs/QA.md`).
 7. **Wait for stillness before menu clicks:** a menu is "open" when its items have stopped moving (two equal bounding rectangles 100 ms apart). This is the Windows code-language flake fix (015ec41f), made general.
 8. **Deterministic environment:** UTC, en-US, light theme, fixed window size, animations off (Android `disable-animations: true`; iOS `UIView.setAnimationsEnabled(false)` in BDD mode; Windows/web reduce-motion), no network on native (BDD sources are offline).
-9. **One Apple run at a time** (NOTES.md): the Apple BDD job shares the `apple-native` concurrency group.
+9. **One Apple run at a time** (NOTES.md): the Apple BDD job has its own concurrency group `apple-bdd-<ref>`. It must not use `apple-native.yml`'s workflow-level group `apple-native-<ref>`: a run of `apple-native.yml` holds that group, so a `bdd` job it calls would wait for its own workflow (deadlock). Callers keep one Apple job at a time with `needs:` (bdd after checks); a manual BDD run is not started while an `apple-native.yml` run of the same ref is running.
 
 ## 12. CI
 
@@ -407,7 +409,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 |---|---|---|---|
 | web | `ubuntu-latest` (GitHub-hosted) | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
 | windows | `windows-latest` (GitHub-hosted) | FlaUI needs an interactive desktop; the self-hosted `notivelo-win` PCs failed modifier/hotkey input (local-runners.md). `notivelo-win` stays for the non-UI x64 build/unit jobs only, and only with the fork guard. | build ~15 min + BDD ≤ 25 min |
-| mac + ipad | `xcode-27` (hosted macOS, as `apple-native.yml`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-native-${{ ref }}` shared with `apple-native.yml` | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
+| mac + ipad | `xcode-27` (hosted macOS, as `apple-native.yml`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-bdd-${{ ref }}` (not `apple-native-…`, which would deadlock when `apple-native.yml` calls bdd.yml; section 11 rule 9) | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
 | android | `ubuntu-latest` with KVM, `reactivecircus/android-emulator-runner@v2.35.0`, the cached AVD from `android-native.yml` | As the existing emulator UI tests | build ~12 min + BDD ≤ 25 min |
 
 If a platform's BDD step passes 25 min, the scenarios move into shards (web `--shard`, Windows two filters by feature, Apple iPad and Mac as two jobs; only if the "one Apple run at a time" rule allows it). The budget is not raised.
@@ -440,7 +442,7 @@ jobs:
     # gen --platform web; npx playwright test -c playwright.bdd.config.ts; [ui_suites] npx playwright test (tests/e2e)
   windows:  # runs-on: windows-latest; checkout native_ref + .bdd/; core + unpackaged app (steps from windows.yml windows-uitest);
     # gen --platform windows; dotnet test --filter Category=bdd; [ui_suites] the FlaUI suite (Category!=bdd, LookShots as today)
-  apple:    # runs-on: xcode-27; concurrency: apple-native-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
+  apple:    # runs-on: xcode-27; concurrency: apple-bdd-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
     # core xcframework; gen --platform apple; xcodegen; NotiveloBdd on iPad; NotiveloMacBdd on macOS; [ui_suites] scroll-test.sh
   android:  # runs-on: ubuntu-latest; KVM; cached AVD; gen --platform android;
     # connectedDebugAndroidTest (package com.notivelo.app.bdd.gen); [ui_suites] the rest of connectedDebugAndroidTest

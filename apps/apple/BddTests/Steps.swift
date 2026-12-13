@@ -609,11 +609,17 @@ enum Driver {
 
     static func openPage(_ w: BddWorld, _ title: String) throws {
         let app = try app(w)
-        var row = pageRow(app, title)
+        let row = pageRow(app, title)
         if !row.waitForExistence(timeout: 3), let id = Fixture.shared.pages[title], let section = Fixture.shared.pageSection[id],
            let name = Fixture.shared.sections.first(where: { $0.value == section })?.key {
+            // Not listed: open its section first (a section click opens its last or first page, which may be this one).
             try openSection(w, name)
-            row = pageRow(app, title)
+            if (try? state(w))?["title"] == title { return }
+            if !row.waitForExistence(timeout: 3) {
+                // The pages fold under their section in the tree (no pages panel): unfold it.
+                let unfold = element(app, "section-row-\(section)").descendants(matching: .any).matching(NSPredicate(format: "label == 'Expand'")).firstMatch
+                if unfold.exists { click(unfold) }
+            }
         }
         try wait("the page \"\(title)\" in the page list") { row.exists && row.isHittable }
         click(row)
