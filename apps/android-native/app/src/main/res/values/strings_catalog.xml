@@ -11,6 +11,9 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="android_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
+    <string name="android_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
+    <string name="android_tasks_shareIn">Share in %1$s</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
     <string name="ax_checklistItem" formatted="false">Checklist item</string>

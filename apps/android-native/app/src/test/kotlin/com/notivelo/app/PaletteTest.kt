@@ -18,7 +18,7 @@ private class Recorder : ShellActions {
     val calls = mutableListOf<String>()
     override fun goTasks() { calls += "tasks" }
     override fun selectTaskList(list: TaskList) { calls += "list:${list.name}" }
-    override fun goCalendar() { calls += "calendar" }
+    override fun toggleTasksCalendar() { calls += "calendar" }
     override fun goNotes() { calls += "notes" }
     override fun newTask(dueDate: String?) { calls += "newTask" }
     override fun openSettings() { calls += "settings" }

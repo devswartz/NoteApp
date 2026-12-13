@@ -87,6 +87,16 @@ data class QuickExtras(
     /** Who sees it (unified workspaces): creator + assignee by default, a Team ([teamId]) or everyone in the workspace. */
     val audience: com.notivelo.core.TaskAudience = com.notivelo.core.TaskAudience.PRIVATE,
 ) {
+    /**
+     * These chips in workspace [ws] (tasks across workspaces): a team or tags picked elsewhere become the ones of the same name there
+     * (or none), and a person stays only when they are a member there.
+     */
+    fun inWorkspace(ws: String, state: com.notivelo.app.data.AppState): QuickExtras = copy(
+        teamId = com.notivelo.app.data.TasksAcross.teamIn(teamId, state.teamsBy, ws),
+        tagIds = com.notivelo.app.data.TasksAcross.tagsIn(tagIds, state.tagsBy, ws),
+        assignee = if (assignee == null || assignee == ME || state.membersBy[ws] == null) assignee else com.notivelo.app.data.TasksAcross.assigneeIn(assignee, state.membersBy, ws),
+    )
+
     /** The changes to make on the task [made] after it is created; none when the chips set nothing. */
     fun changesFor(made: Task): TaskChanges? {
         val tags = (made.tagIds + tagIds).distinct()
@@ -232,13 +242,18 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     val tagNames = extras.tagIds.mapNotNull { id -> state.tagsIn(ws).firstOrNull { it.id == id }?.name }
                     QuickChip(phone, if (tagNames.isEmpty()) "Tags" else tagNames.joinToString(", "), tagNames.isNotEmpty(), { LIcon(Ic.tag, 14.dp, p.text2) }) { picking = "tags" }
                     // Unified workspaces: where the task goes (several workspaces) and who sees it.
-                    if (state.workspaces.size > 1 && pageId == null) {
+                    // Tasks across workspaces: "Add to" when more than one workspace can take the task (never a viewer's).
+                    val targets = state.quickAddTargets
+                    if (targets.asks && pageId == null) {
                         Box {
-                            QuickChip(phone, state.workspaceNamed(ws)?.name ?: "Workspace", extras.workspaceId != null, { LIcon(Ic.buildingComplex, 14.dp, p.text2) }) { picking = "workspace" }
+                            QuickChip(
+                                phone, androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_quickAdd_workspace) + " " + (state.workspaceNamed(ws)?.name ?: ""),
+                                extras.workspaceId != null, { LIcon(Ic.buildingComplex, 14.dp, p.text2) },
+                            ) { picking = "workspace" }
                             com.notivelo.app.ui.tablet.Menu(picking == "workspace", { picking = null }) {
-                                for (w in state.workspaces.filter { it.role != "viewer" }) com.notivelo.app.ui.tablet.MenuRow(w.name, w.id == ws) {
-                                    // Teams and tags belong to a workspace: a change of workspace drops them.
-                                    extras = extras.copy(workspaceId = w.id, teamId = if (w.id == ws) extras.teamId else null, tagIds = if (w.id == ws) extras.tagIds else emptyList())
+                                for (w in targets.workspaces) com.notivelo.app.ui.tablet.MenuRow(w.name, w.id == ws) {
+                                    // Teams and tags belong to a workspace: those of the same name there carry over.
+                                    extras = extras.inWorkspace(w.id, state).copy(workspaceId = w.id)
                                     picking = null
                                 }
                             }

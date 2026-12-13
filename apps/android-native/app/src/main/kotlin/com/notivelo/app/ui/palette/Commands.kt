@@ -40,7 +40,10 @@ object PaletteCommands {
         PaletteCommand("nav.upcoming", "Go to Upcoming", "Navigation", "G U", "", Ic.calendarRange, go(TaskList.Upcoming)),
         PaletteCommand("nav.team", "Go to Team", "Navigation", "G E", "", Ic.users, go(TaskList.Team)),
         PaletteCommand("nav.all", "Go to All tasks", "Navigation", "G A", "", Ic.listChecks, go(TaskList.All)),
-        PaletteCommand("nav.calendar", "Go to Calendar", "Navigation", "G C", "", Ic.calendarDays) { it.actions.goCalendar() },
+        // Calendar lives inside Tasks: G C shows Tasks as a calendar, or back as a list.
+        PaletteCommand("nav.calendar", "Show tasks as calendar or list", "Navigation", "G C", "calendar", Ic.calendarDays) {
+            it.actions.toggleTasksCalendar()
+        },
         PaletteCommand("nav.notes", "Go to Notes", "Navigation", "G N", "", Ic.bookOpen) { it.actions.goNotes() },
         PaletteCommand("nav.activity", "Go to Activity", "Navigation", "G V", "", Ic.activity) { it.actions.account.openWorkspaceSettings(SettingsSection.Activity) },
         PaletteCommand("nav.trash", "Go to Trash", "Navigation", "G R", "", Ic.trash) { it.actions.account.openWorkspaceSettings(SettingsSection.Trash) },

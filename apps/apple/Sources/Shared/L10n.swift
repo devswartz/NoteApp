@@ -21,6 +21,11 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var androidTasksPickWorkspaces: String { NSLocalizedString("android.tasks.pickWorkspaces", value: "Pick workspaces", comment: "") }
+    static var androidTasksScopeGone: String { NSLocalizedString("android.tasks.scopeGone", value: "This view’s workspaces are gone. Pick workspaces.", comment: "") }
+    static func androidTasksShareIn(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("android.tasks.shareIn", value: "Share in %1$@", comment: ""), workspace.description)
+    }
     static var appearancePagesPanel: String { NSLocalizedString("appearance.pagesPanel", value: "Show pages in a separate panel", comment: "") }
     static var appearancePagesPanelDetail: String { NSLocalizedString("appearance.pagesPanelDetail", value: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.", comment: "") }
     static var axChecklistItem: String { NSLocalizedString("ax.checklistItem", value: "Checklist item", comment: "") }

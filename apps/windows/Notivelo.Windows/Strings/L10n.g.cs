@@ -35,6 +35,9 @@ public static class L10n
     public static string AboutThirdPartyNoText(object licence) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("about_thirdPartyNoText", "No licence file in the package; licence: {0}."), licence);
     public static string AboutThirdPartyShow => Get("about_thirdPartyShow", "Show notices");
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
+    public static string AndroidTasksPickWorkspaces => Get("android_tasks_pickWorkspaces", "Pick workspaces");
+    public static string AndroidTasksScopeGone => Get("android_tasks_scopeGone", "This view’s workspaces are gone. Pick workspaces.");
+    public static string AndroidTasksShareIn(object workspace) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("android_tasks_shareIn", "Share in {0}"), workspace);
     public static string AppearancePagesPanel => Get("appearance_pagesPanel", "Show pages in a separate panel");
     public static string AppearancePagesPanelDetail => Get("appearance_pagesPanelDetail", "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.");
     public static string AxChecklistItem => Get("ax_checklistItem", "Checklist item");

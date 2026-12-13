@@ -281,7 +281,24 @@ class TaskModelController(
             val done = action == TaskBulkAction.COMPLETE
             state.update { s -> s.copy(tasks = s.tasks.map { if (it.id in ids) it.copy(done = done) else it }) }
         }
-        change("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}") { backend.bulkTasks(ids, action) }
+        // Across workspaces (bulk_tasks_across): each task by its own workspace's rights; what was skipped is said.
+        scope.launch {
+            try {
+                val across = withContext(io) { backend.bulkTasksAcross(ids, action) }
+                if (across == null) {
+                    val r = withContext(io) { backend.bulkTasks(ids, action) }
+                    say("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}" + TaskModelRules.tail(r), r.undo)
+                } else {
+                    val skips = TasksAcross.skips(across)
+                    val changed = ids.size - across.skipped.size
+                    if (changed > 0) say(BulkText.done(label, changed, skips, null) + TaskModelRules.tail(across.result), across.result.undo)
+                    else say(BulkText.skipped(skips, null), null)
+                }
+            } catch (e: BackendError) {
+                fail(e)
+            }
+            refreshTasks()
+        }
     }
 
     override fun trash(ids: List<String>) {

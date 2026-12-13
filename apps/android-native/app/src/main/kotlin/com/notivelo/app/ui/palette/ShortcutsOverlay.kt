@@ -58,7 +58,7 @@ object ShortcutList {
         Shortcut("Go to Upcoming", listOf("G", "then", "U")),
         Shortcut("Go to Team", listOf("G", "then", "E")),
         Shortcut("Go to All tasks", listOf("G", "then", "A")),
-        Shortcut("Go to Calendar", listOf("G", "then", "C")),
+        Shortcut("Tasks as calendar or list", listOf("G", "then", "C")),
         Shortcut("Go to Notes", listOf("G", "then", "N")),
         Shortcut("Go to Activity", listOf("G", "then", "V")),
         Shortcut("Go to Trash", listOf("G", "then", "R")),

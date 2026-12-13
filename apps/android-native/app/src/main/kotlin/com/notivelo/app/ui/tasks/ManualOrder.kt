@@ -146,8 +146,8 @@ class TaskOrder(
     val pickSort: (TaskSort) -> Unit,
 )
 
-/** You may change a saved view: your own, or a shared one as the workspace's owner or admin. */
-fun AppState.canChangeView(v: com.notivelo.core.TaskViewInfo): Boolean = v.ownerId == user?.id || (v.shared && canShareViews())
+/** You may change a saved view: the core says (your own, or a shared one as owner or admin of its workspace). */
+fun AppState.canChangeView(v: com.notivelo.core.SavedViewInfo): Boolean = v.canEdit
 
 @Composable
 fun rememberTaskOrder(state: AppState, actions: ShellActions): TaskOrder {

@@ -32,6 +32,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.core.Task
 import java.time.LocalDate
+import com.notivelo.app.ui.tasks.canEditTask
 
 /** The drop target key of the "No date" tray (days are their YYYY-MM-DD). */
 internal const val NO_DATE = "none"
@@ -120,7 +121,8 @@ internal fun CalendarDragHost(drag: CalendarDrag, state: AppState, actions: Shel
     var origin by remember { mutableStateOf(Offset.Zero) }
     drag.dropped = { t, target ->
         val now = state.tasks.firstOrNull { it.id == t.id } ?: t
-        CalendarDrop.changeFor(now, target)?.let { actions.updateTask(t.id, it) }
+        // Each task follows its own workspace's edit rule (a viewer's task stays where it is).
+        if (state.canEditTask(now)) CalendarDrop.changeFor(now, target)?.let { actions.updateTask(t.id, it) }
     }
     Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
         content()

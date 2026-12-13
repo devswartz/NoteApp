@@ -43,10 +43,25 @@ import com.notivelo.app.ui.tappable
 @Composable
 fun taskContext(state: AppState): TaskContext {
     val today = LocalToday.current
-    return remember(state.user, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces) {
-        TaskContext(state.user?.id, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces)
+    return remember(state.user, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces, state.workspaces) {
+        TaskContext(state.user?.id, today, state.details, state.scopeTeams(), state.tree, state.scopeMembers(), state.scopeTags(), state.taskWorkspaces)
     }
 }
+
+/**
+ * Tasks across workspaces (§4): the pickers and matching read the selected workspaces' people (once each, by user id), teams and
+ * tags; the look scenes and older states without per-workspace lists use the combined ones.
+ */
+fun AppState.scopeTags(): List<com.notivelo.core.TaskTag> =
+    if (tagsBy.isEmpty()) tags else com.notivelo.app.data.TasksAcross.inSelected(tagsBy, selectedWorkspaces).distinctBy { it.id }
+fun AppState.scopeTeams(): List<com.notivelo.core.TaskTeam> =
+    if (teamsBy.isEmpty()) teams else com.notivelo.app.data.TasksAcross.inSelected(teamsBy, selectedWorkspaces).distinctBy { it.id }
+fun AppState.scopeMembers(): List<com.notivelo.core.WorkspaceMember> =
+    if (membersBy.isEmpty()) members else com.notivelo.app.data.TasksAcross.people(membersBy, selectedWorkspaces)
+
+/** One picker row per name (tags or teams merged by name); its value is the id already stored for that name, else the first. */
+private fun mergedOptions(merged: List<com.notivelo.app.data.MergedName>, stored: Set<String>, label: (com.notivelo.app.data.MergedName) -> String): List<Pair<String, String>> =
+    merged.map { m -> (m.ids.firstOrNull { it in stored } ?: m.ids.first()) to label(m) }
 
 /** The ribbon icon of a filter kind. */
 fun FilterKind.icon(): Int = when (this) {
@@ -65,13 +80,22 @@ fun FilterKind.icon(): Int = when (this) {
 /** The values a filter menu offers (value, label), as the web's `FilterChips` menus. */
 fun filterOptions(kind: FilterKind, state: AppState): List<Pair<String, String>> {
     val me = state.user?.id
-    val people = state.members.filter { it.id != me }.sortedBy { it.name.lowercase() }
+    val people = state.scopeMembers().filter { it.id != me }.sortedBy { it.name.lowercase() }
+    val tags = state.scopeTags()
+    val teams = state.scopeTeams()
     return when (kind) {
         FilterKind.Status -> TaskStatusFilter.entries.map { it.key to it.label }
         FilterKind.Assignee -> listOf("me" to "Me", "others" to "Someone else", "unassigned" to "Unassigned") + people.map { it.id to it.name }
         FilterKind.AssignedBy -> listOf("me" to "Me") + people.map { it.id to it.name }
-        FilterKind.Tags, FilterKind.NoTags -> state.tags.sortedBy { it.name.lowercase() }.map { it.id to it.name }
-        FilterKind.Team -> listOf("none" to "No team") + orderedTeams(state.teams).map { it.id to TaskEdit.teamLabel(it, state.teams) }
+        FilterKind.Tags, FilterKind.NoTags -> mergedOptions(
+            com.notivelo.app.data.TasksAcross.mergedTags(tags.sortedBy { it.name.lowercase() }),
+            if (kind == FilterKind.Tags) state.taskView.tags else state.taskView.noTags,
+        ) { it.name }
+        FilterKind.Team -> {
+            val ordered = orderedTeams(teams)
+            val labels = ordered.associate { it.id to TaskEdit.teamLabel(it, teams) }
+            listOf("none" to "No team") + mergedOptions(com.notivelo.app.data.TasksAcross.mergedTeams(ordered), state.taskView.teams) { m -> labels[m.ids.first()] ?: m.name }
+        }
         FilterKind.Priority -> listOf("1" to "Priority 1", "2" to "Priority 2", "3" to "Priority 3", "4" to "No priority")
         FilterKind.Due -> TaskDueFilter.entries.map { it.key to it.label }
         FilterKind.Source -> listOf("notes" to "On pages", "standalone" to "Standalone")

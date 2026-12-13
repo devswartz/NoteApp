@@ -15,6 +15,9 @@
   <data name="about_thirdPartyNoText" xml:space="preserve"><value>No licence file in the package; licence: {0}.</value></data>
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
+  <data name="android_tasks_pickWorkspaces" xml:space="preserve"><value>Pick workspaces</value></data>
+  <data name="android_tasks_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces.</value></data>
+  <data name="android_tasks_shareIn" xml:space="preserve"><value>Share in {0}</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
   <data name="ax_checklistItem" xml:space="preserve"><value>Checklist item</value></data>
