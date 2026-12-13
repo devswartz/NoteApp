@@ -331,5 +331,10 @@
   "link.edit": "Edit link",
   "link.remove": "Remove link",
   "signIn.withCore": "Sign in with {name}",
-  "signIn.orPassword": "or use your Notivelo password"
+  "signIn.orPassword": "or use your Notivelo password",
+  "members.signInAgain": "Sign in again",
+  "members.personalNote": "This is your personal workspace, so it has no other members. Create a team workspace to work with others.",
+  "members.noAccount": "No Notivelo account yet",
+  "workspace.removedNotice": "You no longer have access to “{name}”.",
+  "workspace.removedNoticeDropped": "You no longer have access to “{name}”. {count} unsent changes there were discarded."
 }

@@ -119,6 +119,9 @@ enum L10n {
     }
     static var lockTriesLeftOne: String { NSLocalizedString("lock.triesLeftOne", value: "1 try left before unlocking is paused for 15 minutes.", comment: "") }
     static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
+    static var membersNoAccount: String { NSLocalizedString("members.noAccount", value: "No Notivelo account yet", comment: "") }
+    static var membersPersonalNote: String { NSLocalizedString("members.personalNote", value: "This is your personal workspace, so it has no other members. Create a team workspace to work with others.", comment: "") }
+    static var membersSignInAgain: String { NSLocalizedString("members.signInAgain", value: "Sign in again", comment: "") }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
     static var menuFileAttachment: String { NSLocalizedString("menu.fileAttachment", value: "File Attachment…", comment: "") }
@@ -396,4 +399,10 @@ enum L10n {
     static var welcomeStart: String { NSLocalizedString("welcome.start", value: "Get started", comment: "") }
     static var welcomeTitle: String { NSLocalizedString("welcome.title", value: "Welcome to the new Notivelo", comment: "") }
     static var welcomeWhatsNew: String { NSLocalizedString("welcome.whatsNew", value: "What’s new", comment: "") }
+    static func workspaceRemovedNotice(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("workspace.removedNotice", value: "You no longer have access to “%1$@”.", comment: ""), name.description)
+    }
+    static func workspaceRemovedNoticeDropped(name: CustomStringConvertible, count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("workspace.removedNoticeDropped", value: "You no longer have access to “%1$@”. %2$@ unsent changes there were discarded.", comment: ""), name.description, count.description)
+    }
 }

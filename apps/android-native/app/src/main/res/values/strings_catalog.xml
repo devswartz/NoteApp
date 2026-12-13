@@ -91,6 +91,9 @@
     <string name="lock_triesLeft">%1$s tries left before unlocking is paused for 15 minutes.</string>
     <string name="lock_triesLeftOne" formatted="false">1 try left before unlocking is paused for 15 minutes.</string>
     <string name="lock_unlock" formatted="false">Unlock</string>
+    <string name="members_noAccount" formatted="false">No Notivelo account yet</string>
+    <string name="members_personalNote" formatted="false">This is your personal workspace, so it has no other members. Create a team workspace to work with others.</string>
+    <string name="members_signInAgain" formatted="false">Sign in again</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
     <string name="menu_fileAttachment" formatted="false">File Attachment…</string>
@@ -334,4 +337,6 @@
     <string name="welcome_start" formatted="false">Get started</string>
     <string name="welcome_title" formatted="false">Welcome to the new Notivelo</string>
     <string name="welcome_whatsNew" formatted="false">What’s new</string>
+    <string name="workspace_removedNotice">You no longer have access to “%1$s”.</string>
+    <string name="workspace_removedNoticeDropped">You no longer have access to “%1$s”. %2$s unsent changes there were discarded.</string>
 </resources>

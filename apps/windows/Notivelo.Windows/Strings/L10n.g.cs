@@ -115,6 +115,9 @@ public static class L10n
     public static string LockTriesLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_triesLeft", "{0} tries left before unlocking is paused for 15 minutes."), count);
     public static string LockTriesLeftOne => Get("lock_triesLeftOne", "1 try left before unlocking is paused for 15 minutes.");
     public static string LockUnlock => Get("lock_unlock", "Unlock");
+    public static string MembersNoAccount => Get("members_noAccount", "No Notivelo account yet");
+    public static string MembersPersonalNote => Get("members_personalNote", "This is your personal workspace, so it has no other members. Create a team workspace to work with others.");
+    public static string MembersSignInAgain => Get("members_signInAgain", "Sign in again");
     public static string MenuChecklist => Get("menu_checklist", "Checklist");
     public static string MenuClearFormatting => Get("menu_clearFormatting", "Clear Formatting");
     public static string MenuFileAttachment => Get("menu_fileAttachment", "File Attachment…");
@@ -358,4 +361,6 @@ public static class L10n
     public static string WelcomeStart => Get("welcome_start", "Get started");
     public static string WelcomeTitle => Get("welcome_title", "Welcome to the new Notivelo");
     public static string WelcomeWhatsNew => Get("welcome_whatsNew", "What’s new");
+    public static string WorkspaceRemovedNotice(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNotice", "You no longer have access to “{0}”."), name);
+    public static string WorkspaceRemovedNoticeDropped(object name, object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNoticeDropped", "You no longer have access to “{0}”. {1} unsent changes there were discarded."), name, count);
 }
