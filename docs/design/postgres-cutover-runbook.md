@@ -34,6 +34,9 @@ Migration 037 (saved task views above workspaces, `docs/rewrite/tasks-workspaces
 copies `task_views` into them, leaving `task_views` in place; take a fresh pg_dump before the release that carries it.
 `reverse` copies the new tables like any other (no table list to edit), and an app rollback to before 037 still finds
 `task_views` (views made after 037 are missing there).
+Migration 038 (`drop-task-views`, prepared on branch `rewrite/mig038-drop-task-views`, not released) drops `task_views`. After it
+an app image older than 037 can't run on the database (roll back to v1.5.78 or later), so it waits for Devon to lift
+the freeze for it, like 036; take a fresh pg_dump first.
 
 ---
 
