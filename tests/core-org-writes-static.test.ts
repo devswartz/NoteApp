@@ -68,7 +68,8 @@ test('every local membership write in workspaces.ts sits behind the core-writes 
   const src = read('server/routes/workspaces.ts');
   for (const [method, route] of ROUTES) {
     const body = handler(src, method, route);
-    const guard = body.search(/coreWritesActive\(\)\)\s*(return\s+core\.\w+\(|core\.legacyInviteGone\(\))/);
+    // `if (coreWritesActive()) return core.x(…)`, or a block `{ …parse the body… return core.x(…) }` without local writes.
+    const guard = body.search(/coreWritesActive\(\)\)\s*(return\s+core\.\w+\(|core\.legacyInviteGone\(\)|\{[\s\S]{0,600}?return\s+core\.\w+\()/);
     assert.ok(guard >= 0, `${method.toUpperCase()} ${route}: dispatches to the core first`);
     for (const [name, re] of LOCAL_WRITES) {
       const w = body.search(re);
