@@ -505,7 +505,13 @@ jobs:
         working-directory: apps/android-native
         run: |
           VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
-          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+          # Up to 3 tries: a branch that can't read rewrite/native's Gradle cache resolves the plugins from the Plugin Portal, which
+          # failed now and then (run 49137238225: app.cash.paparazzi 1.3.5 "not found").
+          for i in 1 2 3; do
+            ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies && break
+            [ "$i" = 3 ] && exit 1
+            echo "Gradle failed (try $i); again in 60 s"; sleep 60
+          done
       - name: Third-party notices and the Gradle licence check
         run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
       # Built before the emulator starts, so the 25-minute BDD step is the emulator run only.
