@@ -21,7 +21,7 @@ import { accessChanged } from '../access.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { coreAuthority, coreReads, workspaceAuthority } from './authority.ts';
 import { CoreError } from './core.ts';
-import { SyncTokenExpired, fetchDeltaPage, fetchMember, fetchOrg, roleFromCore, type CoreChange } from './coreDirectory.ts';
+import { SyncTokenExpired, fetchDeltaPage, fetchMember, fetchOrg, fetchOrgMembers, roleFromCore, type CoreChange } from './coreDirectory.ts';
 import { membershipEndedEffects, removeMembershipRows } from './membershipEnded.ts';
 import { alert } from './serviceToken.ts';
 import { webhookSecrets } from './webhookSecrets.ts';
@@ -399,7 +399,29 @@ async function readDelta(token: string, full: boolean): Promise<{ changes: numbe
     for (const org of orgs) await refreshOrg(org);
   }
   await autoCreateAll([...unmapped]);
+  await fillDisplayNames();
   return { changes: total, full };
+}
+
+/**
+ * Display names for core members without a Notivelo account (member lists, Q13): deltas carry none, so the org's
+ * member list (§3.3) is read for mapped orgs that still lack one (at most 20 orgs per sweep). Best effort.
+ */
+async function fillDisplayNames(maxOrgs = 20): Promise<void> {
+  try {
+    const orgs = await withSystemScope(SYNC, (db) => repo.orgsMissingDisplayNames(db, maxOrgs));
+    for (const org of orgs) {
+      const list = await fetchOrgMembers(org);
+      if (!list) continue;
+      await withSystemScope(SYNC, (db) =>
+        inTx(db, async (tx) => {
+          for (const m of list) await repo.setDisplayName(tx, m.sub, org, m.display_name ?? '');
+        }),
+      );
+    }
+  } catch (err) {
+    log.warn('core display names not fetched', { err: errText(err) });
+  }
 }
 
 /** After a full read: live cached rows it did not list are no longer visible to Notivelo; they end. */

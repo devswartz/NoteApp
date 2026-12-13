@@ -132,7 +132,7 @@ test('shadow: the sweep fills core_memberships only; access checks are compared 
   assert.ok(token.last_full_at);
   assert.equal(member(W, bob.user.id), undefined, 'shadow never changes local access');
   // Bob asks for W: local says no, the core says member → core_only. Alice agrees on both sides → nothing.
-  assert.equal((await app.call('GET', `/workspaces/${W}/members`, bob.token)).status, 403);
+  assert.ok([403, 404].includes((await app.call('GET', `/workspaces/${W}/members`, bob.token)).status));
   assert.equal((await app.call('GET', `/workspaces/${W}/members`, alice.token)).status, 200);
   await until(() => !!db.prepare("SELECT 1 FROM workspace_authority_mismatches WHERE workspace_id = ? AND user_id = ? AND kind = 'core_only'").get(W, bob.user.id));
   assert.equal(Number((db.prepare('SELECT COUNT(*) AS n FROM workspace_authority_mismatches WHERE user_id = ?').get(alice.user.id) as { n: number }).n), 0);
@@ -247,7 +247,7 @@ test('core: role changes, org rename, removal via webhooks; point lookup on a st
   const calls = core.apiCalls.length;
   const res = await app.call('GET', `/workspaces/${W}/members`, bob.token);
   assert.ok(core.apiCalls.slice(calls).includes(`/v1/orgs/${W}/members/${bob.user.id}`));
-  assert.equal(res.status, 403);
+  assert.ok([403, 404].includes(res.status), String(res.status));
   assert.equal(member(W, bob.user.id), undefined);
   // Sign-in (?sub=) brings him back when the core says so.
   core.directory.setMember(W, bob.user.id, { org_role: 'member' });

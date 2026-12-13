@@ -78,6 +78,23 @@ export const membershipsOfOrg = (exec: Db, org: string) =>
 export const membershipsNotSeenSince = (exec: Db, before: string) =>
   all<{ sub: string; org_id: string }>(exec, "SELECT sub, org_id FROM core_memberships WHERE status <> 'ended' AND synced_at < ?", [before]);
 
+/**
+ * Mapped orgs with active members who have no Notivelo account and no display name yet (deltas carry no names; the
+ * member list does). '' marks "the core has none" so it is not asked again.
+ */
+export const orgsMissingDisplayNames = (exec: Db, limit: number) =>
+  column<string>(
+    exec,
+    `SELECT DISTINCT c.org_id FROM core_memberships c JOIN org_workspaces o ON o.org_id = c.org_id
+     WHERE c.status = 'active' AND c.display_name IS NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.external_sub = c.sub)
+     ORDER BY c.org_id LIMIT ?`,
+    [limit],
+  );
+
+export async function setDisplayName(exec: Db, sub: string, org: string, name: string): Promise<void> {
+  await run(exec, 'UPDATE core_memberships SET display_name = ? WHERE sub = ? AND org_id = ?', [name, sub, org]);
+}
+
 /** Orgs with a live cached membership but no workspace (candidates for auto-create, Q12). */
 export const unmappedLiveOrgs = (exec: Db, limit: number) =>
   column<string>(

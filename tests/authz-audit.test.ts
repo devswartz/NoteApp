@@ -247,6 +247,8 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/admin/core-links', path: () => '/admin/core-links', body: () => ({ accounts: [] }), expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'GET', route: '/admin/core-issuer', path: () => '/admin/core-issuer', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'PUT', route: '/admin/core-issuer', path: () => '/admin/core-issuer', body: () => ({ issuer: null }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'GET', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
