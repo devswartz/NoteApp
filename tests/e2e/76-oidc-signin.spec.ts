@@ -102,7 +102,7 @@ test('AUTH_MODE oidc: the forgot page links to the core reset page, or offers si
   await openLogin(page, '?mode=forgot');
   const box = page.getByTestId('login-core-forgot');
   await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
-  await expect(box).toContainText(`Passwords are now managed by your ${NAME}`);
+  await expect(box).toContainText(`Passwords are managed by your ${NAME}`);
   await expect(page.getByText('send you a link')).toHaveCount(0);
   await expect(box.getByRole('link', { name: `Reset password at ${NAME}` })).toHaveAttribute('href', RESET);
   await page.screenshot({ path: test.info().outputPath('oidc-forgot.png') });
