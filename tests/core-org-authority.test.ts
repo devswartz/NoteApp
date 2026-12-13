@@ -102,6 +102,8 @@ test('local is the default; shadow/core are refused without the notivelo-core ke
 });
 
 test('service token: notivelo-core with private_key_jwt, reused, and a 401 gets one new token then fails closed', async () => {
+  // shadow/core use the notivelo-core key; local keeps today's client_secret_basic token even with the key file present.
+  assert.equal((await setMode('shadow')).status, 200);
   const { fetchOrg } = await import('../server/identity/coreDirectory.ts');
   const { CoreError } = await import('../server/identity/core.ts');
   const t0 = core.tokenCalls.count;
