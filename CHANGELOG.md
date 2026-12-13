@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.82
+
+### Changed
+- AI connector (ADR-082 step N1, no change by default): Notivelo also accepts AI-connector sign-ins made through your account sign-in (the identity core). `notes:*` and `notivelo:*` permissions are the same; read-only connections hide the editing tools and ask for more access when needed; Activity and the audit log show which AI app made a change. A new `MCP_AS` setting (own/both/core) and `MCP_OAUTH_END_DATE` prepare the move, and when it happens a banner and Settings → Connected apps explain how to reconnect Claude, Claude Code and ChatGPT.
+- Sign-in (only when sign-in goes through the account sign-in alone, AUTH_MODE=oidc): no more dead-end password pages. Create an account and Forgot password lead to the account sign-in, and older apps are told to update.
+
 ## v1.5.81
 
 ### Fixed

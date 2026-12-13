@@ -26,8 +26,9 @@ import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
+import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import {
@@ -98,7 +99,9 @@ export const authRoutes = Router();
 const PASSWORD_ROUTES = new Set(['POST /auth/register', 'POST /auth/login', 'POST /auth/forgot', 'POST /auth/reset', 'POST /me/password']);
 const refuseLocal = (req: import('express').Request, res: import('express').Response, next: () => void) => {
   if (localEnabled() || !PASSWORD_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '')}`)) return next();
-  res.status(403).json({ error: `Sign in with ${oidcSettings()?.providerName ?? 'your organisation'}.`, code: 'local_auth_disabled' });
+  // Only old app builds still post a password here (the web hides the form): the sentence tells them what to do. Newer
+  // native builds act on the code, so it stays.
+  res.status(403).json({ error: `Update the ${APP_NAME} app, then sign in with your ${oidcSettings()?.providerName ?? 'organisation account'}.`, code: 'local_auth_disabled' });
 };
 publicAuthRoutes.use(refuseLocal);
 authRoutes.use(refuseLocal);
@@ -254,12 +257,26 @@ publicAuthRoutes.post(
   }),
 );
 
+/**
+ * AUTH_MODE=oidc (the core is the only way in): the core's hosted reset page the web's forgot-password page links to
+ * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
+ * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
+ * login page offers "Create an account".
+ */
+function oidcOnlyPages(): { passwordResetUrl?: string } {
+  if (localEnabled() || !oidcEnabled()) return {};
+  const reset = corePasswordResetUrl();
+  return reset ? { passwordResetUrl: reset } : {};
+}
+
 // What the sign-in page should offer. `signupOpen` is true when anyone may
 // create an account (open mode, or nobody has signed up yet).
 publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
+    // AUTH_MODE=oidc only: what the web's reset page offers instead of the password forms.
+    ...oidcOnlyPages(),
     // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
     // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.
     ...(authMode() !== 'local' ? authorityCapabilities() : { membershipAuthority: 'local' as const }),
@@ -273,7 +290,8 @@ publicAuthRoutes.get(
   })),
 );
 
-authRoutes.get('/me', h((req) => req.user));
+// + connectorReconnect (ADR-082, server/oauth/routes.ts): whether to ask this user to reconnect their AI connectors.
+authRoutes.get('/me', h(async (req) => ({ ...req.user, connectorReconnect: await connectorReconnect(req) })));
 
 // Confirm with the 6-digit code from the email (signed in, unverified). Wrong codes count; after CODE_MAX_ATTEMPTS
 // the code and link end and a new email is needed (server/verification.ts). Per-IP limited like /auth/verify-email.

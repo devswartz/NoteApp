@@ -4,7 +4,8 @@ import { now } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/oauth/repo.ts';
-import { ACCESS_PREFIX, MCP_PATH, SCOPES, hashToken, isOwnResource, scopeList } from './config.ts';
+import { ACCESS_PREFIX, MCP_PATH, hashToken, isOwnResource, scopeList } from './config.ts';
+import { mcpChallengeScope } from '../identity/mcpAs.ts';
 
 /** last_used_at is written at most this often per connection. */
 const LAST_USED_EVERY_MS = 60_000;
@@ -35,12 +36,14 @@ export async function verifyAccessToken(
 /**
  * The WWW-Authenticate value for a 401 or 403 from /mcp (one Bearer challenge): where the protected-resource
  * metadata is, and the scopes to ask for. `origin` is the public origin, e.g. "https://notes.example.com".
- * `opts.error` adds an RFC 6750 error code (invalid_token, insufficient_scope); `opts.scope` replaces the
- * default scope list (e.g. the scopes a step-up needs).
+ * `opts.error` adds an RFC 6750 error code (invalid_token, insufficient_scope) and `opts.description` its
+ * error_description; `opts.scope` replaces the default scope list (MCP_AS decides it: mcpChallengeScope), e.g. with
+ * the scopes a step-up needs.
  */
-export function buildWwwAuthenticate(origin: string, opts: { error?: string; scope?: string } = {}): string {
+export function buildWwwAuthenticate(origin: string, opts: { error?: string; scope?: string; description?: string } = {}): string {
   const base = origin.replace(/\/+$/, '');
-  const params = [`resource_metadata="${base}/.well-known/oauth-protected-resource${MCP_PATH}"`, `scope="${opts.scope ?? SCOPES.join(' ')}"`];
+  const params = [`resource_metadata="${base}/.well-known/oauth-protected-resource${MCP_PATH}"`, `scope="${opts.scope ?? mcpChallengeScope()}"`];
   if (opts.error) params.push(`error="${opts.error}"`);
+  if (opts.error && opts.description) params.push(`error_description="${opts.description.replace(/["\\]/g, '')}"`);
   return `Bearer ${params.join(', ')}`;
 }

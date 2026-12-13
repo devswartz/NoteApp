@@ -181,7 +181,7 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   const rw = rwSet.access_token;
   const c = claimsOf(rw);
   assert.equal(c.aud, `${PUBLIC}/mcp`);
-  assert.equal(c.scope, 'notes:read notes:write', 'unknown scopes ignored; write implies read');
+  assert.equal(c.scope, 'notivelo:read notivelo:write', 'the old name maps to the new one; unknown scopes ignored; write implies read');
   assert.equal(c.sid, undefined, 'no sid in MCP tokens');
   assert.equal(c.email, undefined, 'no email in MCP tokens');
   assert.equal(rwSet.expires_in, 900);
@@ -196,16 +196,24 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   const create = await mcp(rw, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'create_task', arguments: { workspace_id: user.wsId, title: 'From the core' } } });
   assert.equal(create.status, 200);
 
-  // No recognised scope → notes:read; write tools get 403 insufficient_scope.
+  // No recognised scope → notivelo:read; write tools get 403 insufficient_scope with a step-up in the core's names,
+  // and a read-only core token doesn't list them (ADR-082 §4).
   const ro = (await connect('profile')).access_token;
-  assert.equal(claimsOf(ro).scope, 'notes:read');
+  assert.equal(claimsOf(ro).scope, 'notivelo:read');
   const denied = await mcp(ro, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_task', arguments: { workspace_id: user.wsId, title: 'nope' } } });
   assert.equal(denied.status, 403);
-  assert.match(denied.headers.get('www-authenticate') ?? '', /insufficient_scope/);
+  assert.match(denied.headers.get('www-authenticate') ?? '', /error="insufficient_scope"/);
+  assert.match(denied.headers.get('www-authenticate') ?? '', /scope="notivelo:read notivelo:write"/, 'the step-up asks the core for its own names');
+  assert.match((await denied.json()).error.message, /notivelo:write/);
+  const roTools = ((await (await mcp(ro, { jsonrpc: '2.0', id: 31, method: 'tools/list' })).json()).result.tools as { name: string }[]).map((t) => t.name);
+  assert.ok(roTools.includes('read_page') && roTools.includes('list_workspaces'), roTools.join());
+  assert.ok(!roTools.includes('create_task') && !roTools.includes('flow_batch'), 'write tools hidden from a read-only core token');
+  const rwTools = ((await (await mcp(rw, { jsonrpc: '2.0', id: 32, method: 'tools/list' })).json()).result.tools as { name: string }[]).map((t) => t.name);
+  assert.ok(rwTools.includes('create_task'), 'and listed with write');
 
   // Refresh may narrow, never widen.
-  const roSet = await connect('notes:read');
-  const wider = await coreToken({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: roSet.refresh_token!, scope: 'notes:read notes:write' });
+  const roSet = await connect('notivelo:read');
+  const wider = await coreToken({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: roSet.refresh_token!, scope: 'notivelo:read notivelo:write' });
   assert.equal(wider.data.error, 'invalid_scope');
 
   // A core token for the API audience is not an MCP token, and vice versa.
@@ -214,13 +222,17 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   // An unknown sub whose email isn't verified at the core is not linked.
   const unverified = core.addAccount({ email: user.user.email.replace('@', '+x@'), email_verified: false });
   await app.signUp('Una', unverified.email);
-  assert.equal((await mcp(core.mcpAccessToken(unverified), { jsonrpc: '2.0', id: 8, method: 'tools/list' })).status, 401);
+  const notLinked = await mcp(core.mcpAccessToken(unverified), { jsonrpc: '2.0', id: 8, method: 'tools/list' });
+  assert.equal(notLinked.status, 401);
+  assert.match((await notLinked.json()).error.message, /No .+ account is linked to the account you signed in with/, 'a clear error, not a bare invalid_token');
+  assert.match(notLinked.headers.get('www-authenticate') ?? '', /error="invalid_token", error_description="No /);
 
   // In oidc mode the metadata lists only the core, and the core's tokens still work.
   process.env.AUTH_MODE = 'oidc';
   try {
     const m2 = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json();
     assert.deepEqual(m2.authorization_servers, [core.issuer]);
+    assert.deepEqual(m2.scopes_supported, ['notivelo:read', 'notivelo:write'], 'the core names, write up front');
     assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 5, method: 'tools/list' })).status, 200);
   } finally {
     process.env.AUTH_MODE = 'both';
@@ -291,4 +303,194 @@ test('zero downtime: a connection made with our own AS before the switch keeps w
   } finally {
     process.env.AUTH_MODE = 'both';
   }
+});
+
+// ───────── ADR-082 N1 (docs/design/adr-082-notivelo.md) ─────────
+
+const mcpCall = (token: string, body: object) =>
+  fetch(`${app.origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) });
+const listTools = (token: string) => mcpCall(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+
+test('ADR-082: core MCP tokens are checked strictly (typ at+jwt, exactly one aud, claims present, user token)', async () => {
+  const acct = core.addAccount({ email: `strict-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  await app.signUp('Strict', acct.email);
+  assert.equal((await listTools(core.mcpAccessToken(acct))).status, 200, 'a well-formed token works (and links the account)');
+  assert.equal((await listTools(core.mcpAccessToken(acct, undefined, undefined, { aud: [core.mcpResource] }))).status, 200, 'an array holding only the resource is fine');
+  assert.equal((await listTools(core.mcpAccessToken(acct, 'notes:read notes:write'))).status, 200, 'the old scope names are accepted too');
+  const now = Math.floor(Date.now() / 1000);
+  const bad: Record<string, string> = {
+    'typ JWT': core.mcpAccessToken(acct, undefined, undefined, {}, 'JWT'),
+    'typ jwt (default header)': core.mcpAccessToken(acct, undefined, undefined, {}, null),
+    'another audience as well': core.mcpAccessToken(acct, undefined, undefined, { aud: [core.mcpResource, 'https://docs.example/mcp'] }),
+    'trailing slash': core.mcpAccessToken(acct, undefined, undefined, { aud: `${core.mcpResource}/` }),
+    'the API audience': core.mcpAccessToken(acct, undefined, undefined, { aud: core.audience }),
+    'no client_id': core.mcpAccessToken(acct, undefined, undefined, { client_id: undefined }),
+    'service token (client_id = sub)': core.mcpAccessToken(acct, undefined, acct.sub),
+    'no jti': core.mcpAccessToken(acct, undefined, undefined, { jti: undefined }),
+    'no scope': core.mcpAccessToken(acct, undefined, undefined, { scope: undefined }),
+    'nonce (an ID token)': core.mcpAccessToken(acct, undefined, undefined, { nonce: 'n' }),
+    'not yet valid': core.mcpAccessToken(acct, undefined, undefined, { nbf: now + 600 }),
+    expired: core.sign({ sub: acct.sub, aud: core.mcpResource, client_id: 'c', scope: 'notivelo:read', exp: now - 600 }, { typ: 'at+jwt' }),
+    'no exp': core.sign({ sub: acct.sub, aud: core.mcpResource, client_id: 'c', scope: 'notivelo:read' }, { typ: 'at+jwt' }),
+    'another issuer': core.sign({ iss: 'https://evil.example', sub: acct.sub, aud: core.mcpResource, client_id: 'c', scope: 'notivelo:read' }, { typ: 'at+jwt', expiresIn: 600 }),
+  };
+  for (const [why, token] of Object.entries(bad)) {
+    const r = await listTools(token);
+    assert.equal(r.status, 401, why);
+    assert.match(r.headers.get('www-authenticate') ?? '', /error="invalid_token"/, why);
+  }
+});
+
+test('ADR-082: client_name from the core token shows in Activity; scopes in either name work for writes', async () => {
+  const acct = core.addAccount({ email: `cn-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const u = await app.signUp('Named', acct.email);
+  const sectionId = (await app.call('GET', `/workspaces/${u.wsId}/tree`, u.token)).data.sections[0].id as string;
+  const token = core.mcpAccessToken(acct, 'notivelo:write', 'https://claude.ai/oauth/mcp-client-metadata', { client_name: 'Claude', client_verified: true });
+  const r = await mcpCall(token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_page', arguments: { section_id: sectionId, title: 'From the core' } } });
+  assert.equal(r.status, 200);
+  assert.ok(!(await r.json()).result.isError);
+  // No client_name: the host of the CIMD client id instead of the whole URL.
+  const bare = core.mcpAccessToken(acct, 'notes:write', 'https://chatgpt.example/oauth/client.json');
+  const r2 = await mcpCall(bare, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'create_page', arguments: { section_id: sectionId, title: 'From a bare client' } } });
+  assert.equal(r2.status, 200);
+  const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as { summary: string }[];
+  const summaries = feed.map((a) => a.summary);
+  assert.ok(summaries.includes('created page “From the core” via Claude'), JSON.stringify(summaries));
+  assert.ok(summaries.includes('created page “From a bare client” via chatgpt.example'), JSON.stringify(summaries));
+});
+
+test('ADR-082: the MCP_AS switch (own / both / core) and the N4 end date', async () => {
+  const prm = async () => (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json();
+  const challenge = async () => (await fetch(`${app.origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).headers.get('www-authenticate') ?? '';
+  const tok = async (form: Record<string, string>) => {
+    const res = await fetch(`${app.origin}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+    return { status: res.status, data: await res.json() };
+  };
+  const register = () => fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'AI', redirect_uris: ['https://claude.example/cb'] }) });
+  /** A connection made with our own /oauth (nvo_ tokens), as every connector today. */
+  async function ownConnection(u: { token: string }, scope = 'notivelo:write') {
+    const redirect = 'https://claude.example/cb';
+    const reg = await (await register()).json();
+    const { verifier, challenge: ch } = pkce();
+    const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, code_challenge: ch, code_challenge_method: 'S256', scope, state: 's' });
+    const a = await fetch(`${app.origin}/oauth/authorize?${q}`, { redirect: 'manual' });
+    const requestId = /request=([\w-]+)/.exec(a.headers.get('location') ?? '')![1];
+    const info = await app.call('GET', `/oauth/requests/${requestId}`, u.token);
+    const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true });
+    const code = new URL(d.data.redirect).searchParams.get('code')!;
+    const t = await tok({ grant_type: 'authorization_code', code, client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier });
+    assert.equal(t.status, 200, JSON.stringify(t.data));
+    return { clientId: reg.client_id as string, redirect, verifier, info: info.data, ...(t.data as { access_token: string; refresh_token: string; scope: string }) };
+  }
+  const u = await app.signUp('Switch');
+  const me = async () => (await app.call('GET', '/me', u.token)).data.connectorReconnect;
+
+  try {
+    // Default (MCP_AS unset, AUTH_MODE=both): exactly as before. Our AS alone, our names, no prompt.
+    assert.deepEqual((await prm()).authorization_servers, [PUBLIC]);
+    assert.deepEqual((await prm()).scopes_supported, ['notes:read', 'notes:write']);
+    assert.match(await challenge(), /scope="notes:read notes:write"/);
+    const meta = await (await fetch(`${app.origin}/.well-known/oauth-authorization-server`)).json();
+    assert.deepEqual(meta.scopes_supported, ['notes:read', 'notes:write', 'notivelo:read', 'notivelo:write'], 'our AS accepts both names');
+    // The core's names at our AS: the consent page and our tokens use ours.
+    const conn = await ownConnection(u);
+    assert.deepEqual(conn.info.scopes, ['notes:read', 'notes:write'], 'notivelo:write asked = notes:write shown');
+    assert.equal(conn.scope, 'notes:read notes:write');
+    assert.deepEqual(await me(), { needed: false, endDate: null, appsUrl: null, connectorUrl: `${PUBLIC}/mcp` });
+    // A read-only nvo_ token still lists the write tools (unchanged), and steps up in our names.
+    const ro = await ownConnection(u, 'notes:read');
+    const roList = (await (await listTools(ro.access_token)).json()).result.tools as { name: string }[];
+    assert.ok(roList.some((t) => t.name === 'create_task'));
+    const up = await mcpCall(ro.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_task', arguments: { workspace_id: u.wsId, title: 'x' } } });
+    assert.equal(up.status, 403);
+    assert.match(up.headers.get('www-authenticate') ?? '', /scope="notes:read notes:write"/);
+
+    // MCP_AS=notivelo is the same as own, also with AUTH_MODE=oidc (independent of the sign-in mode).
+    process.env.MCP_AS = 'notivelo';
+    process.env.AUTH_MODE = 'oidc';
+    assert.deepEqual((await prm()).authorization_servers, [PUBLIC]);
+    assert.equal((await register()).status, 201, 'our /oauth takes new connections whatever AUTH_MODE says');
+    process.env.AUTH_MODE = 'both';
+
+    // MCP_AS=both: the core first, then us; every name; both take new connections.
+    process.env.MCP_AS = 'both';
+    assert.deepEqual((await prm()).authorization_servers, [core.issuer, PUBLIC]);
+    assert.deepEqual((await prm()).scopes_supported, ['notivelo:read', 'notivelo:write', 'notes:read', 'notes:write']);
+    assert.match(await challenge(), /scope="notivelo:read notivelo:write"/);
+    assert.equal((await register()).status, 201);
+    assert.equal((await me()).needed, false, 'no prompt before N2');
+    assert.equal((await me()).appsUrl, `${core.issuer.replace(/\/$/, '')}/account/apps`);
+
+    // MCP_AS=core (N2): the core alone, its names with write up front; no new connections here; old ones refresh; the prompt shows.
+    process.env.MCP_AS = 'core';
+    assert.deepEqual((await prm()).authorization_servers, [core.issuer]);
+    assert.deepEqual((await prm()).scopes_supported, ['notivelo:read', 'notivelo:write']);
+    assert.match(await challenge(), /scope="notivelo:read notivelo:write"/);
+    const reg = await register();
+    assert.equal(reg.status, 410);
+    const regBody = await reg.json();
+    assert.equal(regBody.error, 'invalid_request');
+    assert.match(regBody.error_description, /add it again with http:\/\/localhost:5173\/mcp/);
+    const authz = await fetch(`${app.origin}/oauth/authorize?client_id=${encodeURIComponent(conn.clientId)}&response_type=code`, { redirect: 'manual' });
+    assert.equal(authz.status, 302);
+    assert.equal(authz.headers.get('location'), '/oauth/consent?error=connector_moved');
+    assert.equal((await tok({ grant_type: 'authorization_code', code: 'x', client_id: conn.clientId, redirect_uri: conn.redirect, code_verifier: conn.verifier })).data.error, 'unsupported_grant_type');
+    assert.equal((await listTools(conn.access_token)).status, 200, 'the old access token still works');
+    const refreshed = await tok({ grant_type: 'refresh_token', refresh_token: conn.refresh_token, client_id: conn.clientId });
+    assert.equal(refreshed.status, 200, 'and still refreshes (N3)');
+    assert.equal((await (await fetch(`${app.origin}/.well-known/oauth-authorization-server`)).status), 200, 'AS metadata kept for refreshes');
+    assert.deepEqual(await me(), { needed: true, endDate: null, appsUrl: `${core.issuer.replace(/\/$/, '')}/account/apps`, connectorUrl: `${PUBLIC}/mcp` });
+    const other = await app.signUp('NoConnector');
+    assert.equal((await app.call('GET', '/me', other.token)).data.connectorReconnect.needed, false, 'only people with a live connection made here');
+
+    // An announced date in the future: shown, nothing else changes.
+    process.env.MCP_OAUTH_END_DATE = '2099-01-31';
+    assert.equal((await me()).endDate, '2099-01-31T00:00:00.000Z');
+    assert.equal((await listTools(refreshed.data.access_token)).status, 200);
+
+    // N4: the date has passed. Refresh → invalid_grant, our tokens refused, AS metadata gone; revoke still answers.
+    process.env.MCP_OAUTH_END_DATE = '2020-01-01T00:00:00Z';
+    assert.equal((await listTools(refreshed.data.access_token)).status, 401);
+    const dead = await tok({ grant_type: 'refresh_token', refresh_token: refreshed.data.refresh_token, client_id: conn.clientId });
+    assert.equal(dead.status, 400);
+    assert.equal(dead.data.error, 'invalid_grant');
+    assert.equal((await fetch(`${app.origin}/.well-known/oauth-authorization-server`)).status, 404);
+    assert.deepEqual((await prm()).authorization_servers, [core.issuer], 'the PRM still points at the core');
+    const rv = await fetch(`${app.origin}/oauth/revoke`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refreshed.data.refresh_token, client_id: conn.clientId }) });
+    assert.equal(rv.status, 200);
+    // Core tokens keep working.
+    const acct = core.addAccount({ email: `n4-${crypto.randomUUID().slice(0, 8)}@church.example` });
+    await app.signUp('Later', acct.email);
+    assert.equal((await listTools(core.mcpAccessToken(acct))).status, 200);
+  } finally {
+    delete process.env.MCP_AS;
+    delete process.env.MCP_OAUTH_END_DATE;
+    process.env.AUTH_MODE = 'both';
+  }
+});
+
+test('ADR-082: MCP_AS config checks', async () => {
+  const { checkIdentityConfig } = await import('../server/identity/config.ts');
+  const { checkMcpAsConfig, mcpAs, oauthPhase } = await import('../server/identity/mcpAs.ts');
+  const base = { ...process.env, AUTH_MODE: 'local' } as NodeJS.ProcessEnv;
+  delete base.MCP_AS;
+  delete base.MCP_OAUTH_END_DATE;
+  assert.equal(checkMcpAsConfig(base), null);
+  assert.match(checkIdentityConfig({ ...base, MCP_AS: 'coreish' }) ?? '', /MCP_AS must be own, both or core/);
+  assert.match(checkMcpAsConfig({ ...base, MCP_AS: 'core', OIDC_ISSUER: '', CORE_ISSUER: '', CORE_ISSUER_FILE: '/nonexistent/core-issuer' }) ?? '', /needs CORE_ISSUER/);
+  assert.match(checkMcpAsConfig({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: 'soon' }) ?? '', /MCP_OAUTH_END_DATE must be a date/);
+  assert.match(checkMcpAsConfig({ ...base, MCP_AS: 'both', MCP_OAUTH_END_DATE: '2027-02-01' }) ?? '', /only applies with MCP_AS=core/);
+  assert.equal(checkMcpAsConfig({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: '2027-02-01' }), null);
+  // Legacy: no MCP_AS → derived from AUTH_MODE (and MCP_CORE_AS) as in v1.5.80.
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'local' }), 'own');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'both' }), 'own');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'both', MCP_CORE_AS: '1' }), 'both');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc' }), 'core');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc', MCP_AS: 'own' }), 'own');
+  // The end date counts only with an explicit MCP_AS=core.
+  const past = { MCP_OAUTH_END_DATE: '2020-01-01' };
+  assert.equal(oauthPhase({ ...base, AUTH_MODE: 'oidc', ...past }), 'refresh_only');
+  assert.equal(oauthPhase({ ...base, MCP_AS: 'core', ...past }), 'off');
+  assert.equal(oauthPhase({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: '2099-01-01' }), 'refresh_only');
+  assert.equal(oauthPhase({ ...base, MCP_AS: 'both', ...past }), 'open');
 });

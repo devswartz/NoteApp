@@ -10,6 +10,7 @@ import { DeepLinks } from './components/DeepLinks.tsx';
 import { MentionCatchUp } from './components/sharing/MentionCatchUp.tsx';
 import { AppUpdates } from './components/AppUpdates.tsx';
 import { NewWindowsAppBanner } from './components/NewWindowsAppBanner.tsx';
+import { ConnectorReconnectBanner } from './components/ConnectorReconnect.tsx';
 import { Login } from './pages/Login.tsx';
 import { LegalPage } from './pages/Legal.tsx';
 import { InvitePage, takePendingInvite } from './components/sharing/InvitePage.tsx';
@@ -111,6 +112,7 @@ export function App() {
       {user && <MentionCatchUp />}
       <AppUpdates />
       <NewWindowsAppBanner />
+      {user && <ConnectorReconnectBanner />}
       {user && <ShareDialogHost />}
     </BrowserRouter>
   );

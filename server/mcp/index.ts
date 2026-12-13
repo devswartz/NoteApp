@@ -7,9 +7,13 @@
 //
 // Auth: `Authorization: Bearer <OAuth access token>` issued by the OAuth server (server/oauth/).
 // Missing or invalid → 401 with WWW-Authenticate pointing at the protected-resource metadata.
-// Scopes: notes:read for read tools, notes:write for write tools. A tools/call for a write tool
-// without notes:write → 403 insufficient_scope (so the client can ask the user for more), and each
-// tool checks its scope again itself. Every tool runs as the token's user through server/access.ts.
+// Scopes: notes:read for read tools, notes:write for write tools. The identity core calls them notivelo:read and
+// notivelo:write (ADR-082); both names are the same permission (server/oauth/config.ts parseScopes). A tools/call for a
+// write tool without write → 403 insufficient_scope with a step-up challenge in the names of the server that issued
+// the token (so the client can ask the user for more), and each tool checks its scope again itself. A core token
+// without write doesn't see the write tools in tools/list (ADR-082 §7: a SHOULD; our own tokens list them as before).
+// Every tool runs as the token's user through server/access.ts. Each tools/call is logged with the audit fields of
+// core-v1.12 design §7.6 (who, which client, which tool, outcome, duration), never its arguments or results.
 // Deletes: only tasks (delete_task, turn_into_note; both to Trash, restore_task brings them back) and Flow nodes/relationships (./flowTools.ts), never pages,
 // sections, notebooks or Flow graphs.
 //
@@ -21,9 +25,10 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { buildWwwAuthenticate, verifyAccessToken } from '../oauth/verify.ts';
-import { verifyMcpToken } from '../identity/mcpResource.ts';
-import { originFor } from '../oauth/config.ts';
+import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { buildWwwAuthenticate } from '../oauth/verify.ts';
+import { isRefusal, verifyMcpToken, type McpAuth, type McpRefusal } from '../identity/mcpResource.ts';
+import { canonicalScope, originFor, scopeNames } from '../oauth/config.ts';
 import { getUser } from '../auth.ts';
 import { HttpError } from '../http.ts';
 import { takeMcp } from '../ratelimit.ts';
@@ -36,7 +41,9 @@ import type { McpCtx } from './tools.ts';
 import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, RawResult, registerFlowTools } from './flowTools.ts';
 
 type Scope = 'notes:read' | 'notes:write';
-type Verifier = typeof verifyAccessToken;
+type Verifier = (token: string) => Promise<McpAuth | McpRefusal | null>;
+/** Which server's scope names to use in hints: the one that issued the token. */
+type ScopeStyle = 'notivelo' | 'core';
 
 // Our own tokens (server/oauth/) and, with the Universal Core on, core-issued JWTs (server/identity/mcpResource.ts).
 let verify: Verifier = verifyMcpToken;
@@ -45,7 +52,7 @@ export function setMcpTokenVerifier(fn: Verifier | undefined) {
   verify = fn ?? verifyMcpToken;
 }
 
-/** Tools that change something: they need notes:write. Everything else needs notes:read. */
+/** Tools that change something: they need notes:write (notivelo:write). Everything else needs notes:read. */
 export const WRITE_TOOLS = new Set<string>(['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS]);
 
 const UNTRUSTED =
@@ -79,27 +86,65 @@ function calledTools(body: unknown): string[] {
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 1) }] });
 const fail = (message: string): CallToolResult => ({ content: [{ type: 'text', text: message }], isError: true });
 
-function buildServer(ctx: McpCtx, scopes: Set<Scope>, tokenKey: string): McpServer {
+/** Audit fields of one tools/call (core-v1.12 design §7.6). Never arguments, results, content or tokens. */
+function audit(a: Authed, tool: string, outcome: 'success' | 'denied' | 'error', started: number, errorCode?: string) {
+  log.info('mcp tool', {
+    action: 'mcp.tool_called',
+    tool,
+    access: WRITE_TOOLS.has(tool) ? 'write' : 'read',
+    userId: a.ctx.userId,
+    clientId: a.ctx.clientId,
+    clientName: a.ctx.clientName,
+    clientVerified: a.clientVerified,
+    issuer: a.style,
+    outcome,
+    ...(errorCode ? { errorCode } : {}),
+    durationMs: Date.now() - started,
+  });
+}
+
+function buildServer(a: Authed): McpServer {
+  const { ctx, scopes, tokenKey, style } = a;
   const server = new McpServer({ name: APP_SLUG, title: APP_NAME, version: VERSION }, { instructions: INSTRUCTIONS });
 
-  /** Run a tool: scope check, write rate limit, errors as tool errors (never the stack). */
+  // Keep every tool's handle, so write tools can be hidden from a read-only core token (below).
+  const handles = new Map<string, RegisteredTool>();
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: never, cb: never) => {
+    const tool = register(name, config, cb);
+    handles.set(name, tool);
+    return tool;
+  }) as unknown as typeof server.registerTool;
+
+  /** Run a tool: scope check, write rate limit, errors as tool errors (never the stack), one audit line. */
   const run =
     <A>(name: string, fn: (args: A) => unknown | Promise<unknown>) =>
     async (args: A): Promise<CallToolResult> => {
+      const started = Date.now();
       const write = WRITE_TOOLS.has(name);
       const need: Scope = write ? 'notes:write' : 'notes:read';
-      if (!scopes.has(need)) return fail(`This app was not given ${write ? 'permission to change' : 'access to'} your notes (it needs the ${need} scope).`);
+      if (!scopes.has(need)) {
+        audit(a, name, 'denied', started, 'insufficient_scope');
+        return fail(`This app was not given ${write ? 'permission to change' : 'access to'} your notes (it needs the ${scopeNames([need], style)[0]} scope).`);
+      }
       if (write) {
         const wait = takeMcp(ctx.userId, tokenKey, true);
-        if (wait) return fail(`Too many changes in a short time. Try again in ${wait} seconds.`);
+        if (wait) {
+          audit(a, name, 'denied', started, 'rate_limited');
+          return fail(`Too many changes in a short time. Try again in ${wait} seconds.`);
+        }
       }
       try {
         const out = await fn(args);
-        log.info('mcp tool', { tool: name, userId: ctx.userId, clientId: ctx.clientId });
+        audit(a, name, 'success', started);
         // A tool that builds its own content (flow_snapshot: an image) returns it as is.
         return out instanceof RawResult ? out.result : ok(out);
       } catch (err) {
-        if (err instanceof HttpError) return fail(err.message);
+        if (err instanceof HttpError) {
+          audit(a, name, 'error', started, `http_${err.status}`);
+          return fail(err.message);
+        }
+        audit(a, name, 'error', started, 'internal');
         log.error('mcp tool failed', { tool: name, userId: ctx.userId, clientId: ctx.clientId, err });
         return fail(`Something went wrong in ${APP_NAME}. Try again later.`);
       }
@@ -481,6 +526,10 @@ function buildServer(ctx: McpCtx, scopes: Set<Scope>, tokenKey: string): McpServ
 
   // ── Notivelo Flow (architecture graphs) ──
   registerFlowTools(server, ctx, run);
+  server.registerTool = register as typeof server.registerTool;
+  // ADR-082 §7 (a SHOULD): a core token without write doesn't list the write tools; calling one still gets the 403
+  // step-up before the server runs (mcpRoutes below). Our own tokens list every tool, as before.
+  if (style === 'core' && !scopes.has('notes:write')) for (const name of WRITE_TOOLS) handles.get(name)?.disable();
   return server;
 }
 
@@ -505,6 +554,8 @@ interface Authed {
   ctx: McpCtx;
   scopes: Set<Scope>;
   tokenKey: string;
+  style: ScopeStyle;
+  clientVerified: boolean;
 }
 
 /** Bearer token → user and scopes (res.locals.mcp), before the body is read. */
@@ -512,17 +563,25 @@ mcpRoutes.use(async (req, res, next) => {
   const header = req.headers.authorization;
   const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!token) return unauthorized(req, res, false);
-  let auth: Awaited<ReturnType<Verifier>>;
+  let result: Awaited<ReturnType<Verifier>>;
   try {
-    auth = await verify(token);
+    result = await verify(token);
   } catch (err) {
     log.error('mcp token check failed', { err });
-    auth = null;
+    result = null;
   }
+  if (isRefusal(result)) {
+    // A valid core sign-in without a Notivelo account linked to it (core-v1.12 design §5 N1-pre).
+    const msg = `No ${APP_NAME} account is linked to the account you signed in with. Open ${APP_NAME} and sign in once with that account, then connect again.`;
+    res.setHeader('WWW-Authenticate', buildWwwAuthenticate(originFor(req), { error: 'invalid_token', description: msg }));
+    return rpcError(res, 401, msg);
+  }
+  const auth = result;
   const user = auth ? await getUser(auth.userId) : null;
   if (!auth || !user) return unauthorized(req, res, true);
   if (!user.emailVerified) return rpcError(res, 403, `Confirm your email address in ${APP_NAME} first`);
-  const scopes = new Set<Scope>(auth.scopes.filter((s): s is Scope => s === 'notes:read' || s === 'notes:write'));
+  // Either server's names (notivelo:* from the core, notes:* from ours) → ours.
+  const scopes = new Set<Scope>((auth.scopes as readonly string[]).map(canonicalScope).filter((s): s is Scope => s !== null));
   if (!scopes.size) return unauthorized(req, res, true);
   // The token itself is never kept: its hash keys the per-token rate limit.
   const tokenKey = crypto.createHash('sha256').update(token).digest('base64url').slice(0, 32);
@@ -531,7 +590,13 @@ mcpRoutes.use(async (req, res, next) => {
     res.setHeader('Retry-After', String(wait));
     return rpcError(res, 429, `Too many requests. Try again in ${wait} seconds.`);
   }
-  res.locals.mcp = { ctx: { userId: user.id, clientId: auth.clientId, clientName: auth.clientName }, scopes, tokenKey } satisfies Authed;
+  res.locals.mcp = {
+    ctx: { userId: user.id, clientId: auth.clientId, clientName: auth.clientName },
+    scopes,
+    tokenKey,
+    style: auth.source === 'core' ? 'core' : 'notivelo',
+    clientVerified: auth.clientVerified === true,
+  } satisfies Authed;
   next();
 });
 
@@ -539,7 +604,8 @@ mcpRoutes.use(async (req, res, next) => {
 mcpRoutes.use(express.json({ limit: '1mb' }));
 
 mcpRoutes.all('/', async (req, res) => {
-  const { ctx, scopes, tokenKey } = res.locals.mcp as Authed;
+  const authed = res.locals.mcp as Authed;
+  const { ctx, scopes, style } = authed;
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return rpcError(res, 405, 'Method not allowed: this server is stateless, POST JSON-RPC messages to it', -32000);
@@ -549,17 +615,20 @@ mcpRoutes.all('/', async (req, res) => {
     .map((name): Scope => (WRITE_TOOLS.has(name) ? 'notes:write' : 'notes:read'))
     .find((need) => !scopes.has(need));
   if (missing) {
-    const wanted = [...new Set<Scope>([...scopes, missing])].sort().join(' ');
+    // In the issuer's names: a core token steps up to "notivelo:read notivelo:write" (design §7.4), ours to notes:*.
+    const wanted = scopeNames([...scopes, missing], style).join(' ');
     res.setHeader('WWW-Authenticate', buildWwwAuthenticate(originFor(req), { error: 'insufficient_scope', scope: wanted }));
+    const name = scopeNames([missing], style)[0];
+    for (const tool of calledTools(req.body)) audit(authed, tool, 'denied', Date.now(), 'insufficient_scope');
     return rpcError(
       res,
       403,
       missing === 'notes:write'
-        ? 'This app may only read your notes. To let it make changes, reconnect it and allow editing (the notes:write scope).'
-        : 'This app was not given access to read your notes (the notes:read scope).',
+        ? `This app may only read your notes. To let it make changes, reconnect it and allow editing (the ${name} scope).`
+        : `This app was not given access to read your notes (the ${name} scope).`,
     );
   }
-  const server = buildServer(ctx, scopes, tokenKey);
+  const server = buildServer(authed);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();

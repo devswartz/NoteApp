@@ -175,6 +175,10 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
   `nvo_at_` tokens. In `oidc` mode the metadata names only the core and our AS takes no new connections
   (register/authorize 404), but connections made with it before the switch keep working and refreshing
   until unused for 30 days (no forced disconnects, §9).
+  **Superseded for AI connectors (2026-12-13, ADR-082):** which AS `/mcp` lists is now the separate `MCP_AS` switch
+  (`own|both|core`), the core's scope names `notivelo:*` are accepted as aliases of `notes:*`, and our `/oauth` stops
+  on an announced date (`MCP_OAUTH_END_DATE`), which disconnects every connection made with it. See
+  [adr-082-notivelo.md](adr-082-notivelo.md); its §2 table lists the old `AUTH_MODE`-only behaviour as the default.
 * Rollback: the runtime flag back to `both` (or `local`) brings our AS back at once; connections made
   through the core keep working in every mode.
 
@@ -306,6 +310,9 @@ OIDC_PROVIDER_NAME="Notivelo account"
 # The core's app API; default <CORE_ISSUER>/v1:
 # CORE_API_URL=https://id-preprod.devswartz.com/v1
 CORE_WEBHOOK_SECRET=
+# AUTH_MODE=oidc only: the core's hosted reset page the web links to (§6 "oidc-only sign-in pages").
+# Default <CORE_ISSUER>/recover; off = no link.
+# CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -483,6 +490,35 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
   API calls in cookie mode send no `Authorization`, `credentials: 'same-origin'`.
 * Sign out: `POST /api/auth/oidc/logout`, then navigate to the returned end-session URL.
 * `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
+
+#### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)
+
+With passwords off, the pages that used to hold a password form no longer end in a bare heading
+(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`). Core team answer
+(core-v1.11, 2026-12-13): the hosted `/signup` takes no `return_to` (only an OIDC `interaction` uid) and a bare
+`/signup` creates no SSO session, so the web never links it. Sign-up instead **starts the normal OIDC authorization**;
+the user picks "Create an account" on the core's login page and comes back signed in. No email is prefilled
+(`/signup` ignores `login_hint`/`email`; `login_hint` stays on the authorize request, where it is harmless).
+`/recover` has no return parameter: after a reset the user signs in again.
+
+* `/login?mode=register`: one primary button, "Create your Notivelo account", which starts the same core sign-in as the
+  sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
+  on the next page they choose "Create an account".
+* The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* `/login?mode=forgot` explains that passwords are managed at the core and that after resetting they come back here and
+  sign in; it links to the reset page, `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default
+  `<CORE_ISSUER>/recover`), with "Sign in with …" as the second action.
+* `CORE_PASSWORD_RESET_URL` set to `off`, `none`, `-` or empty (or not an absolute https URI) drops the link; the page
+  then offers "Sign in with …" only. The field appears in `/auth/config` only in AUTH_MODE=oidc. There is no
+  `CORE_SIGNUP_URL` / `signupUrl` any more.
+* App shells whose page isn't served by the server (old Tauri apps and the `.dmg`, the Capacitor Android APK and
+  old iOS app) can't use the core's cookie sign-in. They used to show an empty card; with a bundle from this
+  change on they say "Sign-in has moved to your <name>. Update the Notivelo app to continue." and link to the
+  download page (`DOWNLOADS_URL`). Copies installed before keep their old bundle and still show the empty card.
+* Old builds that still post a password get 403 `local_auth_disabled` (code unchanged, newer native builds act
+  on it) with the sentence "Update the Notivelo app, then sign in with your <name>."
+* Tests: `tests/core-auth.test.ts` ("oidc-only sign-in pages"), `tests/login-view.test.ts`,
+  `tests/e2e/76-oidc-signin.spec.ts`.
 
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 

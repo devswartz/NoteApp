@@ -76,14 +76,19 @@ export interface MockCoreOptions {
 }
 
 export const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
-const MCP_SCOPES = ['notes:read', 'notes:write'];
+/** The core's connector scopes for Notivelo (core-v1.12 design §3.2); `notes:*` are permanent aliases (ADR-082 §4). */
+const MCP_SCOPES = ['notivelo:read', 'notivelo:write'];
+const MCP_SCOPE_ALIAS: Record<string, string> = { 'notes:read': 'notivelo:read', 'notes:write': 'notivelo:write', 'notivelo:read': 'notivelo:read', 'notivelo:write': 'notivelo:write' };
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//;
 
-/** Connector scope rules (contract §8.1): unknown ignored, none → notes:read, notes:write implies notes:read. */
+/**
+ * Connector scope rules (design §3.2): the old names map to the new ones, unknown ignored, none → notivelo:read,
+ * notivelo:write implies notivelo:read. Tokens carry only the new names.
+ */
 export function expandMcpScope(scope: string | undefined | null): string {
-  const asked = new Set((scope ?? '').split(/\s+/).filter((s) => MCP_SCOPES.includes(s)));
-  if (asked.has('notes:write')) asked.add('notes:read');
-  if (!asked.size) asked.add('notes:read');
+  const asked = new Set((scope ?? '').split(/\s+/).map((s) => MCP_SCOPE_ALIAS[s]).filter(Boolean));
+  if (asked.has('notivelo:write')) asked.add('notivelo:read');
+  if (!asked.size) asked.add('notivelo:read');
   return MCP_SCOPES.filter((s) => asked.has(s)).join(' ');
 }
 
@@ -428,9 +433,18 @@ export async function startMockCore(opts: MockCoreOptions) {
     return accessToken(a, { ...org });
   }
 
-  /** An MCP connector token (contract §3): aud <app>/mcp, no sid, no email. */
-  function mcpAccessToken(a: MockAccount, scope = 'notes:read notes:write', clientId = 'https://claude.ai/oauth/mcp-client-metadata') {
-    return sign({ sub: a.sub, aud: mcpResource, client_id: clientId, scope }, { typ: 'at+jwt', expiresIn: ttl.mcp });
+  /**
+   * An MCP connector token (design §3.3): aud <app>/mcp, no sid, no email. `extra` adds or overrides claims (e.g.
+   * client_name, or a forged aud); `typ` overrides the header (null: none) for the strict-validation tests.
+   */
+  function mcpAccessToken(
+    a: MockAccount,
+    scope = 'notivelo:read notivelo:write',
+    clientId = 'https://claude.ai/oauth/mcp-client-metadata',
+    extra: Record<string, unknown> = {},
+    typ: string | null = 'at+jwt',
+  ) {
+    return sign({ sub: a.sub, aud: mcpResource, client_id: clientId, scope, ...extra }, { ...(typ ? { typ } : {}), expiresIn: ttl.mcp });
   }
 
   /** `Core-Signature` for `body`: one v1 per secret (the core sends `v1=<new>,v1=<old>` while rotating). */
