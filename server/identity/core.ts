@@ -9,7 +9,7 @@ import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
-import { alert, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
+import { alert, coreServiceAuth, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
 import { workspaceAuthority } from './authority.ts';
 
 export interface Discovery {
@@ -359,11 +359,14 @@ export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<s
 /**
  * The token for /v1: the notivelo-core key (private_key_jwt) when its file is readable, else the legacy
  * client_secret_basic token of the web client (installs that never provisioned the key).
+ * CORE_SERVICE_AUTH=private_key_jwt: always the key, in every WORKSPACE_AUTHORITY (no legacy fallback).
  */
 export function apiToken(s: OidcSettings): Promise<string> {
   // WORKSPACE_AUTHORITY=local keeps today's client_secret_basic token even once the key file is provisioned (the
-  // cutover installs it before the flag moves), so local stays exactly as before.
-  if (workspaceAuthority() === 'local' || !serviceKeyAvailable()) return serviceToken(s);
+  // cutover installs it before the flag moves), so local stays exactly as before, unless CORE_SERVICE_AUTH says
+  // otherwise (a core that refuses client_credentials on the web client).
+  const forceKey = coreServiceAuth() === 'private_key_jwt';
+  if (!forceKey && (workspaceAuthority() === 'local' || !serviceKeyAvailable())) return serviceToken(s);
   return serviceKeyToken(
     s,
     async () => (await getDiscovery(s)).token_endpoint,

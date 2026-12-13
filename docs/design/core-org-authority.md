@@ -90,6 +90,10 @@ App roles are never read. A closing or closed org caps every role at `viewer` (r
   `exp`; concurrent callers share one request. A `401` from `/v1` gets one new token and one retry; a second `401`
   fails closed and raises `core_api_unauthorized`. A refused token request raises `core_service_token_refused`.
   Without a readable key file the old `client_secret_basic` token is used (today's behaviour for `local`).
+  `CORE_SERVICE_AUTH=private_key_jwt` uses the notivelo-core token for every `/v1` call in **every** mode, `local`
+  included, with no fallback: for a core that refuses `client_credentials` on the web client (core-v1.13, e.g. the
+  staging core). Without it, `local` there cannot link a core-only account at its first `/mcp` call
+  (`GET /v1/accounts/{sub}`) and the `?sub=` sign-in sync fails (logged, sign-in still works).
 
 ### Webhooks (spec §3, contract §6.1, §14.2)
 
@@ -281,6 +285,7 @@ A native write at the core reaches the server through the webhook inbox and the 
 | Service client private key | `CORE_SERVICE_KEY_FILE`, default `/etc/notivelo/notivelo-core.key` (PKCS#8 PEM, EC P-256, readable by uid 1000) | made by `scripts/core-key-gen.mjs`; never logged |
 | Key id | `CORE_SERVICE_KEY_ID`, default `notivelo-core-2026-12` | the `kid` registered in the core's `appKeys` |
 | Client id | `CORE_SERVICE_KEY_CLIENT_ID`, default `notivelo-core` | |
+| Service auth switch | `CORE_SERVICE_AUTH`: unset/`auto` (key in shadow/core, legacy web-client token in local) or `private_key_jwt` (key in every mode) | with `private_key_jwt` and `CORE_API_URL` on, an unreadable key refuses start-up in production |
 | Scopes | `CORE_SERVICE_SCOPES` (default `core:orgs.read core:members.read`), `CORE_ORGS_WRITE=1` adds `core:orgs.write` | ask for write only once UPB granted it |
 | Webhook secret | `CORE_WEBHOOK_SECRET_FILE`, default `/etc/notivelo/core_webhook_secret`; also read: the same path + `.next` and + `_previous` | 64 lower-case hex characters, uid 1000, mode 0600; re-read within 5 s. `CORE_WEBHOOK_SECRET` (env) still accepted (legacy) |
 | Webhook URL (at the core) | `https://<app origin>/api/core/webhooks` | |

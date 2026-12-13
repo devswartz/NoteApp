@@ -73,6 +73,11 @@ export interface MockCoreOptions {
   serviceClientId?: string;
   /** GET /v1/memberships?sub= for an unknown sub answers 200 with an empty list (contract §3.2) instead of 404. */
   unknownSubEmpty?: boolean;
+  /**
+   * False: the web client may not use client_credentials (core-v1.13, e.g. the staging core: service tokens need
+   * private_key_jwt, so only `notivelo-core` gets one). Default true (the legacy service token).
+   */
+  webClientCredentials?: boolean;
 }
 
 export const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
@@ -119,6 +124,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const ttl = { web: 300, native: 900, mcp: 900 };
   /** Calls to /v1 (tests count them). */
   const apiCalls: string[] = [];
+  /** The client_id of the token behind each accepted /v1 call, in order (which service client was used). */
+  const apiClients: string[] = [];
   /** POSTs to /token (any grant; tests count refreshes). */
   const tokenCalls = { count: 0 };
 
@@ -136,7 +143,7 @@ export async function startMockCore(opts: MockCoreOptions) {
         redirect_uris: [`${opts.appOrigin}/auth/callback`],
         post_logout_redirect_uris: [`${opts.appOrigin}/login`],
         // client_credentials: the same client is our service client for /v1 (contract §5).
-        grant_types: ['authorization_code', 'refresh_token', 'client_credentials'],
+        grant_types: ['authorization_code', 'refresh_token', ...(opts.webClientCredentials === false ? [] : ['client_credentials'])],
         response_types: ['code'],
         token_endpoint_auth_method: 'client_secret_basic',
         id_token_signed_response_alg: 'ES256',
@@ -326,6 +333,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     }
     apiCalls.push(`${req.method} ${url.pathname}${url.search}`.replace(/^GET /, ''));
     const clientId = String(claims.client_id ?? '');
+    apiClients.push(clientId);
     const sub = String(claims.sub ?? '');
     const caller = { clientId, sub, scopes: String(claims.scope ?? '').split(/\s+/).filter(Boolean), user: !!sub && sub !== clientId && String(claims.scope ?? '').split(' ').includes('core:orgs.manage') };
     if (await directory.handle(req, res, url, caller)) return;
@@ -499,6 +507,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     ttl,
     accounts,
     apiCalls,
+    apiClients,
     tokenCalls,
     addAccount,
     setMembership,

@@ -494,3 +494,119 @@ test('ADR-082: MCP_AS config checks', async () => {
   assert.equal(oauthPhase({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: '2099-01-01' }), 'refresh_only');
   assert.equal(oauthPhase({ ...base, MCP_AS: 'both', ...past }), 'open');
 });
+
+// ───────── core-v1.12 connector tokens, exactly as the core issues them (Church Platform a3681f9f, @core/auth-rp 0.5.0) ─────────
+//
+// Header {alg: ES256, typ: "at+jwt"} (+ kid); claims EXACTLY iss, sub (account UUID ≠ client_id), aud (one string =
+// the MCP URL), client_id, client_name, client_verified, scope (always), iat, exp (iat + 900), jti, acr, amr, auth_time.
+// No sid, org, email or name.
+
+/** A connector token with exactly the core-v1.12 header and claim set; `patch` overrides (undefined removes) claims. */
+function v112Token(acct: { sub: string }, patch: Record<string, unknown> = {}, typ: string | null = 'at+jwt') {
+  const iat = Math.floor(Date.now() / 1000);
+  const claims: Record<string, unknown> = {
+    iss: core.issuer,
+    sub: acct.sub,
+    aud: core.mcpResource,
+    client_id: 'https://claude.ai/oauth/mcp-client-metadata',
+    client_name: 'Claude',
+    client_verified: true,
+    scope: 'notivelo:read notivelo:write',
+    iat,
+    exp: iat + 900,
+    jti: crypto.randomUUID(),
+    acr: 'aal1',
+    amr: ['pwd'],
+    auth_time: iat - 30,
+    ...patch,
+  };
+  // Keys set to undefined stay in the object so they override core.sign's own iat/jti defaults; JSON drops them.
+  return core.sign(claims, typ ? { typ } : {});
+}
+
+test('core-v1.12: a connector token with exactly the core claim set is accepted; client_name and client_verified are read', async () => {
+  const acct = core.addAccount({ email: `v112-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const u = await app.signUp('Vee', acct.email);
+  const token = v112Token(acct);
+  // The token really has that shape (the fixture adds nothing beyond kid).
+  const [h, p] = token.split('.').slice(0, 2).map((x) => JSON.parse(Buffer.from(x, 'base64url').toString()));
+  assert.deepEqual({ alg: h.alg, typ: h.typ }, { alg: 'ES256', typ: 'at+jwt' });
+  assert.deepEqual(Object.keys(p).sort(), ['acr', 'amr', 'aud', 'auth_time', 'client_id', 'client_name', 'client_verified', 'exp', 'iat', 'iss', 'jti', 'scope', 'sub']);
+  assert.equal(p.exp - p.iat, 900);
+  assert.equal(typeof p.aud, 'string');
+
+  assert.equal((await listTools(token)).status, 200, 'the exact v1.12 token works at /mcp');
+  const { verifyMcpToken } = await import('../server/identity/mcpResource.ts');
+  const auth = await verifyMcpToken(token);
+  assert.ok(auth && !('refused' in auth));
+  assert.equal(auth.userId, u.user.id);
+  assert.equal(auth.source, 'core');
+  assert.equal(auth.clientId, 'https://claude.ai/oauth/mcp-client-metadata');
+  assert.equal(auth.clientName, 'Claude');
+  assert.equal(auth.clientVerified, true);
+  assert.deepEqual([...auth.scopes].sort(), ['notes:read', 'notes:write']);
+  const unverified = await verifyMcpToken(v112Token(acct, { client_name: 'Some Tool', client_verified: false, scope: 'notivelo:read' }));
+  assert.ok(unverified && !('refused' in unverified));
+  assert.equal(unverified.clientName, 'Some Tool');
+  assert.equal(unverified.clientVerified, false);
+  assert.deepEqual(unverified.scopes, ['notes:read']);
+
+  // Activity names the client from client_name (a write with the exact token).
+  const sectionId = (await app.call('GET', `/workspaces/${u.wsId}/tree`, u.token)).data.sections[0].id as string;
+  const w = await mcpCall(v112Token(acct, { client_name: 'ChatGPT', client_id: 'https://chatgpt.com/oauth/client.json' }), {
+    jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_page', arguments: { section_id: sectionId, title: 'v112 write' } },
+  });
+  assert.equal(w.status, 200);
+  assert.ok(!(await w.json()).result.isError);
+  const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as { summary: string }[];
+  assert.ok(feed.some((a) => a.summary === 'created page “v112 write” via ChatGPT'), JSON.stringify(feed.map((a) => a.summary)));
+});
+
+test('core-v1.12: extra claims do not break the check; missing scope/jti/aud, a wrong aud or typ, or sub = client_id are refused', async () => {
+  const acct = core.addAccount({ email: `v112x-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  await app.signUp('Vex', acct.email);
+  const ok: Record<string, string> = {
+    'unknown extra claims': v112Token(acct, { cnf: { jkt: 'abc' }, ver: 2, x_future: 'y' }),
+    'sid/org present anyway': v112Token(acct, { sid: 's-1', org: crypto.randomUUID() }),
+    'no client_name / client_verified': v112Token(acct, { client_name: undefined, client_verified: undefined }),
+    'no acr/amr/auth_time': v112Token(acct, { acr: undefined, amr: undefined, auth_time: undefined }),
+    'typ application/at+jwt': v112Token(acct, {}, 'application/at+jwt'),
+  };
+  for (const [why, token] of Object.entries(ok)) assert.equal((await listTools(token)).status, 200, why);
+
+  const bad: Record<string, string> = {
+    'missing scope': v112Token(acct, { scope: undefined }),
+    'empty scope': v112Token(acct, { scope: '' }),
+    'missing jti': v112Token(acct, { jti: undefined }),
+    'missing aud': v112Token(acct, { aud: undefined }),
+    'aud of another environment': v112Token(acct, { aud: 'https://staging.notiveloapp.com/mcp' }),
+    'aud of prod': v112Token(acct, { aud: 'https://app.notiveloapp.com/mcp' }),
+    'aud with a trailing slash': v112Token(acct, { aud: `${core.mcpResource}/` }),
+    'typ JWT': v112Token(acct, {}, 'JWT'),
+    'typ logout+jwt': v112Token(acct, {}, 'logout+jwt'),
+    'no typ': v112Token(acct, {}, null),
+    'sub = client_id': v112Token(acct, { client_id: acct.sub }),
+    'sub not a UUID': v112Token(acct, { sub: 'client-abc' }),
+    'missing client_id': v112Token(acct, { client_id: undefined }),
+    expired: v112Token(acct, { iat: Math.floor(Date.now() / 1000) - 2000, exp: Math.floor(Date.now() / 1000) - 1100 }),
+  };
+  for (const [why, token] of Object.entries(bad)) {
+    const r = await listTools(token);
+    assert.equal(r.status, 401, why);
+    assert.match(r.headers.get('www-authenticate') ?? '', /error="invalid_token"/, why);
+  }
+});
+
+test('core-v1.12: the expected aud is MCP_RESOURCE, else <PUBLIC_URL>/mcp, per environment', async () => {
+  const { oidcSettings } = await import('../server/identity/config.ts');
+  const base = { CORE_ISSUER: 'https://accounts.example.org' } as NodeJS.ProcessEnv;
+  assert.equal(oidcSettings({ ...base, PUBLIC_URL: 'https://app.notiveloapp.com' })!.mcpResource, 'https://app.notiveloapp.com/mcp');
+  assert.equal(oidcSettings({ ...base, PUBLIC_URL: 'https://staging.notiveloapp.com/' })!.mcpResource, 'https://staging.notiveloapp.com/mcp');
+  assert.equal(
+    oidcSettings({ ...base, PUBLIC_URL: 'https://notivelo-staging.internal', MCP_RESOURCE: 'https://staging.notiveloapp.com/mcp' })!.mcpResource,
+    'https://staging.notiveloapp.com/mcp',
+    'MCP_RESOURCE wins over PUBLIC_URL',
+  );
+  // The running test server derives it the same way (PUBLIC_URL http://localhost:5173 → the mock core's resource).
+  assert.equal(oidcSettings()!.mcpResource, core.mcpResource);
+});
