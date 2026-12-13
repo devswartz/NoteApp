@@ -234,7 +234,7 @@ struct TaskViewHeader: View {
     private var modified: Bool {
         let saved = shell.views.view(shell.views.openedId)
         let chips = saved?.sharedWorkspaceId == nil && shell.tv.chipsChanged
-        return model.dirty || chips
+        return model.dirty || chips || shell.tv.presentationChanged
     }
 
     private func titleText(_ saved: SavedViewInfo?) -> String { saved?.name ?? list.title }
@@ -772,7 +772,7 @@ struct TaskActionMenu: View {
             if let saved {
                 let can = model.canManage(saved, session)
                 MenuItem(palette: p, title: can ? "Save \u{201C}\(saved.name)\u{201D}" : "Only the owner can save \u{201C}\(saved.name)\u{201D}", icon: "bookmark",
-                         disabled: !can || (!shell.tv.dirty && !shell.tv.chipsChanged)) {
+                         disabled: !can || !shell.tv.savedViewChanged) {
                     close()
                     model.saveOpen(saved, shell, session)
                 }

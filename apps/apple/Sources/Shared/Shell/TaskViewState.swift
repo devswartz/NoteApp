@@ -279,9 +279,18 @@ final class TaskViewState {
     func resetView() {
         if let ws = savedWorkspaces { workspaces = ws }
         let keepOrder = order
+        // A built-in view keeps list or calendar (only a saved view stores it).
+        let show = (presentation, calMonth)
         opened.apply(to: self)
+        if savedWorkspaces == nil && prevWorkspaces == nil { (presentation, calMonth) = show }
         if order.isEmpty { order = keepOrder }
     }
+
+    /// List or calendar (or week or month) differs from how the view opened: "modified" on a saved view only.
+    var presentationChanged: Bool { !ViewQuery(self).samePresentation(opened) }
+
+    /// The open saved view differs from what is stored: its setup, its chips, list or calendar.
+    var savedViewChanged: Bool { dirty || chipsChanged || presentationChanged }
 
     /// The open view was saved: what is on screen is now what it opens with (`workspaces`: its scope now).
     func savedNow(workspaces: Set<String>?) {
