@@ -62,6 +62,8 @@ function parseArgs(argv: string[]): { cmd: string; one: Map<string, string>; man
     if (MULTI.has(name)) many.set(name, [...(many.get(name) ?? []), v]);
     else one.set(name, v);
   }
+  // A repeatable option given exactly once is also a single value (load-mapping reads --receipt as one file; summary takes several).
+  for (const [name, vals] of many) if (vals.length === 1) one.set(name, vals[0]);
   return { cmd: cmd ?? '', one, many, flags };
 }
 
