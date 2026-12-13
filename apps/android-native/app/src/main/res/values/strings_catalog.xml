@@ -13,6 +13,34 @@
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
+    <string name="apple_tasks_bulk_notChanged">%1$s not changed</string>
+    <string name="apple_tasks_bulk_tagMissing">%1$s skipped: no tag named %2$s in their workspace</string>
+    <string name="apple_tasks_calendar_dropHint" formatted="false">Drop a task here to clear its date.</string>
+    <string name="apple_tasks_calendar_goToday" formatted="false">Go to today</string>
+    <string name="apple_tasks_calendar_hintMonth" formatted="false">Tap a day to see its tasks.</string>
+    <string name="apple_tasks_calendar_hintPad" formatted="false">Drag tasks between days to reschedule. Double-tap a day to add a task.</string>
+    <string name="apple_tasks_calendar_hintPointer" formatted="false">Drag tasks between days to reschedule. Double-click a day to add a task.</string>
+    <string name="apple_tasks_calendar_hintTouch" formatted="false">Tap a day to add a task. Tap a task to change its date.</string>
+    <string name="apple_tasks_calendar_month" formatted="false">Month</string>
+    <string name="apple_tasks_calendar_navigate" formatted="false">Navigate</string>
+    <string name="apple_tasks_calendar_span" formatted="false">Week or month</string>
+    <string name="apple_tasks_calendar_today" formatted="false">Today</string>
+    <string name="apple_tasks_calendar_trayLabel" formatted="false">Tasks without a date</string>
+    <string name="apple_tasks_calendar_untitled" formatted="false">Untitled</string>
+    <string name="apple_tasks_calendar_week" formatted="false">Week</string>
+    <string name="apple_tasks_presentation_calendarHint" formatted="false">Show these tasks on a calendar (⇧⌘C)</string>
+    <string name="apple_tasks_presentation_command" formatted="false">Show Tasks as a Calendar or a List</string>
+    <string name="apple_tasks_presentation_showCalendar" formatted="false">Show as a calendar</string>
+    <string name="apple_tasks_presentation_showList" formatted="false">Show as a list</string>
+    <string name="apple_tasks_views_empty" formatted="false">No saved views yet. Filter any view, then Save.</string>
+    <string name="apple_tasks_views_onlyYou" formatted="false">Only you see this view</string>
+    <string name="apple_tasks_views_rename" formatted="false">Rename…</string>
+    <string name="apple_tasks_views_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces, then Save.</string>
+    <string name="apple_tasks_views_share" formatted="false">Share</string>
+    <string name="apple_tasks_views_shareIn">Share with everyone in %1$s</string>
+    <string name="apple_tasks_views_shareTitle" formatted="false">Share this view?</string>
+    <string name="apple_tasks_views_sharedWith">Shared with everyone in %1$s</string>
+    <string name="apple_tasks_workspaces_menu" formatted="false">Workspaces</string>
     <string name="ax_checklistItem" formatted="false">Checklist item</string>
     <string name="ax_due">due %1$s</string>
     <string name="ax_file">File: %1$s</string>
@@ -295,6 +323,10 @@
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
     <string name="tasks_addTask" formatted="false">Add task</string>
     <string name="tasks_assignee" formatted="false">Assignee</string>
+    <string name="tasks_bulk_notMember">Not in %1$s</string>
+    <string name="tasks_bulk_skippedViewOnly">%1$s not changed: view only</string>
+    <string name="tasks_bulk_teamMissing">%1$s skipped: no team named %2$s in their workspace</string>
+    <string name="tasks_calendar_undated" formatted="false">No date</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
     <string name="tasks_foldGroup" formatted="false">Fold group</string>
@@ -304,6 +336,10 @@
     <string name="tasks_modified" formatted="false">modified</string>
     <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_presentation_calendar" formatted="false">Calendar</string>
+    <string name="tasks_presentation_list" formatted="false">List</string>
+    <string name="tasks_presentation_toggle" formatted="false">Show as</string>
+    <string name="tasks_quickAdd_workspace" formatted="false">Add to</string>
     <string name="tasks_removeFilter">Remove %1$s filter</string>
     <string name="tasks_reorder" formatted="false">Reorder</string>
     <string name="tasks_reorderGrip" formatted="false">Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</string>
@@ -314,7 +350,13 @@
     <string name="tasks_showGroup" formatted="false">Show group</string>
     <string name="tasks_upcomingEmpty" formatted="false">Your tasks due from tomorrow through the next two weeks show here.</string>
     <string name="tasks_viewSaved" formatted="false">View saved</string>
+    <string name="tasks_views_mine" formatted="false">My views</string>
+    <string name="tasks_views_shareNarrows">Sharing limits this view to %1$s.</string>
+    <string name="tasks_views_sharedIn">Shared in %1$s</string>
     <string name="tasks_weekStrip">Tasks per day, the next %1$s days</string>
+    <string name="tasks_workspaces_all" formatted="false">All workspaces</string>
+    <string name="tasks_workspaces_label" formatted="false">Show tasks from</string>
+    <string name="tasks_workspaces_some">%1$s workspaces</string>
     <string name="trash_dayLeft" formatted="false">1 day left</string>
     <string name="trash_daysLeft">%1$s days left</string>
     <string name="trash_description" formatted="false">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</string>

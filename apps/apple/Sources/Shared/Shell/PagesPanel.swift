@@ -19,7 +19,7 @@ struct PagesPanel: View {
     static func shows(_ shell: Shell, width: CGFloat, setting: Bool) -> Bool {
         guard setting, width >= minWindow else { return false }
         switch shell.route {
-        case .tasks, .calendar, .settings: return false
+        case .tasks, .settings: return false
         default: return true
         }
     }

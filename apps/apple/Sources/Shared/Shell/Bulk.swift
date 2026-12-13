@@ -188,11 +188,15 @@ struct BulkBar: View {
         Button("Next week") { reschedule(list, SessionModel.nextMondayString, "Moved to next week") }
         Button("No date") { reschedule(list, nil, "Date removed") }
     }
+    /// Me, Unassigned, then everyone in a workspace of the tasks; someone not in all of them is disabled ("Not in …").
     @ViewBuilder private func assignItems(_ list: [CoreTask]) -> some View {
         Button("Me") { assign(list, session.shownUser?.id) }
         Button("Unassigned") { assign(list, nil) }
-        ForEach(session.shownMembers.filter { $0.id != session.shownUser?.id && $0.role != "viewer" }, id: \.id) { m in
-            Button(m.name) { assign(list, m.id) }
+        ForEach(session.assignCandidates(list).filter { $0.member.id != session.shownUser?.id }) { c in
+            Button { assign(list, c.member.id) } label: {
+                if let ws = c.missing { Text(c.member.name + " \u{2014} " + L10n.tasksBulkNotMember(workspace: ws)) } else { Text(c.member.name) }
+            }
+            .disabled(c.missing != nil)
         }
     }
     @ViewBuilder private func priorityItems(_ list: [CoreTask]) -> some View {
@@ -200,13 +204,21 @@ struct BulkBar: View {
             Button(v == 4 ? "No priority" : "Priority \(v)") { setPriority(list, v) }
         }
     }
-    /// Tags: a tag every picked task has is ticked; picking adds it to all, or takes it off all.
+    /// Tags by name (existing tags only, each task's own workspace's): one every picked task has is ticked; picking adds it
+    /// to all, or takes it off all.
     @ViewBuilder private func tagItems(_ list: [CoreTask]) -> some View {
-        ForEach(session.tags, id: \.id) { t in
-            let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
-            Button { TaskActions.toggleTag(list, t.id, on: !on, shell, session) } label: {
+        ForEach(session.bulkTagNames(list), id: \.id) { t in
+            let on = session.allHaveTag(list, named: t.name)
+            Button { TaskActions.toggleTag(list, t.name, on: !on, shell, session) } label: {
                 if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
             }
+        }
+    }
+    /// Team by name (each task's own workspace's team of that name; workspaces without one are counted), or no team.
+    @ViewBuilder private func teamItems(_ list: [CoreTask]) -> some View {
+        Button(L10n.quickAddNoTeam) { TaskActions.team(list, nil, shell, session) }
+        ForEach(session.bulkTeamNames(list), id: \.id) { t in
+            Button(t.name) { TaskActions.team(list, t.name, shell, session) }
         }
     }
 
@@ -239,7 +251,7 @@ struct BulkBar: View {
             Menu { tagItems(list) } label: { barLabel(p, "tag", "Tags", icons: icons) }
                 .plainMenu().fixedSize()
                 .help(Self.name("Tags"))
-                .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
+                .disabled(n == 0 || session.bulkTagNames(list).isEmpty).opacity(n == 0 || session.bulkTagNames(list).isEmpty ? 0.4 : 1)
         }
     }
 
@@ -285,7 +297,8 @@ struct BulkBar: View {
             if fold.contains("due") { Menu(Self.name("Due")) { dueItems(list) } }
             if fold.contains("assign") { Menu(Self.name("Assign")) { assignItems(list) } }
             if fold.contains("priority") { Menu(Self.name("Priority")) { priorityItems(list) } }
-            if fold.contains("tags"), !session.tags.isEmpty { Menu(Self.name("Tags")) { tagItems(list) } }
+            if fold.contains("tags"), !session.bulkTagNames(list).isEmpty { Menu(Self.name("Tags")) { tagItems(list) } }
+            if !session.bulkTeamNames(list).isEmpty { Menu(L10n.quickAddTeam) { teamItems(list) } }
             if model {
                 if fold.contains("move") { Button(Self.name("Move…")) { moving = true } }
                 if fold.contains("cut") {
@@ -331,52 +344,19 @@ struct BulkBar: View {
 
     // MARK: Actions
 
-    private func finish(_ text: String, _ count: Int, undo: @escaping () -> Void) {
-        shell.say("\(text) · \(count) task\(count == 1 ? "" : "s")", undo: undo)
-        shell.bulk.clear()
-    }
-
+    // Each change goes through `TaskActions` (one request across workspaces, one Undo, the skipped tasks counted).
     private func complete(_ list: [CoreTask], _ done: Bool) {
-        // One request and one Undo (that also reopens the subtasks a completed parent ticked).
-        if NoteTasks.shared.supported {
-            session.bulkTasks(list.map(\.id), done ? .complete : .reopen, done ? "Completed" : "Reopened", shell: shell)
-            shell.bulk.clear()
-            return
-        }
-        let was = list.map { ($0, session.isDone($0)) }
-        for t in list { session.setDone(t, done) }
-        finish(done ? "Completed" : "Reopened", list.count) { for (t, d) in was { session.setDone(t, d) } }
+        let targets = list.filter { session.isDone($0) != done }
+        TaskActions.complete(targets.isEmpty ? list : targets, shell, session)
     }
 
-    private func reschedule(_ list: [CoreTask], _ date: String?, _ text: String) {
-        let was = list.map { ($0.id, $0.dueDate, $0.dueTime) }
-        for t in list { session.update(t.id, TaskChanges(dueDate: date, clearDueDate: date == nil)) { shell.say($0) } }
-        finish(text, list.count) {
-            for (id, d, time) in was {
-                session.update(id, TaskChanges(dueDate: d, clearDueDate: d == nil, dueTime: time, clearDueTime: time == nil)) { shell.say($0) }
-            }
-        }
-    }
+    private func reschedule(_ list: [CoreTask], _ date: String?, _ text: String) { TaskActions.due(list, date, text, shell, session) }
 
-    private func assign(_ list: [CoreTask], _ who: String?) {
-        let was = list.map { ($0.id, $0.assigneeId) }
-        for t in list { session.update(t.id, TaskChanges(assigneeId: who, clearAssignee: who == nil)) { shell.say($0) } }
-        finish("Reassigned", list.count) {
-            for (id, a) in was { session.update(id, TaskChanges(assigneeId: a, clearAssignee: a == nil)) { shell.say($0) } }
-        }
-    }
+    private func assign(_ list: [CoreTask], _ who: String?) { TaskActions.assign(list, who, shell, session) }
 
-    private func setPriority(_ list: [CoreTask], _ value: UInt8) {
-        let was = list.map { ($0.id, $0.priority) }
-        for t in list { session.update(t.id, TaskChanges(priority: value)) { shell.say($0) } }
-        finish("Priority set", list.count) { for (id, v) in was { session.update(id, TaskChanges(priority: v)) { shell.say($0) } } }
-    }
+    private func setPriority(_ list: [CoreTask], _ value: UInt8) { TaskActions.priority(list, value, shell, session) }
 
-    private func delete(_ list: [CoreTask]) {
-        let shell = self.shell
-        session.deleteWithUndo(list.map { $0.id }) { text, undo in shell.say(text, undo: undo) }
-        shell.bulk.clear()
-    }
+    private func delete(_ list: [CoreTask]) { TaskActions.delete(list.map(\.id), shell, session) }
 }
 
 /// The pieces both select bars are made of (the Tasks pane's `BulkBar` and a note's `NoteBulkBar`, TaskModel.swift), so the

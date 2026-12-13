@@ -23,6 +23,42 @@ enum L10n {
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
     static var appearancePagesPanel: String { NSLocalizedString("appearance.pagesPanel", value: "Show pages in a separate panel", comment: "") }
     static var appearancePagesPanelDetail: String { NSLocalizedString("appearance.pagesPanelDetail", value: "Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.", comment: "") }
+    static func appleTasksBulkNotChanged(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("apple.tasks.bulk.notChanged", value: "%1$@ not changed", comment: ""), count.description)
+    }
+    static func appleTasksBulkTagMissing(count: CustomStringConvertible, name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("apple.tasks.bulk.tagMissing", value: "%1$@ skipped: no tag named %2$@ in their workspace", comment: ""), count.description, name.description)
+    }
+    static var appleTasksCalendarDropHint: String { NSLocalizedString("apple.tasks.calendar.dropHint", value: "Drop a task here to clear its date.", comment: "") }
+    static var appleTasksCalendarGoToday: String { NSLocalizedString("apple.tasks.calendar.goToday", value: "Go to today", comment: "") }
+    static var appleTasksCalendarHintMonth: String { NSLocalizedString("apple.tasks.calendar.hintMonth", value: "Tap a day to see its tasks.", comment: "") }
+    static var appleTasksCalendarHintPad: String { NSLocalizedString("apple.tasks.calendar.hintPad", value: "Drag tasks between days to reschedule. Double-tap a day to add a task.", comment: "") }
+    static var appleTasksCalendarHintPointer: String { NSLocalizedString("apple.tasks.calendar.hintPointer", value: "Drag tasks between days to reschedule. Double-click a day to add a task.", comment: "") }
+    static var appleTasksCalendarHintTouch: String { NSLocalizedString("apple.tasks.calendar.hintTouch", value: "Tap a day to add a task. Tap a task to change its date.", comment: "") }
+    static var appleTasksCalendarMonth: String { NSLocalizedString("apple.tasks.calendar.month", value: "Month", comment: "") }
+    static var appleTasksCalendarNavigate: String { NSLocalizedString("apple.tasks.calendar.navigate", value: "Navigate", comment: "") }
+    static var appleTasksCalendarSpan: String { NSLocalizedString("apple.tasks.calendar.span", value: "Week or month", comment: "") }
+    static var appleTasksCalendarToday: String { NSLocalizedString("apple.tasks.calendar.today", value: "Today", comment: "") }
+    static var appleTasksCalendarTrayLabel: String { NSLocalizedString("apple.tasks.calendar.trayLabel", value: "Tasks without a date", comment: "") }
+    static var appleTasksCalendarUntitled: String { NSLocalizedString("apple.tasks.calendar.untitled", value: "Untitled", comment: "") }
+    static var appleTasksCalendarWeek: String { NSLocalizedString("apple.tasks.calendar.week", value: "Week", comment: "") }
+    static var appleTasksPresentationCalendarHint: String { NSLocalizedString("apple.tasks.presentation.calendarHint", value: "Show these tasks on a calendar (⇧⌘C)", comment: "") }
+    static var appleTasksPresentationCommand: String { NSLocalizedString("apple.tasks.presentation.command", value: "Show Tasks as a Calendar or a List", comment: "") }
+    static var appleTasksPresentationShowCalendar: String { NSLocalizedString("apple.tasks.presentation.showCalendar", value: "Show as a calendar", comment: "") }
+    static var appleTasksPresentationShowList: String { NSLocalizedString("apple.tasks.presentation.showList", value: "Show as a list", comment: "") }
+    static var appleTasksViewsEmpty: String { NSLocalizedString("apple.tasks.views.empty", value: "No saved views yet. Filter any view, then Save.", comment: "") }
+    static var appleTasksViewsOnlyYou: String { NSLocalizedString("apple.tasks.views.onlyYou", value: "Only you see this view", comment: "") }
+    static var appleTasksViewsRename: String { NSLocalizedString("apple.tasks.views.rename", value: "Rename…", comment: "") }
+    static var appleTasksViewsScopeGone: String { NSLocalizedString("apple.tasks.views.scopeGone", value: "This view’s workspaces are gone. Pick workspaces, then Save.", comment: "") }
+    static var appleTasksViewsShare: String { NSLocalizedString("apple.tasks.views.share", value: "Share", comment: "") }
+    static func appleTasksViewsShareIn(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("apple.tasks.views.shareIn", value: "Share with everyone in %1$@", comment: ""), workspace.description)
+    }
+    static var appleTasksViewsShareTitle: String { NSLocalizedString("apple.tasks.views.shareTitle", value: "Share this view?", comment: "") }
+    static func appleTasksViewsSharedWith(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("apple.tasks.views.sharedWith", value: "Shared with everyone in %1$@", comment: ""), workspace.description)
+    }
+    static var appleTasksWorkspacesMenu: String { NSLocalizedString("apple.tasks.workspaces.menu", value: "Workspaces", comment: "") }
     static var axChecklistItem: String { NSLocalizedString("ax.checklistItem", value: "Checklist item", comment: "") }
     static func axDue(date: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("ax.due", value: "due %1$@", comment: ""), date.description)
@@ -343,6 +379,16 @@ enum L10n {
     static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
     static var tasksAddTask: String { NSLocalizedString("tasks.addTask", value: "Add task", comment: "") }
     static var tasksAssignee: String { NSLocalizedString("tasks.assignee", value: "Assignee", comment: "") }
+    static func tasksBulkNotMember(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.bulk.notMember", value: "Not in %1$@", comment: ""), workspace.description)
+    }
+    static func tasksBulkSkippedViewOnly(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.bulk.skippedViewOnly", value: "%1$@ not changed: view only", comment: ""), count.description)
+    }
+    static func tasksBulkTeamMissing(count: CustomStringConvertible, name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.bulk.teamMissing", value: "%1$@ skipped: no team named %2$@ in their workspace", comment: ""), count.description, name.description)
+    }
+    static var tasksCalendarUndated: String { NSLocalizedString("tasks.calendar.undated", value: "No date", comment: "") }
     static var tasksCompleted: String { NSLocalizedString("tasks.completed", value: "Completed", comment: "") }
     static func tasksCountOf(count: CustomStringConvertible, total: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.countOf", value: "%1$@ of %2$@", comment: ""), count.description, total.description)
@@ -354,6 +400,10 @@ enum L10n {
     static var tasksModified: String { NSLocalizedString("tasks.modified", value: "modified", comment: "") }
     static var tasksNothingCompleted: String { NSLocalizedString("tasks.nothingCompleted", value: "Nothing completed yet.", comment: "") }
     static var tasksNothingScheduled: String { NSLocalizedString("tasks.nothingScheduled", value: "Nothing scheduled", comment: "") }
+    static var tasksPresentationCalendar: String { NSLocalizedString("tasks.presentation.calendar", value: "Calendar", comment: "") }
+    static var tasksPresentationList: String { NSLocalizedString("tasks.presentation.list", value: "List", comment: "") }
+    static var tasksPresentationToggle: String { NSLocalizedString("tasks.presentation.toggle", value: "Show as", comment: "") }
+    static var tasksQuickAddWorkspace: String { NSLocalizedString("tasks.quickAdd.workspace", value: "Add to", comment: "") }
     static func tasksRemoveFilter(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.removeFilter", value: "Remove %1$@ filter", comment: ""), name.description)
     }
@@ -366,8 +416,20 @@ enum L10n {
     static var tasksShowGroup: String { NSLocalizedString("tasks.showGroup", value: "Show group", comment: "") }
     static var tasksUpcomingEmpty: String { NSLocalizedString("tasks.upcomingEmpty", value: "Your tasks due from tomorrow through the next two weeks show here.", comment: "") }
     static var tasksViewSaved: String { NSLocalizedString("tasks.viewSaved", value: "View saved", comment: "") }
+    static var tasksViewsMine: String { NSLocalizedString("tasks.views.mine", value: "My views", comment: "") }
+    static func tasksViewsShareNarrows(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.views.shareNarrows", value: "Sharing limits this view to %1$@.", comment: ""), workspace.description)
+    }
+    static func tasksViewsSharedIn(workspace: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.views.sharedIn", value: "Shared in %1$@", comment: ""), workspace.description)
+    }
     static func tasksWeekStrip(days: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.weekStrip", value: "Tasks per day, the next %1$@ days", comment: ""), days.description)
+    }
+    static var tasksWorkspacesAll: String { NSLocalizedString("tasks.workspaces.all", value: "All workspaces", comment: "") }
+    static var tasksWorkspacesLabel: String { NSLocalizedString("tasks.workspaces.label", value: "Show tasks from", comment: "") }
+    static func tasksWorkspacesSome(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.workspaces.some", value: "%1$@ workspaces", comment: ""), count.description)
     }
     static var trashDayLeft: String { NSLocalizedString("trash.dayLeft", value: "1 day left", comment: "") }
     static func trashDaysLeft(count: CustomStringConvertible) -> String {

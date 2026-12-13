@@ -76,7 +76,7 @@ final class TaskOrder {
 
     func setDeviceView(_ id: String, order: [String], on: Bool) { set(Self.viewKey(id), order: order, on: on) }
 
-    private func openedView(_ list: Shell.TaskList, _ shell: Shell) -> TaskViewInfo? {
+    private func openedView(_ list: Shell.TaskList, _ shell: Shell) -> SavedViewInfo? {
         shell.views.view(shell.views.openedId)
     }
 

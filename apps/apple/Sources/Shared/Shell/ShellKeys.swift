@@ -45,7 +45,7 @@ struct ShellKeys: ViewModifier {
                 return .handled
             }
             // The web's single keys and "G then …" (useShortcuts.ts, commands.tsx): ? shortcuts, Q new task, N new page,
-            // G T/M/U/E/A/C/N/R/S to Today, My Tasks, Upcoming, Team, All tasks, Calendar, Notes, Trash, Settings.
+            // G T/M/U/E/A/N/R/S to Today, My Tasks, Upcoming, Team, All tasks, Notes, Trash, Settings; G C shows Tasks as a calendar or a list.
             .onKeyPress(phases: .down) { press in
                 guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { gAt = nil; return .ignored }
                 // J / K with no task row focused: the task list focuses its first (or last) row (the web's tasks.list.next/prev).
@@ -93,6 +93,6 @@ enum ShellKeyMap {
     static let single: [String: String] = ["?": "app.shortcuts", "q": "tasks.new", "n": "pages.new"]
     static let afterG: [String: String] = [
         "t": "nav.today", "m": "nav.my", "u": "nav.upcoming", "e": "nav.team", "a": "nav.all",
-        "c": "nav.calendar", "n": "nav.notes", "r": "nav.trash", "s": "nav.settings",
+        "c": "tasks.presentation", "n": "nav.notes", "r": "nav.trash", "s": "nav.settings",
     ]
 }

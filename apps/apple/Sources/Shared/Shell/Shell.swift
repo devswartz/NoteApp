@@ -14,20 +14,10 @@ final class Shell {
         case section(String)
         /// A page in the Trash, read-only: its id and title (`TrashedPage.swift`).
         case trashedPage(String, String)
+        /// Tasks: a view (Today, Upcoming, My Tasks, All tasks, Team) shown as a list or a calendar (`tv.presentation`).
         case tasks(TaskList)
-        /// The Calendar: month or week, tasks by due date.
-        case calendar
         /// Settings (personal): Profile, Appearance, Security, About.
         case settings
-    }
-
-    /// Whose tasks the Calendar shows (the ribbon's Mine / Everyone).
-    enum CalendarWho: Equatable { case mine, everyone, unassigned, person(String) }
-
-    /// The Calendar's Status select: open tasks (the default), completed ones, or all.
-    enum CalendarStatus: String, CaseIterable {
-        case open, done, any
-        var label: String { self == .open ? "Open" : (self == .done ? "Completed" : "All") }
     }
 
     enum TaskList: String, CaseIterable {
@@ -90,8 +80,6 @@ final class Shell {
         /// The emoji picker of a page's icon (the row above its title).
         case pageIcon(String)
         case blockType, textColor, highlight, taskSplit, pageColor, ruleLines, tableMenu, codeLanguage
-        /// The Calendar ribbon's Tags and person filters.
-        case calTags, calPeople, calTeam
         /// The Tasks ribbon's menus (and the phone's filter sheets): group, sort, and the filter kinds.
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
@@ -145,16 +133,6 @@ final class Shell {
     var taskDetailId: String?
     /// The picker the task sheet opens on (a page task line's flag, due date or assignee chip); taken when the sheet appears.
     var taskDetailPick: TaskPick?
-    /// The Calendar: the day it is on (YYYY-MM-DD), month or week, whose tasks.
-    var calCursor = SessionModel.todayString
-    var calMonth = true
-    var calWho: CalendarWho = .mine
-    /// Status, tag and person choices are kept for the workspace while the app runs, as the web keeps them (its task view
-    /// state and the calendar's URL); another workspace starts clean.
-    var calStatus: CalendarStatus = .open
-    var calTags: Set<String> = []
-    /// The Calendar's Team filter: a team (with its subteams), "none" for tasks without a team, nil for any.
-    var calTeam: String?
     /// The task views' filters, sort and group (kept while the app runs; another workspace starts clean).
     let tv = TaskViewState()
     /// The workspace's saved task views (`SavedViews.swift`).
@@ -233,7 +211,7 @@ final class Shell {
         if preview {
             switch state {
             case "tasks-today", "empty-tasks-today", "quick-add": route = .tasks(.today)
-            case "tasks-calendar", "ribbon-calendar": route = .calendar
+            case "tasks-calendar", "ribbon-calendar": route = .tasks(.my)
             case "settings", "ribbon-settings": route = .settings
             case "page-tasks-panel": route = .page(LookData.pageId("tasks"))
             case "tasks-upcoming": route = .tasks(.upcoming)
@@ -264,6 +242,8 @@ final class Shell {
             notebookId = "look"
             if state != "" && !state.hasSuffix("canvas-boxes") && state != "sidebar" { recents = [LookData.pageId("canvas-boxes")] }
             if state == "ribbon-collapsed" { ribbonCollapsed = true }
+            // Calendar is My Tasks shown as a calendar (docs/rewrite/tasks-workspaces-calendar.md §5).
+            if state == "tasks-calendar" || state == "ribbon-calendar" { tv.presentation = .calendar }
             if state == "page-tasks-panel" { pageTasksTab = true; CommentsModel.shared.open = true }
             if state == "search" { searchOpen = true; searchQuery = "plan" }
             if state == "workspace-settings" { route = .settings; settingsSection = "workspace"; settingsWorkspace = true }
@@ -413,7 +393,10 @@ final class Shell {
         menu = nil
         searchOpen = false
         taskDetailId = nil
-        if !session.preview && session.workspace?.role == "viewer" {
+        // Not where the person can only view: a page's workspace, or every workspace the Tasks filter offers (§4).
+        let viewer = pageId.map { session.workspaceNamed(session.workspaceOf(page: $0))?.role == "viewer" }
+            ?? (!session.workspaces.isEmpty && session.quickAddTargets(tv.workspaces).workspaces.isEmpty)
+        if !session.preview && viewer {
             say("You can only view this workspace.")
             return
         }
@@ -748,8 +731,6 @@ struct MainArea: View {
                 PageScreen(pageId: id).id(id)
             case let .tasks(list):
                 TasksScreen(list: list)
-            case .calendar:
-                CalendarScreen()
             case .settings:
                 SettingsScreen()
             case .notes:

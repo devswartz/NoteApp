@@ -40,7 +40,15 @@ final class SessionModel {
     @ObservationIgnored private(set) var notebookWorkspace: [String: String] = [:]
     /// Where new standalone tasks land when no single workspace chip is on (Settings > Workspaces, "Default").
     private(set) var defaultWorkspaceId: String?
-    private(set) var tasks: [CoreTask] = []
+    private(set) var tasks: [CoreTask] = [] {
+        // Rights are per task (its own workspace and notebook): read again once the list changes (`TasksAcross.swift`).
+        didSet { if oldValue.map({ $0.id }) != tasks.map({ $0.id }) { schedulePermissions() } }
+    }
+    /// Each task's rights (`Core.taskPermissions`): task id → its role and what it allows.
+    var taskPerms: [String: TaskPermission] = [:]
+    @ObservationIgnored var permsWork: DispatchWorkItem?
+    /// Goes up when the saved task views changed on the server (`SavedViewsHub`): the views are read again.
+    var viewsVersion = 0
     /// Ticks not yet confirmed by the server (task id → done).
     private(set) var pendingDone: [String: Bool] = [:]
     private(set) var loadError: String?
@@ -483,6 +491,9 @@ final class SessionModel {
 
     private func endSession(message: String?) {
         core.clearSyncListener()
+        core.setSavedViewsListener(listener: nil)
+        core.stopServerEvents()
+        taskPerms = [:]
         coreOffline = false
         pendingCount = 0
         syncing = false

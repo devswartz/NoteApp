@@ -125,7 +125,14 @@ extension Shell {
             open(page: id)
             if let thread = link.thread { CommentsModel.shared.reveal(thread, pageId: id) }
         case .notes: route = .notes
-        case let .tasks(view): route = view == "calendar" ? .calendar : .tasks(TaskList(rawValue: view) ?? .today)
+        case let .tasks(view):
+            // An old Calendar link (/tasks/calendar): My Tasks shown as a calendar.
+            if view == "calendar" {
+                tv.presentation = .calendar
+                route = .tasks(.my)
+            } else {
+                route = .tasks(TaskList(rawValue: view) ?? .today)
+            }
         case let .task(id):
             route = .tasks(.today)
             openTask(id)
