@@ -2,7 +2,7 @@
 // forms; only AUTH_MODE=oidc changes anything. docs/design/core-auth-migration.md §6, "oidc-only sign-in pages".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coreLoginHref, loginKind, safeCoreUrl } from '../src/pages/loginView.ts';
+import { coreLoginHref, coreSignupInviteOnly, loginKind, safeCoreUrl } from '../src/pages/loginView.ts';
 import en from '../src/i18n/en.json' with { type: 'json' };
 
 const local = { signupOpen: false };
@@ -44,4 +44,17 @@ test('the new sentences are in the catalog, with the wording the brief asks for'
   assert.match(t('login.core.registerText', { name: 'Notivelo account', appName: 'Notivelo' }), /choose “Create an account”/);
   assert.ok(!('login.core.registerTextNoSignup' in en));
   for (const k of Object.keys(en).filter((k) => k.startsWith('login.'))) assert.ok(en[k as keyof typeof en].trim(), k);
+});
+
+test('core sign-up: invite-only only when the server says so; an older server (nothing sent) and open keep today\'s page', () => {
+  assert.equal(coreSignupInviteOnly({ ...oidc, signup: 'invite' }), true);
+  assert.equal(coreSignupInviteOnly({ ...oidc, signup: 'open' }), false);
+  assert.equal(coreSignupInviteOnly(oidc), false);
+  assert.equal(coreSignupInviteOnly(null), false);
+  const t = (k: keyof typeof en, vars: Record<string, string>) => en[k].replace(/\{(\w+)\}/g, (_m, n: string) => vars[n]);
+  assert.equal(
+    t('login.core.inviteOnlyText', { appName: 'Notivelo' }),
+    'Notivelo is invite-only right now. Ask a workspace owner to invite you; the invitation email lets you create your account.',
+  );
+  assert.equal(t('login.core.inviteEmailHint', { appName: 'Notivelo' }), 'Check your email for an invitation from Notivelo ID to create your account.');
 });

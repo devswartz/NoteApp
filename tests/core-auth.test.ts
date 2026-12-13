@@ -561,7 +561,7 @@ test("oidc-only sign-in pages: the core's reset page and the update sentence, on
   // AUTH_MODE=both (today): /auth/config has none of the new fields; a password sign-in works as before.
   const both = (await app.call('GET', '/auth/config')).data;
   assert.equal(both.localPasswords, true);
-  assert.ok(!('signupUrl' in both) && !('passwordResetUrl' in both), JSON.stringify(both));
+  assert.ok(!('signupUrl' in both) && !('passwordResetUrl' in both) && !('signup' in both), JSON.stringify(both));
   const pw = await app.signUp('Olga');
   assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
 
@@ -572,6 +572,12 @@ test("oidc-only sign-in pages: the core's reset page and the update sentence, on
     assert.equal(c.localPasswords, false);
     assert.ok(!('signupUrl' in c), 'no sign-up link: sign-up starts an authorization');
     assert.equal(c.passwordResetUrl, `${issuer}/recover`);
+    assert.equal(c.signup, 'invite', 'CORE_SIGNUP defaults to invite');
+    process.env.CORE_SIGNUP = 'open';
+    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'open');
+    process.env.CORE_SIGNUP = 'garbage';
+    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'invite');
+    delete process.env.CORE_SIGNUP;
     // Old app builds posting a password: same code, a sentence that tells them what to do.
     const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
     assert.equal(r.status, 403);
@@ -582,6 +588,7 @@ test("oidc-only sign-in pages: the core's reset page and the update sentence, on
     assert.ok(!('passwordResetUrl' in off), 'off: no link');
   } finally {
     delete process.env.CORE_PASSWORD_RESET_URL;
+    delete process.env.CORE_SIGNUP;
     process.env.AUTH_MODE = 'both';
   }
 });

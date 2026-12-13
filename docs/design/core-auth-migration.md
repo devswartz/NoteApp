@@ -313,6 +313,8 @@ CORE_WEBHOOK_SECRET=
 # AUTH_MODE=oidc only: the core's hosted reset page the web links to (§6 "oidc-only sign-in pages").
 # Default <CORE_ISSUER>/recover; off = no link.
 # CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
+# AUTH_MODE=oidc only: invite (default) | open; whether the core lets strangers sign up (§6).
+# CORE_SIGNUP=invite
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -505,6 +507,13 @@ the user picks "Create an account" on the core's login page and comes back signe
   sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
   on the next page they choose "Create an account".
 * The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* **`CORE_SIGNUP=invite|open`** (default `invite`; the core's sign-up policy, set to `open` when the core opens sign-up).
+  `/auth/config` carries `signup` only in AUTH_MODE=oidc. With `invite` the two pages above change: `/login?mode=register`
+  has no "Create account" button, only "Notivelo is invite-only right now. Ask a workspace owner to invite you; the
+  invitation email lets you create your account." and "Already have an account? Sign in with …"; the invite page says
+  "Check your email for an invitation from Notivelo ID to create your account" and offers the sign-in button for people
+  who already have an account (the invite is still remembered). The invitation email's link (`<core>/invite/{token}`)
+  creates the account and accepts the invite in one go. With `open` the pages are as described above.
 * `/login?mode=forgot` explains that passwords are managed at the core and that after resetting they come back here and
   sign in; it links to the reset page, `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default
   `<CORE_ISSUER>/recover`), with "Sign in with …" as the second action.
