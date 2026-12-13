@@ -33,10 +33,11 @@ bdd_status=$?
 echo "BDD scenarios: gradle exit $bdd_status after $(( $(date +%s) - start )) s"
 
 found=0
-for f in $(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' 2>/dev/null); do
-  cp "$f" "$OUT/junit-$(basename "$f")"
+while IFS= read -r -d '' f; do
+  # The runner names them after the device ("TEST-emulator-5554 - 14-_app-.xml").
+  cp "$f" "$OUT/junit-$(basename "$f" | tr ' ' '_')"
   found=1
-done
+done < <(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml' -print0 2>/dev/null)
 adb pull "$DEVICE_OUT/." "$OUT/" >/dev/null 2>&1 || echo "no runtime files on the device ($DEVICE_OUT)"
 adb logcat -d > "$LOGS/logcat-bdd.txt" || true
 ls -la "$OUT" || true

@@ -240,7 +240,10 @@ object Steps {
 
     private fun focusField(w: BddWorld, n: SemanticsNode, what: String) {
         w.tap(n)
-        w.waitUntil("$what to have the keyboard") { w.tagged(w.tagOf(n) ?: "").any { it.config.getOrNull(SemanticsProperties.Focused) == true } }
+        // The focused text field (the tag may sit on a wrapper around it).
+        w.waitUntil("$what to have the keyboard") {
+            w.nodes(SemanticsMatcher("focused text field") { x -> x.config.getOrNull(SemanticsProperties.Focused) == true && x.config.getOrNull(SemanticsProperties.EditableText) != null }, unmerged = true).isNotEmpty()
+        }
     }
 
     private fun setTitle(w: BddWorld, title: String) {

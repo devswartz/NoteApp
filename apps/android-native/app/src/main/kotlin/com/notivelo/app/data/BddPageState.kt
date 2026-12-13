@@ -35,7 +35,9 @@ fun BddPageState(state: AppState, backend: BddBackend) {
             delay(100)
         }
     }
-    Box(Modifier.size(1.dp).semantics { stateDescription = value }.testTag("bdd-page-state"))
+    // Read here (in composition), so a new value recomposes and the semantics follow.
+    val shown = value
+    Box(Modifier.size(1.dp).semantics { stateDescription = shown }.testTag("bdd-page-state"))
 }
 
 private fun describe(state: AppState, backend: BddBackend): String {
