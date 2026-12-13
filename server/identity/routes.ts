@@ -70,13 +70,16 @@ async function beginLogin(req: Request, res: Response) {
   // remembered in the login state as a "silent:" prefix of the return path.
   const writes = coreWritesActive() && !!s.coreApiEnabled && !!s.coreApi;
   const silent = writes && req.query.silent === '1';
+  // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
+  // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
+  const reauth = !silent && req.query.reauth === '1';
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
       browser_hash: sha(browser),
       verifier,
       nonce,
-      return_to: `${silent ? 'silent:' : ''}${safeReturn(req.query.return)}`,
+      return_to: `${silent ? 'silent:' : reauth ? 'reauth:' : ''}${safeReturn(req.query.return)}`,
       created_at: ts.toISOString(),
       expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
     }),
@@ -96,7 +99,13 @@ async function beginLogin(req: Request, res: Response) {
     resource: s.audience,
     // The core issues refresh tokens (offline_access) only with explicit consent; a silent re-authorisation asks
     // for none (it falls back to the normal sign-in when the core needs an interaction, see completeLogin).
-    ...(silent ? { prompt: 'none' } : scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
+    ...(silent
+      ? { prompt: 'none' }
+      : reauth
+        ? { prompt: scope.split(/\s+/).includes('offline_access') ? 'login consent' : 'login', max_age: '0' }
+        : scope.split(/\s+/).includes('offline_access')
+          ? { prompt: 'consent' }
+          : {}),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
   });
   // RFC 8707: both resources in the authorisation request; the code exchange takes the app API (completeLogin).
@@ -126,7 +135,8 @@ async function completeLogin(req: Request, res: Response) {
     return loginError(res, 'login_expired');
   }
   const silent = row.return_to.startsWith('silent:');
-  const returnTo = safeReturn(silent ? row.return_to.slice('silent:'.length) : row.return_to);
+  const reauth = row.return_to.startsWith('reauth:');
+  const returnTo = safeReturn(silent ? row.return_to.slice('silent:'.length) : reauth ? row.return_to.slice('reauth:'.length) : row.return_to);
   /** A silent re-authorisation that needs the user: start the normal sign-in for the same page. */
   const interactive = () => {
     res.setHeader('Set-Cookie', clear);
@@ -163,7 +173,10 @@ async function completeLogin(req: Request, res: Response) {
     const previous = coreWritesActive() ? await sessionFromCookieHeader(req.headers.cookie) : null;
     const cookie = await createBffSession({ userId, sub: c.sub, sid: c.sid ?? null, tokens, idClaims: c, userAgent: req.get('user-agent') ?? null });
     if (previous && previous.user_id === userId) await replaceSession(previous.id);
-    log.info('oidc login', { userId, outcome, kind: 'web', ...(silent ? { reauth: true } : {}) });
+    log.info('oidc login', { userId, outcome, kind: 'web', ...(silent ? { reauth: true } : {}), ...(reauth ? { stepUp: true } : {}) });
+    // A core that ignores max_age=0 sends an old (or no) auth_time: the deletion will be refused; say why in the log.
+    if (reauth && (typeof c.auth_time !== 'number' || Math.floor(Date.now() / 1000) - c.auth_time > 120))
+      log.warn('step-up sign-in without a fresh auth_time', { userId, hasAuthTime: typeof c.auth_time === 'number' });
     await afterCoreSignIn(cookie, userId, c.sub);
     res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
     res.setHeader('Cache-Control', 'no-store');

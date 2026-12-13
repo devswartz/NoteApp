@@ -519,6 +519,9 @@ the user picks "Create an account" on the core's login page and comes back signe
   on it) with the sentence "Update the Notivelo app, then sign in with your <name>."
 * Tests: `tests/core-auth.test.ts` ("oidc-only sign-in pages"), `tests/login-view.test.ts`,
   `tests/e2e/76-oidc-signin.spec.ts`.
+* Settings → Delete account: accounts without a usable password (created by a core sign-in) and everyone in `oidc`
+  confirm with a fresh core sign-in (`/api/auth/oidc/login?reauth=1`: `max_age=0`, `prompt=login`) instead of the
+  password; see [account-deletion-reauth.md](account-deletion-reauth.md) (also the native contract).
 
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 

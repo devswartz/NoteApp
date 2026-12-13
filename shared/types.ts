@@ -56,6 +56,18 @@ export interface AccountDeletionPreview {
    * core_owned_workspaces). Absent otherwise.
    */
   blockedWorkspaces?: { id: string; name: string }[];
+  /**
+   * How DELETE /auth/account is confirmed (docs/design/account-deletion-reauth.md): `password` (the password in the
+   * body, as always) or `reauth` (a recent sign-in at Notivelo ID: accounts created there, and everyone in
+   * AUTH_MODE=oidc). Absent from older servers (= password).
+   */
+  deleteConfirm?: 'password' | 'reauth';
+  /** reauth only: the web route that starts the re-authentication (add `&return=<path>`). */
+  reauthUrl?: string;
+  /** reauth only: how long a re-authentication counts, in seconds. */
+  reauthMaxAgeS?: number;
+  /** reauth only: until when this sign-in's re-authentication counts (ISO), or null when it doesn't now. */
+  reauthValidUntil?: string | null;
 }
 
 export interface User {
