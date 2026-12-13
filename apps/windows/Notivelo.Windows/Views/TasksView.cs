@@ -162,38 +162,57 @@ internal sealed partial class TasksView : ThemedControl
     {
         var normal = new SolidColorBrush(Colors.Transparent);
         var picked = _sel.Contains(t.Id);
-        var cursor = _sel.Active && _sel.Cursor == t.Id;
+        var selecting = _sel.Active;
+        var cursor = selecting && _sel.Cursor == t.Id;
         // the row's items act in place, except while selecting: then a click anywhere on the row picks it (TasksView.Inline)
-        var live = !_sel.Active;
-        var rest = picked ? B("AccentSoft") : normal;
+        var live = !selecting;
+        // the row's padding, border thickness and margin are the same in every state (Devon, Mac 1.99.615: rows must not move when selecting starts or ends or
+        // a row is picked); selecting only hides the divider (its 1 px stays) and draws the card behind the content
         var row = new CursorGrid
         {
-            Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = rest,
-            BorderBrush = cursor ? B("Accent") : B("Border"), BorderThickness = cursor ? new Thickness(2, 0, 0, 1) : new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = normal,
+            BorderBrush = selecting ? normal : B("Border"), BorderThickness = new Thickness(0, 0, 0, 1),
         };
-        // selecting (Devon's task-row spec, 2026-12-10): every row is a card to pick, a rounded 2 px accent outline round the whole row (the keyboard's row a
-        // thicker left edge), a picked one tinted inside it; the arrow pointer, as nothing in the row acts
-        if (_sel.Active)
-        {
-            row.BorderBrush = B("Accent");
-            row.BorderThickness = cursor ? new Thickness(4, 2, 2, 2) : new Thickness(2);
-            row.CornerRadius = new CornerRadius(8);
-            row.Margin = new Thickness(0, 2, 0, 2);
-            row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Arrow;
-        }
-        // while selecting there is no select box: the round tick stays, the whole row is the target and a picked row shows the accent wash
-        const int o = 0;
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // selecting (Devon's task-row spec, 2026-12-10): every row is a card to pick, a rounded 2 px accent outline round the whole row (the keyboard's row a
+        // thicker left edge), a picked one tinted inside it, the hover wash on an unpicked one. The card is an overlay reaching out over the row's padding (2 in
+        // from its top and bottom, so cards stand 4 apart): it moves nothing. The hand pointer: a click anywhere on the row picks it.
+        Border? card = null;
+        var cardRest = picked ? B("AccentSoft") : normal;
+        if (selecting)
+        {
+            card = new Border
+            {
+                BorderBrush = B("Accent"), BorderThickness = cursor ? new Thickness(4, 2, 2, 2) : new Thickness(2), CornerRadius = new CornerRadius(8),
+                Background = cardRest, Margin = new Thickness(-12, -9, -12, -10), IsHitTestVisible = false,
+            };
+            Grid.SetColumnSpan(card, 4);
+            row.Children.Add(card);
+            row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
+        }
+        // while selecting there is no select box: the round tick stays where it is, the whole row is the target and a picked row shows the accent wash
+        const int o = 0;
         var hover = new HoverParts();
         var sub = B("BgSubtle");
+        var hoverWash = B("BgHover");
         var over = false; var focused = false;
-        row.PointerEntered += (_, _) => { over = true; if (!picked) row.Background = sub; hover.Set(true); };
-        row.PointerExited += (_, _) => { over = false; row.Background = rest; hover.Unpin(); hover.Set(focused); };
-        row.GotFocus += (_, _) => { focused = true; hover.Set(true); };
-        row.LostFocus += (_, _) => { focused = false; hover.Set(over); };
+        row.PointerEntered += (_, _) =>
+        {
+            over = true;
+            if (card is not null) { if (!picked) card.Background = hoverWash; return; }
+            row.Background = sub; hover.Set(true);
+        };
+        row.PointerExited += (_, _) =>
+        {
+            over = false;
+            if (card is not null) { card.Background = cardRest; return; }
+            row.Background = normal; hover.Unpin(); hover.Set(focused);
+        };
+        row.GotFocus += (_, _) => { focused = true; if (live) hover.Set(true); };
+        row.LostFocus += (_, _) => { focused = false; if (live) hover.Set(over); };
 
         // the check circle ticks the task (written through the core's update_task); while selecting it is inert and the click picks the row
         var circle = new Button
@@ -229,12 +248,10 @@ internal sealed partial class TasksView : ThemedControl
             Grid.SetColumn(av, o + 2);
             row.Children.Add(av);
         }
-        if (live)
-        {
-            var open = OpenButton(t, hover);
-            Grid.SetColumn(open, o + 3);
-            row.Children.Add(open);
-        }
+        // "Open details" (shown on hover) keeps its room while selecting too, so the avatar and the title's wrap don't move
+        FrameworkElement open = live ? OpenButton(t, hover) : new Border { Width = 24, Height = 24, Margin = new Thickness(-4, -1, -6, 0), VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        Grid.SetColumn(open, o + 3);
+        row.Children.Add(open);
         AddGrip(row, t);
         return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;
     }

@@ -85,6 +85,7 @@ fun TabletShell(
     // F6 cycles ribbon, rail, sidebar, content (ui/palette/ShellKeys.kt); a region that cannot take focus (the sidebar when hidden) is skipped.
     val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
     val sidebarWidth = rememberSidebarWidth()
+    val pagesWidth = rememberPagesWidth()
     val regions = remember { List(4) { androidx.compose.ui.focus.FocusRequester() } }
     androidx.compose.runtime.SideEffect {
         shellUi.regions.count = regions.size
@@ -110,11 +111,14 @@ fun TabletShell(
                     } else {
                         TabletSidebar(state, index, actions, notYet, pagesInTree = !pagesPanel)
                     }
-                    SidebarResizer(sidebarWidth, Modifier.align(Alignment.CenterEnd))
+                    PanelResizer(sidebarWidth, stringResource(R.string.panel_resizeSidebar), "sidebar-resizer", Modifier.align(Alignment.CenterEnd))
                 }
-                if (pagesPanel && index != null) Box(Modifier.width(PagesPanelRules.WIDTH).fillMaxHeight()) { PagesPanel(state, index, actions) }
+                if (pagesPanel && index != null) Box(Modifier.width(pagesWidth.value.dp).fillMaxHeight()) {
+                    PagesPanel(state, index, actions)
+                    PanelResizer(pagesWidth, stringResource(R.string.panel_resizePages), "pages-resizer", Modifier.align(Alignment.CenterEnd))
+                }
                 Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
-                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen && !roomForSettings, notYet, if (pagesPanel) PagesPanelRules.WIDTH else 0.dp)
+                    TabletMain(scrollPx, state, index, actions, width, sidebarOpen && !roomForSettings, notYet, if (pagesPanel) pagesWidth.value.dp else 0.dp)
                 }
             }
         }

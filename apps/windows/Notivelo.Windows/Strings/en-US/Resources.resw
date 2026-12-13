@@ -86,6 +86,10 @@
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
   <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
   <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
+  <data name="link_copy" xml:space="preserve"><value>Copy link</value></data>
+  <data name="link_edit" xml:space="preserve"><value>Edit link</value></data>
+  <data name="link_open" xml:space="preserve"><value>Open link</value></data>
+  <data name="link_remove" xml:space="preserve"><value>Remove link</value></data>
   <data name="lock_forgot" xml:space="preserve"><value>Forgot the password?</value></data>
   <data name="lock_intro" xml:space="preserve"><value>This page is locked. Enter your locked-notes password to open it.</value></data>
   <data name="lock_note" xml:space="preserve"><value>Unlocking opens all your locked pages until they lock again (after 5 minutes without activity).</value></data>
@@ -135,6 +139,9 @@
   <data name="palette_goToTrash" xml:space="preserve"><value>Go to Trash</value></data>
   <data name="palette_printPage" xml:space="preserve"><value>Print page…</value></data>
   <data name="palette_printView" xml:space="preserve"><value>Print this view…</value></data>
+  <data name="panel_resizeHint" xml:space="preserve"><value>Drag to resize · double-click to reset</value></data>
+  <data name="panel_resizePages" xml:space="preserve"><value>Resize pages panel</value></data>
+  <data name="panel_resizeSidebar" xml:space="preserve"><value>Resize sidebar</value></data>
   <data name="printout_of" xml:space="preserve"><value> of {0}</value></data>
   <data name="printout_one" xml:space="preserve"><value>Printout</value></data>
   <data name="printout_open" xml:space="preserve"><value>Open the original: {0}</value></data>
@@ -260,6 +267,7 @@
   <data name="taskRow_priorityNamed" xml:space="preserve"><value>Priority {0}</value></data>
   <data name="taskRow_setDue" xml:space="preserve"><value>Set due date</value></data>
   <data name="taskRow_setPriority" xml:space="preserve"><value>Set priority</value></data>
+  <data name="taskRow_titleField" xml:space="preserve"><value>Task title</value></data>
   <data name="taskSelect_all" xml:space="preserve"><value>All</value></data>
   <data name="taskSelect_clickToSelect" xml:space="preserve"><value>Click tasks to select them</value></data>
   <data name="taskSelect_done" xml:space="preserve"><value>Done</value></data>

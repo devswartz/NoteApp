@@ -24,6 +24,9 @@ interface TextEngine {
     fun undo(): Boolean
     fun redo(): Boolean
     fun setSelection(anchor: Int, head: Int)
+    /** A caret at view offset `offset` taken as the engine position as is (beside a picture: between blocks), not moved
+     * to the nearest text as `setSelection` does. */
+    fun setCaretBeside(offset: Int) = setSelection(offset, offset)
     fun setComposition(text: String, selStart: Int, selEnd: Int)
     fun commitComposition(text: String)
     fun finishComposition()
@@ -138,6 +141,10 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun undo(): Boolean = session.undo()
     override fun redo(): Boolean = session.redo()
     override fun setSelection(anchor: Int, head: Int) = session.setViewSelection(anchor.toUInt(), head.toUInt())
+    override fun setCaretBeside(offset: Int) {
+        val p = session.viewOffsetToPos(offset.toUInt())
+        session.setSelection(p, p)
+    }
     override fun setComposition(text: String, selStart: Int, selEnd: Int) =
         session.setComposition(text, selStart.toUInt(), selEnd.toUInt())
 

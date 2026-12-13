@@ -129,6 +129,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** Titles typed here that the task list has not caught up with yet (task id to title). */
     private val localTitles = HashMap<String, String>()
     private var taskTitleSig: String? = null
+    /** While a tap on a task title focuses it: the task and the tap's x (view px), where the title field's caret starts. */
+    private var titleTap: Pair<String, Float>? = null
 
     private var barShown: BarSpec? = null
     private var barSig = ""
@@ -1100,6 +1102,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             TaskLines.Hit.Circle -> onToggleTask?.invoke(id) ?: return false
             TaskLines.Hit.Title -> {
                 if (onTaskTitle == null) return false
+                // The field's caret goes where the title was tapped (`updateTaskTitle`), in this one tap.
+                titleTap = id to x
                 runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
             }
         }
@@ -1188,9 +1192,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             return
         }
         val left = padX + line.x + 36f * d
+        val title = localTitles[id] ?: env.tasks[id]?.title ?: ""
+        // A tap on the title: the character offset under it, measured as the title is drawn (16 sp body text from `left`).
+        val caret = titleTap?.takeIf { it.first == id }?.second?.let { tx ->
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = env.body * d }
+            paint.getOffsetForAdvance(title, 0, title.length, 0, title.length, false, (tx - left).coerceAtLeast(0f))
+        } ?: -1
+        if (titleTap?.first == id) titleTap = null
         val req = TaskTitleRequest(
-            id, localTitles[id] ?: env.tasks[id]?.title ?: "",
-            left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(),
+            id, title,
+            left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(), caret,
         )
         val sig = "$id:${req.x}:${req.y}:${req.width}:${req.height}"
         if (sig == taskTitleSig) return
@@ -1248,7 +1259,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val g = geo()
         val o = g.offsetAt(x - padX, y - padY)
         val line = g.lineAt(o)
-        if (line != null && line.layout == null && line.end > line.start) {
+        // Right of a picture: the caret goes beside it (typing makes a line after it, Enter a line below; the core's gap
+        // caret), not on the picture, which typing would replace (Devon, 1.99.615).
+        val pictureRight = line?.takeIf { it.layout == null && it.line.kind == "image" }?.let { imageRect(it)?.first?.right }
+        if (line != null && pictureRight != null && x - padX > pictureRight) {
+            input.setCaretBeside(line.end)
+        } else if (line != null && line.layout == null && line.end > line.start) {
             input.setSelection(line.start, line.end)
         } else {
             input.setSelection(o, o)
@@ -1717,7 +1733,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
         }
-        if (isFocused) {
+        // Only a caret that moved is followed: ticking a checklist item (or a task) draws the box again with the caret where it
+        // was, and the page keeps its scroll (Devon, 1.99.615: a tick scrolled the page to the caret).
+        if (isFocused && next.view.selection != prev.view.selection) {
             val c = geo().caretRect(next.view.selection.head.toInt())
             requestRectangleOnScreen(Rect(c.left.roundToInt(), (c.top - 8 * d).roundToInt(), c.left.roundToInt() + 2, (c.bottom + padY + 12 * d).roundToInt()), false)
         }

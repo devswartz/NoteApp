@@ -51,6 +51,7 @@ impl Editor {
         self.sel = base_sel.clone();
         self.stored_marks = base_marks.clone();
         self.delete_selection();
+        self.gap_to_line();
         let Some(pos) = self.sel.head() else {
             self.restore(base_doc, base_sel, base_marks);
             return;

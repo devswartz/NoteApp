@@ -145,7 +145,8 @@ internal sealed partial class TasksView
     /// <summary>The assignee at the row's right end: the avatar opens the assignee menu (people by team, Unassigned); nobody: a dashed circle on hover.</summary>
     private FrameworkElement? AssigneeChip(TaskItem t, bool live, HoverParts hover)
     {
-        var edit = live && t.Editable;
+        // built the same way while selecting (the chip, or the unassigned chip's hidden room), so the row doesn't move; the row makes it inert (no hits, no tab stop)
+        var edit = t.Editable;
         if (t.Assignee is null && !edit) return null;
         FrameworkElement face = t.Assignee is not null
             ? Ui.Avatar(t.Assignee, 20)
@@ -160,6 +161,7 @@ internal sealed partial class TasksView
         chip.CornerRadius = new CornerRadius(10);
         chip.VerticalAlignment = VerticalAlignment.Top;
         chip.Margin = new Thickness(0, 2, 0, 0);
+        if (!live) chip.IsTabStop = false;
         if (t.Assignee is null) hover.Add(chip, false);
         return chip;
     }
