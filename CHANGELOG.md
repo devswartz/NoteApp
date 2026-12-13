@@ -2,10 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## v1.5.80
+## v1.5.81
 
 ### Fixed
 - AI connector: new Claude/ChatGPT connections can be made again. The /mcp protected-resource metadata lists only Notivelo's own authorization server whenever Notivelo's /oauth takes new authorizations (AUTH_MODE local or both); the identity core, which can't register connectors yet, is only listed with `MCP_CORE_AS=1` (for the later ADR-082 migration). AUTH_MODE=oidc still lists only the core, so new connections can't be made in that mode until the core supports them (prod doesn't use it).
+
+## v1.5.80
+
+### Changed
+- Server: migration 038 removes the old saved-views table (`task_views`), whose views were copied into the new saved views by 037; the old per-workspace views API keeps working over the new table.
+- Windows app: Tasks across all your workspaces, saved views above workspaces, and Calendar inside Tasks (List | Calendar toggle; the separate Calendar is gone). The ribbon's Picture and File also work when no text box is being edited: what you pick goes into a new box.
 
 ## v1.5.79
 

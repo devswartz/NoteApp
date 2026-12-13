@@ -26,14 +26,14 @@ The server reads the URL from `DATABASE_URL_FILE` and honours `sslmode=verify-fu
 server certificate must chain to `pg-prod-ca.crt` and name `192.168.12.188`). Uploaded files stay on the local disk
 (`/data/files`); only the database moves.
 
-**Rules for the next 14 days (rollback window, until ~2026-12-23):** no new database migrations are released (schema
-freeze), and the SQLite backup and snapshot below are kept. One app container per Postgres schema, never two.
-Devon lifted the schema freeze on 2026-12-09 for migration 036 (Catch up, additive), after a fresh pg_dump; a rollback
-to SQLite (R2) then uses `reverse`, which copies the 036 tables too (rehearsed in CI).
+**Rules for the next 14 days (rollback window, until ~2026-12-23):** the SQLite backup and snapshot below are kept, and
+one app container runs per Postgres schema, never two. There is **no schema freeze**: Devon wants every database change
+made now, before 2.0 (2026-12-13). Take a fresh pg_dump before each release that carries a migration. A rollback to SQLite
+(R2) uses `reverse`, which discovers tables and columns from the live schemas, so new tables are copied too (rehearsed in CI).
 Migration 037 (saved task views above workspaces, `docs/rewrite/tasks-workspaces-calendar.md` §3) adds two tables and
-copies `task_views` into them, leaving `task_views` in place; take a fresh pg_dump before the release that carries it.
-`reverse` copies the new tables like any other (no table list to edit), and an app rollback to before 037 still finds
-`task_views` (views made after 037 are missing there).
+copies `task_views` into them, leaving `task_views` in place. Migration 038 (`drop-task-views`) then drops `task_views`:
+nothing has read or written it since 037 (the old `/workspaces/:id/task-views` routes are served from `saved_task_views`).
+After 038 an app image older than 037 can't run on the database: roll back to v1.5.78 or later.
 
 ---
 
