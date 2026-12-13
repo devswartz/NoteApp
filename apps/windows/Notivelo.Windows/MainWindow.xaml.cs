@@ -27,7 +27,12 @@ public sealed partial class MainWindow : Window
         // NOTIVELO_SOURCE=offline: the UI tests' mode: sample data plus a page of editable boxes over local documents, no server.
         var sourceMode = Environment.GetEnvironmentVariable("NOTIVELO_SOURCE");
         var offline = string.Equals(sourceMode, "offline", StringComparison.OrdinalIgnoreCase);
-        if (offline || string.Equals(sourceMode, "sample", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(sourceMode, "bdd", StringComparison.OrdinalIgnoreCase))
+        {
+            // NOTIVELO_SOURCE=bdd (unpackaged test builds only): the shared BDD scenarios' sample data (docs/testing/bdd.md section 6); never the real account
+            ShowShell(Data.BddHooks.Fixtures is { } fixtures ? SampleNotesSource.ForBdd(fixtures) : new SampleNotesSource(true), null, null);
+        }
+        else if (offline || string.Equals(sourceMode, "sample", StringComparison.OrdinalIgnoreCase))
         {
             ShowShell(new SampleNotesSource(offline), null, null);
         }
@@ -182,6 +187,7 @@ public sealed partial class MainWindow : Window
         if (Enum.TryParse<AppRoute>(Environment.GetEnvironmentVariable("NOTIVELO_ROUTE"), true, out var route)) shell.Navigate(route);
         Host.Children.Clear();
         Host.Children.Add(shell);
+        if (Data.BddHooks.On) Host.Children.Add(BddReadout.Create());   // the hidden bdd-page-state element (BDD mode only)
     }
 
     /// <summary>The title bar's colours follow the theme of the chrome (Light is light; Hybrid, Dark and the sign-in screens are dark), as the Mac app's window does.</summary>

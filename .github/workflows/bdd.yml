@@ -163,6 +163,8 @@ jobs:
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
+      # the sample data the app (NOTIVELO_SOURCE=bdd) and the steps load (docs/testing/bdd.md section 6)
+      NV_BDD_FIXTURES: ${{ github.workspace }}\.bdd\features\fixtures
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:

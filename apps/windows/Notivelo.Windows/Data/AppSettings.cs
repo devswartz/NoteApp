@@ -96,10 +96,11 @@ internal static class AppSettings
         }
     }
 
-    private static string FilePath => Path.Combine(Folder, "settings.json");
+    /// <summary>BDD mode keeps the settings in the scenario's state folder (NV_BDD_STATE_DIR), so a restart with the same folder finds them.</summary>
+    private static string FilePath => Path.Combine(BddHooks.StateDir ?? Folder, "settings.json");
 
     /// <summary>The offline sample mode (NOTIVELO_SOURCE=offline, the UI tests and look shots) starts from defaults and keeps its changes in memory only.</summary>
-    private static bool Memory => Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") == "offline";
+    private static bool Memory => Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") == "offline" || (BddHooks.On && BddHooks.StateDir is null);
 
     private static Data Load()
     {

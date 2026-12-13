@@ -548,7 +548,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 
-Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl; Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
+Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl (first driver run 2026-12-13, run 49060864981: 18 pass; 11 fail on a driver focus problem with clicks into box text, 2 on app gaps (Clear read deletes read notifications; Picture needs a box in edit mode), see docs/rewrite/status/windows.md); Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
 
 Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; one is an app bug (row 22). The mac/ipad columns above are the plan; the feature files carry the current tags.
 

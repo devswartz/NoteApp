@@ -333,6 +333,7 @@ internal sealed partial class PageView : ThemedControl
         article.Children.Add(canvas);
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = article };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sv, "page-scroll");
         _scroll = sv;
         WireFollow(sv);
         sv.ViewChanged += (_, _) => RefreshRail();   // the bars follow the heading in view
@@ -600,7 +601,7 @@ internal sealed partial class PageView : ThemedControl
         if (!page.Trashed) right.Children.Add(saved); else _saved = null;
         var tasksBtn = Ui.IconButton("list-todo", 18, 32, 32, "Tasks on this page", 8);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tasksBtn, "page-tasks-button");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tasksBtn, _tasksOpen && !_commentsTab && !_linksTab ? "panel=open" : "panel=closed");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tasksBtn, (_tasksOpen && !_commentsTab && !_linksTab ? "panel=open" : "panel=closed") + ";open=" + page.OpenTasks);
 
         if (_tasksOpen && !_commentsTab && !_linksTab) tasksBtn.Background = B("AccentSoft");
         tasksBtn.Click += (_, _) => { if (_tasksOpen && !_commentsTab && !_linksTab) { _tasksOpen = false; } else { _comments?.Cancel(false); _tasksOpen = true; _commentsTab = false; _linksTab = false; } Rebuild(); };

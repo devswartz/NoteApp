@@ -32,6 +32,15 @@ public sealed class BddWorld : IDisposable
     public string Scenario { get; }
     public int Attempt { get; }
 
+    /// <summary>Every <c>files.next_pick</c> argument of the scenario, in order: passed to the app at launch (NV_BDD_PICKS), since it takes no settings later.</summary>
+    public IReadOnlyList<string> Picks { get; init; } = Array.Empty<string>();
+
+    /// <summary>The app, once the first step (app.signed_in_sample) launched it.</summary>
+    internal BddApp? App { get; set; }
+
+    /// <summary>The app, or a clear failure when a step runs before the scenario launched it.</summary>
+    internal BddApp RequireApp() => App ?? throw new InvalidOperationException("the app is not running (the scenario has no \"I am signed in with sample data\" before this step)");
+
     /// <summary>Values noted by one step and checked by a later one (scroll position, widths …).</summary>
     public Dictionary<string, object?> Noted { get; } = new();
 
@@ -44,6 +53,7 @@ public sealed class BddWorld : IDisposable
     public void Dispose()
     {
         try { Close?.Invoke(); } catch { /* closing must never hide the scenario's own result */ }
+        try { App?.Dispose(); } catch { }
     }
 }
 
@@ -87,7 +97,7 @@ public static class BddRuntime
     /// <summary>Runs the steps once with a fresh world; returns null on success, else the failure.</summary>
     private static BddStepFailure? Attempt(string feature, string scenario, BddStep[] steps, int attempt)
     {
-        using var world = new BddWorld(feature, scenario, attempt);
+        using var world = new BddWorld(feature, scenario, attempt) { Picks = steps.Where(s => s.Id == "files.next_pick").Select(s => s.Args[0]).ToList() };
         for (var i = 0; i < steps.Length; i++)
         {
             var step = steps[i];
