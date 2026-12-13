@@ -79,3 +79,27 @@ Run the cases again just before submitting if the content has changed.
 5. For negative case 3 (read-only): in Notivelo go to Settings > Connected apps and disconnect ChatGPT, then connect again and untick "edit" on the Allow page.
 Please do not change the account's password or delete the sample notebooks.
 ```
+
+## 5. N2: Not planned: Notivelo keeps its own OAuth server permanently (owner decision 2026-12-13). (previous DRAFT, kept for reference only)
+
+ADR-082 moves the sign-in for AI connectors to the identity core (docs/design/adr-082-notivelo.md). The connector
+address (`https://app.notiveloapp.com/mcp`) and the domain check file don't change, so nothing is resubmitted; the
+review details are updated at N2. Don't submit while the switch is in progress: submit well before N2 and update these
+details at N2, or submit after N2 has settled.
+
+Before N2:
+- The reviewer account must exist **at the core** (the Notivelo account sign-in at id.notiveloapp.com) with a password
+  and **no second factor**, and must have opened Notivelo once (or `CORE_API_URL` is on in prod), so the account is linked.
+- Run §3 again through the core: connect, the review cases, then disconnect on the core's Connected apps page.
+
+Replacement for §4 "Sign-in instructions" (and "Login URL: https://app.notiveloapp.com (ChatGPT opens the Notivelo
+account sign-in page when you connect)"):
+
+```
+1. In ChatGPT, add Notivelo and choose Connect. The Notivelo account sign-in page opens (id.notiveloapp.com).
+2. Sign in with the email and password above. There is no second factor or emailed code.
+3. On the page asking to allow ChatGPT, keep "Read and edit" for Notivelo and choose Allow.
+4. Sample content is in the "Projects" notebook (Planning, Design, Launch prep). "Personal" holds a locked page used in negative case 2; it is meant to be invisible to ChatGPT.
+5. For negative case 3 (read-only): open https://id.notiveloapp.com/account/apps, disconnect ChatGPT, then connect again and choose "Read" for Notivelo on the Allow page.
+Please do not change the account's password or delete the sample notebooks.
+```

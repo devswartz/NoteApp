@@ -114,7 +114,7 @@ export async function resolveUnknownSub(sub: string): Promise<string | null> {
   if (miss && Date.now() - miss < MISS_TTL_MS) return null;
   try {
     const a = await fetchAccount(sub);
-    if (!a || a.status !== 'active' || !a.email) {
+    if (!a || a.status !== 'active' || !a.email || !a.email_verified) {
       unknownMisses.set(sub, Date.now());
       return null;
     }

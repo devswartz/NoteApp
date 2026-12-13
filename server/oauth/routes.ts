@@ -9,8 +9,8 @@
 //   POST /oauth/revoke       RFC 7009
 //
 // Consent: /oauth/authorize validates the request, stores it, and sends the browser to the web app's
-// /oauth/consent?request=<id> page. That page signs the user in if needed (the app's own sign-in; it uses
-// bearer tokens, not cookies), then shows the request from GET /api/oauth/requests/:id and posts the decision to
+// /oauth/consent?request=<id> page. That page signs the user in if needed (the app's sign-in: passwords, or with
+// AUTH_MODE=oidc the core's web sign-in, which comes back to the consent page), then shows the request from GET /api/oauth/requests/:id and posts the decision to
 // POST /api/oauth/requests/:id, which answers with the client redirect (code or access_denied, plus state and iss).
 // Problems that make the redirect untrustworthy (unknown client, unregistered redirect_uri) never redirect:
 // the page shows /oauth/consent?error=<code> instead.
@@ -23,12 +23,13 @@ import { h, param } from '../http.ts';
 import { HttpError } from '../access.ts';
 import { takeOAuth } from '../ratelimit.ts';
 import { APP_NAME } from '../../shared/config.ts';
-import type { ConnectedApp, OAuthConsentInfo } from '../../shared/types.ts';
-import { SCOPES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
+import type { ConnectedApp, ConnectorReconnect, OAuthConsentInfo } from '../../shared/types.ts';
+import { ALL_SCOPE_NAMES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
 import { OAuthError, getStoredClient, redirectMatches, registerClient, resolveClient } from './clients.ts';
 import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
-import { localEnabled } from '../identity/config.ts';
 import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
+import { coreAppsUrl, mcpAdvertisedScopes, mcpAs, mcpAsSetting, oauthEndDate, oauthPhase } from '../identity/mcpAs.ts';
+import { log } from '../log.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
 
 // ── Metadata ──
@@ -40,7 +41,8 @@ export function authorizationServerMetadata(origin: string) {
     token_endpoint: `${origin}/oauth/token`,
     registration_endpoint: `${origin}/oauth/register`,
     revocation_endpoint: `${origin}/oauth/revoke`,
-    scopes_supported: [...SCOPES],
+    // Ours and the core's names for the same two permissions (both accepted: parseScopes).
+    scopes_supported: [...ALL_SCOPE_NAMES],
     response_types_supported: ['code'],
     response_modes_supported: ['query'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -55,10 +57,10 @@ export function authorizationServerMetadata(origin: string) {
 
 export function protectedResourceMetadata(origin: string) {
   return {
-    // With the Universal Core on (AUTH_MODE oidc/both) the core is the AS: server/identity/mcpResource.ts.
+    // Which AS new connections use is the MCP_AS switch: server/identity/mcpAs.ts.
     resource: mcpResourceId(resourceFor(origin)),
     authorization_servers: mcpAuthorizationServers(origin),
-    scopes_supported: [...SCOPES],
+    scopes_supported: mcpAdvertisedScopes(),
     bearer_methods_supported: ['header'],
     resource_name: APP_NAME,
     resource_documentation: `${origin}/support`,
@@ -73,9 +75,9 @@ export function oauthWellKnownRoutes() {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.json(body(originFor(req)));
   };
-  // Served in every mode: connections made before AUTH_MODE=oidc still refresh here. New clients follow the protected-resource
-  // metadata, which names the core once OIDC is on.
-  r.get('/oauth-authorization-server', send(authorizationServerMetadata));
+  // Served until N4 (MCP_OAUTH_END_DATE with MCP_AS=core): connections made with our AS keep refreshing here after the
+  // protected-resource metadata names the core. After it there is no AS here any more.
+  r.get('/oauth-authorization-server', (req, res, next) => (oauthPhase() === 'off' ? void res.status(404).json({ error: 'not_found' }) : next()), send(authorizationServerMetadata));
   r.get('/oauth-protected-resource', send(protectedResourceMetadata));
   r.get('/oauth-protected-resource/mcp', send(protectedResourceMetadata));
   return r;
@@ -128,6 +130,11 @@ export function withParams(uri: string, params: Record<string, string | null | u
   return u.toString();
 }
 
+/** Where new connections go once MCP_AS=core: the same connector address, through the identity core's sign-in. */
+function movedDescription(origin: string): string {
+  return `New connections to ${APP_NAME} are made through its account sign-in. Remove ${APP_NAME} from your AI app and add it again with ${mcpResourceId(resourceFor(origin))}.`;
+}
+
 const consentError = (res: Response, code: string) => res.redirect(302, `/oauth/consent?error=${encodeURIComponent(code)}`);
 
 function rateLimited(req: Request, res: Response, kind: Parameters<typeof takeOAuth>[1]): boolean {
@@ -143,10 +150,21 @@ export function oauthRoutes() {
   const form = express.urlencoded({ extended: false, limit: '16kb' });
   const json = express.json({ limit: '64kb' });
 
-  // With AUTH_MODE=oidc the Universal Core is the authorization server for new connections (server/identity/mcpResource.ts).
-  // Connections made here before the switch are honoured until they lapse (30 days unused): their refresh grants and
-  // revocation keep working; registering and authorizing are gone.
-  r.use((req, res, next) => (localEnabled() || req.path === '/token' || req.path === '/revoke' ? next() : void res.status(404).json({ error: 'not_found' })));
+  // MCP_AS=core (server/identity/mcpAs.ts): the identity core is the authorization server for new connections.
+  // Connections made here before the switch keep refreshing (and can be revoked) until MCP_OAUTH_END_DATE; registering
+  // and authorizing are refused with a pointer (410).
+  //
+  // The gate follows MCP_AS (oauthPhase), never AUTH_MODE on its own: with MCP_AS=own every AUTH_MODE, oidc included,
+  // keeps /oauth fully open (owner decision 2026-12-13: published connectors stay on our AS). /oauth/consent is the web
+  // app's page (it also explains connector_moved), so it is never answered here.
+  r.use((req, res, next) => {
+    if (oauthPhase() === 'open' || req.path === '/token' || req.path === '/revoke' || req.path === '/consent') return next();
+    if (mcpAsSetting() !== 'core' || (req.path !== '/register' && req.path !== '/authorize')) return void res.status(404).json({ error: 'not_found' });
+    noStore(res);
+    // A person in a browser: the consent page explains how to reconnect. A client registering: a JSON pointer.
+    if (req.path === '/authorize') return void res.redirect(302, '/oauth/consent?error=connector_moved');
+    res.status(410).json({ error: 'invalid_request', error_description: movedDescription(originFor(req)) });
+  });
 
   // Browser-based clients (e.g. MCP inspectors) call these cross-origin. No cookies are involved.
   r.use((req, res, next) => {
@@ -232,7 +250,10 @@ export function oauthRoutes() {
         const resourceRaw = single(body.resource, 'resource');
         const resource = resourceRaw === null ? null : canonicalResource(resourceRaw);
         if (resourceRaw !== null && !resource) throw new OAuthError('invalid_target', 'resource must be an absolute URI without a fragment');
-        if (body.grant_type === 'authorization_code' && !localEnabled()) throw new OAuthError('unsupported_grant_type', 'New connections are made through the organisation sign-in');
+        const phase = oauthPhase();
+        // N4: every connection made here has ended; Claude and ChatGPT answer invalid_grant by asking to reconnect.
+        if (phase === 'off') throw new OAuthError('invalid_grant', movedDescription(originFor(req)));
+        if (body.grant_type === 'authorization_code' && phase !== 'open') throw new OAuthError('unsupported_grant_type', movedDescription(originFor(req)));
         if (body.grant_type === 'authorization_code')
           return exchangeCode(db, { code: body.code, clientId, redirectUri: body.redirect_uri, verifier: body.code_verifier, resource });
         if (body.grant_type === 'refresh_token') return refresh(db, { token: body.refresh_token, clientId, scope: body.scope, resource });
@@ -264,6 +285,7 @@ export function oauthRoutes() {
 export const oauthApiRoutes = Router();
 
 async function requestInfo(db: Db, id: string, origin: string): Promise<OAuthConsentInfo> {
+  if (oauthPhase() !== 'open') throw new HttpError(410, movedDescription(origin), 'connector_moved');
   const r = await openRequest(db, id);
   if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
   const client = await getStoredClient(db, r.client_id);
@@ -295,6 +317,7 @@ oauthApiRoutes.post(
   '/oauth/requests/:id',
   h((req) =>
     withSystemScope('oauth consent', async (db) => {
+      if (oauthPhase() !== 'open') throw new HttpError(410, movedDescription(originFor(req)), 'connector_moved');
       const id = param(req, 'id');
       const r = await openRequest(db, id);
       if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
@@ -333,3 +356,24 @@ oauthApiRoutes.delete(
     return { ok: true };
   }),
 );
+
+/**
+ * The reconnect prompt (ADR-082 N2–N4): GET /api/me carries this. `needed` while MCP_AS=core and the user still has a
+ * live connection made with our own /oauth; the web shows a banner and a notice in Settings → Connected apps.
+ */
+export async function connectorReconnect(req: Request): Promise<ConnectorReconnect> {
+  const userId = req.user.id;
+  const origin = originFor(req);
+  const as = mcpAs();
+  const appsUrl = as === 'own' ? null : coreAppsUrl();
+  const connectorUrl = mcpResourceId(resourceFor(origin));
+  if (as !== 'core') return { needed: false, endDate: null, appsUrl, connectorUrl };
+  const end = mcpAsSetting() === 'core' ? oauthEndDate() : null;
+  let needed = false;
+  try {
+    needed = (await withAccountScope(userId, (db) => connectedApps(db, userId))).length > 0;
+  } catch (err) {
+    log.warn('connector reconnect check failed', { err: err instanceof Error ? err.message : String(err) });
+  }
+  return { needed, endDate: end ? end.toISOString() : null, appsUrl, connectorUrl };
+}

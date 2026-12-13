@@ -90,6 +90,10 @@ App roles are never read. A closing or closed org caps every role at `viewer` (r
   `exp`; concurrent callers share one request. A `401` from `/v1` gets one new token and one retry; a second `401`
   fails closed and raises `core_api_unauthorized`. A refused token request raises `core_service_token_refused`.
   Without a readable key file the old `client_secret_basic` token is used (today's behaviour for `local`).
+  `CORE_SERVICE_AUTH=private_key_jwt` uses the notivelo-core token for every `/v1` call in **every** mode, `local`
+  included, with no fallback: for a core that refuses `client_credentials` on the web client (core-v1.13, e.g. the
+  staging core). Without it, `local` there cannot link a core-only account at its first `/mcp` call
+  (`GET /v1/accounts/{sub}`) and the `?sub=` sign-in sync fails (logged, sign-in still works).
 
 ### Webhooks (spec §3, contract §6.1, §14.2)
 
@@ -248,6 +252,9 @@ user sent are re-pointed to the stand-in user; single-page invites to their addr
 `workspace_members` rows go with the user row (cascade); the core's own memberships of the account are untouched (the
 core account is not deleted). `local` and `shadow` without `CORE_WRITES`: unchanged.
 
+How the deletion is confirmed (password, or a recent re-authentication at the core for accounts created there and for
+everyone in `AUTH_MODE=oidc`): [account-deletion-reauth.md](account-deletion-reauth.md). The 409 above applies after it.
+
 ### Closed orgs (Q10; `server/identity/orgRetention.ts`, migration 040)
 
 `org.closed` (and an org read as `closed`) makes the workspace read-only at once (every role capped at viewer) and
@@ -281,7 +288,8 @@ A native write at the core reaches the server through the webhook inbox and the 
 | Service client private key | `CORE_SERVICE_KEY_FILE`, default `/etc/notivelo/notivelo-core.key` (PKCS#8 PEM, EC P-256, readable by uid 1000) | made by `scripts/core-key-gen.mjs`; never logged |
 | Key id | `CORE_SERVICE_KEY_ID`, default `notivelo-core-2026-12` | the `kid` registered in the core's `appKeys` |
 | Client id | `CORE_SERVICE_KEY_CLIENT_ID`, default `notivelo-core` | |
-| Scopes | `CORE_SERVICE_SCOPES` (default `core:orgs.read core:members.read`), `CORE_ORGS_WRITE=1` adds `core:orgs.write` | ask for write only once UPB granted it |
+| Service auth switch | `CORE_SERVICE_AUTH`: unset/`auto` (key in shadow/core, legacy web-client token in local) or `private_key_jwt` (key in every mode) | with `private_key_jwt` and `CORE_API_URL` on, an unreadable key refuses start-up in production |
+| Scopes | `CORE_SERVICE_SCOPES` (default `core:orgs.read core:members.read`), `CORE_ORGS_WRITE=1` adds `core:orgs.write` | ask for write only once UPB granted it. For `GET /v1/accounts/{sub}` (core patch v1.13.x; returns `{sub, display_name, status, email, email_verified}`, email only with `core:members.email`; 404 without a membership or grant) **add `core:accounts.read` to `CORE_SERVICE_SCOPES` after UPB grants it**; not in the default, as an ungranted scope fails the whole token request with `invalid_scope` |
 | Webhook secret | `CORE_WEBHOOK_SECRET_FILE`, default `/etc/notivelo/core_webhook_secret`; also read: the same path + `.next` and + `_previous` | 64 lower-case hex characters, uid 1000, mode 0600; re-read within 5 s. `CORE_WEBHOOK_SECRET` (env) still accepted (legacy) |
 | Webhook URL (at the core) | `https://<app origin>/api/core/webhooks` | |
 | Tuning | `CORE_SWEEP_INTERVAL_MS` (15 min), `CORE_MEMBERSHIP_TTL_S` (60 s / 300 s) | optional |

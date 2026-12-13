@@ -20,7 +20,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../config.ts';
 import { log } from '../log.ts';
 import { authMode, oidcSettings } from './config.ts';
-import { serviceKeyProblem } from './serviceToken.ts';
+import { coreServiceAuth, serviceKeyProblem } from './serviceToken.ts';
 
 export type WorkspaceAuthority = 'local' | 'shadow' | 'core';
 export const AUTHORITIES: WorkspaceAuthority[] = ['local', 'shadow', 'core'];
@@ -129,6 +129,13 @@ export const coreReads = (env: NodeJS.ProcessEnv = process.env) => workspaceAuth
 export function checkAuthorityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = (env.WORKSPACE_AUTHORITY ?? '').trim();
   if (raw && !parse(raw)) return `WORKSPACE_AUTHORITY must be local, shadow or core (got "${raw.slice(0, 20)}")`;
+  const svc = coreServiceAuth(env);
+  if (!svc) return `CORE_SERVICE_AUTH must be auto or private_key_jwt (got "${(env.CORE_SERVICE_AUTH ?? '').trim().slice(0, 20)}")`;
+  // CORE_SERVICE_AUTH=private_key_jwt: every /v1 call uses the key, so a configured /v1 needs it readable in any mode.
+  if (svc === 'private_key_jwt' && oidcSettings(env)?.coreApiEnabled) {
+    const problem = serviceKeyProblem(env);
+    if (problem) return `CORE_SERVICE_AUTH=private_key_jwt: ${problem}`;
+  }
   const want = requestedAuthority(env);
   if (want === 'local' || localOnly(env)) return null;
   return authorityProblem(env);

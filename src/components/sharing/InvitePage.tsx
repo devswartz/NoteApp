@@ -3,11 +3,13 @@
 // token. Signed in: one click to join. Owner: Collaboration & Access.
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, get, post } from '../../api.ts';
+import { ApiError, apiUrl, get, post, sameOriginApi } from '../../api.ts';
 import { loadWorkspaces, signOut, useStore } from '../../store.ts';
 import { platform } from '../../platform/index.ts';
 import { APP_NAME } from '../../../shared/config.ts';
 import type { InviteInfo } from '../../../shared/types.ts';
+import { t } from '../../i18n/index.ts';
+import { coreLoginHref, coreSignupInviteOnly, loginKind, type AuthConfigView } from '../../pages/loginView.ts';
 
 const PENDING_KEY = 'noteapp.pendingInvite';
 /** `<token> <proof>`: the emailed invite link's proof (`#e=…`, server/workspaces.ts inviteEmailProof). */
@@ -69,6 +71,17 @@ export function InvitePage() {
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // AUTH_MODE=oidc on the web (src/pages/loginView.ts): there is no password sign-up, so the invite starts the core's
+  // sign-in (whose page offers "Create an account"), with the invite remembered, instead of /login?mode=register.
+  const [coreOnly, setCoreOnly] = useState<{ name: string; inviteOnly: boolean } | null>(null);
+  useEffect(() => {
+    if (user) return;
+    get<AuthConfigView>('/auth/config')
+      .then((c) => {
+        if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly({ name: c.oidc!.name, inviteOnly: coreSignupInviteOnly(c) });
+      })
+      .catch(() => {});
+  }, [user]);
 
   useEffect(() => {
     captureInviteProof();
@@ -108,6 +121,8 @@ export function InvitePage() {
   // switch to sign-in). Signing up with that address through the emailed link needs no confirmation email.
   const signInFirst = () => {
     rememberPendingInvite(token, info?.workspaceId ?? '', info?.page?.id);
+    // Back to home afterwards: it finishes the remembered invite (App.tsx takePendingInvite).
+    if (coreOnly) return window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email }));
     navigate(info ? `/login?mode=register&email=${encodeURIComponent(info.email)}` : '/login', { replace: true });
   };
 
@@ -172,9 +187,26 @@ export function InvitePage() {
                 {busy ? (info.page ? 'Opening…' : 'Joining…') : info.page ? 'Open the page' : `Join ${info.workspaceName}`}
               </button>
             ) : (
-              <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
-                Sign in or create an account
-              </button>
+              coreOnly?.inviteOnly ? (
+                <>
+                  <p className="muted" data-testid="invite-core-email">{t('login.core.inviteEmailHint', { appName: APP_NAME })}</p>
+                  <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
+                    {t('login.core.signInButton', { name: coreOnly.name })}
+                  </button>
+                  <p className="muted small center">{t('login.core.inviteHaveAccount')}</p>
+                </>
+              ) : coreOnly ? (
+                <>
+                  <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
+                    {t('login.core.registerButton', { name: coreOnly.name })}
+                  </button>
+                  <p className="muted small center">{t('login.core.inviteHint', { name: coreOnly.name })}</p>
+                </>
+              ) : (
+                <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
+                  Sign in or create an account
+                </button>
+              )
             )}
           </>
         )}

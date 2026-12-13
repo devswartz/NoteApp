@@ -22,14 +22,16 @@ import { APP_NAME } from '../../shared/config.ts';
 import { publish } from '../events.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
-import type { AuthSession } from '../../shared/types.ts';
+import type { AccountDeletionPreview, AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, coreSignup, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
+import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
+import { REAUTH_LOGIN_PATH, deleteConfirmMethod, reauthMaxAgeS, reauthValidUntil, requireRecentReauth } from '../identity/accountDelete.ts';
 import {
   acceptPendingInvites,
   consumeVerificationCode,
@@ -98,7 +100,9 @@ export const authRoutes = Router();
 const PASSWORD_ROUTES = new Set(['POST /auth/register', 'POST /auth/login', 'POST /auth/forgot', 'POST /auth/reset', 'POST /me/password']);
 const refuseLocal = (req: import('express').Request, res: import('express').Response, next: () => void) => {
   if (localEnabled() || !PASSWORD_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '')}`)) return next();
-  res.status(403).json({ error: `Sign in with ${oidcSettings()?.providerName ?? 'your organisation'}.`, code: 'local_auth_disabled' });
+  // Only old app builds still post a password here (the web hides the form): the sentence tells them what to do. Newer
+  // native builds act on the code, so it stays.
+  res.status(403).json({ error: `Update the ${APP_NAME} app, then sign in with your ${oidcSettings()?.providerName ?? 'organisation account'}.`, code: 'local_auth_disabled' });
 };
 publicAuthRoutes.use(refuseLocal);
 authRoutes.use(refuseLocal);
@@ -254,12 +258,27 @@ publicAuthRoutes.post(
   }),
 );
 
+/**
+ * AUTH_MODE=oidc (the core is the only way in): the core's hosted reset page the web's forgot-password page links to
+ * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
+ * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
+ * login page offers "Create an account" (only when `signup` is "open"; with "invite" the core's invitation email does it).
+ */
+function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open' } {
+  if (localEnabled() || !oidcEnabled()) return {};
+  const reset = corePasswordResetUrl();
+  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (invite-only by default).
+  return { ...(reset ? { passwordResetUrl: reset } : {}), signup: coreSignup() };
+}
+
 // What the sign-in page should offer. `signupOpen` is true when anyone may
 // create an account (open mode, or nobody has signed up yet).
 publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
+    // AUTH_MODE=oidc only: what the web's reset page offers instead of the password forms.
+    ...oidcOnlyPages(),
     // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
     // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.
     ...(authMode() !== 'local' ? authorityCapabilities() : { membershipAuthority: 'local' as const }),
@@ -273,7 +292,8 @@ publicAuthRoutes.get(
   })),
 );
 
-authRoutes.get('/me', h((req) => req.user));
+// + connectorReconnect (ADR-082, server/oauth/routes.ts): whether to ask this user to reconnect their AI connectors.
+authRoutes.get('/me', h(async (req) => ({ ...req.user, connectorReconnect: await connectorReconnect(req) })));
 
 // Confirm with the 6-digit code from the email (signed in, unverified). Wrong codes count; after CODE_MAX_ATTEMPTS
 // the code and link end and a new email is needed (server/verification.ts). Per-IP limited like /auth/verify-email.
@@ -352,19 +372,43 @@ async function updateProfile(exec: Db, req: Request) {
 
 // ── Delete account ──
 // What would happen to the user's workspaces (read-only; shown in Settings before they confirm).
-authRoutes.get('/auth/account/deletion-preview', h((req) => deletionPreview(req.user.id)));
+// Also says how the deletion is confirmed (deleteConfirm: password | reauth, server/identity/accountDelete.ts) and, for
+// reauth, until when this sign-in's re-authentication counts (reauthValidUntil, null when it doesn't).
+authRoutes.get(
+  '/auth/account/deletion-preview',
+  h(async (req) => {
+    const preview = await deletionPreview(req.user.id);
+    const deleteConfirm = await deleteConfirmMethod(req.user.id);
+    if (deleteConfirm === 'password') return { ...preview, deleteConfirm } satisfies AccountDeletionPreview;
+    return {
+      ...preview,
+      deleteConfirm,
+      reauthUrl: REAUTH_LOGIN_PATH,
+      reauthMaxAgeS: reauthMaxAgeS(),
+      reauthValidUntil: await reauthValidUntil(req),
+    } satisfies AccountDeletionPreview;
+  }),
+);
 
-// Delete the signed-in account after re-entering the password. Same 401 as login for a wrong password, and
-// rate limited like a password check. Behind the verified-email gate like every other signed-in route: an
-// unverified account can't reach it (and is removed automatically instead). Sends no email.
+// Delete the signed-in account after confirming it. Password accounts re-enter the password: same 401 as login for a
+// wrong one, and rate limited like a password check. Accounts without a usable password (created by a Notivelo ID
+// sign-in) and every account in AUTH_MODE=oidc need a recent re-authentication at the core instead: 403
+// delete_reauth_required without one (server/identity/accountDelete.ts; docs/design/account-deletion-reauth.md).
+// Behind the verified-email gate like every other signed-in route: an unverified account can't reach it (and is
+// removed automatically instead). Sends no email.
 authRoutes.delete(
   '/auth/account',
   h(async (req, res) => {
     const wait = takeAccountDelete(req, req.user.id);
     if (wait) return void refuse(res, wait);
-    const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
-    const password = String(req.body?.password ?? '').slice(0, 1024);
-    if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
+    if ((await deleteConfirmMethod(req.user.id)) === 'password') {
+      const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
+      const password = String(req.body?.password ?? '').slice(0, 1024);
+      if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
+    } else {
+      await requireRecentReauth(req);
+      log.info('account deletion confirmed by re-authentication', { userId: req.user.id, kind: req.identity?.kind });
+    }
     await deleteAccount(req.user.id);
     return { ok: true };
   }),

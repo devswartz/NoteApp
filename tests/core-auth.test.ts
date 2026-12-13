@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startTestApp, type TestApp } from './helpers/app.ts';
 import { Browser, startMockCore, type MockCore } from './fixtures/mockCore.ts';
+import { APP_NAME } from '../shared/config.ts';
 
 const PUBLIC = 'http://localhost:5173'; // PUBLIC_URL outside production
 const WEBHOOK_SECRET = 'test-core-webhook-secret';
@@ -546,6 +547,52 @@ test('cutover import: POST /admin/core-links links accounts (sub = our user id) 
   }
 });
 
+test("oidc-only sign-in pages: the core's reset page and the update sentence, only in AUTH_MODE=oidc", async () => {
+  const { corePasswordResetUrl } = await import('../server/identity/config.ts');
+  // The core's hosted reset page: <issuer>/recover; a setting wins; off/garbage = none; no core = none.
+  const env = { CORE_ISSUER: 'https://id.example.com/' } as NodeJS.ProcessEnv;
+  assert.equal(corePasswordResetUrl(env), 'https://id.example.com/recover');
+  assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: 'https://id.example.com/forgot' }), 'https://id.example.com/forgot');
+  for (const v of ['', 'off', 'none', '-', 'javascript:alert(1)', 'http://id.example.com/reset', 'not a url']) {
+    assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: v }), null, JSON.stringify(v));
+  }
+  assert.equal(corePasswordResetUrl({} as NodeJS.ProcessEnv), null);
+
+  // AUTH_MODE=both (today): /auth/config has none of the new fields; a password sign-in works as before.
+  const both = (await app.call('GET', '/auth/config')).data;
+  assert.equal(both.localPasswords, true);
+  assert.ok(!('signupUrl' in both) && !('passwordResetUrl' in both) && !('signup' in both), JSON.stringify(both));
+  const pw = await app.signUp('Olga');
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
+
+  const issuer = core.issuer.replace(/\/+$/, '');
+  process.env.AUTH_MODE = 'oidc';
+  try {
+    const c = (await app.call('GET', '/auth/config')).data;
+    assert.equal(c.localPasswords, false);
+    assert.ok(!('signupUrl' in c), 'no sign-up link: sign-up starts an authorization');
+    assert.equal(c.passwordResetUrl, `${issuer}/recover`);
+    assert.equal(c.signup, 'open', 'CORE_SIGNUP defaults to open');
+    process.env.CORE_SIGNUP = 'invite';
+    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'invite');
+    process.env.CORE_SIGNUP = 'garbage';
+    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'open');
+    delete process.env.CORE_SIGNUP;
+    // Old app builds posting a password: same code, a sentence that tells them what to do.
+    const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
+    assert.equal(r.status, 403);
+    assert.equal(r.data.code, 'local_auth_disabled');
+    assert.equal(r.data.error, `Update the ${APP_NAME} app, then sign in with your Church Platform.`);
+    process.env.CORE_PASSWORD_RESET_URL = 'off';
+    const off = (await app.call('GET', '/auth/config')).data;
+    assert.ok(!('passwordResetUrl' in off), 'off: no link');
+  } finally {
+    delete process.env.CORE_PASSWORD_RESET_URL;
+    delete process.env.CORE_SIGNUP;
+    process.env.AUTH_MODE = 'both';
+  }
+});
+
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
   const pw = await app.signUp('Rolf');
   const acct = core.addAccount({ email: `rb-${crypto.randomUUID().slice(0, 8)}@church.example` });
@@ -560,9 +607,9 @@ test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off
     // Existing app sessions keep working until they end; the core's do too.
     assert.equal((await app.call('GET', '/me', pw.token)).status, 200);
     assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 200);
-    // Our connector AS takes no new connections in oidc mode (old ones still refresh: tests/core-auth-mcp.test.ts).
-    assert.equal((await fetch(`${app.origin}/oauth/register`, { method: 'POST' })).status, 404);
-    assert.equal((await fetch(`${app.origin}/oauth/authorize?client_id=x`, { redirect: 'manual' })).status, 404);
+    // Our connector AS stays open in oidc mode (MCP_AS unset = own, owner decision 2026-12-13; tests/oauth-own-oidc.test.ts).
+    assert.notEqual((await fetch(`${app.origin}/oauth/register`, { method: 'POST' })).status, 404);
+    assert.equal((await fetch(`${app.origin}/oauth/authorize?client_id=x`, { redirect: 'manual' })).headers.get('location'), '/oauth/consent?error=invalid_client');
   } finally {
     process.env.AUTH_MODE = 'local';
   }

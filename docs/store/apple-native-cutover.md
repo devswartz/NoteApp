@@ -74,8 +74,9 @@ direct-download Mac build, the updater).
 - **Mac architecture.** The native Mac app is built for Apple silicon only (`EXCLUDED_ARCHS[sdk=macosx*]: x86_64`), while the
   live Tauri Mac app is universal. Intel Macs will no longer get updates. App Store Connect accepted the arm64-only 1.99.x
   TestFlight uploads on this record; whether App Review raises it is unknown.
-- **Review notes** talk about phone UI ("Tasks tab", "tap"). Consider adding one line for the Mac in App Store Connect
-  (App Review Information > Notes); the pipeline doesn't change them.
+- **Review notes**: updated for the native app (iPhone, iPad and Mac, with and without passwords on) in
+  `docs/store/app-store-listing.md` "Review account"; paste them into App Store Connect for both platforms (the pipeline
+  doesn't change them).
 - **Screenshots and description** stay as they are for this round (they show the old app's look).
 - The review account's password itself can't be checked by CI (only that it is filled in): sign in once with it before the
   first store release.

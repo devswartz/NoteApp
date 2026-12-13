@@ -56,6 +56,18 @@ export interface AccountDeletionPreview {
    * core_owned_workspaces). Absent otherwise.
    */
   blockedWorkspaces?: { id: string; name: string }[];
+  /**
+   * How DELETE /auth/account is confirmed (docs/design/account-deletion-reauth.md): `password` (the password in the
+   * body, as always) or `reauth` (a recent sign-in at Notivelo ID: accounts created there, and everyone in
+   * AUTH_MODE=oidc). Absent from older servers (= password).
+   */
+  deleteConfirm?: 'password' | 'reauth';
+  /** reauth only: the web route that starts the re-authentication (add `&return=<path>`). */
+  reauthUrl?: string;
+  /** reauth only: how long a re-authentication counts, in seconds. */
+  reauthMaxAgeS?: number;
+  /** reauth only: until when this sign-in's re-authentication counts (ISO), or null when it doesn't now. */
+  reauthValidUntil?: string | null;
 }
 
 export interface User {
@@ -842,4 +854,19 @@ export interface ConnectedApp {
   scopes: OAuthScope[];
   connectedAt: string;
   lastUsedAt: string | null;
+}
+
+/**
+ * GET /api/me → `connectorReconnect` (ADR-082, docs/design/adr-082-notivelo.md): whether to ask the user to reconnect
+ * their AI connectors through the identity core. `needed` only with MCP_AS=core (N2 on) and while the user still has
+ * a live connection made with Notivelo's own sign-in (a `nvo_` refresh token). `endDate`: when those connections stop
+ * working (MCP_OAUTH_END_DATE, ISO 8601), or null when no date is announced yet. `appsUrl`: the core's Connected apps
+ * page (connections made through the core are listed there, not in Notivelo), null while the core isn't listed.
+ * `connectorUrl`: the address to add in the AI app (the /mcp resource; it doesn't change).
+ */
+export interface ConnectorReconnect {
+  needed: boolean;
+  endDate: string | null;
+  appsUrl: string | null;
+  connectorUrl: string;
 }

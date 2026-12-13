@@ -30,6 +30,7 @@ import { WorkspacesSettings } from './settings/Workspaces.tsx';
 import { oldWorkspaceLink } from './settings/WorkspacesNav.tsx';
 import { DeleteAccountCard } from '../components/DeleteAccount.tsx';
 import { ConnectedApps } from '../components/ConnectedApps.tsx';
+import { ConnectorReconnectNotice } from '../components/ConnectorReconnect.tsx';
 import { LockedNotesSettings } from '../components/LockedNotes.tsx';
 import { GetTheApps } from '../components/GetTheApps.tsx';
 import { ThirdPartyNotices } from '../components/ThirdPartyNotices.tsx';
@@ -66,7 +67,12 @@ const SECTIONS: SectionDef[] = [
       </>
     ),
   },
-  { id: 'connected-apps', title: 'Connected apps', description: 'AI assistants and other apps you’ve allowed to use your notes.', icon: <Plug size={16} />, group: 'Account', render: () => <ConnectedApps /> },
+  { id: 'connected-apps', title: 'Connected apps', description: 'AI assistants and other apps you’ve allowed to use your notes.', icon: <Plug size={16} />, group: 'Account', render: () => (
+      <>
+        <ConnectorReconnectNotice />
+        <ConnectedApps />
+      </>
+    ) },
   // The browser only: the desktop and mobile apps are already an app.
   { id: 'apps', title: 'Get the apps', description: 'Notivelo for Mac, Windows, iPhone, iPad and Android.', icon: <Download size={16} />, group: 'App', when: () => platform.kind === 'web', render: () => <GetTheApps /> },
   { id: 'opening', title: 'Opening', description: 'Where the app and your notebooks open, on this device.', icon: <BookOpen size={16} />, group: 'App', render: () => <Card><OpeningSettings /></Card> },

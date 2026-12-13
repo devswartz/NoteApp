@@ -73,17 +73,29 @@ export interface MockCoreOptions {
   serviceClientId?: string;
   /** GET /v1/memberships?sub= for an unknown sub answers 200 with an empty list (contract §3.2) instead of 404. */
   unknownSubEmpty?: boolean;
+  /** A core without GET /v1/accounts/{sub} (before the v1.13.x patch): it answers 404 for every account. */
+  noAccountsEndpoint?: boolean;
+  /**
+   * False: the web client may not use client_credentials (core-v1.13, e.g. the staging core: service tokens need
+   * private_key_jwt, so only `notivelo-core` gets one). Default true (the legacy service token).
+   */
+  webClientCredentials?: boolean;
 }
 
 export const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
-const MCP_SCOPES = ['notes:read', 'notes:write'];
+/** The core's connector scopes for Notivelo (core-v1.12 design §3.2); `notes:*` are permanent aliases (ADR-082 §4). */
+const MCP_SCOPES = ['notivelo:read', 'notivelo:write'];
+const MCP_SCOPE_ALIAS: Record<string, string> = { 'notes:read': 'notivelo:read', 'notes:write': 'notivelo:write', 'notivelo:read': 'notivelo:read', 'notivelo:write': 'notivelo:write' };
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//;
 
-/** Connector scope rules (contract §8.1): unknown ignored, none → notes:read, notes:write implies notes:read. */
+/**
+ * Connector scope rules (design §3.2): the old names map to the new ones, unknown ignored, none → notivelo:read,
+ * notivelo:write implies notivelo:read. Tokens carry only the new names.
+ */
 export function expandMcpScope(scope: string | undefined | null): string {
-  const asked = new Set((scope ?? '').split(/\s+/).filter((s) => MCP_SCOPES.includes(s)));
-  if (asked.has('notes:write')) asked.add('notes:read');
-  if (!asked.size) asked.add('notes:read');
+  const asked = new Set((scope ?? '').split(/\s+/).map((s) => MCP_SCOPE_ALIAS[s]).filter(Boolean));
+  if (asked.has('notivelo:write')) asked.add('notivelo:read');
+  if (!asked.size) asked.add('notivelo:read');
   return MCP_SCOPES.filter((s) => asked.has(s)).join(' ');
 }
 
@@ -114,6 +126,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const ttl = { web: 300, native: 900, mcp: 900 };
   /** Calls to /v1 (tests count them). */
   const apiCalls: string[] = [];
+  /** The client_id of the token behind each accepted /v1 call, in order (which service client was used). */
+  const apiClients: string[] = [];
   /** POSTs to /token (any grant; tests count refreshes). */
   const tokenCalls = { count: 0 };
 
@@ -131,7 +145,7 @@ export async function startMockCore(opts: MockCoreOptions) {
         redirect_uris: [`${opts.appOrigin}/auth/callback`],
         post_logout_redirect_uris: [`${opts.appOrigin}/login`],
         // client_credentials: the same client is our service client for /v1 (contract §5).
-        grant_types: ['authorization_code', 'refresh_token', 'client_credentials'],
+        grant_types: ['authorization_code', 'refresh_token', ...(opts.webClientCredentials === false ? [] : ['client_credentials'])],
         response_types: ['code'],
         token_endpoint_auth_method: 'client_secret_basic',
         id_token_signed_response_alg: 'ES256',
@@ -321,6 +335,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     }
     apiCalls.push(`${req.method} ${url.pathname}${url.search}`.replace(/^GET /, ''));
     const clientId = String(claims.client_id ?? '');
+    apiClients.push(clientId);
     const sub = String(claims.sub ?? '');
     const caller = { clientId, sub, scopes: String(claims.scope ?? '').split(/\s+/).filter(Boolean), user: !!sub && sub !== clientId && String(claims.scope ?? '').split(' ').includes('core:orgs.manage') };
     if (await directory.handle(req, res, url, caller)) return;
@@ -351,8 +366,9 @@ export async function startMockCore(opts: MockCoreOptions) {
     const m = /^\/v1\/accounts\/([^/]+)$/.exec(url.pathname);
     if (m) {
       const a = accounts.get(decodeURIComponent(m[1]));
-      if (!a) return json(res, 404, { error: 'not_found' });
-      return json(res, 200, { sub: a.sub, status: a.status ?? 'active', email: a.email, email_verified: a.email_verified, verified_by: a.verified_by ?? (a.email_verified ? 'mailbox_proof' : 'imported_unproven'), name: a.name });
+      if (!a || opts.noAccountsEndpoint) return json(res, 404, { error: 'not_found' });
+      // {sub, display_name, status, email, email_verified}; no email when the account has none.
+      return json(res, 200, { sub: a.sub, display_name: a.name, status: a.status ?? 'active', ...(a.email ? { email: a.email } : {}), email_verified: a.email_verified });
     }
     return json(res, 404, { error: 'not_found' });
   }
@@ -428,9 +444,18 @@ export async function startMockCore(opts: MockCoreOptions) {
     return accessToken(a, { ...org });
   }
 
-  /** An MCP connector token (contract §3): aud <app>/mcp, no sid, no email. */
-  function mcpAccessToken(a: MockAccount, scope = 'notes:read notes:write', clientId = 'https://claude.ai/oauth/mcp-client-metadata') {
-    return sign({ sub: a.sub, aud: mcpResource, client_id: clientId, scope }, { typ: 'at+jwt', expiresIn: ttl.mcp });
+  /**
+   * An MCP connector token (design §3.3): aud <app>/mcp, no sid, no email. `extra` adds or overrides claims (e.g.
+   * client_name, or a forged aud); `typ` overrides the header (null: none) for the strict-validation tests.
+   */
+  function mcpAccessToken(
+    a: MockAccount,
+    scope = 'notivelo:read notivelo:write',
+    clientId = 'https://claude.ai/oauth/mcp-client-metadata',
+    extra: Record<string, unknown> = {},
+    typ: string | null = 'at+jwt',
+  ) {
+    return sign({ sub: a.sub, aud: mcpResource, client_id: clientId, scope, ...extra }, { ...(typ ? { typ } : {}), expiresIn: ttl.mcp });
   }
 
   /** `Core-Signature` for `body`: one v1 per secret (the core sends `v1=<new>,v1=<old>` while rotating). */
@@ -485,6 +510,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     ttl,
     accounts,
     apiCalls,
+    apiClients,
     tokenCalls,
     addAccount,
     setMembership,

@@ -2,6 +2,50 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.87
+
+### Changed
+- Sign-up with Notivelo ID: 'Create your account' opens Notivelo ID's sign-up; an invite-only fallback message (CORE_SIGNUP).
+
+## v1.5.86
+
+### Fixed
+- Account deletion works for accounts that sign in with Notivelo ID (confirm by signing in again).
+
+## v1.5.85
+
+### Changed
+- AI connector: Notivelo's own sign-in for Claude and ChatGPT keeps working when sign-in moves to Notivelo ID.
+- Server: with `MCP_AS` unset, `AUTH_MODE=oidc` now keeps Notivelo's own authorization server for the AI connector (before, it switched to the core's).
+- Docs: the N2 plan (moving the connector's OAuth server to the core) is marked not planned.
+
+## v1.5.84
+
+### Changed
+- AI connector: clearer message when a Notivelo account isn't set up yet; ready for the core's account lookup.
+
+## v1.5.83
+
+### Changed
+- Server: optional `CORE_SERVICE_AUTH=private_key_jwt` for core account lookups; tests for core-v1.12 connector tokens.
+
+## v1.5.82
+
+### Changed
+- AI connector (ADR-082 step N1, no change by default): Notivelo also accepts AI-connector sign-ins made through your account sign-in (the identity core). `notes:*` and `notivelo:*` permissions are the same; read-only connections hide the editing tools and ask for more access when needed; Activity and the audit log show which AI app made a change. A new `MCP_AS` setting (own/both/core) and `MCP_OAUTH_END_DATE` prepare the move, and when it happens a banner and Settings → Connected apps explain how to reconnect Claude, Claude Code and ChatGPT.
+- Sign-in (only when sign-in goes through the account sign-in alone, AUTH_MODE=oidc): no more dead-end password pages. Create an account and Forgot password lead to the account sign-in, and older apps are told to update.
+
+## v1.5.81
+
+### Fixed
+- AI connector: new Claude/ChatGPT connections can be made again. The /mcp protected-resource metadata lists only Notivelo's own authorization server whenever Notivelo's /oauth takes new authorizations (AUTH_MODE local or both); the identity core, which can't register connectors yet, is only listed with `MCP_CORE_AS=1` (for the later ADR-082 migration). AUTH_MODE=oidc still lists only the core, so new connections can't be made in that mode until the core supports them (prod doesn't use it).
+
+## v1.5.80
+
+### Changed
+- Server: migration 038 removes the old saved-views table (`task_views`), whose views were copied into the new saved views by 037; the old per-workspace views API keeps working over the new table.
+- Windows app: Tasks across all your workspaces, saved views above workspaces, and Calendar inside Tasks (List | Calendar toggle; the separate Calendar is gone). The ribbon's Picture and File also work when no text box is being edited: what you pick goes into a new box.
+
 ## v1.5.79
 
 ### Changed

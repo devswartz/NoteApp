@@ -9,7 +9,7 @@ import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
-import { alert, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
+import { alert, coreServiceAuth, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
 import { workspaceAuthority } from './authority.ts';
 
 export interface Discovery {
@@ -42,6 +42,10 @@ export interface CoreClaims {
   acr?: string;
   amr?: string[];
   auth_time?: number;
+  jti?: string;
+  /** Connector (MCP) access tokens, display and audit only (core-v1.12 design §3.3): never used to authorize. */
+  client_name?: string;
+  client_verified?: boolean;
   /** ID tokens only (email / profile scopes). */
   email?: string;
   email_verified?: boolean;
@@ -223,7 +227,12 @@ export function looksLikeCoreJwt(token: string): boolean {
  * Validate a core-signed JWT with the cached keys: signature, alg allow-list, iss, aud, exp/nbf (60 s skew).
  * `unknown_key` means the keys aren't cached (yet): a background refresh has been started.
  */
-export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' }): VerifyResult {
+/**
+ * `typ: 'mcp'` is the strict check for connector tokens at /mcp (core-v1.12 design §7.3, ADR-082): header typ at+jwt
+ * (required), `aud` exactly the one resource (a string, or an array holding only it), exp present, a UUID `sub` that
+ * isn't the `client_id` (a service token is refused), `client_id`, `jti` and `scope` present, no nonce.
+ */
+export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' | 'mcp' }): VerifyResult {
   const s = oidcSettings();
   if (!s) return { ok: false, reason: 'not_core' };
   const d = jwt.decode(token, { complete: true });
@@ -250,6 +259,17 @@ export function verifyCoreJwtSync(token: string, opts: { audience: string | stri
       if (typ && typ !== 'at+jwt' && typ !== 'application/at+jwt' && typ !== 'jwt') return { ok: false, reason: 'invalid' };
       if (claims.nonce !== undefined) return { ok: false, reason: 'invalid' };
       if (!UUID.test(claims.sub)) return { ok: false, reason: 'invalid' };
+    }
+    if (opts.typ === 'mcp') {
+      const typ = String(d.header.typ ?? '').toLowerCase();
+      if (typ !== 'at+jwt' && typ !== 'application/at+jwt') return { ok: false, reason: 'invalid' };
+      const want = Array.isArray(opts.audience) ? opts.audience : [opts.audience];
+      const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      if (want.length !== 1 || aud.length !== 1 || aud[0] !== want[0]) return { ok: false, reason: 'invalid' };
+      if (typeof claims.exp !== 'number') return { ok: false, reason: 'invalid' };
+      if (claims.nonce !== undefined || !UUID.test(claims.sub)) return { ok: false, reason: 'invalid' };
+      for (const k of ['client_id', 'jti', 'scope'] as const) if (typeof claims[k] !== 'string' || !claims[k]) return { ok: false, reason: 'invalid' };
+      if (claims.client_id === claims.sub) return { ok: false, reason: 'invalid' };
     }
     return { ok: true, claims };
   } catch {
@@ -339,11 +359,14 @@ export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<s
 /**
  * The token for /v1: the notivelo-core key (private_key_jwt) when its file is readable, else the legacy
  * client_secret_basic token of the web client (installs that never provisioned the key).
+ * CORE_SERVICE_AUTH=private_key_jwt: always the key, in every WORKSPACE_AUTHORITY (no legacy fallback).
  */
 export function apiToken(s: OidcSettings): Promise<string> {
   // WORKSPACE_AUTHORITY=local keeps today's client_secret_basic token even once the key file is provisioned (the
-  // cutover installs it before the flag moves), so local stays exactly as before.
-  if (workspaceAuthority() === 'local' || !serviceKeyAvailable()) return serviceToken(s);
+  // cutover installs it before the flag moves), so local stays exactly as before, unless CORE_SERVICE_AUTH says
+  // otherwise (a core that refuses client_credentials on the web client).
+  const forceKey = coreServiceAuth() === 'private_key_jwt';
+  if (!forceKey && (workspaceAuthority() === 'local' || !serviceKeyAvailable())) return serviceToken(s);
   return serviceKeyToken(
     s,
     async () => (await getDiscovery(s)).token_endpoint,
@@ -464,7 +487,7 @@ export async function fetchMemberships(sub: string): Promise<{ asOf: string | nu
         org: r.org,
         org_kind: typeof r.org_kind === 'string' ? r.org_kind : 'team',
         org_name: typeof r.org_name === 'string' ? r.org_name : null,
-        status: typeof r.status === 'string' ? r.status : 'active',
+        status: typeof r.status === 'string' ? r.status : '',
         org_role: typeof r.org_role === 'string' ? r.org_role : 'member',
         roles: Array.isArray(r.roles) ? r.roles.filter((x): x is string => typeof x === 'string') : [],
         membership_version: Number.isFinite(Number(r.membership_version)) ? Number(r.membership_version) : 0,
@@ -502,7 +525,11 @@ export async function fetchEntitlements(orgs: string[]): Promise<CoreEntitlement
   return out;
 }
 
-/** GET /v1/accounts/{sub}: email and name for an unknown sub (access tokens carry neither). Null on 404. */
+/**
+ * GET /v1/accounts/{sub} (core patch v1.13.x; service scope core:accounts.read, email only with core:members.email):
+ * {sub, display_name, status, email, email_verified} for an unknown sub (access tokens carry neither). Null on 404:
+ * an older core without the endpoint, or an account with no membership in an installed org and no grant to the app.
+ */
 export interface CoreAccount {
   sub: string;
   status: string;
@@ -522,7 +549,7 @@ export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
       email: typeof r.email === 'string' ? r.email : null,
       email_verified: r.email_verified === true,
       verified_by: typeof r.verified_by === 'string' ? r.verified_by : null,
-      name: typeof r.name === 'string' ? r.name : null,
+      name: typeof r.display_name === 'string' ? r.display_name : typeof r.name === 'string' ? r.name : null,
     };
   } catch (err) {
     if (err instanceof CoreError && err.status === 404) return null;

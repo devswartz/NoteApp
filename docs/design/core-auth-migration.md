@@ -175,6 +175,10 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
   `nvo_at_` tokens. In `oidc` mode the metadata names only the core and our AS takes no new connections
   (register/authorize 404), but connections made with it before the switch keep working and refreshing
   until unused for 30 days (no forced disconnects, §9).
+  **Superseded for AI connectors (2026-12-13, ADR-082):** which AS `/mcp` lists is now the separate `MCP_AS` switch
+  (`own|both|core`), the core's scope names `notivelo:*` are accepted as aliases of `notes:*`. **Owner decision
+  2026-12-13:** the published connectors stay on our own AS for good (`MCP_AS=own`, the default in every `AUTH_MODE`):
+  `oidc` mode no longer lists the core or closes our `/oauth`. See [adr-082-notivelo.md](adr-082-notivelo.md).
 * Rollback: the runtime flag back to `both` (or `local`) brings our AS back at once; connections made
   through the core keep working in every mode.
 
@@ -306,6 +310,11 @@ OIDC_PROVIDER_NAME="Notivelo account"
 # The core's app API; default <CORE_ISSUER>/v1:
 # CORE_API_URL=https://id-preprod.devswartz.com/v1
 CORE_WEBHOOK_SECRET=
+# AUTH_MODE=oidc only: the core's hosted reset page the web links to (§6 "oidc-only sign-in pages").
+# Default <CORE_ISSUER>/recover; off = no link.
+# CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
+# AUTH_MODE=oidc only: open (default) | invite; whether the core lets strangers sign up (§6).
+# CORE_SIGNUP=open
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -484,6 +493,48 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
 * Sign out: `POST /api/auth/oidc/logout`, then navigate to the returned end-session URL.
 * `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
 
+#### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)
+
+With passwords off, the pages that used to hold a password form no longer end in a bare heading
+(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`). Core team answer
+(core-v1.11, 2026-12-13): the hosted `/signup` takes no `return_to` (only an OIDC `interaction` uid) and a bare
+`/signup` creates no SSO session, so the web never links it. Sign-up instead **starts the normal OIDC authorization**;
+the user picks "Create an account" on the core's login page and comes back signed in. No email is prefilled
+(`/signup` ignores `login_hint`/`email`; `login_hint` stays on the authorize request, where it is harmless).
+`/recover` has no return parameter: after a reset the user signs in again.
+
+* `/login?mode=register`: one primary button, "Create your Notivelo account", which starts the same core sign-in as the
+  sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
+  on the next page they choose "Create an account".
+* The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* **`CORE_SIGNUP=open|invite`** (default `open`, as the core opens sign-up; set `invite` while it is invite-only).
+  `/auth/config` carries `signup` only in AUTH_MODE=oidc. Config only: the core advertises no sign-up policy (discovery's
+  `prompt_values_supported` only says whether `prompt=create` is understood, not whether sign-up is closed), so the server
+  reads nothing from it; if the core ever publishes one, read it server-side, cache it and keep this setting as the
+  override. With `invite` the two pages above change: `/login?mode=register`
+  has no "Create account" button, only "Notivelo is invite-only right now. Ask a workspace owner to invite you; the
+  invitation email lets you create your account." and "Already have an account? Sign in with …"; the invite page says
+  "Check your email for an invitation from Notivelo ID to create your account" and offers the sign-in button for people
+  who already have an account (the invite is still remembered). The invitation email's link (`<core>/invite/{token}`)
+  creates the account and accepts the invite in one go. With `open` (default) the pages are as described above.
+* `/login?mode=forgot` explains that passwords are managed at the core and that after resetting they come back here and
+  sign in; it links to the reset page, `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default
+  `<CORE_ISSUER>/recover`), with "Sign in with …" as the second action.
+* `CORE_PASSWORD_RESET_URL` set to `off`, `none`, `-` or empty (or not an absolute https URI) drops the link; the page
+  then offers "Sign in with …" only. The field appears in `/auth/config` only in AUTH_MODE=oidc. There is no
+  `CORE_SIGNUP_URL` / `signupUrl` any more.
+* App shells whose page isn't served by the server (old Tauri apps and the `.dmg`, the Capacitor Android APK and
+  old iOS app) can't use the core's cookie sign-in. They used to show an empty card; with a bundle from this
+  change on they say "Sign-in has moved to your <name>. Update the Notivelo app to continue." and link to the
+  download page (`DOWNLOADS_URL`). Copies installed before keep their old bundle and still show the empty card.
+* Old builds that still post a password get 403 `local_auth_disabled` (code unchanged, newer native builds act
+  on it) with the sentence "Update the Notivelo app, then sign in with your <name>."
+* Tests: `tests/core-auth.test.ts` ("oidc-only sign-in pages"), `tests/login-view.test.ts`,
+  `tests/e2e/76-oidc-signin.spec.ts`.
+* Settings → Delete account: accounts without a usable password (created by a core sign-in) and everyone in `oidc`
+  confirm with a fresh core sign-in (`/api/auth/oidc/login?reauth=1`: `max_age=0`, `prompt=login`) instead of the
+  password; see [account-deletion-reauth.md](account-deletion-reauth.md) (also the native contract).
+
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 
 * Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, clients, scopes, audience }` (the same data as
@@ -617,8 +668,10 @@ How the design guarantees it:
 
 9. Communicate the date. Flip: `PUT /api/admin/auth-mode {"mode":"oidc"}`. Effective within 1 s.
 10. What changes: the password form, sign-up and reset are refused (403 `local_auth_disabled`; clients hide
-    them because `localPasswords:false`); `/mcp` advertises only the core, and our `/oauth` takes no new
-    connections (register/authorize 404, `authorization_code` refused). What does **not** change: everyone
+    them because `localPasswords:false`). **AI connectors do not change** (owner decision 2026-12-13,
+    [adr-082-notivelo.md](adr-082-notivelo.md)): `/mcp` keeps listing only our own AS and `/oauth` stays fully open
+    (`MCP_AS=own`, also the default when `MCP_AS` is unset); the consent page signs people in through the core's web
+    sign-in and comes back to the consent page (test: `oauth-own-oidc.test.ts`). What does **not** change: everyone
     already signed in stays signed in. Password-made app sessions keep refreshing; AI connections made with
     our AS keep working and refreshing (`/oauth/token` refresh + `/oauth/revoke` stay open, `nvo_` tokens stay
     valid on `/mcp`). Both end naturally after 30 days unused (rotating refresh tokens), at sign-out, or when

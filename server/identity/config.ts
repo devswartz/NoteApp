@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, PUBLIC_URL } from '../config.ts';
+import { checkMcpAsConfig } from './mcpAs.ts';
 
 export type AuthMode = 'local' | 'oidc' | 'both';
 const MODES: AuthMode[] = ['local', 'both', 'oidc'];
@@ -276,6 +277,31 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
   };
 }
 
+/** A page the core hosts (CORE_PASSWORD_RESET_URL): the setting, else `<CORE_ISSUER><path>`. `off`,
+ * `none`, `-` or empty: none. Anything that isn't an absolute https URI (http only for localhost) is ignored the same
+ * way. Null without a core. */
+function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path: string): string | null {
+  const issuer = coreIssuer(env);
+  if (!issuer) return null;
+  const url = setting === undefined ? `${trimSlash(issuer)}${path}` : setting.trim();
+  if (!url || /^(off|-|none)$/i.test(url)) return null;
+  return isAbsoluteUri(url) ? url : null;
+}
+
+/**
+ * The core's hosted "forgot password" page (`<issuer>/recover`), linked from the web's /login?mode=forgot in
+ * AUTH_MODE=oidc (docs/design/core-auth-migration.md §6, "oidc-only sign-in pages").
+ */
+export const corePasswordResetUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_PASSWORD_RESET_URL, '/recover');
+
+/**
+ * `CORE_SIGNUP=open|invite` (default `open`): whether the core lets strangers create an account. With `invite`, the
+ * web's AUTH_MODE=oidc sign-up pages don't offer "Create an account" (the invitation email from the core does it).
+ * Config only: the core advertises nothing a closed sign-up could be read from (discovery's `prompt_values_supported`
+ * only says whether `prompt=create` is understood), so nothing is fetched or cached.
+ */
+export const coreSignup = (env: NodeJS.ProcessEnv = process.env): 'invite' | 'open' => (env.CORE_SIGNUP?.trim().toLowerCase() === 'invite' ? 'invite' : 'open');
+
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
   // A broken secret (unreadable or empty file, or two different values) is an error in every mode: it would
@@ -285,6 +311,9 @@ export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): strin
   } catch (err) {
     return (err as Error).message;
   }
+  // The MCP_AS switch (ADR-082) is checked in every mode: it is independent of AUTH_MODE.
+  const mcp = checkMcpAsConfig(env);
+  if (mcp) return mcp;
   const mode = authMode(env);
   if (mode === 'local') return null;
   const s = oidcSettings(env);

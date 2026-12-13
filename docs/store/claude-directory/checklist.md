@@ -17,6 +17,17 @@ The Claude version of the ChatGPT package in [`../chatgpt-directory/`](../chatgp
 | `plugins/notivelo/assets/logo.png` | `logo-512.png` from the ChatGPT folder. |
 | `.claude-plugin/marketplace.json` | Makes this repo a marketplace named `notivelo`, so people can install from GitHub. |
 
+## ADR-082 (AI connectors through the identity core)
+
+- **N1 (now):** nothing to change in the plugin. The server accepts both `notes:*` and the core's `notivelo:*` names
+  (permanent aliases), so plugin 1.2.0 keeps working before and after the switch.
+- **N2 (Not planned: Notivelo keeps its own OAuth server permanently (owner decision 2026-12-13). Previous DRAFT, kept for reference only: when `MCP_AS=core` is set in production, docs/design/adr-082-notivelo.md §4):** ship plugin 1.3.0 with
+  `"scopes": "notivelo:read notivelo:write"` in `.mcp.json` and the version bumped in `plugin.json` and
+  `marketplace.json`. Not earlier: a server without N1 would ignore the new names and connect read-only. The address
+  doesn't change, so the directory listing is not resubmitted. Sign-in and the Allow page are the core's; people with
+  an older connection reconnect once (Claude Code: `/mcp` → notivelo → Clear authentication → Authenticate); step 2
+  below then checks the core's Connected apps page (https://id.notiveloapp.com/account/apps) instead of Notivelo's.
+
 ## Server side: nothing to change
 
 The OAuth server already handles Claude Code. It supports dynamic client registration and Client ID Metadata Documents, and allows loopback redirect URIs on any port (`server/oauth/clients.ts`). Activity is attributed by the client's own name, so changes show as made through Claude, not ChatGPT.
