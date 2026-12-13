@@ -705,6 +705,7 @@ internal sealed partial class BoxTextView : UserControl
         title.Padding = new Thickness(0, 2, 0, 2);
         if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title, "task-line-text-" + taskId);
+        if (Notivelo.Windows.Data.BddHooks.On) BddTextWidth(title);
         // a press on the title edits it in place, the caret where it was pressed (BoxTextView.TitleEdit.cs); the line isn't selected
         var editTitle = t.Editable && !ReadOnly && !NoteTasks.SelectMode(PageId);
         if (editTitle) HookTitleEdit(title, taskId, t.Title);

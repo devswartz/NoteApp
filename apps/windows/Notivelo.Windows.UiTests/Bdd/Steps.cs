@@ -266,8 +266,9 @@ public static class Steps
             var id = BddApp.Until(() => TaskIdOf(app, a[0]), "the task \"" + a[0] + "\"");
             var t = app.Find("task-line-text-" + id);
             var r = t.BoundingRectangle;
-            // exactly one click just right of the title's last character (a click past the end of a line puts the caret at its end)
-            BddApp.ClickAt(new Point(r.Right - 3, r.Top + r.Height / 2));
+            // exactly one click at the end of the title's text (textw: the drawn text's width; the label spans the whole column)
+            var textw = double.TryParse(BddApp.Key(BddApp.Status(t), "textw"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tw) ? tw : r.Width / app.Scale;
+            BddApp.ClickAt(new Point(r.Left + (int)Math.Round((textw - 2) * app.Scale), r.Top + r.Height / 2));
         },
         ["task.caret_in_title"] = (w, a) =>
         {

@@ -63,7 +63,10 @@ internal static class BddReadout
         Microsoft.UI.Xaml.Input.FocusManager.GettingFocus += (_, e) =>
         {
             string D(Microsoft.UI.Xaml.DependencyObject? d) => d is null ? "null" : d.GetType().Name + "#" + Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d);
-            BoxTextView.Trace($"getting focus {D(e.OldFocusedElement)} -> {D(e.NewFocusedElement)} state={e.FocusState} dir={e.Direction} | " + Environment.StackTrace.Replace(Environment.NewLine, " | "));
+            var chain = new List<string>();
+            for (var d = e.NewFocusedElement; d is not null && chain.Count < 12; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d))
+                chain.Add(D(d) + (d is Microsoft.UI.Xaml.Controls.Control c ? $"(tab={c.IsTabStop})" : ""));
+            BoxTextView.Trace($"getting focus {D(e.OldFocusedElement)} -> {D(e.NewFocusedElement)} state={e.FocusState} dir={e.Direction} chain: " + string.Join(" < ", chain));
         };
         var last = "";
         void Update()

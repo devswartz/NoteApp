@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Controls;
@@ -30,6 +32,19 @@ internal sealed partial class BoxTextView
                 if ((int)lines[i].Offset <= head) return (i, head - (int)lines[i].Offset);
             return null;
         }
+    }
+
+    /// <summary>BDD mode only: a task title's drawn text width (<c>textw=N</c> in its ItemStatus, device-independent pixels), so a scenario can click just at the
+    /// end of the text: the label itself spans the whole title column.</summary>
+    private static void BddTextWidth(TextBlock title)
+    {
+        try
+        {
+            var probe = new TextBlock { Text = title.Text, FontSize = title.FontSize, FontFamily = title.FontFamily, FontWeight = title.FontWeight, TextWrapping = TextWrapping.NoWrap };
+            probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(title, "textw=" + Math.Round(probe.DesiredSize.Width).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch (Exception) { }
     }
 
     /// <summary>BDD mode only: each block line's kind and band in the view (<c>;bands=paragraph@6+24,image@30+90,…</c>, device-independent pixels from the
