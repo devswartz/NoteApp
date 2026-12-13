@@ -129,7 +129,7 @@ object Steps {
     }
 
     private fun rowsWithText(w: BddWorld, prefix: String, text: String): List<SemanticsNode> =
-        w.prefixed(prefix).filter { n -> w.textOf(n) == text || w.textsUnder(n).any { it == text } }
+        w.prefixed(prefix).filter { n -> w.textParts(n).any { it.trim() == text } }
 
     private fun notebookRows(w: BddWorld, name: String) = rowsWithText(w, "notebook-", name).filter { w.tagOf(it) != "notebook-picker" }
 
@@ -222,7 +222,7 @@ object Steps {
         closeDrawer(w)
     }
 
-    private fun pageListTitles(w: BddWorld): List<String> = w.prefixed("page-row-").map { n -> w.textsUnder(n).firstOrNull { it.isNotBlank() && !it.trim().all(Char::isDigit) }.orEmpty() }
+    private fun pageListTitles(w: BddWorld): List<String> = w.prefixed("page-row-").map { n -> w.textParts(n).firstOrNull { it.isNotBlank() && !it.trim().all(Char::isDigit) }?.trim().orEmpty() }
 
     private fun pageList(w: BddWorld, title: String, present: Boolean) {
         if (w.prefixed("page-row-").isEmpty()) openDrawer(w)

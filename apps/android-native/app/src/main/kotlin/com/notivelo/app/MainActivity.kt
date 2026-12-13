@@ -165,7 +165,7 @@ class MainActivity : FragmentActivity() {
                 NotiveloTheme(com.notivelo.app.ui.settings.Accents.themeMode(state.account.theme), state.account.accent) {
                     SystemBars()
                     val bddMedia = androidx.compose.runtime.remember {
-                        bdd?.let { s -> com.notivelo.app.media.MediaCache(java.io.File(cacheDir, "bdd-media-" + System.identityHashCode(s.backend))) { src -> s.backend.downloadFile(src).bytes } }
+                        bdd?.let { s -> com.notivelo.app.media.MediaCache(java.io.File(cacheDir, "bdd-media-" + System.identityHashCode(s.backend)), fetch = { src: String -> s.backend.downloadFile(src).bytes }) }
                     }
                     CompositionLocalProvider(LocalMedia provides (if (bdd != null) bddMedia else if (offline) null else app.media.cache)) {
                         NotiveloRoot(state = state, actions = model, onSignIn = model::signIn)

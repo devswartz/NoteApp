@@ -124,6 +124,10 @@ class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) 
         return (parts + listOfNotNull(edit)).joinToString("")
     }
 
+    /** The node's texts one by one (a merged row has one per text it holds). */
+    fun textParts(n: SemanticsNode): List<String> =
+        n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)?.text)
+
     /** Every text under [n] (unmerged tree), in order. */
     fun textsUnder(n: SemanticsNode): List<String> {
         val out = ArrayList<String>()
