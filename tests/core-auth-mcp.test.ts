@@ -131,10 +131,23 @@ test('native: code + PKCE with the public client, absolute-URI audience, sid, li
 });
 
 test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp resolves an unknown sub through /v1/accounts', async () => {
-  // Protected-resource metadata points at the core first, our own AS second (AUTH_MODE=both).
+  // AUTH_MODE=both: our own AS is the only one listed (the core can't register new connectors yet)...
   const prm = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json();
   assert.equal(prm.resource, `${PUBLIC}/mcp`);
-  assert.deepEqual(prm.authorization_servers, [core.issuer, PUBLIC]);
+  assert.deepEqual(prm.authorization_servers, [PUBLIC]);
+  assert.deepEqual((await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json()).authorization_servers, [PUBLIC]);
+  // ...the 401 challenge points at that metadata on our own origin and names no other server...
+  const challenge = (await fetch(`${app.origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).headers.get('www-authenticate') ?? '';
+  assert.match(challenge, /resource_metadata="http:\/\/localhost:5173\/\.well-known\/oauth-protected-resource\/mcp"/);
+  assert.ok(!challenge.includes(core.issuer), challenge);
+  // ...and with MCP_CORE_AS=1 (the later ADR-082 migration) the core comes first, our own AS second.
+  process.env.MCP_CORE_AS = '1';
+  try {
+    const prm2 = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json();
+    assert.deepEqual(prm2.authorization_servers, [core.issuer, PUBLIC]);
+  } finally {
+    delete process.env.MCP_CORE_AS;
+  }
 
   const acct = core.addAccount({ email: `mcp-${crypto.randomUUID().slice(0, 8)}@church.example` });
   // A Notivelo account that has never signed in with the core: the connector token carries no email, so /mcp asks
