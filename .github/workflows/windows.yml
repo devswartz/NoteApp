@@ -651,7 +651,7 @@ jobs:
 
       - name: UI tests
         timeout-minutes: 25
-        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots" --logger "console;verbosity=normal"
+        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
       # Screenshots of every screen (1180x820, light and hybrid) from the offline sample data, for the look comparison. Never fails the job.
       - name: Look screenshots

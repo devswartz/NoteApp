@@ -139,6 +139,8 @@ internal sealed partial class BoxTextView : UserControl
         if (_disposed) return;
         _disposed = true;
         Trace("dispose");
+        // BDD mode keeps the offline box's document for when the page opens again (no-op for every other source)
+        if (PageId is { } pg && BoxId is { } bx) { try { _source.KeepOfflineBox(pg, bx, _session); } catch (Exception) { } }
         _session.Dispose();
     }
 
@@ -702,6 +704,7 @@ internal sealed partial class BoxTextView : UserControl
         title.TextWrapping = TextWrapping.Wrap;
         title.Padding = new Thickness(0, 2, 0, 2);
         if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title, "task-line-text-" + taskId);
         // a press on the title edits it in place, the caret where it was pressed (BoxTextView.TitleEdit.cs); the line isn't selected
         var editTitle = t.Editable && !ReadOnly && !NoteTasks.SelectMode(PageId);
         if (editTitle) HookTitleEdit(title, taskId, t.Title);

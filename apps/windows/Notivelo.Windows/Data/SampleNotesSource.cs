@@ -21,7 +21,7 @@ public sealed partial class SampleNotesSource : INotesSource
 
     public IReadOnlyList<Notebook> Notebooks { get; private set; }
 
-    public string? InitialPageId => Offline ? "uitest" : Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_PAGE") is { Length: > 0 } p && _pages.ContainsKey(p) ? p : "canvas";
+    public string? InitialPageId => Bdd ? Notebooks.FirstOrDefault()?.Sections.FirstOrDefault()?.Pages.FirstOrDefault()?.Id : Offline ? "uitest" : Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_PAGE") is { Length: > 0 } p && _pages.ContainsKey(p) ? p : "canvas";
 
     private readonly Dictionary<string, NotePage> _pages = new();
     private readonly Dictionary<TaskViewKind, IReadOnlyList<TaskGroup>> _groups;
@@ -35,6 +35,7 @@ public sealed partial class SampleNotesSource : INotesSource
     public Notivelo.Native.EditorSession? OpenOfflineBox(string pageId, string field, Notivelo.Native.TaskCallbacks tasks)
     {
         if (!Offline) return null;
+        if (Bdd) return OpenBddBox(pageId, field, tasks);
         // [0, 0] is the empty Yjs update; the "default" field needs no box record in the document
         var s = Notivelo.Native.EditorSession.Open(new byte[] { 0, 0 }, "default", tasks);
         if (field == "box:b") s.InsertText("Second box");
@@ -162,7 +163,7 @@ public sealed partial class SampleNotesSource : INotesSource
         if (i >= 0) l[i] = f(l[i]);
     }
 
-    public bool CanEditBoxes(string pageId) => Offline && pageId == "uitest";
+    public bool CanEditBoxes(string pageId) => Offline && (pageId == "uitest" || (Bdd && _pages.ContainsKey(pageId)));
 
     public string? CreateBox(string pageId, double x, double y, double w, double z)
     {
@@ -242,7 +243,7 @@ public sealed partial class SampleNotesSource : INotesSource
     public IReadOnlyList<(string Id, string Label, string Detail, string? ColorHex)> People(string query) =>
         new (string, string, string, string?)[] { ("u1", "Demo User", "demo@example.com", "#6366f1"), ("u2", "Sam Rivera", "sam@example.com", "#14b8a6"), ("u3", "Priya Nair", "priya@example.com", "#ec4899") }
             .Where(p => query.Length == 0 || p.Item2.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-    public NotePage? GetPage(string pageId) => Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId));
+    public NotePage? GetPage(string pageId) => BddCounts(Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId)));
 
     public TaskCounts GetTaskCounts() => new(3, true, 15, 7);
 

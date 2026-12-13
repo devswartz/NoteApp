@@ -56,6 +56,8 @@ public interface INotesSource
     /// <summary>Offline test mode (NOTIVELO_SOURCE=offline): the source opens the boxes' editor sessions over local documents, with no live page.</summary>
     bool OffersOfflineBoxes => false;
     Notivelo.Native.EditorSession? OpenOfflineBox(string pageId, string field, Notivelo.Native.TaskCallbacks tasks) => null;
+    /// <summary>An offline box's view is closing (BDD mode keeps its document for the next open; docs/testing/bdd.md section 6).</summary>
+    void KeepOfflineBox(string pageId, string boxId, Notivelo.Native.EditorSession session) { }
 
     // ---- canvas boxes and ink (the core's box and ink calls on the open page; Apple's BoxGeometryStore / MacInkView) ----
     /// <summary>Boxes can be made, moved, resized and removed on this page.</summary>
