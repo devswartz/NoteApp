@@ -59,8 +59,9 @@ targets:
         type: folder
         buildPhase: resources
       # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
-      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
-      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      # the BDD CI job only (.github/workflows/bdd.yml). Its contents are gitignored; the folder itself is kept (.gitkeep) because
+      # XcodeGen's `optional` still adds the folder reference and a missing folder fails the build (apple-native run 49146112309).
+      # Every other build (Release, TestFlight, App Store) bundles only the empty folder; BDD mode is compiled out of Release (`Bdd.on`).
       - path: BDDFixtures
         type: folder
         buildPhase: resources
@@ -282,8 +283,9 @@ targets:
         type: folder
         buildPhase: resources
       # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
-      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
-      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      # the BDD CI job only (.github/workflows/bdd.yml). Its contents are gitignored; the folder itself is kept (.gitkeep) because
+      # XcodeGen's `optional` still adds the folder reference and a missing folder fails the build (apple-native run 49146112309).
+      # Every other build (Release, TestFlight, App Store) bundles only the empty folder; BDD mode is compiled out of Release (`Bdd.on`).
       - path: BDDFixtures
         type: folder
         buildPhase: resources

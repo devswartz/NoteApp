@@ -326,7 +326,7 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       # Generated before xcodegen, which lists the files: the scenarios (BddTests/Generated/) and the sample data with its page
-      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job makes it, so no other build bundles it).
+      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job fills it, other builds bundle the empty folder).
       - name: Generate the scenarios (mac + ipad)
         run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
       - name: Sample data for BDD mode
