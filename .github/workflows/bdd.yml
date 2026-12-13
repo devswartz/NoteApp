@@ -16,9 +16,6 @@ name: BDD
 #   android        generates the Kotlin and compiles it with the androidTest sources (Gradle init script adds the srcDir
 #                  until app/build.gradle.kts does); the emulator run comes with the Android driver. Results: pending.
 on:
-  # TEMP (Windows driver verification): remove before merge
-  push:
-    branches: [casa/b2761dda-bdd-driver-windows-flaui]
   workflow_dispatch:
     inputs:
       platforms:
@@ -90,7 +87,7 @@ defaults:
 jobs:
   web:
     name: web (Playwright)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,')) }}   # TEMP push guard
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -278,7 +275,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) }}   # TEMP push guard
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
     runs-on: xcode-27
     timeout-minutes: 90
     # One Apple run at a time (NOTES.md): shares apple-native.yml's group.
@@ -351,7 +348,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,')) }}   # TEMP push guard
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:

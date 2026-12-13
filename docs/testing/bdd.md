@@ -546,7 +546,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | |
 
-Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl; Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
+Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl (first driver run 2026-12-13, run 49060864981: 18 pass; 11 fail on a driver focus problem with clicks into box text, 2 on app gaps (Clear read deletes read notifications; Picture needs a box in edit mode), see docs/rewrite/status/windows.md); Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
 
 ## 15. Rollout
 
