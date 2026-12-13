@@ -65,7 +65,6 @@ internal static class BddReadout
         {
             try
             {
-                BoxTextView.Trace($"TEMP getting focus {e.OldFocusedElement?.GetType().Name}#{(e.OldFocusedElement is Microsoft.UI.Xaml.DependencyObject od ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(od) : "")} -> {e.NewFocusedElement?.GetType().Name}#{(e.NewFocusedElement is Microsoft.UI.Xaml.DependencyObject nd ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(nd) : "")} state={e.FocusState}");
                 if (e.FocusState == Microsoft.UI.Xaml.FocusState.Pointer && e.NewFocusedElement is Microsoft.UI.Xaml.Controls.ScrollViewer sv
                     && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(sv) is null && e.OldFocusedElement is not null)
                     e.TryCancel();

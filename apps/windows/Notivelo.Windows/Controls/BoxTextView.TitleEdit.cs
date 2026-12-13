@@ -27,12 +27,10 @@ internal sealed partial class BoxTextView
         title.PointerPressed += (_, e) =>
         {
             var pt = e.GetCurrentPoint(title);
-            Trace($"TEMP title pointer {taskId} left={pt.Properties.IsLeftButtonPressed} ro={ReadOnly} int={Interactive}");
             if (!pt.Properties.IsLeftButtonPressed || ReadOnly || !Interactive) return;
             if (Down(VirtualKey.Control) || Down(VirtualKey.Shift) || Down(VirtualKey.Menu)) return;
             if (PageId is { } page && NoteTasks.PicksOn(page).Count > 0) return;
             e.Handled = true;
-            Trace($"TEMP title press {taskId} editable");
             BeginTitleEdit(taskId, text, TitleCaretAt(text, pt.Position.X - title.Padding.Left));
         };
         title.Tapped += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
@@ -65,7 +63,7 @@ internal sealed partial class BoxTextView
         _titleEditId = taskId;
         _titleEditText = text;
         _titleEditCaret = Math.Clamp(caret, 0, text.Length);
-        Render();
+        Relaid();
     }
 
     /// <summary>The field over the title being edited (TaskRow puts it where the title's text block goes). A new field each time the box is drawn;
@@ -97,7 +95,6 @@ internal sealed partial class BoxTextView
             // a field replaced by the next drawing of the box hands over to it; only the current field leaving ends the edit
             if (_titleBox != tb || _titleEditId != taskId || tb.XamlRoot is null) return;
             if (FocusManager.GetFocusedElement(tb.XamlRoot) == tb) return;
-            Trace($"TEMP title lost focus to {FocusManager.GetFocusedElement(tb.XamlRoot)?.GetType().Name} -> finish {taskId}");
             FinishTitleEdit(taskId, save: true, refocus: false);
         });
         tb.Loaded += (_, _) =>
@@ -106,9 +103,7 @@ internal sealed partial class BoxTextView
             void Take()
             {
                 if (_titleBox != tb || _titleEditId != taskId) { Trace($"TEMP title take stale {taskId}"); return; }
-                var okf = tb.Focus(FocusState.Programmatic);
-                Trace($"TEMP title take {taskId} try={tries} focus={okf} focused={FocusManager.GetFocusedElement(tb.XamlRoot)?.GetType().Name} loaded={tb.IsLoaded} vis={tb.Visibility} en={tb.IsEnabled}");
-                if (okf && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
+                if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
                 {
                     tb.Select(Math.Clamp(_titleEditCaret, 0, tb.Text.Length), 0);
                     return;
@@ -121,16 +116,23 @@ internal sealed partial class BoxTextView
         return tb;
     }
 
+    /// <summary>Draw the box again with its lines laid out anew: the title field replaces the title's text block (and back) in the line layout, which
+    /// Render alone only redoes when the text changed (a title press drew nothing new, so the field never showed: BDD run 49127189018).</summary>
+    private void Relaid()
+    {
+        _textRev = ulong.MaxValue;
+        Render();
+    }
+
     private void FinishTitleEdit(string taskId, bool save, bool refocus)
     {
         if (_titleEditId != taskId) return;
-        Trace($"TEMP title finish {taskId} save={save} | " + Environment.StackTrace.Replace(Environment.NewLine, " | "));
         var text = _titleEditText;
         _titleEditId = null;
         _titleBox = null;
         var before = _source.FindTask(taskId)?.Title ?? "";
         if (save && text.Trim().Length > 0 && text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
-        Render();
+        Relaid();
         if (refocus) Focus(FocusState.Programmatic);
     }
 }
