@@ -313,6 +313,8 @@ CORE_WEBHOOK_SECRET=
 # AUTH_MODE=oidc only: the core's hosted reset page the web links to (§6 "oidc-only sign-in pages").
 # Default <CORE_ISSUER>/recover; off = no link.
 # CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
+# AUTH_MODE=oidc only: open (default) | invite; whether the core lets strangers sign up (§6).
+# CORE_SIGNUP=open
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -505,6 +507,16 @@ the user picks "Create an account" on the core's login page and comes back signe
   sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
   on the next page they choose "Create an account".
 * The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* **`CORE_SIGNUP=open|invite`** (default `open`, as the core opens sign-up; set `invite` while it is invite-only).
+  `/auth/config` carries `signup` only in AUTH_MODE=oidc. Config only: the core advertises no sign-up policy (discovery's
+  `prompt_values_supported` only says whether `prompt=create` is understood, not whether sign-up is closed), so the server
+  reads nothing from it; if the core ever publishes one, read it server-side, cache it and keep this setting as the
+  override. With `invite` the two pages above change: `/login?mode=register`
+  has no "Create account" button, only "Notivelo is invite-only right now. Ask a workspace owner to invite you; the
+  invitation email lets you create your account." and "Already have an account? Sign in with …"; the invite page says
+  "Check your email for an invitation from Notivelo ID to create your account" and offers the sign-in button for people
+  who already have an account (the invite is still remembered). The invitation email's link (`<core>/invite/{token}`)
+  creates the account and accepts the invite in one go. With `open` (default) the pages are as described above.
 * `/login?mode=forgot` explains that passwords are managed at the core and that after resetting they come back here and
   sign in; it links to the reset page, `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default
   `<CORE_ISSUER>/recover`), with "Sign in with …" as the second action.

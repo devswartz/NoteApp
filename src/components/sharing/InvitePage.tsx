@@ -9,7 +9,7 @@ import { platform } from '../../platform/index.ts';
 import { APP_NAME } from '../../../shared/config.ts';
 import type { InviteInfo } from '../../../shared/types.ts';
 import { t } from '../../i18n/index.ts';
-import { coreLoginHref, loginKind, type AuthConfigView } from '../../pages/loginView.ts';
+import { coreLoginHref, coreSignupInviteOnly, loginKind, type AuthConfigView } from '../../pages/loginView.ts';
 
 const PENDING_KEY = 'noteapp.pendingInvite';
 /** `<token> <proof>`: the emailed invite link's proof (`#e=…`, server/workspaces.ts inviteEmailProof). */
@@ -73,12 +73,12 @@ export function InvitePage() {
   const [busy, setBusy] = useState(false);
   // AUTH_MODE=oidc on the web (src/pages/loginView.ts): there is no password sign-up, so the invite starts the core's
   // sign-in (whose page offers "Create an account"), with the invite remembered, instead of /login?mode=register.
-  const [coreOnly, setCoreOnly] = useState<{ name: string } | null>(null);
+  const [coreOnly, setCoreOnly] = useState<{ name: string; inviteOnly: boolean } | null>(null);
   useEffect(() => {
     if (user) return;
     get<AuthConfigView>('/auth/config')
       .then((c) => {
-        if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly({ name: c.oidc!.name });
+        if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly({ name: c.oidc!.name, inviteOnly: coreSignupInviteOnly(c) });
       })
       .catch(() => {});
   }, [user]);
@@ -187,7 +187,15 @@ export function InvitePage() {
                 {busy ? (info.page ? 'Opening…' : 'Joining…') : info.page ? 'Open the page' : `Join ${info.workspaceName}`}
               </button>
             ) : (
-              coreOnly ? (
+              coreOnly?.inviteOnly ? (
+                <>
+                  <p className="muted" data-testid="invite-core-email">{t('login.core.inviteEmailHint', { appName: APP_NAME })}</p>
+                  <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
+                    {t('login.core.signInButton', { name: coreOnly.name })}
+                  </button>
+                  <p className="muted small center">{t('login.core.inviteHaveAccount')}</p>
+                </>
+              ) : coreOnly ? (
                 <>
                   <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
                     {t('login.core.registerButton', { name: coreOnly.name })}

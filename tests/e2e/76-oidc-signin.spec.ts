@@ -13,7 +13,8 @@ const RESET = 'https://id.example.com/recover';
 
 type Extra = Record<string, unknown>;
 const BOTH: Extra = { oidc: { name: NAME, issuer: 'https://id.example.com', loginUrl: '/api/auth/oidc/login' }, localPasswords: true };
-const OIDC: Extra = { ...BOTH, localPasswords: false, passwordResetUrl: RESET };
+const OIDC: Extra = { ...BOTH, localPasswords: false, passwordResetUrl: RESET, signup: 'open' };
+const OIDC_INVITE: Extra = { ...OIDC, signup: 'invite' };
 
 /** Answer /api/auth/config with the real config plus `extra` (null: the real one, i.e. AUTH_MODE=local). */
 async function fakeConfig(page: Page, extra: Extra | null) {
@@ -189,4 +190,40 @@ test('AUTH_MODE oidc + MCP_AS=own: an AI app connection signs in with the core a
   const id = new URL(back, 'http://x').searchParams.get('request')!;
   const info = await api<{ client: { name: string } }>(request, 'GET', `/oauth/requests/${id}`, user.token);
   expect(info.client.name).toBe('E2E Core Assistant');
+});
+
+test('AUTH_MODE oidc + CORE_SIGNUP=invite: the register page has no "Create account", only the invite-only message and sign-in', async ({ page }) => {
+  await fakeConfig(page, OIDC_INVITE);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, `?mode=register&email=${encodeURIComponent('stranger@e2e.test')}`);
+  const box = page.getByTestId('login-core-invite-only');
+  await expect(box).toContainText('Notivelo is invite-only right now. Ask a workspace owner to invite you; the invitation email lets you create your account.');
+  await expect(page.getByTestId('login-core-register')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Create/ })).toHaveCount(0);
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('oidc-register-invite-only.png') });
+  await box.getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  expect(new URL(seen[0]).searchParams.get('return')).toBe('/');
+});
+
+test('AUTH_MODE oidc + CORE_SIGNUP=invite: the invite page points to the invitation email, with sign-in for existing accounts', async ({ browser, request }) => {
+  const owner = await createUser(request, 'Ina Inviter');
+  const { id: teamId } = await api<{ id: string }>(request, 'POST', '/workspaces', owner.token, { name: 'Invite Only Team' });
+  const email = uniqueEmail('invite-only');
+  const r = await api<{ inviteUrl?: string }>(request, 'POST', `/workspaces/${teamId}/members`, owner.token, { email, role: 'member' });
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  await fakeConfig(page, OIDC_INVITE);
+  const seen = await catchCoreLogin(page);
+  await page.goto(new URL(r.inviteUrl!).pathname);
+  await expect(page.getByRole('heading', { name: 'Join Invite Only Team' })).toBeVisible();
+  await expect(page.getByTestId('invite-core-email')).toHaveText('Check your email for an invitation from Notivelo ID to create your account.');
+  await expect(page.getByRole('button', { name: `Create your ${NAME}` })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('oidc-invite-only.png') });
+  await page.getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  expect(new URL(seen[0]).searchParams.get('login_hint')).toBe(email);
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.includes('pendingInvite')))).toBe(true);
+  await ctx.close();
 });

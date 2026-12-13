@@ -294,6 +294,14 @@ function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path
  */
 export const corePasswordResetUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_PASSWORD_RESET_URL, '/recover');
 
+/**
+ * `CORE_SIGNUP=open|invite` (default `open`): whether the core lets strangers create an account. With `invite`, the
+ * web's AUTH_MODE=oidc sign-up pages don't offer "Create an account" (the invitation email from the core does it).
+ * Config only: the core advertises nothing a closed sign-up could be read from (discovery's `prompt_values_supported`
+ * only says whether `prompt=create` is understood), so nothing is fetched or cached.
+ */
+export const coreSignup = (env: NodeJS.ProcessEnv = process.env): 'invite' | 'open' => (env.CORE_SIGNUP?.trim().toLowerCase() === 'invite' ? 'invite' : 'open');
+
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
   // A broken secret (unreadable or empty file, or two different values) is an error in every mode: it would

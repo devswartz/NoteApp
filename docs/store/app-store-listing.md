@@ -97,7 +97,7 @@ node scripts/store-assets/header.cjs <width> <height> docs/store/header/<name>.p
 
 - The App Privacy answers are in `docs/app-store-privacy.md`.
 - Age rating: no objectionable content; answer "None" throughout. Notes are user-generated, but only the user and the people they share with see them, so there is no public feed.
-- Review notes need a demo sign-in. Create a reviewer account on the server and put its email and password in the "Sign-in required" fields.
+- Review notes need a demo sign-in: see "Review account" below. App Review Information (sign-in and notes) is entered by hand in App Store Connect, separately for the iOS and the macOS version; `scripts/store-submit.mjs` only checks that the sign-in is filled in and never sets it.
 
 ## App previews (video), optional
 
@@ -113,7 +113,14 @@ Use the demo workspace (names like Jordan and Priya, a "Cafe Website" project) a
 
 ## Review account
 
-App Review needs a working sign-in and something to look at. Create the account in the app (or on the web) the normal way, verify its email, then fill it with friendly demo content with the seed script. It uses only the public API, never creates accounts, never prints the password, and is safe to run twice (existing items are skipped by title).
+App Review needs a working sign-in and something to look at. One dedicated account serves the iOS and Mac reviews (not the ChatGPT reviewer account). Its email and password live only in the password manager and in App Store Connect, never in this repo or in CI secrets.
+
+It must work in both server modes:
+
+- **Passwords on (`AUTH_MODE=both`, and `local`)**: the app shows email and password; the Notivelo password is checked.
+- **Notivelo account only (`AUTH_MODE=oidc`)**: the app shows only "Sign in with Notivelo account", which opens id.notiveloapp.com. So the same email must also exist at the identity core with the **same password**, email verified and **no second factor** (reviewers can't receive codes), and be linked to the Notivelo account (`users.external_sub`). Accounts brought over by the core account import have the same password hash and are linked; a password changed in Notivelo after the import is not copied, so reset it at id.notiveloapp.com/recover to the same value. If the account isn't linked, the first Notivelo-account sign-in links it by its verified email; check that it lands in the account with the demo content, not a new empty one.
+
+Create the account in the app (or on the web) the normal way, verify its email, then fill it with friendly demo content with the seed script. It uses only the public API, never creates accounts, never prints the password, and is safe to run twice (existing items are skipped by title). It signs in with the password, so **run it while passwords are still on** (before `AUTH_MODE=oidc`).
 
 ```
 BASE_URL=https://app.notiveloapp.com REVIEW_EMAIL=reviewer@example.com REVIEW_PASSWORD='the review password' SHARE_WITH_EMAIL=second-account@example.com npx tsx scripts/seed-review-account.ts
@@ -121,18 +128,24 @@ BASE_URL=https://app.notiveloapp.com REVIEW_EMAIL=reviewer@example.com REVIEW_PA
 
 On PowerShell set the variables first (`$env:BASE_URL = "..."`, and so on), then run `npx tsx scripts/seed-review-account.ts`. `SHARE_WITH_EMAIL` is optional: if it is set, the Project brief page is shared with that address (can edit), so the reviewer can see sharing in action. Use a second account you control, or leave it out.
 
-It adds a "Projects" notebook (Planning, Design and Launch prep sections), a Kickoff meeting page laid out like the Meeting notes template, a Project brief with a table and numbered outline, a Site structure outline page, a Launch checklist, tags, and tasks with due dates. Sign in as the review account afterwards and look before submitting.
+It adds a "Projects" notebook (Planning, Design and Launch prep sections), a Kickoff meeting page laid out like the Meeting notes template, a Project brief with a table and numbered outline, a Site structure outline page, a Launch checklist, tags, and tasks with due dates.
 
-Suggested App Review notes (paste into App Store Connect, "Notes", and fill in the sign-in fields):
+Before submitting, sign in as the review account in the TestFlight build, and once through "Sign in with Notivelo account" (on the web it is offered while both modes are on): both must land in the same account with the Projects notebook, without a code prompt. Don't change the password afterwards unless you change it at both places and in App Store Connect together.
+
+App Review notes for the native app (paste into App Store Connect > App Review Information > Notes for the iOS **and** the macOS version, and fill in the sign-in fields). The text is valid with and without passwords on:
 
 ```
-Notivelo is a notes and tasks app: notebooks, sections and pages on a free-form canvas, with tasks that live inside notes. It needs an account; sign-in details are above. The account already has a "Projects" notebook with sample pages and tasks.
+Notivelo is a notes and tasks app: notebooks, sections and pages, with tasks that live inside notes. This version is a rebuilt, native app; the account and data are the same as before.
 
-To try sharing: open Notes, then Projects > Planning > Project brief, tap Share at the top of the page, and choose a person and Can edit or Can view. That page is already shared with a second sample account.
+Sign-in: use the demo account above. Depending on the server setting, the app shows either email and password fields, or a "Sign in with Notivelo account" button. If you see the button, tap it: it opens Notivelo's own account page (id.notiveloapp.com, same company, not a third-party login). If iOS asks to allow "notiveloapp.com" to sign in, choose Continue. Use the same email and password. There is no second factor or emailed code.
 
-To try tasks: open the Tasks tab for Today and Upcoming, or tap a task in the Kickoff meeting page.
+The account already has a "Projects" notebook with sample pages and tasks.
+- Notes: open Projects > Planning > Kickoff meeting or Project brief.
+- Tasks: open Tasks (bottom bar on iPhone, sidebar on iPad and Mac) for Today and Upcoming.
+- Sharing: open Project brief and choose Share at the top of the page.
+- Account deletion: Settings > Profile > Delete account. It permanently deletes the account and its data, so please don't complete it on this demo account.
 
-Account deletion: Settings > Profile > Delete account. It permanently deletes the account and its data.
+On Mac the same features are in the sidebar and the menu bar.
 
 Privacy policy: https://app.notiveloapp.com/privacy
 Support: https://app.notiveloapp.com/support

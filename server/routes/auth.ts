@@ -26,7 +26,7 @@ import type { AccountDeletionPreview, AuthSession } from '../../shared/types.ts'
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, coreSignup, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
@@ -262,12 +262,13 @@ publicAuthRoutes.post(
  * AUTH_MODE=oidc (the core is the only way in): the core's hosted reset page the web's forgot-password page links to
  * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
  * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
- * login page offers "Create an account".
+ * login page offers "Create an account" (only when `signup` is "open"; with "invite" the core's invitation email does it).
  */
-function oidcOnlyPages(): { passwordResetUrl?: string } {
+function oidcOnlyPages(): { passwordResetUrl?: string; signup?: 'invite' | 'open' } {
   if (localEnabled() || !oidcEnabled()) return {};
   const reset = corePasswordResetUrl();
-  return reset ? { passwordResetUrl: reset } : {};
+  // `signup`: CORE_SIGNUP, whether the core lets strangers create an account (invite-only by default).
+  return { ...(reset ? { passwordResetUrl: reset } : {}), signup: coreSignup() };
 }
 
 // What the sign-in page should offer. `signupOpen` is true when anyone may

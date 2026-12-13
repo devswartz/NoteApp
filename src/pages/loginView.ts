@@ -8,6 +8,8 @@ export interface AuthConfigView {
   localPasswords?: boolean;
   /** AUTH_MODE=oidc only: the core's hosted reset page (CORE_PASSWORD_RESET_URL, default <issuer>/recover), absent when off. */
   passwordResetUrl?: string;
+  /** AUTH_MODE=oidc only (CORE_SIGNUP): "invite" = the core only lets invitees create an account; absent/"open" = anyone. */
+  signup?: 'invite' | 'open';
 }
 
 /**
@@ -21,6 +23,11 @@ export type LoginKind = 'passwords' | 'core' | 'update-app';
 export function loginKind(c: AuthConfigView | null, sameOrigin: boolean): LoginKind {
   if (!c || !c.oidc || c.localPasswords !== false) return 'passwords';
   return sameOrigin ? 'core' : 'update-app';
+}
+
+/** Core sign-up is invite-only unless the server says `open` (an older server sends nothing: keep today's page). */
+export function coreSignupInviteOnly(c: AuthConfigView | null): boolean {
+  return c?.signup === 'invite';
 }
 
 /** Only a plain https link to a core page is followed (the server already checks it; this keeps a bad value off the page). */
