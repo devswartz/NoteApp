@@ -242,7 +242,16 @@ internal sealed class BddApp : IDisposable
     }
 
     /// <summary>One left click at a screen point.</summary>
-    public static void ClickAt(Point p) { Mouse.MoveTo(p); Mouse.Click(MouseButton.Left); }
+    public static void ClickAt(Point p) { PointAt(p); Mouse.Click(MouseButton.Left); }
+
+    /// <summary>Bring the pointer to a screen point with real mouse moves (one pixel off, then onto it), so the app sees the pointer arrive there. FlaUI's
+    /// Mouse.MoveTo sets the cursor position, which WinUI does not take as pointer movement: a press after it is focused by where the app last saw the
+    /// pointer (the window's root scroll viewer), which took the keyboard away from the box just clicked.</summary>
+    public static void PointAt(Point p)
+    {
+        MoveMouse(new Point(p.X + 1, p.Y + 1));
+        MoveMouse(p);
+    }
 
     /// <summary>One left click in the middle of the element (it must be on screen).</summary>
     public static void Click(AutomationElement e)

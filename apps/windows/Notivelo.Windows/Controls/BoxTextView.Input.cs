@@ -134,17 +134,6 @@ internal sealed partial class BoxTextView
     private void OnLostFocus()
     {
         if (!_focused) return;
-        var lostAt = Notivelo.Windows.Data.BddHooks.On ? Environment.StackTrace : null;
-        if (lostAt is not null)   // TEMP diagnostics: what took the keyboard
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                try
-                {
-                    var f = XamlRoot is { } xr ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xr) as DependencyObject : null;
-                    Trace("lost focus to " + (f?.GetType().Name ?? "null") + " id=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(f)) + " name=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(f)) + " | " + lostAt.Replace(Environment.NewLine, " | "));
-                }
-                catch (Exception e) { Trace("lost focus ? " + e.Message); }
-            });
         // the ribbon's popups and the box's own menu take focus without ending the edit; a real loss commits the composition
         _focused = false;
         try { if (_r?.View.Marked is not null) { _session.FinishComposition(); } } catch (Exception e) { Log("finish composition", e); }

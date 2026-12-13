@@ -36,14 +36,12 @@ internal sealed partial class PageView
                 caretTask = $"{tid["task-line-title-".Length..]}:{tb.SelectionStart}";
         }
         catch (Exception) { }
-        var f = BoxTextView.Focused;
-        var dbg = f is null ? "nofocus" : $"{f.BoxId}|{f.PageId}|{PageId}|{f.IsFocused}|{(f.BddCaret is { } dc ? dc.Line + ":" + dc.Col : "nc")}|{f.BddLines.Count}";
         var printouts = _source.PrintoutsOf(page.Id).Select(p => p.Set).Distinct().Count();
         var ink = _source.InkOf(page.Id).Count;
         var saved = ShownSave == SaveState.Saved && _source.PendingChanges == 0 ? 1 : 0;
         var scrollY = (int)Math.Round(_scroll?.VerticalOffset ?? 0);
         return $"title={page.Title.Replace(";", ",")};boxes={page.Boxes.Count};bullets={bullets};numbered={numbered};tables={tables};images={images};tasks={tasks};printouts={printouts};" +
-               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)};dbg={dbg}";
+               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)}";
     }
 }
 
@@ -59,15 +57,6 @@ internal static class BddReadout
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left, VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tb, "bdd-page-state");
-        // TEMP diagnostics: who moves the keyboard focus
-        Microsoft.UI.Xaml.Input.FocusManager.GettingFocus += (_, e) =>
-        {
-            string D(Microsoft.UI.Xaml.DependencyObject? d) => d is null ? "null" : d.GetType().Name + "#" + Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d);
-            var chain = new List<string>();
-            for (var d = e.NewFocusedElement; d is not null && chain.Count < 12; d = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(d))
-                chain.Add(D(d) + (d is Microsoft.UI.Xaml.Controls.Control c ? $"(tab={c.IsTabStop})" : ""));
-            BoxTextView.Trace($"getting focus {D(e.OldFocusedElement)} -> {D(e.NewFocusedElement)} state={e.FocusState} dir={e.Direction} chain: " + string.Join(" < ", chain));
-        };
         var last = "";
         void Update()
         {

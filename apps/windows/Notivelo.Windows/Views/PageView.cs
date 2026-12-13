@@ -211,7 +211,6 @@ internal sealed partial class PageView : ThemedControl
 
     protected override UIElement Build()
     {
-        if (BddHooks.On) BoxTextView.Trace("page build " + PageId + " | " + Environment.StackTrace.Replace(Environment.NewLine, " | "));   // TEMP diagnostics
         _scroll = null;
         var page = PageId is null ? null : _source.GetPage(PageId);
         _rules = page?.Rules ?? RuleLines.None;

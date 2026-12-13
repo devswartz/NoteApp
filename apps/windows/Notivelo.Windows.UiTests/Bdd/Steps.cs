@@ -84,7 +84,7 @@ public static class Steps
         {
             var app = w.RequireApp();
             var row = BddApp.Until(() => PageRow(app, a[0]), "the page \"" + a[0] + "\" in the page list");
-            Mouse.MoveTo(BddApp.Center(row));
+            BddApp.PointAt(BddApp.Center(row));
             Mouse.Click(MouseButton.Right);
             var menu = app.OpenMenu();
             BddApp.Click(BddApp.Until(() => BddApp.MenuItem(menu, "Rename"), "Rename in the page's menu"));
@@ -247,14 +247,14 @@ public static class Steps
         {
             var app = w.RequireApp();
             var p = BddApp.Center(Circle(app, a[0]));
-            Mouse.MoveTo(p);
+            BddApp.PointAt(p);
             Mouse.Down(MouseButton.Left);
             w.Noted["mouse.down"] = p;
         },
         ["task.release"] = (w, _) =>
         {
             w.RequireApp();
-            if (w.Noted.TryGetValue("mouse.down", out var p) && p is Point pt) Mouse.MoveTo(pt);
+            if (w.Noted.TryGetValue("mouse.down", out var p) && p is Point pt) BddApp.PointAt(pt);
             Mouse.Up(MouseButton.Left);
             w.Noted.Remove("mouse.down");
         },
@@ -282,7 +282,7 @@ public static class Steps
             var app = w.RequireApp();
             var scroller = app.Find("page-scroll");
             var view = scroller.BoundingRectangle;
-            Mouse.MoveTo(new Point(view.Left + view.Width / 2, view.Top + view.Height / 2));
+            BddApp.PointAt(new Point(view.Left + view.Width / 2, view.Top + view.Height / 2));
             bool InView()
             {
                 var c = Circle(app, a[0], 1000).BoundingRectangle;
@@ -337,7 +337,7 @@ public static class Steps
             var row = BddApp.Until(() => InboxRow(app, a[0]), "the notification \"" + a[0] + "\"");
             var id = BddApp.Id(row)["inbox-item-".Length..];
             // the row's Dismiss button shows while the pointer is over the row
-            Mouse.MoveTo(BddApp.Center(row));
+            BddApp.PointAt(BddApp.Center(row));
             BddApp.Click(app.Find("inbox-dismiss-" + id));
             BddApp.Until(() => InboxRow(app, a[0]) is null, "the notification to leave the list");
         },
@@ -379,7 +379,7 @@ public static class Steps
             var grip = app.Find(ResizerId(a[0]));
             var start = BddApp.Center(grip);
             var s = app.Scale;
-            Mouse.MoveTo(start);
+            BddApp.PointAt(start);
             Mouse.Down(MouseButton.Left);
             try
             {
@@ -431,7 +431,7 @@ public static class Steps
             var y = o.Top + (int)((260 + 50 * k) * s);
             var x0 = o.Left + (int)(80 * s);
             var len = (int)(200 * s);
-            Mouse.MoveTo(new Point(x0, y));
+            BddApp.PointAt(new Point(x0, y));
             Mouse.Down(MouseButton.Left);
             try { for (var i = 1; i <= 40; i++) BddApp.MoveMouse(new Point(x0 + len * i / 40, y + (int)(12 * s * Math.Sin(i / 6.0)))); }
             finally { Mouse.Up(MouseButton.Left); }

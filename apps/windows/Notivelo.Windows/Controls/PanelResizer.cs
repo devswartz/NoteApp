@@ -49,10 +49,8 @@ internal sealed class PanelResizer : UserControl
         PointerPressed += (_, e) =>
         {
             var pt = e.GetCurrentPoint(null);
-            BoxTextView.Trace("resizer pointer pressed " + automationId + " left=" + pt.Properties.IsLeftButtonPressed);
             if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && !pt.Properties.IsLeftButtonPressed) return;
             _drag = true;
-            BoxTextView.Trace("resizer press " + automationId + " x=" + pt.Position.X);
             _startX = pt.Position.X;
             _startW = _get();
             CapturePointer(e.Pointer);
@@ -61,7 +59,6 @@ internal sealed class PanelResizer : UserControl
         PointerMoved += (_, e) =>
         {
             if (!_drag) return;
-            BoxTextView.Trace("resizer move x=" + e.GetCurrentPoint(null).Position.X);
             _set(Clamp(_startW + e.GetCurrentPoint(null).Position.X - _startX), false);
         };
         PointerReleased += (_, e) =>
