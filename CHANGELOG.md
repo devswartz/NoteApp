@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.83
+
+### Changed
+- Server: optional `CORE_SERVICE_AUTH=private_key_jwt` for core account lookups; tests for core-v1.12 connector tokens.
+
 ## v1.5.82
 
 ### Changed
