@@ -81,6 +81,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let addBoxLabel = UILabel()
     private var palette = Palette.light
     private var paletteKey = ""
+    /// Where the keyboard was when the page last followed it (`onCaretChange`).
+    private var followedCaret: CaretFollow.Mark?
     var decor: [String: TaskDecor] = [:]
     var stacked = false
     /// Phones: the article's padding is 12 20, the title 28 pt.
@@ -510,7 +512,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
         view.onLinkKey = { [weak self] in self?.showLinkEditor() }
         view.onCaretChange = { [weak self] box in
-            self?.keepCaretVisible(box)
+            // Only a caret that moved (or a title that took the keyboard) is followed: ticking a task or a checklist item draws
+            // the box again with the caret where it was, and the page keeps its scroll (`CaretFollow.follows`).
+            if let self, box === self.editing {
+                let now = box.viewSelectionNow.map { CaretFollow.Mark(box: box.boxId, anchor: $0.anchor, head: $0.head, title: box.focusedTitleId) }
+                if let now, CaretFollow.follows(last: self.followedCaret, now: now) { self.keepCaretVisible(box) }
+                self.followedCaret = now
+            }
             if box === self?.editing {
                 EditorFocus.shared.refreshTable()
                 if let s = box.viewSelectionNow { self?.host?.setLocalCursor(boxId: box.boxId, anchor: s.anchor, head: s.head) }
@@ -752,9 +760,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        // A link (an address or a page pill) shows its bubble: Open, Copy link, Edit link. A tap beside it edits as usual.
+        // A link (an address or a page pill) in a box that isn't being edited opens (iPhone 1.99.615: a tap did nothing): the
+        // browser, or here for a page pill or a link into the app; a long press has Open, Copy link, Edit link (the context
+        // menu). In the box being edited a tap shows those as a bubble. A tap beside it edits as usual.
         if !picking, let hit = box.linkTarget(at: tap.location(in: box)) {
-            showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
+            if box === editing {
+                showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
+            } else {
+                Haptics.tap()
+                PageLinkActions.follow(hit.target)
+            }
             return
         }
         if picking {
@@ -1317,14 +1332,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// Open, Copy link and (where the page can be edited, for an address) Edit link: the Make Link editor on the whole link.
     fileprivate func linkActions(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint) -> [UIAction] {
         var items = [
-            UIAction(title: "Open", image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
-            UIAction(title: "Copy link", image: UIImage(systemName: "link")) { [weak self] _ in
+            UIAction(title: L10n.linkOpen, image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
+            UIAction(title: L10n.linkCopy, image: UIImage(systemName: "link")) { [weak self] _ in
                 UIPasteboard.general.string = PageLinkActions.copyText(target)
                 self?.notify?("Link copied")
             },
         ]
         if case .url = target, writeHost != nil, onTaskToggle != nil {
-            items.append(UIAction(title: "Edit link", image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
+            items.append(UIAction(title: L10n.linkEdit, image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
                 guard let self, let box else { return }
                 self.beginEditing(box, at: point) { [weak self] in self?.showLinkEditor() }
             })
@@ -1626,9 +1641,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let box = editing { keepCaretVisible(box) }
         // The keyboard was swiped away (`keyboardDismissMode = .interactive`): the box is no longer typed in, so it stops being
         // edited (as a tap on empty space would), and the next tap on it brings the caret and the keyboard back.
+        // A tap on the ribbon can also take the keyboard (its F6 region is focusable): the box stays edited then, so the
+        // ribbon's buttons still find it (`EditorFocus.box`) and act on its selection, as on the Mac (MacBoxView).
         if hiding {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let box = self.editing, !box.holdsKeyboard, !self.linkEditor.isShown else { return }
+                if let v = UIResponder.nvCurrentFirst as? UIView, !(v is UIWindow), v !== self, !(v is UITextInput) { return }
                 self.stopEditing()
             }
         }
@@ -2346,4 +2364,18 @@ private final class GripPointer: NSObject, UIPointerInteractionDelegate {
         guard let view = interaction.view, view.window != nil else { return nil }
         return UIPointerStyle(effect: .lift(UITargetedPreview(view: view)))
     }
+}
+
+extension UIResponder {
+    private static weak var nvFound: UIResponder?
+
+    /// The first responder of the app (UIKit has no getter: an action sent to nil lands on it). With nothing focused the
+    /// action may reach the window or the application instead, so callers look for a view other than a window.
+    static var nvCurrentFirst: UIResponder? {
+        nvFound = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.nvCaptureFirst), to: nil, from: nil, for: nil)
+        return nvFound
+    }
+
+    @objc private func nvCaptureFirst() { UIResponder.nvFound = self }
 }

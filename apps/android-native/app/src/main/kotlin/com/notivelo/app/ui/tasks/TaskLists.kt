@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -114,12 +116,13 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
             ) {
                 if (g.title.isNotEmpty()) GroupHeading(g.title, rows.size, g.overdue)
                 for ((ri, t) in rows.withIndex()) {
-                    if (order == null || state.taskSelectMode) {
+                    if (order == null) {
                         TaskRow(t, state, actions, phone, today)
                     } else {
                         val dragging = drag?.id == t.id
                         Row(Modifier.onGloballyPositioned { bounds[t.id] = it.boundsInRoot() }.alpha(if (dragging) 0.5f else 1f)) {
-                            OrderHandle(
+                            // Selecting: the handle's room stays (an empty 22 dp column), so rows don't shift when the mode starts or ends.
+                            if (state.taskSelectMode || state.selection.isNotEmpty()) Spacer(Modifier.size(22.dp, 44.dp)) else OrderHandle(
                                 t.id, dragging, canUp = ri > 0, canDown = ri < rows.lastIndex,
                                 onStep = { by -> step(t.id, by) },
                                 onStart = { drag = RowDrag(t.id, gi, bounds[t.id]?.center?.y ?: 0f) },

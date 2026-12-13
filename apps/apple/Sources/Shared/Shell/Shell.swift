@@ -663,12 +663,12 @@ struct AppShell: View {
                     HStack(spacing: 0) {
                         ResizableSidebar(chrome: chrome)
                         if twoPanels {
-                            PagesPanel()
-                                .frame(width: PagesPanel.width)
-                                .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
+                            ResizablePagesPanel(chrome: chrome)
                         }
                     }
                     .environment(\.sidebarFolded, !twoPanels)
+                    // The panels' resize handles reach over their right borders: above the main area.
+                    .zIndex(1)
                     .f6Region(.sidebar, $region)
                 }
                 MainArea(width: width)

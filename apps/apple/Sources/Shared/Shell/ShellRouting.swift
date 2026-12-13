@@ -17,6 +17,19 @@ struct ShellRouting: ViewModifier {
             // Page-link pills in the canvases: Open goes to the page here; Copy link takes its web address.
             .onAppear {
                 PageLinkActions.open = { [weak shell] id in shell?.open(page: id) }
+                // notivelo://… and this server's own page / list addresses in a note open here, as from outside the app.
+                PageLinkActions.openInApp = { [weak session] url in
+                    guard let session else { return false }
+                    let scheme = url.scheme?.lowercased()
+                    if scheme == "http" || scheme == "https" {
+                        guard let host = url.host?.lowercased(), host == session.host.lowercased() else { return false }
+                    } else if scheme != "notivelo" {
+                        return false
+                    }
+                    guard let link = DeepLink.parse(url) else { return false }
+                    session.pendingLink = link
+                    return true
+                }
                 PageLinkActions.address = { [weak shell, weak session] id in
                     guard let shell, let session else { return nil }
                     return shell.pageLink(id, session)
