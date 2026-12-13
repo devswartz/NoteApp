@@ -23,6 +23,9 @@ DEVICE_OUT=/sdcard/Android/data/$PKG/files/bdd-out/android
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put secure anr_show_background 0 || true
 adb logcat -c || true
+# A cached AVD may still hold an app signed with another runner's debug key (APKs are left installed below).
+adb uninstall $PKG >/dev/null 2>&1 || true
+adb uninstall $PKG.test >/dev/null 2>&1 || true
 
 start=$(date +%s)
 ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" \
@@ -41,6 +44,8 @@ done < <(find app/build/outputs/androidTest-results/connected -name 'TEST-*.xml'
 adb pull "$DEVICE_OUT/." "$OUT/" >/dev/null 2>&1 || echo "no runtime files on the device ($DEVICE_OUT)"
 adb logcat -d > "$LOGS/logcat-bdd.txt" || true
 ls -la "$OUT" || true
+adb uninstall $PKG >/dev/null 2>&1 || true
+adb uninstall $PKG.test >/dev/null 2>&1 || true
 
 if [ "${UI_SUITES:-false}" = "true" ]; then
   adb shell mkdir -p /sdcard/Download/nv-shots || true
