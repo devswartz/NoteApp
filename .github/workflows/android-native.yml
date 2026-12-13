@@ -246,6 +246,6 @@ jobs:
 
   # Release hook (none yet): a future Android STORE release/upload job (Play Store; a release input or a call from release.yml,
   # never a [testflight] push) goes here with
-  #   needs: [android, ui-tests]          # and `bdd` once .github/workflows/bdd.yml (workflow_call) exists: needs: [android, ui-tests, bdd]
+  #   needs: [android, ui-tests, bdd]     # bdd: uses ./.github/workflows/bdd.yml with platforms: android (as windows.yml windows-store)
   # and `ui-tests` (and the look step) must then also run when that release input is set, so the upload never runs unless the
   # slow suites passed. A test-track upload for dev testing (the Android TestFlight equivalent) stays ungated.
