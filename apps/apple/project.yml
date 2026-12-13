@@ -59,8 +59,9 @@ targets:
         type: folder
         buildPhase: resources
       # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
-      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
-      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      # the BDD CI job only (.github/workflows/bdd.yml). Its contents are gitignored; only BDDFixtures/README.md is tracked, because
+      # XcodeGen adds the folder reference even when `optional` and xcodebuild fails on a missing folder ("couldn't be opened").
+      # Every other build (Release, TestFlight, App Store) bundles just that README; BDD mode is compiled out of Release (`Bdd.on`).
       - path: BDDFixtures
         type: folder
         buildPhase: resources
@@ -282,8 +283,9 @@ targets:
         type: folder
         buildPhase: resources
       # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
-      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
-      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      # the BDD CI job only (.github/workflows/bdd.yml). Its contents are gitignored; only BDDFixtures/README.md is tracked, because
+      # XcodeGen adds the folder reference even when `optional` and xcodebuild fails on a missing folder ("couldn't be opened").
+      # Every other build (Release, TestFlight, App Store) bundles just that README; BDD mode is compiled out of Release (`Bdd.on`).
       - path: BDDFixtures
         type: folder
         buildPhase: resources
