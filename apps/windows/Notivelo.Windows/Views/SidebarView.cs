@@ -63,8 +63,8 @@ internal sealed class SidebarView : ThemedControl
         _rows.Clear();
         UIElement built = PagesOnly ? BuildPagesPanel() : Route switch
         {
-            AppRoute.Tasks => BuildTasks(),
-            AppRoute.Calendar => BuildCalendar(),
+            // Calendar is inside Tasks now (design §5): its old route shows the Tasks panel
+            AppRoute.Tasks or AppRoute.Calendar => BuildTasks(),
             _ => BuildNotes(),
         };
         if (refocus is not null) FocusRow(refocus);
@@ -832,13 +832,26 @@ internal sealed class SidebarView : ThemedControl
         root.Children.Add(TaskItemRow("list-checks", "All tasks", TaskViewKind.All, 0, false));
         root.Children.Add(TaskItemRow("users", "Team", TaskViewKind.Team, 0, false));
 
-        var views = Ui.Text("VIEWS", 11.5, B("TextMuted"), 600, tracking: 0.04);
+        var views = Ui.Text(Notivelo.Windows.Text.L10n.TasksViewsMine.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04);
         views.Margin = new Thickness(10, 22, 0, 6);
         root.Children.Add(views);
         _source.LoadSavedViews();
-        var list = SavedViewRules.Ordered(_source.SavedViews, _source.UserId);
+        // tasks across workspaces: "My views" (always), then "Shared in X" for each workspace in the Tasks filter that has shared views
+        var sections = TasksAcrossRules.Sections(_source.SavedViews, _source.TaskWorkspaceFilter, _source.Workspaces, _source.UserId);
+        var list = sections.SelectMany(x => x.Views).ToList();
         var shown = TaskView == TaskViewKind.All && Host?.TasksState() is { } st ? SavedViewRules.Matching(list, st) : null;
-        foreach (var v in list) root.Children.Add(SavedViewRow(v, shown?.Id == v.Id));
+        foreach (var sec in sections)
+        {
+            if (sec.WorkspaceId is not null)
+            {
+                var head = Ui.Text(Notivelo.Windows.Text.L10n.TasksViewsSharedIn(sec.WorkspaceName), 12, B("TextMuted"), 600);
+                head.Margin = new Thickness(10, 12, 0, 4);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-views-shared-" + sec.WorkspaceId);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(head, Notivelo.Windows.Text.L10n.TasksViewsSharedIn(sec.WorkspaceName));
+                root.Children.Add(head);
+            }
+            foreach (var v in sec.Views) root.Children.Add(SavedViewRow(v, shown?.Id == v.Id));
+        }
         var nv = Cols(Px(16), Star);
         nv.ColumnSpacing = 10;
         nv.Children.Add(new Icon("plus", 15, B("TextMuted")));
@@ -861,7 +874,7 @@ internal sealed class SidebarView : ThemedControl
     {
         var g = Cols(Px(16), Star, Auto);
         g.ColumnSpacing = 10;
-        g.Children.Add(new Icon(v.Shared ? "users-round" : "bookmark", 15, selected ? B("Accent") : B("Text2")) { VerticalAlignment = VerticalAlignment.Center });
+        g.Children.Add(new Icon(v.Shared ? "users-round" : v.Calendar ? "calendar-days" : "bookmark", 15, selected ? B("Accent") : B("Text2")) { VerticalAlignment = VerticalAlignment.Center });
         var name = Ui.Text(v.Name, 14, selected ? B("Accent") : B("Text2"), 500);
         Grid.SetColumn(name, 1);
         g.Children.Add(name);

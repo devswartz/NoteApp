@@ -356,8 +356,8 @@ Space between top-level blocks: 0.4 em (6.4 pt). Paragraph margins 0.
   92 % + blur 14. Left: 44×44 Menu (21) or Back (ChevronLeft 22) on a page; centre title 15/600 with a
   10.5 muted subtitle (the workspace) once the screen's own heading scrolls away, otherwise the
   workspace name alone; right: bell + Search (20) 44×44.
-- Tab bar: fixed bottom, 60 + safe-bottom, top 1 pt `--border`, `--bg` 90 % + blur 14; four equal tabs
-  Notes / Tasks / Calendar / Search (icons 22, label 10.5/500, gap 3, active `--accent` and stroke
+- Tab bar: fixed bottom, 60 + safe-bottom, top 1 pt `--border`, `--bg` 90 % + blur 14; three equal tabs
+  Notes / Tasks / Search since v1.5.78 (Calendar lives inside Tasks, `docs/rewrite/tasks-workspaces-calendar.md` §5) (icons 22, label 10.5/500, gap 3, active `--accent` and stroke
   2.3). FAB "Add task": 56×56 circle `--accent-solid`, Plus 26 stroke 2.25, 16 pt above the tab bar,
   16 pt from the right, shadow `0 8px 24px accent-solid 45 %` + `--shadow`; not on pages or Settings.
 - Drawer (the sidebar): fixed left, width min(86 vw, 320) (320 on a 390 pt phone), slides in (`translateX(-102%)` → 0, 180 ms ease-out), `--shadow-lg` when open, backdrop
@@ -395,7 +395,7 @@ Space between top-level blocks: 0.4 em (6.4 pt). Paragraph margins 0.
 ### 4.1 Ribbon (`src/editor/Toolbar.tsx` `Ribbon`/`RibbonFrame`, `src/components/shell/SectionRibbons.tsx`, `src/styles/toolbar.css`)
 
 One ribbon per screen; **there are no ribbon tabs** (it is OneNote's Home tab only). Which ribbon
-depends on the route: page → note ribbon; Tasks views → Tasks ribbon; Calendar → Calendar ribbon;
+depends on the route: page → note ribbon; Tasks views → Tasks ribbon (with the calendar groups while Tasks shows a calendar);
 Notes overview / empty section → Notes ribbon; Settings → Settings ribbon. Phones have no ribbon
 (they use the floating toolbar over selected text and the keyboard bar).
 
@@ -441,7 +441,8 @@ Section ribbons (buttons as above):
   (ArrowUpDown) | Filter: Status (Eye), Assignee (User), Tags (Tag), Team (UsersRound), Priority
   (Flag), More filters (SlidersHorizontal), Clear filters (FilterX) | Views: Saved views (Bookmark),
   Save view (BookmarkPlus) | Print (Printer).
-- Calendar (`ribbon-calendar.png`): New task | Navigate: Today (CalendarDays), Previous/Next
+- Tasks shown as a calendar (`ribbon-calendar.png` until new shots are taken; since v1.5.78 there is no separate Calendar
+  ribbon): the Tasks ribbon with a List | Calendar toggle and the workspace menu, then Navigate: Today (CalendarDays), Previous/Next
   (ChevronLeft/Right) | View: Week (CalendarRange), Month (CalendarDays) | Filter: Mine (User),
   Everyone (Users), Tags (Tag), Team (UsersRound).
 - Notes (`ribbon-notes.png`): New: New page (FilePlus), From template (LayoutTemplate), New section
@@ -452,8 +453,8 @@ Section ribbons (buttons as above):
 
 Buttons 52 wide, column (icon 20 over label 10.5/600, gap 3), padding 7 0 6, radius 9, `--text-muted`;
 hover `--bg-hover`; active `--bg-active` + `--accent` and a 3×(h−20) accent bar at the rail's left edge
-(6 pt left of the button), radius 0 3 3 0. Views: Notes (BookOpen), Tasks (ListChecks), Calendar
-(CalendarDays). Foot (40×40 each, icons 19): Hide/Show sidebar (PanelLeftClose/PanelLeftOpen),
+(6 pt left of the button), radius 0 3 3 0. Views: Notes (BookOpen), Tasks (ListChecks); no Calendar entry
+since v1.5.78 (Calendar inside Tasks). Foot (40×40 each, icons 19): Hide/Show sidebar (PanelLeftClose/PanelLeftOpen),
 Search (Search), notifications bell (Bell, red count badge), workspace switcher (28×28 logo tile,
 radius 8, gradient, initial 14/700 white), account (Avatar 26). Gap 4 between buttons.
 
@@ -481,7 +482,8 @@ Notes panel (`sidebar.png`):
   (Sun), My Tasks (Inbox), Upcoming (CalendarRange), All tasks (ListChecks), Team (Users) rows (32
   high, padding 0 10, radius 7, gap 10, icon 16, 14/500 `--text-2`), counts as neutral badges (Today
   red when overdue); VIEWS group with saved views (Bookmark 15) and "+ New view".
-- Calendar panel: mini month calendar (cells square, 11.5, today accent 700, selected accent-solid).
+- Mini month calendar (cells square, 11.5, today accent 700, selected accent-solid): in the Tasks panel while Tasks
+  shows a calendar (it was the Calendar panel before v1.5.78).
 
 ### 4.4 Page top bar (`src/pages/PageView.tsx`)
 
@@ -653,7 +655,10 @@ THEME label, 4-way theme toggle (grid of 4, 42 high cells, icon 14 over 11.5/500
   page title, muted), team (UsersRound + name), tags (pills 18 high, radius 9); avatar 20 on the right.
   Done: strike + muted; just-completed rows fade to 0.55.
 - "+ Add task" at the end of a group: 13.5 muted, padding 8 6, Plus.
-- Calendar view: 7 columns, day cells min 110 high (week view 360), 1 pt borders; today's date in an
+- Tasks header: a List | Calendar segmented toggle (ListChecks, CalendarDays) next to the title (phones: an icon in the
+  top bar); changing it on a saved view marks the view modified. Workspace chips (or a "Workspaces" menu on phones
+  with more than 3 workspaces) in the filter row.
+- Calendar (Tasks shown as a calendar): 7 columns, day cells min 110 high (week view 360), 1 pt borders; today's date in an
   accent-solid pill; task chips 12, padding 2 6, radius 5, `--bg-hover`, 3 pt left border in the priority
   colour.
 - Task detail (`task-detail.png`): a sheet sliding from the right, max 480 wide, full height, 1 pt left
@@ -746,7 +751,7 @@ for you and your team."; labels "Name", "Email", "Password"; "Forgot password?";
 your email."; reset sent: "If that email has an account, a reset link is on its way. It works for an
 hour."; forgot: "Enter your email and we'll send you a link to choose a new password."
 
-Rail and account: "Notes", "Tasks", "Calendar"; "Hide sidebar" / "Show sidebar"; "Search"; "Switch
+Rail and account: "Notes", "Tasks"; "Hide sidebar" / "Show sidebar"; "Search"; "Switch
 workspace"; "Account and settings". Account menu: name, email, "Theme" (Light, Dark, Hybrid, System),
 "Settings", "Keyboard shortcuts" (hint "?"), "Get the apps" (web only), "Sign out". Workspace menu:
 workspaces (role as hint), "New workspace", "Workspace settings", "Activity", "Trash".
@@ -777,7 +782,7 @@ ribbon (Ctrl+F1)", "Show ribbon"); floating toolbar "Task", "Comment"; slash ite
 "Delete"; canvas menu "Paste", "New text box here"; task line "Add checklist", "Open task details",
 "Show notes"/"Hide notes", "This task was deleted or is not visible to you.", "Remove from page".
 
-Tasks: views "Today", "Upcoming", "My Tasks", "All tasks", "Team", "Calendar"; subtitles "Due today and
+Tasks: views "Today", "Upcoming", "My Tasks", "All tasks", "Team"; toggle "List", "Calendar"; subtitles "Due today and
 overdue, assigned to you.", "Everything assigned to you — from every page.", "What’s coming up over the
 next two weeks.", "Who’s working on what across the workspace.", "Every task in the workspace. Filter by
 status, sort and group."; "Add task", "New view", "Overdue", "Today · Sat 21 Nov" (group titles by day),
@@ -785,7 +790,7 @@ status, sort and group."; "Add task", "New view", "Overdue", "Today · Sat 21 No
 weekday names within 6 days, else "30 Nov" (with year if not this year). Relative times: "just now",
 "3m ago", "2h ago", "4d ago", then a short date.
 
-Phone: tabs "Notes", "Tasks", "Calendar", "Search"; "Add task" (FAB), "Open menu", "Back"; Notes screens
+Phone: tabs "Notes", "Tasks", "Search"; "Add task" (FAB), "Open menu", "Back"; Notes screens
 "Notes", "Favourites", "My notebooks", "Shared with me", "No notebooks yet.", "No sections in this
 notebook.", "No pages in this section yet.", "Back".
 

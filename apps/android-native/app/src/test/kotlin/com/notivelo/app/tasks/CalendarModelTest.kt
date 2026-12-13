@@ -20,7 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** The Calendar tab in the view model: opening it, its state, a drop that reschedules. */
+/** Calendar inside Tasks in the view model: List | Calendar, its state, G C, a drop that reschedules. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CalendarModelTest {
     private val dispatcher = UnconfinedTestDispatcher()
@@ -42,18 +42,33 @@ class CalendarModelTest {
     private fun model() = AppViewModel(backend, store, dispatcher) { today }
 
     @Test
-    fun theCalendarTabOpensAndKeepsItsState() {
+    fun tasksShowAsACalendarAndKeepItsState() {
         backend.tasks = listOf(task("a", 0))
         val vm = model()
-        vm.goCalendar()
-        assertEquals(Tab.Calendar, vm.state.value.tab)
+        vm.showTasksAs(true)
+        assertEquals(Tab.Tasks, vm.state.value.tab)
+        assertEquals(true, vm.state.value.tasksCalendar)
         vm.setCalendar(vm.state.value.calendar.copy(mode = CalendarMode.Week, cursor = day(7)))
+        vm.goNotes()
         vm.goTasks()
-        vm.goCalendar()
+        // Still a calendar, on the same week, when Tasks comes back.
+        assertEquals(true, vm.state.value.tasksCalendar)
         assertEquals(CalendarMode.Week, vm.state.value.calendar.mode)
         assertEquals(day(7), vm.state.value.calendar.cursor)
+        vm.showTasksAs(false)
+        assertEquals(false, vm.state.value.tasksCalendar)
+        assertEquals(Tab.Tasks, vm.state.value.tab)
+    }
+
+    @Test
+    fun gcTogglesListAndCalendar() {
+        val vm = model()
         vm.goNotes()
-        assertEquals(Tab.Notes, vm.state.value.tab)
+        vm.toggleTasksCalendar()
+        assertEquals(Tab.Tasks, vm.state.value.tab)
+        assertEquals(true, vm.state.value.tasksCalendar)
+        vm.toggleTasksCalendar()
+        assertEquals(false, vm.state.value.tasksCalendar)
     }
 
     @Test

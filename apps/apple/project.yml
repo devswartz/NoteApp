@@ -217,6 +217,7 @@ targets:
       - path: Sources/Shared/Editor/CaretFollow.swift
       - path: Sources/Shared/WelcomeGate.swift
       - path: Sources/Shared/LegacyIDB.swift
+      - path: Sources/Shared/Shell/TaskScopeRules.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -358,4 +359,4 @@ schemes:
       config: Debug
       targets:
         - NotiveloMacBddTests
-# TestFlight trigger: page task count, ink self-undo, image resize, task click cursors, Mac insert image
+# TestFlight trigger: tasks across workspaces, saved views above workspaces, Calendar inside Tasks (Apple, Windows, Android, core)

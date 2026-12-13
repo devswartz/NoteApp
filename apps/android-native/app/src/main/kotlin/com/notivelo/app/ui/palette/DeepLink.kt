@@ -89,7 +89,12 @@ class DeepLinkFollower(private val actions: ShellActions, private val onNoAccess
             is DeepLink.Target.Page -> actions.openPage(t.id)
             DeepLink.Target.Notes -> actions.goNotes()
             is DeepLink.Target.Tasks -> {
-                if (t.view == "calendar") actions.goCalendar() else {
+                // The old Calendar link: My Tasks shown as a calendar (the web's fromOldCalendar).
+                if (t.view == "calendar") {
+                    actions.goTasks()
+                    actions.selectTaskList(TaskList.My)
+                    actions.showTasksAs(true)
+                } else {
                     actions.goTasks()
                     actions.selectTaskList(TaskList.entries.firstOrNull { it.name.equals(t.view, true) || it.title.equals(t.view, true) } ?: TaskList.Today)
                 }

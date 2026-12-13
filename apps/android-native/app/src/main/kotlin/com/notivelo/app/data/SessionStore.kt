@@ -55,6 +55,11 @@ interface SessionStore {
         get() = false
         set(value) {}
 
+    /** The workspace quick add last put a task in (it starts there when several are selected), per device. */
+    var lastQuickAddWs: String?
+        get() = null
+        set(value) {}
+
     /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
     var leftAt: Long?
         get() = null
@@ -107,6 +112,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var printPageColour: Boolean
         get() = prefs.getString("printPageColour", null) == "1"
         set(v) = put("printPageColour", if (v) "1" else null)
+    override var lastQuickAddWs: String?
+        get() = prefs.getString("lastQuickAddWs", null)
+        set(v) = put("lastQuickAddWs", v)
     override var leftAt: Long?
         get() = prefs.getString("leftAt", null)?.toLongOrNull()
         set(v) = put("leftAt", v?.toString())

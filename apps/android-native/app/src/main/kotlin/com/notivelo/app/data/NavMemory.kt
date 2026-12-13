@@ -7,7 +7,7 @@ import com.notivelo.core.PageMeta
 
 /**
  * Where you were, kept on this device (SessionStore.navMemory; no server prefs store, and the server schema is frozen): the main area
- * (Notes, Tasks, Calendar), the notebook / section / page open in Notes, the Tasks view (Today, Upcoming, My Tasks, All, Team or a saved
+ * (Notes or Tasks; Tasks as a list or a calendar, week or month), the notebook / section / page open in Notes, the Tasks view (Today, Upcoming, My Tasks, All, Team or a saved
  * view, with its filters, search, group and sort) and the page last open in each notebook. The app writes it as you move and reads it
  * at launch (the web's navState.ts / sidebarState.ts keep the same in localStorage).
  */
@@ -25,6 +25,9 @@ data class NavMemory(
     val view: String? = null,
     val myGroup: TaskGrouping = TaskGrouping.Due,
     val taskWorkspaces: List<String> = emptyList(),
+    /** Tasks shown as a calendar, and its week or month (the old Calendar tab reads as Tasks shown as a calendar). */
+    val calendar: Boolean = false,
+    val calendarWeek: Boolean = false,
     /** Notebook id → the page last open in it (any section), newest last. */
     val lastPages: Map<String, String> = emptyMap(),
 ) {
@@ -43,6 +46,8 @@ data class NavMemory(
             "view" to view,
             "myGroup" to myGroup.key,
             "taskWorkspaces" to taskWorkspaces,
+            "calendar" to calendar,
+            "calendarWeek" to calendarWeek,
             "lastPages" to lastPages,
         ),
     )
@@ -58,6 +63,8 @@ data class NavMemory(
             openViewId = openViewId,
             taskView = base.copy(myGroup = myGroup),
             taskWorkspaces = taskWorkspaces.toSet(),
+            tasksCalendar = calendar,
+            calendar = s.calendar.copy(mode = if (calendarWeek) CalendarMode.Week else CalendarMode.Month),
             lastPages = s.lastPages + lastPages,
         )
     }
@@ -97,6 +104,8 @@ data class NavMemory(
             view = ViewQuery.encode(s.taskView),
             myGroup = s.taskView.myGroup,
             taskWorkspaces = s.taskWorkspaces.sorted(),
+            calendar = s.tasksCalendar,
+            calendarWeek = s.calendar.mode == CalendarMode.Week,
             lastPages = s.lastPages,
         )
 
@@ -109,7 +118,8 @@ data class NavMemory(
                 .takeLast(MAX_NOTEBOOKS).toMap(LinkedHashMap<String, String>())
             return NavMemory(
                 user = str("user"),
-                tab = Tab.entries.firstOrNull { it.name == root["tab"] } ?: Tab.Notes,
+                // "Calendar" (before Calendar moved into Tasks): Tasks, shown as a calendar.
+                tab = if (root["tab"] == "Calendar") Tab.Tasks else Tab.entries.firstOrNull { it.name == root["tab"] } ?: Tab.Notes,
                 notebookId = str("notebookId"),
                 phoneNotebookId = str("phoneNotebookId"),
                 sectionId = str("sectionId"),
@@ -120,6 +130,8 @@ data class NavMemory(
                 view = root["view"] as? String,
                 myGroup = TaskGrouping.entries.firstOrNull { it.key == root["myGroup"] } ?: TaskGrouping.Due,
                 taskWorkspaces = (root["taskWorkspaces"] as? List<*>).orEmpty().filterIsInstance<String>().take(50),
+                calendar = root["calendar"] == true || root["tab"] == "Calendar",
+                calendarWeek = root["calendarWeek"] == true,
                 lastPages = pages,
             )
         }

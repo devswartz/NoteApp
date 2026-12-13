@@ -18,10 +18,6 @@ struct Rail: View {
                 if !isTasks { shell.showTasks(session) }
                 showSidebar()
             }
-            view("Calendar", "calendar-days", active: isCalendar) {
-                shell.route = .calendar
-                showSidebar()
-            }
             Spacer(minLength: 0)
             let open = shell.sidebarOpen ?? true
             foot(open ? "panel-left-close" : "panel-left-open", (open ? L10n.railHideSidebar : L10n.railShowSidebar) + ribbonKey(mac: "⌘\\")) {
@@ -53,7 +49,6 @@ struct Rail: View {
         return false
     }
 
-    private var isCalendar: Bool { shell.route == .calendar }
 
     private var isNotes: Bool {
         switch shell.route {

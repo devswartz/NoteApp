@@ -12,12 +12,17 @@ public sealed partial class ShellView
 {
     /// <summary>The last notebook and page are put back once the tree is there (the core source loads it in the background).</summary>
     private bool _restorePending;
+    /// <summary>The last area was the old Calendar: the Tasks view starts as a calendar.</summary>
+    private bool _startCalendar;
 
     /// <summary>Called from the constructor: the area and Tasks view at once, the page when the tree has loaded.</summary>
     private void RestoreStart()
     {
-        _route = OpeningRules.Area(AppSettings.LastArea) switch { "tasks" => AppRoute.Tasks, "calendar" => AppRoute.Calendar, _ => AppRoute.Notes };
+        var area = OpeningRules.Area(AppSettings.LastArea);
+        _route = area switch { "tasks" or "calendar" => AppRoute.Tasks, _ => AppRoute.Notes };
         _taskView = OpeningRules.TaskView(AppSettings.LastTaskView, TaskViewKind.Today);
+        // the old Calendar area reopens as Tasks shown as a calendar (My Tasks: the old Calendar's "Mine")
+        if (area == "calendar") { _startCalendar = true; if (_taskView == TaskViewKind.Team) _taskView = TaskViewKind.MyTasks; }
         // a source with a start page of its own (the sample and test data) keeps it
         _restorePending = _source.InitialPageId is null && (AppSettings.LastPage is not null || AppSettings.LastNotebook is not null);
     }

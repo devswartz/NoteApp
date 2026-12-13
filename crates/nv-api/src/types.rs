@@ -1148,6 +1148,119 @@ pub struct TaskView {
     pub created_at: String,
 }
 
+/// A saved task view above workspaces (GET /saved-views, servers with the `saved-views`
+/// feature; `SavedTaskView` in shared/types.ts). Personal views belong to their owner and cover
+/// all of the owner's workspaces or the picked ones; a shared view is anchored to one workspace
+/// (`shared_workspace_id`) and every member there sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTaskView {
+    pub id: String,
+    pub owner_id: String,
+    /// None: personal.
+    #[serde(default)]
+    pub shared_workspace_id: Option<String>,
+    /// The scope: `All`, or the picked workspace ids (only ones the caller is in; empty when
+    /// every pick has gone: the view asks the user to pick again). Shared: `[shared_workspace_id]`.
+    pub workspaces: ViewScope,
+    /// list or calendar.
+    #[serde(default = "list")]
+    pub presentation: String,
+    /// week, month or none.
+    #[serde(default)]
+    pub calendar_mode: Option<String>,
+    pub name: String,
+    /// `{filters, sort, group, base?, showCompleted?, order?}`, without `filters.workspaces`
+    /// and `layout` (those are `workspaces` and `presentation`).
+    pub query: serde_json::Value,
+    pub position: f64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    /// The caller may change or delete it.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
+fn list() -> String {
+    "list".into()
+}
+
+/// A saved view's workspace scope: `"all"` or a list of workspace ids on the wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewScope {
+    All,
+    Picked(Vec<String>),
+}
+
+impl Serialize for ViewScope {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            ViewScope::All => s.serialize_str("all"),
+            ViewScope::Picked(ids) => ids.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ViewScope {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) if s == "all" => Ok(ViewScope::All),
+            serde_json::Value::Array(a) => Ok(ViewScope::Picked(
+                a.into_iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
+            )),
+            // Absent or anything else: treat as all (never hide a view).
+            _ => Ok(ViewScope::All),
+        }
+    }
+}
+
+/// A new personal view (POST /saved-views).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewSavedView {
+    /// The client's id (8 to 64 of `[A-Za-z0-9_-]`), so a retried upload is idempotent.
+    pub id: Option<String>,
+    pub name: String,
+    pub query: serde_json::Value,
+    /// `All` or picked ids; an empty pick is refused by the server (400).
+    pub workspaces: ViewScope,
+    /// list or calendar.
+    pub presentation: String,
+    /// week or month.
+    pub calendar_mode: Option<String>,
+    pub position: Option<f64>,
+}
+
+/// A change to a saved view (PATCH /saved-views/:id): only what is set is sent.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SavedViewPatch {
+    pub name: Option<String>,
+    pub query: Option<serde_json::Value>,
+    pub workspaces: Option<ViewScope>,
+    pub presentation: Option<String>,
+    /// Some(None) clears it.
+    pub calendar_mode: Option<Option<String>>,
+    pub position: Option<f64>,
+    /// Some(Some(ws)) shares the view in `ws` (admin there; the scope narrows to it);
+    /// Some(None) unshares it (its owner only).
+    pub shared_workspace_id: Option<Option<String>>,
+}
+
+/// A task a partial bulk change left alone (POST /tasks/batch `{partial: true}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSkip {
+    pub id: String,
+    /// view-only (the caller can't edit it), not-found (gone or not visible) or invalid (the
+    /// change doesn't apply to it, e.g. a tag of another workspace).
+    pub reason: String,
+    #[serde(default)]
+    pub message: String,
+}
+
 /// A page that links to another (GET /pages/:id/backlinks).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

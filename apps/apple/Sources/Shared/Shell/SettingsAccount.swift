@@ -602,7 +602,7 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToMyTasks, keys: ["⌘", "3"]),
             Item(title: L10n.shortcutsGoToTeam, keys: ["⌘", "4"]),
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["⌘", "5"]),
-            Item(title: L10n.shortcutsGoToCalendar, keys: ["⌘", "6"]),
+            Item(title: L10n.appleTasksPresentationCommand, keys: ["⇧", "⌘", "C"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["⌘", "8"]),
         ]
         #else
@@ -624,7 +624,7 @@ struct ShortcutsSection: View {
             Item(title: L10n.shortcutsGoToUpcoming, keys: ["G", "then", "U"]),
             Item(title: L10n.shortcutsGoToTeam, keys: ["G", "then", "E"]),
             Item(title: L10n.shortcutsGoToAllTasks, keys: ["G", "then", "A"]),
-            Item(title: L10n.shortcutsGoToCalendar, keys: ["G", "then", "C"]),
+            Item(title: L10n.appleTasksPresentationCommand, keys: ["G", "then", "C"]),
             Item(title: L10n.shortcutsGoToNotes, keys: ["G", "then", "N"]),
             Item(title: L10n.shortcutsGoToTrash, keys: ["G", "then", "R"]),
             Item(title: L10n.shortcutsGoToSettings, keys: ["G", "then", "S"]),

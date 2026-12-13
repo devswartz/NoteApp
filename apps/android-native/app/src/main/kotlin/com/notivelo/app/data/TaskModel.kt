@@ -19,7 +19,7 @@ enum class TaskList(val title: String, val subtitle: String) {
 }
 
 /** The bottom tabs (phone) and rail buttons (tablet). */
-enum class Tab { Notes, Tasks, Calendar, Search }
+enum class Tab { Notes, Tasks, Search }
 
 enum class DueTone { Overdue, Today, Soon, Later }
 

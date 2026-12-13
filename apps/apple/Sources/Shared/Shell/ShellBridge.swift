@@ -101,7 +101,8 @@ final class ShellBridge {
         }
     }
     func showTasks(_ list: Shell.TaskList) { shell?.route = .tasks(list) }
-    func showCalendar() { shell?.route = .calendar }
+    /// ⇧⌘C (View ▸ Show as Calendar / List): the Tasks view shown the other way (Calendar is part of Tasks).
+    func togglePresentation() { if let shell, let session { shell.togglePresentation(session) } }
     func search() { shell?.openSearch() }
     func toggleSidebar() { shell?.toggleSidebar() }
     func cycleRegion(back: Bool) { shell?.cycleRegion(back: back) }

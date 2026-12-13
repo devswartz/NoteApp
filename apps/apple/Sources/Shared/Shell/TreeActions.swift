@@ -31,9 +31,11 @@ extension SessionModel {
         return viaTree || (shared?.canEdit ?? false)
     }
 
-    /// Whether this task can be ticked and edited: its workspace's role (viewers can't), whatever workspace is open.
+    /// Whether this task can be ticked and edited: its own workspace's role and its notebook's grants (`Core.taskPermissions`,
+    /// `taskPerms`), whatever workspace is open; before those are read, its workspace's role (viewers can't).
     func canEdit(task: CoreTask) -> Bool {
         if preview { return true }
+        if let p = taskPerms[task.id] { return p.canEdit }
         let ws = task.workspaceId.isEmpty ? workspace : workspaces.first(where: { $0.id == task.workspaceId })
         return ws?.role != "viewer"
     }

@@ -86,7 +86,8 @@ struct QuickAddCard: View {
                 if let pageTitle {
                     chip("file-text", pageTitle.isEmpty ? "Untitled" : pageTitle, active: false, p)
                 } else if !session.preview {
-                    if session.workspaces.count > 1 { workspaceChip(p) }
+                    // Several workspaces it could go to (the Tasks filter's, or every one when none is picked): pick here.
+                    if session.quickAddTargets(shell.tv.workspaces).workspaces.count > 1 { workspaceChip(p) }
                     audienceChip(teamList, p)
                 }
             }
@@ -297,31 +298,32 @@ struct QuickAddCard: View {
 
     // MARK: Workspace and audience (standalone tasks)
 
-    /// Where the task goes: the page's workspace; else the one picked here, the single workspace chip of the task list, or the
-    /// default workspace.
+    /// Where the task goes (§4 quick-add): the page's workspace; else the one picked here; else the single selected workspace
+    /// of the Tasks filter, the last used, the default (`quickAddTargets`; never a workspace the person can only view).
     private var target: String? {
         if let page = seed.pageId { return session.workspaceOf(page: page) ?? session.workspaceId }
         if let wsPick { return wsPick }
-        if shell.tv.workspaces.count == 1, let only = shell.tv.workspaces.first { return only }
-        return session.defaultWorkspaceId ?? session.workspaceId
+        return session.quickAddTargets(shell.tv.workspaces).start ?? session.defaultWorkspaceId ?? session.workspaceId
     }
 
     private func workspaceChip(_ p: Palette) -> some View {
         let name = session.workspaceNamed(target)?.name ?? "Workspace"
         return Menu {
-            ForEach(session.workspaces.filter { $0.role != "viewer" }, id: \.id) { ws in
-                Button {
-                    wsPick = ws.id
-                    if audience == .team { audience = .private; audienceTeam = nil }
-                } label: {
-                    if ws.id == target { Label(ws.name, systemImage: "checkmark") } else { Text(ws.name) }
+            SwiftUI.Section(L10n.tasksQuickAddWorkspace) {
+                ForEach(session.quickAddTargets(shell.tv.workspaces).workspaces, id: \.id) { ws in
+                    Button {
+                        wsPick = ws.id
+                        if audience == .team { audience = .private; audienceTeam = nil }
+                    } label: {
+                        if ws.id == target { Label(ws.name, systemImage: "checkmark") } else { Text(ws.name) }
+                    }
                 }
             }
         } label: {
-            chipLabel("building-complex", name, active: wsPick != nil, p)
+            chipLabel("building-complex", L10n.tasksQuickAddWorkspace + " " + name, active: wsPick != nil, p)
         }
         .plainMenu()
-        .help(L10n.quickAddWorkspace).accessibilityLabel("Workspace: \(name)")
+        .help(L10n.quickAddWorkspace).accessibilityLabel(L10n.tasksQuickAddWorkspace + " " + name)
     }
 
     private func audienceLabel(_ teams: [TaskTeam]) -> (icon: String, text: String) {
@@ -385,12 +387,14 @@ struct QuickAddCard: View {
             dueDate: due, dueTime: dueCleared ? nil : q.dueTime, recurrence: q.recurrence, assigneeId: assignee, teamId: teamId,
             tagNames: Self.mergedTags(q.tags, tagPicks), pageId: seed.pageId, workspaceId: target, audience: audience)
         busy = true
+        let ws = target
         session.addTask(fields) { error in
             busy = false
             if let error {
                 shell.say(error)
                 return
             }
+            if seed.pageId == nil { session.rememberQuickAddWorkspace(ws) }
             shell.say("Task added")
             if keepOpen {
                 text = ""

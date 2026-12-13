@@ -299,6 +299,22 @@ internal sealed partial class PageView
         if (id is not null) FocusBox("box:" + id, then);
     }
 
+    /// <summary>The page can take a new box now (the person may edit it): the ribbon's Picture and File work with no box being edited.</summary>
+    public bool CanAddBox => PageId is not null && _source.CanEditBoxes(PageId);
+
+    /// <summary>The ribbon's Picture or File with no box being edited (the Mac's 2a1d7e32, the web's boxBelow): the file dialog opens first, and what is
+    /// picked goes into a new box under the others. Cancelling leaves the page as it was.</summary>
+    public async Task PickMediaIntoNewBoxAsync(bool picture)
+    {
+        if (PageId is not { } pid || !_source.CanEditBoxes(pid)) return;
+        List<PickedFile> files;
+        try { files = await MediaPicker.PickAsync(picture); }
+        catch (Exception) { Host?.Toast(L10n.WindowsMediaPickFailed, true); return; }
+        if (files.Count == 0 || PageId != pid) return;
+        // the box shows the "once the page has connected" notice itself when uploads can't run yet
+        NewBoxAt(new Point(0, NextImportY() + 12), v => _ = v.AddFilesAsync(files));
+    }
+
     /// <summary>Whether the clipboard holds something a box can take (text, HTML, RTF, a picture or files).</summary>
     private static bool ClipboardHasContent()
     {

@@ -37,14 +37,16 @@ import java.time.LocalDate
  * the shown day accent-solid, a dot under days with open tasks). It follows the big calendar to another month.
  */
 @Composable
-fun CalendarPanel(state: AppState, actions: ShellActions, onPicked: () -> Unit = {}, extra: @Composable () -> Unit = {}) {
+fun CalendarPanel(state: AppState, actions: ShellActions, onPicked: () -> Unit = {}, showTitle: Boolean = true, extra: @Composable () -> Unit = {}) {
     val p = pal()
     val today = LocalToday.current
     val selected = CalendarGrid.parse(state.calendar.cursor, today)
     var shown by remember(selected.year, selected.monthValue) { mutableStateOf(selected.withDayOfMonth(1)) }
-    val busy = remember(state.tasks) { CalendarGrid.busyDays(state.tasks) }
+    val busy = remember(state.tasks, state.taskWorkspaces) {
+        CalendarGrid.busyDays(if (state.taskWorkspaces.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in state.taskWorkspaces })
+    }
     Column(Modifier.fillMaxWidth()) {
-        WText("Calendar", 15f, p.text, Modifier.padding(horizontal = 16.dp).height(52.dp).padding(top = 15.dp), weight = 650, lineHeight = 1.3f)
+        if (showTitle) WText("Calendar", 15f, p.text, Modifier.padding(horizontal = 16.dp).height(52.dp).padding(top = 15.dp), weight = 650, lineHeight = 1.3f)
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 WText(CalendarGrid.title(shown, com.notivelo.app.data.CalendarMode.Month), 13f, p.text, Modifier.weight(1f), weight = 600, lineHeight = 1.3f)

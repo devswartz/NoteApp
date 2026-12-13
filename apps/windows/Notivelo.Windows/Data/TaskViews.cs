@@ -22,9 +22,10 @@ public sealed record TaskFact(
 }
 
 /// <summary>Who and when a task list is read for (my id, today) and the names the groups need.
-/// <paramref name="Workspaces"/>: the workspaces in the user's order (id, name), for My Tasks' groups.</summary>
+/// <paramref name="Workspaces"/>: the workspaces in the user's order (id, name), for My Tasks' groups.
+/// <paramref name="Tags"/>: every tag of the selected workspaces (one per id); tag and team picks match by name across them (design §4).</summary>
 public sealed record TaskContext(string? Me, DateOnly Today, IReadOnlyList<MemberInfo> Members, IReadOnlyList<TeamInfo> Teams, Func<string, string?> PageTitle, TreeIndex? Tree = null,
-    IReadOnlyList<(string Id, string Name)>? Workspaces = null);
+    IReadOnlyList<(string Id, string Name)>? Workspaces = null, IReadOnlyList<TagInfo>? Tags = null);
 
 /// <summary>Where pages sit in the notebooks (the Notebook and Section filters read it): the section of a page, the notebook of a section, a section with its subsections.</summary>
 public sealed class TreeIndex
@@ -106,6 +107,10 @@ public sealed class TaskViewState
     public bool UpcomingEveryone { get; set; }
     /// <summary>The Completed toggle: the view's finished tasks in a section at the bottom (the web's showCompleted).</summary>
     public bool ShowCompleted { get; set; }
+    /// <summary>Tasks across workspaces: the view shows as a calendar (the header's List | Calendar), <see cref="CalendarWeek"/> a week rather than a month.
+    /// Part of the view's state on this device and of a saved view; not part of <see cref="SameSetup"/> (only a saved view's differs, see TasksAcrossRules).</summary>
+    public bool Calendar { get; set; }
+    public bool CalendarWeek { get; set; }
     /// <summary>Team: by person (the cards) or by team.</summary>
     public bool TeamByTeam { get; set; }
     /// <summary>Team by person: the one person shown ("none": unassigned); null: everyone.</summary>
@@ -178,7 +183,7 @@ public sealed class TaskViewState
     }
 
     /// <summary>A copy (the setup a view opened with).</summary>
-    public TaskViewState Copy() { var c = new TaskViewState(); c.ResetTo(this); c.TeamByTeam = TeamByTeam; return c; }
+    public TaskViewState Copy() { var c = new TaskViewState(); c.ResetTo(this); c.TeamByTeam = TeamByTeam; c.Calendar = Calendar; c.CalendarWeek = CalendarWeek; return c; }
 
     public static bool Toggle<T>(HashSet<T> set, T value) { if (!set.Remove(value)) { set.Add(value); return true; } return false; }
 
@@ -328,12 +333,17 @@ public static class TaskViewLogic
         var today = Day(ctx.Today); var weekEnd = Day(ctx.Today.AddDays(7));
         var query = includeSearch ? s.Q.Trim().ToLowerInvariant() : "";
         var scope = new Dictionary<string, HashSet<string>>();
+        var teamNames = ctx.Teams.Select(t => (t.Id, t.Name)).ToList();
         foreach (var id in s.Teams.Where(x => x != "none"))
         {
-            var ids = new HashSet<string> { id };
-            if (s.IncludeSubteams) foreach (var t in ctx.Teams.Where(t => t.ParentId == id)) ids.Add(t.Id);
+            // a team picked in one workspace matches the team of the same name in the others (design §4), each with its own subteams
+            var ids = TasksAcrossRules.ExpandByName(new[] { id }, teamNames);
+            if (s.IncludeSubteams) foreach (var t in ctx.Teams.Where(t => t.ParentId is { } p && ids.Contains(p)).ToList()) ids.Add(t.Id);
             scope[id] = ids;
         }
+        var tagNames = (ctx.Tags ?? Array.Empty<TagInfo>()).Select(t => (t.Id, t.Name)).ToList();
+        var tagsAny = s.Tags.Count == 0 ? s.Tags : TasksAcrossRules.ExpandByName(s.Tags, tagNames);
+        var tagsNone = s.TagsNone.Count == 0 ? s.TagsNone : TasksAcrossRules.ExpandByName(s.TagsNone, tagNames);
         bool Pass(TaskFact t)
         {
             if (query.Length > 0 && !t.Item.Title.ToLowerInvariant().Contains(query) && !t.Description.ToLowerInvariant().Contains(query)) return false;
@@ -361,8 +371,8 @@ public static class TaskViewLogic
             if (s.Notebooks.Count > 0 && (ctx.Tree?.NotebookOfPage(t.PageId) is { } nb && s.Notebooks.Contains(nb)) == s.NotebookNot) return false;
             if (s.Sections.Count > 0 && (ctx.Tree?.SectionOfPage(t.PageId) is { } sec && s.Sections.Any(v => ctx.Tree.SectionScope(v).Contains(sec))) == s.SectionNot) return false;
             if (s.Pages.Count > 0 && (t.PageId is null || !s.Pages.Contains(t.PageId))) return false;
-            if (s.Tags.Count > 0 && !t.TagIds.Any(s.Tags.Contains)) return false;
-            if (s.TagsNone.Count > 0 && t.TagIds.Any(s.TagsNone.Contains)) return false;
+            if (tagsAny.Count > 0 && !t.TagIds.Any(tagsAny.Contains)) return false;
+            if (tagsNone.Count > 0 && t.TagIds.Any(tagsNone.Contains)) return false;
             if (s.Teams.Count > 0)
             {
                 var team = t.TeamId;
@@ -457,7 +467,10 @@ public static class TaskViewLogic
                     Add(t.Priority.ToString(Inv), t.Priority >= 4 ? "No priority" : "Priority " + t.Priority, t);
                     break;
                 case TaskGrouping.Team:
-                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var i and >= 0) Add("t" + i.ToString("D5", Inv), teams[i].Label, t, adds: new GroupAdds(TeamId: id));
+                    // teams of the same name in several workspaces are one group (design §4): the first team listed with that label names it
+                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var at and >= 0
+                        && teams.ToList().FindIndex(x => TasksAcrossRules.NameKey(x.Label) == TasksAcrossRules.NameKey(teams[at].Label)) is var i and >= 0)
+                        Add("t" + i.ToString("D5", Inv), teams[i].Label, t, adds: new GroupAdds(TeamId: id));
                     else Add("~", "No team", t);
                     break;
                 case TaskGrouping.Page:

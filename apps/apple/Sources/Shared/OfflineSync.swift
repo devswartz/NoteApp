@@ -19,6 +19,7 @@ extension SessionModel {
     func listenToSync() {
         let hub = SyncHub(self)
         _ = local { $0.setSyncListener(listener: hub) }
+        listenToViews()
     }
 
     /// Send what is queued and pull every workspace's changes; afterwards the screens draw from the store. One at a time: asked

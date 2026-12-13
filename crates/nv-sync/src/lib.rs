@@ -18,4 +18,5 @@ pub use live::{
     Session, Status, HELD_REASON, HOLD_POLL,
 };
 pub use protocol::{Handled, RemoteHook, RemoteHooks, SyncDoc, SyncError, REMOTE_ORIGIN};
+pub use tungstenite;
 pub use yrs;

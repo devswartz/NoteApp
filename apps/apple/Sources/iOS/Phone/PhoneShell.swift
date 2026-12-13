@@ -39,7 +39,8 @@ struct PhoneShell: View {
         return false
     }
 
-    private var isCalendar: Bool { shell.route == .calendar }
+    /// Tasks shown as a calendar: the + adds a task due on the day the calendar is on.
+    private var isCalendar: Bool { isTasks && shell.tv.presentation == .calendar }
 
     /// A page, or a page from the Trash: the top bar has Back instead of the menu.
     private var isPage: Bool {
@@ -115,9 +116,9 @@ struct PhoneShell: View {
 
     private func tabBar(_ p: Palette) -> some View {
         HStack(spacing: 0) {
-            tab("Notes", "book-open", active: !isTasks && !isCalendar && !shell.searchOpen) {
+            tab("Notes", "book-open", active: !isTasks && !shell.searchOpen) {
                 // From another area: back to the notebook, section or page last open. Within Notes: the top of Notes.
-                if isTasks || isCalendar || shell.route == .settings {
+                if isTasks || shell.route == .settings {
                     shell.showNotes(session)
                 } else {
                     shell.route = .notes
@@ -125,7 +126,7 @@ struct PhoneShell: View {
                 }
             }
             tab("Tasks", "list-checks", active: isTasks && !shell.searchOpen) { if !isTasks { shell.showTasks(session) } }
-            tab("Calendar", "calendar-days", active: isCalendar && !shell.searchOpen) { shell.route = .calendar }
+
             tab("Search", "search", active: shell.searchOpen) { shell.openSearch() }
         }
         .frame(height: 60)
@@ -134,8 +135,8 @@ struct PhoneShell: View {
     }
 
     /// The + follows the tab: Notes adds a page (to the open section; on a notebook's list, its first section; otherwise the first
-    /// section of the first notebook), Tasks adds a task, Calendar adds a task due today. The Search tab has no + (hidden).
-    private var fabAddsPage: Bool { !isTasks && !isCalendar }
+    /// section of the first notebook), Tasks adds a task (as a calendar: due today). The Search tab has no + (hidden).
+    private var fabAddsPage: Bool { !isTasks }
 
     private func fabTapped() {
         guard fabAddsPage else {

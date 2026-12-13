@@ -68,13 +68,13 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.Task
 import java.time.LocalDate
 
-/** The calendar lists for the state, as of the screen's "today". */
+/** What the calendar shows: the Tasks view's own set (CalendarSet), as of the screen's "today". */
 @Composable
 fun rememberCalendarTasks(state: AppState): CalendarTasks {
-    val me = state.user?.id
-    return remember(state.tasks, state.details, state.teams, state.calendar, me, state.taskWorkspaces) {
-        val chips = state.taskWorkspaces
-        CalendarGrid.visible(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.calendar, me, state.details, state.teams)
+    val ctx = com.notivelo.app.ui.tasks.taskContext(state)
+    val zone = if (state.preview) java.time.ZoneId.of("UTC") else java.time.ZoneId.systemDefault()
+    return remember(state.tasks, ctx, state.taskView, state.taskList, state.everyone) {
+        com.notivelo.app.ui.tasks.CalendarSet.of(state.tasks, state.taskList, state.taskView, ctx, state.everyone, zone)
     }
 }
 
@@ -85,7 +85,7 @@ fun rememberCalendarTasks(state: AppState): CalendarTasks {
  * ribbon; phones have Today, the arrows and Month / Week in the header.
  */
 @Composable
-fun CalendarScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
+fun CalendarScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier, top: @Composable () -> Unit = {}) {
     val p = pal()
     val today = LocalToday.current
     val cal = state.calendar
@@ -100,8 +100,11 @@ fun CalendarScreen(state: AppState, actions: ShellActions, phone: Boolean, modif
         Column(
             Modifier
                 .verticalScroll(rememberScrollState(), enabled = drag.taskId == null)
-                .padding(top = if (phone) 12.dp else 24.dp, start = if (phone) 8.dp else 40.dp, end = if (phone) 8.dp else 40.dp, bottom = if (phone) 96.dp else 40.dp),
+                .padding(top = if (phone) 20.dp else 42.dp, start = if (phone) 8.dp else 40.dp, end = if (phone) 8.dp else 40.dp, bottom = if (phone) 96.dp else 40.dp),
         ) {
+            // Calendar inside Tasks: the Tasks title, the List | Calendar toggle and the filters come first.
+            top()
+            Spacer(Modifier.height(16.dp))
             Header(cal, cursor, today, phone, actions, show)
             Spacer(Modifier.height(14.dp))
             if (phone) {
@@ -149,8 +152,6 @@ private fun Header(
                 Spacer(Modifier.weight(1f))
                 FeedButton(actions)
                 Spacer(Modifier.width(10.dp))
-                StatusPicker(cal, phone = true, actions)
-                Spacer(Modifier.width(10.dp))
                 Segmented(listOf("Month", "Week"), if (cal.mode == CalendarMode.Month) 0 else 1) { i ->
                     actions.setCalendar(cal.copy(mode = if (i == 0) CalendarMode.Month else CalendarMode.Week))
                 }
@@ -161,8 +162,6 @@ private fun Header(
             WText(title, 24f, p.text, Modifier.widthIn(min = 200.dp), weight = 700, lineHeight = 1.3f, tracking = -0.02f)
             Spacer(Modifier.weight(1f))
             FeedButton(actions)
-            Spacer(Modifier.width(12.dp))
-            StatusPicker(cal, phone = false, actions)
         }
     }
 }
@@ -220,35 +219,6 @@ internal fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> U
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) { WText(label, 13.5f, if (active) p.text else p.text2, weight = 500, lineHeight = 1f) }
-        }
-    }
-}
-
-/** "Status [Open ▾]" (`.select-label` with an `input-sm` select): Open, Completed, All. */
-@Composable
-private fun StatusPicker(cal: CalendarState, phone: Boolean, actions: ShellActions) {
-    val p = pal()
-    var open by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WText("Status", 13f, p.text2, lineHeight = 1.3f)
-        Box {
-            val shape = RoundedCornerShape(if (phone) 8.dp else 6.dp)
-            Row(
-                Modifier.width(if (phone) 112.dp else 98.dp).height(if (phone) 34.dp else 26.dp)
-                    .background(p.bg, shape).border(1.dp, p.border, shape)
-                    .tappable { open = true }
-                    .padding(start = if (phone) 12.dp else 8.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WText(cal.status.label, if (phone) 16f else 13f, p.text, Modifier.weight(1f), lineHeight = 1.2f)
-                LIcon(Ic.chevronDown, if (phone) 16.dp else 14.dp, p.text)
-            }
-            Menu(open, { open = false }) {
-                for (s in CalendarStatus.entries) MenuRow(s.label, s == cal.status) {
-                    open = false
-                    actions.setCalendar(cal.copy(status = s))
-                }
-            }
         }
     }
 }
@@ -467,7 +437,7 @@ private fun Tray(undated: List<Task>, phone: Boolean, actions: ShellActions, dra
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            WText("No date", 13.5f, p.text, weight = 650, lineHeight = 1.3f)
+            WText(stringResource(R.string.tasks_calendar_undated), 13.5f, p.text, weight = 650, lineHeight = 1.3f)
             if (undated.isNotEmpty()) WText("${undated.size}", 12f, p.textMuted, weight = 500, lineHeight = 1.3f)
         }
         Spacer(Modifier.height(6.dp))

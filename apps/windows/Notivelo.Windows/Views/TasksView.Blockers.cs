@@ -75,6 +75,8 @@ internal sealed partial class TasksView
             actions.Children.Add(reset);
             row.Children.Add(actions);
         }
+        // Calendar inside Tasks: List | Calendar next to the title (design §5); Team is the people cards, so it has none
+        if (View != TaskViewKind.Team) row.Children.Add(PresentationToggle());
         _head.Child = row;
     }
 

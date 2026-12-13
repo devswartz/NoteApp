@@ -446,7 +446,6 @@ struct Ribbon: View {
         case .page: if InkTool.shared.barOpen { InkBar(m: m) } else { NoteRibbon(m: m) }
         case let .tasks(list): TasksRibbon(m: m, list: list)
         case .notes, .section, .trashedPage: NotesRibbon(m: m)
-        case .calendar: CalendarRibbon(m: m)
         case .settings: SettingsRibbon(m: m)
         }
     }
@@ -482,8 +481,7 @@ struct CollapsedRibbon: View {
         let names: String = {
             switch shell.route {
             case .page: return InkTool.shared.barOpen ? "Draw · Colour · Width · History" : "Text · Lists · Insert · Page · View · History"
-            case .tasks: return "New · Show · Organise · Filter · Views · Print"
-            case .calendar: return "New · Navigate · View · Filter"
+            case .tasks: return shell.tv.presentation == .calendar ? "New · Show · Navigate · Filter · Views" : "New · Show · Organise · Filter · Views · Print"
             case .settings: return ""
             default: return "New · Import"
             }
@@ -678,6 +676,27 @@ struct TasksRibbon: View {
             }
         }
         RibbonSeparator(m: m)
+        // List | Calendar (the web's PresentationToggle); a calendar adds Today, Previous, Next and Week | Month.
+        RibbonGroup(label: L10n.tasksPresentationToggle, m: m) {
+            RibbonButton(icon: "list-checks", m: m, help: L10n.appleTasksPresentationShowList, pressed: shell.tv.presentation == .list,
+                         text: L10n.tasksPresentationList) { shell.tv.presentation = .list }
+            RibbonButton(icon: "calendar-days", m: m, help: L10n.appleTasksPresentationCalendarHint, pressed: shell.tv.presentation == .calendar,
+                         text: L10n.tasksPresentationCalendar) { shell.tv.presentation = .calendar }
+        }
+        RibbonSeparator(m: m)
+        if shell.tv.presentation == .calendar {
+            CalendarRibbonGroups(m: m)
+            RibbonSeparator(m: m)
+            filterGroup()
+            RibbonSeparator(m: m)
+            viewsGroup()
+        } else {
+            listGroups(canEdit: canEdit, model: model)
+        }
+    }
+
+    @ViewBuilder
+    private func listGroups(canEdit: Bool, model: Bool) -> some View {
         if model {
             clipboard(canEdit)
             RibbonSeparator(m: m)

@@ -30,8 +30,13 @@ internal sealed partial class TasksView
     /// <summary>Open a saved view: its conditions replace All tasks' (kept on this device like the other view choices). The shell then shows All tasks.</summary>
     public void OpenSavedView(SavedView v)
     {
-        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), StateOf(TaskViewKind.All));
+        var all = StateOf(TaskViewKind.All);
+        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), all);
+        // tasks across workspaces: the view's list | calendar and its workspaces (a shared view: its workspace; a view whose workspaces are gone keeps the filter
+        // and asks to pick again)
+        all.Calendar = v.Calendar; all.CalendarWeek = v.CalendarMode == "week";
         _openedViewId = v.Id;
+        if (TasksAcrossRules.FilterOf(v, _source.Workspaces) is { } ws) SetWorkspaces(ws);
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), StateOf(TaskViewKind.All).ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -43,6 +48,7 @@ internal sealed partial class TasksView
         var all = StateOf(TaskViewKind.All);
         all.ClearAll();
         all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
+        all.Calendar = false; all.CalendarWeek = false;
         _openedViewId = null;
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
         _sel.Clear();
@@ -277,7 +283,8 @@ internal sealed partial class TasksView
         if (!_sel.Active) { _bulkHost.Child = null; _bulkHost.Visibility = Visibility.Collapsed; return; }
         _bulkHost.Visibility = Visibility.Visible;
         var ids = _order.Where(_sel.Contains).ToList();
-        var editable = ids.All(i => !_byId.TryGetValue(i, out var t) || t.Editable);
+        // tasks across workspaces: the bar acts when any picked task can be changed; the others are skipped and counted (design §4)
+        var editable = ids.Count == 0 ? _order.Any(i => !_byId.TryGetValue(i, out var t0) || t0.Editable) : ids.Any(i => !_byId.TryGetValue(i, out var t) || t.Editable);
         _bulkHost.Child = TaskBulkBar.Build(Host, _source, B, new TaskBulkSpec("bulk", ids, _sel.Sticky, _order.Count,
             () => { _sel.SelectAll(_order); RefreshSelection(); },
             () => { _sel.AfterAction(); RebuildKeepScroll(); Focus(FocusState.Programmatic); },
@@ -359,10 +366,13 @@ internal sealed partial class TasksView
     {
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0) return;
-        var was = _source.BulkUpdateTasks(ids, patch);
-        Host?.Toast(BulkRules.Said(said, ids.Count), false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) _source.UpdateTask(id, undo); });
-        _sel.AfterAction();
-        RebuildKeepScroll();
+        BulkPatchAcross(ids, patch, said);
+    }
+
+    private async void BulkPatchAcross(List<string> ids, TaskPatch patch, string said)
+    {
+        var r = await _source.BulkPatchAcross(ids, patch);
+        TaskBulkBar.Report(Host, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
     }
 
     private void BulkDelete()

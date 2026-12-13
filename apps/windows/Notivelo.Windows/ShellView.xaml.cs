@@ -29,7 +29,6 @@ public sealed partial class ShellView : UserControl
     private readonly InkBar _inkBar = new() { Visibility = Visibility.Collapsed };
     private readonly PageView _page;
     private readonly TasksView _tasks;
-    private readonly CalendarMonthView _calendar;
     private readonly SettingsView _settings;
     private AppRoute _before = AppRoute.Tasks;
     private readonly OverlayHost _overlay = new();
@@ -73,7 +72,7 @@ public sealed partial class ShellView : UserControl
         _pagesPanel = new SidebarView(source, pagesOnly: true);
         _page = new PageView(source);
         _tasks = new TasksView(source);
-        _calendar = new CalendarMonthView(source);
+        if (_startCalendar) { _tasks.StartAsCalendar(_taskView); _startCalendar = false; }   // a last area of "calendar" (before Calendar moved into Tasks)
         _settings = new SettingsView(source, () => _theme, m => SetTheme(m), signOut, server);
         Root.Children.Add(BuildOfflinePill());
         Root.Children.Add(_overlay);
@@ -98,7 +97,7 @@ public sealed partial class ShellView : UserControl
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
         WireLeft9();
-        _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
+        _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
         PreviewKeyDown += OnShellPreviewKey;
         // pictures and files added in a box (upload errors, saved files) report through the shell's toasts
@@ -123,7 +122,6 @@ public sealed partial class ShellView : UserControl
         PagesHost.Child = _pagesPanel;
         PageCard.Child = _page;
         TasksHost.Child = _tasks;
-        CalendarHost.Child = _calendar;
         SettingsHost.Child = _settings;
         SidebarCell.Children.Add(new PanelResizer(Notivelo.Windows.Text.L10n.PanelResizeSidebar, "sidebar-resizer", SidebarMin, SidebarMax, SidebarDefault,
             () => _sidebarWidth, (w, keep) => { _sidebarWidth = w; ApplySidebar(); if (keep) AppSettings.SidebarWidth = w; }));
@@ -139,8 +137,7 @@ public sealed partial class ShellView : UserControl
         _sidebar.NotebookOpened += OpenNotebook;
         _ribbon.MenuRequested += (tip, anchor) =>
         {
-            if (_route == AppRoute.Calendar) _calendar.ShowMenu(tip, anchor, _ribbon.Refresh);
-            else if (tip == "Saved views") _tasks.ShowSavedViews(anchor);
+            if (tip == "Saved views") _tasks.ShowSavedViews(anchor);
             else _tasks.ShowMenu(tip, anchor);
         };
         _tasks.StateChanged += () => { _ribbon.Refresh(); if (_route == AppRoute.Tasks) _sidebar.Refresh(); };
@@ -238,6 +235,8 @@ public sealed partial class ShellView : UserControl
     /// <summary>Show a route. Settings keeps the sidebar of the route it was opened from and the ribbon's back arrow returns to it.</summary>
     private void GoTo(AppRoute route)
     {
+        // Calendar is the Tasks view shown as a calendar now (design §5): the old route lands there
+        if (route == AppRoute.Calendar) { route = AppRoute.Tasks; if (_taskView == TaskViewKind.Team) _taskView = TaskViewKind.MyTasks; _tasks.StartAsCalendar(_taskView); }
         if (route == AppRoute.Settings && _route != AppRoute.Settings) { _before = _route; _settings.CheckServerAdmin(); }
         if (route != AppRoute.Settings) _source.FocusWorkspace(null);   // Settings › Workspaces' workspace only while Settings is open
         _route = route;
@@ -292,16 +291,17 @@ public sealed partial class ShellView : UserControl
                 _tasks.LeaveSavedView();
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
                 Refresh(); break;
-            case "Today" when _route == AppRoute.Calendar: _calendar.GoToday(); break;
-            case "Previous" when _route == AppRoute.Calendar: _calendar.Step(-1); break;
-            case "Next" when _route == AppRoute.Calendar: _calendar.Step(1); break;
-            case "Week" or "Month" when _route == AppRoute.Calendar: _calendar.SetWeek(tip == "Week"); _ribbon.Refresh(); break;
-            case "Mine" or "Everyone" when _route == AppRoute.Calendar: _calendar.SetEveryone(tip == "Everyone"); _ribbon.Refresh(); break;
+            // Calendar inside Tasks: List | Calendar, and the calendar's own group
+            case "List" or "Calendar" when _route == AppRoute.Tasks: _tasks.SetPresentation(tip == "Calendar"); _ribbon.Refresh(); break;
+            case "Previous" when _route == AppRoute.Tasks: _tasks.CalendarStep(-1); break;
+            case "Next" when _route == AppRoute.Tasks: _tasks.CalendarStep(1); break;
+            case "Week" or "Month" when _route == AppRoute.Tasks: _tasks.CalendarWeek(tip == "Week"); _ribbon.Refresh(); break;
             case "Clear filters" or "Reset" when _route == AppRoute.Tasks: _tasks.Reset(); break;
             case "Completed" when _route == AppRoute.Tasks: _tasks.ToggleCompleted(); break;
             case "Select tasks" or "Done selecting" when _route == AppRoute.Tasks: _tasks.ToggleSelectMode(); break;
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;
+            default: if (tip == Notivelo.Windows.Text.L10n.WindowsTasksGoToToday && _route == AppRoute.Tasks) _tasks.CalendarToday(); break;
         }
     }
 
@@ -429,9 +429,8 @@ public sealed partial class ShellView : UserControl
         _tasks.SetView(_taskView);
         PageCard.Visibility = _route == AppRoute.Notes ? Visibility.Visible : Visibility.Collapsed;
         TasksHost.Visibility = _route == AppRoute.Tasks ? Visibility.Visible : Visibility.Collapsed;
-        CalendarHost.Visibility = _route == AppRoute.Calendar ? Visibility.Visible : Visibility.Collapsed;
+        CalendarHost.Visibility = Visibility.Collapsed;   // the Calendar is inside Tasks (TasksView hosts it)
         SettingsHost.Visibility = _route == AppRoute.Settings ? Visibility.Visible : Visibility.Collapsed;
-        if (_route == AppRoute.Calendar) _calendar.Refresh();
         ApplyBreakpoints(ActualWidth);
         RememberPlace();
     }
@@ -575,7 +574,11 @@ public sealed partial class ShellView : UserControl
             case ShellKey.ToggleSidebar: RunCommand("app.sidebar"); break;
             case ShellKey.ToggleRibbon: _ribbon.ToggleCollapsed(); break;
             case ShellKey.FullScreen: MainWindow.Instance?.ToggleFullScreen(); break;
-            case ShellKey.Calendar: GoTo(AppRoute.Calendar); break;
+            // Ctrl+6 / G C: List | Calendar of the Tasks view (design §5: the shortcut toggles the presentation)
+            case ShellKey.Calendar:
+                if (_route == AppRoute.Tasks && _taskView != TaskViewKind.Team) _tasks.TogglePresentation();
+                else GoTo(AppRoute.Calendar);
+                break;
             case ShellKey.Notes: GoTo(AppRoute.Notes); break;
             default:
                 _taskView = k switch { ShellKey.Today => TaskViewKind.Today, ShellKey.Upcoming => TaskViewKind.Upcoming, ShellKey.MyTasks => TaskViewKind.MyTasks, ShellKey.Team => TaskViewKind.Team, _ => TaskViewKind.All };

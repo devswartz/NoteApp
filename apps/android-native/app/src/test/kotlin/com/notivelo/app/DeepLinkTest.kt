@@ -19,7 +19,7 @@ private class LinkRecorder : ShellActions {
     override fun selectWorkspace(id: String) { calls += "ws:$id" }
     override fun openPage(id: String) { calls += "page:$id" }
     override fun goNotes() { calls += "notes" }
-    override fun goCalendar() { calls += "calendar" }
+    override fun showTasksAs(calendar: Boolean) { calls += if (calendar) "calendar" else "list" }
     override fun goTasks() { calls += "tasks" }
     override fun selectTaskList(list: TaskList) { calls += "list:${list.name}" }
     override fun openTask(id: String?) { calls += "task:$id" }
@@ -92,12 +92,12 @@ class DeepLinkTest {
         assertFalse(f.pending)
     }
 
-    @Test fun `task list names map to lists and calendar goes to the calendar`() {
+    @Test fun `task list names map to lists and calendar opens My Tasks as a calendar`() {
         val rec = LinkRecorder()
         val f = DeepLinkFollower(rec) { }
         f.set(DeepLink("w1", Target.Tasks("upcoming"))); f.onState(signedIn())
         f.set(DeepLink("w1", Target.Tasks("calendar"))); f.onState(signedIn())
-        assertEquals(listOf("tasks", "list:Upcoming", "calendar"), rec.calls)
+        assertEquals(listOf("tasks", "list:Upcoming", "tasks", "list:My", "calendar"), rec.calls)
     }
 
     @Test fun `invite and shared page links are read`() {

@@ -11,8 +11,6 @@ struct Sidebar: View {
         Group {
             if case .tasks = shell.route {
                 TasksPanel()
-            } else if shell.route == .calendar {
-                CalendarPanel()
             } else {
                 NotesPanel()
             }
@@ -547,7 +545,10 @@ struct TasksPanel: View {
 
     var body: some View {
         let p = theme.chrome
-        let counts = TaskBuckets(tasks: session.shownTasks, session: session)
+        // Counts over the selected workspaces, as the list (§4; the app icon's badge counts every workspace).
+        let counts = TaskBuckets(tasks: session.scopedTasks(shell.tv.workspaces), session: session)
+        let mine = shell.views.mine
+        let shared = shell.views.sharedGroups(shell.tv, session)
         VStack(alignment: .leading, spacing: 0) {
             Text("Tasks").font(.web(15, 650)).foregroundStyle(p.text.color)
                 .padding(.horizontal, 16).frame(height: 52, alignment: .center).padding(.bottom, 4)
@@ -590,20 +591,18 @@ struct TasksPanel: View {
                     }
                     .buttonStyle(PressStyle(radius: 7, pressed: p.bgPressed.color))
                 }
-                GroupHeading(title: "Views", icon: nil, open: true, plus: nil, toggle: {})
+                // While the view shows as a calendar, the small month to jump to a day (the web's Calendar panel, moved here).
+                if shell.tv.presentation == .calendar {
+                    CalendarMiniMonth().padding(.top, 12).padding(.horizontal, 4)
+                }
+                // "My views" (always), then "Shared in <Workspace>" for each workspace the filter includes.
+                GroupHeading(title: L10n.tasksViewsMine, icon: nil, open: true, plus: nil, toggle: {})
                     .padding(.top, 16)
-                ForEach(shell.views.views, id: \.id) { v in
-                    let active = shell.views.openedId == v.id
-                    Button { shell.views.open(v, shell, session) } label: {
-                        HStack(spacing: 10) {
-                            Icon(v.shared ? "users" : "bookmark", 15, active ? p.accent.color : p.text2.color)
-                            Text(v.name).font(.web(14, 500)).foregroundStyle(active ? p.accent.color : p.text2.color).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 10).frame(height: 32)
-                        .background(active ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    }
-                    .buttonStyle(PressStyle(radius: 7, pressed: p.bgPressed.color))
+                ForEach(mine, id: \.id) { v in viewRow(v, p) }
+                ForEach(shared, id: \.workspace.id) { g in
+                    GroupHeading(title: L10n.tasksViewsSharedIn(workspace: g.workspace.name), icon: nil, open: true, plus: nil, toggle: {})
+                        .padding(.top, 10)
+                    ForEach(g.views, id: \.id) { v in viewRow(v, p) }
                 }
                 Button { shell.views.startNew(shell) } label: {
                     HStack(spacing: 10) {
@@ -617,6 +616,21 @@ struct TasksPanel: View {
             }
             .padding(.horizontal, 8)
         }
+    }
+
+    private func viewRow(_ v: SavedViewInfo, _ p: Palette) -> some View {
+        let active = shell.views.openedId == v.id
+        let icon = v.sharedWorkspaceId != nil ? "users" : (v.presentation == .calendar ? "calendar-days" : "bookmark")
+        return Button { shell.views.open(v, shell, session) } label: {
+            HStack(spacing: 10) {
+                Icon(icon, 15, active ? p.accent.color : p.text2.color)
+                Text(v.name).font(.web(14, 500)).foregroundStyle(active ? p.accent.color : p.text2.color).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(active ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(PressStyle(radius: 7, pressed: p.bgPressed.color))
     }
 }
 

@@ -171,7 +171,8 @@ struct TasksScreen: View {
         }
         .refreshable { await session.refresh() }
         .noEdgeEffect()
-        .overlay(alignment: .bottom) { if shell.bulk.active { BulkBar(palette: p) } }
+        .overlay(alignment: .bottom) { if shell.bulk.active && shell.tv.presentation == .list { BulkBar(palette: p) } }
+        .onChange(of: shell.tv.presentation) { _, show in if show == .calendar { shell.bulk.end() } }
         .onChange(of: session.tasks.count) { shell.bulk.prune(session) }
         .sheet(isPresented: Binding(get: { shell.taskPick != nil }, set: { if !$0 { shell.taskPick = nil } })) { pickSheet(p) }
         .onAppear {
@@ -195,7 +196,10 @@ struct TasksScreen: View {
     @ViewBuilder
     private func content(_ model: TaskViewModel, _ p: Palette, _ proxy: ScrollViewProxy) -> some View {
         let tv = shell.tv
-        if tv.status == .done {
+        if tv.presentation == .calendar {
+            // Calendar is a way to show this view: the same tasks and filters on a month or a week (§5).
+            TaskCalendarBody(model: model)
+        } else if tv.status == .done {
             // Status: Completed lists only finished tasks, by the day they were finished.
             let done = TaskViewModel.byCompletionDay(model.done(tv, session))
             if done.isEmpty {

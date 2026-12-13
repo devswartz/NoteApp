@@ -414,6 +414,14 @@ impl Core {
         })
     }
 
+    /// The reconnect delays live pages (and the events socket) use.
+    pub(crate) fn backoff(&self) -> Backoff {
+        self.backoff
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// Reconnect delays for live pages opened from now on: `base` doubling to `max`, with
     /// jitter (default 1 s to 30 s). Not exported over uniffi; for tests.
     pub fn set_reconnect_delays(&self, base: Duration, max: Duration) {

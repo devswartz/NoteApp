@@ -19,7 +19,7 @@ internal sealed partial class TasksView
 
     private bool GroupAddable(TaskGroup g) =>
         g.Adds is not null && !g.IsOverdue && g.WorkspaceId is null && View is not (TaskViewKind.All or TaskViewKind.Team)
-        && g.Key?.StartsWith("done:", StringComparison.Ordinal) != true && _source.WorkspaceRole != "viewer";
+        && g.Key?.StartsWith("done:", StringComparison.Ordinal) != true && _source.QuickAddTargets().Workspaces.Count > 0;
 
     private UIElement GroupAdd(TaskGroup g)
     {
@@ -76,7 +76,8 @@ internal sealed partial class TasksView
         var title = q.Title.Trim().Length > 0 ? q.Title.Trim() : raw;
         var due = q.DueDate ?? (adds.SetsDue ? adds.DueDate : null);
         if (due is null && q.DueTime is not null) due = today;   // a time with no day is today (as Quick Add)
-        var ws = UnifiedRules.TaskWorkspace(_source.TaskWorkspaceFilter, _source.DefaultWorkspaceId, _source.Workspaces);
+        // the quick-add target (design §4): the single selected workspace, else the last used / default one the user may add to
+        var ws = _source.QuickAddTargets().DefaultWorkspaceId ?? UnifiedRules.TaskWorkspace(_source.TaskWorkspaceFilter, _source.DefaultWorkspaceId, _source.Workspaces);
         var here = ws is null || ws == _source.CurrentWorkspaceId;
         // an @name in the line wins; else the group's person ("" = unassigned); null = you
         string? assignee = q.Assignee is not null || !adds.SetsAssignee ? null : adds.AssigneeId ?? "";

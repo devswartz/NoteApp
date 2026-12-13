@@ -69,6 +69,8 @@ internal sealed class RibbonView : ThemedControl
             // a live page undoes through the core's page undo (boxes, ink, text); an offline page through the focused box
             if (tip == "Undo") { b.IsEnabled = PageView.Current?.CanUndo(true) ?? box?.CanUndo ?? false; continue; }
             if (tip == "Redo") { b.IsEnabled = PageView.Current?.CanUndo(false) ?? box?.CanRedo ?? false; continue; }
+            // Picture and File also work with no box being edited: what is picked goes into a new box (PageView.PickMediaIntoNewBoxAsync)
+            if (tip is "Picture" or "File" && box is null) { b.IsEnabled = PageView.Current?.CanAddBox ?? false; continue; }
             b.IsEnabled = box is not null && (tip != "Split cell" || _tableSplit);
             if (b is ToggleButton t && spec?.Active is { } f) t.IsChecked = act is not null && f(act);
         }
@@ -348,6 +350,21 @@ internal sealed class RibbonView : ThemedControl
                 new("sun", "Today", Pressed: TaskView == TaskViewKind.Today), new("calendar-range", "Upcoming", Pressed: TaskView == TaskViewKind.Upcoming),
                 new("inbox", "My Tasks", Pressed: TaskView == TaskViewKind.MyTasks), new("list-checks", "All tasks", Pressed: TaskView == TaskViewKind.All),
             }),
+            // Calendar inside Tasks (design §5): List | Calendar, and while it is a calendar its group (Go to today, Previous, Next, Week | Month)
+            new(Notivelo.Windows.Text.L10n.TasksPresentationToggle, new Item[]
+            {
+                new("list-checks", "List", TaskView == TaskViewKind.Team, Pressed: st is not { Calendar: true } || TaskView == TaskViewKind.Team, Id: "ribbon-show-list"),
+                new("calendar-days", "Calendar", TaskView == TaskViewKind.Team, Pressed: st is { Calendar: true } && TaskView != TaskViewKind.Team, Id: "ribbon-show-calendar"),
+            }),
+        }.Concat(st is { Calendar: true } && TaskView != TaskViewKind.Team ? new Group[]
+        {
+            new(Notivelo.Windows.Text.L10n.TasksPresentationCalendar, new Item[]
+            {
+                new("calendar-clock", Notivelo.Windows.Text.L10n.WindowsTasksGoToToday, Id: "ribbon-go-to-today"), new("chevron-left", "Previous"), new("chevron-right", "Next"),
+                new("calendar-range", "Week", Pressed: st.CalendarWeek), new("calendar-days", "Month", Pressed: !st.CalendarWeek),
+            }),
+        } : Array.Empty<Group>()).Concat(new Group[]
+        {
             new("Organise", new Item[]
             {
                 new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskViewState.Defaults(TaskView).Group),
@@ -363,7 +380,7 @@ internal sealed class RibbonView : ThemedControl
             }),
             new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is not null && !st.IsDefaultFor(TaskViewKind.All)), Word: "Save view") }),
             new("Print", new Item[] { new("printer", "Print") }),
-        };
+        }).ToArray();
     }
 
     private IReadOnlyList<Item> Right() => Route == AppRoute.Notes && HasPage
@@ -542,7 +559,11 @@ internal sealed class RibbonView : ThemedControl
                 // the dialog opens at the focused box's caret; the box is held now because the dialog takes the window's focus
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 var picture = it.Tip == "Picture";
-                b.Click += (_, _) => { if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture); };
+                b.Click += (_, _) =>
+                {
+                    if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture);
+                    else if (PageView.Current is { CanAddBox: true } page) _ = page.PickMediaIntoNewBoxAsync(picture);
+                };
             }
             else if (spec is not null)
             {
@@ -567,7 +588,7 @@ internal sealed class RibbonView : ThemedControl
         else if (!it.Disabled)
         {
             var tip = it.Tip;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "ribbon-" + PopupMenu.Slug(tip));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(tip));
             if (tip == "Draw") { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => InkTool.Shared.ToggleBar(); }
             else if (tip == "Outline" && Route == AppRoute.Notes) { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => OutlineRequested?.Invoke(b); }
             else if (Route == AppRoute.Notes && tip is "Page colour" or "Rule lines") ((Button)b).Flyout = PageMenu(tip);

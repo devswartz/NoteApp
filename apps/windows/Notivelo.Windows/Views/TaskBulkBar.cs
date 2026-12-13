@@ -86,13 +86,9 @@ internal static class TaskBulkBar
         var on = NoteTasks.Supported;
         var o = host?.Overlay;
 
-        // one change on every picked task, a toast with Undo, then the picks are let go (the mode stays)
-        void Patch(TaskPatch patch, string said)
-        {
-            var was = src.BulkUpdateTasks(ids, patch);
-            host?.Toast(BulkRules.Said(said, n), false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) src.UpdateTask(id, undo); });
-            s.After();
-        }
+        // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
+        // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
+        async void Patch(TaskPatch patch, string said) => Report(host, await src.BulkPatchAcross(ids, patch), said, s.After);
 
         // a bar action: a button, or (folded) a row of the "⋯" menu that runs the same click anchored on that menu's button
         var inMore = new List<(string Label, string Icon, Action<Button> Click)>();
@@ -108,8 +104,8 @@ internal static class TaskBulkBar
         {
             Act("complete", allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", _ =>
             {
-                if (on) { TaskActions.Complete(host, src, ids, !allDone); s.After(); }
-                else Patch(new TaskPatch(Done: !allDone), allDone ? "Reopened" : "Completed");
+                Done(!allDone);
+                async void Done(bool done) => Report(host, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
             });
             var due = Act("due", "calendar-days", "Due", b =>
             {
@@ -118,14 +114,14 @@ internal static class TaskBulkBar
             if (due is not null) buttons("due", due);
             var assign = Act("assign", "user-round", "Assign", b =>
             {
-                if (o is not null) TaskPickers.AssigneeMenu(o, src, b, null, who => Patch(who is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: who), "Reassigned"), above: true);
+                if (o is not null) AssignMenu(o, src, b, ids, who => Patch(who is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: who), "Reassigned"));
             });
             if (assign is not null) buttons("assign", assign);
             Act("priority", "flag", "Priority", b =>
             {
                 if (o is not null) TaskPickers.PriorityMenu(o, b, 0, p => Patch(new TaskPatch(Priority: p), "Priority set"), above: true);
             });
-            Act("tags", "tag", "Tags", b => { if (o is not null) TagsMenu(o, src, b, ids); });
+            Act("tags", "tag", "Tags", b => { if (o is not null) TagsMenu(o, host, src, b, ids, s.After); });
             if (on)
             {
                 Act("move", "folder-input", "Move…", _ => TaskActions.MoveTo(host, src, ids, s.After));
@@ -157,28 +153,67 @@ internal static class TaskBulkBar
             }, name: "More");
             row.Children.Add(more);
         }
-        if (s.CanEdit) row.Children.Add(Btn(B, "trash", icons ? null : "Delete", s.Prefix + "-delete", _ => Delete(host, src, ids, s.After), danger: true, name: "Delete"));
+        // delete the picked tasks the user may change; view-only ones stay and the toast says so
+        if (s.CanEdit) row.Children.Add(Btn(B, "trash", icons ? null : "Delete", s.Prefix + "-delete", _ =>
+        {
+            var (ok, viewOnly) = TasksAcrossRules.Partition(ids, i => src.FindTask(i)?.Editable);
+            Delete(host, src, ok, s.After);
+            if (viewOnly > 0) host?.Toast(L10n.TasksBulkSkippedViewOnly(viewOnly), true);
+        }, danger: true, name: "Delete"));
         row.Children.Add(DoneButton(B, s));
         return row;
     }
 
-    /// <summary>Tags for every picked task: the tags they all have start ticked; ticking adds that tag to each, unticking takes it off each (other tags stay).</summary>
-    private static void TagsMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, List<string> ids)
+    /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
+    /// workspace; anything else), with Undo for what changed.</summary>
+    internal static void Report(ShellHost? host, BulkReport r, string said, Action after, string? missingName = null, bool team = false)
     {
-        var own = ids.ToDictionary(id => id, id => (IReadOnlyList<string>)(src.GetTaskDetail(id)?.TagIds ?? Array.Empty<string>()));
-        var shown = BulkRules.CommonTags(own.Values.ToList());
-        TaskPickers.TagsMenu(o, src, anchor, shown, now =>
+        if (!r.Ok) { host?.Toast(r.Error!, true); after(); return; }
+        var text = BulkRules.Said(said, r.Changed);
+        if (r.ViewOnly > 0) text += " · " + L10n.TasksBulkSkippedViewOnly(r.ViewOnly);
+        if (r.Missing > 0) text += " · " + (team ? L10n.TasksBulkTeamMissing(r.Missing, missingName ?? "") : L10n.WindowsTasksTagMissing(r.Missing, missingName ?? ""));
+        if (r.Other > 0) text += " · " + L10n.WindowsTasksSkipped(r.Other);
+        var undo = r.Undo;
+        host?.Toast(text, r.Changed == 0 && r.Skipped > 0, undo is null ? null : () => _ = undo());
+        after();
+    }
+
+    /// <summary>Tags for every picked task, by name (tasks across workspaces, design §4): one row per tag name of the selected workspaces, ticked when every picked
+    /// task has it. A click adds that name's tag to each task in its own workspace (existing tags only: a workspace without one is counted), or takes it off each.</summary>
+    private static void TagsMenu(OverlayHost o, ShellHost? host, INotesSource src, FrameworkElement anchor, List<string> ids, Action after)
+    {
+        var names = TasksAcrossRules.MergeByName(src.TaskTags().Select(x => (x.Id, x.Name, x.Color)));
+        var own = ids.Select(id => (IReadOnlyList<string>)(src.GetTaskDetail(id)?.TagIds ?? Array.Empty<string>())).ToList();
+        var items = new List<MenuEntry>();
+        if (names.Count == 0) items.Add(new MenuEntry("No tags yet", Id: "pick-tag-none"));
+        foreach (var (tag, all) in TasksAcrossRules.BulkTagRows(names, own))
         {
-            var added = now.Except(shown).ToList();
-            var removed = shown.Except(now).ToList();
-            shown = now.ToList();
-            foreach (var id in ids)
-            {
-                var next = BulkRules.ChangeTags(own[id], added, removed);
-                own[id] = next;
-                src.UpdateTask(id, new TaskPatch(TagIds: next));
-            }
-        }, above: true);
+            var name = tag.Name; var add = !all;
+            items.Add(new MenuEntry(name, "tag", async () => Report(host, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
+                Id: "pick-tag-" + tag.Ids[0]));
+        }
+        PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: true);
+    }
+
+    /// <summary>Bulk Assign across workspaces: everyone in the picked tasks' workspaces; a person who is not in all of them is shown disabled, "Not in X" (design §4).
+    /// With one workspace it is the usual people picker.</summary>
+    private static async void AssignMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, List<string> ids, Action<string?> pick)
+    {
+        var people = await src.AssignCandidates(ids);
+        if (src.Workspaces.Count < 2 || people.All(p => p.MissingWorkspaceIds.Count == 0) && ids.Select(i => src.FindTask(i)?.WorkspaceName).Distinct().Count() <= 1)
+        {
+            TaskPickers.AssigneeMenu(o, src, anchor, null, pick, above: true);
+            return;
+        }
+        var items = new List<MenuEntry> { new("Unassigned", "user-minus", () => pick(null), Id: "pick-assignee-none") };
+        foreach (var p in people.OrderBy(p => p.MissingWorkspaceIds.Count > 0).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var notIn = TasksAcrossRules.NotIn(p, src.Workspaces);
+            var id = p.Id;
+            items.Add(new MenuEntry(p.Name.Length > 0 ? p.Name : p.Email, "user-round", notIn is null ? () => pick(id) : null, Id: "pick-assignee-" + id,
+                DisabledWhy: notIn is null ? null : L10n.TasksBulkNotMember(notIn)));
+        }
+        PopupMenu.Show(o, items, anchor, id: "menu-bulk-assign", width: 260, above: true);
     }
 
     /// <summary>To Trash with Undo (task-model servers); older servers ask first and delete for good.</summary>

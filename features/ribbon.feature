@@ -62,13 +62,11 @@ Feature: Ribbon buttons on the wide layout
     Then the page has 1 image
     And the page has 1 text box
 
-  @smoke @pending-web @pending-windows
+  @smoke @pending-web
   Scenario: The Image button inserts a picture when no box is being edited
     Mac regression: Insert image did nothing without a box in edit mode (fixed 2a1d7e32,
-    "works with no box being edited"). Pending on web until the web behaviour is
+    "works with no box being edited"; Windows port 48579515). Pending on web until the web behaviour is
     checked on main (its ribbon says "Click in a page to format" without an editor).
-    Pending on Windows until the port of 2a1d7e32 (branch rewrite/windows-picture-newbox, 48579515) is in
-    rewrite/native: today the ribbon's Picture is disabled until a box is being edited.
     Given the file picker will return "sample.png"
     When I take the caret out of the text boxes
     Then no text box has the caret
