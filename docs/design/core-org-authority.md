@@ -1,10 +1,15 @@
-# The identity core as the authority for workspaces, memberships and roles (N0)
+# The identity core as the authority for workspaces, memberships and roles (N0 + N3)
 
-Status: **built, dark** (`WORKSPACE_AUTHORITY` defaults to `local`; production behaviour is unchanged). Branch
-`feat/core-org-authority-n0`. Source documents (Church Platform, shared folder `core/`): the Notivelo change spec
-`notivelo-core-org-authority-change-spec.md` (§1–§4, §7, §8), the orgs contract `core-v18-orgs-contract.md` v0.4.1
-(§3 reads, §6/§6.1/§6.2 webhooks, §14 as built in core-v1.9; §14 wins) and `core-service-tokens-contract.md`.
-Earlier identity work: [core-auth-migration.md](core-auth-migration.md).
+Status: **built, dark** (`WORKSPACE_AUTHORITY` defaults to `local`; production behaviour is unchanged until the flag is
+flipped). N0 (reads, cache, sweep, inbox, cutover CLI): branch `feat/core-org-authority-n0`. N1 import tooling:
+[core-org-import.md](core-org-import.md). **N3 (core-first writes, user-bound core token, accept-pending, personal
+workspaces, `org.closed` retention, native fields): branch `feat/core-org-authority-n3`** (N0 + N1 merged in). N2 was
+skipped on the owner's direction (direct cutover, no shadow soak); `shadow` with `CORE_WRITES=1` rehearses N2b on
+staging. Source documents (Church Platform, shared folder `core/`): the Notivelo change spec
+`notivelo-core-org-authority-change-spec.md` (§1–§4, §7, §8), the orgs contract `core-v18-orgs-contract.md` v0.5
+(§3 reads, §6/§6.1/§6.2 webhooks, §14 as built in core-v1.9, §15 core-v1.10: auto-accept and accept-pending; §14/§15
+win), ADR-080 (user-bound /v1 tokens, option A), ADR-081 (native clients write at the core) and
+`core-service-tokens-contract.md`. Earlier identity work: [core-auth-migration.md](core-auth-migration.md).
 
 Owner decisions applied (2026-12-12): role mapping owner→owner, admin→admin, member→member, guest→viewer, unknown→viewer
 (logged once), Notivelo writes `roles: []`; **Q7** only owners promote to / demote from admin or owner (core mode; local
@@ -28,9 +33,8 @@ core mode only; rollback from `core` to `shadow`/`local` keeps working with the 
 | Key generator for the service client | `scripts/core-key-gen.mjs` |
 | Tests (fast suite) and the mock core's `/v1` org API | `tests/core-org-authority*.test.ts`, `tests/fixtures/mockCoreDirectory.ts` |
 
-Left for later (another change): the core-first write path for routes (create, rename, invite, role, remove, leave),
-the user-bound core token (BFF), wiring of accept-pending, N1 import tooling, personal workspaces for new users (id =
-the core personal org id) and the `org.closed` retention clock.
+N3 added the rest (sections below): the user-bound core token in the BFF, the core-first write path, accept-pending,
+personal workspaces for new users, the `org.closed` retention job, the native fields and the cutover runbook.
 
 ### Migration numbering
 
@@ -125,12 +129,115 @@ Run in the app container (same env as the server):
 Order at N3: `shadow` running with 0 unexplained mismatches → `sweep` → `snapshot` → `rebuild-check` (expect only
 explained differences) → flag `core` → `rebuild --apply` → `rebuild-check` again.
 
-### Seam for accept-pending (Q5)
+### Accept-pending and invitation extras (Q5, contract §15)
 
-`orgSync.ts acceptPendingInvitationsSeam(userId, sub)` runs after every core-mode sign-in reconcile and does nothing in
-N0. Core-v1.10 adds `POST /v1/invitations/accept-pending` (user token); the change that brings the user-bound token
-calls it there, re-runs the `?sub=` reconcile and applies `core_invite_grants`. Until then local invites keep being
-auto-accepted at sign-up (`server/verification.ts acceptPendingInvites`), unchanged.
+The core auto-accepts a pending invitation for a verified email at its own sign-in (core-v1.10, always on). After every
+web sign-in in core-writes mode Notivelo also calls `POST /v1/invitations/accept-pending` with the new session's user
+token (`server/identity/routes.ts afterCoreSignIn`; logged in `core_write_log` as `accept_pending`), re-runs the
+`?sub=` reconcile when it joined anything, then hands out the invitation extras: `core_invite_grants` rows (teams and
+notebooks named when inviting, Q4) whose `email_hash` (SHA-256 of the normalized local `users.email`) matches, for
+workspaces the user now belongs to; expired rows are pruned. The same extras step runs after every core-mode `?sub=`
+reconcile (also the native link). A failure never blocks the sign-in. Local invites (`workspace_invites`), their mailer
+and their auto-accept at sign-up are off while writes go to the core; single-page invites stay local.
+
+## N3: core-first writes
+
+### Flag states and writes
+
+| State | Membership and workspace writes | Local invites + mailer | Sign-in asks for |
+|---|---|---|---|
+| `local` | local, as before | on | the app API only |
+| `shadow` | local, as before (reads compared) | on | the app API only |
+| `shadow` + `CORE_WRITES=1` (staging rehearsal of N2b) | **core first**, then written through to the local tables (local stays the truth) | off (the core sends invitations) | both resources + `core:orgs.manage` |
+| `core` | **core first**, then the sync module updates the caches (`core_memberships`, `workspace_members`, `workspaces.name`, `org_workspaces`) from the core's answer | off | both resources + `core:orgs.manage` |
+
+### User-bound core token (ADR-080 option A; `server/identity/sessions.ts`)
+
+- **Sign-in** (`beginLogin`): with core writes on, `scope` gains `core:orgs.manage` and the request carries **two**
+  `resource` parameters: the app API (`OIDC_AUDIENCE`) and `CORE_API_URL`. The code exchange takes the app API (as
+  before).
+- **Core token**: `coreUserToken(sessionId)` refreshes with `resource=<CORE_API_URL>` and caches the access token in
+  memory per web session until `exp − 30 s`. The rotated refresh token is stored first. Never logged, never stored.
+- **Single flight**: `withSessionRefreshLock(sessionId)` serialises **every** refresh of a session (the app-API
+  refresh in `ensureFresh` and the core refresh), and concurrent callers of either share one request. Web clients have
+  no refresh-reuse grace at the core, so two at once would revoke the grant.
+- **Old sessions**: a session authorised without the core resource gets `invalid_target` (or a token without
+  `core:orgs.manage`) → `401 {"code":"reauth_required"}`. The web app (`src/api.ts`) then navigates once (at most once a
+  minute) to `/api/auth/oidc/login?silent=1&return=<this page>`: `prompt=none`; when the core needs an interaction
+  (`login_required`, `consent_required`, …) or returns no refresh token, the server falls back to the normal sign-in for
+  the same page. The new session replaces the browser's old one (the old row is revoked locally only; the core grant is
+  not revoked). Back on the page the members panel says "please make that change once more".
+- A `401 invalid_token` from `/v1` gets one fresh core token and one retry, then `reauth_required`.
+- Native and password tokens have no user-bound core token on the server: a membership write from them answers
+  `409 core_session_required` ("…made in the web app or the latest Notivelo app"). Native apps write at the core
+  themselves (ADR-081, Q8); there is **no** `manage_on_web`.
+
+### Routes (`server/routes/workspacesCore.ts`; dispatched first thing in `server/routes/workspaces.ts`)
+
+| Route | Core call | Token | Afterwards (sync module, `server/identity/writeThrough.ts`) |
+|---|---|---|---|
+| `POST /workspaces` | `POST /v1/orgs {kind:"team", name, owner_sub}` | service (`core:orgs.write`, `CORE_ORGS_WRITE=1`) | workspace with **id = org id**, seeded, `org_workspaces(mapped_by created)`; icon/colour local. A retry with the same key gets the same org (core replay) and finds the workspace |
+| `POST /workspaces/import` | `POST /v1/orgs` once the archive is valid | service | the import uses the org id; mapped after it commits |
+| `PATCH /workspaces/:id` (`name`) | `PATCH /v1/orgs/{org}` `If-Match: "<org_version>"` | user | org cache + `workspaces.name` (shadow: also the local name). Icon and colour: local, no core call |
+| `DELETE /workspaces/:id` | none | — | `409 {"code":"manage_at_core","url":"<core origin>/orgs/{org}"}` (Q9); the web app offers to open the page. Data follows `org.closed` (Q10) |
+| `POST /workspaces/:id/members` | `POST /v1/orgs/{org}/invitations {email, org_role, roles:[], return_to:"<PUBLIC_URL>/w/<ws>"}` | user | extras → `core_invite_grants` under the invitation id. Personal workspace: `409 personal_org`. Role `owner`: `400` (invite as admin, then promote); `admin` only by owners (Q7) |
+| `GET /workspaces/:id/members` → `invites` | `GET /v1/orgs/{org}/invitations` (owners/admins, not cached) | user | no web session or a core failure: `invites: []`, `invitesUnavailable: true` |
+| `POST …/invites/:email/resend` | `DELETE …/invitations/{inv}` then `POST …/invitations` (Q3) | user | extras move to the new invitation id |
+| `DELETE …/invites/:email` | `DELETE /v1/orgs/{org}/invitations/{inv}` | user | extras dropped |
+| `PATCH …/members/:userId {role}` | `PATCH /v1/orgs/{org}/members/{sub} {org_role, roles:[]}` `If-Match: "<membership_version>"` | user | the answer's member (version) → cache → `workspace_members` |
+| `DELETE …/members/:userId` (other / self) | `DELETE …/members/{sub}` / `…/members/me`, `If-Match` | user | `endNow` → `applyMembershipEnded` (the one removal) |
+| `POST /workspaces/:id/transfer-ownership {userId, keepAs}` (new; 404 unless core writes) | `POST /v1/orgs/{org}/transfer-ownership {to_sub, keep_as}` | user | both memberships re-read and applied. Several owners: `PATCH … {role:"owner"}` |
+| `GET /invites/:token`, `POST /invites/:token/accept` (a workspace invite) | none | — | `410 {"code":"invite_moved"}` "check your email for the new invitation". Page invites unchanged |
+
+`:userId` may be `sub:<sub>` for a core member who never signed in to Notivelo (listed with `id: null`, `sub`).
+Order of checks: the local role first (cheap 403/404, Q7 matrix), then the core decides.
+
+### Idempotency, versions, errors (`server/identity/coreWrites.ts`)
+
+- **Idempotency-Key** on every core write (POST, PATCH, DELETE; §14.3 requires it): the client's `Idempotency-Key`
+  header (the web app sends one per user action and reuses it on its own retry), prefixed `notivelo:`, else
+  `notivelo:<uuid>`; one action making two calls (resend) suffixes `:revoke` / `:invite`. The key is written to
+  `core_write_log` (action, workspace, actor, target sub, request hash; no emails) **before** the call and updated
+  with the core's status and request id after it; the same key with another request: `422 idempotency_key_reused`;
+  older than 24 h: `422 idempotency_key_expired`.
+- **If-Match**: the cached `org_version` / `membership_version` (a point lookup when the cache has none). `412` →
+  re-read with the service token; when the wanted state already holds it counts as done, else `412 version_conflict`
+  "changed by someone else, reload".
+- **Error map** (spec §4): `400/422` → `400` (+ `field`); `401` → one new token, then `401 reauth_required`;
+  `403 insufficient_scope` → `401 reauth_required`; `403 forbidden_role` → `403` "ask an owner"; `404` → `404` and the
+  actor's/target's cached membership is re-read (a 404 ends it); `409 last_owner|already_member|personal_org|
+  invitation_used|org_not_active` → `409` with the code and a sentence; `410` → `410`; `412` as above; `428` → `500` +
+  alert `core_write_precondition_missing`; `429`/`5xx`/timeout/unreachable → `503 core_unavailable` with
+  `Retry-After`, **nothing written locally** (the next sweep or point lookup settles an unknown outcome).
+- **Local writes only after a 2xx**, from the answer, through the sync module. Routes never write `workspace_members`,
+  `workspace_invites` or `workspaces.name` themselves: `tests/core-org-writes-static.test.ts` (code search) pins it,
+  `tests/core-org-writes.test.ts` checks each action leaves a `core_write_log` row.
+
+### Personal workspaces for new core users (spec §1)
+
+At a core-mode sign-in, the `?sub=` answer's `org_kind: personal` org (the user its owner) with no workspace mapped →
+a workspace **with id = the org id**, personal seed content, `org_workspaces(kind personal, mapped_by personal_new)`.
+Only for users who never created a workspace (existing users were mapped by N1), never for an ignored org or a taken
+id (logged as a mismatch). In core mode a new account no longer gets a random-id personal workspace at creation.
+
+### Closed orgs (Q10; `server/identity/orgRetention.ts`, migration 040)
+
+`org.closed` (and an org read as `closed`) makes the workspace read-only at once (every role capped at viewer) and
+stores `org_workspaces.closed_at` (the event's `closed_at`, else the time first seen). An hourly job (core mode only)
+deletes workspaces whose org closed more than **30 days** ago through the same code as the old delete route (rows
+cascade; uploads and template files removed) and records the org in `core_ignored_orgs` (`closed_content_deleted`)
+so it is never re-created.
+
+### For native apps (ADR-081; additive fields, old clients unaffected)
+
+| Where | Field | Meaning |
+|---|---|---|
+| `GET /workspaces` (each workspace, when mapped) | `orgId`, `orgVersion` (number or null), `kind` (`team`\|`personal`) | the core org behind the workspace; `orgVersion` for `If-Match` on a rename |
+| `GET /workspaces/:id/members` (each member) | `sub` (string or null), `membershipVersion` (number or null) | the core account and the membership version for `If-Match`; core-only members also carry them |
+| `GET /workspaces/:id/members` (top level, when mapped) | `orgId`, `kind`, `coreWrites`, `invitesUnavailable?` | |
+| `GET /api/auth/config` (when AUTH_MODE is not `local`) and `GET /.well-known/notivelo-auth` (when OIDC is on) | `workspaceAuthority` (`local`\|`shadow`\|`core`), `coreApiUrl` (the core `/v1` resource, null in `local`), `coreWrites` (bool) | the capability: with `core`, manage memberships at `coreApiUrl` with the app's own user token. Absent on a local-only install (= `local`) |
+
+A native write at the core reaches the server through the webhook inbox and the sweep like any other core change.
 
 ## Ops: what to provision (names and paths only)
 
@@ -146,26 +253,87 @@ auto-accepted at sign-up (`server/verification.ts acceptPendingInvites`), unchan
 | Webhook secret | `CORE_WEBHOOK_SECRET_FILE`, default `/etc/notivelo/core_webhook_secret`; also read: the same path + `.next` and + `_previous` | 64 lower-case hex characters, uid 1000, mode 0600; re-read within 5 s. `CORE_WEBHOOK_SECRET` (env) still accepted (legacy) |
 | Webhook URL (at the core) | `https://<app origin>/api/core/webhooks` | |
 | Tuning | `CORE_SWEEP_INTERVAL_MS` (15 min), `CORE_MEMBERSHIP_TTL_S` (60 s / 300 s) | optional |
-| Alerts (log lines `{"type":"alert","code":…}`) | `core_api_unauthorized`, `core_service_token_refused`, `core_api_off`, `core_sweep_missed`, `core_webhook_failed` | |
+| Core writes on staging in shadow (N3) | `CORE_WRITES=1` | only with `WORKSPACE_AUTHORITY=shadow`; `core` always writes core-first |
+| Core page origin (N3, optional) | `CORE_PUBLIC_ORIGIN` | the `manage_at_core` link; default: the origin of `CORE_API_URL` |
+| Public URL (N3) | `PUBLIC_URL` (`https://app.notiveloapp.com`) | invitations' `return_to` = `<PUBLIC_URL>/w/<workspace>`; its origin must be a redirect-URI origin of `notivelo-web` at the core |
+| Web client scope (N3) | `OIDC_SCOPES` unchanged; the server adds `core:orgs.manage` and the second `resource` itself when core writes are on | |
+| Alerts (log lines `{"type":"alert","code":…}`) | `core_api_unauthorized`, `core_service_token_refused`, `core_api_off`, `core_sweep_missed`, `core_webhook_failed`, `core_write_precondition_missing` (N3) | |
 
-**Key generation** (on the Notivelo host; Node.js ≥ 16, no packages; the script is not in the app image):
+**Key generation** (on the Notivelo host, or in the app container: since N3 the image ships it as
+`/app/scripts/core-key-gen.mjs`, and the import tool as `/app/scripts/core-import/`; Node.js ≥ 16, no packages):
 
 ```sh
-node core-key-gen.mjs /etc/notivelo/notivelo-core.key            # writes the key (0600, refuses to overwrite), prints the public JWK
-node core-key-gen.mjs /etc/notivelo/notivelo-core.key --print-public   # print the JWK again
-node core-key-gen.mjs <path> --kid notivelo-core-2027-06 --force # a rotation: new kid, new key
+node scripts/core-key-gen.mjs /etc/notivelo/notivelo-core.key            # writes the key (0600, refuses to overwrite), prints the public JWK
+node scripts/core-key-gen.mjs /etc/notivelo/notivelo-core.key --print-public   # print the JWK again
+node scripts/core-key-gen.mjs <path> --kid notivelo-core-2027-06 --force # a rotation: new kid, new key
 ```
 
 Only the printed public JWK goes to UPB (core `clients.json` `appKeys`, client `notivelo-core`, `private_key_jwt`,
 `clientCredentials: true`, resource `<core>/v1`, `serviceScopes` `core:orgs.read`, `core:members.read`). Then give uid
 1000 read access to the key file.
 
-## What the core side must still provide
+## What the core side must provide (UPB / ops, names only)
 
-- UPB: the `notivelo-core` client and its public JWK (kid `notivelo-core-2026-12`); `core:orgs.write` on it when N2b needs
-  `POST /v1/orgs`.
-- The webhook registration for app `notivelo` (`webhook.url` = `/api/core/webhooks`, `secretFile`), and the secret file on
-  the Notivelo host.
-- N1 import (kept-id team orgs, personal maps, memberships, invitations) before `shadow` is meaningful; until then the
-  full diff shows personal workspaces as not visible.
-- core-v1.10: `POST /v1/invitations/accept-pending` (Q5) and the user-bound token flow for writes.
+- `notivelo-core` client with Notivelo's public JWK (kid `notivelo-core-2026-12`), `serviceScopes` `core:orgs.read`,
+  `core:members.read` **and `core:orgs.write`** (N3: `POST /v1/orgs` for new team workspaces and imports).
+- The core resource `<core>/v1` with user `scopes: ["core:orgs.manage"]`; `notivelo-web` lists `<core>/v1` in its
+  `resources` (ADR-080 option A). Without it every core-mode sign-in fails with `invalid_target` at the core: **set it
+  before the flag goes to `core`** (or `shadow` + `CORE_WRITES=1`).
+- `notivelo-web` redirect URIs include `https://app.notiveloapp.com/…` (the origin of the invitations' `return_to`).
+- The webhook registration for app `notivelo` (`webhook.url` = `https://app.notiveloapp.com/api/core/webhooks`,
+  `secretFile`) and the same secret in `CORE_WEBHOOK_SECRET_FILE` on the Notivelo host.
+- core-v1.10 on core-prod (accept-pending, auto-accept), the N1 import done, and the batch release of imported
+  invitations (`core-admin orgs release`) at cutover, so old invite links' recipients get the core's email.
+
+## Cutover runbook (N3: `local` → `core`, direct, no shadow soak)
+
+Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs use the server's env). Steps 1–5 are
+[core-org-import.md](core-org-import.md); every command prints counts and ids only.
+
+1. **Backups**: `pg_dump` of Notivelo's database and of the core's database (CT120), kept until N4. Note the times.
+2. **Deploy this release with the flag `local`** (`WORKSPACE_AUTHORITY` unset or `local`). Migrations 039 and 040 apply
+   (additive) and the image carries the import tool and the key generator. Nothing changes for users. (This comes
+   before the import because `load-mapping` needs migration 039 and the tool runs from the image.)
+3. **N1 real import** (core-org-import.md steps 1b–5: account top-up, export, owner review, dry run, real import).
+4. **Load the mapping**: `node --import tsx scripts/core-import/cli.ts load-mapping --plan … --receipt … --backup-dir …`.
+5. **Full diff = 0**: `node --import tsx scripts/core-import/cli.ts diff` (exit 0) and/or
+   `node --import tsx server/identity/orgAuthorityCli.ts diff`.
+6. **Set the env** (restart once): `CORE_API_URL`, `CORE_SERVICE_KEY_FILE` (+ `CORE_SERVICE_KEY_ID`), `CORE_ORGS_WRITE=1`,
+   `CORE_WEBHOOK_SECRET_FILE`, `AUTH_MODE=oidc`, `PUBLIC_URL`. Check `GET /api/admin/workspace-authority`: `problem: null`.
+   Confirm with UPB that the web client's core resource and `core:orgs.write` are live (above).
+7. **Sweep**: `PUT /api/admin/workspace-authority {"mode":"shadow"}`, then `orgAuthorityCli.ts sweep` (fills the cache);
+   `status`: sweep ok, inbox empty or applied.
+8. **Snapshot**: `orgAuthorityCli.ts snapshot` (`workspace_members_pre_core`).
+9. **Rebuild check**: `orgAuthorityCli.ts rebuild-check`: only explained differences (unlinked users who never signed in,
+   core-only members).
+10. **Flag `core`**: `PUT /api/admin/workspace-authority {"mode":"core"}` (runtime file; no restart).
+11. **Rebuild**: `orgAuthorityCli.ts rebuild --apply`, then `rebuild-check` again.
+12. **Batch release** at the core (`core-admin orgs release`): imported pending invitations get the core's email.
+13. **Smoke checks** (a test account, web): sign in (both resources at the core's consent, if shown); the workspace list
+    shows `orgId`/`kind`; create a team workspace (id = a new org id at the core); rename it; invite a second test
+    address (the core's email arrives; `core_write_log` rows with `core_status` 2xx); accept as that account (joined at
+    sign-in); change its role, remove it; `DELETE` answers `manage_at_core` with the core page; `GET /api/auth/config`
+    says `workspaceAuthority: core`. Watch the log for the alert codes above.
+14. **Rollback** (any time): `PUT /api/admin/workspace-authority {"mode":"shadow"}` (or `local`): `workspace_members`
+    is current (it is what core mode served), local writes resume at once, the sign-in stops asking for the core
+    resource. Pending invitations made during core mode live at the core: list them (`GET /v1/orgs/{org}/invitations`)
+    and re-create them locally or tell their inviters. `restore-snapshot --yes` only if the cache itself is wrong.
+    Local tables (`workspace_members_pre_core`, `workspace_invites`) are kept for 7 days after the flip at least; **N4**
+    (drop them, `via_org`, `core_membership_syncs`, the local write paths) at cutover + 30 days with no rollback.
+
+**Slow suites before the flip** (docs/ci/test-policy.md: on demand only): `gh workflow run ci.yml --ref <branch>`
+(check, check (postgres), docker **and** the Playwright e2e suite, 4 shards), or the e2e suite alone with
+`gh workflow run e2e.yml --ref <branch>`. Both must be green on the commit that is deployed.
+
+### Tests
+
+- `tests/core-org-writes.test.ts` (fast suite): sign-in resources and scope per flag, the personal workspace of a new
+  user, every write route against the mock core (create with replayed Idempotency-Key, rename with If-Match, delete
+  `manage_at_core`, invite/resend/revoke with `core_invite_grants`, accept-pending at the invitee's sign-in, role with
+  Q7, 412 (reload / already done), 503 with `Retry-After` and nothing local, transfer, leave, remove, `last_owner`,
+  core-only members as `sub:<sub>`), legacy invite links `410`, native tokens `409 core_session_required`, a session from
+  before core writes (`invalid_target` → `reauth_required` → silent re-authorisation → the write works), single-flight
+  refreshes (both tokens due at once, concurrent calls, the grant survives), the `org.closed` retention job, and the
+  rollback drill core → shadow (+ `CORE_WRITES`) → local.
+- `tests/core-org-writes-static.test.ts`: the code search for local writes outside the sync module.
+- `tests/core-org-authority*.test.ts` (N0) and `tests/core-import.test.ts` (N1) unchanged in scope.
