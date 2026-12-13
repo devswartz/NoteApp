@@ -572,11 +572,11 @@ test("oidc-only sign-in pages: the core's reset page and the update sentence, on
     assert.equal(c.localPasswords, false);
     assert.ok(!('signupUrl' in c), 'no sign-up link: sign-up starts an authorization');
     assert.equal(c.passwordResetUrl, `${issuer}/recover`);
-    assert.equal(c.signup, 'invite', 'CORE_SIGNUP defaults to invite');
-    process.env.CORE_SIGNUP = 'open';
-    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'open');
-    process.env.CORE_SIGNUP = 'garbage';
+    assert.equal(c.signup, 'open', 'CORE_SIGNUP defaults to open');
+    process.env.CORE_SIGNUP = 'invite';
     assert.equal((await app.call('GET', '/auth/config')).data.signup, 'invite');
+    process.env.CORE_SIGNUP = 'garbage';
+    assert.equal((await app.call('GET', '/auth/config')).data.signup, 'open');
     delete process.env.CORE_SIGNUP;
     // Old app builds posting a password: same code, a sentence that tells them what to do.
     const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
