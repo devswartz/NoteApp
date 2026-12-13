@@ -351,6 +351,7 @@
   "windows.tasks.skipped": "{count} not changed",
   "windows.tasks.shareIn": "Share in {workspace}",
   "windows.tasks.workspacesOfView": "Workspaces: {names}",
+  "windows.media.pickFailed": "Couldn't open the file dialog.",
   "android.tasks.scopeGone": "This view’s workspaces are gone. Pick workspaces.",
   "android.tasks.pickWorkspaces": "Pick workspaces",
   "android.tasks.shareIn": "Share in {workspace}",

@@ -459,6 +459,7 @@ enum L10n {
     static var welcomeStart: String { NSLocalizedString("welcome.start", value: "Get started", comment: "") }
     static var welcomeTitle: String { NSLocalizedString("welcome.title", value: "Welcome to the new Notivelo", comment: "") }
     static var welcomeWhatsNew: String { NSLocalizedString("welcome.whatsNew", value: "What’s new", comment: "") }
+    static var windowsMediaPickFailed: String { NSLocalizedString("windows.media.pickFailed", value: "Couldn't open the file dialog.", comment: "") }
     static var windowsTasksGoToToday: String { NSLocalizedString("windows.tasks.goToToday", value: "Go to today", comment: "") }
     static var windowsTasksPickWorkspaces: String { NSLocalizedString("windows.tasks.pickWorkspaces", value: "Pick workspaces", comment: "") }
     static var windowsTasksScopeGone: String { NSLocalizedString("windows.tasks.scopeGone", value: "This view’s workspaces are gone. Pick workspaces.", comment: "") }

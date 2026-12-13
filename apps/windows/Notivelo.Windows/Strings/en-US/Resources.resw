@@ -381,6 +381,7 @@
   <data name="welcome_start" xml:space="preserve"><value>Get started</value></data>
   <data name="welcome_title" xml:space="preserve"><value>Welcome to the new Notivelo</value></data>
   <data name="welcome_whatsNew" xml:space="preserve"><value>What’s new</value></data>
+  <data name="windows_media_pickFailed" xml:space="preserve"><value>Couldn't open the file dialog.</value></data>
   <data name="windows_tasks_goToToday" xml:space="preserve"><value>Go to today</value></data>
   <data name="windows_tasks_pickWorkspaces" xml:space="preserve"><value>Pick workspaces</value></data>
   <data name="windows_tasks_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces.</value></data>
