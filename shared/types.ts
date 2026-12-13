@@ -843,3 +843,18 @@ export interface ConnectedApp {
   connectedAt: string;
   lastUsedAt: string | null;
 }
+
+/**
+ * GET /api/me → `connectorReconnect` (ADR-082, docs/design/adr-082-notivelo.md): whether to ask the user to reconnect
+ * their AI connectors through the identity core. `needed` only with MCP_AS=core (N2 on) and while the user still has
+ * a live connection made with Notivelo's own sign-in (a `nvo_` refresh token). `endDate`: when those connections stop
+ * working (MCP_OAUTH_END_DATE, ISO 8601), or null when no date is announced yet. `appsUrl`: the core's Connected apps
+ * page (connections made through the core are listed there, not in Notivelo), null while the core isn't listed.
+ * `connectorUrl`: the address to add in the AI app (the /mcp resource; it doesn't change).
+ */
+export interface ConnectorReconnect {
+  needed: boolean;
+  endDate: string | null;
+  appsUrl: string | null;
+  connectorUrl: string;
+}

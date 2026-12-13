@@ -175,6 +175,10 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
   `nvo_at_` tokens. In `oidc` mode the metadata names only the core and our AS takes no new connections
   (register/authorize 404), but connections made with it before the switch keep working and refreshing
   until unused for 30 days (no forced disconnects, §9).
+  **Superseded for AI connectors (2026-12-13, ADR-082):** which AS `/mcp` lists is now the separate `MCP_AS` switch
+  (`own|both|core`), the core's scope names `notivelo:*` are accepted as aliases of `notes:*`, and our `/oauth` stops
+  on an announced date (`MCP_OAUTH_END_DATE`), which disconnects every connection made with it. See
+  [adr-082-notivelo.md](adr-082-notivelo.md); its §2 table lists the old `AUTH_MODE`-only behaviour as the default.
 * Rollback: the runtime flag back to `both` (or `local`) brings our AS back at once; connections made
   through the core keep working in every mode.
 

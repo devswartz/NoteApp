@@ -1739,6 +1739,13 @@ body:has(.new-app-banner) .toasts { bottom: calc(64px + var(--safe-bottom)); }
 body:has(.new-app-banner) .offline-banner { bottom: calc(60px + var(--safe-bottom)); }
 @media (prefers-reduced-motion: reduce) { .new-app-banner { animation: none; } }
 @media (max-width: 760px) { .new-app-banner { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 12px); white-space: normal; } }
+/* AI connector reconnect prompt (components/ConnectorReconnect.tsx); above the Windows app banner if both show. */
+.new-app-banner:not(.connector-banner) ~ .connector-banner { bottom: calc(56px + var(--safe-bottom)); }
+.connector-banner .btn { text-decoration: none; }
+.connector-steps h3 { margin: 12px 0 4px; font-size: var(--text-sm, 13px); }
+.connector-steps ol { margin: 0 0 6px; padding-left: 20px; }
+.connector-steps li { margin: 2px 0; }
+.connector-url { user-select: all; word-break: break-all; padding: 1px 4px; border-radius: 4px; background: var(--bg-hover, rgb(0 0 0 / 0.05)); }
 
 /* ───────────────────────── Mobile ───────────────────────── */
 .mobile-top, .tabbar, .drawer-backdrop { display: none; }
