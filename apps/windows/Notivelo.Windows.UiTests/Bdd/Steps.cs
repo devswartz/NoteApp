@@ -145,8 +145,8 @@ public static class Steps
             var (box, line) = BddApp.UntilValue(() => LineWith(app, a[0]), "a box line with the text \"" + a[0] + "\"");
             ClickLineEnd(app, box, line);
             var id = BddApp.Id(box)["box-box-".Length..];
-            BddApp.Until(() => BddApp.Key(app.PageState, "caret") is { } c && c.StartsWith(id + ":" + (line + 1) + ":"),
-                "the caret on that line", () => app.PageState);
+            BddApp.Until(() => Caret(app) is { } c && c.StartsWith(id + ":" + (line + 1) + ":"),
+                "the caret on that line", () => CaretSeen(app));
         },
         ["edit.caret_line_start"] = (w, a) =>
         {
@@ -155,14 +155,14 @@ public static class Steps
             var box = BddApp.Until(() => BoxWith(app, a[1]), "a box with the text \"" + a[1] + "\"");
             var id = BddApp.Id(box)["box-box-".Length..];
             ClickLineEnd(app, box, 0);
-            BddApp.Until(() => BddApp.Key(app.PageState, "caret")?.StartsWith(id + ":") == true, "the caret in the box", () => app.PageState);
+            BddApp.Until(() => Caret(app)?.StartsWith(id + ":") == true, "the caret in the box", () => CaretSeen(app));
             Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
-            BddApp.Until(() => BddApp.Key(app.PageState, "caret") == id + ":1:0", "the caret at the start of the box", () => app.PageState);
+            BddApp.Until(() => Caret(app) == id + ":1:0", "the caret at the start of the box", () => CaretSeen(app));
             for (var i = 1; i < n; i++)
             {
                 Keyboard.Type(VirtualKeyShort.DOWN);
                 var want = id + ":" + (i + 1) + ":0";
-                BddApp.Until(() => BddApp.Key(app.PageState, "caret") == want, "the caret at the start of line " + (i + 1), () => app.PageState);
+                BddApp.Until(() => Caret(app) == want, "the caret at the start of line " + (i + 1), () => CaretSeen(app));
             }
         },
         ["edit.click_after_image"] = (w, _) =>
@@ -176,7 +176,7 @@ public static class Steps
             // right of the image's bottom-right corner (the picture is 160 wide at the box's left), inside the box
             var p = new Point(r.Left + (int)((10 + 160 + 40) * s), r.Top + (int)((top + height - 6) * s));
             BddApp.ClickAt(p);
-            BddApp.Until(() => BddApp.Key(app.PageState, "caret") is { } c && c != "none", "the caret in the image's box", () => app.PageState);
+            BddApp.Until(() => Caret(app) is { } c && c != "none", "the caret in the image's box", () => CaretSeen(app));
         },
         ["edit.leave_boxes"] = (w, _) =>
         {
@@ -273,7 +273,8 @@ public static class Steps
         {
             var app = w.RequireApp();
             var id = BddApp.Until(() => TaskIdOf(app, a[0]), "the task \"" + a[0] + "\"");
-            BddApp.Until(() => BddApp.Key(app.PageState, "caretTask") == id + ":" + a[0].Length, "the caret at the end of the title of " + a[0], () => app.PageState);
+            BddApp.Until(() => BddApp.Key(app.PageState, "caretTask") == id + ":" + a[0].Length, "the caret at the end of the title of " + a[0],
+                () => app.PageState + "; title fields: " + string.Join(" ", app.All("task-line-title-").Select(e => BddApp.Id(e) + " focus=" + e.Properties.HasKeyboardFocus.ValueOrDefault + " \"" + BddApp.Value(e) + "\"")) + "; pointer " + Mouse.Position);
         },
         ["task.scroll_into_view"] = (w, a) =>
         {
@@ -390,7 +391,7 @@ public static class Steps
                     var nudge = 0;
                     // each check moves the pointer there again (a 1 px nudge, so the app sees a move), in case the last move came too early
                     BddApp.Until(() => { nudge ^= 1; Mouse.MoveTo(new Point(x, start.Y + nudge)); return Math.Abs(Width(app, a[0]) - want) <= 1.5; },
-                        $"the {a[0]} to follow the drag to {want}", () => "width " + Width(app, a[0]), 3000);
+                        $"the {a[0]} to follow the drag to {want}", () => $"width {Width(app, a[0])}; scale {s}; start {start}; target x {x}; pointer {Mouse.Position}", 3000);
                 }
             }
             finally { Mouse.Up(MouseButton.Left); }
@@ -560,7 +561,32 @@ public static class Steps
         BddApp.ClickAt(new Point(r.Right - 12, r.Top + (int)((top + height / 2) * s)));
     }
 
-    private static bool NoCaret(BddApp app) => BddApp.Key(app.PageState, "caret") == "none" && BddApp.Key(app.PageState, "caretTask") == "none";
+    private static bool NoCaret(BddApp app) => Caret(app) == "none" && BddApp.Key(app.PageState, "caretTask") == "none";
+
+    /// <summary>The caret as <c>boxId:line:col</c> (1-based line) from the box with the keyboard (its ItemStatus <c>focus=1;sel=A,H</c> and its view text), or "none".</summary>
+    private static string Caret(BddApp app)
+    {
+        foreach (var b in Boxes(app))
+        {
+            var st = BddApp.Status(b);
+            if (BddApp.Key(st, "focus") != "1") continue;
+            var id = BddApp.Id(b)["box-box-".Length..];
+            if (BddApp.Key(st, "sel")?.Split(',') is not { Length: 2 } sel || !int.TryParse(sel[1], out var head)) return id + ":?";
+            var lines = Lines(b);
+            var off = 0;
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (head <= off + lines[i].Length) return $"{id}:{i + 1}:{head - off}";
+                off += lines[i].Length + 1;
+            }
+            return $"{id}:{lines.Length}:0";
+        }
+        return "none";
+    }
+
+    private static string CaretSeen(BddApp app) =>
+        "caret " + Caret(app) + "; scale " + app.Scale + "; pointer " + Mouse.Position + "; boxes " +
+        string.Join(" ", Boxes(app).Select(b => BddApp.Id(b) + "@" + b.BoundingRectangle + " " + string.Join(";", BddApp.Status(b).Split(';').Where(kv => kv.StartsWith("focus=") || kv.StartsWith("sel=") || kv.StartsWith("bands=")))));
 
     /// <summary>All the page's box text and task titles (what "the page contains" looks in).</summary>
     private static string PageText(BddApp app) =>
