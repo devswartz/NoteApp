@@ -140,7 +140,7 @@ private fun WorkspaceList(state: AppState, actions: ShellActions, phone: Boolean
                     if (w.id != state.defaultWorkspaceId) WsMenuAction("Make default") { actions.setDefaultWorkspace(w.id) } else null,
                     WsMenuAction("Activity") { openOld(actions, w.id, SettingsSection.Activity) },
                     WsMenuAction("Trash") { openOld(actions, w.id, SettingsSection.Trash) },
-                    if (w.role != "owner") WsMenuAction("Leave workspace", danger = true) { leaving = w } else null,
+                    if (w.role != "owner" && MemberRules.canLeave(state.memberPolicies[w.id])) WsMenuAction("Leave workspace", danger = true) { leaving = w } else null,
                 ),
             )
             if (i < state.workspaces.size - 1) Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))

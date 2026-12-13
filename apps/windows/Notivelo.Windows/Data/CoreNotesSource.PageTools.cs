@@ -23,7 +23,7 @@ internal sealed partial class CoreNotesSource
     {
         try { return new PageToolResult<T>(await call()); }
         catch (OperationCanceledException) { return PageToolResult<T>.Fail("You were signed out. Sign in again."); }
-        catch (Exception e) { return PageToolResult<T>.Fail(ErrorText.Message(e)); }
+        catch (Exception e) { return PageToolResult<T>.Fail(ErrorText.Message(e), (e as N.CoreException.Server)?.code); }
     }
 
     private async Task LoadPageToolsAsync()

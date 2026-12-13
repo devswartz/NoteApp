@@ -12,7 +12,7 @@ internal enum SessionPhase { Restoring, SignedOut, SignedIn }
 /// Server: production by default; env NOTIVELO_SERVER overrides it (dev/staging); long-press the version line on the sign-in
 /// screen to switch between production and staging.
 /// </summary>
-internal sealed class AppSession
+internal sealed partial class AppSession
 {
     public const string Production = "https://app.notiveloapp.com";
     public const string Staging = "https://staging.notiveloapp.com";

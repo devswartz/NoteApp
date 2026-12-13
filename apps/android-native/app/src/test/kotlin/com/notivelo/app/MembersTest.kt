@@ -165,7 +165,7 @@ class MembersTest {
         assertFalse(MemberRules.canManage("member"))
         assertFalse(MemberRules.canManage("viewer"))
         assertEquals(listOf("member", "viewer", "admin", "owner"), MemberRules.rolesFor("owner"))
-        assertEquals(listOf("member", "viewer", "admin"), MemberRules.rolesFor("admin"))
+        assertEquals("Q7: only an owner gives admin or owner", listOf("member", "viewer"), MemberRules.rolesFor("admin"))
     }
 
     @Test
