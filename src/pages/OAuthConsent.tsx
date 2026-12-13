@@ -1,6 +1,6 @@
 // Consent page for AI connectors (/oauth/consent?request=<id>), reached from the server's /oauth/authorize
 // (server/oauth/routes.ts). Signed out: remembers the request and goes through the normal sign-in, and Home
-// brings you back here. Signed in: names the app (its own, unverified, description), lists what it may do
+// brings you back here (with AUTH_MODE=oidc the core's sign-in returns to this page itself). Signed in: names the app (its own, unverified, description), lists what it may do
 // in plain words, and Allow / Deny sends the browser back to the app.
 import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
@@ -21,12 +21,17 @@ export function hasPendingOAuth(): boolean {
   return !!platform.kv.get(PENDING_KEY);
 }
 
+/** The consent page of the connect request waiting for sign-in, without clearing it (null when none). */
+export function pendingOAuthPath(): string | null {
+  const id = platform.kv.get(PENDING_KEY);
+  return id && REQUEST_ID.test(id) ? `/oauth/consent?request=${encodeURIComponent(id)}` : null;
+}
+
 /** Where to go after signing in, if an app was waiting for consent (cleared when read). */
 export function takePendingOAuth(): string | null {
-  const id = platform.kv.get(PENDING_KEY);
-  if (!id) return null;
+  const path = pendingOAuthPath();
   platform.kv.remove(PENDING_KEY);
-  return REQUEST_ID.test(id) ? `/oauth/consent?request=${encodeURIComponent(id)}` : null;
+  return path;
 }
 
 /** Plain-words descriptions of each permission. */
@@ -54,7 +59,16 @@ export function OAuthConsent() {
   const error = params.get('error');
   const valid = REQUEST_ID.test(requestId);
 
+  // Signed in here (also straight back from the core's web sign-in with AUTH_MODE=oidc, which returns to this URL):
+  // the request no longer waits, so home won't send the user back to it later.
+  const signedIn = !!user;
+  useEffect(() => {
+    if (signedIn && platform.kv.get(PENDING_KEY) === requestId) platform.kv.remove(PENDING_KEY);
+  }, [signedIn, requestId]);
+
   if (!error && valid && !user) {
+    // Remembered for the sign-in page: password sign-in comes back through home (takePendingOAuth); the core's
+    // sign-in (AUTH_MODE=oidc) returns to this page directly (Login's toCore, pendingOAuthPath).
     platform.kv.set(PENDING_KEY, requestId);
     return <Navigate to="/login" replace />;
   }

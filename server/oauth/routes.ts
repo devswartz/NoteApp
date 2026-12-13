@@ -9,8 +9,8 @@
 //   POST /oauth/revoke       RFC 7009
 //
 // Consent: /oauth/authorize validates the request, stores it, and sends the browser to the web app's
-// /oauth/consent?request=<id> page. That page signs the user in if needed (the app's own sign-in; it uses
-// bearer tokens, not cookies), then shows the request from GET /api/oauth/requests/:id and posts the decision to
+// /oauth/consent?request=<id> page. That page signs the user in if needed (the app's sign-in: passwords, or with
+// AUTH_MODE=oidc the core's web sign-in, which comes back to the consent page), then shows the request from GET /api/oauth/requests/:id and posts the decision to
 // POST /api/oauth/requests/:id, which answers with the client redirect (code or access_denied, plus state and iss).
 // Problems that make the redirect untrustworthy (unknown client, unregistered redirect_uri) never redirect:
 // the page shows /oauth/consent?error=<code> instead.
@@ -152,10 +152,13 @@ export function oauthRoutes() {
 
   // MCP_AS=core (server/identity/mcpAs.ts): the identity core is the authorization server for new connections.
   // Connections made here before the switch keep refreshing (and can be revoked) until MCP_OAUTH_END_DATE; registering
-  // and authorizing are refused with a pointer (410). Without an explicit MCP_AS, AUTH_MODE=oidc means the same and
-  // answers 404 there, as before the switch existed.
+  // and authorizing are refused with a pointer (410).
+  //
+  // The gate follows MCP_AS (oauthPhase), never AUTH_MODE on its own: with MCP_AS=own every AUTH_MODE, oidc included,
+  // keeps /oauth fully open (owner decision 2026-12-13: published connectors stay on our AS). /oauth/consent is the web
+  // app's page (it also explains connector_moved), so it is never answered here.
   r.use((req, res, next) => {
-    if (oauthPhase() === 'open' || req.path === '/token' || req.path === '/revoke') return next();
+    if (oauthPhase() === 'open' || req.path === '/token' || req.path === '/revoke' || req.path === '/consent') return next();
     if (mcpAsSetting() !== 'core' || (req.path !== '/register' && req.path !== '/authorize')) return void res.status(404).json({ error: 'not_found' });
     noStore(res);
     // A person in a browser: the consent page explains how to reconnect. A client registering: a JSON pointer.

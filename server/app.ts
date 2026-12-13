@@ -4,7 +4,7 @@
 //   /api/events   WebSocket: live task/tree/member events (server/events.ts)
 //   /collab/<id>  WebSocket: Yjs sync for one page (server/collab.ts)
 //   /uploads/*    uploaded files
-//   /oauth/*      OAuth authorization server for AI connectors (server/oauth/routes.ts); AUTH_MODE local/both only
+//   /oauth/*      OAuth authorization server for AI connectors (server/oauth/routes.ts); open in every AUTH_MODE with MCP_AS=own
 //   /auth/callback  the Universal Core's redirect after a web sign-in (server/identity/routes.ts); OIDC only
 //   /mcp          the AI connector: a remote MCP server (server/mcp/)
 //   everything else: the web app (dist/), with index.html as the SPA fallback

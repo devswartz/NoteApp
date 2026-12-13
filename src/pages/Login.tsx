@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { signIn } from '../store.ts';
 import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
-import { hasPendingOAuth } from './OAuthConsent.tsx';
+import { hasPendingOAuth, pendingOAuthPath } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
 import { APP_NAME, DOWNLOADS_URL } from '../../shared/config.ts';
 import { platform } from '../platform/index.ts';
@@ -77,9 +77,10 @@ export function Login() {
   }, []);
   /** Full-page navigation to the core's sign-in, back to where sign-in was needed afterwards. */
   const toCore = () => {
-    // Back to where sign-in was needed (e.g. an app connection's consent page), else home.
+    // Back to where sign-in was needed, else home. An AI app waiting for consent (/oauth/authorize → consent page →
+    // here): straight back to its consent page, so the connection finishes after the core sign-in (MCP_AS=own).
     const here = window.location.pathname + window.location.search;
-    const back = here.startsWith('/login') ? '/' : here;
+    const back = pendingOAuthPath() ?? (here.startsWith('/login') ? '/' : here);
     // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
     window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email) }));
   };
