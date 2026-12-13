@@ -10,8 +10,9 @@
 # The PR must carry the version bump and CHANGELOG section (node scripts/release-prep.mjs patch). Merging needs the
 # owner's OK like any merge; this never bypasses the ruleset (no --admin).
 # Tests (docs/ci/test-policy.md): the PR's required checks are the fast ones (build, typecheck, unit tests, lint); the slow
-# suites (Playwright e2e) run inside the Release run, and its promote job needs them: a failure stops the release before
-# anything is tagged or promoted. This script follows that run and prints the result of each job, the e2e gate first.
+# suites (Playwright e2e, and the shared BDD scenarios on web + each native platform released) run inside the Release run,
+# and its promote job needs both: a failure stops the release before
+# anything is tagged or promoted. This script follows that run and prints the result of each job, the e2e/bdd gate first.
 set -euo pipefail
 
 pr=""; targets=auto; store=false; watch=1
@@ -53,13 +54,14 @@ for _ in $(seq 1 30); do
 done
 echo "Release run: $(gh run view "$id" --json url -q .url)"
 if [ "$watch" != 1 ]; then
-  echo "Not following it (--no-watch). The e2e gate still applies: promote only runs if e2e passes."
+  echo "Not following it (--no-watch). The test gate still applies: promote only runs if e2e and bdd pass."
   exit 0
 fi
 rc=0
 gh run watch "$id" --exit-status --interval 10 || rc=$?
 
-# Per-job results. Jobs of the called e2e workflow are named "e2e / e2e shard 1/4", ..., "e2e / e2e".
+# Per-job results. Jobs of the called workflows are named "e2e / e2e shard 1/4", ..., "bdd / web (Playwright)", "bdd / summary";
+# a BDD platform this release does not build is "skipped", which is not a failure.
 jobs=$(gh run view "$id" --json jobs -q '.jobs[] | "\(.conclusion // .status)\t\(.name)"')
 gate='$2 ~ /^(e2e|bdd)( |$)/'
 echo
@@ -68,9 +70,9 @@ printf '%s\n' "$jobs" | awk -F'\t' "$gate"' {printf "  %-10s %s\n", $1, $2}'
 echo "Release jobs:"
 printf '%s\n' "$jobs" | awk -F'\t' '!('"$gate"') {printf "  %-10s %s\n", $1, $2}'
 if [ "$rc" != 0 ]; then
-  if printf '%s\n' "$jobs" | awk -F'\t' "$gate"' && $1 != "success" {f=1} END {exit !f}'; then
+  if printf '%s\n' "$jobs" | awk -F'\t' "$gate"' && $1 != "success" && $1 != "skipped" {f=1} END {exit !f}'; then
     echo "RELEASE STOPPED: the test gate failed, so nothing was tagged or promoted (prod unchanged)." >&2
-    echo "  Failed tests: gh run view $id --log-failed   (Playwright reports: artifacts playwright-report-shard-*)" >&2
+    echo "  Failed tests: gh run view $id --log-failed   (Playwright reports: artifacts playwright-report-shard-*; BDD: artifact bdd-summary)" >&2
     echo "  After a fix is merged, run scripts/release.sh again (the version was not tagged, so it can stay)." >&2
   else
     echo "Release run failed (see the jobs above): gh run view $id --log-failed" >&2

@@ -10,10 +10,11 @@ own version of this page with the same rule.
 
 - **Ordinary pushes and pull requests** run only the fast checks: build, typecheck, the vitest unit/API suite (SQLite and
   Postgres), the i18n and licence lint, the Docker image build, and the per-area workflows (Rust, Mobile, Site) as before.
-- **Slow suites** (the Playwright e2e suite in `tests/e2e/`; the Flow screenshot spec) run **only**
+- **Slow suites** (the Playwright e2e suite in `tests/e2e/`; the BDD scenarios; the Flow screenshot spec) run **only**
   1. **on demand** (`workflow_dispatch`, see below), or
   2. **on a release run**: `release.yml` (what `scripts/release.sh` starts) runs the full e2e suite for the release commit,
-     and its `promote` job `needs:` it. A failed suite stops the release before anything is tagged, promoted or built. The
+     and the shared BDD scenarios (`bdd.yml`, below), and its `promote` job `needs:` both. A failed suite stops the release
+     before anything is tagged, promoted or built. The
      fallback release (a `vX.Y.Z` tag pushed by hand) runs it too: `ci.yml`'s `publish` needs it on tags.
   3. **on a store release** (`scripts/release.sh --store` → `release.yml` `store=true` → `apple-release.yml` `submit=true`):
      `apple-release.yml` runs the slow Apple suites (`checks`, the reusable `apple-checks.yml`: XCUITests incl. the scroll
@@ -41,7 +42,8 @@ own version of this page with the same rule.
 | | `e2e` (the required status) | — | **passes at once** (notice only) | the suite's result | the suite's result |
 | | `publish` → `verify deploy` | runs (`:staging`) | — | — | tag: `:prod`, only if e2e passed |
 | `e2e.yml` (new) | `e2e shard 1/4…4/4`, `e2e` | — | — | runs | called by `release.yml` (`promote` needs it) and by `ci.yml` on a tag |
-| `release.yml` | `plan` → `e2e` → `promote` → `tag` → `start builds` / `verify prod` → `finish` | — | — | it **is** the release run | `e2e` is new; `promote` needs `[plan, e2e]` |
+| `release.yml` | `plan` → `e2e` + `bdd` → `promote` → `tag` → `start builds` / `verify prod` → `finish` | — | — | it **is** the release run | `promote` needs `[plan, e2e, bdd]` |
+| `bdd.yml` (reusable) | `web`, `windows`, `apple`, `android`, `summary` | — | — | runs (`platforms`, `suite`) | called by `release.yml` and by `apple-release.yml` on a store release |
 | `flow-ci.yml` | `check` | push to `feat/flow` | — | runs | — |
 | | `e2e-flow` (Playwright Flow spec + screenshots) | **— (was: every push to `feat/flow`)** | — | runs | — |
 | `rust.yml` | `rust` (fmt, clippy, cargo test), `ink-wasm` | push (core paths) | runs | — | — |
@@ -77,12 +79,12 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
 1. `scripts/release.sh <PR>` waits for the PR's required checks (the fast ones; `e2e` passes at once), merges it and starts
    `release.yml` for the merge commit.
 2. In the Release run, `plan` validates the version, then **`e2e`** (`e2e.yml`, called with `ref: <release sha>`) runs the full
-   suite while main's CI is still building and publishing the image. `promote` has `needs: [plan, e2e]`, and `tag`, `start
+   suite while main's CI is still building and publishing the image, and **`bdd`** the shared scenarios (section BDD below). `promote` has `needs: [plan, e2e, bdd]`, and `tag`, `start
    builds`, `verify prod` and the hand-over to **Release results** all come after `promote`. A failed or cancelled e2e therefore
    leaves prod, the tags, the GitHub release and the app builds untouched. The merge itself is already on `main` (and on
    staging); fix forward and release again (the version was never tagged, so it can stay).
 3. `scripts/release.sh` follows the run (`gh run watch --exit-status`), then prints every job's result, the gate jobs
-   (`e2e / e2e shard N/4`, `e2e / e2e`, later `bdd …`) first. If the gate failed it says `RELEASE STOPPED`, points at
+   (`e2e / e2e shard N/4`, `e2e / e2e`, `bdd / …`) first. If the gate failed it says `RELEASE STOPPED`, points at
    `gh run view <id> --log-failed` and the `playwright-report-shard-*` artifacts, and exits non-zero. With `--no-watch` it
    only starts the run; the gate applies all the same.
 4. Cost: the suite (~4–5 min) runs in parallel with the wait for main's CI (~3.5 min), so a release takes about 1–2 minutes
@@ -96,16 +98,35 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
    slow submit could pass it (raise `TIMEOUT_MIN` if that happens). The web is already in prod by then (store builds start
    after `promote`).
 
-## Hook for BDD (`.github/workflows/bdd.yml`)
+## BDD (`.github/workflows/bdd.yml`)
 
-A reusable `bdd.yml` (`on: workflow_call`, input `ref`) is planned. Comments marked `FUTURE (BDD)` show where it goes:
+The shared plain-English scenarios (`features/*.feature`, docs/testing/bdd.md) run on web, Windows, Mac, iPad and Android
+from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; never on push or pull request; GitHub-hosted
+runners only). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
+known gap, n/a and flaky (passed on retry) do not.
 
-- `release.yml`: a `bdd` job next to `e2e` (`needs: plan`, `uses: ./.github/workflows/bdd.yml`, `with: ref: ${{ needs.plan.outputs.sha }}`),
-  and `promote`'s `needs: [plan, e2e, bdd]`.
-- `ci.yml`: a `bdd` job next to `e2e-suite` (same `if:`: dispatch or tag), and on tags `publish` requires its success.
-- `apple-release.yml`: a `bdd` job next to `checks` (`platforms: apple`, same `if:`), and `build`'s `needs: [source, checks, bdd]`.
+- **Release gate (`release.yml`)**: job `bdd` next to `e2e` (both `needs: plan`), `platforms` = `web` plus `windows`,
+  `apple`, `android` for each native target this release builds (the plan's `windows` / `apple` / `android` outputs),
+  `web_ref` = the release commit, `native_ref` and `features_ref` = the plan's `native_sha` (the release commit when no native
+  target is built), `ui_suites: false`. `promote` has `needs: [plan, e2e, bdd]`, so nothing is promoted, tagged or built
+  unless both pass. Adds up to ~40 min when Apple is in the release (the web leg alone is ~10 min).
+- **Store release (`apple-release.yml`)**: job `bdd` (`platforms: apple`, same commit as `checks`) after `checks` (one Apple
+  job at a time), when `submit` or `run_ui_tests`; `build` has `needs: [source, checks, bdd]` and runs on a store release
+  only if both succeeded. (On a store release Apple BDD therefore runs twice: once in the Release run's gate, once here
+  against the exact upload commit.)
+- **Web driver**: `tests/bdd/web/steps.ts` + `runtime.ts`, config `playwright.bdd.config.ts`. Its server runs with
+  `NODE_ENV=test` and `E2E_TEST_HOOKS=1`, which mount the test-only `POST /api/__test/bdd-fixture` (a fresh account with the
+  sample data per scenario) and `GET /api/__test/bdd-page/:id` (counts from a page's doc), `server/bddFixture.ts`. They are
+  never mounted in production: `testHooksEnabled()` needs both variables and `NODE_ENV !== 'production'`, is checked when the
+  app is built and again on every request (tests/bdd-fixture.test.ts).
+- **Not gated yet**: the fallback release (a `vX.Y.Z` tag pushed by hand) runs `e2e` in `ci.yml` but not BDD.
 
-`release.yml` calls `e2e.yml` and `bdd.yml` as two separate jobs; `bdd.yml`'s `ui_suites` input (the platforms' own slow suites
-in the same job) is optional and only meant for dispatch (docs/testing/bdd.md §12 on the native track).
+```sh
+gh workflow run bdd.yml --ref main                                   # every platform, web from main, native from main's ref (web only is meaningful here)
+gh workflow run bdd.yml --ref main -f platforms=web                   # web only
+gh workflow run bdd.yml --ref rewrite/native                          # native apps from rewrite/native, web from main
+gh workflow run bdd.yml --ref main -f platforms=web -f suite=smoke    # the @smoke scenarios only
+```
 
-`scripts/release.sh` already lists jobs named `bdd…` with the gate.
+`scripts/release.sh` lists the `e2e …` and `bdd …` jobs as the gate (a BDD platform the release does not build shows as
+`skipped`, which is not a failure).

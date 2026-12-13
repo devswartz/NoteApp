@@ -1,6 +1,6 @@
 @web @windows @mac @ipad @android
 Feature: Notifications inbox
-  Read notifications can be cleared and single ones dismissed (web v1.5.67). The sample
+  Read notifications can be cleared (removed) and single ones dismissed (web v1.5.67). The sample
   data has two unread notifications and one read one.
 
   Background:
@@ -14,14 +14,16 @@ Feature: Notifications inbox
     Then the notifications bell shows no unread count
 
   @smoke @pending-android
-  Scenario: Clear read hides read notifications until Show read
+  Scenario: Clear read removes read notifications
     Android has the string but no Clear read control yet (no inbox-clear-read tag).
+    Clear read deletes the read notifications for good, as the web does (POST /api/notifications/clear-read); unread ones stay.
     When I open the notifications
-    And I clear the read notifications
+    And I show the read notifications
+    Then the notifications list shows "Chen Wei replied on Welcome"
+    When I clear the read notifications
     Then the notifications list does not show "Chen Wei replied on Welcome"
     And the notifications list shows "Ana Lima mentioned you on Task page"
-    When I show the read notifications
-    Then the notifications list shows "Chen Wei replied on Welcome"
+    And the notifications bell shows 2 unread
 
   @smoke @pending-android
   Scenario: Dismiss one notification
