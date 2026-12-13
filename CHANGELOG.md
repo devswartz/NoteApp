@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.87
+
+### Changed
+- Sign-up with Notivelo ID: 'Create your account' opens Notivelo ID's sign-up; an invite-only fallback message (CORE_SIGNUP).
+
 ## v1.5.86
 
 ### Fixed
