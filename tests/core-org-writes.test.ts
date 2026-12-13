@@ -402,6 +402,74 @@ test('org.closed: read-only at once, content deleted 30 days after closed_at (co
   assert.ok(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(RECENT));
 });
 
+test('personal workspace: a user who already owns team workspaces still gets one for an unmapped personal org (once)', async () => {
+  assert.equal((await setMode('core')).status, 200);
+  const tara = core.addAccount({ email: `tara-${crypto.randomUUID().slice(0, 8)}@church.example`, name: 'Tara Team' });
+  const taraB = await webLogin(tara.email);
+  const made = await cookieCall(taraB, 'POST', '/workspaces', { name: 'Tara team' });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const taraId = userOf(tara.sub)!;
+  assert.ok((db.prepare('SELECT COUNT(*) AS n FROM workspaces WHERE created_by = ?').get(taraId) as { n: number }).n >= 1, 'owns a team workspace');
+  // The core mints her personal org (P0); it is not mapped (e.g. her solo workspace was imported as a team).
+  const PERSONAL_TARA = crypto.randomUUID();
+  core.directory.upsertOrg({ id: PERSONAL_TARA, kind: 'personal', name: 'Personal' });
+  core.directory.setMember(PERSONAL_TARA, tara.sub, { org_role: 'owner', display_name: 'Tara Team' });
+  await webLogin(tara.email, '/notes', taraB);
+  const map = db.prepare('SELECT workspace_id, kind, mapped_by FROM org_workspaces WHERE org_id = ?').get(PERSONAL_TARA) as { workspace_id: string; kind: string; mapped_by: string } | undefined;
+  assert.deepEqual(map, { workspace_id: PERSONAL_TARA, kind: 'personal', mapped_by: 'personal_new' });
+  assert.equal(memberRole(PERSONAL_TARA, taraId), 'owner');
+  // Concurrent and repeated calls never make a second one.
+  const { ensurePersonalWorkspace } = await import('../server/identity/orgSync.ts');
+  const m = { org: PERSONAL_TARA, org_kind: 'personal', org_name: 'Personal', status: 'active', org_role: 'owner', membership_version: 1, app_installation: 'enabled' };
+  await Promise.all([ensurePersonalWorkspace(m, taraId, tara.sub), ensurePersonalWorkspace(m, taraId, tara.sub)]);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?').get(PERSONAL_TARA) as { n: number }).n, 1);
+  // An ignored personal org is never created.
+  const IGNORED = crypto.randomUUID();
+  db.prepare("INSERT INTO core_ignored_orgs (org_id, reason, created_at) VALUES (?, 'test', ?)").run(IGNORED, new Date().toISOString());
+  assert.equal(await ensurePersonalWorkspace({ ...m, org: IGNORED }, taraId, tara.sub), null);
+  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(IGNORED), undefined);
+});
+
+test('account deletion with core writes: refuses while a mapped owned workspace has others; no local handover; invites left alone', async () => {
+  assert.equal((await setMode('core')).status, 200);
+  const ts = new Date().toISOString();
+  const mk = (name: string) => {
+    const id = crypto.randomUUID();
+    db.prepare("INSERT INTO users (id, email, name, password_hash, color, created_at, email_verified_at) VALUES (?, ?, ?, '!', '#000000', ?, ?)").run(id, `${name.toLowerCase()}-${id.slice(0, 8)}@example.com`, name, ts, ts);
+    return id;
+  };
+  const leaver = mk('Leaver');
+  const other = mk('Other');
+  const ws = (name: string, mapped: boolean) => {
+    const id = crypto.randomUUID();
+    db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)').run(id, name, leaver, ts);
+    db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(id, leaver, ts);
+    if (mapped) db.prepare('INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)').run(id, id, name, ts);
+    return id;
+  };
+  const shared = ws('Shared team', true); // others still use it: blocks
+  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'admin', ?)").run(shared, other, ts);
+  const solo = ws('Solo team', true); // only the leaver: deleted as before
+  const invited = 'someone@example.com';
+  db.prepare("INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at) VALUES (?, ?, 'member', ?, ?)").run(shared, invited, leaver, ts);
+
+  const { deleteAccount, deletionPreview } = await import('../server/accounts.ts');
+  const preview = await deletionPreview(leaver);
+  assert.deepEqual(preview.blockedWorkspaces, [{ id: shared, name: 'Shared team' }]);
+  await assert.rejects(deleteAccount(leaver), (e: { status?: number; code?: string }) => e.status === 409 && e.code === 'core_owned_workspaces');
+  assert.equal(memberRole(shared, other), 'admin', 'no local promotion to owner');
+  assert.equal(memberRole(shared, leaver), 'owner', 'nothing changed (one transaction)');
+
+  // Handed over at the core (the cache now says Other is an owner too): the deletion goes through.
+  db.prepare("UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ? AND user_id = ?").run(shared, other);
+  assert.equal(await deleteAccount(leaver), true);
+  assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(solo), undefined, 'the sole-member workspace goes as before');
+  assert.equal(memberRole(shared, other), 'owner');
+  const inv = db.prepare('SELECT invited_by FROM workspace_invites WHERE workspace_id = ? AND email = ?').get(shared, invited) as { invited_by: string } | undefined;
+  assert.ok(inv, 'workspace_invites (the rollback copy) is not deleted in core mode');
+  assert.equal(inv!.invited_by, 'deleted-user');
+});
+
 test('rollback drill core → shadow → local: local tables are current; shadow without CORE_WRITES and local write locally again', async () => {
   const miaId = userOf(mia.sub)!;
   const before = db.prepare('SELECT user_id, role FROM workspace_members WHERE workspace_id = ? ORDER BY user_id').all(TEAM);

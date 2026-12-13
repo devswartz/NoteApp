@@ -50,6 +50,12 @@ export interface AccountDeletionPreview {
   leftWorkspaces: { id: string; name: string }[];
   /** Private notebooks you created, deleted with everything in them. */
   privateNotebooks: number;
+  /**
+   * Only when the identity core is the authority for memberships (docs/design/core-org-authority.md): owned workspaces
+   * others still use, which must be handed over (another owner) before the account can be deleted (409
+   * core_owned_workspaces). Absent otherwise.
+   */
+  blockedWorkspaces?: { id: string; name: string }[];
 }
 
 export interface User {

@@ -10,6 +10,7 @@ import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
 import { alert, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
+import { workspaceAuthority } from './authority.ts';
 
 export interface Discovery {
   issuer: string;
@@ -340,7 +341,9 @@ export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<s
  * client_secret_basic token of the web client (installs that never provisioned the key).
  */
 export function apiToken(s: OidcSettings): Promise<string> {
-  if (!serviceKeyAvailable()) return serviceToken(s);
+  // WORKSPACE_AUTHORITY=local keeps today's client_secret_basic token even once the key file is provisioned (the
+  // cutover installs it before the flag moves), so local stays exactly as before.
+  if (workspaceAuthority() === 'local' || !serviceKeyAvailable()) return serviceToken(s);
   return serviceKeyToken(
     s,
     async () => (await getDiscovery(s)).token_endpoint,

@@ -158,9 +158,10 @@ async function completeLogin(req: Request, res: Response) {
     if (silent && !tokens.refresh_token) return interactive();
     const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
     await trySyncMemberships(c.sub, userId);
-    const previous = await sessionFromCookieHeader(req.headers.cookie);
+    // Core-first writes only (local/shadow unchanged): a re-authorisation replaces this browser's session (same user);
+    // the old row ends without touching the core grant.
+    const previous = coreWritesActive() ? await sessionFromCookieHeader(req.headers.cookie) : null;
     const cookie = await createBffSession({ userId, sub: c.sub, sid: c.sid ?? null, tokens, idClaims: c, userAgent: req.get('user-agent') ?? null });
-    // A re-authorisation replaces this browser's session (same user): the old row ends without touching the core grant.
     if (previous && previous.user_id === userId) await replaceSession(previous.id);
     log.info('oidc login', { userId, outcome, kind: 'web', ...(silent ? { reauth: true } : {}) });
     await afterCoreSignIn(cookie, userId, c.sub);

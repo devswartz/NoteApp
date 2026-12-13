@@ -172,13 +172,17 @@ export async function rebuildCheck(opts: { apply?: boolean } = {}): Promise<Rebu
         }
       r.differingWorkspaces = [...differing].sort();
       if (opts.apply) {
+        // Keep each person's joined_at (the order account deletion hands ownership by, and what a rollback shows).
+        const joined = new Map<string, string>();
+        for (const j of await all<{ workspace_id: string; user_id: string; joined_at: string }>(tx, 'SELECT workspace_id, user_id, joined_at FROM workspace_members', []))
+          if (mapped.has(j.workspace_id)) joined.set(`${j.workspace_id}|${j.user_id}`, j.joined_at);
         for (const ws of mapped) await run(tx, 'DELETE FROM workspace_members WHERE workspace_id = ?', [ws]);
         for (const b of rebuilt.values())
           await run(tx, 'INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org, membership_version, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
             b.workspace_id,
             b.user_id,
             b.role,
-            ts,
+            joined.get(`${b.workspace_id}|${b.user_id}`) ?? ts,
             b.org,
             b.version,
             ts,

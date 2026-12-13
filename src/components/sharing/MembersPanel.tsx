@@ -82,7 +82,8 @@ export function MembersPanel() {
   const isOwner = ws.role === 'owner';
   // Core authority (Q7): only owners make, unmake or remove admins and owners; the core decides the same way.
   const coreRules = meta.coreWrites;
-  const personal = (meta.kind ?? ws.kind) === 'personal';
+  // Only with core writes: a mapped personal workspace can have extra members while Notivelo governs (local/shadow).
+  const personal = coreRules && (meta.kind ?? ws.kind) === 'personal';
   const canChange = (r: Role) => (coreRules ? isOwner || (r !== 'admin' && r !== 'owner') : r !== 'owner' || isOwner);
   const nameOf = (id?: string | null) => members.find((m) => m.id === id)?.name;
 

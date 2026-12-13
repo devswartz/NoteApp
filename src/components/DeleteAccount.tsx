@@ -64,6 +64,12 @@ export function DeleteAccountCard() {
         </div>
         {preview && (
           <>
+            {!!preview.blockedWorkspaces?.length && (
+              <div data-testid="blocked-ws-list">
+                <strong>Hand these over first</strong> (you own them and others still use them; make another member an owner):{' '}
+                {names(preview.blockedWorkspaces)}.
+              </div>
+            )}
             {preview.deletedWorkspaces.length > 0 && (
               <div data-testid="delete-ws-list">
                 <strong>Workspaces deleted for everyone</strong> (you own them and there is no admin to hand them to): {names(preview.deletedWorkspaces)}.

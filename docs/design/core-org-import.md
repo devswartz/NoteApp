@@ -145,6 +145,13 @@ wherever the core dumps go; the host's root disk is fine). Both must exist befor
 If the backup DAS is offline: write the dumps to CT115's local disk instead (`BK=/opt/noteapp/prod/core-n1/backups`,
 root, files 0600), verify them with `pg_restore -l`, and copy them to the DAS when it is back.
 
+**Restore prerequisites** (a restore test passed: Notivelo 74/74 tables, core 38/38). For a real recovery into a fresh
+database, create these first, then `pg_restore`:
+
+- Notivelo (productivity) database: the extensions `unaccent`, `citext` and `pg_trgm` (`CREATE EXTENSION IF NOT EXISTS`
+  as a superuser in the target database).
+- Core database: the roles `app_rt_core` and `app_owner`.
+
 ### 1b. Account top-up (before any dry run)
 
 ```bash
@@ -258,7 +265,7 @@ now; delete `core-n1/plan*.json` once N1's exit criteria are confirmed.
   (mappings are immutable).
 - Notivelo: `N1 restore-mapping --backup /work/backups/org_workspaces-backup-<time>-<rnd>.json` puts `org_workspaces`
   and `core_ignored_orgs` back exactly as before `load-mapping` (one transaction). The `pg_dump` from step 1 is the
-  last resort.
+  last resort. Restoring it needs the prerequisites under step 1 (extensions, core roles).
 
 ## Tests
 

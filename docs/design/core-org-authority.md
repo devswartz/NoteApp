@@ -216,10 +216,25 @@ Order of checks: the local role first (cheap 403/404, Q7 matrix), then the core 
 
 ### Personal workspaces for new core users (spec §1)
 
-At a core-mode sign-in, the `?sub=` answer's `org_kind: personal` org (the user its owner) with no workspace mapped →
-a workspace **with id = the org id**, personal seed content, `org_workspaces(kind personal, mapped_by personal_new)`.
-Only for users who never created a workspace (existing users were mapped by N1), never for an ignored org or a taken
-id (logged as a mismatch). In core mode a new account no longer gets a random-id personal workspace at creation.
+At a core-mode sign-in, the `?sub=` answer's `org_kind: personal` org (the user its owner) with no `org_workspaces` row
+and not in `core_ignored_orgs` → a workspace **with id = the org id**, personal seed content,
+`org_workspaces(kind personal, mapped_by personal_new)`. This holds whatever else the user owns (a user whose solo
+workspace was imported as a team by an N1 override still gets one for the minted personal org). Single-flight per
+user; an id already taken by an unmapped workspace is skipped and logged as a mismatch. In core mode a new account no
+longer gets a random-id personal workspace at creation.
+
+### Account deletion with core writes (`server/accounts.ts`)
+
+`core`, or `shadow` + `CORE_WRITES=1`: deleting a Notivelo account makes no membership write of its own. The core
+allows no member write with a service token (§14.3), so an owned, mapped workspace with no other owner and someone
+else still in it (an admin who would have been promoted, or members who would lose it) **refuses** the deletion:
+`409 core_owned_workspaces` with the workspaces (`workspaces: [{id, name}]`), and the deletion preview lists them as
+`blockedWorkspaces` ("make another member an owner, or ask the others to leave, then delete"). An owned mapped
+workspace where the user is the only member is deleted as before (the org stays at the core; its content is gone).
+Unmapped workspaces follow the local rules. `workspace_invites` (the frozen rollback copy) is left alone: rows the
+user sent are re-pointed to the stand-in user; single-page invites to their address are deleted as before. Their
+`workspace_members` rows go with the user row (cascade); the core's own memberships of the account are untouched (the
+core account is not deleted). `local` and `shadow` without `CORE_WRITES`: unchanged.
 
 ### Closed orgs (Q10; `server/identity/orgRetention.ts`, migration 040)
 
@@ -325,6 +340,21 @@ Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs
     and re-create them locally or tell their inviters. `restore-snapshot --yes` only if the cache itself is wrong.
     Local tables (`workspace_members_pre_core`, `workspace_invites`) are kept for 7 days after the flip at least; **N4**
     (drop them, `via_org`, `core_membership_syncs`, the local write paths) at cutover + 30 days with no rollback.
+
+### Restore prerequisites (tested 2026-12: Notivelo 74/74 tables, core 38/38)
+
+A restore of the step-1 backups into fresh databases needs, before `pg_restore`:
+
+- **Notivelo (productivity) database:** the extensions `unaccent`, `citext` and `pg_trgm`
+  (`CREATE EXTENSION IF NOT EXISTS …` as a superuser in the target database).
+- **Core database:** the roles `app_rt_core` and `app_owner` (created before the restore, so ownership and grants
+  apply).
+
+### After the deploy: webhook replay
+
+Ask UPB to run `core-admin webhooks replay --app notivelo` once the release with the receiver is live: the core's test
+delivery got `401` before the receiver was deployed, and a replay re-sends it (and anything else queued) with a fresh
+signature. Check `GET /api/admin/workspace-authority`: the inbox counts move, no `core_webhook_failed`.
 
 **Slow suites before the flip** (docs/ci/test-policy.md: on demand only): `gh workflow run ci.yml --ref <branch>`
 (check, check (postgres), docker **and** the Playwright e2e suite, 4 shards), or the e2e suite alone with

@@ -333,7 +333,9 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   const signedIn = path === '/auth/resend-verification' || path.startsWith('/auth/account');
   const isAuth = path.startsWith('/auth/') && !signedIn;
   const method = (init.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD' && IDEMPOTENT_WRITE.test(path.split('?')[0]) && !new Headers(init.headers).has('Idempotency-Key')) {
+  // Same-origin only: core-first writes need the web (cookie) session anyway, and from another origin (the native shells)
+  // a custom header means a CORS preflight that an older server would refuse.
+  if (sameOriginApi() && method !== 'GET' && method !== 'HEAD' && IDEMPOTENT_WRITE.test(path.split('?')[0]) && !new Headers(init.headers).has('Idempotency-Key')) {
     // Set on init itself, so the retry below (after a refresh) sends the same key.
     const h = new Headers(init.headers);
     h.set('Idempotency-Key', newActionKey());

@@ -174,7 +174,6 @@ export async function insertCreatedMapping(exec: Db, m: { org: string; workspace
 }
 
 /** The workspace ids a user created (personal-workspace rule for new core users). */
-export const workspacesCreatedBy = (exec: Db, userId: string) => column<string>(exec, 'SELECT id FROM workspaces WHERE created_by = ?', [userId]);
 
 // ── Invite extras (core_invite_grants, Q4) ──
 

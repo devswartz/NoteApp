@@ -56,9 +56,10 @@ const DAY_MS = 86_400_000;
 async function logBefore(key: string, w: CoreWrite, hash: string): Promise<void> {
   const ts = now();
   await withSystemScope('core write', async (db) => {
-    const cur = await first<{ request_hash: string | null; created_at: string }>(db, 'SELECT request_hash, created_at FROM core_write_log WHERE idempotency_key = ?', [key]);
+    const cur = await first<{ request_hash: string | null; created_at: string; actor_user_id: string | null }>(db, 'SELECT request_hash, created_at, actor_user_id FROM core_write_log WHERE idempotency_key = ?', [key]);
     if (cur) {
-      if (cur.request_hash !== hash) throw new HttpError(422, 'This request was already sent with different details. Reload and try again.', 'idempotency_key_reused');
+      // The key is the client's: another user's key (or another request) is never reused.
+      if (cur.request_hash !== hash || cur.actor_user_id !== w.actorUserId) throw new HttpError(422, 'This request was already sent with different details. Reload and try again.', 'idempotency_key_reused');
       if (Date.now() - Date.parse(cur.created_at) > DAY_MS) throw new HttpError(422, 'This action is too old to retry. Reload and try again.', 'idempotency_key_expired');
       return;
     }

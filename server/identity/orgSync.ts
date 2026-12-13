@@ -510,20 +510,31 @@ export async function acceptPendingInvitationsSeam(userId: string, _sub: string)
 }
 
 /**
- * Personal workspace for a new core user (spec §1 "Personal, new user"): the account's personal org (org_kind
- * personal, the user its owner) has no workspace yet → create one with id = the org id, personal seed content,
- * org_workspaces kind personal. Only for users who never created a workspace (existing users keep theirs; N1 mapped
- * them), never for an ignored org or an id that is already a workspace.
+ * Personal workspace in core mode (spec §1 "Personal"): the account's personal org (org_kind personal in ?sub=, the user
+ * its owner) has no org_workspaces row and is not in core_ignored_orgs → a workspace with id = the org id, personal
+ * seed content, org_workspaces kind personal (mapped_by personal_new). This holds whatever else the user owns: a user
+ * whose only solo workspace was imported as a team (an N1 override) still gets one for their minted personal org.
+ * Never for an ignored org; an id already taken by an unmapped workspace is logged as a mismatch and skipped.
+ * Single-flight per user (concurrent sign-ins, the native link), and the create itself re-checks the mapping.
  */
-export async function ensurePersonalWorkspace(m: SubMembership, userId: string, sub: string): Promise<string | null> {
-  if (!coreAuthority()) return null;
+const personalFlights = new Map<string, Promise<string | null>>();
+export function ensurePersonalWorkspace(m: SubMembership, userId: string, sub: string): Promise<string | null> {
+  if (!coreAuthority()) return Promise.resolve(null);
+  let p = personalFlights.get(userId);
+  if (!p) {
+    p = ensurePersonalOnce(m, userId, sub).finally(() => personalFlights.delete(userId));
+    personalFlights.set(userId, p);
+  }
+  return p;
+}
+
+async function ensurePersonalOnce(m: SubMembership, userId: string, sub: string): Promise<string | null> {
   const pre = await withSystemScope(SYNC, async (db) => ({
     mapped: !!(await repo.orgMap(db, m.org)),
     ignored: await repo.orgIgnored(db, m.org),
     taken: await repo.workspaceIdTaken(db, m.org),
-    created: (await repo.workspacesCreatedBy(db, userId)).length,
   }));
-  if (pre.mapped || pre.ignored || pre.created > 0) return null;
+  if (pre.mapped || pre.ignored) return null;
   if (pre.taken) {
     await logMismatchRow({ source: 'personal_create', kind: 'workspace_id_taken', workspace_id: m.org, org_id: m.org, user_id: userId, sub, local: 'workspace exists, not mapped', core: 'personal org' });
     return null;
