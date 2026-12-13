@@ -50,6 +50,12 @@ export interface AccountDeletionPreview {
   leftWorkspaces: { id: string; name: string }[];
   /** Private notebooks you created, deleted with everything in them. */
   privateNotebooks: number;
+  /**
+   * Only when the identity core is the authority for memberships (docs/design/core-org-authority.md): owned workspaces
+   * others still use, which must be handed over (another owner) before the account can be deleted (409
+   * core_owned_workspaces). Absent otherwise.
+   */
+  blockedWorkspaces?: { id: string; name: string }[];
 }
 
 export interface User {
@@ -88,6 +94,10 @@ export interface Workspace {
   icon?: string | null;
   /** The icon's colour, "#rrggbb"; null or absent = neutral (no colour). */
   iconColor?: string | null;
+  /** The core org (docs/design/core-org-authority.md), when the workspace is mapped: its id, version and kind. */
+  orgId?: string;
+  orgVersion?: number | null;
+  kind?: 'team' | 'personal';
 }
 
 // ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──
@@ -207,6 +217,29 @@ export interface Health {
 /** A workspace member as other members see them (verification status is private to the account). */
 export interface Member extends Omit<User, 'emailVerified'> {
   role: Role;
+  /** The core account (`sub`), when linked (docs/design/core-org-authority.md; native apps write at the core, ADR-081). */
+  sub?: string | null;
+  /** The core membership_version (If-Match for writes at the core); null before the core is the authority. */
+  membershipVersion?: number | null;
+}
+
+/**
+ * A member known only to the identity core (WORKSPACE_AUTHORITY=core, docs/design/core-org-authority.md): they have
+ * never signed in to Notivelo, so there is no user id or email; `name` is the core's display name (or "Member").
+ * Listed in GET /workspaces/:id/members next to Member rows.
+ */
+export interface CoreOnlyMember {
+  id: null;
+  email: null;
+  name: string;
+  color: string;
+  role: Role;
+  coreOnly: true;
+  /** The core's display name (null when the account has none; `name` then says "Member"). */
+  displayName?: string | null;
+  /** The core account; member routes take `sub:<sub>` in place of a user id for these members. */
+  sub?: string;
+  membershipVersion?: number | null;
 }
 
 export interface PendingInvite {

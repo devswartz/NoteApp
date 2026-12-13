@@ -247,6 +247,8 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/admin/core-links', path: () => '/admin/core-links', body: () => ({ accounts: [] }), expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'GET', route: '/admin/core-issuer', path: () => '/admin/core-issuer', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'PUT', route: '/admin/core-issuer', path: () => '/admin/core-issuer', body: () => ({ issuer: null }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'GET', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/workspace-authority', path: () => '/admin/workspace-authority', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
@@ -256,6 +258,8 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/workspaces/:id/members/:userId', path: (f) => `/workspaces/${f.ws}/members/${f.target}`, body: () => ({ role: 'viewer' }), expect: ADMIN },
   { method: 'DELETE', route: '/workspaces/:id/members/:userId', path: (f) => `/workspaces/${f.ws}/members/${f.target}`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/invites/:email/resend', path: (f) => `/workspaces/${f.ws}/invites/${encodeURIComponent(f.email)}/resend`, expect: ADMIN },
+  // Core-first writes only (docs/design/core-org-authority.md): 404 for everyone while WORKSPACE_AUTHORITY=local; owners only otherwise.
+  { method: 'POST', route: '/workspaces/:id/transfer-ownership', path: (f) => `/workspaces/${f.ws}/transfer-ownership`, body: (f) => ({ userId: f.target }), expect: { viewer: 404, member: 404 } },
   { method: 'DELETE', route: '/workspaces/:id/invites/:email', path: (f) => `/workspaces/${f.ws}/invites/${encodeURIComponent(f.email)}`, expect: ADMIN },
   // Export is owner/admin only; import makes a new workspace for whoever uploads (garbage here, so 400 once signed in).
   { method: 'GET', route: '/workspaces/:id/export', path: (f) => `/workspaces/${f.ws}/export`, expect: ADMIN },

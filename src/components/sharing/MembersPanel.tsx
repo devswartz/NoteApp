@@ -1,14 +1,16 @@
 // Workspace members: invite by email with a role, change roles, remove people,
 // and manage pending invites (copy link, resend, revoke). Owner: Collaboration & Access.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Copy, LogOut, Mail, RotateCw, Trash2, UserMinus, UsersRound, X } from 'lucide-react';
-import { del, patch, post, unifiedApi } from '../../api.ts';
+import { ApiError, del, patch, post, REAUTH_RESUME_KEY, unifiedApi } from '../../api.ts';
 import { errorToast, toast, useStore, useUnified } from '../../store.ts';
 import { Avatar, Dropdown, MenuItem, MenuLabel } from '../ui.tsx';
 import { confirmDialog, promptDialog } from '../shell/dialogs.tsx';
-import { leaveWorkspace } from '../../pages/settings/WorkspacesNav.tsx';
+import { leaveWorkspace, newWorkspace } from '../../pages/settings/WorkspacesNav.tsx';
+import { loadMembers } from '../../store/workspace.ts';
 import type { GrantRole, Role } from '../../../shared/types.ts';
+import { t } from '../../i18n/index.ts';
 import './sharing.css';
 
 export const ROLE_HELP: Record<Role, string> = {
@@ -23,6 +25,19 @@ interface InviteResult {
   emailed: boolean;
   inviteUrl?: string;
 }
+
+/**
+ * Errors of membership changes (docs/design/core-org-authority.md: 409 with a code and a sentence, 412 "changed by
+ * someone else", 503 "unavailable, try again"): the server's sentence, and after a conflict a fresh list.
+ */
+function changeFailed(e: unknown) {
+  if (e instanceof ApiError && e.code === 'reauth_required' && e.message.startsWith('Signing you in again')) return; // the page is leaving
+  errorToast(e);
+  if (e instanceof ApiError && (e.status === 409 || e.status === 412 || e.status === 404)) void loadMembers().catch(() => {});
+}
+
+/** A member route's id: the user id, or `sub:<sub>` for someone known only to the identity core (no Notivelo account yet). */
+const memberKey = (m: { id: string | null; sub?: string | null }) => m.id ?? `sub:${m.sub ?? ''}`;
 
 async function copy(text: string) {
   try {
@@ -50,8 +65,26 @@ export function MembersPanel() {
   const manageable = tree?.workspaces.find((w) => w.id === ws?.id)?.notebooks.filter((n) => n.myRole === 'manage') ?? [];
   const [teamIds, setTeamIds] = useState<string[]>([]);
   const [give, setGive] = useState<{ id: string; role: GrantRole }[]>([]);
+  const meta = useStore((s) => s.membersMeta);
+  // Back from a re-authorisation at the core (401 reauth_required): say so once.
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem(REAUTH_RESUME_KEY)) {
+        window.sessionStorage.removeItem(REAUTH_RESUME_KEY);
+        toast(t('members.reauthDone'));
+      }
+    } catch {
+      /* no sessionStorage */
+    }
+  }, []);
   if (!ws) return null;
   const isAdmin = ws.role === 'owner' || ws.role === 'admin';
+  const isOwner = ws.role === 'owner';
+  // Core authority (Q7): only owners make, unmake or remove admins and owners; the core decides the same way.
+  const coreRules = meta.coreWrites;
+  // Only with core writes: a mapped personal workspace can have extra members while Notivelo governs (local/shadow).
+  const personal = coreRules && (meta.kind ?? ws.kind) === 'personal';
+  const canChange = (r: Role) => (coreRules ? isOwner || (r !== 'admin' && r !== 'owner') : r !== 'owner' || isOwner);
   const nameOf = (id?: string | null) => members.find((m) => m.id === id)?.name;
 
   const reportInvite = (to: string, r: InviteResult) => {
@@ -66,7 +99,15 @@ export function MembersPanel() {
   return (
     <section className="card">
       <h2>Members</h2>
-      {isAdmin && (
+      {isAdmin && personal && (
+        <div className="row gap-8 wrap">
+          <p className="muted small grow">{t('members.personalNote')}</p>
+          <button type="button" className="btn btn-secondary" onClick={() => void newWorkspace(navigate)}>
+            <UsersRound size={15} /> {t('members.createTeamWorkspace')}
+          </button>
+        </div>
+      )}
+      {isAdmin && !personal && (
         <form
           className="row gap-8 wrap invite-form"
           onSubmit={(e) => {
@@ -83,7 +124,7 @@ export function MembersPanel() {
                 setTeamIds([]);
                 setGive([]);
               })
-              .catch(errorToast)
+              .catch(changeFailed)
               .finally(() => setBusy(false));
           }}
         >
@@ -104,8 +145,8 @@ export function MembersPanel() {
           <select className="input" aria-label="Role" title={ROLE_HELP[role]} value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="member">Member</option>
             <option value="viewer">Viewer</option>
-            <option value="admin">Admin</option>
-            {ws.role === 'owner' && <option value="owner">Owner</option>}
+            {(!coreRules || isOwner) && <option value="admin">Admin</option>}
+            {isOwner && !coreRules && <option value="owner">Owner</option>}
           </select>
           <button className="btn btn-primary" disabled={busy}>
             {busy ? 'Inviting…' : 'Invite'}
@@ -182,7 +223,8 @@ export function MembersPanel() {
           )}
         </form>
       )}
-      {isAdmin && <p className="muted small">{ROLE_HELP[role]}.</p>}
+      {isAdmin && !personal && <p className="muted small">{ROLE_HELP[role]}.</p>}
+      {isAdmin && meta.invitesUnavailable && <p className="muted small">{t('members.invitesUnavailable')}</p>}
       {lastLink && (
         <div className="invite-link">
           <span className="muted small">Invite link for {lastLink.email}:</span>
@@ -195,25 +237,27 @@ export function MembersPanel() {
 
       <div className="member-list">
         {members.map((m) => (
-          <div key={m.id} className="member-row">
+          <div key={memberKey(m)} className="member-row">
             <Avatar user={m} size={32} />
             <div className="grow">
               <div>
                 {m.name} {m.id === user.id && <span className="muted">(you)</span>}
               </div>
-              <div className="muted small">{m.email}</div>
+              <div className="muted small">{m.email ?? (m.id ? '' : t('members.notJoinedYet'))}</div>
             </div>
-            {isAdmin && m.id !== user.id && (m.role !== 'owner' || ws.role === 'owner') ? (
+            {isAdmin && m.id !== user.id && canChange(m.role) ? (
               <select
                 className="input input-sm"
                 aria-label={`Role for ${m.name}`}
                 value={m.role}
-                onChange={(e) => patch(`/workspaces/${ws.id}/members/${m.id}`, { role: e.target.value }).catch(errorToast)}
+                onChange={(e) => patch(`/workspaces/${ws.id}/members/${memberKey(m)}`, { role: e.target.value }).catch(changeFailed)}
               >
-                <option value="owner" disabled={ws.role !== 'owner'}>
+                <option value="owner" disabled={!isOwner}>
                   Owner
                 </option>
-                <option value="admin">Admin</option>
+                <option value="admin" disabled={coreRules && !isOwner}>
+                  Admin
+                </option>
                 <option value="member">Member</option>
                 <option value="viewer">Viewer</option>
               </select>
@@ -222,7 +266,7 @@ export function MembersPanel() {
                 {m.role}
               </span>
             )}
-            {((isAdmin && m.id !== user.id && (m.role !== 'owner' || ws.role === 'owner')) || m.id === user.id) && (
+            {((isAdmin && m.id !== user.id && canChange(m.role)) || (m.id === user.id && !personal)) && (
               <button
                 className="btn-ghost icon-btn"
                 title={m.id === user.id ? 'Leave workspace' : 'Remove member'}
@@ -236,7 +280,7 @@ export function MembersPanel() {
                     danger: true,
                   });
                   if (!ok) return;
-                  void del(`/workspaces/${ws.id}/members/${m.id}`).catch(errorToast);
+                  void del(`/workspaces/${ws.id}/members/${memberKey(m)}`).catch(changeFailed);
                 }}
               >
                 {m.id === user.id ? <LogOut size={16} /> : <UserMinus size={16} />}
@@ -267,7 +311,7 @@ export function MembersPanel() {
                 onClick={() =>
                   post<InviteResult>(`/workspaces/${ws.id}/invites/${encodeURIComponent(i.email)}/resend`)
                     .then((r) => reportInvite(i.email, r))
-                    .catch(errorToast)
+                    .catch(changeFailed)
                 }
               >
                 <RotateCw size={16} />
@@ -276,7 +320,7 @@ export function MembersPanel() {
                 className="btn-ghost icon-btn"
                 title="Revoke invite"
                 aria-label={`Revoke invite to ${i.email}`}
-                onClick={() => del(`/workspaces/${ws.id}/invites/${encodeURIComponent(i.email)}`).catch(errorToast)}
+                onClick={() => del(`/workspaces/${ws.id}/invites/${encodeURIComponent(i.email)}`).catch(changeFailed)}
               >
                 <Trash2 size={16} />
               </button>

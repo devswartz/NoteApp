@@ -43,6 +43,11 @@ COPY --chown=1000:1000 server ./server
 COPY --chown=1000:1000 shared ./shared
 # The Postgres cutover tool (docs/design/postgres-cutover-runbook.md): node scripts/pg-cutover/cutover.mjs <command>
 COPY --chown=1000:1000 scripts/pg-cutover ./scripts/pg-cutover
+# The identity-core cutover tools (docs/design/core-org-authority.md runbook, docs/design/core-org-import.md):
+#   node --import tsx scripts/core-import/cli.ts <export|summary|import|load-mapping|diff|restore-mapping> …
+#   node scripts/core-key-gen.mjs <key path> [--print-public]   (the notivelo-core private_key_jwt key)
+COPY --chown=1000:1000 scripts/core-import ./scripts/core-import
+COPY --chown=1000:1000 scripts/core-key-gen.mjs ./scripts/core-key-gen.mjs
 
 # The base image's `node` user is UID/GID 1000.
 RUN mkdir -p /data/files && chown -R 1000:1000 /data

@@ -190,7 +190,11 @@ const timeOrNull = (v: unknown) => (typeof v === 'string' && /^\d{2}:\d{2}$/.tes
  *   - size: the route caps the body (100 MB) and admits one import at a time, rate limited per user and
  *     server-wide (server/ratelimit.ts); readZip caps the unpacked total (300 MB) and each entry
  */
-export async function importWorkspace(zip: Buffer, userId: string): Promise<{ workspaceId: string; name: string }> {
+/**
+ * `newWorkspaceId` (core-first writes, docs/design/core-org-authority.md): called once the archive is valid, with the
+ * new workspace's name; it creates the core org and returns its id, which the workspace then gets.
+ */
+export async function importWorkspace(zip: Buffer, userId: string, newWorkspaceId?: (name: string) => Promise<string>): Promise<{ workspaceId: string; name: string }> {
   let entries: ZipEntry[];
   try {
     entries = await readZip(zip, { maxTotal: MAX_UNPACKED_BYTES });
@@ -231,8 +235,8 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
   };
   const mapped = (old: unknown) => (typeof old === 'string' ? (map.get(old) ?? null) : null);
   const ts = now();
-  const workspaceId = newId();
   const name = `${text(m.workspace?.name, 90, 'Workspace') || 'Workspace'} (imported)`;
+  const workspaceId = newWorkspaceId ? await newWorkspaceId(name) : newId();
 
   // Attachments: only those listed in the manifest with their bytes present, each under a fresh id.
   const fileUrl = new Map<string, string>(); // old id → new "/uploads/<id><ext>"

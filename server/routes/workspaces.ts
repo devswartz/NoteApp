@@ -43,8 +43,14 @@ import {
   upsertInvite,
 } from '../workspaces.ts';
 import { HttpError, ROLES, h, param, str } from '../http.ts';
+import { membershipEndedEffects, removeMembershipRows } from '../identity/membershipEnded.ts';
+import { workspaceAuthority } from '../identity/authority.ts';
+import { roleFromCore } from '../identity/coreDirectory.ts';
+import * as authorityRepo from '../data/coreAuthority/repo.ts';
+import { coreWritesActive } from '../identity/authority.ts';
+import * as core from './workspacesCore.ts';
 import { isIconColor, isWorkspaceIcon } from '../../shared/workspaceIcons.ts';
-import type { InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
+import type { CoreOnlyMember, InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
 
 export const workspaceRoutes = Router();
 /** Routes that work without a token (the invite landing page). */
@@ -58,7 +64,14 @@ workspaceRoutes.get(
     withAccountScope(req.user.id, async (db) => {
       // isDefault (unified workspaces): where new notebooks and standalone tasks land. Old clients ignore it.
       const def = await repo.defaultWorkspaceOf(db, req.user.id);
-      return ((await repo.myWorkspaceRows(db, req.user.id)) as Workspace[]).map((w) => ({ ...w, isDefault: w.id === def }));
+      const rows = (await repo.myWorkspaceRows(db, req.user.id)) as Workspace[];
+      // Native apps writing to the core directly (ADR-081): the core org id, its version and the kind, when mapped.
+      const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, rows.map((w) => w.id))).map((m) => [m.workspace_id, m]));
+      return rows.map((w) => {
+        const m = maps.get(w.id);
+        const org = m ? { orgId: m.org_id, orgVersion: m.org_version === null ? null : Number(m.org_version), kind: (m.kind === 'personal' ? 'personal' : 'team') as 'team' | 'personal' } : {};
+        return { ...w, isDefault: w.id === def, ...org };
+      });
     }),
   ),
 );
@@ -85,6 +98,7 @@ workspaceRoutes.post(
   h(async (req) => {
     const name = str(req.body.name, 'Name', 100);
     const icon = iconFields(req.body ?? {});
+    if (coreWritesActive()) return core.createWorkspace(req, name, icon); // POST /v1/orgs first (docs/design/core-org-authority.md)
     const id = await withAccountScope(req.user.id, (db) =>
       inTx(db, async (tx) => {
         const id = await createWorkspace(req.user.id, name, false, tx);
@@ -100,6 +114,12 @@ workspaceRoutes.patch(
   '/workspaces/:id',
   h((req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const icon = iconFields(body);
+      const name = body.name !== undefined || !Object.keys(icon).length ? str(body.name, 'Name', 100) : undefined;
+      return core.renameWorkspace(req, wsId, name, icon);
+    }
     return withOrgScope(wsId, async (db) => {
       await requireRole(db, wsId, req.user.id, 'admin'); // owners and admins only (name, icon and colour alike)
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -119,6 +139,7 @@ workspaceRoutes.delete(
   '/workspaces/:id',
   h((req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.deleteWorkspace(req, wsId); // 409 manage_at_core (Q9)
     return withOrgScope(wsId, async (db) => {
       await requireRole(db, wsId, req.user.id, 'owner');
       // One transaction: the same reads and the delete ran as one uninterrupted run before.
@@ -144,9 +165,26 @@ workspaceRoutes.get(
     const wsId = param(req, 'id');
     return withOrgScope(wsId, async (db) => {
       const role = await requireRole(db, wsId, req.user.id, 'viewer');
-      const members = (await repo.membersOf(db, wsId)) as Member[];
-      const invites = role === 'owner' || role === 'admin' ? ((await repo.invitesOf(db, wsId)) as PendingInvite[]) : [];
-      return { members, invites };
+      // sub and membershipVersion (additive): native apps write memberships at the core directly (ADR-081, If-Match).
+      const members = (await repo.membersOf(db, wsId)).map(({ membershipVersion, sub, ...m }) => ({ ...m, sub: sub ?? null, membershipVersion: membershipVersion === null || membershipVersion === undefined ? null : Number(membershipVersion) })) as Member[];
+      const manager = role === 'owner' || role === 'admin';
+      const writes = coreWritesActive();
+      const invites = manager && !writes ? ((await repo.invitesOf(db, wsId)) as PendingInvite[]) : [];
+      const map = workspaceAuthority() !== 'local' ? await authorityRepo.orgMapOfWorkspace(db, wsId) : undefined;
+      // Core authority (Q13): core members who never signed in to Notivelo, by display name; id and email null.
+      if (workspaceAuthority() === 'core' && map)
+        for (const c of await authorityRepo.coreOnlyMembers(db, map.org_id))
+          (members as unknown as CoreOnlyMember[]).push({ id: null, email: null, name: c.display_name || 'Member', displayName: c.display_name ?? null, color: '#9ca3af', role: roleFromCore(c.org_role), coreOnly: true, sub: c.sub, membershipVersion: c.membership_version === null ? null : Number(c.membership_version) });
+      return { members, invites, role, map: map ? { orgId: map.org_id, kind: map.kind === 'personal' ? 'personal' : 'team' } : null };
+    }).then(async ({ members, invites, role, map }) => {
+      // Core-first writes: pending invitations live at the core (owners and admins; read through, not cached).
+      const extra: { invites: PendingInvite[]; invitesUnavailable?: boolean } = { invites };
+      if (coreWritesActive() && (role === 'owner' || role === 'admin')) {
+        const p = await core.pendingInvites(req, wsId);
+        extra.invites = p.invites;
+        if (p.unavailable) extra.invitesUnavailable = true;
+      }
+      return { members, ...extra, ...(map ? { orgId: map.orgId, kind: map.kind, coreWrites: coreWritesActive() } : {}) };
     });
   }),
 );
@@ -158,6 +196,7 @@ workspaceRoutes.post(
   '/workspaces/:id/members',
   h(async (req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.invite(req, wsId, (db) => inviteGrants(db, wsId, req.user.id, req.body)); // the core invites and emails
     const step = await withOrgScope(wsId, async (db) => {
       const myRole = await requireRole(db, wsId, req.user.id, 'admin');
       await locks.assertWorkspaceMayGrow(db, wsId); // a locked page in a one-person space would become visible to the newcomer
@@ -201,6 +240,7 @@ workspaceRoutes.post(
   '/workspaces/:id/invites/:email/resend',
   h(async (req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.resendInvite(req, wsId); // DELETE + POST at the core (Q3)
     const email = param(req, 'email').toLowerCase();
     const { invRole, wsName, inviterName } = await withOrgScope(wsId, async (db) => {
       await requireRole(db, wsId, req.user.id, 'admin');
@@ -222,6 +262,7 @@ publicWorkspaceRoutes.get(
   h(async (req) => {
     const token = param(req, 'token');
     const inv = await findInvite(token);
+    if (inv && coreWritesActive()) core.legacyInviteGone(); // "check your email for the new invitation"
     if (inv) {
       const { expiresAt: _e, ...info } = inv;
       return info;
@@ -248,6 +289,7 @@ workspaceRoutes.post(
     const token = param(req, 'token');
     const inv = await findInvite(token);
     if (!inv) return acceptPageInvite(req.user.id, req.user.email, token);
+    if (coreWritesActive()) core.legacyInviteGone();
     if (inv.expired) throw new HttpError(410, 'This invite has expired. Ask for a new one.');
     if (req.user.email.toLowerCase() !== inv.email.toLowerCase())
       throw new HttpError(403, `This invite was sent to ${inv.email}. Sign in with that email address to accept it.`);
@@ -296,6 +338,7 @@ workspaceRoutes.patch(
   '/workspaces/:id/members/:userId',
   h(async (req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.changeRole(req, wsId); // PATCH at the core, If-Match membership_version
     const target = param(req, 'userId');
     await withOrgScope(wsId, async (db) => {
       const myRole = await requireRole(db, wsId, req.user.id, 'admin');
@@ -306,6 +349,9 @@ workspaceRoutes.patch(
         const current = await roleIn(tx, wsId, target);
         if (!current) throw new HttpError(404, 'Member not found');
         if ((role === 'owner' || current === 'owner') && myRole !== 'owner') throw new HttpError(403, 'Only owners can change owners');
+        // Core authority (owner decision Q7, core §4.1): only owners promote to or demote from admin (and owner).
+        if (workspaceAuthority() === 'core' && (role === 'admin' || current === 'admin') && role !== current && myRole !== 'owner')
+          throw new HttpError(403, 'Only owners can make or unmake admins', 'forbidden_role');
         if (current === 'owner' && role !== 'owner' && (await repo.ownerCount(tx, wsId)) === 1) throw new HttpError(400, 'A workspace needs at least one owner');
         await repo.setMemberRole(tx, wsId, target, role);
       });
@@ -321,6 +367,7 @@ workspaceRoutes.delete(
   '/workspaces/:id/members/:userId',
   h(async (req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.removeMember(req, wsId); // DELETE at the core (members/{sub} or members/me)
     const target = param(req, 'userId');
     const self = target === req.user.id;
     await withOrgScope(wsId, async (db) => {
@@ -331,15 +378,10 @@ workspaceRoutes.delete(
         if (!current) throw new HttpError(404, 'Member not found');
         if (current === 'owner' && !self && myRole !== 'owner') throw new HttpError(403, 'Only owners can remove owners');
         if (current === 'owner' && (await repo.ownerCount(tx, wsId)) === 1) throw new HttpError(400, 'A workspace needs at least one owner');
-        await repo.removeMemberRows(tx, wsId, target);
-        await grants.memberLeft(tx, wsId, target); // their grants there go; notebooks nobody left can manage go to owners and admins
-        await repo.removeMemberPageShares(tx, wsId, target);
+        await removeMembershipRows(tx, wsId, target); // the one removal (server/identity/membershipEnded.ts)
       });
     });
-    publish({ type: 'shared-pages' }, { userIds: [target] });
-    accessChanged(); // drop them from pages they have open
-    publish({ type: 'members', workspaceId: wsId });
-    publish({ type: 'workspaces' }, { userIds: [target] });
+    membershipEndedEffects(wsId, target);
     return { ok: true };
   }),
 );
@@ -348,12 +390,24 @@ workspaceRoutes.delete(
   '/workspaces/:id/invites/:email',
   h((req) => {
     const wsId = param(req, 'id');
+    if (coreWritesActive()) return core.revokeInvite(req, wsId); // DELETE the core invitation
     return withOrgScope(wsId, async (db) => {
       await requireRole(db, wsId, req.user.id, 'admin');
       await repo.deleteInvite(db, wsId, param(req, 'email').toLowerCase());
       publish({ type: 'members', workspaceId: wsId });
       return { ok: true };
     });
+  }),
+);
+
+// Hand ownership to another member (core-first writes only: POST /v1/orgs/{org}/transfer-ownership). Several owners
+// are also possible with PATCH …/members/:userId {role: "owner"}.
+workspaceRoutes.post(
+  '/workspaces/:id/transfer-ownership',
+  h((req) => {
+    const wsId = param(req, 'id');
+    if (!coreWritesActive()) throw new HttpError(404, 'Not found');
+    return core.transferOwnership(req, wsId);
   }),
 );
 

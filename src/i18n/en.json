@@ -169,5 +169,13 @@
   "tasks.calendar.dropHint": "Drop a task here to clear its date.",
   "tasks.calendar.hintPointer": "Drag tasks between days to reschedule. Double-click a day to add a task.",
   "tasks.calendar.hintTouch": "Tap a day to add a task. Tap a task to change its date.",
-  "tasks.calendar.untitled": "Untitled"
+  "tasks.calendar.untitled": "Untitled",
+  "members.personalNote": "This is your personal workspace: it’s just for you. To work with others, create a team workspace and invite them there.",
+  "members.createTeamWorkspace": "Create a team workspace",
+  "members.invitesUnavailable": "Pending invitations can’t be shown right now.",
+  "account.deleteBlocked": "Hand these over first (you own them and others still use them; make another member an owner): {names}.",
+  "members.notJoinedYet": "No Notivelo account yet",
+  "members.reauthDone": "You’re signed in again. Please make that change once more.",
+  "workspaces.closeAtCoreTitle": "Close it on your organisation’s page",
+  "workspaces.closeAtCoreOpen": "Open page"
 }

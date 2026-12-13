@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.79
+
+### Changed
+- Server: the identity core can become the authority for workspaces, memberships and roles (flag `WORKSPACE_AUTHORITY`, default `local`: no change for users until it is switched). Adds migrations 039 and 040, the core webhook inbox, the cutover CLI, and ships the N1 import tool and the core key generator in the image.
+
 ## v1.5.78
 
 ### Changed

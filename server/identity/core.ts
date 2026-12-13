@@ -9,6 +9,8 @@ import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
+import { alert, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
+import { workspaceAuthority } from './authority.ts';
 
 export interface Discovery {
   issuer: string;
@@ -63,6 +65,7 @@ export function resetCoreCache() {
   keys = null;
   jwksInFlight = null;
   service = null;
+  resetServiceKeyCache();
 }
 
 // ── Backchannel (CORE_INTERNAL_URL) ──
@@ -125,7 +128,7 @@ interface CoreInit {
 }
 
 /** A server-to-core HTTP call: over the backchannel when CORE_INTERNAL_URL covers `url`, else fetch. */
-async function coreFetch(url: string, init: CoreInit = {}, timeoutMs = 10_000, issuer?: string): Promise<{ status: number; text: string }> {
+export async function coreFetch(url: string, init: CoreInit = {}, timeoutMs = 10_000, issuer?: string): Promise<{ status: number; text: string }> {
   const body = init.body === undefined ? undefined : String(init.body);
   const b = backchannelFor(url, issuer);
   if (b) return backchannelRequest(b, { method: init.method, headers: init.headers, body }, timeoutMs);
@@ -333,17 +336,108 @@ export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<s
   return serviceInFlight;
 }
 
-/** GET <coreApi><path> with the service token; one retry with a new token on 401. */
-async function coreApiGet(path: string): Promise<unknown> {
+/**
+ * The token for /v1: the notivelo-core key (private_key_jwt) when its file is readable, else the legacy
+ * client_secret_basic token of the web client (installs that never provisioned the key).
+ */
+export function apiToken(s: OidcSettings): Promise<string> {
+  // WORKSPACE_AUTHORITY=local keeps today's client_secret_basic token even once the key file is provisioned (the
+  // cutover installs it before the flag moves), so local stays exactly as before.
+  if (workspaceAuthority() === 'local' || !serviceKeyAvailable()) return serviceToken(s);
+  return serviceKeyToken(
+    s,
+    async () => (await getDiscovery(s)).token_endpoint,
+    async (url, body) => {
+      const r = await coreFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+      return { status: r.status, body: safeJson(r.text) };
+    },
+  );
+}
+
+function dropApiToken() {
+  service = null;
+  dropServiceKeyToken();
+}
+
+/** An answer from /v1 (any status; the caller decides). `body` is parsed JSON or null. */
+export interface CoreApiResponse {
+  status: number;
+  body: unknown;
+}
+
+/** The service-token write guard refused a request (never sent). */
+export class ServiceWriteRefused extends Error {}
+
+/**
+ * The one guard on writes with the notivelo-core SERVICE token (Church Platform's condition for core:orgs.write;
+ * docs/design/core-org-authority.md "Service token writes"): reads (GET) pass; the only write is `POST /v1/orgs`, and
+ * only with `owner_sub` equal to the acting user's sub. Anything else throws before a byte is sent. Temporary: removed
+ * when native creates move to the native user token (ADR-081).
+ */
+export function assertServiceTokenRequest(method: string, path: string, body: unknown, actorSub: string | null | undefined): void {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD') return;
+  if (m !== 'POST' || path.split('?')[0] !== '/orgs') throw new ServiceWriteRefused(`service token write refused: ${m} ${path.split('?')[0]} (only POST /orgs)`);
+  const owner = body && typeof body === 'object' ? (body as { owner_sub?: unknown }).owner_sub : undefined;
+  if (typeof owner !== 'string' || !owner) throw new ServiceWriteRefused('service token write refused: POST /orgs without owner_sub');
+  if (!actorSub || owner !== actorSub) throw new ServiceWriteRefused('service token write refused: owner_sub is not the acting user');
+}
+
+/**
+ * <method> <coreApi><path> with the service token. A 401 gets one new token and one retry; a second 401 fails closed
+ * (CoreError 401) and raises an alert. Network errors throw CoreError status 0. Writes pass assertServiceTokenRequest
+ * (`actorSub`: the acting user's sub) or throw ServiceWriteRefused unsent.
+ */
+export async function coreApiRequest(method: string, path: string, init: { body?: unknown; headers?: Record<string, string>; actorSub?: string | null } = {}): Promise<CoreApiResponse> {
+  assertServiceTokenRequest(method, path, init.body, init.actorSub);
   const s = oidcSettings();
-  if (!s) throw new CoreError('OIDC is not configured');
-  try {
-    return await getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
-  } catch (err) {
-    if (!(err instanceof CoreError) || err.status !== 401) throw err;
-    service = null;
-    return getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
+  if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
+  const send = async () => {
+    const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${await apiToken(s)}`, ...(init.headers ?? {}) };
+    if (init.body !== undefined) headers['content-type'] = 'application/json';
+    let r: { status: number; text: string };
+    try {
+      r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+    } catch (err) {
+      throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+    }
+    return { status: r.status, body: safeJson(r.text) };
+  };
+  let r = await send();
+  if (r.status !== 401) return r;
+  dropApiToken();
+  r = await send();
+  if (r.status === 401) {
+    dropApiToken();
+    alert('core_api_unauthorized', { path: path.split('?')[0] });
+    throw new CoreError(`core ${path.split('?')[0]} refused the service token (401)`, 401, r.body);
   }
+  return r;
+}
+
+/**
+ * <method> <coreApi><path> with a given bearer token (a user-bound /v1 token, ADR-080 option A). No retry here: the
+ * caller (server/identity/coreWrites.ts) decides what a 401 means. Network errors and timeouts throw CoreError status 0.
+ */
+export async function coreApiRequestWithToken(method: string, path: string, token: string, init: { body?: unknown; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<CoreApiResponse> {
+  const s = oidcSettings();
+  if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
+  const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${token}`, ...(init.headers ?? {}) };
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  let r: { status: number; text: string };
+  try {
+    r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) }, init.timeoutMs ?? 10_000);
+  } catch (err) {
+    throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+  }
+  return { status: r.status, body: safeJson(r.text) };
+}
+
+/** GET <coreApi><path>: the JSON body of a 2xx, else CoreError with the status (401 already retried once). */
+async function coreApiGet(path: string): Promise<unknown> {
+  const r = await coreApiRequest('GET', path);
+  if (r.status < 200 || r.status >= 300) throw new CoreError(`core ${path.split('?')[0]} returned ${r.status}`, r.status, r.body);
+  return r.body;
 }
 
 /** One row of GET /v1/memberships (contract §5). Only orgs where Notivelo is installed are listed. */

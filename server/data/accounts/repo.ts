@@ -117,8 +117,17 @@ export const makeOwner = (exec: Db, workspaceId: string, userId: string) =>
 
 export async function deleteInvitesOf(exec: Db, userId: string, email: string) {
   await run(exec, 'DELETE FROM workspace_invites WHERE invited_by = ? OR email = ?', [userId, email]);
-  await run(exec, 'DELETE FROM page_invites WHERE email = ?', [email]); // those they sent cascade
+  await deletePageInvitesTo(exec, email);
 }
+
+/** Single-page invites addressed to `email` (those they sent cascade). */
+export const deletePageInvitesTo = (exec: Db, email: string) => run(exec, 'DELETE FROM page_invites WHERE email = ?', [email]);
+
+/** Which of these workspaces are mapped to a core org (org_workspaces, docs/design/core-org-authority.md). */
+export const mappedWorkspaceIds = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
+  workspaceIds.length
+    ? column<string>(exec, `SELECT workspace_id FROM org_workspaces WHERE workspace_id IN (${marks(workspaceIds.length)})`, workspaceIds)
+    : Promise.resolve([]);
 
 export const clearAssignedBy = (exec: Db, userId: string) => run(exec, 'UPDATE tasks SET assigned_by = NULL WHERE assignee_id = ?', [userId]);
 
