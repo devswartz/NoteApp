@@ -145,7 +145,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
       }
       case 'accounts-receipt': {
         const files = many.get('receipt') ?? [];
-        if (!files.length) throw new UsageError('--receipt is required (the core's account import receipt; repeatable)');
+        if (!files.length) throw new UsageError('--receipt is required (the core account import receipt; repeatable)');
         const h = open(true);
         try {
           let ok = true;
