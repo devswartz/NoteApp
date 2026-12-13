@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.phone
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,7 +121,7 @@ fun PhoneShell(
             if (drawerOpen) {
                 var closing by remember { mutableStateOf(0f) }
                 Box(
-                    Modifier.fillMaxSize().background(p.bgOverlay).tappable { onDrawerChange(false) }.pointerInput(Unit) {
+                    Modifier.fillMaxSize().background(p.bgOverlay).tappable { onDrawerChange(false) }.testTag("drawer-scrim").pointerInput(Unit) {
                         detectHorizontalDragGestures(onDragStart = { closing = 0f }, onDragEnd = { closing = 0f }, onDragCancel = { closing = 0f }) { _, dx ->
                             closing += dx
                             if (closing < -48.dp.toPx()) {
@@ -172,9 +173,9 @@ private fun TopBar(
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(88.dp), contentAlignment = Alignment.CenterStart) {
                 if (back) {
-                    IconButton44(Ic.chevronLeft, 22, onBack)
+                    IconButton44(Ic.chevronLeft, 22, onBack, "phone-back")
                 } else {
-                    IconButton44(Ic.menu, 21, onMenu)
+                    IconButton44(Ic.menu, 21, onMenu, "phone-menu")
                 }
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -194,8 +195,8 @@ private fun TopBar(
 }
 
 @Composable
-private fun IconButton44(icon: Int, size: Int, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).tappable(onClick), contentAlignment = Alignment.Center) {
+private fun IconButton44(icon: Int, size: Int, onClick: () -> Unit, tag: String? = null) {
+    Box(Modifier.size(44.dp).tappable(onClick).then(if (tag != null) Modifier.testTag(tag) else Modifier), contentAlignment = Alignment.Center) {
         LIcon(icon, size.dp, pal().text2)
     }
 }

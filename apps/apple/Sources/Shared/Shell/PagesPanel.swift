@@ -70,6 +70,7 @@ struct PagesPanel: View {
                         Button { shell.newPage(in: section.id, session) } label: { Icon("file-plus", 15, p.text2.color).frame(width: 24, height: 24) }
                             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
                             .help(L10n.sidebarNewPage).accessibilityLabel(L10n.sidebarNewPage)
+                            .accessibilityIdentifier("page-add")
                     }
                 }
             }

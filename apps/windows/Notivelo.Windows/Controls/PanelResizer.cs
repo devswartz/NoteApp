@@ -25,7 +25,10 @@ internal sealed class PanelResizer : UserControl
 
     public PanelResizer(string name, string automationId, double min, double max, double reset, Func<double> get, Action<double, bool> set)
     {
-        _min = min; _max = max; _reset = reset; _get = get; _set = set;
+        _min = min; _max = max; _reset = reset; _get = get;
+        // the panel's width rides along in ItemStatus ("width=N", device-independent pixels) for the UI tests, as the web's aria-valuenow
+        _set = (w, keep) => { set(w, keep); AutomationProperties.SetItemStatus(this, "width=" + Math.Round(_get())); };
+        Loaded += (_, _) => AutomationProperties.SetItemStatus(this, "width=" + Math.Round(_get()));
         Width = 6;
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Stretch;

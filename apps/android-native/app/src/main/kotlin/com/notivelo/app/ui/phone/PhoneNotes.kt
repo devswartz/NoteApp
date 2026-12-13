@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.phone
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +120,7 @@ private fun NotebookRow(nb: Notebook, onlyMe: Boolean, onClick: () -> Unit) {
             .height(44.dp)
             .hairline(p.border)
             .tappable(onClick)
+            .testTag("notebook-${nb.id}")
             .padding(start = 12.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -137,7 +139,7 @@ private fun NotebookRow(nb: Notebook, onlyMe: Boolean, onClick: () -> Unit) {
 private fun BackLink(onClick: () -> Unit) {
     val p = pal()
     Row(
-        Modifier.height(36.dp).tappable(onClick),
+        Modifier.height(36.dp).tappable(onClick).testTag("phone-back-link"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -180,6 +182,7 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
             .height(44.dp)
             .hairline(p.border)
             .tappable { onClick(section) }
+            .testTag("section-row-${section.id}")
             .padding(start = (12 + 16 * depth).dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -204,7 +207,7 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Box(Modifier.size(width = 4.dp, height = 22.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(8.dp))
             WText(section.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            if (state.canEditNotebook(section.notebookId)) SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) })
+            if (state.canEditNotebook(section.notebookId)) SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) }, Modifier.testTag("page-add"))
         }
         Spacer(Modifier.height(18.dp))
         if (pages.isEmpty() && children.isEmpty()) {
@@ -264,6 +267,7 @@ private fun PageListRow(page: PageMeta, openTasks: Int, edited: String, onClick:
             .height(44.dp)
             .hairline(p.border)
             .tappable(onClick)
+            .testTag("page-row-${page.id}")
             .padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

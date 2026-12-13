@@ -7,3 +7,4 @@ Sources/macOS/Info.plist
 Sources/iOS/*.entitlements
 Sources/macOS/*.entitlements
 Frameworks/
+BDDFixtures/

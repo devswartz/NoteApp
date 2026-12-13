@@ -277,6 +277,8 @@ struct RibbonButton: View {
     var text: String?
     /// The words show only on very wide windows (the contextual group, the filter menus: `.rb-compact`).
     var wide = false
+    /// The accessibility identifier (UI tests, docs/testing/bdd.md section 7); never shown.
+    var id: String?
     let action: () -> Void
     @Environment(Shell.self) private var shell
     let theme = Theme.shared
@@ -310,6 +312,7 @@ struct RibbonButton: View {
         .opacity(enabled ? 1 : 0.4)
         .help(help ?? "")
         .accessibilityAddTraits(on ? .isSelected : [])
+        .optionalIdentifier(id)
         if let anchor {
             button.anchor(anchor, shell)
         } else {
@@ -573,8 +576,8 @@ struct NoteRibbon: View {
         }
         RibbonSeparator(m: m)
         RibbonGroup(label: "Lists", m: m) {
-            RibbonButton(icon: "list", m: m, help: "Bulleted list (⌘.)", enabled: on, pressed: list == "bulletList") { focus.run("toggleBulletList") }
-            RibbonButton(icon: "list-ordered", m: m, help: "Numbered list (⇧⌘7)", enabled: on, pressed: list == "orderedList") { focus.run("toggleOrderedList") }
+            RibbonButton(icon: "list", m: m, help: "Bulleted list (⌘.)", enabled: on, pressed: list == "bulletList", id: "ribbon-bulleted-list") { focus.run("toggleBulletList") }
+            RibbonButton(icon: "list-ordered", m: m, help: "Numbered list (⇧⌘7)", enabled: on, pressed: list == "orderedList", id: "ribbon-numbered-list") { focus.run("toggleOrderedList") }
             RibbonButton(icon: "list-indent-decrease", m: m, help: "Decrease indent" + ribbonKey(mac: "⇧Tab or ⌘[", pad: "⇧Tab"), enabled: on) { focus.run("outdent") }
             RibbonButton(icon: "list-indent-increase", m: m, help: "Increase indent" + ribbonKey(mac: "Tab or ⌘]", pad: "Tab"), enabled: on) { focus.run("indent") }
             HStack(spacing: 0) {
@@ -588,6 +591,7 @@ struct NoteRibbon: View {
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
                 .disabled(!on).opacity(on ? 1 : 0.4)
                 .help(L10n.ribbonTaskHelp + " (⌘1 or ⌘↩)")
+                .accessibilityIdentifier("ribbon-task")
                 // The Task menu (TaskMenu.swift): some of its items work without a box being edited (Select tasks, Show
                 // completed tasks, Open in Tasks), so the arrow stays on.
                 Button { shell.menu = .taskSplit } label: {
@@ -595,6 +599,7 @@ struct NoteRibbon: View {
                 }
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
                 .accessibilityLabel("Task menu")
+                .accessibilityIdentifier("ribbon-task-menu")
                 .help("Task menu")
                 .anchor("rb-task", shell)
             }
@@ -604,10 +609,10 @@ struct NoteRibbon: View {
         Group {
         RibbonGroup(label: "Insert", m: m) {
             if focus.table == nil {
-                RibbonButton(icon: "table", m: m, help: "Table", enabled: on, text: "Table") { focus.run("insertTable", ["rows": 3, "cols": 3, "header": true]) }
+                RibbonButton(icon: "table", m: m, help: "Table", enabled: on, text: "Table", id: "ribbon-table") { focus.run("insertTable", ["rows": 3, "cols": 3, "header": true]) }
             }
             // With no box being edited these still work: what was picked goes in a new box (`EditorFocus.addBox`).
-            RibbonButton(icon: "image-plus", m: m, help: "Image", enabled: on || focus.canAddBox) { MediaHub.shared.pick(.image, into: focus.box) }
+            RibbonButton(icon: "image-plus", m: m, help: "Image", enabled: on || focus.canAddBox, id: "ribbon-picture") { MediaHub.shared.pick(.image, into: focus.box) }
             RibbonButton(icon: "paperclip", m: m, help: "File attachment", enabled: on || focus.canAddBox) { MediaHub.shared.pick(.file, into: focus.box) }
             RibbonButton(icon: "link-2", m: m, help: "Link (⌘K)", enabled: on, pressed: focus.has(.link)) { focus.openLinkEditor() }
             RibbonButton(icon: "file-symlink", m: m, help: "Link to page", enabled: on) { focus.box?.startPageLink() }

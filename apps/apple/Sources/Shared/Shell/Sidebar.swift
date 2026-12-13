@@ -79,6 +79,7 @@ struct NotesPanel: View {
                 .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
                 .background(shell.menu == .notebookPicker ? p.bgPressed.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .help(L10n.sidebarSwitchNotebook)
+                .accessibilityIdentifier("notebook-picker")
                 .anchor("notebook-picker", shell)
                 .treeDnD(drag: nil, target: notebook.map { DropTarget.notebook($0.id) })
                 }
@@ -386,6 +387,8 @@ struct SectionNode: View {
             .treeRowFocus(focus, rowKey, label: section.name)
             .treeRowPress(drag: "section:" + section.id, label: section.name) { shell.menu = .section(section.id) }
             .onSecondaryClick { shell.menu = .section(section.id) }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("section-row-\(section.id)")
             .anchor("section:\(section.id)", shell)
             .dropRing(.section(section.id), shell)
             .treeDnD(drag: canEdit ? "section:\(section.id)" : nil, target: .section(section.id), zones: .sectionRow)
@@ -465,6 +468,8 @@ struct PageRowView: View {
         }
         #else
         rowBody
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("page-row-\(page.id)")
         #endif
     }
 

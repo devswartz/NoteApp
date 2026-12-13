@@ -127,13 +127,13 @@ final class SessionModel {
         preview = defaults.bool(forKey: "previewSignedIn")
         let url = defaults.bool(forKey: "useStaging") ? Self.staging : Self.production
         serverURL = url
-        core = preview ? Core(serverUrl: url) : Self.makeCore(url)
+        core = Bdd.on ? Bdd.makeCore() : preview ? Core(serverUrl: url) : Self.makeCore(url)
         if !preview {
             keepTokens()
             watchNetwork()
         }
         if preview {
-            user = User(id: "preview", email: "preview@notivelo", name: "Preview", color: "#3b82f6", emailVerified: true)
+            user = Bdd.on ? BddStore.shared.user : User(id: "preview", email: "preview@notivelo", name: "Preview", color: "#3b82f6", emailVerified: true)
             phase = .signedIn
         } else {
             restore()
@@ -656,7 +656,8 @@ final class SessionModel {
     /// `aside`: on a queue of its own instead of the serial one, for opening pages (never behind a sync or a slow server read).
     func call<T>(localFirst: Bool = false, aside: Bool = false, _ work: @escaping (Core) throws -> T,
                  then done: @escaping (Result<T, Error>) -> Void) {
-        guard !preview, phase == .signedIn, localFirst || !offlineRestore else {
+        // BDD mode: pages open live on the session's own offline core (local first, aside); every other call stays refused.
+        guard !preview || (Bdd.on && localFirst && aside), phase == .signedIn, localFirst || !offlineRestore else {
             done(.failure(CancellationError()))
             return
         }
@@ -807,7 +808,7 @@ final class SessionModel {
 
     /// Whether only you can open the notebook (the lock icon).
     func onlyMe(notebook id: String) -> Bool {
-        if preview { return LookData.tree.notebooks.first { $0.id == id }?.visibility == "private" }
+        if preview { return shownTree?.notebooks.first { $0.id == id }?.visibility == "private" }
         guard let ws = notebookWorkspace[id] else { return false }
         return workspaceTrees.first { $0.workspace.id == ws }?.onlyMe.contains(id) ?? false
     }
@@ -1152,6 +1153,10 @@ final class SessionModel {
     /// Tick or untick: shown at once, sent to the server, then the list is fetched again.
     func setDone(_ task: CoreTask, _ done: Bool) {
         let id = task.id
+        if Bdd.on {
+            BddStore.shared.setDone(id, done)
+            return
+        }
         pendingDone[id] = done
         call(localFirst: true, { try $0.setTaskDone(taskId: id, done: done) }) { result in
             switch result {

@@ -8,6 +8,8 @@ name: Licences
 # The apps' own package managers are checked where they are built: scripts/notices.mjs runs in the Apple (SwiftPM),
 # Windows (NuGet) and Android (Gradle) jobs, writes the third-party notices the app ships and fails on a bad licence.
 # The web's npm packages are checked in ci.yml (npm run licences).
+#   bdd-lint     the shared BDD scenarios (features/, docs/testing/bdd.md): every step matches exactly one vocabulary phrase,
+#                the tag rules hold, and the BDD kit's own tests pass. Seconds, no app (the scenarios themselves run in bdd.yml).
 on:
   push:
     branches: ['rewrite/**', 'main']
@@ -21,6 +23,11 @@ on:
       - 'scripts/i18n-native.mjs'
       - 'scripts/licence-policy.json'
       - '.github/workflows/licences.yml'
+      - 'features/**'
+      - 'scripts/bdd/**'
+      - 'tests/bdd-kit/**'
+      - 'tests/bdd/**'
+      - 'package-lock.json'
   pull_request:
   workflow_dispatch:
 
@@ -52,3 +59,19 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/i18n-native.mjs check
+
+  bdd-lint:
+    name: BDD lint (scenarios + kit tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: BDD kit packages (only these, not the whole app)
+        run: bash scripts/bdd/ci-deps.sh .
+      - name: Lint the scenarios
+        run: node scripts/bdd/lint.mjs
+      - name: BDD kit tests
+        run: node --test "tests/bdd-kit/*.test.mjs"

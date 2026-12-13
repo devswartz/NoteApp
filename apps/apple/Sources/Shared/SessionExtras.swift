@@ -88,6 +88,10 @@ extension SessionModel {
 
     /// Unlock the locked pages with the password; `done` gets nil, or what went wrong.
     func unlock(password: String, done: @escaping (String?) -> Void) {
+        if Bdd.on {
+            if BddStore.shared.unlock(password) { locksOpen = true; done(nil) } else { done("Wrong password.") }
+            return
+        }
         call({ try $0.unlockLockedNotes(password: password) }) { result in
             switch result {
             case .success:

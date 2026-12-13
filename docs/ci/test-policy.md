@@ -17,7 +17,8 @@ Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight
      - **store releases**: `scripts/release.sh --store` → `release.yml` (`store=true`) → `apple-release.yml` with `submit=true`
        (App Store + Mac App Store). Its `checks` job (the reusable `apple-checks.yml`, the same suite as `apple-native.yml`'s
        `checks`) runs first, and `build` (archive, upload, then submit) needs it.
-     - **Windows Store package** built here: `windows.yml` with `store_package=true`; `windows-store` needs `windows-uitest`.
+     - **Windows Store package** built here: `windows.yml` with `store_package=true`; `windows-store` needs `windows-uitest` and `bdd`
+       (the Windows BDD scenarios through `bdd.yml`).
 - The commit tags **`[checks]`, `[looks]` and `[uitests]` are removed**: they start nothing. Slow suites are dispatch only
   (below). The last run of a batch is a plain `[testflight]` run (it was `[checks] [testflight]`); to check a batch, dispatch
   the slow suites before or after it.
@@ -45,7 +46,8 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 | `windows.yml` | `windows` (x64 self-hosted / arm64 hosted: build, unit tests, portable, MSIX) | runs | runs (it is a push) | runs (not with `store_package`/`store_shots`) | – |
 | | `windows-installer` (installers, test-signed MSIX, smoke test) | runs | as `windows` | as `windows` | – |
 | | `windows-uitest` (FlaUI UI tests + LookShots, hosted) | never | **never** (was: always) | if `run_ui_tests` (default on) | always with `store_package=true` |
-| | `windows-store` (Store-submission package) | never | never | `store_package=true` only | `needs: windows-uitest`: not built unless the UI tests passed |
+| | `bdd` (calls `bdd.yml`, platforms `windows`) | never | never | `store_package=true` only | gate of `windows-store` |
+| | `windows-store` (Store-submission package) | never | never | `store_package=true` only | `needs: [windows-uitest, bdd]`: not built unless the UI tests and the BDD scenarios passed |
 | | `windows-store-shots` (Store screenshots) | never | never | `store_shots=true` only (a deliverable, not a test) | – |
 | `android-native.yml` | `android`: build, JVM unit tests, notices/licence check | runs | runs | runs | – |
 | | `android` steps: Paparazzi look shots + side-by-sides | skipped | **skipped** (was: always) | if `run_ui_tests` (default on) | – |
@@ -114,13 +116,14 @@ whose file differs, the branch's version is what runs. Run one Apple run at a ti
 
 ## Hook for BDD (`.github/workflows/bdd.yml`)
 
-A reusable `bdd.yml` (`on: workflow_call`) is planned (docs/testing/bdd.md §12). Its release gates are:
+`bdd.yml` (`workflow_dispatch` + `workflow_call`, docs/testing/bdd.md §12) exists; run it on demand with
+`gh workflow run bdd.yml --ref <branch> [-f platforms=windows] [-f suite=smoke]`. Its release gates:
 
 - `release.yml` (`main`): a `bdd` job next to `e2e` (both `needs: plan`; `release.yml` calls `e2e.yml` and `bdd.yml`
   separately), and `promote`'s `needs: [plan, e2e, bdd]`.
 - `apple-release.yml` (`main`, store releases): a `bdd` job (Apple platforms, same `if:` as `checks`) and `build`'s
   `needs: [source, checks, bdd]` with the same success condition (comment at `build`).
-- `windows.yml` (`rewrite/native`): `windows-store`'s `needs: [windows-uitest, bdd]` (comment at `windows-store`).
+- `windows.yml` (`rewrite/native`): **done**: job `bdd` (calls `bdd.yml` with `platforms: windows` on `store_package=true`) and `windows-store`'s `needs: [windows-uitest, bdd]`.
 - `android-native.yml`: the future store job (comment at the end of the file).
 
 `apple-native.yml` gets at most a dispatch-only `bdd` job (same `if:` as `checks`) in `apple`'s ordering `needs`; it is not a

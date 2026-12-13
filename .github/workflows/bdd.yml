@@ -1,0 +1,632 @@
+name: BDD
+
+# Shared BDD scenarios (features/*.feature) on web, Windows, Mac, iPad and Android: docs/testing/bdd.md, section 12.
+# On demand (Actions -> BDD -> Run workflow) or called by a release workflow (workflow_call). Never on push or pull request:
+# slow suites run only on demand or on releases (docs/ci/test-policy.md). All jobs are GitHub-hosted.
+#
+# Each platform job checks out the app (web_ref / native_ref) and, into .bdd/, the scenarios and the BDD kit (features_ref),
+# generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
+# bdd-<platform> whatever happened. Only the summary job decides pass or fail (scripts/bdd/summary.mjs): a failed scenario,
+# a failed existing UI suite (ui_suites) or a platform without results fails it; pending, known gap, n/a and flaky never do.
+#
+# Drivers (phase 2): web = Playwright against the Node server (tests/bdd/web, server/routes/bddFixture.ts on main);
+#   windows = FlaUI (apps/windows/Notivelo.Windows.UiTests/Bdd); apple = XCUITest targets NotiveloBddTests (iPad) and
+#   NotiveloMacBddTests (Mac); android = Compose UI tests on the emulator (apps/android-native/scripts/bdd-android.sh).
+# Steps a driver doesn't define yet, and scenarios tagged @pending-<platform>, report pending.
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        type: choice
+        options: [all, web, windows, apple, android]
+        default: all
+      suite:
+        type: choice
+        options: [smoke, all]
+        default: all
+      ui_suites:
+        type: boolean
+        default: false
+        description: "Also run the platform's existing slow UI suite in the same job (FlaUI, emulator, XCUITest, Playwright e2e)"
+      web_ref:
+        type: string
+        default: main
+        description: 'Web app ref (main has the web app; rewrite/native has an old fork of it)'
+      native_ref:
+        type: string
+        default: ''
+        description: "Native apps ref ('' = the ref this run was started on)"
+      features_ref:
+        type: string
+        default: ''
+        description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
+  workflow_call:
+    inputs:
+      platforms:
+        type: string
+        default: all # 'all' or a list such as 'web,windows,apple'
+      suite:
+        type: string
+        default: all
+      ui_suites:
+        type: boolean
+        default: true # releases run the full set
+      web_ref:
+        type: string
+        required: true
+      native_ref:
+        type: string
+        required: true
+      features_ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  # Inputs are empty on any other event; these fall back to the defaults above.
+  PLATFORMS: ${{ inputs.platforms || 'all' }}
+  BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
+  WEB_REF: ${{ inputs.web_ref || 'main' }}
+  NATIVE_REF: ${{ inputs.native_ref || github.sha }}
+  FEATURES_REF: ${{ inputs.features_ref || inputs.native_ref || github.sha }}
+  UI_SUITES: ${{ inputs.ui_suites && 'true' || 'false' }}
+  BDD_OUT: ${{ github.workspace }}/bdd-out
+  # The same toolchain and generators as windows.yml, android-native.yml and rust.yml.
+  RUST_TOOLCHAIN: '1.99.1'
+  UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  web:
+    name: web (Playwright)
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.WEB_REF }}
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            tests/bdd/web/
+            package-lock.json
+      - id: ref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+      - run: npm ci
+
+      # main gets its own driver (tests/bdd/web/steps.ts, world, fixture) and playwright.bdd.config.ts in phase 2.
+      # Until then the minimal phase-1 runtime and config come from the kit.
+      - name: BDD runtime and Playwright config
+        run: |
+          mkdir -p tests/bdd/web
+          for f in runtime.ts steps.ts; do
+            [ -f "tests/bdd/web/$f" ] || cp ".bdd/tests/bdd/web/$f" tests/bdd/web/
+          done
+          if [ -f playwright.bdd.config.ts ]; then
+            echo "PW_CONFIG=playwright.bdd.config.ts" >> "$GITHUB_ENV"
+          else
+            cp .bdd/tests/bdd/web/playwright.bdd.config.ts tests/bdd/web/
+            echo "PW_CONFIG=tests/bdd/web/playwright.bdd.config.ts" >> "$GITHUB_ENV"
+          fi
+      - name: Generate the scenarios
+        run: node .bdd/scripts/bdd/gen.mjs --platform web --out tests/bdd/web/.gen --features .bdd/features --tags "$BDD_TAGS"
+      - name: Chromium
+        run: npx playwright install --with-deps chromium
+      - name: BDD scenarios
+        run: npx playwright test -c "$PW_CONFIG"
+      - name: Existing e2e suite (ui_suites)
+        if: ${{ !cancelled() && env.UI_SUITES == 'true' }}
+        run: |
+          npx playwright test || { mkdir -p "$BDD_OUT/web"; echo "Playwright e2e suite failed (see the web job log)" > "$BDD_OUT/web/ui-suite-failed.txt"; exit 1; }
+      - name: Note a setup failure
+        if: failure()
+        run: bash .bdd/scripts/bdd/ci-setup-failed.sh web || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-web
+          path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows:
+    name: windows (FlaUI)
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
+    runs-on: windows-latest
+    timeout-minutes: 75
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    env:
+      NV_TARGETS: x86_64-pc-windows-msvc
+      NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
+      # the sample data the app (NOTIVELO_SOURCE=bdd) and the steps load (docs/testing/bdd.md section 6)
+      NV_BDD_FIXTURES: ${{ github.workspace }}\.bdd\features\fixtures
+      UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
+      LOOK_SHOTS: ${{ github.workspace }}\look-shots
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.NATIVE_REF }}
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            package-lock.json
+      - id: ref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+
+      # The app build, as windows.yml windows-uitest.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-uitest
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+      - name: Build nv_core.dll (x64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+      - name: Restore
+        run: dotnet restore apps/windows/Notivelo.Windows.sln
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+      - name: Build the app (x64 Release, unpackaged)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
+          -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
+
+      # The hosted runner desktop is 1024x768; BDD windows are 1440x900. Never fails the job.
+      - name: Raise the display resolution
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution failed: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds)" }
+
+      - name: Generate the scenarios
+        run: node .bdd/scripts/bdd/gen.mjs --platform windows --out apps/windows/Notivelo.Windows.UiTests/Bdd/Generated --features .bdd/features --tags "$BDD_TAGS"
+      - name: BDD scenarios
+        timeout-minutes: 25
+        run: >
+          dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "Category=bdd"
+          --logger "junit;LogFilePath=$BDD_OUT/windows/junit.xml" --logger "console;verbosity=normal"
+      - name: Existing FlaUI suite (ui_suites)
+        if: ${{ !cancelled() && env.UI_SUITES == 'true' }}
+        timeout-minutes: 25
+        run: |
+          dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build \
+            --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal" \
+            || { mkdir -p "$BDD_OUT/windows"; echo "FlaUI UI suite failed (see the windows job log)" > "$BDD_OUT/windows/ui-suite-failed.txt"; exit 1; }
+      - name: Look screenshots (ui_suites)
+        if: ${{ !cancelled() && env.UI_SUITES == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build --filter "FullyQualifiedName~LookShots" --logger "console;verbosity=normal"
+      - name: Note a setup failure
+        if: failure()
+        run: bash .bdd/scripts/bdd/ci-setup-failed.sh windows || true
+      - name: Collect app logs
+        if: always()
+        run: |
+          mkdir -p "$BDD_OUT/windows/logs"
+          cp "$TEMP"/notivelo-*.log "$BDD_OUT/windows/logs/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-windows
+          path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && env.UI_SUITES == 'true' }}
+        with:
+          name: uisuite-windows-shots
+          path: |
+            uitest-shots/
+            look-shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  apple:
+    name: apple (mac + ipad)
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
+    runs-on: xcode-27
+    timeout-minutes: 100
+    # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
+    # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
+    # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
+    # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
+    concurrency:
+      group: apple-bdd-${{ inputs.native_ref || github.ref }}
+      cancel-in-progress: false
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    env:
+      DD: ${{ github.workspace }}/../dd-bdd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.NATIVE_REF }}
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            package-lock.json
+      - id: ref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Select the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+
+      # The core, as apple-native.yml / apple-checks.yml build it.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-native
+          cache-on-failure: true
+      - name: Build the core
+        run: bash crates/nv-core/build-xcframework.sh
+
+      # Generated before xcodegen, which lists the files: the scenarios (BddTests/Generated/) and the sample data with its page
+      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job makes it, so no other build bundles it).
+      - name: Generate the scenarios (mac + ipad)
+        run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
+      - name: Sample data for BDD mode
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
+      - name: iPad simulator
+        id: ipad
+        run: |
+          json="$(xcrun simctl list devices available -j)"
+          udid=""
+          for n in "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
+            udid="$(echo "$json" | jq -r --arg n "$n" '[.devices[][] | select(.name == $n)][0].udid // empty')"
+            [ -n "$udid" ] && { echo "iPad: $n"; break; }
+          done
+          [ -n "$udid" ] || udid="$(echo "$json" | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))][0].udid // empty')"
+          [ -n "$udid" ] || { echo "::error::no iPad simulator"; exit 1; }
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$udid" || true
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::error::the iPad simulator did not boot ($state)"; exit 1; }
+          xcrun simctl ui "$udid" appearance light || true
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: iPad build (app + BDD tests)
+        working-directory: apps/apple
+        run: |
+          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloBdd \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
+      - name: iPad scenarios
+        timeout-minutes: 25
+        working-directory: apps/apple
+        run: |
+          mkdir -p "$BDD_OUT/ipad"
+          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloBdd \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+            -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 &
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-ios-test.log" ipad
+          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-ios-test.log" | head -n 80 || true
+          tail -n 15 "$RUNNER_TEMP/bdd-ios-test.log"
+          [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
+          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/ipad.xcresult" --out "$BDD_OUT/ipad/junit.xml"
+      - name: Note an iPad setup failure
+        if: failure()
+        run: |
+          bash .bdd/scripts/bdd/ci-setup-failed.sh ipad || true
+          xcrun simctl shutdown all || true
+
+      # Mac: the same scenarios against NotiveloMac. The test runner needs the runner's permission for UI automation; without
+      # it xcodebuild says "not authorized for UI automation" and the Mac column reports setup failed (never app failures).
+      - name: Mac build (app + BDD tests)
+        if: ${{ !cancelled() }}
+        working-directory: apps/apple
+        run: |
+          xcrun simctl shutdown all || true
+          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloMacBdd -destination platform=macOS \
+            -derivedDataPath "$DD-mac" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-mac-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-mac-build.log"; \
+                 echo "the Mac BDD build failed (see the apple job log)" > "$BDD_OUT/mac-build-failed"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
+      - name: Mac scenarios
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        working-directory: apps/apple
+        run: |
+          mkdir -p "$BDD_OUT/mac"
+          if [ -f "$BDD_OUT/mac-build-failed" ]; then cp "$BDD_OUT/mac-build-failed" "$BDD_OUT/mac/setup-failed.txt"; exit 1; fi
+          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloMacBdd \
+            -destination platform=macOS -derivedDataPath "$DD-mac" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 &
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-mac-test.log" mac
+          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
+          tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
+          if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then
+            echo "::error::Mac UI automation is not authorised on this runner: the Mac column reports setup failed"
+            grep -iE "authoriz|automation mode" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 5 > "$BDD_OUT/mac/setup-failed.txt"
+            exit 1
+          fi
+          [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
+          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
+      - name: Note a Mac setup failure
+        if: failure()
+        run: bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p "$BDD_OUT/logs"
+          cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
+          rm -f "$BDD_OUT/mac-build-failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-apple
+          path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  android:
+    name: android (emulator)
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    env:
+      NV_ABIS: 'x86_64'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.NATIVE_REF }}
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            package-lock.json
+      - id: ref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+      # The androidTest assets are features/fixtures of the app checkout (app/build.gradle.kts); with another features_ref the
+      # scenarios' own fixtures go there.
+      - name: Generate the scenarios (and the fixtures of features_ref)
+        run: |
+          node .bdd/scripts/bdd/gen.mjs --platform android --out apps/android-native/app/build/generated/bdd/androidTest/kotlin --features .bdd/features --tags "$BDD_TAGS"
+          mkdir -p features/fixtures && cp -R .bdd/features/fixtures/. features/fixtures/
+
+      # The core, the notices and the app, as android-native.yml ui-tests (x86_64 core only).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-native-x86_64
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Cache cargo-ndk
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
+      - name: Install cargo-ndk
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-ndk --locked
+      - name: Build the core (x86_64)
+        run: bash crates/nv-core/build-android.sh
+      - name: List the release runtime dependencies
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          # Up to 3 tries: a branch that can't read rewrite/native's Gradle cache resolves the plugins from the Plugin Portal, which
+          # failed now and then (run 49137238225: app.cash.paparazzi 1.3.5 "not found").
+          for i in 1 2 3; do
+            ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies && break
+            [ "$i" = 3 ] && exit 1
+            echo "Gradle failed (try $i); again in 60 s"; sleep 60
+          done
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
+      # Built before the emulator starts, so the 25-minute BDD step is the emulator run only.
+      - name: Build the debug app and the tests (with the generated scenarios)
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:assembleDebug :app:assembleDebugAndroidTest
+
+      # The cached AVD of android-native.yml (same key), KVM on the hosted runner.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-google_apis-pixel6-v1
+      - name: Create the AVD snapshot (cache miss only)
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2.35.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "Generated the AVD snapshot for caching."
+
+      # One emulator session: the BDD scenarios (package com.notivelo.app.bdd.gen; JUnit from the instrumentation runner, skip
+      # reasons and flaky.txt and the failure shots from the device, bdd-out/android), then with ui_suites the rest of the emulator
+      # UI tests. apps/android-native/scripts/bdd-android.sh does both.
+      - name: BDD scenarios on the emulator
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@v2.35.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 576M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          enable-hw-keyboard: true
+          working-directory: apps/android-native
+          script: bash scripts/bdd-android.sh
+      - name: Note a setup failure
+        if: failure()
+        run: bash .bdd/scripts/bdd/ci-setup-failed.sh android || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-android
+          path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload the emulator reports and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-bdd-reports
+          path: |
+            apps/android-native/app/build/reports/androidTests
+            apps/android-native/ui-test-out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  summary:
+    name: summary
+    needs: [web, windows, apple, android]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Scenarios and BDD kit (features_ref) into .bdd/
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FEATURES_REF }}
+          path: .bdd
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            features/
+            scripts/bdd/
+            package-lock.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: BDD kit packages
+        run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bdd-*
+          path: bdd-out
+          merge-multiple: true
+      - name: Summary
+        env:
+          WEB_SHA: ${{ needs.web.outputs.sha }}
+          NATIVE_SHA: ${{ needs.windows.outputs.sha || needs.apple.outputs.sha || needs.android.outputs.sha }}
+          LABEL: ${{ github.event_name == 'workflow_dispatch' && format('on demand, {0} suite', inputs.suite) || format('{0} on {1}', github.event_name, github.ref_name) }}
+        run: |
+          node .bdd/scripts/bdd/summary.mjs bdd-out --platforms "$PLATFORMS" --features .bdd/features --tags "$BDD_TAGS" \
+            --label "$LABEL" --web-sha "$WEB_SHA" --native-sha "$NATIVE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bdd-summary
+          path: bdd-out/summary.md
+          if-no-files-found: ignore
+          retention-days: 14

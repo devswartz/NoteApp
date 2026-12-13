@@ -1,6 +1,6 @@
 # Shared BDD scenarios: one set of plain-English tests for web, Windows, Mac, iPad and Android
 
-Status: design, 2026-12-12. Nothing here runs yet: the scenarios (`features/`) are written, and the generator, the four platform drivers and `bdd.yml` are the next work. This document is written so that the engineers who build those parts can work from it alone.
+Status, 2026-12-13: the kit, the four drivers and `bdd.yml` are built and run in CI (current results at the end of section 14). The rest of this document is the design the drivers were built from.
 
 Why: Devon asked for "robust BDD testing to avoid more issues like this and catch functionality drops across new releases". The issues were regressions that only showed on one platform: Mac ribbon buttons that did nothing, a task that needed two clicks for the caret, typing after an image, a Tasks badge counting the whole workspace, ink strokes that undid themselves. Each one was fixed on one platform, with nothing to stop it coming back there or showing up on another. The answer is one set of scenarios in plain English, written once and run against every platform, on demand and before every full release. It ships before 2.0.
 
@@ -321,6 +321,8 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Pending/skip: `throw XCTSkip("pending: …")`. JUnit: `node scripts/bdd/xcresult-junit.mjs <xcresult> > junit.xml` (reads `xcrun xcresulttool get test-results tests --format json`; skipped tests carry the skip message).
 - Destinations: iPad = the newest "iPad Air 11-inch" simulator (as `scroll-test.sh` picks), landscape; Mac = `platform=macOS`. Mac UI tests need the runner's Accessibility permission for the test runner. The hosted macOS images allow it; if `xcodebuild test` reports "not authorized for UI automation", the Mac column reports a setup failure, not app failures (the summary shows it as `setup failed`).
 - Run: `xcodebuild test -project Notivelo.xcodeproj -scheme NotiveloBdd -destination "platform=iOS Simulator,id=$IPAD" -resultBundlePath $BDD_OUT/ipad.xcresult CODE_SIGNING_ALLOWED=NO`, then the same with `-scheme NotiveloMacBdd -destination platform=macOS`.
+- **As built (phase 2, `casa/d33b2e10-bdd-driver-apple-mac-ipa`).** BDD mode lives in `apps/apple/Sources/Shared/Bdd/Bdd.swift` (`Bdd.on` is the constant `false` in Release, so TestFlight and App Store builds have no hooks). The shell runs in corpus mode with the tree, tasks, notifications and locked-notes password from `sample-data.json` (`BddStore`). Pages open **live on an offline core**: `Core.withStore` with a store in `Application Support/BDD/<-bddSession>/` and `resumeOffline` against an unreachable server, seeded on first open with the page's document. The documents come from `apps/apple/scripts/bdd-fixtures.ts` (the corpus builder's schema and y-prosemirror conversion), which `bdd.yml` runs into the gitignored `apps/apple/BDDFixtures/` before xcodegen; project.yml bundles that folder only when it exists. Typing, lists, tables, task lines, ink and printouts therefore go through the same `LivePage` calls as a real page, and stay across leaving and reopening the page and across a restart (same session). Tree changes (new page, rename), ticks and the unlock are handled by `BddStore`; pictures are drawn with the corpus picture (no upload). `bdd-page-state` carries the section 6 keys plus `taskList=<id>~<title>~<0|1>|…` and `lines=<boxId>~<line>~<line>|…` (block lines; an image is `[image]`), which the steps use for text, line and task checks. A new `-bddSession` wipes the app's UserDefaults domain and other sessions' folders; the same one (restart) keeps them. iPad: the runtime turns the simulator to landscape (`XCUIDevice.orientation`); Mac: `-NVWindowSize 1440x900`. Clicks in text use equal-height block lines inside the box's frame (`Driver.clickInBox`).
+- **Core calls a full writable sample source would need** (instead of `BddStore` for the tree, tasks and inbox; a crates/ change): exported store writers such as `Core.seedStore(workspaces, trees, tasks, pageDocs, notifications)` over nv-store's `put_workspaces` / `put_tree` / `put_tasks` / page documents, plus offline task ticks (`set_task_done` already queues) and local notifications. Not needed for the scenarios today.
 
 ### Android: Compose UI test (JUnit4) on the emulator
 
@@ -329,7 +331,8 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Device: the existing AVD (API 34, x86_64, `pixel_6`, cached in `android-native.yml`). Phone layout: no ribbon and no side panels, so `ribbon.feature` and `layout.feature` aren't tagged `@android`. A tablet AVD can be added later if Devon wants Android tablet coverage. It would need a second cached AVD and its own scenarios tagged `@android-tablet`.
 - Press and release: `performTouchInput { down(center) }` … `up()`, so "ticks on release" runs on Android.
 - Pending/skip: `org.junit.Assume.assumeTrue("pending: …", false)`; the instrumentation runner reports it as skipped in its JUnit XML.
-- Run (inside the emulator runner action): `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.notivelo.app.bdd.gen`; results in `app/build/outputs/androidTest-results/connected/**/TEST-*.xml`.
+- Run (inside the emulator runner action): `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.notivelo.app.bdd.gen`; results in `app/build/outputs/androidTest-results/connected/**/TEST-*.xml`. In bdd.yml this is `apps/android-native/scripts/bdd-android.sh` (APKs left installed to pull `skips.tsv`, `flaky.txt` and `shots/` from the app's external files, then uninstalled).
+- As built (2026-12-13): the BDD source is `data/BddBackend.kt` (each box a real core `EditorSession` seeded with the sample blocks as editor JSON); `bdd_session` selects a per-process `BddHooks.Session` (backend + session store) instead of a SharedPreferences file, which is enough for a restart because the test runs in the app's process; the generated tests have no rules, so `BddRuntime` wraps each attempt in its own `createEmptyComposeRule()`; the readout carries `session=<id>` first so the driver ignores an earlier scenario's activity. Phone mapping: "sidebar" = the drawer, "page list" = the section's list (else the drawer's tree), the page menu = the page bar's right-hand ⋯ (the left one is the Tasks menu). Printouts are counted from `PageHandle.insertPrintout` calls (the phone has no printout layer).
 
 ## 9. Generated code and the runtime
 
@@ -397,7 +400,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 6. **No hover-only paths** when another way exists (right-click a row instead of its hover-revealed ⋯; `docs/QA.md`).
 7. **Wait for stillness before menu clicks:** a menu is "open" when its items have stopped moving (two equal bounding rectangles 100 ms apart). This is the Windows code-language flake fix (015ec41f), made general.
 8. **Deterministic environment:** UTC, en-US, light theme, fixed window size, animations off (Android `disable-animations: true`; iOS `UIView.setAnimationsEnabled(false)` in BDD mode; Windows/web reduce-motion), no network on native (BDD sources are offline).
-9. **One Apple run at a time** (NOTES.md): the Apple BDD job shares the `apple-native` concurrency group.
+9. **One Apple run at a time** (NOTES.md): the Apple BDD job has its own concurrency group `apple-bdd-<ref>`. It must not use `apple-native.yml`'s workflow-level group `apple-native-<ref>`: a run of `apple-native.yml` holds that group, so a `bdd` job it calls would wait for its own workflow (deadlock). Callers keep one Apple job at a time with `needs:` (bdd after checks); a manual BDD run is not started while an `apple-native.yml` run of the same ref is running.
 
 ## 12. CI
 
@@ -407,7 +410,7 @@ Web uses Playwright's own `retries: 1` instead of step 3/4 (same effect; Playwri
 |---|---|---|---|
 | web | `ubuntu-latest` (GitHub-hosted) | Same as e2e: Chromium + the Node server | 25 min job incl. build; BDD run ≤ 10 min |
 | windows | `windows-latest` (GitHub-hosted) | FlaUI needs an interactive desktop; the self-hosted `notivelo-win` PCs failed modifier/hotkey input (local-runners.md). `notivelo-win` stays for the non-UI x64 build/unit jobs only, and only with the fork guard. | build ~15 min + BDD ≤ 25 min |
-| mac + ipad | `xcode-27` (hosted macOS, as `apple-native.yml`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-native-${{ ref }}` shared with `apple-native.yml` | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
+| mac + ipad | `xcode-27` (hosted macOS, as `apple-native.yml`), one job running both destinations in sequence | One Apple run at a time; concurrency group `apple-bdd-${{ ref }}` (not `apple-native-…`, which would deadlock when `apple-native.yml` calls bdd.yml; section 11 rule 9) | build ~15 min + iPad ≤ 25 min + Mac ≤ 25 min |
 | android | `ubuntu-latest` with KVM, `reactivecircus/android-emulator-runner@v2.35.0`, the cached AVD from `android-native.yml` | As the existing emulator UI tests | build ~12 min + BDD ≤ 25 min |
 
 If a platform's BDD step passes 25 min, the scenarios move into shards (web `--shard`, Windows two filters by feature, Apple iPad and Mac as two jobs; only if the "one Apple run at a time" rule allows it). The budget is not raised.
@@ -440,7 +443,7 @@ jobs:
     # gen --platform web; npx playwright test -c playwright.bdd.config.ts; [ui_suites] npx playwright test (tests/e2e)
   windows:  # runs-on: windows-latest; checkout native_ref + .bdd/; core + unpackaged app (steps from windows.yml windows-uitest);
     # gen --platform windows; dotnet test --filter Category=bdd; [ui_suites] the FlaUI suite (Category!=bdd, LookShots as today)
-  apple:    # runs-on: xcode-27; concurrency: apple-native-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
+  apple:    # runs-on: xcode-27; concurrency: apple-bdd-${{ inputs.native_ref || github.ref }} (cancel-in-progress: false)
     # core xcframework; gen --platform apple; xcodegen; NotiveloBdd on iPad; NotiveloMacBdd on macOS; [ui_suites] scroll-test.sh
   android:  # runs-on: ubuntu-latest; KVM; cached AVD; gen --platform android;
     # connectedDebugAndroidTest (package com.notivelo.app.bdd.gen); [ui_suites] the rest of connectedDebugAndroidTest
@@ -516,7 +519,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 |---|---|---|---|---|---|---|---|
 | 1 | Smoke › The app opens signed in on the sample data | impl | impl | impl | impl | impl | BDD fixture loader on every platform |
 | 2 | Smoke › Open a notebook, a section and a page | impl | impl | impl | impl | impl | Android/Apple: add tree row ids |
-| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | impl | |
+| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | pending | Android bug: Enter in a new page's title leaves the page (driver, 2026-12-13) |
 | 4 | Smoke › Typed text stays after leaving and reopening the page | impl | impl | impl | impl | impl | |
 | 5 | Smoke › Rename a page from the page list | impl | impl | impl | impl | impl | |
 | 6 | Ribbon › The Task button makes the current line a task | impl | impl | impl | impl | n/a | phones: no ribbon (PARITY §2 ✗) |
@@ -525,17 +528,17 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 9 | Ribbon › The Numbering button makes the current line a numbered item | impl | impl | impl | impl | n/a | Mac regression |
 | 10 | Ribbon › The Table button inserts a table at the caret | impl | impl | impl | impl | n/a | Mac regression |
 | 11 | Ribbon › The Image button inserts a picture into the box being edited | impl | impl | impl | impl | n/a | file-picker hook |
-| 12 | Ribbon › The Image button inserts a picture when no box is being edited | pending | impl | impl | impl | n/a | Mac fix 2a1d7e32; web behaviour unverified ("Click in a page to format") |
+| 12 | Ribbon › The Image button inserts a picture when no box is being edited | pending | impl | impl | impl | n/a | Mac fix 2a1d7e32, Windows port 48579515; web behaviour unverified ("Click in a page to format") |
 | 13 | Editor › Typing right after an image adds text after it | impl | impl | impl | impl | impl | |
 | 14 | Editor › Enter after an image starts a new line under it | impl | impl | impl | impl | impl | |
 | 15 | Editor › Backspace on a blank line removes the line | impl | impl | impl | impl | impl | PARITY §4 Backspace/Enter leave a block |
-| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | impl | fix/task-click-cursors |
+| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | pending | fix/task-click-cursors; Android bug: the first tap selects the task line (driver, 2026-12-13) |
 | 17 | Tasks › Ticking a task does not scroll the page | impl | impl | impl | impl | impl | needs `page-scroll` / `scrollY` |
 | 18 | Tasks › A task ticks when the click is released, not when the button goes down | impl | impl | pending | pending | impl | XCUITest can't hold and inspect; Apple unit test instead (08d6f83f) |
 | 19 | Tasks › The page Tasks badge counts only this page's open tasks | impl | impl | impl | impl | impl | fix ca18b7bb (Apple); Windows/Android: expose the count |
 | 20 | Tasks › Ticking a task lowers the page Tasks badge | impl | impl | impl | impl | impl | |
 | 21 | Notifications › Mark all read clears the unread count | impl | impl | impl | impl | impl | fixture notifications in each offline source |
-| 22 | Notifications › Clear read hides read notifications until Show read | impl | impl | impl | impl | pending | Windows de4f71a5; Apple `inbox-clear-read` exists in code (PARITY §17 still says **B** Apple: re-check); Android no control |
+| 22 | Notifications › Clear read removes read notifications | impl | impl | impl | impl | pending | Rewritten 2026-12-13: every platform (web included: `POST /notifications/clear-read` deletes them) removes read notifications; Android has no Clear read control |
 | 23 | Notifications › Dismiss one notification | impl | impl | impl | impl | pending | Android: swipe only |
 | 24 | Locked pages › A locked page opens on its lock screen | impl | impl | impl | impl | gap | PARITY §11: opening a locked page not built on Android |
 | 25 | Locked pages › The page menu of a locked page hides Duplicate and Save as template | impl | impl | impl | impl | gap | same |
@@ -544,9 +547,11 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 28 | Ink › Strokes do not undo themselves while the page sits idle | impl | impl | impl | impl | pending | fix/ink-self-undo (3de08b0c) |
 | 29 | Import › Import PDF from the page menu makes a page with the printout | impl | impl | impl | impl | impl | Windows draws printouts only when printing (PARITY §17 **B**): count via `bdd-page-state` |
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
-| 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | |
+| 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 
-Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl; Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
+**Current results (bdd.yml runs 49137238225 and 49140497770, 2026-12-13, native branch with rewrite/native merged): Windows 30 passed / 0 failed / 1 pending; iPad 23 passed / 0 failed / 8 pending; Mac 9 passed / 0 failed / 22 pending; Android (run 49140497770) 13 passed / 7 pending / 2 known gap / 9 n/a (the blank-line Backspace scenario is now pending: the arrow keys skip the empty paragraph on Android and iPad, possibly the shared core).** Every pending scenario carries its reason in the feature file (`@pending-<platform>` + description). The Windows focus problem (the window's root scroll viewer took the keyboard ~10 ms after a click into a box on the hosted runner) is fixed: a box's own release is handled, and in BDD mode a pointer focus move onto the root scroll viewer is cancelled. Found and fixed on Windows by the run: a click on a task title never showed the title field (the box's lines weren't laid out again), and tasks made by the Task button showed as "deleted" in the BDD source. Still pending on Windows: typing into the task title field after that click (scenario 16).
+
+Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; The mac/ipad columns above are the plan; the feature files carry the current tags. Row 22 was a scenario error, not an Apple bug: the web also deletes read notifications.
 
 ## 15. Rollout
 

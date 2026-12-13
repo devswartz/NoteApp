@@ -34,6 +34,7 @@ internal sealed partial class BoxTextView
             BeginTitleEdit(taskId, text, TitleCaretAt(text, pt.Position.X - title.Padding.Left));
         };
         title.Tapped += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
+        title.PointerReleased += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
     }
 
     /// <summary>The caret offset in <paramref name="text"/> nearest <paramref name="x"/> DIPs from its left edge, as the title draws it (16 px, the UI
@@ -62,7 +63,7 @@ internal sealed partial class BoxTextView
         _titleEditId = taskId;
         _titleEditText = text;
         _titleEditCaret = Math.Clamp(caret, 0, text.Length);
-        Render();
+        Relaid();
     }
 
     /// <summary>The field over the title being edited (TaskRow puts it where the title's text block goes). A new field each time the box is drawn;
@@ -101,7 +102,7 @@ internal sealed partial class BoxTextView
             var tries = 0;
             void Take()
             {
-                if (_titleBox != tb || _titleEditId != taskId) return;
+                if (_titleBox != tb || _titleEditId != taskId) { Trace($"TEMP title take stale {taskId}"); return; }
                 if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
                 {
                     tb.Select(Math.Clamp(_titleEditCaret, 0, tb.Text.Length), 0);
@@ -115,6 +116,14 @@ internal sealed partial class BoxTextView
         return tb;
     }
 
+    /// <summary>Draw the box again with its lines laid out anew: the title field replaces the title's text block (and back) in the line layout, which
+    /// Render alone only redoes when the text changed (a title press drew nothing new, so the field never showed: BDD run 49127189018).</summary>
+    private void Relaid()
+    {
+        _textRev = ulong.MaxValue;
+        Render();
+    }
+
     private void FinishTitleEdit(string taskId, bool save, bool refocus)
     {
         if (_titleEditId != taskId) return;
@@ -123,7 +132,7 @@ internal sealed partial class BoxTextView
         _titleBox = null;
         var before = _source.FindTask(taskId)?.Title ?? "";
         if (save && text.Trim().Length > 0 && text != before) _source.UpdateTask(taskId, new TaskPatch(Title: text));
-        Render();
+        Relaid();
         if (refocus) Focus(FocusState.Programmatic);
     }
 }

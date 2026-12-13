@@ -4,7 +4,7 @@ name: Windows native
 # Every package of the `windows` job carries the TEST identity (Notivelo.Test / CN=Notivelo Test, apps/windows/Notivelo.Identity.props), never the Store one:
 # the direct-download installer (Inno Setup, docs/audit/windows-direct-download.md), unsigned sideload MSIX (SIDELOAD.md), test-signed MSIX and the unpackaged portable zip (docs/rewrite/status/windows-test-guide.md).
 # The Store-submission package (the real Partner Center identity, unsigned: the Store signs it) is built ONLY by the `windows-store` job, run by hand:
-#   gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0   (runs windows-uitest first; the package needs it)
+#   gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0   (runs windows-uitest and the Windows BDD scenarios first; the package needs both)
 # The Store screenshots + logos: gh workflow run windows.yml --ref <branch> -f store_shots=true  (job `windows-store-shots`, artifact notivelo-windows-store-screenshots).
 # Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
 # The app compiles the core's C# bindings and ships nv_core.dll, so the job first builds the core with
@@ -12,7 +12,7 @@ name: Windows native
 # Test policy (docs/ci/test-policy.md): pushes and pull requests run the build, the unit tests, the licence check and the packages
 # (`windows`, `windows-installer`). The slow FlaUI UI tests (`windows-uitest`) run ONLY
 #   - by hand: gh workflow run windows.yml --ref <branch>   (run_ui_tests defaults to true; -f run_ui_tests=false skips them), or
-#   - on a store release: the Store-submission build (store_package=true), which `needs: windows-uitest` and is not built if they fail.
+#   - on a store release: the Store-submission build (store_package=true), which `needs: [windows-uitest, bdd]` and is not built if they fail.
 #   A [testflight] push does NOT run them: TestFlight is the fast dev loop (build + unit tests + packages only).
 on:
   workflow_dispatch:
@@ -459,11 +459,10 @@ jobs:
   # DevonSwartzentruber.Notivelo / CN=47C1457D-..., WNS push on), no OID, NOT signed: Partner Center signs it. Upload the artifact's two .msix files
   # (x64, arm64; dotnet build makes no .msixupload) in the submission's Packages page. docs/audit/windows-store-setup.md.
   # Release gate: the Store package is only built after the FlaUI UI tests passed (a failed or cancelled windows-uitest skips this job).
-  # BDD hook: when the reusable .github/workflows/bdd.yml (workflow_call) exists, add a job `bdd: uses: ./.github/workflows/bdd.yml`
-  # and make this `needs: [windows-uitest, bdd]`.
+  # BDD gate: the shared scenarios on Windows (job `bdd` below) must pass too (failed scenario or no results = no package).
   windows-store:
     name: windows Store-submission package (x64 + arm64, unsigned)
-    needs: windows-uitest
+    needs: [windows-uitest, bdd]
     if: ${{ inputs.store_package }}
     runs-on: windows-latest
     timeout-minutes: 45
@@ -558,6 +557,20 @@ jobs:
   # The input checks that used to be a manual list: FlaUI (UIA3) drives the real app with real keys and the mouse. The app is built
   # unpackaged (no MSIX identity needed) and started in its offline test mode (NOTIVELO_SOURCE=offline: no server, a fixed page of
   # boxes over local documents). Needs the runner's interactive desktop; screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
+  # The shared BDD scenarios on Windows (docs/testing/bdd.md), a gate of the Store-submission build only (windows-store needs it).
+  # GitHub-hosted, no pull_request trigger reaches it (store_package is a dispatch input), so no fork code runs here.
+  bdd:
+    name: BDD (windows)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_package }}
+    uses: ./.github/workflows/bdd.yml
+    with:
+      platforms: windows
+      suite: all
+      ui_suites: false
+      web_ref: main
+      native_ref: ${{ github.sha }}
+      features_ref: ${{ github.sha }}
+
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
     # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default on) or for the
@@ -651,7 +664,7 @@ jobs:
 
       - name: UI tests
         timeout-minutes: 25
-        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots" --logger "console;verbosity=normal"
+        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
       # Screenshots of every screen (1180x820, light and hybrid) from the offline sample data, for the look comparison. Never fails the job.
       - name: Look screenshots

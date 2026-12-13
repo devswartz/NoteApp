@@ -154,6 +154,13 @@ final class InboxModel {
         }
     }
 
+    /// BDD mode: the sample data's notifications.
+    func seed(_ list: [AppNotification]) {
+        items = list
+        unread = list.filter { !$0.isRead }.count
+        loaded = true
+    }
+
     /// `-lookState inbox` (CI screenshots): a few notifications from the demo people.
     func seedLook() {
         func n(_ id: String, _ kind: String, _ actor: String?, _ title: String, _ body: String, _ minutes: Double, read: Bool = false) -> AppNotification {
@@ -209,6 +216,8 @@ struct BellButton: View {
         }
         .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
         .accessibilityLabel(unread > 0 ? "Notifications, \(unread) unread" : "Notifications")
+        .accessibilityIdentifier(anchorId)
+        .accessibilityValue("unread=\(unread)")
         .help(L10n.railNotifications)
         .anchor(anchorId, shell)
     }
@@ -244,6 +253,7 @@ struct InboxCard: View {
                         .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
                     }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .accessibilityIdentifier("inbox-mark-all")
                 }
                 if !onCatchUp, inbox.items.contains(where: \.isRead) {
                     Button { inbox.clearRead(session) } label: {
@@ -357,6 +367,7 @@ struct InboxRowView: View {
                             CatchUpXButton(palette: p, icon: "x", label: L10n.inboxMarkRead, shown: hover) { inbox.markRead(n.id, session) }
                         }
                         CatchUpXButton(palette: p, icon: "trash", label: L10n.inboxDismiss, shown: hover) { inbox.dismiss(n.id, session) }
+                            .accessibilityIdentifier("inbox-dismiss-\(n.id)")
                     }
                     .padding(4)
                 }
