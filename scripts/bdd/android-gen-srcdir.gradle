@@ -1,0 +1,12 @@
+// Gradle init script for bdd.yml: adds the generated BDD tests (node scripts/bdd/gen.mjs --platform android --out
+// app/build/generated/bdd/androidTest/kotlin) to the app's androidTest sources, so they compile and run with
+// connectedDebugAndroidTest. Only until app/build.gradle.kts adds the srcDir itself (the Android driver, phase 2);
+// adding the same dir twice is harmless.
+//
+//   ./gradlew --init-script <repo>/scripts/bdd/android-gen-srcdir.gradle :app:compileDebugAndroidTestKotlin
+allprojects { p ->
+    p.plugins.withId('com.android.application') {
+        def dir = new File(p.buildDir, 'generated/bdd/androidTest/kotlin')
+        p.android.sourceSets.androidTest.java.srcDir(dir)
+    }
+}

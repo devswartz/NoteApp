@@ -129,13 +129,6 @@ jobs:
 
   # The store-release gate: the slow Apple suites against that commit (docs/ci/test-policy.md). On a store release (submit) and on
   # a manual run with run_ui_tests; skipped otherwise. Hosted xcode-27, no secrets.
-  # BDD hook: when .github/workflows/bdd.yml (workflow_call) exists, add next to this job
-  #   bdd:
-  #     needs: source
-  #     if: inputs.submit || inputs.run_ui_tests
-  #     uses: ./.github/workflows/bdd.yml
-  #     with: { platforms: apple, web_ref: main, native_ref: ${{ needs.source.outputs.sha }}, features_ref: ${{ needs.source.outputs.sha }} }
-  # and make `build` need [source, checks, bdd] with the same success-or-skipped condition for `bdd`.
   checks:
     needs: source
     if: inputs.submit || inputs.run_ui_tests
@@ -144,13 +137,27 @@ jobs:
       ref: ${{ needs.source.outputs.sha }}
       looks: true
 
+  # The shared BDD scenarios on Mac and iPad (docs/testing/bdd.md section 12) against the same commit, when `checks` runs
+  # (store release or run_ui_tests). After `checks`, never beside it: one Apple job at a time (NOTES.md).
+  bdd:
+    needs: [source, checks]
+    if: ${{ !cancelled() && needs.source.result == 'success' && (inputs.submit || inputs.run_ui_tests) }}
+    uses: ./.github/workflows/bdd.yml
+    with:
+      platforms: apple
+      ui_suites: false
+      web_ref: ${{ github.sha }}
+      native_ref: ${{ needs.source.outputs.sha }}
+      features_ref: ${{ needs.source.outputs.sha }}
+
   build:
     name: Native iOS + Mac (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.version || 'test' }})
-    # Gated: on a store release (submit) or with run_ui_tests only after `checks` succeeded; otherwise `checks` is skipped.
-    needs: [source, checks] # FUTURE (BDD): needs: [source, checks, bdd]
+    # Gated: on a store release (submit) or with run_ui_tests only after `checks` and `bdd` succeeded; otherwise both are skipped.
+    needs: [source, checks, bdd]
     if: >-
       ${{ !cancelled() && needs.source.result == 'success' &&
-          (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && !inputs.submit && !inputs.run_ui_tests)) }}
+          ((needs.checks.result == 'success' && needs.bdd.result == 'success') ||
+           (needs.checks.result == 'skipped' && needs.bdd.result == 'skipped' && !inputs.submit && !inputs.run_ui_tests)) }}
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:

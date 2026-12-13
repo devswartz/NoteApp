@@ -148,18 +148,26 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
-  # FUTURE (BDD): when .github/workflows/bdd.yml (on: workflow_call) exists, add here
-  #   bdd:
-  #     needs: plan
-  #     uses: ./.github/workflows/bdd.yml
-  #     with:
-  #       ref: ${{ needs.plan.outputs.sha }}
-  # and add `bdd` to promote's needs below: needs: [plan, e2e, bdd]
+  # The shared BDD scenarios (docs/testing/bdd.md section 12), the second release gate next to e2e: web always, and each
+  # native platform this release builds (Windows, Mac + iPad, Android), against the plan's native commit. The scenarios
+  # come from that native commit too (features/ lives on rewrite/native until 2.0), else from the release commit.
+  # ui_suites stays off: e2e is its own job, and the native slow suites gate the store paths (apple-release.yml checks,
+  # windows.yml windows-store). A failed scenario or a platform without results fails it; pending / known gap don't.
+  bdd:
+    name: bdd
+    needs: plan
+    uses: ./.github/workflows/bdd.yml
+    with:
+      platforms: web${{ needs.plan.outputs.windows == 'true' && ',windows' || '' }}${{ needs.plan.outputs.apple == 'true' && ',apple' || '' }}${{ needs.plan.outputs.android == 'true' && ',android' || '' }}
+      ui_suites: false
+      web_ref: ${{ needs.plan.outputs.sha }}
+      native_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
+      features_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
 
   # Retag the image main's CI built for this commit. Same digest as :staging; no rebuild.
   promote:
     name: promote image
-    needs: [plan, e2e] # FUTURE: needs: [plan, e2e, bdd]
+    needs: [plan, e2e, bdd]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

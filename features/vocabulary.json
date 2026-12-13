@@ -1,0 +1,93 @@
+{
+  "$comment": "The shared step vocabulary (docs/testing/bdd.md, 'Step vocabulary'). The ONLY step phrases a .feature file may use. Patterns are Cucumber Expressions ({string} = text in double quotes, {int} = whole number, (s) = optional text). The Gherkin keyword (Given/When/Then/And/But) is ignored when matching. Each platform driver implements steps by id; an id a driver does not implement is reported as pending on that platform, never as a failure. Adding a step: add it here and to the table in docs/testing/bdd.md in the same commit.",
+  "version": 1,
+  "values": {
+    "ribbonButton": ["Task", "Task menu", "Bullets", "Numbering", "Table", "Image", "Draw"],
+    "menuItem": ["Make task", "Plain checkbox", "Duplicate", "Save as template…", "Import PDF…", "Lock now", "Remove lock…", "Rename", "Version history"],
+    "key": ["Enter", "Backspace", "Delete", "Tab", "Shift+Tab", "Escape", "Mod+Z", "Mod+Shift+Z", "Mod+A"],
+    "resizer": ["sidebar", "pages panel"],
+    "fixtureFile": ["sample.png", "Quarterly report.pdf"]
+  },
+  "steps": [
+    { "id": "app.signed_in_sample", "pattern": "I am signed in with sample data", "params": [], "doc": "Fresh app state for this scenario, signed in as Sample User, features/fixtures/sample-data.json loaded, the notes view showing Sample notebook > Work > Welcome. Wide layout (web 1440x900, Windows and Mac window 1440x900, iPad landscape)." },
+    { "id": "app.restart", "pattern": "I restart the app", "params": [], "doc": "Quit and relaunch (web: reload the tab). Keeps this scenario's local settings and data; does NOT reload the sample data." },
+    { "id": "files.next_pick", "pattern": "the file picker will return {string}", "params": ["fixtureFile"], "doc": "The next open-file dialog returns features/fixtures/<name> without showing a system dialog (test file-picker override)." },
+
+    { "id": "nav.open_notebook", "pattern": "I open the notebook {string}", "params": ["notebook name"], "doc": "Pick the notebook in the notebook picker / sidebar." },
+    { "id": "nav.open_section", "pattern": "I open the section {string}", "params": ["section name"], "doc": "Click the section in the sidebar; its page list shows." },
+    { "id": "nav.open_page", "pattern": "I open the page {string}", "params": ["page title"], "doc": "Open the page from the page list of the current section; if it is not there, the driver opens its section first (sample data names are unique). Waits until the page title shows." },
+    { "id": "nav.sidebar_has_notebook", "pattern": "the sidebar shows the notebook {string}", "params": ["notebook name"] },
+    { "id": "nav.page_list_has", "pattern": "the page list has a page {string}", "params": ["page title"] },
+    { "id": "nav.page_list_lacks", "pattern": "the page list does not have a page {string}", "params": ["page title"] },
+    { "id": "nav.page_is_open", "pattern": "the page {string} is open", "params": ["page title"], "doc": "The open page's title reads exactly this." },
+
+    { "id": "page.create", "pattern": "I create a new page", "params": [], "doc": "New page in the current section through the page list's add button (not a keyboard shortcut); it opens." },
+    { "id": "page.set_title", "pattern": "I set the page title to {string}", "params": ["title"], "doc": "Click the open page's title, select all, type, press Enter." },
+    { "id": "page.rename_in_list", "pattern": "I rename the page {string} to {string} in the page list", "params": ["old title", "new title"], "doc": "Row menu (right-click or the row's ⋯ button) > Rename, select all, type, Enter." },
+    { "id": "page.open_menu", "pattern": "I open the page menu", "params": [], "doc": "The open page's ⋯ menu in its top bar (id page-options)." },
+    { "id": "page.saved", "pattern": "the page is saved", "params": [], "doc": "Waits until the save state reads saved (no pending local edits)." },
+    { "id": "page.printouts", "pattern": "the page has {int} PDF printout(s)", "params": ["count"] },
+
+    { "id": "menu.choose", "pattern": "I choose {string} in the open menu", "params": ["menuItem"] },
+    { "id": "menu.has", "pattern": "the open menu has {string}", "params": ["menuItem"] },
+    { "id": "menu.lacks", "pattern": "the open menu does not have {string}", "params": ["menuItem"] },
+
+    { "id": "ribbon.click", "pattern": "I click the {string} ribbon button", "params": ["ribbonButton"], "doc": "One mouse click (iPad: one tap) on the ribbon button. Does not move the caret first." },
+
+    { "id": "edit.click_end_of_text", "pattern": "I click at the end of the text {string}", "params": ["text on one line"], "doc": "One click just right of the last character of the line that contains this text; the caret goes there." },
+    { "id": "edit.caret_line_start", "pattern": "I place the caret at the start of line {int} of the box containing {string}", "params": ["line number, 1-based", "text anywhere in the box"], "doc": "Click into the box, then keys (Mod+Home / arrows) to the start of that line. Empty lines count." },
+    { "id": "edit.click_after_image", "pattern": "I click just after the image", "params": [], "doc": "One click right of the image's bottom-right corner, inside its box (the page has one image)." },
+    { "id": "edit.leave_boxes", "pattern": "I take the caret out of the text boxes", "params": [], "doc": "Press Escape until no box is in edit mode (then check it); the page stays open." },
+    { "id": "edit.type", "pattern": "I type {string}", "params": ["text"], "doc": "Real key input (keyboard events / IME path), not setting a value." },
+    { "id": "edit.press", "pattern": "I press {string}", "params": ["key"], "doc": "Mod = Ctrl on web/Windows/Android, Cmd on Mac/iPad." },
+    { "id": "edit.page_contains", "pattern": "the page contains the text {string}", "params": ["text"] },
+    { "id": "edit.page_lacks", "pattern": "the page does not contain the text {string}", "params": ["text"] },
+    { "id": "edit.box_line_count", "pattern": "the box containing {string} has {int} line(s)", "params": ["text", "count"], "doc": "Block lines (paragraphs, list items, task lines), not wrapped visual lines." },
+    { "id": "edit.box_line_reads", "pattern": "line {int} of the box containing {string} reads {string}", "params": ["line number, 1-based", "text", "expected text"] },
+    { "id": "edit.line_after_image", "pattern": "the line after the image reads {string}", "params": ["text"], "doc": "The block directly after the image block in the same box." },
+    { "id": "edit.no_box_focused", "pattern": "no text box has the caret", "params": [] },
+    { "id": "edit.count_text_boxes", "pattern": "the page has {int} text box(es)", "params": ["count"] },
+    { "id": "edit.count_bullets", "pattern": "the page has {int} bullet item(s)", "params": ["count"] },
+    { "id": "edit.count_numbered", "pattern": "the page has {int} numbered item(s)", "params": ["count"] },
+    { "id": "edit.count_tables", "pattern": "the page has {int} table(s)", "params": ["count"] },
+    { "id": "edit.count_images", "pattern": "the page has {int} image(s)", "params": ["count"] },
+
+    { "id": "task.shown", "pattern": "the page shows a task {string}", "params": ["task title"] },
+    { "id": "task.count", "pattern": "the page has {int} task(s)", "params": ["count"], "doc": "Task lines on the open page, done ones included." },
+    { "id": "task.click_checkbox", "pattern": "I click the checkbox of task {string}", "params": ["task title"], "doc": "One full click (press and release) on the task's circle." },
+    { "id": "task.press_checkbox", "pattern": "I press the mouse button on the checkbox of task {string}", "params": ["task title"], "doc": "Mouse down only (touch down on Android); held until the next release step." },
+    { "id": "task.release", "pattern": "I release the mouse button", "params": [], "doc": "Mouse up (touch up) where it was pressed." },
+    { "id": "task.done", "pattern": "task {string} is done", "params": ["task title"] },
+    { "id": "task.not_done", "pattern": "task {string} is not done", "params": ["task title"] },
+    { "id": "task.click_title_end", "pattern": "I click once at the end of the title of task {string}", "params": ["task title"], "doc": "Exactly one click just right of the title's last character. No retry clicks, no double-click." },
+    { "id": "task.caret_in_title", "pattern": "the caret is at the end of the title of task {string}", "params": ["task title"] },
+    { "id": "task.scroll_into_view", "pattern": "I scroll until task {string} is in view", "params": ["task title"], "doc": "Wheel / swipe scrolling of the page (not a programmatic jump); the page must be scrolled away from the top afterwards." },
+    { "id": "page.note_scroll", "pattern": "I note the page scroll position", "params": [] },
+    { "id": "page.scroll_unchanged", "pattern": "the page scroll position is unchanged", "params": [], "doc": "Within 2 logical pixels of the noted one, checked again after 500 ms of no change (a late jump fails)." },
+    { "id": "page.badge", "pattern": "the page tasks badge shows {int}", "params": ["open task count"], "doc": "The badge on the open page's Tasks button (id page-tasks-button)." },
+    { "id": "page.badge_none", "pattern": "the page tasks badge shows no count", "params": [] },
+
+    { "id": "inbox.open", "pattern": "I open the notifications", "params": [], "doc": "Click the bell; the For you list shows." },
+    { "id": "inbox.bell_unread", "pattern": "the notifications bell shows {int} unread", "params": ["count"] },
+    { "id": "inbox.bell_none", "pattern": "the notifications bell shows no unread count", "params": [] },
+    { "id": "inbox.mark_all", "pattern": "I mark all notifications read", "params": [] },
+    { "id": "inbox.clear_read", "pattern": "I clear the read notifications", "params": [] },
+    { "id": "inbox.show_read", "pattern": "I show the read notifications", "params": [] },
+    { "id": "inbox.dismiss", "pattern": "I dismiss the notification {string}", "params": ["notification text"], "doc": "The row's × (Dismiss) button; not a swipe." },
+    { "id": "inbox.shows", "pattern": "the notifications list shows {string}", "params": ["notification text"] },
+    { "id": "inbox.lacks", "pattern": "the notifications list does not show {string}", "params": ["notification text"] },
+
+    { "id": "lock.is_locked", "pattern": "the page is locked", "params": [], "doc": "The lock screen shows and none of the page's text is visible." },
+    { "id": "lock.unlock", "pattern": "I unlock the page with the sample locked-notes password", "params": [], "doc": "Types lockedNotesPassword from the sample data into the lock screen and presses Unlock." },
+
+    { "id": "layout.drag_resizer", "pattern": "I drag the {string} resizer by {int} pixels", "params": ["resizer", "logical pixels, + = wider"], "doc": "Real mouse (finger on iPad) drag of the panel's edge." },
+    { "id": "layout.note_width", "pattern": "I note the width of the {string}", "params": ["resizer"] },
+    { "id": "layout.wider_by", "pattern": "the {string} is {int} pixels wider than noted", "params": ["resizer", "logical pixels"], "doc": "Tolerance ±2." },
+    { "id": "layout.width_as_noted", "pattern": "the width of the {string} is as noted", "params": ["resizer"], "doc": "Tolerance ±2." },
+
+    { "id": "ink.start", "pattern": "I start drawing", "params": [], "doc": "Ribbon Draw (iPad: also turns on Draw with finger); pen tool, default colour." },
+    { "id": "ink.stroke", "pattern": "I draw a stroke across the page", "params": [], "doc": "One mouse / finger drag of about 200 logical pixels in empty page space below the boxes." },
+    { "id": "ink.stop", "pattern": "I stop drawing", "params": [] },
+    { "id": "ink.count", "pattern": "the page has {int} ink stroke(s)", "params": ["count"] }
+  ]
+}
