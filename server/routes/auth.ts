@@ -26,7 +26,8 @@ import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
+import { getDiscovery } from '../identity/core.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
@@ -98,7 +99,9 @@ export const authRoutes = Router();
 const PASSWORD_ROUTES = new Set(['POST /auth/register', 'POST /auth/login', 'POST /auth/forgot', 'POST /auth/reset', 'POST /me/password']);
 const refuseLocal = (req: import('express').Request, res: import('express').Response, next: () => void) => {
   if (localEnabled() || !PASSWORD_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '')}`)) return next();
-  res.status(403).json({ error: `Sign in with ${oidcSettings()?.providerName ?? 'your organisation'}.`, code: 'local_auth_disabled' });
+  // Only old app builds still post a password here (the web hides the form): the sentence tells them what to do. Newer
+  // native builds act on the code, so it stays.
+  res.status(403).json({ error: `Update the ${APP_NAME} app, then sign in with your ${oidcSettings()?.providerName ?? 'organisation account'}.`, code: 'local_auth_disabled' });
 };
 publicAuthRoutes.use(refuseLocal);
 authRoutes.use(refuseLocal);
@@ -254,12 +257,32 @@ publicAuthRoutes.post(
   }),
 );
 
+/**
+ * AUTH_MODE=oidc (the core is the only way in): `oidcSignup` (the core's discovery lists prompt=create, so the web's
+ * "Create your account" page can open the core's sign-up) and `passwordResetUrl` (CORE_PASSWORD_RESET_URL, see
+ * server/identity/config.ts; absent when off). Nothing in local or both mode, so those answers stay as they were.
+ */
+async function oidcOnlyPages(): Promise<{ oidcSignup?: boolean; passwordResetUrl?: string }> {
+  if (localEnabled() || !oidcEnabled()) return {};
+  const reset = corePasswordResetUrl();
+  // The page must not wait on a slow or unreachable core: no answer in 2 s counts as "no sign-up".
+  const signup = await Promise.race([
+    getDiscovery()
+      .then((d) => Array.isArray(d.prompt_values_supported) && d.prompt_values_supported.includes('create'))
+      .catch(() => false),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
+  ]);
+  return { oidcSignup: signup, ...(reset ? { passwordResetUrl: reset } : {}) };
+}
+
 // What the sign-in page should offer. `signupOpen` is true when anyone may
 // create an account (open mode, or nobody has signed up yet).
 publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
+    // AUTH_MODE=oidc only: what the web's sign-up and reset pages offer instead of the password forms.
+    ...(await oidcOnlyPages()),
     // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
     // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.
     ...(authMode() !== 'local' ? authorityCapabilities() : { membershipAuthority: 'local' as const }),

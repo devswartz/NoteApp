@@ -57,6 +57,19 @@ export function safeReturn(raw: unknown): string {
 export const callbackPath = '/auth/callback';
 const redirectUri = (req: Request) => `${originFor(req)}${callbackPath}`;
 
+/**
+ * The authorisation request's `prompt`. Unchanged from before for every normal sign-in: `none` for a silent
+ * re-authorisation, else `consent` when refresh tokens are asked for (offline_access needs explicit consent).
+ * A sign-up (`signup`) adds `create` (OpenID Connect "Initiating User Registration" 1.0) only when the core lists it in
+ * `prompt_values_supported`; otherwise it is a plain sign-in. Exported for tests.
+ */
+export function authorizePrompt(o: { silent: boolean; offline: boolean; signup?: boolean; supported?: unknown }): { prompt?: string } {
+  if (o.silent) return { prompt: 'none' };
+  const create = !!o.signup && Array.isArray(o.supported) && o.supported.includes('create');
+  const values = [...(create ? ['create'] : []), ...(o.offline ? ['consent'] : [])];
+  return values.length ? { prompt: values.join(' ') } : {};
+}
+
 async function beginLogin(req: Request, res: Response) {
   const s = oidcSettings()!;
   const d = await getDiscovery(s);
@@ -70,6 +83,7 @@ async function beginLogin(req: Request, res: Response) {
   // remembered in the login state as a "silent:" prefix of the return path.
   const writes = coreWritesActive() && !!s.coreApiEnabled && !!s.coreApi;
   const silent = writes && req.query.silent === '1';
+  const signup = !silent && req.query.signup === '1';
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
@@ -96,7 +110,9 @@ async function beginLogin(req: Request, res: Response) {
     resource: s.audience,
     // The core issues refresh tokens (offline_access) only with explicit consent; a silent re-authorisation asks
     // for none (it falls back to the normal sign-in when the core needs an interaction, see completeLogin).
-    ...(silent ? { prompt: 'none' } : scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
+    // `signup=1` (AUTH_MODE=oidc only: the web's "Create your account" page and invite links) also asks for the core's
+    // sign-up page, when its discovery says it understands prompt=create.
+    ...authorizePrompt({ silent, offline: scope.split(/\s+/).includes('offline_access'), signup: signup && !localEnabled(), supported: d.prompt_values_supported }),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
   });
   // RFC 8707: both resources in the authorisation request; the code exchange takes the app API (completeLogin).

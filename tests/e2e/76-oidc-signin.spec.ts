@@ -1,0 +1,164 @@
+// The sign-in pages per auth mode (docs/design/core-auth-migration.md §6, "oidc-only sign-in pages"). The e2e server
+// runs AUTH_MODE=local; AUTH_MODE both and oidc are what /api/auth/config says, so the page's view of them is faked
+// here (the server side is covered by tests/core-auth.test.ts against a mock core). Core sign-in navigations are
+// caught before they leave the app.
+import { expect, test, type Page } from '@playwright/test';
+import { api, createUser, uniqueEmail } from './helpers.ts';
+
+// page.route() can't see requests from a page a service worker controls: block it so the faked config always applies.
+test.use({ serviceWorkers: 'block' });
+
+const NAME = 'Notivelo account';
+const RESET = 'https://id.example.com/password/reset';
+
+type Extra = Record<string, unknown>;
+const BOTH: Extra = { oidc: { name: NAME, issuer: 'https://id.example.com', loginUrl: '/api/auth/oidc/login' }, localPasswords: true };
+const OIDC: Extra = { ...BOTH, localPasswords: false, oidcSignup: true, passwordResetUrl: RESET };
+
+/** Answer /api/auth/config with the real config plus `extra` (null: the real one, i.e. AUTH_MODE=local). */
+async function fakeConfig(page: Page, extra: Extra | null) {
+  await page.route('**/api/auth/config', async (route) => {
+    const res = await route.fetch();
+    const body = { ...((await res.json()) as Extra), ...(extra ?? {}) };
+    await route.fulfill({ response: res, json: body });
+  });
+}
+
+/** Catch the core sign-in navigation and return its URL. */
+async function catchCoreLogin(page: Page) {
+  const seen: string[] = [];
+  await page.route('**/api/auth/oidc/login**', (route) => {
+    seen.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>core sign-in</p>' });
+  });
+  return seen;
+}
+
+async function openLogin(page: Page, query: string) {
+  const config = page.waitForResponse('**/api/auth/config');
+  await page.goto(`/login${query}`);
+  await config;
+}
+
+const card = (page: Page) => page.locator('.auth-card');
+
+for (const [mode, query, settled] of [
+  ['login', '', 'Sign in'],
+  ['register', `?mode=register&email=${encodeURIComponent('reg@e2e.test')}`, 'Create account'],
+  ['forgot', '?mode=forgot', 'Send reset link'],
+] as const) {
+  test(`AUTH_MODE local and both: the ${mode} page is the password form, and both renders exactly like local`, async ({ browser }) => {
+    const html: string[] = [];
+    for (const extra of [null, BOTH]) {
+      const ctx = await browser.newContext({ serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+      await fakeConfig(page, extra);
+      await openLogin(page, query);
+      await expect(page.getByRole('button', { name: settled, exact: true })).toBeVisible();
+      await expect(page.getByLabel('Email')).toBeVisible();
+      if (mode !== 'forgot') await expect(page.getByLabel('Password')).toBeVisible();
+      await expect(page.getByRole('button', { name: `Sign in with ${NAME}` })).toHaveCount(0);
+      await expect(page.locator('[data-testid^="login-"]')).toHaveCount(0);
+      // Let the config's effects settle, then take the card as rendered.
+      await page.waitForTimeout(300);
+      html.push(await card(page).innerHTML());
+      await ctx.close();
+    }
+    expect(html[1]).toBe(html[0]);
+  });
+}
+
+test('AUTH_MODE oidc: sign-in is one button to the core, no password form', async ({ page }) => {
+  await fakeConfig(page, OIDC);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, '');
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('return')).toBe('/');
+  expect(u.searchParams.has('signup')).toBe(false);
+});
+
+test('AUTH_MODE oidc: the register page explains and opens the core sign-up with the invited address', async ({ page }) => {
+  await fakeConfig(page, OIDC);
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, `?mode=register&email=${encodeURIComponent('new.person@e2e.test')}`);
+  const box = page.getByTestId('login-core-register');
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(box).toContainText(`accounts are now made with your ${NAME}`);
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('oidc-register.png') });
+  await box.getByRole('button', { name: `Create your ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('signup')).toBe('1');
+  expect(u.searchParams.get('login_hint')).toBe('new.person@e2e.test');
+  expect(u.searchParams.get('return')).toBe('/');
+});
+
+test('AUTH_MODE oidc: without core sign-up the register page says "Continue with" (plain sign-in)', async ({ page }) => {
+  await fakeConfig(page, { ...OIDC, oidcSignup: false });
+  await openLogin(page, '?mode=register');
+  const box = page.getByTestId('login-core-register');
+  await expect(box.getByRole('button', { name: `Continue with ${NAME}` })).toBeVisible();
+  await box.getByRole('button', { name: 'Back to sign in' }).click();
+  await expect(page.getByRole('button', { name: `Sign in with ${NAME}` })).toBeVisible();
+});
+
+test('AUTH_MODE oidc: the forgot page links to the core reset page, or offers sign-in when none is known', async ({ page }) => {
+  await fakeConfig(page, OIDC);
+  await openLogin(page, '?mode=forgot');
+  const box = page.getByTestId('login-core-forgot');
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+  await expect(box).toContainText(`Passwords are now managed by your ${NAME}`);
+  await expect(page.getByText('send you a link')).toHaveCount(0);
+  await expect(box.getByRole('link', { name: `Reset password at ${NAME}` })).toHaveAttribute('href', RESET);
+  await page.screenshot({ path: test.info().outputPath('oidc-forgot.png') });
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await fakeConfig(page, { ...OIDC, passwordResetUrl: undefined });
+  const seen = await catchCoreLogin(page);
+  await openLogin(page, '?mode=forgot');
+  await expect(page.getByTestId('login-core-forgot').getByRole('link')).toHaveCount(0);
+  await page.getByTestId('login-core-forgot').getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+});
+
+test('AUTH_MODE oidc: an invite link goes straight to the core sign-up with the invited address', async ({ browser, request }) => {
+  const owner = await createUser(request, 'Ida Inviter');
+  const { id: teamId } = await api<{ id: string }>(request, 'POST', '/workspaces', owner.token, { name: 'Core Invite Team' });
+  const email = uniqueEmail('core-invitee');
+  const r = await api<{ inviteUrl?: string }>(request, 'POST', `/workspaces/${teamId}/members`, owner.token, { email, role: 'member' });
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  await fakeConfig(page, OIDC);
+  const seen = await catchCoreLogin(page);
+  await page.goto(new URL(r.inviteUrl!).pathname);
+  await expect(page.getByRole('heading', { name: 'Join Core Invite Team' })).toBeVisible();
+  await page.getByRole('button', { name: `Continue with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const u = new URL(seen[0]);
+  expect(u.searchParams.get('signup')).toBe('1');
+  expect(u.searchParams.get('login_hint')).toBe(email);
+  expect(u.searchParams.get('return')).toBe('/');
+  // The invite is remembered, so home finishes it after the core sign-in.
+  expect(await page.evaluate(() => Object.keys(localStorage).some((k) => k.includes('pendingInvite')))).toBe(true);
+  await ctx.close();
+});
+
+test('AUTH_MODE local: the invite page still offers the password sign-up', async ({ browser, request }) => {
+  const owner = await createUser(request, 'Lou Local');
+  const { id: teamId } = await api<{ id: string }>(request, 'POST', '/workspaces', owner.token, { name: 'Local Invite Team' });
+  const r = await api<{ inviteUrl?: string }>(request, 'POST', `/workspaces/${teamId}/members`, owner.token, { email: uniqueEmail('local-invitee'), role: 'member' });
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  await fakeConfig(page, BOTH); // both behaves like local on the web
+  await page.goto(new URL(r.inviteUrl!).pathname);
+  await page.getByRole('button', { name: 'Sign in or create an account' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  await ctx.close();
+});

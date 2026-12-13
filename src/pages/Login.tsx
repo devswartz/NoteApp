@@ -5,7 +5,10 @@ import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
 import { hasPendingOAuth } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
-import { APP_NAME } from '../../shared/config.ts';
+import { APP_NAME, DOWNLOADS_URL } from '../../shared/config.ts';
+import { platform } from '../platform/index.ts';
+import { t } from '../i18n/index.ts';
+import { coreLoginHref, loginKind, safeResetUrl, type AuthConfigView } from './loginView.ts';
 import { Button } from '../components/ui.tsx';
 import { LegalLinks } from './Legal.tsx';
 
@@ -54,10 +57,15 @@ export function Login() {
   // it is the only way in and shows again. The server's OIDC endpoints stay as they are (apps, /auth/fork).
   const [core, setCore] = useState<{ name: string } | null>(null);
   const [passwords, setPasswords] = useState(true);
+  // AUTH_MODE=oidc only (src/pages/loginView.ts): 'core' turns sign-up and reset into the core's pages; 'update-app'
+  // (an app shell whose page the server doesn't serve) asks for the new app. 'passwords' (local, both) is unchanged.
+  const [view, setView] = useState<{ kind: 'core' | 'update-app'; name: string; signup: boolean; resetUrl: string | null } | null>(null);
   const [coreError] = useState(() => CORE_ERRORS[params.get('error') ?? ''] ?? (params.get('error') ? CORE_ERRORS.login_failed : ''));
   useEffect(() => {
-    get<{ signupOpen: boolean; oidc?: { name: string }; localPasswords?: boolean }>('/auth/config')
+    get<AuthConfigView & { signupOpen: boolean }>('/auth/config')
       .then((c) => {
+        const kind = loginKind(c, sameOriginApi());
+        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, signup: !!c.oidcSignup, resetUrl: safeResetUrl(c.passwordResetUrl) });
         if (c.oidc && sameOriginApi()) setCore({ name: c.oidc.name });
         if (c.localPasswords === false && c.oidc) setPasswords(false);
         if (hasPendingInvite()) return;
@@ -67,6 +75,21 @@ export function Login() {
       })
       .catch(() => {});
   }, []);
+  /** Full-page navigation to the core's sign-in (or sign-up), back to where sign-in was needed afterwards. */
+  const toCore = (signup = false) => {
+    // Back to where sign-in was needed (e.g. an app connection's consent page), else home.
+    const here = window.location.pathname + window.location.search;
+    const back = here.startsWith('/login') ? '/' : here;
+    // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
+    window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email), signup }));
+  };
+  const backToSignIn = (
+    <p className="muted small center">
+      <button className="link" onClick={() => (setMode('login'), setError(''))}>
+        {t('login.core.backToSignIn')}
+      </button>
+    </p>
+  );
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
@@ -77,6 +100,7 @@ export function Login() {
           <span>{APP_NAME}</span>
         </div>
         <h1>{mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Reset your password'}</h1>
+        {view && mode === 'forgot' ? null : (
         <p className="muted">
           {mode === 'forgot'
             ? sent
@@ -86,20 +110,46 @@ export function Login() {
               ? 'Sign in to finish connecting an app to your account.'
               : 'Notes and tasks, connected — for you and your team.'}
         </p>
+        )}
+        {view?.kind === 'update-app' && (
+          <div className="auth-moved" data-testid="login-update-app">
+            <p>{t('login.updateApp.message', { name: view.name, appName: APP_NAME })}</p>
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => void platform.openExternal(DOWNLOADS_URL)}>
+              {t('login.updateApp.download', { appName: APP_NAME })}
+            </Button>
+          </div>
+        )}
+        {view?.kind === 'core' && mode === 'register' && (
+          <div data-testid="login-core-register">
+            <p className="muted">{t(view.signup ? 'login.core.registerText' : 'login.core.registerTextNoSignup', { name: view.name, appName: APP_NAME })}</p>
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore(true)}>
+              {t(view.signup ? 'login.core.registerButton' : 'login.core.continueButton', { name: view.name })}
+            </Button>
+            {backToSignIn}
+          </div>
+        )}
+        {view?.kind === 'core' && mode === 'forgot' && (
+          <div data-testid="login-core-forgot">
+            <p className="muted">{t(view.resetUrl ? 'login.core.forgotText' : 'login.core.forgotTextNoLink', { name: view.name })}</p>
+            {view.resetUrl ? (
+              <a className="btn btn-primary btn-lg auth-core" href={view.resetUrl} rel="noopener noreferrer">
+                {t('login.core.resetButton', { name: view.name })}
+              </a>
+            ) : (
+              <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore()}>
+                {t('login.core.signInButton', { name: view.name })}
+              </Button>
+            )}
+            {backToSignIn}
+          </div>
+        )}
         {core && !passwords && mode === 'login' && (
           <>
             <Button
               variant="primary"
               size="lg"
               className="auth-core"
-              onClick={() => {
-                // Back to where sign-in was needed (e.g. an app connection's consent page), else home.
-                const here = window.location.pathname + window.location.search;
-                const back = here.startsWith('/login') ? '/' : here;
-                // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
-                const hint = emailFromUrl(form.email);
-                window.location.assign(`${apiUrl('/auth/oidc/login')}?return=${encodeURIComponent(back)}${hint ? `&login_hint=${encodeURIComponent(hint)}` : ''}`);
-              }}
+              onClick={() => toCore()}
             >
               Sign in with {core.name}
             </Button>

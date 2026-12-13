@@ -22,6 +22,8 @@ export interface Discovery {
   revocation_endpoint?: string;
   introspection_endpoint?: string;
   registration_endpoint?: string;
+  /** OIDC Discovery: the `prompt` values the core understands ("create": Initiating User Registration via OIDC 1.0). */
+  prompt_values_supported?: string[];
 }
 
 /**
