@@ -89,7 +89,7 @@ defaults:
 jobs:
   web:
     name: web (Playwright)
-    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -156,7 +156,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -275,7 +275,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
     runs-on: xcode-27
     timeout-minutes: 90
     # One Apple run at a time (NOTES.md): shares apple-native.yml's group.
@@ -348,7 +348,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') || github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:
