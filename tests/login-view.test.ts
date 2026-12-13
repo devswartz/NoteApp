@@ -24,7 +24,7 @@ test('oidc: the web gets the core pages; an app shell not served by the server i
   assert.equal(loginKind(oidc, false), 'update-app');
 });
 
-test('the core sign-in link carries return and the invitee's address as login_hint', () => {
+test('the core sign-in link carries return and the invitee address as login_hint', () => {
   assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/' }), '/api/auth/oidc/login?return=%2F');
   assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/oauth/consent?x=1', hint: '' }), '/api/auth/oidc/login?return=%2Foauth%2Fconsent%3Fx%3D1');
   assert.equal(coreLoginHref('/api/auth/oidc/login', { back: '/', hint: 'a+b@example.com' }), '/api/auth/oidc/login?return=%2F&login_hint=a%2Bb%40example.com');
