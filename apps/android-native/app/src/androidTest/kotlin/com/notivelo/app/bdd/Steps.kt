@@ -334,7 +334,9 @@ object Steps {
     }
 
     private fun waitEditing(w: BddWorld, what: String) {
-        w.waitUntil(what, detail = { w.stateText() }) { w.state()["caret"].let { it != null && it != "none" } && w.editingView() != null }
+        w.waitUntil(what, detail = { w.stateText() }) {
+            w.state()["caret"].let { it != null && it != "none" } && w.editingView()?.let { v -> var f = false; w.inst.runOnMainSync { f = v.isFocused }; f } == true
+        }
     }
 
     /** A drawn text (unmerged Text node under a box) containing [text]. */
@@ -371,6 +373,8 @@ object Steps {
         val box = layout.getBoundingBox(w.textOf(n).length - 1)
         w.tap(n, Offset(minOf(box.right + 2f, n.size.width - 1f), (box.top + box.bottom) / 2), unmerged = true)
         waitEditing(w, "the box with \"$text\" to take the caret")
+        // The tap's own caret (placed by the editor a frame after it opens) first, so the keys below are not overtaken by it.
+        w.waitUntil("the caret at the end of \"$text\"", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":1:${w.textOf(n).length}") == true }
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
         repeat(line - 1) { w.key(KeyEvent.KEYCODE_DPAD_DOWN) }
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
