@@ -285,7 +285,7 @@ final class SavedViewsModel {
     func sharedGroups(_ tv: TaskViewState, _ session: SessionModel) -> [(workspace: Workspace, views: [SavedViewInfo])] {
         let picked = tv.workspaces
         return session.shownWorkspaces.compactMap { ws in
-            guard picked.isEmpty || picked.contains(ws.id) else { return nil }
+            guard TaskScopeRules.listed(sharedWorkspaceId: ws.id, selected: picked) else { return nil }
             let list = views.filter { $0.sharedWorkspaceId == ws.id }
             return list.isEmpty ? nil : (ws, list)
         }
@@ -320,9 +320,7 @@ final class SavedViewsModel {
 
     /// The view's scope as chips: its shared workspace, [] for every workspace, the picks; nil when they are gone.
     static func scope(_ v: SavedViewInfo) -> Set<String>? {
-        if let ws = v.sharedWorkspaceId { return [ws] }
-        if v.allWorkspaces { return [] }
-        return v.scopeGone ? nil : Set(v.workspaceIds)
+        TaskScopeRules.scope(sharedWorkspaceId: v.sharedWorkspaceId, allWorkspaces: v.allWorkspaces, workspaceIds: v.workspaceIds, scopeGone: v.scopeGone)
     }
 
     /// Open a saved view in the view it starts from, exactly as stored: its workspaces, list or calendar, week or month.

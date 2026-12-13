@@ -11,7 +11,7 @@ import SwiftUI
 /// Tag and team names across workspaces.
 enum TaskNames {
     /// The name a tag or team is merged by.
-    static func key(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    static func key(_ name: String) -> String { TaskScopeRules.key(name) }
 
     /// The names once each (the first spelling kept).
     static func unique(_ names: [String]) -> [String] {
@@ -21,26 +21,17 @@ enum TaskNames {
 
     /// `ids`, and every tag of `pool` named as one of them (their names looked up in `all`).
     static func sameNamed(_ ids: Set<String>, in pool: [TaskTag], all: [TaskTag]) -> Set<String> {
-        guard !ids.isEmpty else { return [] }
-        let names = Set(all.filter { ids.contains($0.id) }.map { key($0.name) })
-        var out = ids
-        for t in pool where names.contains(key(t.name)) { out.insert(t.id) }
-        return out
+        TaskScopeRules.sameNamed(ids, pool: pool.map { (id: $0.id, name: $0.name) }, all: all.map { (id: $0.id, name: $0.name) })
     }
 
     /// `ids`, and every team of `pool` named as one of them.
     static func sameNamedTeams(_ ids: Set<String>, in pool: [TaskTeam], all: [TaskTeam]) -> Set<String> {
-        guard !ids.isEmpty else { return [] }
-        let names = Set(all.filter { ids.contains($0.id) }.map { key($0.name) })
-        var out = ids
-        for t in pool where names.contains(key(t.name)) { out.insert(t.id) }
-        return out
+        TaskScopeRules.sameNamed(ids, pool: pool.map { (id: $0.id, name: $0.name) }, all: all.map { (id: $0.id, name: $0.name) })
     }
 
     /// One tag per name, in the order given (the first one's id and colour).
     static func mergedTags(_ list: [TaskTag]) -> [TaskTag] {
-        var seen: Set<String> = []
-        return list.filter { seen.insert(key($0.name)).inserted }
+        TaskScopeRules.firstOfEachName(list.map(\.name)).map { list[$0] }
     }
 
     /// One team per name, in the order given (the first one's id and colour, everyone of every team of that name); a subteam
@@ -125,6 +116,12 @@ extension SessionModel {
         return scopeWorkspaceIds(selected).flatMap { membersBy[$0] ?? [] }.filter { seen.insert($0.id).inserted }
     }
 
+    /// A notebook of a selected workspace (the Notebook and Section pickers list only those).
+    func notebookInScope(_ id: String, _ selected: Set<String>) -> Bool {
+        guard !selected.isEmpty, !preview, let ws = notebookWorkspace[id] else { return true }
+        return selected.contains(ws)
+    }
+
     /// The tasks of the selected workspaces (counts and badges follow the filter; the app icon counts every workspace).
     func scopedTasks(_ selected: Set<String>) -> [CoreTask] {
         guard !selected.isEmpty, !preview else { return shownTasks }
@@ -183,21 +180,10 @@ extension SessionModel {
     /// workspaces the person may add to (else every one they may add to; never a viewer's), and the one to start with (the
     /// only one, else the last used, else the default workspace, else the first).
     func quickAddTargets(_ selected: Set<String>) -> (workspaces: [Workspace], start: String?) {
-        let editable = workspaces.filter { $0.role != "viewer" }
-        let picked = editable.filter { selected.contains($0.id) }
-        let offered = picked.isEmpty ? editable : picked
+        let ids = TaskScopeRules.quickAddOffered(workspaces.map { (id: $0.id, role: $0.role) }, selected: selected)
+        let offered = ids.compactMap { id in workspaces.first { $0.id == id } }
         let last = UserDefaults.standard.string(forKey: Self.lastQuickAddKey)
-        let start: String?
-        if offered.count == 1 {
-            start = offered[0].id
-        } else if let last, offered.contains(where: { $0.id == last }) {
-            start = last
-        } else if let d = defaultWorkspaceId, offered.contains(where: { $0.id == d }) {
-            start = d
-        } else {
-            start = offered.first?.id
-        }
-        return (offered, start)
+        return (offered, TaskScopeRules.quickAddStart(ids, last: last, defaultId: defaultWorkspaceId))
     }
 
     func rememberQuickAddWorkspace(_ id: String?) {
@@ -233,14 +219,19 @@ final class SavedViewsHub: SavedViewsListener, @unchecked Sendable {
 enum TaskBulkSkips {
     static func words(_ skipped: [TaskBulkSkip], name: String) -> [String] {
         var out: [String] = []
-        let viewOnly = skipped.filter { $0.reason == .viewOnly }.count
-        let team = skipped.filter { $0.reason == .noSuchTeam }.count
-        let tag = skipped.filter { $0.reason == .noSuchTag }.count
-        let other = skipped.count - viewOnly - team - tag
-        if viewOnly > 0 { out.append(L10n.tasksBulkSkippedViewOnly(count: viewOnly)) }
-        if team > 0 { out.append(L10n.tasksBulkTeamMissing(count: team, name: name)) }
-        if tag > 0 { out.append(L10n.appleTasksBulkTagMissing(count: tag, name: name)) }
-        if other > 0 { out.append(L10n.appleTasksBulkNotChanged(count: other)) }
+        let n = TaskScopeRules.skipCounts(skipped.map { s -> String in
+            switch s.reason {
+            case .viewOnly: return "viewOnly"
+            case .noSuchTeam: return "noSuchTeam"
+            case .noSuchTag: return "noSuchTag"
+            case .notFound: return "notFound"
+            case .invalid: return "invalid"
+            }
+        })
+        if n.viewOnly > 0 { out.append(L10n.tasksBulkSkippedViewOnly(count: n.viewOnly)) }
+        if n.team > 0 { out.append(L10n.tasksBulkTeamMissing(count: n.team, name: name)) }
+        if n.tag > 0 { out.append(L10n.appleTasksBulkTagMissing(count: n.tag, name: name)) }
+        if n.other > 0 { out.append(L10n.appleTasksBulkNotChanged(count: n.other)) }
         return out
     }
 

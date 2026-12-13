@@ -143,6 +143,7 @@ struct TaskCalendarBody: View {
                 }
             }
             Text(hint).font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.top, 14)
+                .accessibilityIdentifier("calendar-hint")
         }
         .padding(.top, 20)
     }
@@ -543,6 +544,7 @@ struct PresentationToggle: View {
         .buttonStyle(.plain)
         .help(show == .calendar ? L10n.appleTasksPresentationCalendarHint : L10n.appleTasksPresentationShowList)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("pres-" + show.rawValue)
     }
 }
 
@@ -558,6 +560,7 @@ struct PresentationIconButton: View {
         }
         .buttonStyle(PressStyle(radius: 8, pressed: palette.bgPressed.color))
         .accessibilityLabel(toCalendar ? L10n.appleTasksPresentationShowCalendar : L10n.appleTasksPresentationShowList)
+        .accessibilityIdentifier("pres-toggle-icon")
     }
 }
 

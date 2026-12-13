@@ -154,7 +154,7 @@ struct TaskFilterMenu: View {
             .onDisappear { tv.filterQuery = "" }
         case .taskNotebook:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
-                let books = session.shownTree.map { TreeIndex($0).notebooks } ?? []
+                let books = (session.shownTree.map { TreeIndex($0).notebooks } ?? []).filter { session.notebookInScope($0.id, tv.workspaces) }
                 let every = Set(books.map { $0.id })
                 modeSwitch(p, .notebook)
                 if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
@@ -265,7 +265,7 @@ struct TaskFilterMenu: View {
                     + walk(nb, index.sections(in: s), level + 1, here)
             }
         }
-        return index.notebooks.compactMap { nb in
+        return index.notebooks.filter { session.notebookInScope($0.id, shell.tv.workspaces) }.compactMap { nb in
             let rows = walk(nb, index.sections(in: nb), 0, [])
             return rows.isEmpty ? nil : (nb, rows)
         }
