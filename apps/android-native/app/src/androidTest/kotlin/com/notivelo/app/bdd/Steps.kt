@@ -385,9 +385,24 @@ object Steps {
                 false
             } else now - since >= 300
         }
+        // One key at a time, each waited for: a key sent while the editor was still busy with the last one was lost now and then
+        // (run 49058480746: Home, Down, Home left the caret on line 1). A lost key is sent again; an overshoot goes back up.
+        fun caretLine(): Int? = w.state()["caret"]?.split(':')?.getOrNull(1)?.toIntOrNull()
+        for (attempt in 0 until 3 * line + 6) {
+            val cur = caretLine() ?: break
+            if (cur == line) break
+            w.key(if (cur < line) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+            try {
+                w.waitUntil("the caret to leave line $cur", timeoutMs = 1500) { caretLine() != cur }
+            } catch (_: BddTimeout) {
+            }
+        }
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
-        repeat(line - 1) { w.key(KeyEvent.KEYCODE_DPAD_DOWN) }
-        w.key(KeyEvent.KEYCODE_MOVE_HOME)
+        try {
+            w.waitUntil("the caret at the start of line $line", timeoutMs = 2000) { w.state()["caret"]?.endsWith(":$line:0") == true }
+        } catch (_: BddTimeout) {
+            w.key(KeyEvent.KEYCODE_MOVE_HOME)
+        }
         w.waitUntil("the caret at the start of line $line", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":$line:0") == true }
     }
 
