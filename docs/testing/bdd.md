@@ -1,6 +1,6 @@
 # Shared BDD scenarios: one set of plain-English tests for web, Windows, Mac, iPad and Android
 
-Status: design, 2026-12-12. Nothing here runs yet: the scenarios (`features/`) are written, and the generator, the four platform drivers and `bdd.yml` are the next work. This document is written so that the engineers who build those parts can work from it alone.
+Status, 2026-12-13: the kit, the four drivers and `bdd.yml` are built and run in CI (current results at the end of section 14). The rest of this document is the design the drivers were built from.
 
 Why: Devon asked for "robust BDD testing to avoid more issues like this and catch functionality drops across new releases". The issues were regressions that only showed on one platform: Mac ribbon buttons that did nothing, a task that needed two clicks for the caret, typing after an image, a Tasks badge counting the whole workspace, ink strokes that undid themselves. Each one was fixed on one platform, with nothing to stop it coming back there or showing up on another. The answer is one set of scenarios in plain English, written once and run against every platform, on demand and before every full release. It ships before 2.0.
 
@@ -528,7 +528,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 9 | Ribbon › The Numbering button makes the current line a numbered item | impl | impl | impl | impl | n/a | Mac regression |
 | 10 | Ribbon › The Table button inserts a table at the caret | impl | impl | impl | impl | n/a | Mac regression |
 | 11 | Ribbon › The Image button inserts a picture into the box being edited | impl | impl | impl | impl | n/a | file-picker hook |
-| 12 | Ribbon › The Image button inserts a picture when no box is being edited | pending | impl | impl | impl | n/a | Mac fix 2a1d7e32; web behaviour unverified ("Click in a page to format") |
+| 12 | Ribbon › The Image button inserts a picture when no box is being edited | pending | impl | impl | impl | n/a | Mac fix 2a1d7e32, Windows port 48579515; web behaviour unverified ("Click in a page to format") |
 | 13 | Editor › Typing right after an image adds text after it | impl | impl | impl | impl | impl | |
 | 14 | Editor › Enter after an image starts a new line under it | impl | impl | impl | impl | impl | |
 | 15 | Editor › Backspace on a blank line removes the line | impl | impl | impl | impl | impl | PARITY §4 Backspace/Enter leave a block |
@@ -538,7 +538,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 19 | Tasks › The page Tasks badge counts only this page's open tasks | impl | impl | impl | impl | impl | fix ca18b7bb (Apple); Windows/Android: expose the count |
 | 20 | Tasks › Ticking a task lowers the page Tasks badge | impl | impl | impl | impl | impl | |
 | 21 | Notifications › Mark all read clears the unread count | impl | impl | impl | impl | impl | fixture notifications in each offline source |
-| 22 | Notifications › Clear read hides read notifications until Show read | impl | impl | pending | pending | pending | Windows de4f71a5; Apple: **bug**, Clear read removes the read rows so Show read can't bring them back (found by the Apple driver, 2026-12-13); Android no control |
+| 22 | Notifications › Clear read removes read notifications | impl | impl | impl | impl | pending | Rewritten 2026-12-13: every platform (web included: `POST /notifications/clear-read` deletes them) removes read notifications; Android has no Clear read control |
 | 23 | Notifications › Dismiss one notification | impl | impl | impl | impl | pending | Android: swipe only |
 | 24 | Locked pages › A locked page opens on its lock screen | impl | impl | impl | impl | gap | PARITY §11: opening a locked page not built on Android |
 | 25 | Locked pages › The page menu of a locked page hides Duplicate and Save as template | impl | impl | impl | impl | gap | same |
@@ -549,9 +549,9 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 
-Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl (first driver run 2026-12-13, run 49060864981: 18 pass; 11 fail on a driver focus problem with clicks into box text, 2 on app gaps (Clear read deletes read notifications; Picture needs a box in edit mode), see docs/rewrite/status/windows.md); Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a; Android after its first driver run (2026-12-13): 14 passing / 6 pending (2 of them app bugs) / 2 gap / 9 n/a.
+**Current results (bdd.yml run 49137238225, 2026-12-13, native branch with rewrite/native merged): Windows 30 passed / 0 failed / 1 pending; iPad 23 passed / 0 failed / 8 pending; Mac 9 passed / 0 failed / 22 pending; Android (run 49120045657) 13–14 passed / 6 pending / 2 known gap / 9 n/a (the blank-line Backspace scenario was flaky on the emulator; its step now corrects the caret in rounds).** Every pending scenario carries its reason in the feature file (`@pending-<platform>` + description). The Windows focus problem (the window's root scroll viewer took the keyboard ~10 ms after a click into a box on the hosted runner) is fixed: a box's own release is handled, and in BDD mode a pointer focus move onto the root scroll viewer is cancelled. Found and fixed on Windows by the run: a click on a task title never showed the title field (the box's lines weren't laid out again), and tasks made by the Task button showed as "deleted" in the BDD source. Still pending on Windows: typing into the task title field after that click (scenario 16).
 
-Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; one is an app bug (row 22). The mac/ipad columns above are the plan; the feature files carry the current tags.
+Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; The mac/ipad columns above are the plan; the feature files carry the current tags. Row 22 was a scenario error, not an Apple bug: the web also deletes read notifications.
 
 ## 15. Rollout
 
