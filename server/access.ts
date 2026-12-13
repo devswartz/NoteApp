@@ -23,9 +23,14 @@ export function accessChanged() {
 export class HttpError extends Error {
   /** Optional machine-readable reason, sent as `code` next to `error`. */
   code?: string;
-  constructor(public status: number, message: string, code?: string) {
+  /** Optional extra JSON fields (e.g. `url` of a core page) and response headers (e.g. Retry-After). */
+  extra?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  constructor(public status: number, message: string, code?: string, more?: { extra?: Record<string, unknown>; headers?: Record<string, string> }) {
     super(message);
     if (code) this.code = code;
+    if (more?.extra) this.extra = more.extra;
+    if (more?.headers) this.headers = more.headers;
   }
 }
 

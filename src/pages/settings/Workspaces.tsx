@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Activity, ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, LogOut, MoreHorizontal, Plus, Settings as SettingsIcon, Tag, Trash2, Users, UsersRound } from 'lucide-react';
-import { del, patch, unifiedApi } from '../../api.ts';
+import { ApiError, del, patch, unifiedApi } from '../../api.ts';
 import { errorToast, loadUnifiedTree, loadWorkspaces, setDefaultWorkspace, toast, useStore, useUnified } from '../../store.ts';
 import { Button, Dropdown, EmptyState, Input, MenuItem, MenuSeparator, SkeletonList, Tabs, useIsMobile } from '../../components/ui.tsx';
 import { confirmDialog, promptDialog } from '../../components/shell/dialogs.tsx';
@@ -23,6 +23,7 @@ import { leaveWorkspace, newWorkspace, workspacesUrl, type WorkspaceTab } from '
 import { moveToGap, setWorkspaceOrder, useSortedWorkspaces } from '../../store/workspaceOrder.ts';
 import { useListReorder } from '../../components/shell/useListReorder.tsx';
 import { NotebookGlyph, WorkspaceIcon, WorkspaceIconPicker } from '../../components/WorkspaceIcon.tsx';
+import { t } from '../../i18n/index.ts';
 import './Workspaces.css';
 
 const TABS: WorkspaceTab[] = ['people', 'teams', 'tags', 'notebooks', 'general'];
@@ -515,7 +516,11 @@ function GeneralTab({ ws }: { ws: Workspace }) {
                 const next = left.find((w) => w.isDefault) ?? left[0];
                 navigate(next ? workspacesUrl(next.id) : '/');
               } catch (e) {
-                errorToast(e);
+                // Identity core authority (Q9): workspaces are closed on the organisation's page at the core.
+                const url = e instanceof ApiError && e.code === 'manage_at_core' && typeof e.details?.url === 'string' ? e.details.url : null;
+                if (url && (await confirmDialog({ title: t('workspaces.closeAtCoreTitle'), message: e instanceof Error ? e.message : '', confirmLabel: t('workspaces.closeAtCoreOpen') })))
+                  window.open(url, '_blank', 'noopener');
+                else if (!url) errorToast(e);
               }
             }}
           >

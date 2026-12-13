@@ -15,6 +15,10 @@ import { now } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withSystemScope } from '../data/db.ts';
 import * as identityRepo from '../data/identity/repo.ts';
+import { authorityProblem, localOnly, requestedAuthority, runtimeAuthority, setRuntimeAuthority, workspaceAuthority } from '../identity/authority.ts';
+import { sweepStatus } from '../identity/orgSync.ts';
+import { inboxStatus } from '../identity/webhookInbox.ts';
+import * as authorityRepo from '../data/coreAuthority/repo.ts';
 
 export const adminRoutes = Router();
 
@@ -87,6 +91,38 @@ adminRoutes.put(
     setRuntimeAuthMode(mode);
     log.info('auth mode changed', { by: req.user.id, mode });
     return { mode: authMode(), runtime: runtimeAuthMode() };
+  }),
+);
+
+// Workspace authority (docs/design/core-org-authority.md): local | shadow | core, at runtime (file <DATA_DIR>/workspace-authority,
+// wins over WORKSPACE_AUTHORITY). shadow/core are refused unless AUTH_MODE=oidc, CORE_API_URL is set and the notivelo-core
+// key is readable. {"mode": null} clears the file (back to the env). Rolling back core → shadow/local is always allowed.
+async function authorityState() {
+  return {
+    mode: workspaceAuthority(),
+    requested: requestedAuthority(),
+    runtime: runtimeAuthority(),
+    env: process.env.WORKSPACE_AUTHORITY ?? null,
+    localOnly: localOnly(),
+    problem: authorityProblem(),
+    sweep: sweepStatus(),
+    inbox: await inboxStatus(),
+    mismatches: await withSystemScope('admin stats', async (db) => Object.fromEntries((await authorityRepo.openMismatchCounts(db)).map((r) => [r.kind, Number(r.n)]))),
+  };
+}
+adminRoutes.get('/admin/workspace-authority', h(() => authorityState()));
+adminRoutes.put(
+  '/admin/workspace-authority',
+  h(async (req) => {
+    const mode = req.body?.mode;
+    if (mode !== null && mode !== 'local' && mode !== 'shadow' && mode !== 'core') throw new HttpError(400, 'mode must be local, shadow, core or null');
+    if (mode === 'shadow' || mode === 'core') {
+      const problem = authorityProblem();
+      if (problem) throw new HttpError(409, problem, 'authority_unavailable');
+    }
+    setRuntimeAuthority(mode);
+    log.info('workspace authority changed', { by: req.user.id, mode });
+    return authorityState();
   }),
 );
 

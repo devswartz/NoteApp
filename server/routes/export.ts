@@ -8,6 +8,9 @@ import { exportWorkspace, importWorkspace } from '../export.ts';
 import { HttpError, h, param } from '../http.ts';
 import { takeDataExport, takeExport, takeImport } from '../ratelimit.ts';
 import { exportUserData } from '../userExport.ts';
+import { coreWritesActive } from '../identity/authority.ts';
+import { createImportOrg } from './workspacesCore.ts';
+import { mapImportedWorkspace } from '../identity/writeThrough.ts';
 
 /** Largest import body. Matches Cloudflare's free-plan upload limit, so a bigger file never gets through the tunnel anyway. */
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
@@ -76,6 +79,14 @@ exportRoutes.post(
   express.raw({ type: () => true, limit: MAX_IMPORT_BYTES }),
   h(async (req) => {
     if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the export .zip as the request body');
+    // Core-first writes: the new workspace is a new core org first (POST /v1/orgs), then mapped (workspace id = org id).
+    if (coreWritesActive()) {
+      const made: { org: Awaited<ReturnType<typeof createImportOrg>> | null } = { org: null };
+      const r = await importWorkspace(req.body, req.user.id, async (name) => (made.org = await createImportOrg(req, name)).org.id);
+      if (made.org) await mapImportedWorkspace(made.org);
+      publish({ type: 'workspaces' }, { userIds: [req.user.id] });
+      return r;
+    }
     const r = await importWorkspace(req.body, req.user.id);
     publish({ type: 'workspaces' }, { userIds: [req.user.id] });
     return r;

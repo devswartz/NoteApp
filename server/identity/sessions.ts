@@ -14,6 +14,7 @@ import { closeUserCollab } from '../collab.ts';
 import { CoreError, revokeAtCore, tokenRequest, verifyCoreJwt, type CoreClaims, type CoreTokenSet } from './core.ts';
 import { oidcSettings } from './config.ts';
 import { inTx } from '../platform/db/index.ts';
+import { HttpError } from '../http.ts';
 
 /** Absolute limit of a web session; the core's refresh token usually ends it first (60 d sliding / 90 d absolute). */
 export const BFF_SESSION_DAYS = 90;
@@ -154,6 +155,26 @@ const safeOrigin = (u: string) => {
 const refreshing = new Map<string, Promise<BffSession | null>>();
 
 /**
+ * Every refresh of one web session runs through this lock, one after the other: the app-API refresh (ensureFresh) and
+ * the core /v1 token refresh (coreUserToken, ADR-080 option A) present the same rotating refresh token, and web clients
+ * have no refresh-reuse grace at the core, so two at once would revoke the grant and sign the user out.
+ */
+const sessionLocks = new Map<string, Promise<unknown>>();
+export function withSessionRefreshLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionLocks.get(sessionId) ?? Promise.resolve();
+  const p = prev.then(fn, fn);
+  const tail = p.then(
+    () => undefined,
+    () => undefined,
+  );
+  sessionLocks.set(sessionId, tail);
+  void tail.then(() => {
+    if (sessionLocks.get(sessionId) === tail) sessionLocks.delete(sessionId);
+  });
+  return p;
+}
+
+/**
  * Make sure the session's core tokens are current: refresh them at the core when the access token (5 min) has
  * lapsed. A refusal (revoked, user disabled, refresh expired) ends the session. Null = the session is over.
  */
@@ -161,7 +182,7 @@ export function ensureFresh(s: BffSession): Promise<BffSession | null> {
   if (s.access_expires_at > now()) return Promise.resolve(s);
   let p = refreshing.get(s.id);
   if (!p) {
-    p = doRefresh(s).finally(() => refreshing.delete(s.id));
+    p = withSessionRefreshLock(s.id, () => doRefresh(s)).finally(() => refreshing.delete(s.id));
     refreshing.set(s.id, p);
   }
   return p;
@@ -173,9 +194,9 @@ export function ensureFresh(s: BffSession): Promise<BffSession | null> {
  * the old token, the core refuses (invalid_grant) and the session ends cleanly, so the user signs in again.
  */
 export async function settleRefreshes(ms: number): Promise<void> {
-  if (!refreshing.size) return;
+  if (!refreshing.size && !sessionLocks.size) return;
   let timer: NodeJS.Timeout | undefined;
-  await Promise.race([Promise.allSettled([...refreshing.values()]), new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
+  await Promise.race([Promise.allSettled([...refreshing.values(), ...sessionLocks.values()]), new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
   clearTimeout(timer);
 }
 
@@ -235,6 +256,15 @@ export async function endSession(id: string, reason: string): Promise<void> {
   }
 }
 
+/**
+ * A re-authorisation in the same browser replaced this session: mark it revoked, nothing else. Its refresh token is not
+ * revoked at the core (the new sign-in may share the grant) and the user's sockets stay (the new cookie serves them).
+ */
+export async function replaceSession(id: string): Promise<void> {
+  await withSystemScope('sign-in', (db) => repo.revokeBffSession(db, id, now()));
+  coreTokens.delete(id);
+}
+
 /** Sign out of the web: end the session and tell the core (best effort). Returns the id token for RP-initiated logout. */
 export async function signOutSession(s: BffSession): Promise<string | null> {
   const rt = openSecret(SEAL_REFRESH, s.refresh_enc);
@@ -254,6 +284,68 @@ export function sessionClaims(s: BffSession): SessionClaims {
 
 export async function touchSession(s: BffSession): Promise<void> {
   if (Date.now() - Date.parse(s.last_seen_at) > 60_000) await withAccountScope(s.user_id, (db) => repo.touchBffSession(db, s.id, now()));
+}
+
+// ── The user-bound core /v1 token (ADR-080 option A; docs/design/core-org-authority.md "User-bound core token") ──
+//
+// The sign-in asked for both resources (the app API and <core>/v1) with scope core:orgs.manage; the code exchange took
+// the app API. A refresh with resource=<core>/v1 returns the core token. It is cached in memory per web session until
+// exp - 30 s and never stored or logged. Every refresh runs under the session's refresh lock (above), and the rotated
+// refresh token is stored before anything else.
+
+const coreTokens = new Map<string, { token: string; exp: number }>();
+const coreTokenFlights = new Map<string, Promise<string>>();
+
+/** The core refused the refresh with invalid_target / invalid_scope (a session from before core writes): re-authorise. */
+export const REAUTH_REQUIRED = 'reauth_required';
+const reauth = () => new HttpError(401, 'Sign in again to change members: your session needs a new permission.', REAUTH_REQUIRED);
+
+/** Forget a session's core token (a 401 invalid_token from /v1 gets one fresh token). */
+export function dropCoreUserToken(sessionId: string): void {
+  coreTokens.delete(sessionId);
+}
+
+/** A user-bound /v1 access token for the web session (HttpError 401 reauth_required / session_revoked, 503 when the core is down). */
+export function coreUserToken(sessionId: string): Promise<string> {
+  const c = coreTokens.get(sessionId);
+  if (c && c.exp - 30_000 > Date.now()) return Promise.resolve(c.token);
+  let p = coreTokenFlights.get(sessionId);
+  if (!p) {
+    p = withSessionRefreshLock(sessionId, () => refreshCoreToken(sessionId)).finally(() => coreTokenFlights.delete(sessionId));
+    coreTokenFlights.set(sessionId, p);
+  }
+  return p;
+}
+
+async function refreshCoreToken(sessionId: string): Promise<string> {
+  const c = coreTokens.get(sessionId);
+  if (c && c.exp - 30_000 > Date.now()) return c.token;
+  const settings = oidcSettings();
+  if (!settings || !settings.coreApiEnabled) throw new HttpError(503, 'Membership changes are unavailable, try again.', 'core_unavailable');
+  const s = await withSystemScope('session refresh', (db) => repo.bffSession(db, sessionId));
+  if (!s || s.revoked_at || s.expires_at <= now()) throw new HttpError(401, 'Your session has ended. Sign in again.', 'session_revoked');
+  const rt = openSecret(SEAL_REFRESH, s.refresh_enc);
+  if (!rt) throw reauth();
+  let t: CoreTokenSet;
+  try {
+    t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt, resource: settings.coreApi });
+  } catch (err) {
+    if (err instanceof CoreError && err.status >= 400 && err.status < 500) {
+      const code = (err.body as { error?: unknown } | null)?.error;
+      if (code === 'invalid_target' || code === 'invalid_scope') throw reauth();
+      // invalid_grant: the grant is gone (revoked, expired, reused): the session is over.
+      await endSession(s.id, 'core refused refresh');
+      throw new HttpError(401, 'Your session has ended. Sign in again.', 'session_revoked');
+    }
+    log.warn('core user token refresh failed', { err: err instanceof Error ? err.message : String(err) });
+    throw new HttpError(503, 'Membership changes are unavailable, try again.', 'core_unavailable', { headers: { 'Retry-After': '30' } });
+  }
+  // Persist the rotated refresh token first (no reuse grace); the app token's expiry is unchanged.
+  await withAccountScope(s.user_id, (db) => repo.setBffRefreshed(db, s.id, t.refresh_token ? sealSecret(SEAL_REFRESH, t.refresh_token) : s.refresh_enc, s.access_expires_at, new Date().toISOString()));
+  const scope = typeof t.scope === 'string' ? t.scope.split(/\s+/) : null;
+  if (scope && !scope.includes('core:orgs.manage')) throw reauth();
+  coreTokens.set(sessionId, { token: t.access_token, exp: Date.now() + (t.expires_in ?? DEFAULT_ACCESS_S) * 1000 });
+  return t.access_token;
 }
 
 // ── Revocations (back-channel logout, webhooks, kills) ──

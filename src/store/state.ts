@@ -32,6 +32,12 @@ export interface State {
   tasksLoaded: boolean;
   members: Member[];
   invites: PendingInvite[];
+  /**
+   * From GET /workspaces/:id/members when the identity core is the authority (docs/design/core-org-authority.md):
+   * `coreWrites` (membership changes go to the core: only owners make admins, Q7), the workspace's `kind`, and
+   * whether the pending invitations could be read.
+   */
+  membersMeta: { coreWrites: boolean; kind: 'team' | 'personal' | null; invitesUnavailable: boolean };
   /** The workspace's task tags and teams (migration 014). */
   tags: Tag[];
   teams: Team[];
@@ -69,6 +75,7 @@ export const useStore = create<State>(() => ({
   tasksLoaded: false,
   members: [],
   invites: [],
+  membersMeta: { coreWrites: false, kind: null, invitesUnavailable: false },
   tags: [],
   teams: [],
   lingering: {},

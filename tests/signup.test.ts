@@ -14,10 +14,10 @@ after(() => app.close());
 const register = (email: string) => app.call('POST', '/auth/register', undefined, { name: email.split('@')[0], email, password: 'password123' });
 
 test('bootstrap: the first account can sign up, then sign-up closes', async () => {
-  assert.deepEqual((await app.call('GET', '/auth/config')).data, { signupMode: 'invite', signupOpen: true });
+  assert.deepEqual((await app.call('GET', '/auth/config')).data, { membershipAuthority: 'local', signupMode: 'invite', signupOpen: true });
   const first = await register('founder@example.com');
   assert.equal(first.status, 200);
-  assert.deepEqual((await app.call('GET', '/auth/config')).data, { signupMode: 'invite', signupOpen: false });
+  assert.deepEqual((await app.call('GET', '/auth/config')).data, { membershipAuthority: 'local', signupMode: 'invite', signupOpen: false });
 
   const stranger = await register('stranger@example.com');
   assert.equal(stranger.status, 403);

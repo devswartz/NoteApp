@@ -1,0 +1,145 @@
+// The service token for the core's /v1 API as the separate client `notivelo-core` (private_key_jwt, ES256; Church
+// Platform core-service-tokens-contract §3, orgs contract §1, §6.2). docs/design/core-org-authority.md.
+//
+//   client      CORE_SERVICE_KEY_CLIENT_ID      default notivelo-core
+//   key         CORE_SERVICE_KEY_FILE           default /etc/notivelo/notivelo-core.key (PKCS#8 PEM, EC P-256;
+//                                               scripts/core-key-gen.mjs makes it). Never logged or returned.
+//   kid         CORE_SERVICE_KEY_ID             default notivelo-core-2026-12 (the kid registered in the core's appKeys)
+//   scopes      CORE_SERVICE_SCOPES             default "core:orgs.read core:members.read";
+//               CORE_ORGS_WRITE=1               adds core:orgs.write (opt-in at the core: asking for it unregistered
+//                                               is refused, invalid_scope)
+//   resource    the /v1 resource (CORE_API_URL, no trailing slash)
+//
+// Assertion: iss = sub = client id, aud = the token endpoint, fresh jti, iat now, exp now + 60 s. The token is reused
+// until 30 s before its exp; concurrent callers share one request. When the key file is not readable the legacy
+// client_secret_basic token (server/identity/core.ts serviceToken) is used instead: that keeps today's behaviour for
+// installs that never provisioned the key (shadow/core refuse to run without it, server/identity/authority.ts).
+import crypto, { type KeyObject } from 'node:crypto';
+import fs from 'node:fs';
+import jwt from 'jsonwebtoken';
+import { log } from '../log.ts';
+import type { OidcSettings } from './config.ts';
+import { CoreError } from './core.ts';
+
+export const DEFAULT_SERVICE_KEY_FILE = '/etc/notivelo/notivelo-core.key';
+export const DEFAULT_SERVICE_KEY_ID = 'notivelo-core-2026-12';
+export const DEFAULT_SERVICE_CLIENT_ID = 'notivelo-core';
+export const DEFAULT_SERVICE_SCOPES = 'core:orgs.read core:members.read';
+
+export interface ServiceKeyConfig {
+  clientId: string;
+  keyFile: string;
+  kid: string;
+  scopes: string;
+}
+
+export function serviceKeyConfig(env: NodeJS.ProcessEnv = process.env): ServiceKeyConfig {
+  const scopes = new Set((env.CORE_SERVICE_SCOPES || DEFAULT_SERVICE_SCOPES).split(/\s+/).filter(Boolean));
+  if (env.CORE_ORGS_WRITE === '1') scopes.add('core:orgs.write');
+  return {
+    clientId: (env.CORE_SERVICE_KEY_CLIENT_ID || DEFAULT_SERVICE_CLIENT_ID).trim(),
+    keyFile: (env.CORE_SERVICE_KEY_FILE || DEFAULT_SERVICE_KEY_FILE).trim(),
+    kid: (env.CORE_SERVICE_KEY_ID || DEFAULT_SERVICE_KEY_ID).trim(),
+    scopes: [...scopes].join(' '),
+  };
+}
+
+let keyCache: { at: number; file: string; key: KeyObject | null; problem: string | null } | null = null;
+
+/** The private key (null + the reason when it can't be used). Re-read at most every 10 s, so a rotation is picked up. */
+function loadKey(file: string): { key: KeyObject | null; problem: string | null } {
+  if (keyCache && keyCache.file === file && Date.now() - keyCache.at < 10_000) return keyCache;
+  let key: KeyObject | null = null;
+  let problem: string | null = null;
+  try {
+    const k = crypto.createPrivateKey(fs.readFileSync(file));
+    const d = k.asymmetricKeyDetails;
+    if (k.asymmetricKeyType !== 'ec' || (d?.namedCurve && d.namedCurve !== 'prime256v1')) problem = `CORE_SERVICE_KEY_FILE ${file} is not an EC P-256 private key`;
+    else key = k;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    problem = code ? `CORE_SERVICE_KEY_FILE ${file} cannot be read (${code})` : `CORE_SERVICE_KEY_FILE ${file} is not a private key`;
+  }
+  keyCache = { at: Date.now(), file, key, problem };
+  return keyCache;
+}
+
+/** Null when the notivelo-core key is usable, else why (names the file, never its content). */
+export function serviceKeyProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+  return loadKey(serviceKeyConfig(env).keyFile).problem;
+}
+
+/** Whether /v1 calls use the notivelo-core key (private_key_jwt). */
+export const serviceKeyAvailable = (env: NodeJS.ProcessEnv = process.env) => serviceKeyProblem(env) === null;
+
+/** The client assertion (RFC 7523) for the token endpoint `aud`. */
+export function clientAssertion(aud: string, cfg: ServiceKeyConfig = serviceKeyConfig(), nowS = Math.floor(Date.now() / 1000)): string {
+  const { key, problem } = loadKey(cfg.keyFile);
+  if (!key) throw new Error(problem ?? 'no service key');
+  return jwt.sign({ iss: cfg.clientId, sub: cfg.clientId, aud, jti: crypto.randomUUID(), iat: nowS, exp: nowS + 60 }, key, {
+    algorithm: 'ES256',
+    header: { alg: 'ES256', kid: cfg.kid, typ: 'JWT' },
+  });
+}
+
+// ── The token itself ──
+
+let cachedToken: { key: string; token: string; exp: number } | null = null;
+let inFlight: Promise<string> | null = null;
+
+/** Forget the cached token (after a 401 from /v1, and in tests). */
+export function dropServiceKeyToken() {
+  cachedToken = null;
+}
+
+/** Tests: forget the token and the key. */
+export function resetServiceKeyCache() {
+  cachedToken = null;
+  inFlight = null;
+  keyCache = null;
+}
+
+/** Raised by alert(): one structured line an operator's log alerting can match ({"type":"alert","code":…}). */
+export function alert(code: string, fields: Record<string, unknown> = {}) {
+  log.error('core alert', { type: 'alert', code, ...fields });
+}
+
+/**
+ * A notivelo-core access token for `s.coreApi`. `post` sends the form to the token endpoint (server/identity/core.ts
+ * passes its backchannel-aware fetch) and returns the status and JSON body.
+ */
+export function serviceKeyToken(
+  s: OidcSettings,
+  tokenEndpoint: () => Promise<string>,
+  post: (url: string, body: URLSearchParams) => Promise<{ status: number; body: unknown }>,
+): Promise<string> {
+  const cfg = serviceKeyConfig();
+  const cacheKey = `${s.issuer} ${cfg.clientId} ${cfg.kid} ${s.coreApi} ${cfg.scopes}`;
+  if (cachedToken && cachedToken.key === cacheKey && cachedToken.exp - 30_000 > Date.now()) return Promise.resolve(cachedToken.token);
+  inFlight ??= (async () => {
+    try {
+      const endpoint = await tokenEndpoint();
+      const body = new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: cfg.clientId,
+        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        client_assertion: clientAssertion(endpoint, cfg),
+        resource: s.coreApi,
+        scope: cfg.scopes,
+      });
+      const r = await post(endpoint, body);
+      const out = r.body as { access_token?: unknown; expires_in?: unknown; error?: unknown } | null;
+      if (r.status < 200 || r.status >= 300 || !out || typeof out.access_token !== 'string') {
+        const error = out && typeof out.error === 'string' ? out.error : null;
+        alert('core_service_token_refused', { status: r.status, error, clientId: cfg.clientId });
+        throw new CoreError(`core service token refused (${r.status}${error ? ` ${error}` : ''})`, r.status, out);
+      }
+      const ttl = Number(out.expires_in);
+      cachedToken = { key: cacheKey, token: out.access_token, exp: Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 300) * 1000 };
+      return out.access_token;
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}

@@ -48,7 +48,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
     res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
     if (req.method !== 'OPTIONS') return next();
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Filename, X-Request-Id');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Filename, X-Request-Id, Idempotency-Key');
     res.setHeader('Access-Control-Max-Age', '86400');
     res.status(204).end();
   });

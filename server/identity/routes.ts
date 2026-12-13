@@ -19,11 +19,19 @@ import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
 import { localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
 import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
-import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, revokeCore, secureCookies, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
+import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceSession, revokeCore, secureCookies, sessionByCookie, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
+import { coreWritesActive } from './authority.ts';
+import { coreWrite } from './coreWrites.ts';
+import { applyInviteGrantsFor, writeThroughJoins } from './writeThrough.ts';
+
+/** The user-bound /v1 scope (contract §1: membership management on a user's behalf). */
+export const CORE_MANAGE_SCOPE = 'core:orgs.manage';
 import { resolveCoreUser } from './users.ts';
 import { refreshEntitlements, storedMembershipVersion, syncMembershipsForSub, trySyncMemberships } from './memberships.ts';
 import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
+import { workspaceAuthority } from './authority.ts';
+import { INBOX_TYPES, enqueue, webhookSecrets } from './webhookInbox.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -57,20 +65,25 @@ async function beginLogin(req: Request, res: Response) {
   const verifier = crypto.randomBytes(48).toString('base64url');
   const browser = crypto.randomBytes(24).toString('base64url');
   const ts = new Date();
+  // Core-first writes (docs/design/core-org-authority.md): the sign-in also asks for the user-bound /v1 token's
+  // resource and scope (ADR-080 option A). `silent=1`: the re-authorisation of a session from before that (prompt=none);
+  // remembered in the login state as a "silent:" prefix of the return path.
+  const writes = coreWritesActive() && !!s.coreApiEnabled && !!s.coreApi;
+  const silent = writes && req.query.silent === '1';
   await withSystemScope('sign-in', (db) =>
     repo.insertLoginState(db, {
       state_hash: sha(state),
       browser_hash: sha(browser),
       verifier,
       nonce,
-      return_to: safeReturn(req.query.return),
+      return_to: `${silent ? 'silent:' : ''}${safeReturn(req.query.return)}`,
       created_at: ts.toISOString(),
       expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
     }),
   );
   const u = new URL(d.authorization_endpoint);
-  const scope = s.scopes;
-  u.search = new URLSearchParams({
+  const scope = writes && !s.scopes.split(/\s+/).includes(CORE_MANAGE_SCOPE) ? `${s.scopes} ${CORE_MANAGE_SCOPE}` : s.scopes;
+  const params = new URLSearchParams({
     response_type: 'code',
     client_id: s.clientId,
     redirect_uri: redirectUri(req),
@@ -81,10 +94,14 @@ async function beginLogin(req: Request, res: Response) {
     code_challenge_method: 'S256',
     // RFC 8707: the access token's audience is our API (an absolute URI, contract §3).
     resource: s.audience,
-    // The core issues refresh tokens (offline_access) only with explicit consent.
-    ...(scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
+    // The core issues refresh tokens (offline_access) only with explicit consent; a silent re-authorisation asks
+    // for none (it falls back to the normal sign-in when the core needs an interaction, see completeLogin).
+    ...(silent ? { prompt: 'none' } : scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
-  }).toString();
+  });
+  // RFC 8707: both resources in the authorisation request; the code exchange takes the app API (completeLogin).
+  if (writes) params.append('resource', s.coreApi);
+  u.search = params.toString();
   // Binds the sign-in to this browser (login CSRF): the callback needs the same cookie.
   res.setHeader('Set-Cookie', `${BROWSER_COOKIE}=${browser}; ${cookieAttrs(LOGIN_TTL_S)}`);
   res.setHeader('Cache-Control', 'no-store');
@@ -108,7 +125,16 @@ async function completeLogin(req: Request, res: Response) {
     res.setHeader('Set-Cookie', clear);
     return loginError(res, 'login_expired');
   }
+  const silent = row.return_to.startsWith('silent:');
+  const returnTo = safeReturn(silent ? row.return_to.slice('silent:'.length) : row.return_to);
+  /** A silent re-authorisation that needs the user: start the normal sign-in for the same page. */
+  const interactive = () => {
+    res.setHeader('Set-Cookie', clear);
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, `/api/auth/oidc/login?return=${encodeURIComponent(returnTo)}`);
+  };
   if (typeof q.error === 'string') {
+    if (silent) return interactive(); // login_required, consent_required, interaction_required, …
     res.setHeader('Set-Cookie', clear);
     return loginError(res, q.error === 'access_denied' ? 'access_denied' : 'login_failed');
   }
@@ -128,18 +154,60 @@ async function completeLogin(req: Request, res: Response) {
     if (!v.ok) throw new CoreError(`id_token ${v.reason}`);
     const c = v.claims;
     if (c.nonce !== row.nonce) throw new CoreError('id_token nonce mismatch');
+    // A silent re-authorisation must not trade a session that can refresh for one that can't.
+    if (silent && !tokens.refresh_token) return interactive();
     const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
     await trySyncMemberships(c.sub, userId);
+    // Core-first writes only (local/shadow unchanged): a re-authorisation replaces this browser's session (same user);
+    // the old row ends without touching the core grant.
+    const previous = coreWritesActive() ? await sessionFromCookieHeader(req.headers.cookie) : null;
     const cookie = await createBffSession({ userId, sub: c.sub, sid: c.sid ?? null, tokens, idClaims: c, userAgent: req.get('user-agent') ?? null });
-    log.info('oidc login', { userId, outcome, kind: 'web' });
+    if (previous && previous.user_id === userId) await replaceSession(previous.id);
+    log.info('oidc login', { userId, outcome, kind: 'web', ...(silent ? { reauth: true } : {}) });
+    await afterCoreSignIn(cookie, userId, c.sub);
     res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
     res.setHeader('Cache-Control', 'no-store');
-    res.redirect(302, row.return_to);
+    res.redirect(302, returnTo);
   } catch (err) {
     res.setHeader('Set-Cookie', clear);
     if (err instanceof HttpError) return loginError(res, err.code ?? 'login_failed');
     log.warn('oidc login failed', { err: err instanceof Error ? err.message : String(err) });
     return loginError(res, 'login_failed');
+  }
+}
+
+/**
+ * After a core-mode web sign-in (Q5, contract §15.2): POST /v1/invitations/accept-pending with the new session's
+ * user-bound token, then the ?sub= reconcile again when it joined anything, then the invite extras
+ * (core_invite_grants). The core already auto-accepts at its own sign-in, so this usually joins nothing. Never blocks
+ * or fails the sign-in.
+ */
+async function afterCoreSignIn(cookie: string, userId: string, sub: string): Promise<void> {
+  if (!coreWritesActive()) return;
+  try {
+    const sess = await sessionByCookie(cookie);
+    if (!sess) return;
+    const r = await coreWrite({
+      action: 'accept_pending',
+      workspaceId: null,
+      actorUserId: userId,
+      targetSub: sub,
+      method: 'POST',
+      path: '/invitations/accept-pending',
+      token: 'user',
+      sessionId: sess.id,
+      key: `notivelo:${crypto.randomUUID()}`,
+    });
+    const joined = Array.isArray((r.body as { joined?: unknown } | null)?.joined) ? ((r.body as { joined: unknown[] }).joined.length) : 0;
+    if (joined) await trySyncMemberships(sub, userId);
+  } catch (err) {
+    log.warn('accept-pending after sign-in failed', { err: err instanceof Error ? err.message : String(err) });
+  }
+  try {
+    await writeThroughJoins(userId, sub); // shadow + CORE_WRITES: joins made at the core reach the local tables
+    await applyInviteGrantsFor(userId);
+  } catch (err) {
+    log.warn('invite extras after sign-in failed', { err: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -296,9 +364,10 @@ async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
 }
 
 oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
-  const s = oidcSettings()!;
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (!s.webhookSecrets.length || !verifyCoreSignature(s.webhookSecrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
+  // Secrets: the files (CORE_WEBHOOK_SECRET_FILE, .next, _previous) and the legacy CORE_WEBHOOK_SECRET (webhookInbox.ts).
+  const secrets = webhookSecrets();
+  if (!secrets.length || !verifyCoreSignature(secrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
   let ev: Partial<CoreEvent>;
   try {
     ev = JSON.parse(raw.toString('utf8'));
@@ -306,6 +375,16 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
     return void res.status(400).json({ error: 'Invalid JSON' });
   }
   if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  // shadow/core (docs/design/core-org-authority.md): the inbox. Stored (de-duplicated on id), answered at once,
+  // applied by the worker. local: the synchronous handling below, as before.
+  if (workspaceAuthority() !== 'local') {
+    if (!INBOX_TYPES.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
+    const org = typeof ev.org === 'string' && UUIDish.test(ev.org) ? ev.org : null;
+    const subject = typeof ev.subject === 'string' && UUIDish.test(ev.subject) ? ev.subject : null;
+    if (!subject && ev.type !== 'app.webhook_test') return void res.status(400).json({ error: 'Invalid event: subject' });
+    const r = await enqueue({ id: ev.id, type: ev.type, org, subject }, raw.toString('utf8'));
+    return void res.status(r === 'queued' ? 202 : 200).json({ ok: true, ...(r === 'duplicate' ? { duplicate: true } : { queued: true }) });
+  }
   if (!KNOWN_EVENTS.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
   if (typeof ev.subject !== 'string' || !UUIDish.test(ev.subject)) return void res.status(400).json({ error: 'Invalid event: subject' });
   const data = ev.data && typeof ev.data === 'object' ? ev.data : {};
@@ -352,7 +431,26 @@ export function notiveloAuthWellKnown(req: Request, res: Response) {
     localPasswords: localEnabled(),
     clients: Object.fromEntries(Object.entries(s.nativeClients).map(([p, id]) => [p, { client_id: id, redirect_uris: NATIVE_REDIRECTS[p as NativePlatform] }])),
     origin: originFor(req),
+    ...authorityCapabilities(),
   });
+}
+
+/**
+ * Who governs workspaces (docs/design/core-org-authority.md "Capabilities"): `workspaceAuthority` local|shadow|core,
+ * `coreApiUrl` (the core /v1 resource, when shadow/core) and `coreWrites` (membership writes go to the core). Native
+ * apps (ADR-081) read it from /api/auth/config or /.well-known/notivelo-auth to manage memberships at the core directly.
+ */
+export function authorityCapabilities() {
+  const mode = workspaceAuthority();
+  const s = oidcSettings();
+  const writes = coreWritesActive();
+  return {
+    /** The native contract (ADR-081): "core" = manage memberships at oidc.coreApi with the app's own user token. */
+    membershipAuthority: writes ? ('core' as const) : ('local' as const),
+    workspaceAuthority: mode,
+    coreApiUrl: mode !== 'local' && s?.coreApiEnabled ? s.coreApi : null,
+    coreWrites: writes,
+  };
 }
 
 /** What /api/auth/config adds: the sign-in button for the core, and whether passwords still work. */
@@ -371,6 +469,8 @@ export function oidcPublicConfig(req: Request) {
       clients: s.nativeClients,
       scopes: s.scopes,
       audience: s.audience,
+      /** The core /v1 resource (CORE_API_URL): native apps ask for it as a second `resource` (ADR-081). */
+      ...(s.coreApiEnabled && s.coreApi ? { coreApi: s.coreApi } : {}),
       origin: originFor(req),
     },
   };

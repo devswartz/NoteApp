@@ -31,6 +31,7 @@ import { templateRoutes } from './templates.ts';
 import { feedbackRoutes } from './feedback.ts';
 import { oauthApiRoutes } from '../oauth/routes.ts';
 import { oidcRoutes } from '../identity/routes.ts';
+import { workspaceAuthorityMiddleware } from '../identity/shadow.ts';
 import { webhookRoutes } from './webhooks.ts';
 import { taskApiRoutes } from '../taskApi.ts';
 
@@ -61,6 +62,7 @@ api.use(publicOneNoteRoutes); // the browser's OAuth redirects (one-time ticket,
 // Everything below requires a signed-in user.
 api.use(requireAuth);
 api.use(requireVerifiedEmail); // unverified users get 403 email_unverified on everything below except GET /me and POST /auth/resend-verification
+api.use(workspaceAuthorityMiddleware); // WORKSPACE_AUTHORITY shadow: compare with the core; core: fresh membership (server/identity/shadow.ts). local: nothing
 api.use(activityRecorder); // activity feed: observes mutating requests, never blocks them
 api.use(authRoutes);
 api.use(oneNoteRoutes);

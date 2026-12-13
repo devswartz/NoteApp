@@ -14,12 +14,40 @@ import * as repo from './data/accounts/repo.ts';
 import { rowToTask } from './data/tasks/repo.ts';
 import type { TaskRow } from './data/tasks/core.ts';
 import { FILES_DIR } from './config.ts';
-import { accessChanged } from './access.ts';
+import { accessChanged, HttpError } from './access.ts';
 import { closeRoom, closeUserCollab } from './collab.ts';
 import { closeUserEvents, publish } from './events.ts';
+import { coreWritesActive } from './identity/authority.ts';
 import type { AccountDeletionPreview } from '../shared/types.ts';
 
 export { DELETED_USER_ID };
+
+/**
+ * Core-first writes (docs/design/core-org-authority.md: `core`, or `shadow` with CORE_WRITES=1): memberships and
+ * ownership of workspaces mapped to a core org belong to the core, and the core lets a service token make no member
+ * write (contract §14.3), so deleting a Notivelo account can't hand such a workspace over or close it. These are the
+ * owned, mapped workspaces it would have to: no other owner and someone else still in it (an admin to promote, or
+ * members who would lose it). The user hands them over first (make someone an owner) or the others leave. Owned
+ * mapped workspaces where they are the only member are deleted as before; unmapped ones follow the local rules.
+ */
+async function coreBlockedWorkspaces(exec: Db, userId: string, plan: repo.OwnedPlan[]): Promise<{ id: string; name: string }[]> {
+  const candidates = plan.filter((p) => p.outcome !== 'keep');
+  const mapped = new Set(await repo.mappedWorkspaceIds(exec, candidates.map((p) => p.id)));
+  const out: { id: string; name: string }[] = [];
+  for (const p of candidates) {
+    if (!mapped.has(p.id)) continue;
+    if (p.outcome === 'promote' || (await repo.otherMembersOf(exec, [p.id], userId)).length) out.push({ id: p.id, name: p.name });
+  }
+  return out;
+}
+
+const coreBlockedError = (blocked: { id: string; name: string }[]) =>
+  new HttpError(
+    409,
+    `You own workspaces that others still use: ${blocked.map((w) => `“${w.name}”`).join(', ')}. Make another member an owner of each (or ask the others to leave), then delete your account.`,
+    'core_owned_workspaces',
+    { extra: { workspaces: blocked } },
+  );
 
 /**
  * Every column that references users(id) WITHOUT `ON DELETE CASCADE / SET NULL`, i.e. the ones that would block
@@ -49,7 +77,10 @@ export async function deletionPreview(userId: string): Promise<AccountDeletionPr
     const plan = await repo.planOwned(db, userId);
     const left = await repo.workspacesNotOwned(db, userId);
     const n = await repo.privateNotebookCount(db, userId);
+    // Core-first writes only (additive): workspaces that block the deletion until handed over (coreBlockedWorkspaces).
+    const blocked = coreWritesActive() ? await coreBlockedWorkspaces(db, userId, plan) : null;
     return {
+      ...(blocked ? { blockedWorkspaces: blocked } : {}),
       deletedWorkspaces: plan.filter((p) => p.outcome === 'delete').map((p) => ({ id: p.id, name: p.name })),
       transferredWorkspaces: plan.filter((p) => p.outcome === 'promote').map((p) => ({ id: p.id, name: p.name, newOwnerName: p.newOwnerName! })),
       sharedOwnership: plan.filter((p) => p.outcome === 'keep').map((p) => ({ id: p.id, name: p.name })),
@@ -80,10 +111,16 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
   const pageIds: string[] = [];
   const filePaths: string[] = [];
   let deletedWorkspaceMembers: string[] = [];
+  const coreWrites = coreWritesActive();
 
   await inTx(db, async (tx) => {
     await repo.ensureTombstone(tx, DELETED_USER_ID);
     const plan = await repo.planOwned(tx, userId);
+    // Core-first writes: no local ownership handover or deletion of a core org's workspace others still use (above).
+    if (coreWrites) {
+      const blocked = await coreBlockedWorkspaces(tx, userId, plan);
+      if (blocked.length) throw coreBlockedError(blocked);
+    }
     const doomed = plan.filter((p) => p.outcome === 'delete').map((p) => p.id);
 
     for (const w of await repo.memberWorkspaceIds(tx, userId)) if (!doomed.includes(w)) memberWorkspaces.add(w);
@@ -147,7 +184,10 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
     }
 
     // 7. Invites they sent (all still pending: accepting deletes the row) and invites addressed to their email.
-    await repo.deleteInvitesOf(tx, userId, email);
+    //    Core-first writes: workspace invitations live at the core and workspace_invites is the frozen rollback copy,
+    //    left alone (rows they sent are re-pointed to the stand-in below); single-page invites stay local.
+    if (coreWrites) await repo.deletePageInvitesTo(tx, email);
+    else await repo.deleteInvitesOf(tx, userId, email);
 
     // 8. Re-point authorship in what stays, then delete the user. Memberships, notebook shares, sessions, push and device
     //    tokens, notifications, reminders and settings cascade; assignee, activity actor and version author become NULL.

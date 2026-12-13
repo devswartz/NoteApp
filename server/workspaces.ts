@@ -17,9 +17,10 @@ import { column, inTx, run, value } from './platform/db/index.ts';
  * Create a workspace owned by `userId` and fill it with onboarding content. Pass the caller's transaction (sign-up,
  * POST /workspaces, the demo seed); without one it runs in its own, under a system scope (tests).
  */
-export async function createWorkspace(userId: string, name: string, personal: boolean, exec?: Db): Promise<string> {
+export async function createWorkspace(userId: string, name: string, personal: boolean, exec?: Db, withId?: string): Promise<string> {
   const make = async (tx: Db) => {
-    const id = newId();
+    // withId: a core org id (server/identity/orgSync.ts auto-create: the workspace keeps the org's id).
+    const id = withId ?? newId();
     const ts = now();
     await run(tx, 'INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [id, name, userId, ts]);
     await run(tx, "INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", [id, userId, ts]);
