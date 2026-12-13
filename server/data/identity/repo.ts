@@ -12,6 +12,18 @@ export async function userIdForSub(exec: Db, sub: string): Promise<string | null
   return (await value<string>(exec, 'SELECT id FROM users WHERE external_sub = ?', [sub])) ?? null;
 }
 
+/**
+ * How an account relates to the core, for account deletion's confirmation method (server/identity/accountDelete.ts):
+ * an account created by a core sign-in (resolveCoreUser) is linked in the same insert, so external_linked_at equals
+ * created_at; an existing password account linked later has a later external_linked_at.
+ */
+export async function coreLinkOf(
+  exec: Db,
+  userId: string,
+): Promise<{ external_sub: string | null; external_linked_at: string | null; created_at: string } | undefined> {
+  return first(exec, 'SELECT external_sub, external_linked_at, created_at FROM users WHERE id = ?', [userId]);
+}
+
 /** By email (users.email is COLLATE NOCASE: case-insensitive on SQLite; citext on Postgres). */
 export async function userLinkByEmail(exec: Db, email: string): Promise<{ id: string; external_sub: string | null } | undefined> {
   return first(exec, 'SELECT id, external_sub FROM users WHERE email = ?', [email]);
