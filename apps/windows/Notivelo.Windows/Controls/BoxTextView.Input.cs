@@ -673,6 +673,7 @@ internal sealed partial class BoxTextView
         if (!_dragging) return;
         _dragging = false;
         _root.ReleasePointerCapture(e.Pointer);
+        e.Handled = true;   // the box took the press; its release goes no further (the window's scroll viewer took the keyboard on it in CI)
         UpdateFloatingBar();   // a drag-selection is done: the bar may show now
     }
 

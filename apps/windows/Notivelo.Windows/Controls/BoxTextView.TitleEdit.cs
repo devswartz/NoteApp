@@ -34,6 +34,7 @@ internal sealed partial class BoxTextView
             BeginTitleEdit(taskId, text, TitleCaretAt(text, pt.Position.X - title.Padding.Left));
         };
         title.Tapped += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
+        title.PointerReleased += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
     }
 
     /// <summary>The caret offset in <paramref name="text"/> nearest <paramref name="x"/> DIPs from its left edge, as the title draws it (16 px, the UI

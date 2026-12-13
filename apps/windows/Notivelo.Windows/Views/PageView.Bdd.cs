@@ -57,6 +57,20 @@ internal static class BddReadout
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left, VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tb, "bdd-page-state");
+        // On the GitHub-hosted runner (no real mouse device) the window's root scroll viewer takes the keyboard with FocusState.Pointer ~10 ms after a
+        // click into a box or a task title (the release goes on to it), so the box clicked loses the caret at once (bdd.yml run 49058978318 trace:
+        // "BoxTextView#box-… -> ScrollViewer# state=Pointer", the scroll viewer with no parent). Real clicks don't do this. BDD mode only: a pointer focus
+        // move onto the root scroll viewer is cancelled, so the keyboard stays where the click put it.
+        Microsoft.UI.Xaml.Input.FocusManager.GettingFocus += (_, e) =>
+        {
+            try
+            {
+                if (e.FocusState == Microsoft.UI.Xaml.FocusState.Pointer && e.NewFocusedElement is Microsoft.UI.Xaml.Controls.ScrollViewer sv
+                    && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(sv) is null && e.OldFocusedElement is not null)
+                    e.TryCancel();
+            }
+            catch (Exception) { }
+        };
         var last = "";
         void Update()
         {
