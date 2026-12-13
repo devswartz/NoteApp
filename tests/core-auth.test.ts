@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startTestApp, type TestApp } from './helpers/app.ts';
 import { Browser, startMockCore, type MockCore } from './fixtures/mockCore.ts';
+import { APP_NAME } from '../shared/config.ts';
 
 const PUBLIC = 'http://localhost:5173'; // PUBLIC_URL outside production
 const WEBHOOK_SECRET = 'test-core-webhook-secret';
@@ -543,6 +544,45 @@ test('cutover import: POST /admin/core-links links accounts (sub = our user id) 
     assert.equal((await app.call('GET', '/me', core.accessToken(acct))).data.id, pw.user.id);
   } finally {
     delete process.env.ADMIN_EMAILS;
+  }
+});
+
+test("oidc-only sign-in pages: the core's reset page and the update sentence, only in AUTH_MODE=oidc", async () => {
+  const { corePasswordResetUrl } = await import('../server/identity/config.ts');
+  // The core's hosted reset page: <issuer>/recover; a setting wins; off/garbage = none; no core = none.
+  const env = { CORE_ISSUER: 'https://id.example.com/' } as NodeJS.ProcessEnv;
+  assert.equal(corePasswordResetUrl(env), 'https://id.example.com/recover');
+  assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: 'https://id.example.com/forgot' }), 'https://id.example.com/forgot');
+  for (const v of ['', 'off', 'none', '-', 'javascript:alert(1)', 'http://id.example.com/reset', 'not a url']) {
+    assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: v }), null, JSON.stringify(v));
+  }
+  assert.equal(corePasswordResetUrl({} as NodeJS.ProcessEnv), null);
+
+  // AUTH_MODE=both (today): /auth/config has none of the new fields; a password sign-in works as before.
+  const both = (await app.call('GET', '/auth/config')).data;
+  assert.equal(both.localPasswords, true);
+  assert.ok(!('signupUrl' in both) && !('passwordResetUrl' in both), JSON.stringify(both));
+  const pw = await app.signUp('Olga');
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
+
+  const issuer = core.issuer.replace(/\/+$/, '');
+  process.env.AUTH_MODE = 'oidc';
+  try {
+    const c = (await app.call('GET', '/auth/config')).data;
+    assert.equal(c.localPasswords, false);
+    assert.ok(!('signupUrl' in c), 'no sign-up link: sign-up starts an authorization');
+    assert.equal(c.passwordResetUrl, `${issuer}/recover`);
+    // Old app builds posting a password: same code, a sentence that tells them what to do.
+    const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
+    assert.equal(r.status, 403);
+    assert.equal(r.data.code, 'local_auth_disabled');
+    assert.equal(r.data.error, `Update the ${APP_NAME} app, then sign in with your Church Platform.`);
+    process.env.CORE_PASSWORD_RESET_URL = 'off';
+    const off = (await app.call('GET', '/auth/config')).data;
+    assert.ok(!('passwordResetUrl' in off), 'off: no link');
+  } finally {
+    delete process.env.CORE_PASSWORD_RESET_URL;
+    process.env.AUTH_MODE = 'both';
   }
 });
 

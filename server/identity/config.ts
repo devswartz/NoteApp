@@ -277,6 +277,23 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
   };
 }
 
+/** A page the core hosts (CORE_PASSWORD_RESET_URL): the setting, else `<CORE_ISSUER><path>`. `off`,
+ * `none`, `-` or empty: none. Anything that isn't an absolute https URI (http only for localhost) is ignored the same
+ * way. Null without a core. */
+function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path: string): string | null {
+  const issuer = coreIssuer(env);
+  if (!issuer) return null;
+  const url = setting === undefined ? `${trimSlash(issuer)}${path}` : setting.trim();
+  if (!url || /^(off|-|none)$/i.test(url)) return null;
+  return isAbsoluteUri(url) ? url : null;
+}
+
+/**
+ * The core's hosted "forgot password" page (`<issuer>/recover`), linked from the web's /login?mode=forgot in
+ * AUTH_MODE=oidc (docs/design/core-auth-migration.md §6, "oidc-only sign-in pages").
+ */
+export const corePasswordResetUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_PASSWORD_RESET_URL, '/recover');
+
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
   // A broken secret (unreadable or empty file, or two different values) is an error in every mode: it would

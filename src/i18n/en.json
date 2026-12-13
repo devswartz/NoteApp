@@ -197,5 +197,15 @@
   "connectorReconnect.appsPage": "AI apps connected through your {appName} account sign-in are listed and disconnected on your account’s Connected apps page.",
   "connectorReconnect.appsLink": "Open Connected apps",
   "connectorReconnect.movedTitle": "Connect again through your account sign-in",
-  "connectorReconnect.movedText": "{appName} now connects AI apps through your {appName} account sign-in. Remove {appName} from your AI app and add it again:"
+  "connectorReconnect.movedText": "{appName} now connects AI apps through your {appName} account sign-in. Remove {appName} from your AI app and add it again:",
+  "login.core.registerText": "{appName} accounts are made with your {name}. On the next page choose “Create an account”; you’ll come back here signed in.",
+  "login.core.registerButton": "Create your {name}",
+  "login.core.inviteHint": "On the next page choose “Create an account”, or sign in if you already have one. You’ll come back signed in and join.",
+  "login.core.forgotText": "Passwords are managed by your {name}. Reset yours there, then come back here and sign in.",
+  "login.core.forgotTextNoLink": "Passwords are managed by your {name}. Its sign-in page can help you choose a new one.",
+  "login.core.resetButton": "Reset password at {name}",
+  "login.core.signInButton": "Sign in with {name}",
+  "login.core.backToSignIn": "Back to sign in",
+  "login.updateApp.message": "Sign-in has moved to your {name}. Update the {appName} app to continue.",
+  "login.updateApp.download": "Get the new {appName} app"
 }
