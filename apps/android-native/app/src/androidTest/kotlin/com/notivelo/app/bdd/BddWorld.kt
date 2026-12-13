@@ -160,13 +160,16 @@ class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) 
     }
 
     /** The bdd-page-state readout as a map. */
+    /** This scenario's readout (an activity of an earlier scenario may still be on its way out). */
+    private fun readout(): String? = tagged("bdd-page-state").map { it.config.getOrNull(SemanticsProperties.StateDescription).orEmpty() }
+        .firstOrNull { it.startsWith("session=$session;") }
+
     fun state(): Map<String, String> {
-        val n = one("bdd-page-state") ?: return emptyMap()
-        val v = n.config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+        val v = readout() ?: return emptyMap()
         return v.split(';').mapNotNull { kv -> kv.indexOf('=').takeIf { it > 0 }?.let { kv.substring(0, it) to kv.substring(it + 1) } }.toMap()
     }
 
-    fun stateText(): String = one("bdd-page-state")?.config?.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+    fun stateText(): String = readout() ?: "no readout for this session (${tagged("bdd-page-state").size} readout nodes)"
 
     // The box being edited (a native view over the core session) ------------------------------------------------------
 

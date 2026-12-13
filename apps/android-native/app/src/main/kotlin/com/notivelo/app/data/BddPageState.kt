@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -20,23 +19,23 @@ import kotlinx.coroutines.delay
 
 /**
  * The BDD readout (docs/testing/bdd.md section 6), BDD mode only: an empty semantics node with testTag `bdd-page-state` whose state
- * description is `title=…;boxes=N;bullets=N;numbered=N;tables=N;images=N;tasks=N;printouts=N;ink=N;saved=0|1;caret=<box>:<line>:<col>|none;
+ * description is `session=<bdd_session>;title=…;boxes=N;bullets=N;numbered=N;tables=N;images=N;tasks=N;printouts=N;ink=N;saved=0|1;caret=<box>:<line>:<col>|none;
  * caretTask=<task>:<offset>|none`, read from the open page's model (the boxes' sessions, the page view). Counts, caret and save state
  * only: what a person sees (text, menus, the badge) the driver checks on the real elements. The page scroll is the `page-scroll` node's
  * own scroll range.
  */
 @Composable
-fun BddPageState(state: AppState, backend: BddBackend) {
-    val now by rememberUpdatedState(state)
-    var value by remember { mutableStateOf("") }
+fun BddPageState(state: AppState, backend: BddBackend, session: String) {
+    // Recomputed on every app state change and every 100 ms (the boxes' sessions change without one).
+    var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            value = try { describe(now, backend) } catch (e: Exception) { "error=${e.javaClass.simpleName}" }
             delay(100)
+            tick++
         }
     }
-    // Read here (in composition), so a new value recomposes and the semantics follow.
-    val shown = value
+    if (tick < 0) return
+    val shown = "session=$session;" + try { describe(state, backend) } catch (e: Exception) { "error=${e.javaClass.simpleName}" }
     Box(Modifier.size(1.dp).semantics { stateDescription = shown }.testTag("bdd-page-state"))
 }
 

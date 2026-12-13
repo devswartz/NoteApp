@@ -170,7 +170,7 @@ class MainActivity : FragmentActivity() {
                     CompositionLocalProvider(LocalMedia provides (if (bdd != null) bddMedia else if (offline) null else app.media.cache)) {
                         NotiveloRoot(state = state, actions = model, onSignIn = model::signIn)
                         MediaPickers(state.pickRequest, model::clearPickRequest, model::uploadMedia)
-                        bdd?.let { com.notivelo.app.data.BddPageState(state, it.backend) }
+                        bdd?.let { com.notivelo.app.data.BddPageState(state, it.backend, intent.getStringExtra("bdd_session") ?: "default") }
                         val context = LocalContext.current
                         LaunchedEffect(state.openFile) {
                             val f = state.openFile ?: return@LaunchedEffect
