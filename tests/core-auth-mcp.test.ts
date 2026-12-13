@@ -520,7 +520,7 @@ function v112Token(acct: { sub: string }, patch: Record<string, unknown> = {}, t
     auth_time: iat - 30,
     ...patch,
   };
-  for (const k of Object.keys(claims)) if (claims[k] === undefined) delete claims[k];
+  // Keys set to undefined stay in the object so they override core.sign's own iat/jti defaults; JSON drops them.
   return core.sign(claims, typ ? { typ } : {});
 }
 
