@@ -261,6 +261,8 @@ public static class L10n
     public static string SidebarSortPages => Get("sidebar_sortPages", "Sort pages");
     public static string SidebarSortTitle => Get("sidebar_sortTitle", "Title");
     public static string SidebarSwitchNotebook => Get("sidebar_switchNotebook", "Switch notebook");
+    public static string SignInOrPassword => Get("signIn_orPassword", "or use your Notivelo password");
+    public static string SignInWithCore(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signIn_withCore", "Sign in with {0}"), name);
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");

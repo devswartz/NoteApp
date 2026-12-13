@@ -329,5 +329,7 @@
   "link.open": "Open link",
   "link.copy": "Copy link",
   "link.edit": "Edit link",
-  "link.remove": "Remove link"
+  "link.remove": "Remove link",
+  "signIn.withCore": "Sign in with {name}",
+  "signIn.orPassword": "or use your Notivelo password"
 }

@@ -13,6 +13,7 @@ mod catchup;
 mod files;
 mod inbox;
 mod locks;
+pub mod oidc;
 mod placement;
 mod saved_views;
 mod share;
@@ -33,6 +34,9 @@ use serde_json::{json, Value};
 
 pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
+pub use oidc::{
+    callback_params, native_platform, pkce_challenge, AuthConfig, OidcInfo, OidcStart, OIDC_PREFIX,
+};
 pub use placement::*;
 pub use types::*;
 pub use unified::*;
@@ -202,6 +206,12 @@ pub trait Transport: Send + Sync {
         Err("this transport cannot upload files".into())
     }
 
+    /// POST `application/x-www-form-urlencoded` to an absolute URL (the Universal Core's token and
+    /// revocation endpoints, `oidc.rs`). Err only when no response arrived.
+    fn send_form(&self, _url: &str, _form: &str) -> Result<Response, String> {
+        Err("this transport cannot post forms".into())
+    }
+
     /// GET bytes. Err only when no response arrived.
     fn download(&self, _req: &DownloadRequest) -> Result<BinaryResponse, String> {
         Err("this transport cannot download files".into())
@@ -228,6 +238,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const UNREACHABLE_TIMEOUT: Duration = Duration::from_secs(8);
 /// A whole `/auth/refresh` (the apps wait on it at launch, in the background).
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
+/// The Universal Core's token endpoint: a refresh answer is waited for, not abandoned. The core has
+/// no reuse grace, so an abandoned answer whose rotation went through signs the user out at the next
+/// refresh (docs/design/core-contract-review.md R1).
+const CORE_FORM_TIMEOUT: Duration = Duration::from_secs(30);
 /// A failed try that took longer than this was a stalled network: not tried again.
 const STALLED: Duration = Duration::from_secs(5);
 
@@ -312,6 +326,15 @@ impl Transport for UreqTransport {
             }
         };
         finish(res)
+    }
+
+    fn send_form(&self, url: &str, form: &str) -> Result<Response, String> {
+        finish(
+            within(self.agent.post(url), Some(CORE_FORM_TIMEOUT))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
+                .send(form),
+        )
     }
 
     fn upload(&self, req: &UploadRequest<'_>) -> Result<Response, String> {
@@ -431,6 +454,8 @@ pub struct Client {
     on_rotated: Mutex<Option<OnRotated>>,
     /// The device says it has a network path (`set_reachable`). False: one short try per request.
     reachable: AtomicBool,
+    /// Universal Core sign-in in progress, and the core's endpoints (`oidc.rs`).
+    oidc: oidc::OidcState,
 }
 
 const RETRYABLE: [u16; 3] = [502, 503, 504];
@@ -454,6 +479,7 @@ impl Client {
             file_keys: Default::default(),
             on_rotated: Mutex::new(None),
             reachable: AtomicBool::new(true),
+            oidc: Default::default(),
         }
     }
 
@@ -525,6 +551,27 @@ impl Client {
         ));
         t.refresh = Some(s.refresh_token.clone());
         t.user = Some(s.user.clone());
+    }
+
+    /// Take new tokens (keeping the user) and hand a rotated refresh token to `on_rotated` at once:
+    /// the "persist before use" step of a core refresh (`oidc.rs`).
+    pub(crate) fn adopt_tokens(&self, access: &str, expires_in: u64, refresh: &str) {
+        let rotated = {
+            let mut t = self.tokens.lock().unwrap();
+            let rotated = t.refresh.as_deref() != Some(refresh);
+            t.refresh = Some(refresh.to_string());
+            t.access = Some((
+                access.to_string(),
+                Instant::now() + Duration::from_secs(expires_in),
+            ));
+            rotated
+        };
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(refresh);
+            }
+        }
     }
 
     fn set_user(&self, u: &User) {
@@ -691,6 +738,10 @@ impl Client {
         let Some(token) = self.tokens.lock().unwrap().refresh.clone() else {
             return Err(ApiError::SignedOut);
         };
+        // A Universal Core sign-in refreshes at the core (oidc.rs).
+        if token.starts_with(OIDC_PREFIX) {
+            return self.oidc_refresh_locked(&token);
+        }
         let res = self.send(
             "POST",
             "/auth/refresh",
@@ -700,19 +751,24 @@ impl Client {
         // Only our server's answer ends the sign-in: a 401 with its JSON error. A 401 page from
         // a proxy or captive portal is an ordinary `Http` error (the token is kept).
         if res.status == 401 && is_json_error(&res) {
-            let mut t = self.tokens.lock().unwrap();
-            if t.refresh.as_deref() == Some(&token) {
-                *t = Tokens {
-                    access: None,
-                    refresh: None,
-                    user: None,
-                };
-            }
+            self.forget_if_current(&token);
             return Err(ApiError::SignedOut);
         }
         let s: AuthSession = Self::decode(res)?;
         self.adopt(&s);
         Ok(s)
+    }
+
+    /// Drop the session if `token` is still its refresh token (another thread may have rotated it).
+    pub(crate) fn forget_if_current(&self, token: &str) {
+        let mut t = self.tokens.lock().unwrap();
+        if t.refresh.as_deref() == Some(token) {
+            *t = Tokens {
+                access: None,
+                refresh: None,
+                user: None,
+            };
+        }
     }
 
     /// Forget the session and revoke it on the server (best effort).
@@ -728,6 +784,10 @@ impl Client {
             r
         };
         *self.file_keys.lock().unwrap() = Default::default();
+        if let Some(r) = refresh.as_deref().filter(|r| r.starts_with(OIDC_PREFIX)) {
+            self.oidc_logout(r);
+            return;
+        }
         if let Some(r) = refresh {
             let _ = self.send(
                 "POST",
@@ -738,12 +798,27 @@ impl Client {
         }
     }
 
-    /// The access token if it has over 30 s left (and isn't `except`).
+    /// The access token if it has enough time left (and isn't `except`): 30 s for our own tokens,
+    /// 2 minutes for a core sign-in, so a refresh that fails on a bad network is tried again while the
+    /// old token still works rather than at the moment it is needed (core-contract-review.md R1).
     fn fresh_access(&self, except: Option<&str>) -> Option<String> {
         let t = self.tokens.lock().unwrap();
         let (tok, exp) = t.access.as_ref()?;
-        (exp.saturating_duration_since(Instant::now()) > Duration::from_secs(30)
-            && Some(tok.as_str()) != except)
+        let core = t
+            .refresh
+            .as_deref()
+            .is_some_and(|r| r.starts_with(OIDC_PREFIX));
+        let margin = Duration::from_secs(if core { 120 } else { 30 });
+        (exp.saturating_duration_since(Instant::now()) > margin && Some(tok.as_str()) != except)
+            .then(|| tok.clone())
+    }
+
+    /// The access token as held, however close to expiry (a core sign-in that can't refresh right
+    /// now keeps using it until it really lapses).
+    pub(crate) fn held_access(&self) -> Option<String> {
+        let t = self.tokens.lock().unwrap();
+        let (tok, exp) = t.access.as_ref()?;
+        (exp.saturating_duration_since(Instant::now()) > Duration::from_secs(5))
             .then(|| tok.clone())
     }
 
@@ -757,7 +832,13 @@ impl Client {
         if let Some(t) = self.fresh_access(None) {
             return Ok(t);
         }
-        Ok(self.refresh_locked()?.access_token)
+        match self.refresh_locked() {
+            Ok(s) => Ok(s.access_token),
+            // Offline (or the core is slow): an early refresh failed, but the token we hold still
+            // works for a while. Use it; the next call tries again.
+            Err(ApiError::Network(e)) => self.held_access().ok_or(ApiError::Network(e)),
+            Err(e) => Err(e),
+        }
     }
 
     /// A token to replace `rejected`, which the server refused (a collab socket closed with

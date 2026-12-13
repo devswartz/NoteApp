@@ -237,6 +237,8 @@
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
     <string name="sidebar_sortTitle" formatted="false">Title</string>
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
+    <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
+    <string name="signIn_withCore">Sign in with %1$s</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>

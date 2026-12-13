@@ -271,6 +271,10 @@ enum L10n {
     static var sidebarSortPages: String { NSLocalizedString("sidebar.sortPages", value: "Sort pages", comment: "") }
     static var sidebarSortTitle: String { NSLocalizedString("sidebar.sortTitle", value: "Title", comment: "") }
     static var sidebarSwitchNotebook: String { NSLocalizedString("sidebar.switchNotebook", value: "Switch notebook", comment: "") }
+    static var signInOrPassword: String { NSLocalizedString("signIn.orPassword", value: "or use your Notivelo password", comment: "") }
+    static func signInWithCore(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
+    }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }

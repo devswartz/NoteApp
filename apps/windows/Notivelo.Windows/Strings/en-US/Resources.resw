@@ -241,6 +241,8 @@
   <data name="sidebar_sortPages" xml:space="preserve"><value>Sort pages</value></data>
   <data name="sidebar_sortTitle" xml:space="preserve"><value>Title</value></data>
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
+  <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
+  <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>

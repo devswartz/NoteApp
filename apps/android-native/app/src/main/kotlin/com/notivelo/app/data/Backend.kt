@@ -52,6 +52,13 @@ interface Backend {
     /** Confirm the address with an emailed invite link's proof and join (core `verify_invite`): the joined workspace's id. */
     fun verifyInvite(token: String, proof: String): String? = throw BackendError.Other("Email confirmation is not available.")
 
+    /** "Sign in with <core>" (docs/design/core-auth-migration.md §6): the button's name when [server] advertises the Universal Core, else null. */
+    fun coreSignInName(server: String): String? = null
+    /** Start a core sign-in: the URL to open in the browser (Custom Tabs). */
+    fun beginCoreSignIn(server: String, redirectUri: String): String = throw BackendError.Other("Organisation sign-in is not available.")
+    /** Finish it with the callback URL the browser sent back to the app. */
+    fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn = throw BackendError.Other("Organisation sign-in is not available.")
+
     /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
     fun profile(): User = throw BackendError.Other("The profile is not available.")
 
@@ -646,6 +653,15 @@ class CoreBackend(private val storePath: String) : Backend {
         call { core(server).registerInvited(name, email, password, com.notivelo.core.InviteLink(token, proof)) }
     override fun verifyEmailCode(code: String) = call { current().verifyEmailCode(code) }
     override fun verifyInvite(token: String, proof: String): String? = call { current().verifyInvite(token, proof) }
+
+    override fun coreSignInName(server: String): String? =
+        try { core(server).signInOptions().coreName } catch (e: CoreException) { null }
+
+    override fun beginCoreSignIn(server: String, redirectUri: String): String =
+        call { core(server).beginCoreSignIn(redirectUri).authorizeUrl }
+
+    override fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn =
+        call { core(server).finishCoreSignIn(callbackUrl) }
     override fun profile(): User = call { current().profile() }
     override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
         call { current().reportClientError("error", message, stack, source, version, userAgent) }
