@@ -537,7 +537,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 19 | Tasks › The page Tasks badge counts only this page's open tasks | impl | impl | impl | impl | impl | fix ca18b7bb (Apple); Windows/Android: expose the count |
 | 20 | Tasks › Ticking a task lowers the page Tasks badge | impl | impl | impl | impl | impl | |
 | 21 | Notifications › Mark all read clears the unread count | impl | impl | impl | impl | impl | fixture notifications in each offline source |
-| 22 | Notifications › Clear read hides read notifications until Show read | impl | impl | impl | impl | pending | Windows de4f71a5; Apple `inbox-clear-read` exists in code (PARITY §17 still says **B** Apple: re-check); Android no control |
+| 22 | Notifications › Clear read hides read notifications until Show read | impl | impl | pending | pending | pending | Windows de4f71a5; Apple: **bug**, Clear read removes the read rows so Show read can't bring them back (found by the Apple driver, 2026-12-13); Android no control |
 | 23 | Notifications › Dismiss one notification | impl | impl | impl | impl | pending | Android: swipe only |
 | 24 | Locked pages › A locked page opens on its lock screen | impl | impl | impl | impl | gap | PARITY §11: opening a locked page not built on Android |
 | 25 | Locked pages › The page menu of a locked page hides Duplicate and Save as template | impl | impl | impl | impl | gap | same |
@@ -546,9 +546,11 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 28 | Ink › Strokes do not undo themselves while the page sits idle | impl | impl | impl | impl | pending | fix/ink-self-undo (3de08b0c) |
 | 29 | Import › Import PDF from the page menu makes a page with the printout | impl | impl | impl | impl | impl | Windows draws printouts only when printing (PARITY §17 **B**): count via `bdd-page-state` |
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
-| 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | |
+| 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 
 Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl; Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
+
+Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; one is an app bug (row 22). The mac/ipad columns above are the plan; the feature files carry the current tags.
 
 ## 15. Rollout
 

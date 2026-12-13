@@ -16,10 +16,6 @@ name: BDD
 #   android        generates the Kotlin and compiles it with the androidTest sources (Gradle init script adds the srcDir
 #                  until app/build.gradle.kts does); the emulator run comes with the Android driver. Results: pending.
 on:
-  # TEMPORARY (Apple driver verification): bdd.yml is not on the default branch, so it can't be dispatched. Runs only the
-  # apple job (and the summary). Removed before hand-off.
-  push:
-    branches: [casa/d33b2e10-bdd-driver-apple-mac-ipa]
   workflow_dispatch:
     inputs:
       platforms:
@@ -72,7 +68,7 @@ permissions:
 
 env:
   # Inputs are empty on any other event; these fall back to the defaults above.
-  PLATFORMS: ${{ inputs.platforms || (github.event_name == 'push' && 'apple') || 'all' }}
+  PLATFORMS: ${{ inputs.platforms || 'all' }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
   WEB_REF: ${{ inputs.web_ref || 'main' }}
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
@@ -91,7 +87,7 @@ defaults:
 jobs:
   web:
     name: web (Playwright)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,')) }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -158,7 +154,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -444,7 +440,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,')) }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:

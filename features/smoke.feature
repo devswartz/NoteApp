@@ -29,8 +29,9 @@ Feature: Smoke: open the app and work with pages
     Then the page "Fresh page" is open
     And the page list has a page "Fresh page"
 
-  @smoke
+  @smoke @pending-mac
   Scenario: Typed text stays after leaving and reopening the page
+    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Given I am signed in with sample data
     And I open the page "Welcome"
     When I click at the end of the text "Welcome to the sample notebook"
@@ -40,8 +41,9 @@ Feature: Smoke: open the app and work with pages
     And I open the page "Welcome"
     Then the page contains the text "Welcome to the sample notebook and hello"
 
-  @smoke
+  @smoke @pending-ipad
   Scenario: Rename a page from the page list
+    Pending on iPad (driver, run 49055872016): the inline rename field is not found and typed into yet.
     Given I am signed in with sample data
     And I open the section "Work"
     When I rename the page "Other tasks" to "Renamed tasks" in the page list
