@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performScrollTo
 import com.notivelo.core.ContentNode
 import com.notivelo.core.NodeKind
 import org.json.JSONObject
@@ -250,8 +251,9 @@ object Steps {
         focusField(w, w.need("page-title", "the page title"), "the page title")
         w.key(KeyEvent.KEYCODE_A, BddWorld.CTRL)
         w.type(title)
+        w.waitUntil("the title field to read \"$title\"", detail = { "field: ${titleNode(w)?.let(w::textOf)}; ${w.stateText()}" }) { titleNode(w)?.let(w::textOf) == title }
         w.key(KeyEvent.KEYCODE_ENTER)
-        w.waitUntil("the page title \"$title\" to be kept", detail = { w.stateText() }) { w.state()["title"] == title }
+        w.waitUntil("the page title \"$title\" to be kept (after Enter)", detail = { "field: ${titleNode(w)?.let(w::textOf)}; ${w.stateText()}" }) { w.state()["title"] == title }
     }
 
     private fun renameInList(w: BddWorld, from: String, to: String) {
@@ -288,7 +290,9 @@ object Steps {
 
     private fun openPageMenu(w: BddWorld) {
         closeDrawer(w)
-        w.tap(w.need("page-options", "the page's ⋯ button"))
+        // Phones have two ⋯ in the page bar: the Tasks menu, then the page menu at the right end.
+        w.waitUntil("the page's ⋯ button") { w.tagged("page-options").isNotEmpty() }
+        w.tap(w.tagged("page-options").maxByOrNull { w.bounds(it).left }!!)
         w.need("page-option-share", "the page menu")
         menuStill(w, "page-option-share")
     }
@@ -311,6 +315,10 @@ object Steps {
 
     private fun menuChoose(w: BddWorld, label: String) {
         w.waitUntil("\"$label\" in the open menu") { menuItems(w, label).isNotEmpty() }
+        val item = menuItems(w, label).first()
+        // The menu scrolls past 560 dp: bring the item into view first (a person scrolls to it).
+        try { w.on(item).performScrollTo() } catch (e: Throwable) { }
+        w.idle()
         w.tap(menuItems(w, label).first())
     }
 
@@ -359,7 +367,9 @@ object Steps {
         var node: SemanticsNode? = null
         w.waitUntil("the text \"$text\" on the page") { node = textNode(w, text); node != null }
         val n = node!!
-        w.tap(n, Offset(1f, n.size.height / 2f), unmerged = true)
+        val layout = w.textLayout(n) ?: throw AssertionError("no text layout for \"$text\"")
+        val box = layout.getBoundingBox(w.textOf(n).length - 1)
+        w.tap(n, Offset(minOf(box.right + 2f, n.size.width - 1f), (box.top + box.bottom) / 2), unmerged = true)
         waitEditing(w, "the box with \"$text\" to take the caret")
         w.key(KeyEvent.KEYCODE_MOVE_HOME)
         repeat(line - 1) { w.key(KeyEvent.KEYCODE_DPAD_DOWN) }
