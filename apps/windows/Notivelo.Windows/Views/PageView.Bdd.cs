@@ -36,12 +36,14 @@ internal sealed partial class PageView
                 caretTask = $"{tid["task-line-title-".Length..]}:{tb.SelectionStart}";
         }
         catch (Exception) { }
+        var f = BoxTextView.Focused;
+        var dbg = f is null ? "nofocus" : $"{f.BoxId}|{f.PageId}|{PageId}|{f.IsFocused}|{(f.BddCaret is { } dc ? dc.Line + ":" + dc.Col : "nc")}|{f.BddLines.Count}";
         var printouts = _source.PrintoutsOf(page.Id).Select(p => p.Set).Distinct().Count();
         var ink = _source.InkOf(page.Id).Count;
         var saved = ShownSave == SaveState.Saved && _source.PendingChanges == 0 ? 1 : 0;
         var scrollY = (int)Math.Round(_scroll?.VerticalOffset ?? 0);
         return $"title={page.Title.Replace(";", ",")};boxes={page.Boxes.Count};bullets={bullets};numbered={numbered};tables={tables};images={images};tasks={tasks};printouts={printouts};" +
-               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)}";
+               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)};dbg={dbg}";
     }
 }
 
