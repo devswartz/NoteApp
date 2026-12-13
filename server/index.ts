@@ -19,6 +19,9 @@ import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
 import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity, settleRefreshes } from './identity/sessions.ts';
 import { startMembershipSweep } from './identity/memberships.ts';
+import { checkAuthorityConfig, workspaceAuthority } from './identity/authority.ts';
+import { startDeltaSweep } from './identity/orgSync.ts';
+import { startInboxWorker } from './identity/webhookInbox.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
 import { pruneCatchUp } from './catchup.ts';
 import type { AddressInfo } from 'node:net';
@@ -29,6 +32,14 @@ if (identityProblem) {
   console.error(identityProblem);
   if (IS_PROD) process.exit(1);
 }
+// Workspace authority (docs/design/core-org-authority.md): shadow/core need AUTH_MODE=oidc, CORE_API_URL and the
+// notivelo-core key; a local-only install is forced to local.
+const authorityProblem = checkAuthorityConfig();
+if (authorityProblem) {
+  console.error(authorityProblem);
+  if (IS_PROD) process.exit(1);
+}
+console.log(`workspace authority: ${workspaceAuthority()}`);
 if (oidcHonoured()) void refreshJwks(true); // warm the key cache so the first WebSocket with a core token connects
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
@@ -83,6 +94,9 @@ const { server } = createServer();
 const stopReminders = startReminderScheduler();
 const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
 const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core memberships (heals lost webhooks)
+// shadow/core only (each tick checks the flag): the 15-minute delta sweep and the webhook inbox's retry tick.
+const stopDeltaSweep = startDeltaSweep();
+const stopInbox = startInboxWorker();
 // The bound port, not PORT: with PORT=0 (tests) the OS picks a free one and this line names it.
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${(server.address() as AddressInfo).port} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 
@@ -105,6 +119,8 @@ async function shutdown(signal: string) {
     stopReminders();
     stopWebhooks();
     stopMembershipSweep();
+    stopDeltaSweep();
+    stopInbox();
     saved = shutdownCollab(); // false: a page couldn't be saved (logged); exit non-zero so it shows
     closeAllEvents();
     server.closeAllConnections();

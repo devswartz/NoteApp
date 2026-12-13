@@ -209,6 +209,20 @@ export interface Member extends Omit<User, 'emailVerified'> {
   role: Role;
 }
 
+/**
+ * A member known only to the identity core (WORKSPACE_AUTHORITY=core, docs/design/core-org-authority.md): they have
+ * never signed in to Notivelo, so there is no user id or email; `name` is the core's display name (or "Member").
+ * Listed in GET /workspaces/:id/members next to Member rows.
+ */
+export interface CoreOnlyMember {
+  id: null;
+  email: null;
+  name: string;
+  color: string;
+  role: Role;
+  coreOnly: true;
+}
+
 export interface PendingInvite {
   email: string;
   role: Role;

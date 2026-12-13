@@ -43,8 +43,12 @@ import {
   upsertInvite,
 } from '../workspaces.ts';
 import { HttpError, ROLES, h, param, str } from '../http.ts';
+import { membershipEndedEffects, removeMembershipRows } from '../identity/membershipEnded.ts';
+import { workspaceAuthority } from '../identity/authority.ts';
+import { roleFromCore } from '../identity/coreDirectory.ts';
+import * as authorityRepo from '../data/coreAuthority/repo.ts';
 import { isIconColor, isWorkspaceIcon } from '../../shared/workspaceIcons.ts';
-import type { InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
+import type { CoreOnlyMember, InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
 
 export const workspaceRoutes = Router();
 /** Routes that work without a token (the invite landing page). */
@@ -146,6 +150,13 @@ workspaceRoutes.get(
       const role = await requireRole(db, wsId, req.user.id, 'viewer');
       const members = (await repo.membersOf(db, wsId)) as Member[];
       const invites = role === 'owner' || role === 'admin' ? ((await repo.invitesOf(db, wsId)) as PendingInvite[]) : [];
+      // Core authority (Q13): core members who never signed in to Notivelo, by display name; id and email null.
+      if (workspaceAuthority() === 'core') {
+        const map = await authorityRepo.orgMapOfWorkspace(db, wsId);
+        if (map)
+          for (const c of await authorityRepo.coreOnlyMembers(db, map.org_id))
+            (members as unknown as CoreOnlyMember[]).push({ id: null, email: null, name: c.display_name || 'Member', color: '#9ca3af', role: roleFromCore(c.org_role), coreOnly: true });
+      }
       return { members, invites };
     });
   }),
@@ -306,6 +317,9 @@ workspaceRoutes.patch(
         const current = await roleIn(tx, wsId, target);
         if (!current) throw new HttpError(404, 'Member not found');
         if ((role === 'owner' || current === 'owner') && myRole !== 'owner') throw new HttpError(403, 'Only owners can change owners');
+        // Core authority (owner decision Q7, core §4.1): only owners promote to or demote from admin (and owner).
+        if (workspaceAuthority() === 'core' && (role === 'admin' || current === 'admin') && role !== current && myRole !== 'owner')
+          throw new HttpError(403, 'Only owners can make or unmake admins', 'forbidden_role');
         if (current === 'owner' && role !== 'owner' && (await repo.ownerCount(tx, wsId)) === 1) throw new HttpError(400, 'A workspace needs at least one owner');
         await repo.setMemberRole(tx, wsId, target, role);
       });
@@ -331,15 +345,10 @@ workspaceRoutes.delete(
         if (!current) throw new HttpError(404, 'Member not found');
         if (current === 'owner' && !self && myRole !== 'owner') throw new HttpError(403, 'Only owners can remove owners');
         if (current === 'owner' && (await repo.ownerCount(tx, wsId)) === 1) throw new HttpError(400, 'A workspace needs at least one owner');
-        await repo.removeMemberRows(tx, wsId, target);
-        await grants.memberLeft(tx, wsId, target); // their grants there go; notebooks nobody left can manage go to owners and admins
-        await repo.removeMemberPageShares(tx, wsId, target);
+        await removeMembershipRows(tx, wsId, target); // the one removal (server/identity/membershipEnded.ts)
       });
     });
-    publish({ type: 'shared-pages' }, { userIds: [target] });
-    accessChanged(); // drop them from pages they have open
-    publish({ type: 'members', workspaceId: wsId });
-    publish({ type: 'workspaces' }, { userIds: [target] });
+    membershipEndedEffects(wsId, target);
     return { ok: true };
   }),
 );

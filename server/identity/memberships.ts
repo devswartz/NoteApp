@@ -18,6 +18,9 @@ import { CoreError, fetchAccount, fetchEntitlements, fetchMemberships, type Core
 import { closeUserSockets } from './sessions.ts';
 import { resolveCoreUser, syncOrgMemberships, userIdForSub, membershipCounts } from './users.ts';
 import { storeEntitlements } from './entitlements.ts';
+import { workspaceAuthority } from './authority.ts';
+import { applySubMemberships } from './orgSync.ts';
+import { alert } from './serviceToken.ts';
 
 /** Store what the core said about `sub`, replacing the previous rows. */
 function storeProjection(sub: string, memberships: CoreMembership[]): Promise<void> {
@@ -39,7 +42,22 @@ export async function syncMembershipsForSub(sub: string, knownUserId?: string | 
   // No /v1 at the core (CORE_API_URL=off): memberships stay Notivelo's own; nothing to fetch or reconcile.
   if (!coreApiEnabled()) return { added: [], removed: [] };
   const userId = knownUserId === undefined ? await userIdForSub(sub) : knownUserId;
-  const { memberships } = await fetchMemberships(sub);
+  const authority = workspaceAuthority();
+  let memberships: CoreMembership[];
+  try {
+    ({ memberships } = await fetchMemberships(sub));
+  } catch (err) {
+    // ?sub= never answers 404 for a sub (unknown subs get an empty list): 404 means the core's /v1 is switched off.
+    if (authority !== 'local' && err instanceof CoreError && err.status === 404) alert('core_api_off', { path: '/memberships' });
+    throw err;
+  }
+  // shadow/core (docs/design/core-org-authority.md): the sync module stores the cache with the new role mapping and,
+  // in core mode, rebuilds the user's workspaces from it. local: today's projection + via_org reconcile, unchanged.
+  if (authority !== 'local') {
+    const r = await applySubMemberships(sub, userId, memberships);
+    if (r.removed.length && userId) closeUserSockets(userId, 'Membership removed');
+    return r;
+  }
   await storeProjection(sub, memberships);
   if (!userId) return { added: [], removed: [] };
   const r = await syncOrgMemberships(userId, memberships);
@@ -119,7 +137,8 @@ const SWEEP_BATCH = 100;
 
 /** Re-sync the linked accounts whose memberships are oldest (at most 100 per run). Lost webhooks heal here. */
 export async function sweepMemberships(maxAgeMs = 3600_000): Promise<number> {
-  if (!oidcHonoured() || !coreApiEnabled()) return 0;
+  // shadow/core use the delta sweep instead (server/identity/orgSync.ts runDeltaSweep, every 15 minutes).
+  if (!oidcHonoured() || !coreApiEnabled() || workspaceAuthority() !== 'local') return 0;
   const before = new Date(Date.now() - maxAgeMs).toISOString();
   const rows = await withSystemScope('housekeeping', (db) => repo.staleMembershipSyncs(db, before, SWEEP_BATCH));
   let done = 0;

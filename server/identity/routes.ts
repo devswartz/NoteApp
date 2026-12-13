@@ -24,6 +24,8 @@ import { resolveCoreUser } from './users.ts';
 import { refreshEntitlements, storedMembershipVersion, syncMembershipsForSub, trySyncMemberships } from './memberships.ts';
 import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
+import { workspaceAuthority } from './authority.ts';
+import { INBOX_TYPES, enqueue, webhookSecrets } from './webhookInbox.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -296,9 +298,10 @@ async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
 }
 
 oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
-  const s = oidcSettings()!;
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (!s.webhookSecrets.length || !verifyCoreSignature(s.webhookSecrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
+  // Secrets: the files (CORE_WEBHOOK_SECRET_FILE, .next, _previous) and the legacy CORE_WEBHOOK_SECRET (webhookInbox.ts).
+  const secrets = webhookSecrets();
+  if (!secrets.length || !verifyCoreSignature(secrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
   let ev: Partial<CoreEvent>;
   try {
     ev = JSON.parse(raw.toString('utf8'));
@@ -306,6 +309,16 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
     return void res.status(400).json({ error: 'Invalid JSON' });
   }
   if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  // shadow/core (docs/design/core-org-authority.md): the inbox. Stored (de-duplicated on id), answered at once,
+  // applied by the worker. local: the synchronous handling below, as before.
+  if (workspaceAuthority() !== 'local') {
+    if (!INBOX_TYPES.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
+    const org = typeof ev.org === 'string' && UUIDish.test(ev.org) ? ev.org : null;
+    const subject = typeof ev.subject === 'string' && UUIDish.test(ev.subject) ? ev.subject : null;
+    if (!subject && ev.type !== 'app.webhook_test') return void res.status(400).json({ error: 'Invalid event: subject' });
+    const r = await enqueue({ id: ev.id, type: ev.type, org, subject }, raw.toString('utf8'));
+    return void res.status(r === 'queued' ? 202 : 200).json({ ok: true, ...(r === 'duplicate' ? { duplicate: true } : { queued: true }) });
+  }
   if (!KNOWN_EVENTS.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
   if (typeof ev.subject !== 'string' || !UUIDish.test(ev.subject)) return void res.status(400).json({ error: 'Invalid event: subject' });
   const data = ev.data && typeof ev.data === 'object' ? ev.data : {};

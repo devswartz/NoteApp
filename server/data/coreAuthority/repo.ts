@@ -1,0 +1,275 @@
+// The core org authority's tables (migration 039, docs/design/core-org-authority.md): the membership cache
+// (core_memberships), the workspace <-> org map and org cache (org_workspaces), the delta token (core_sync_state), the
+// webhook inbox (core_webhook_events), ignored orgs, the shadow mismatch log and the cutover snapshot.
+// Callers: server/identity/orgSync.ts, webhookInbox.ts, shadow.ts, cutover.ts.
+import type { Db } from '../db.ts';
+import { all, column, first, run, value } from '../../platform/db/raw.ts';
+import type { Role } from '../../../shared/types.ts';
+
+export interface CacheMembership {
+  sub: string;
+  org: string;
+  status: string;
+  org_role: string;
+  membership_version: number;
+  org_kind?: string | null;
+  org_name?: string | null;
+  display_name?: string | null;
+}
+
+export interface CachedMembershipRow {
+  sub: string;
+  org_id: string;
+  org_kind: string | null;
+  status: string;
+  org_role: string;
+  membership_version: number;
+  display_name: string | null;
+  synced_at: string;
+}
+
+/**
+ * Store one membership in the cache. `newer` (deltas, webhooks): only when its version is above the stored one
+ * ("ignore <= stored"); otherwise (a fresh read: ?sub=, point lookup) also at the same version. True when written.
+ */
+export async function storeMembership(exec: Db, m: CacheMembership, ts: string, newer: boolean): Promise<boolean> {
+  const n = await run(
+    exec,
+    `INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at, display_name)
+     VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)
+     ON CONFLICT(sub, org_id) DO UPDATE SET
+       org_kind = COALESCE(excluded.org_kind, core_memberships.org_kind),
+       org_name = COALESCE(excluded.org_name, core_memberships.org_name),
+       status = excluded.status, org_role = excluded.org_role, roles = '[]',
+       membership_version = excluded.membership_version, synced_at = excluded.synced_at,
+       display_name = COALESCE(excluded.display_name, core_memberships.display_name)
+     WHERE excluded.membership_version ${newer ? '>' : '>='} core_memberships.membership_version`,
+    [m.sub, m.org, m.org_kind ?? null, m.org_name ?? null, m.status, m.org_role, m.membership_version, ts, m.display_name ?? null],
+  );
+  return n > 0;
+}
+
+/** Mark a cached membership ended (keeps the row and its version, so an older repeat can't revive it). */
+export async function endMembership(exec: Db, sub: string, org: string, ts: string, version?: number): Promise<boolean> {
+  const n = await run(
+    exec,
+    `UPDATE core_memberships SET status = 'ended', synced_at = ?, membership_version = MAX(membership_version, ?)
+     WHERE sub = ? AND org_id = ? AND (status <> 'ended' OR membership_version < ?)`,
+    [ts, version ?? 0, sub, org, version ?? 0],
+  );
+  return n > 0;
+}
+
+/** A repeat of a known state: only mark it as seen now (a full read ends rows it did not list). */
+export async function touchMembership(exec: Db, sub: string, org: string, ts: string): Promise<void> {
+  await run(exec, 'UPDATE core_memberships SET synced_at = ? WHERE sub = ? AND org_id = ?', [ts, sub, org]);
+}
+
+export const membershipRow = (exec: Db, sub: string, org: string) =>
+  first<CachedMembershipRow>(exec, 'SELECT sub, org_id, org_kind, status, org_role, membership_version, display_name, synced_at FROM core_memberships WHERE sub = ? AND org_id = ?', [sub, org]);
+
+export const membershipsOfSub = (exec: Db, sub: string) =>
+  all<CachedMembershipRow>(exec, 'SELECT sub, org_id, org_kind, status, org_role, membership_version, display_name, synced_at FROM core_memberships WHERE sub = ?', [sub]);
+
+export const membershipsOfOrg = (exec: Db, org: string) =>
+  all<CachedMembershipRow>(exec, 'SELECT sub, org_id, org_kind, status, org_role, membership_version, display_name, synced_at FROM core_memberships WHERE org_id = ?', [org]);
+
+/** Live rows not refreshed since `before` (a full read did not list them): they are no longer visible. */
+export const membershipsNotSeenSince = (exec: Db, before: string) =>
+  all<{ sub: string; org_id: string }>(exec, "SELECT sub, org_id FROM core_memberships WHERE status <> 'ended' AND synced_at < ?", [before]);
+
+/** Orgs with a live cached membership but no workspace (candidates for auto-create, Q12). */
+export const unmappedLiveOrgs = (exec: Db, limit: number) =>
+  column<string>(
+    exec,
+    `SELECT DISTINCT c.org_id FROM core_memberships c
+     WHERE c.status = 'active' AND NOT EXISTS (SELECT 1 FROM org_workspaces o WHERE o.org_id = c.org_id)
+       AND NOT EXISTS (SELECT 1 FROM core_ignored_orgs i WHERE i.org_id = c.org_id) ORDER BY c.org_id LIMIT ?`,
+    [limit],
+  );
+
+// ── Orgs ↔ workspaces ──
+
+export interface OrgMapRow {
+  org_id: string;
+  workspace_id: string;
+  kind: string | null;
+  org_version: number | null;
+  org_status: string | null;
+}
+
+export const orgMap = (exec: Db, org: string) =>
+  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status FROM org_workspaces WHERE org_id = ?', [org]);
+
+export const orgMapOfWorkspace = (exec: Db, workspaceId: string) =>
+  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status FROM org_workspaces WHERE workspace_id = ?', [workspaceId]);
+
+export const mappedOrgIds = (exec: Db) => column<string>(exec, 'SELECT org_id FROM org_workspaces ORDER BY org_id', []);
+
+/** Update the org cache when `version` is above the stored one. Returns the previous row when it changed. */
+export async function applyOrgInfo(exec: Db, o: { id: string; name: string | null; status: string; version: number }, ts: string): Promise<OrgMapRow | null> {
+  const cur = await orgMap(exec, o.id);
+  if (!cur) return null;
+  if (cur.org_version !== null && Number(cur.org_version) >= o.version) return null;
+  await run(exec, 'UPDATE org_workspaces SET org_version = ?, org_status = ?, org_name = COALESCE(?, org_name), synced_at = ? WHERE org_id = ?', [o.version, o.status, o.name, ts, o.id]);
+  return cur;
+}
+
+export async function setOrgStatus(exec: Db, org: string, status: string, ts: string): Promise<void> {
+  await run(exec, 'UPDATE org_workspaces SET org_status = ?, synced_at = ? WHERE org_id = ?', [status, ts, org]);
+}
+
+export async function insertAutoMapping(exec: Db, org: string, workspaceId: string, kind: string, name: string | null, version: number, status: string, ts: string): Promise<void> {
+  await run(
+    exec,
+    "INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_version, org_status, mapped_by, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'auto', ?)",
+    [org, workspaceId, name, ts, kind, version, status, ts],
+  );
+}
+
+export const orgIgnored = async (exec: Db, org: string) => !!(await first(exec, 'SELECT 1 AS x FROM core_ignored_orgs WHERE org_id = ?', [org]));
+export const workspaceIdTaken = async (exec: Db, id: string) => !!(await first(exec, 'SELECT 1 AS x FROM workspaces WHERE id = ?', [id]));
+
+export async function setWorkspaceName(exec: Db, workspaceId: string, name: string): Promise<boolean> {
+  return (await run(exec, 'UPDATE workspaces SET name = ? WHERE id = ? AND name <> ?', [name, workspaceId, name])) > 0;
+}
+
+// ── The access read model (workspace_members) in core mode ──
+
+export const memberRow = (exec: Db, workspaceId: string, userId: string) =>
+  first<{ role: Role; via_org: string | null; membership_version: number | null; synced_at: string | null }>(
+    exec,
+    'SELECT role, via_org, membership_version, synced_at FROM workspace_members WHERE workspace_id = ? AND user_id = ?',
+    [workspaceId, userId],
+  );
+
+export async function upsertCoreMember(exec: Db, workspaceId: string, userId: string, role: Role, org: string, version: number, ts: string): Promise<'added' | 'changed' | 'same'> {
+  const cur = await memberRow(exec, workspaceId, userId);
+  if (!cur) {
+    await run(exec, 'INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org, membership_version, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      workspaceId,
+      userId,
+      role,
+      ts,
+      org,
+      version,
+      ts,
+    ]);
+    return 'added';
+  }
+  await run(exec, 'UPDATE workspace_members SET role = ?, via_org = ?, membership_version = ?, synced_at = ? WHERE workspace_id = ? AND user_id = ?', [role, org, version, ts, workspaceId, userId]);
+  return cur.role === role ? 'same' : 'changed';
+}
+
+/** Confirmed fresh by a point lookup (same version as stored). */
+export async function touchMember(exec: Db, workspaceId: string, userId: string, ts: string): Promise<void> {
+  await run(exec, 'UPDATE workspace_members SET synced_at = ? WHERE workspace_id = ? AND user_id = ?', [ts, workspaceId, userId]);
+}
+
+/** Only the access row (a suspended membership: no access, but grants and teams stay for when it is lifted). */
+export async function deleteMemberOnly(exec: Db, workspaceId: string, userId: string): Promise<boolean> {
+  return (await run(exec, 'DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [workspaceId, userId])) > 0;
+}
+
+export const membersOfWorkspace = (exec: Db, workspaceId: string) =>
+  all<{ user_id: string; role: Role }>(exec, 'SELECT user_id, role FROM workspace_members WHERE workspace_id = ?', [workspaceId]);
+
+/** Core members of an org with no Notivelo account (no users.external_sub = sub), for member lists (Q13). */
+export const coreOnlyMembers = (exec: Db, org: string) =>
+  all<{ sub: string; display_name: string | null; org_role: string }>(
+    exec,
+    `SELECT c.sub, c.display_name, c.org_role FROM core_memberships c
+     WHERE c.org_id = ? AND c.status = 'active' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.external_sub = c.sub) ORDER BY c.display_name, c.sub`,
+    [org],
+  );
+
+export const userSub = (exec: Db, userId: string) => value<string | null>(exec, 'SELECT external_sub FROM users WHERE id = ?', [userId]);
+export const userForSub = (exec: Db, sub: string) => value<string>(exec, 'SELECT id FROM users WHERE external_sub = ?', [sub]);
+
+// ── Sync state ──
+
+export const syncToken = (exec: Db, name = 'memberships') => first<{ sync_token: string; updated_at: string; last_full_at: string | null }>(exec, 'SELECT sync_token, updated_at, last_full_at FROM core_sync_state WHERE name = ?', [name]);
+
+export async function storeSyncToken(exec: Db, token: string, ts: string, full: boolean, name = 'memberships'): Promise<void> {
+  await run(
+    exec,
+    `INSERT INTO core_sync_state (name, sync_token, updated_at, last_full_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(name) DO UPDATE SET sync_token = excluded.sync_token, updated_at = excluded.updated_at, last_full_at = COALESCE(excluded.last_full_at, core_sync_state.last_full_at)`,
+    [name, token, ts, full ? ts : null],
+  );
+}
+
+// ── Webhook inbox ──
+
+export interface InboxRow {
+  id: string;
+  type: string;
+  payload: string;
+  org_id: string | null;
+  subject: string | null;
+  attempts: number;
+}
+
+/** Insert a verified event. False when the id was already there (a duplicate delivery). */
+export async function insertInbox(exec: Db, e: { id: string; type: string; payload: string; org: string | null; subject: string | null }, ts: string): Promise<boolean> {
+  const n = await run(
+    exec,
+    "INSERT INTO core_webhook_events (id, type, received_at, payload, org_id, subject, status, attempts, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, 'received', 0, ?) ON CONFLICT DO NOTHING",
+    [e.id, e.type, ts, e.payload, e.org, e.subject, ts],
+  );
+  return n > 0;
+}
+
+export const dueInbox = (exec: Db, ts: string, limit: number) =>
+  all<InboxRow>(
+    exec,
+    "SELECT id, type, payload, org_id, subject, attempts FROM core_webhook_events WHERE status = 'received' AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY received_at, id LIMIT ?",
+    [ts, limit],
+  );
+
+export async function finishInbox(exec: Db, id: string, status: 'applied' | 'ignored' | 'failed', ts: string, error: string | null = null): Promise<void> {
+  await run(exec, 'UPDATE core_webhook_events SET status = ?, processed_at = ?, error = ?, attempts = attempts + 1 WHERE id = ?', [status, ts, error, id]);
+}
+
+export async function retryInbox(exec: Db, id: string, next: string, error: string): Promise<void> {
+  await run(exec, 'UPDATE core_webhook_events SET attempts = attempts + 1, next_attempt_at = ?, error = ? WHERE id = ?', [next, error, id]);
+}
+
+export const inboxCounts = (exec: Db) => all<{ status: string | null; n: number }>(exec, 'SELECT status, COUNT(*) AS n FROM core_webhook_events GROUP BY status', []);
+
+// ── Shadow mismatches ──
+
+export interface Mismatch {
+  source: string;
+  kind: string;
+  workspace_id: string | null;
+  org_id: string | null;
+  user_id: string | null;
+  sub: string | null;
+  local: string | null;
+  core: string | null;
+}
+
+/** Log a mismatch unless the same one (kind, workspace, user) is already open. True when a row was added. */
+export async function logMismatch(exec: Db, id: string, m: Mismatch, ts: string): Promise<boolean> {
+  const open = await first(
+    exec,
+    'SELECT 1 AS x FROM workspace_authority_mismatches WHERE kind = ? AND workspace_id IS ? AND user_id IS ? AND resolved_at IS NULL',
+    [m.kind, m.workspace_id, m.user_id],
+  );
+  if (open) return false;
+  await run(
+    exec,
+    'INSERT INTO workspace_authority_mismatches (id, detected_at, source, kind, workspace_id, org_id, user_id, sub, local, core) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, ts, m.source, m.kind, m.workspace_id, m.org_id, m.user_id, m.sub, m.local, m.core],
+  );
+  return true;
+}
+
+/** The (workspace, user) pair agrees now: close its open mismatches. */
+export async function resolveMismatches(exec: Db, workspaceId: string, userId: string, ts: string): Promise<void> {
+  await run(exec, 'UPDATE workspace_authority_mismatches SET resolved_at = ? WHERE workspace_id = ? AND user_id = ? AND resolved_at IS NULL', [ts, workspaceId, userId]);
+}
+
+export const openMismatchCounts = (exec: Db) =>
+  all<{ kind: string; n: number }>(exec, 'SELECT kind, COUNT(*) AS n FROM workspace_authority_mismatches WHERE resolved_at IS NULL GROUP BY kind ORDER BY kind', []);

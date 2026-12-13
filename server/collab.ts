@@ -647,6 +647,24 @@ export function closeRoom(pageId: string) {
   for (const c of [...room.conns.keys()]) c.close(4403, 'Access revoked');
 }
 
+/**
+ * Close one user's collab sockets on pages of one workspace with 4403 (their membership there ended:
+ * applyMembershipEnded, docs/design/core-org-authority.md). Returns how many were closed.
+ */
+export function closeUserWorkspaceCollab(userId: string, workspaceId: string, reason = 'Membership ended'): number {
+  let n = 0;
+  for (const room of rooms.values()) {
+    if (room.workspaceId !== workspaceId) continue;
+    for (const conn of [...room.conns.keys()]) {
+      const a = connAuth.get(conn);
+      if (a?.userId !== userId) continue;
+      revoke(conn, a, 4403, reason);
+      n++;
+    }
+  }
+  return n;
+}
+
 /** Force-disconnect every collab socket of one user (their account was deleted). */
 export function closeUserCollab(userId: string, reason = 'Account deleted') {
   for (const room of rooms.values()) {

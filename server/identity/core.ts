@@ -9,6 +9,7 @@ import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
+import { alert, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
 
 export interface Discovery {
   issuer: string;
@@ -63,6 +64,7 @@ export function resetCoreCache() {
   keys = null;
   jwksInFlight = null;
   service = null;
+  resetServiceKeyCache();
 }
 
 // ── Backchannel (CORE_INTERNAL_URL) ──
@@ -125,7 +127,7 @@ interface CoreInit {
 }
 
 /** A server-to-core HTTP call: over the backchannel when CORE_INTERNAL_URL covers `url`, else fetch. */
-async function coreFetch(url: string, init: CoreInit = {}, timeoutMs = 10_000, issuer?: string): Promise<{ status: number; text: string }> {
+export async function coreFetch(url: string, init: CoreInit = {}, timeoutMs = 10_000, issuer?: string): Promise<{ status: number; text: string }> {
   const body = init.body === undefined ? undefined : String(init.body);
   const b = backchannelFor(url, issuer);
   if (b) return backchannelRequest(b, { method: init.method, headers: init.headers, body }, timeoutMs);
@@ -333,17 +335,68 @@ export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<s
   return serviceInFlight;
 }
 
-/** GET <coreApi><path> with the service token; one retry with a new token on 401. */
-async function coreApiGet(path: string): Promise<unknown> {
+/**
+ * The token for /v1: the notivelo-core key (private_key_jwt) when its file is readable, else the legacy
+ * client_secret_basic token of the web client (installs that never provisioned the key).
+ */
+export function apiToken(s: OidcSettings): Promise<string> {
+  if (!serviceKeyAvailable()) return serviceToken(s);
+  return serviceKeyToken(
+    s,
+    async () => (await getDiscovery(s)).token_endpoint,
+    async (url, body) => {
+      const r = await coreFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+      return { status: r.status, body: safeJson(r.text) };
+    },
+  );
+}
+
+function dropApiToken() {
+  service = null;
+  dropServiceKeyToken();
+}
+
+/** An answer from /v1 (any status; the caller decides). `body` is parsed JSON or null. */
+export interface CoreApiResponse {
+  status: number;
+  body: unknown;
+}
+
+/**
+ * <method> <coreApi><path> with the service token. A 401 gets one new token and one retry; a second 401 fails closed
+ * (CoreError 401) and raises an alert. Network errors throw CoreError status 0.
+ */
+export async function coreApiRequest(method: string, path: string, init: { body?: unknown; headers?: Record<string, string> } = {}): Promise<CoreApiResponse> {
   const s = oidcSettings();
-  if (!s) throw new CoreError('OIDC is not configured');
-  try {
-    return await getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
-  } catch (err) {
-    if (!(err instanceof CoreError) || err.status !== 401) throw err;
-    service = null;
-    return getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
+  if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
+  const send = async () => {
+    const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${await apiToken(s)}`, ...(init.headers ?? {}) };
+    if (init.body !== undefined) headers['content-type'] = 'application/json';
+    let r: { status: number; text: string };
+    try {
+      r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+    } catch (err) {
+      throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+    }
+    return { status: r.status, body: safeJson(r.text) };
+  };
+  let r = await send();
+  if (r.status !== 401) return r;
+  dropApiToken();
+  r = await send();
+  if (r.status === 401) {
+    dropApiToken();
+    alert('core_api_unauthorized', { path: path.split('?')[0] });
+    throw new CoreError(`core ${path.split('?')[0]} refused the service token (401)`, 401, r.body);
   }
+  return r;
+}
+
+/** GET <coreApi><path>: the JSON body of a 2xx, else CoreError with the status (401 already retried once). */
+async function coreApiGet(path: string): Promise<unknown> {
+  const r = await coreApiRequest('GET', path);
+  if (r.status < 200 || r.status >= 300) throw new CoreError(`core ${path.split('?')[0]} returned ${r.status}`, r.status, r.body);
+  return r.body;
 }
 
 /** One row of GET /v1/memberships (contract §5). Only orgs where Notivelo is installed are listed. */

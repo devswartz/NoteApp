@@ -52,6 +52,9 @@ export interface WorkspaceMembersTable {
   joined_at: Iso;
   /** The core org a membership came from (migration 035); null = added inside Notivelo. */
   via_org: string | null;
+  /** Migration 039: the core membership_version this row was built from (`core` mode), and when. */
+  membership_version: number | null;
+  synced_at: Iso | null;
 }
 
 export interface WorkspaceInvitesTable {
@@ -124,6 +127,13 @@ export interface OrgWorkspacesTable {
   workspace_id: string;
   org_name: string | null;
   created_at: Iso;
+  /** Migration 039 (docs/design/core-org-authority.md): 'team' | 'personal' (default 'team'). */
+  kind: string | null;
+  org_version: number | null;
+  org_status: string | null;
+  /** kept | personal_map | created | auto */
+  mapped_by: string | null;
+  synced_at: Iso | null;
 }
 
 export interface OidcLoginStatesTable {
@@ -173,6 +183,8 @@ export interface CoreMembershipsTable {
   roles: string;
   membership_version: number;
   synced_at: Iso;
+  /** Migration 039: the core's display_name (null when unset); for members without a Notivelo account. */
+  display_name: string | null;
 }
 
 export interface CoreMembershipSyncsTable {
@@ -193,6 +205,15 @@ export interface CoreWebhookEventsTable {
   id: string;
   type: string;
   received_at: Iso;
+  /** Migration 039: the inbox (raw JSON body, status received | applied | ignored | failed; null = before 039). */
+  payload: string | null;
+  org_id: string | null;
+  subject: string | null;
+  status: string | null;
+  attempts: number | null;
+  processed_at: Iso | null;
+  error: string | null;
+  next_attempt_at: Iso | null;
 }
 
 export interface WebhookSubscriptionsTable {
