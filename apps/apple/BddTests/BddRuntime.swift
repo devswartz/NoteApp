@@ -9,7 +9,9 @@
 //      attempt 2 fails -> the test fails with attempt 2's error;
 //   5. the failure names the step: step 4 "<text>" (<id>): <error>.
 //
-// The UI test targets that compile this (NotiveloBddTests, NotiveloMacBddTests) are added by the Apple driver (phase 2).
+// Compiled by the UI test targets NotiveloBddTests (iPad) and NotiveloMacBddTests (Mac), apps/apple/project.yml. The steps are
+// in Steps.swift; the app's BDD mode (launch arguments, the sample data, the `bdd-page-state` readout) in
+// Sources/Shared/Bdd/Bdd.swift.
 import Foundation
 import XCTest
 
@@ -31,11 +33,19 @@ struct BddStep {
     }
 }
 
-/// Per-scenario state. Phase 2 adds the XCUIApplication and the launch arguments.
+/// Per-scenario state: the app, its session (kept across "I restart the app") and the files the pickers return.
 final class BddWorld {
     let feature: BddFeature
     let scenario: String
     let attempt: Int
+    /// The app under test once `app.signed_in_sample` launched it.
+    var app: XCUIApplication?
+    /// `-bddSession`: this attempt's UserDefaults and store folder in the app.
+    let session = UUID().uuidString
+    /// `-bddPicks`: every `files.next_pick` argument of the scenario, in order (collected before launch).
+    var picks: [String] = []
+    /// The section opened last (`nav.open_section`), where "I create a new page" makes it.
+    var section: String?
     /// Values noted by one step and checked by a later one (scroll position, widths …).
     var noted: [String: Any] = [:]
     /// Set by the driver once it has an app: a screenshot for the failure attachment.
@@ -95,6 +105,7 @@ enum BddRuntime {
     /// Runs the steps once with a fresh world; nil on success, else the failure.
     private static func attempt(_ test: XCTestCase, feature: BddFeature, scenario: String, steps: [BddStep], number: Int) -> BddStepFailure? {
         let world = BddWorld(feature: feature, scenario: scenario, attempt: number)
+        world.picks = steps.filter { $0.id == "files.next_pick" }.compactMap(\.args.first)
         defer { world.close?() }
         for (i, step) in steps.enumerated() {
             do {

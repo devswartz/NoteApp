@@ -275,13 +275,18 @@ jobs:
     name: apple (mac + ipad)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
     runs-on: xcode-27
-    timeout-minutes: 90
-    # One Apple run at a time (NOTES.md): shares apple-native.yml's group.
+    timeout-minutes: 100
+    # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
+    # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
+    # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
+    # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
     concurrency:
-      group: apple-native-${{ inputs.native_ref || github.ref }}
+      group: apple-bdd-${{ inputs.native_ref || github.ref }}
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
+    env:
+      DD: ${{ github.workspace }}/../dd-bdd
     steps:
       - uses: actions/checkout@v4
         with:
@@ -307,35 +312,119 @@ jobs:
           node-version: 22
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+
+      # The core, as apple-native.yml / apple-checks.yml build it.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-native
+      - name: Build the core
+        run: bash crates/nv-core/build-xcframework.sh
+
+      # Generated before xcodegen, which lists the files: the scenarios (BddTests/Generated/) and the sample data with its page
+      # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job makes it, so no other build bundles it).
       - name: Generate the scenarios (mac + ipad)
         run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
-      - name: Parse the generated Swift with the runtime
-        run: xcrun swiftc -parse apps/apple/BddTests/*.swift apps/apple/BddTests/Generated/*.swift
-      - name: Type-check against XCTest (macOS and iOS simulator)
+      - name: Sample data for BDD mode
         run: |
-          for sdk in macosx iphonesimulator; do
-            SDK=$(xcrun --sdk $sdk --show-sdk-path)
-            PLAT=$(xcrun --sdk $sdk --show-sdk-platform-path)
-            if [ $sdk = macosx ]; then TARGET="$(uname -m)-apple-macos14.0"; else TARGET="$(uname -m)-apple-ios17.0-simulator"; fi
-            echo "== $sdk ($TARGET)"
-            xcrun --sdk $sdk swiftc -typecheck -parse-as-library -swift-version 5 -sdk "$SDK" -target "$TARGET" \
-              -F "$PLAT/Developer/Library/Frameworks" -I "$PLAT/Developer/usr/lib" \
-              apps/apple/BddTests/*.swift apps/apple/BddTests/Generated/*.swift
-          done
-      # Phase 2 replaces this with xcodegen + xcodebuild test of NotiveloBdd (iPad) and NotiveloMacBdd (macOS), then
-      # node .bdd/scripts/bdd/xcresult-junit.mjs <bundle> --out "$BDD_OUT/<mac|ipad>/junit.xml".
-      - name: Report the scenarios (no Apple BDD test target yet)
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
+      - name: XcodeGen
         run: |
-          for p in mac ipad; do
-            node .bdd/scripts/bdd/pending-junit.mjs --platform $p --features .bdd/features --tags "$BDD_TAGS" \
-              --reason "the Apple BDD test targets (NotiveloBddTests, NotiveloMacBddTests) are not set up yet (phase 2)" \
-              --out "$BDD_OUT/$p/junit.xml"
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
+      - name: iPad simulator
+        id: ipad
+        run: |
+          json="$(xcrun simctl list devices available -j)"
+          udid=""
+          for n in "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
+            udid="$(echo "$json" | jq -r --arg n "$n" '[.devices[][] | select(.name == $n)][0].udid // empty')"
+            [ -n "$udid" ] && { echo "iPad: $n"; break; }
           done
-      - name: Note a setup failure
+          [ -n "$udid" ] || udid="$(echo "$json" | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))][0].udid // empty')"
+          [ -n "$udid" ] || { echo "::error::no iPad simulator"; exit 1; }
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$udid" || true
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::error::the iPad simulator did not boot ($state)"; exit 1; }
+          xcrun simctl ui "$udid" appearance light || true
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: iPad build (app + BDD tests)
+        working-directory: apps/apple
+        run: |
+          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloBdd \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
+      - name: iPad scenarios
+        timeout-minutes: 25
+        working-directory: apps/apple
+        run: |
+          mkdir -p "$BDD_OUT/ipad"
+          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloBdd \
+            -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
+            -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 || true
+          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-ios-test.log" | head -n 80 || true
+          tail -n 15 "$RUNNER_TEMP/bdd-ios-test.log"
+          [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
+          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/ipad.xcresult" --out "$BDD_OUT/ipad/junit.xml"
+      - name: Note an iPad setup failure
         if: failure()
         run: |
-          bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
           bash .bdd/scripts/bdd/ci-setup-failed.sh ipad || true
+          xcrun simctl shutdown all || true
+
+      # Mac: the same scenarios against NotiveloMac. The test runner needs the runner's permission for UI automation; without
+      # it xcodebuild says "not authorized for UI automation" and the Mac column reports setup failed (never app failures).
+      - name: Mac build (app + BDD tests)
+        if: ${{ !cancelled() }}
+        working-directory: apps/apple
+        run: |
+          xcrun simctl shutdown all || true
+          xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloMacBdd -destination platform=macOS \
+            -derivedDataPath "$DD-mac" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-mac-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-mac-build.log"; \
+                 echo "the Mac BDD build failed (see the apple job log)" > "$BDD_OUT/mac-build-failed"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
+      - name: Mac scenarios
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        working-directory: apps/apple
+        run: |
+          mkdir -p "$BDD_OUT/mac"
+          if [ -f "$BDD_OUT/mac-build-failed" ]; then cp "$BDD_OUT/mac-build-failed" "$BDD_OUT/mac/setup-failed.txt"; exit 1; fi
+          TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloMacBdd \
+            -destination platform=macOS -derivedDataPath "$DD-mac" \
+            -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 || true
+          grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
+          tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
+          if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then
+            echo "::error::Mac UI automation is not authorised on this runner: the Mac column reports setup failed"
+            grep -iE "authoriz|automation mode" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 5 > "$BDD_OUT/mac/setup-failed.txt"
+            exit 1
+          fi
+          [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
+          node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
+      - name: Note a Mac setup failure
+        if: failure()
+        run: bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p "$BDD_OUT/logs"
+          cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
+          rm -f "$BDD_OUT/mac-build-failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

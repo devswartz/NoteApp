@@ -118,7 +118,7 @@ extension SessionModel {
     /// Task lines for live pages, from the workspace's task list.
     var taskLines: [String: TaskLine] {
         var out: [String: TaskLine] = [:]
-        for t in tasks {
+        for t in (Bdd.on ? shownTasks : tasks) {
             out[t.id] = t.locked ? .hidden : .shown(title: t.title, done: isDone(t), due: t.dueDate)
         }
         return out
@@ -233,7 +233,8 @@ final class LivePageModel: PageSource {
         session.call(localFirst: true, aside: true, { core -> (LivePage, PageInfo?)? in
             if core.isLocalNode(nodeId: pageId) { return nil }
             let page = try core.openLivePage(pageId: pageId, listener: listener)
-            let stored = core.cachedPageDocument(pageId: pageId) != nil ? page.info() : nil
+            if Bdd.on { Bdd.seed(page, pageId: pageId) }
+            let stored = core.cachedPageDocument(pageId: pageId) != nil || Bdd.on ? page.info() : nil
             return (page, stored)
         }) { [weak self] result in
             guard let self, !self.isClosed, gen == self.generation else {
@@ -541,6 +542,17 @@ private final class Listener: LivePageListener, @unchecked Sendable {
 }
 
 extension LivePageModel {
+    /// BDD mode's readout (`BddProbe`): the page as it is now, its ink strokes and printouts, read on the page's queue.
+    func bddRead(_ done: @escaping (PageInfo?, Int, Int) -> Void) {
+        guard let live, !isClosed else { return done(info, 0, 0) }
+        editQueue.async {
+            let info = live.info()
+            let ink = live.inkStrokes().count
+            let printouts = live.printouts().count
+            DispatchQueue.main.async { done(info, ink, printouts) }
+        }
+    }
+
     /// Our caret for the others' screens: sent at most every 100 ms (the latest wins), on the page's queue.
     func setLocalCursor(boxId: String, anchor: UInt32, head: UInt32) {
         guard live != nil, !isClosed else { return }

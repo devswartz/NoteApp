@@ -230,7 +230,13 @@ final class Shell {
         let defaults = UserDefaults.standard
         let preview = defaults.bool(forKey: "previewSignedIn")
         let state = LookData.state ?? ""
-        if preview {
+        if Bdd.on {
+            // BDD mode: the sample notebook's Welcome page, its section open.
+            let store = BddStore.shared
+            route = .page(Bdd.startPage)
+            notebookId = store.notebookId
+            if let s = store.sectionOf(page: Bdd.startPage) { expanded = [s] }
+        } else if preview {
             switch state {
             case "tasks-today", "empty-tasks-today", "quick-add": route = .tasks(.today)
             case "tasks-calendar", "ribbon-calendar": route = .calendar
@@ -448,17 +454,17 @@ final class Shell {
 
 /// What the shell reads from the session: the real data, or the look data in corpus mode.
 extension SessionModel {
-    var shownTree: Tree? { preview ? (LookData.state == "loading-sidebar" ? nil : LookData.tree) : tree }
-    var shownTasks: [CoreTask] { preview ? LookData.tasks : tasks }
-    var shownUser: User? { preview ? LookData.user : user }
-    var shownWorkspaces: [Workspace] { preview ? LookData.workspaces : workspaces }
-    var shownWorkspace: Workspace? { preview ? LookData.workspace : workspace }
+    var shownTree: Tree? { Bdd.on ? BddStore.shared.tree : preview ? (LookData.state == "loading-sidebar" ? nil : LookData.tree) : tree }
+    var shownTasks: [CoreTask] { Bdd.on ? BddStore.shared.tasks : preview ? LookData.tasks : tasks }
+    var shownUser: User? { Bdd.on ? BddStore.shared.user : preview ? LookData.user : user }
+    var shownWorkspaces: [Workspace] { Bdd.on ? [BddStore.shared.workspace] : preview ? LookData.workspaces : workspaces }
+    var shownWorkspace: Workspace? { Bdd.on ? BddStore.shared.workspace : preview ? LookData.workspace : workspace }
 
     /// The notebook list's groups: one per workspace (in workspace order), its notebooks by position. Workspaces without a
     /// tree yet show empty, so their "New notebook" is reachable.
     var notebookGroups: [(workspace: Workspace, notebooks: [Notebook])] {
         if preview {
-            return [(workspace: LookData.workspace, notebooks: shownTree.map { TreeIndex($0).notebooks } ?? [])]
+            return [(workspace: shownWorkspace ?? LookData.workspace, notebooks: shownTree.map { TreeIndex($0).notebooks } ?? [])]
         }
         return workspaces.map { ws -> (workspace: Workspace, notebooks: [Notebook]) in
             let nbs = workspaceTrees.first { $0.workspace.id == ws.id }?.tree.notebooks.sorted { $0.position < $1.position } ?? []
@@ -566,6 +572,7 @@ struct AppShell: View {
             }
             #endif
             .overlay(alignment: .bottom) { ToastView() }
+            .overlay(alignment: .topLeading) { BddReadout() }
             .modifier(ShellKeys(shell: shell))
             .task { shell.checkStoreVersion() }
             .coordinateSpace(name: "shell")
@@ -585,6 +592,7 @@ struct AppShell: View {
             shell.offerWelcome(session)
             if case .tasks = shell.route { shell.views.load(session) }
             if session.preview {
+                if Bdd.on { shell.inbox.seed(BddStore.shared.notifications) }
                 if LookData.state == "inbox" || CatchUpModel.lookState { shell.inbox.seedLook() }
             } else {
                 shell.inbox.refresh(session, list: false)

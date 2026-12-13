@@ -58,6 +58,13 @@ targets:
       - path: ../../tests/corpus/cases
         type: folder
         buildPhase: resources
+      # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
+      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
+      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      - path: BDDFixtures
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: NotiveloCore
       # Embedded in Notivelo.app/PlugIns (same bundle IDs as today's app: com.devswartz.notivelo.ShareExtension / .TodayWidget).
@@ -216,6 +223,42 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.unittests
         TARGETED_DEVICE_FAMILY: "1,2"
 
+  # The shared BDD scenarios (features/*.feature, docs/testing/bdd.md section 8): one XCUITest per scenario, generated into
+  # BddTests/Generated/ by scripts/bdd/gen.mjs before xcodegen runs. iPad (this target) and Mac (NotiveloMacBddTests) share the
+  # sources. Separate from NotiveloUITests, so the scroll test and its [only A,B] keep working unchanged. CI: bdd.yml, job apple.
+  NotiveloBddTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BddTests
+      - path: BDDFixtures
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - target: Notivelo
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.bddtests
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  NotiveloMacBddTests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: BddTests
+      - path: BDDFixtures
+        type: folder
+        buildPhase: resources
+        optional: true
+    dependencies:
+      - target: NotiveloMac
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.macbddtests
+
   NotiveloMac:
     type: application
     platform: macOS
@@ -237,6 +280,13 @@ targets:
       - path: ../../tests/corpus/cases
         type: folder
         buildPhase: resources
+      # BDD mode's sample data (docs/testing/bdd.md section 6; Sources/Shared/Bdd/Bdd.swift): made by scripts/bdd-fixtures.ts in
+      # the BDD CI job only (.github/workflows/bdd.yml). The folder is gitignored and optional, so every other build (Release,
+      # TestFlight, App Store, the other workflows) has no BDDFixtures; BDD mode itself is compiled out of Release (`Bdd.on`).
+      - path: BDDFixtures
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: NotiveloCore
     entitlements:
@@ -289,4 +339,23 @@ schemes:
         NotiveloMac: all
     archive:
       config: Release
+  # The BDD scenarios (docs/testing/bdd.md): iPad simulator and Mac. Debug only.
+  NotiveloBdd:
+    build:
+      targets:
+        Notivelo: all
+        NotiveloBddTests: [test]
+    test:
+      config: Debug
+      targets:
+        - NotiveloBddTests
+  NotiveloMacBdd:
+    build:
+      targets:
+        NotiveloMac: all
+        NotiveloMacBddTests: [test]
+    test:
+      config: Debug
+      targets:
+        - NotiveloMacBddTests
 # TestFlight trigger: page task count, ink self-undo, image resize, task click cursors, Mac insert image

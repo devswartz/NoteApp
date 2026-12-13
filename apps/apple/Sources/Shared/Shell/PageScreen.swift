@@ -96,7 +96,7 @@ struct PageScreen: View {
             if let f = CanvasNav.shared.following, !ids.contains(f.id), !session.preview { CanvasNav.shared.stopFollowing() }
         }
         // A page just made from a template or a section default is filled once it is open and in sync.
-        .onChange(of: live?.state == .live && live?.info != nil, initial: true) { _, ready in
+        .onChange(of: (live?.state == .live || Bdd.on) && live?.info != nil, initial: true) { _, ready in
             if ready, let live {
                 TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell)
                 PrintoutImport.shared.consume(pageId: pageId, host: live, shell)
@@ -229,6 +229,8 @@ struct PageScreen: View {
     private var status: String {
         if LookData.state == "offline-banner" { return "Offline" }
         guard let live else { return "Saved" }
+        // BDD mode: pages are kept on the device (no server), which is "saved" for the scenarios.
+        if Bdd.on { return "Saved" }
         switch live.state {
         case .live: return "Saved"
         case .connecting: return "Connecting…"
@@ -308,10 +310,10 @@ struct PageScreen: View {
             // "Add icon" above the title: for a page of the tree that can be edited (the look states keep their own).
             // The web's `canEdit` (audit #2): a viewer, a View only notebook or a view-only page share gets a read-only canvas.
             let pageEditable = sample != nil || session.canEdit(page: pageId)
-            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && !session.preview && session.canEditTree && (editHost?.savesBoxes ?? false)
+            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && (!session.preview || Bdd.on) && session.canEditTree && (editHost?.savesBoxes ?? false)
             let onIcon: ((CGRect) -> Void)? = canEditIcon ? { iconTapped($0) } : nil
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
-            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
+            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && (!session.preview || Bdd.on) && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
@@ -351,7 +353,7 @@ struct PageScreen: View {
 
     /// A tap on a task's circle on the page: ticks or unticks it, unless the task is locked.
     private func toggleTask(_ id: String) {
-        guard let task = session.tasks.first(where: { $0.id == id }), !task.locked else { return }
+        guard let task = session.shownTasks.first(where: { $0.id == id }), !task.locked else { return }
         shell.toggleDone(task, session)
     }
 
@@ -443,7 +445,7 @@ struct PageTopBar: View {
                 .foregroundStyle(statusColor.color)
                 .padding(.horizontal, 6)
                 }
-                iconButton("list-todo", badge: taskCount, active: CommentsModel.shared.open && shell.pageTasksTab) {
+                iconButton("list-todo", badge: taskCount, active: CommentsModel.shared.open && shell.pageTasksTab, id: "page-tasks-button") {
                     let model = CommentsModel.shared
                     if model.open && shell.pageTasksTab {
                         model.cancel()
@@ -483,6 +485,8 @@ struct PageTopBar: View {
                     Icon("ellipsis", 18, p.text2.color).frame(width: 32, height: 32)
                 }
                 .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+                .accessibilityLabel("Page options")
+                .accessibilityIdentifier("page-options")
                 .anchor("page-options", shell)
             }
         }
@@ -495,7 +499,7 @@ struct PageTopBar: View {
         status == "Offline" ? PlatformColor.mix(palette.warn, 0.65, palette.text) : palette.text2
     }
 
-    private func iconButton(_ icon: String, badge: Int, active: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, badge: Int, active: Bool = false, id: String? = nil, _ action: @escaping () -> Void) -> some View {
         let p = palette
         return Button(action: action) {
             Icon(icon, 18, (active ? p.accent : p.text2).color)
@@ -511,6 +515,8 @@ struct PageTopBar: View {
                 }
         }
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+        .optionalIdentifier(id)
+        .accessibilityValue(id == nil ? "" : "\(badge)")
     }
 }
 

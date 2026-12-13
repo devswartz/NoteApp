@@ -15,8 +15,10 @@ Feature: Resizing the sidebar and the page list
     And I restart the app
     Then the width of the "sidebar" is as noted
 
-  @smoke
+  @smoke @pending-ipad
   Scenario: The page list width follows a drag and is kept after a restart
+    Pending on iPad: the separate pages panel shows from a 1200 pt wide window (web FOLD_QUERY); the iPad simulator in
+    landscape is 1180 pt, so the pages fold into the tree and there is no page list edge to drag.
     Given I note the width of the "pages panel"
     When I drag the "pages panel" resizer by 60 pixels
     Then the "pages panel" is 60 pixels wider than noted

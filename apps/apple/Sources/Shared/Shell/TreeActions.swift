@@ -11,7 +11,8 @@ extension SessionModel {
     /// Members and up may change the tree; a viewer only reads it. Corpus mode has no server.
     /// The open workspace allows edits, and the open notebook isn't View only (unified workspaces' notebook roles).
     var canEditTree: Bool {
-        !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
+        if Bdd.on { return true }
+        return !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
     }
 
     /// Whether this page's canvas may be edited (the web's `canEdit` from `GET /pages/:id`): the workspace role and the page's
@@ -335,6 +336,10 @@ extension Shell {
 
     /// The one place the tree is changed: the core's calls, then the tree it stored.
     func run(_ op: TreeOp, _ session: SessionModel, name: String? = nil, to: String? = nil) {
+        if Bdd.on {
+            BddStore.shared.run(op, name: name, shell: self)
+            return
+        }
         guard !session.preview else {
             say("\(op.label) isn’t in the native preview yet.")
             return

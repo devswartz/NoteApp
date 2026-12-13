@@ -15,7 +15,7 @@ struct ResizableSidebar: View {
             .frame(width: width)
             .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
             .overlay(alignment: .trailing) {
-                PanelResizer(stored: $stored, range: Self.range, standard: Self.standard, label: L10n.panelResizeSidebar, chrome: chrome)
+                PanelResizer(stored: $stored, range: Self.range, standard: Self.standard, label: L10n.panelResizeSidebar, chrome: chrome, id: "sidebar-resizer")
             }
             // The handle reaches over the border into the next panel: drawn (and hit) above it.
             .zIndex(1)
@@ -38,7 +38,7 @@ struct ResizablePagesPanel: View {
             .frame(width: width)
             .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
             .overlay(alignment: .trailing) {
-                PanelResizer(stored: $stored, range: Self.range, standard: Self.standard, label: L10n.panelResizePages, chrome: chrome)
+                PanelResizer(stored: $stored, range: Self.range, standard: Self.standard, label: L10n.panelResizePages, chrome: chrome, id: "pages-resizer")
             }
             .zIndex(1)
     }
@@ -53,6 +53,8 @@ struct PanelResizer: View {
     let standard: Double
     let label: String
     let chrome: Palette
+    /// The accessibility identifier (UI tests, docs/testing/bdd.md section 7).
+    var id: String?
 
     @State private var dragStart: Double?
     @State private var hovering = false
@@ -93,6 +95,7 @@ struct PanelResizer: View {
             .accessibilityElement()
             .accessibilityLabel(label)
             .accessibilityValue("\(Int(width))")
+            .optionalIdentifier(id)
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: set(width + Self.step)

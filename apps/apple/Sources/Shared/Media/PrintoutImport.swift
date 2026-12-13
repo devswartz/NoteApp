@@ -52,6 +52,10 @@ final class PrintoutImport {
             shell.say("Create a notebook first")
             return
         }
+        if Bdd.on {
+            bddImport(sectionId: sectionId, shell)
+            return
+        }
         if session.preview {
             shell.notYet("Import PDF")
             return
@@ -145,6 +149,27 @@ final class PrintoutImport {
     }
 
     /// The page opened and is in sync: a printout uploaded for it goes on (once).
+    /// BDD mode (no server): the queued PDF (`-bddPicks`) becomes a page in the section, named after the file, with its pages as
+    /// a printout (the sheets drawn with the corpus picture, as nothing is uploaded).
+    private func bddImport(sectionId: String, _ shell: Shell) {
+        guard let url = Bdd.nextPick(), let data = try? Data(contentsOf: url) else {
+            shell.say("No file was queued for the picker.")
+            return
+        }
+        let file = PickedFile(data: data, filename: url.lastPathComponent)
+        switch Self.render(file, limit: Int(maxPrintoutPages())) {
+        case let .failure(problem):
+            shell.say(problem.text)
+        case let .success((sheets, total)):
+            let pageId = BddStore.shared.addPage(section: sectionId, title: Self.title(from: file.filename))
+            let shown = sheets.map { PrintoutSheet(src: "/uploads/look-sample.png", pw: $0.pw, ph: $0.ph) }
+            pending[pageId] = .ready(file: "/uploads/bdd-printout.pdf", name: file.filename, sheets: shown,
+                                     more: total > sheets.count ? " (the first \(sheets.count) of \(total) pages)" : "")
+            shell.expanded.insert(sectionId)
+            shell.open(page: pageId)
+        }
+    }
+
     func consume(pageId: String, host: LivePageModel, _ shell: Shell) {
         guard case let .ready(file, name, sheets, more)? = pending[pageId] else { return }
         pending[pageId] = nil

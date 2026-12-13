@@ -15,6 +15,7 @@ struct NotiveloApp: App {
 
     init() {
         ShotArgs.apply() // -NVSampleData: before anything reads `previewSignedIn`
+        Bdd.prepare() // BDD mode (Debug only): a new -bddSession starts from nothing
         _session = State(initialValue: SessionModel())
         ErrorReports.shared.start()
     }

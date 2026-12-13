@@ -53,6 +53,22 @@ final class MediaHub {
     /// then upload and insert it at the caret of `target`. With no box being edited (or the box gone while the picker was up),
     /// what was picked goes in a new box on the page (`EditorFocus.addBox`) instead of nothing happening.
     func pick(_ kind: MediaKind, source: MediaSource? = nil, into target: EditorTarget?) {
+        // BDD mode: the queued file (`-bddPicks`), no system picker and no upload (no server): a picture is drawn with the
+        // corpus picture, as corpus pages do.
+        if Bdd.on, kind == .image, let url = Bdd.nextPick() {
+            let focus = EditorFocus.shared
+            let args = ["src": "/uploads/look-sample.png", "alt": url.lastPathComponent]
+            let json = (try? JSONSerialization.data(withJSONObject: args)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let put: (EditorTarget) -> Void = { [weak self] t in
+                if !t.command("insertImage", json) { self?.shell?.say("Couldn’t add the image to the page.") }
+            }
+            if let target {
+                put(target)
+            } else if focus.canAddBox, let addBox = focus.addBox {
+                addBox { put($0) }
+            }
+            return
+        }
         if session?.preview == true {
             shell?.notYet(kind == .image ? "Images" : "File attachments")
             return
