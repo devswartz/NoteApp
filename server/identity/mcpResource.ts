@@ -15,7 +15,7 @@
 // email) when CORE_API_URL is on, else /mcp answers 401 `account_not_linked` with a clear message.
 import { verifyAccessToken as verifyLocalToken } from '../oauth/verify.ts';
 import { parseScopes, type Scope } from '../oauth/config.ts';
-import { oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
+import { oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt } from './core.ts';
 import { coreTokenRevoked } from './sessions.ts';
 import { userIdForSub } from './users.ts';
@@ -98,8 +98,12 @@ export function mcpAuthorizationServers(ownOrigin: string): string[] {
   return as === 'core' ? [s.mcpAuthorizationServer] : [s.mcpAuthorizationServer, ownOrigin];
 }
 
-/** The resource identifier /mcp advertises: MCP_RESOURCE when the core is on or listed, else <origin>/mcp. */
+/**
+ * The resource identifier /mcp advertises: MCP_RESOURCE when the core is listed (MCP_AS both/core), else <origin>/mcp,
+ * the resource our own AS binds its tokens to (/oauth/authorize refuses any other). With MCP_AS=own that holds in every
+ * AUTH_MODE, oidc included, so a client that sends the PRM's resource to our AS is never refused for a mismatch.
+ */
 export function mcpResourceId(ownResource: string): string {
   const s = oidcSettings();
-  return s && (oidcEnabled() || mcpAs() !== 'own') ? s.mcpResource : ownResource;
+  return s && mcpAs() !== 'own' ? s.mcpResource : ownResource;
 }

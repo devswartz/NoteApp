@@ -158,3 +158,35 @@ test('AUTH_MODE local: the invite page still offers the password sign-up', async
   await expect(page.getByLabel('Password')).toBeVisible();
   await ctx.close();
 });
+
+test('AUTH_MODE oidc + MCP_AS=own: an AI app connection signs in with the core and returns to its consent page', async ({ page, request, baseURL }) => {
+  // The connector stays on Notivelo's own /oauth (owner decision 2026-12-13); only the person's sign-in is the core's.
+  const reg = await request.post('/oauth/register', { data: { client_name: 'E2E Core Assistant', redirect_uris: ['https://client.e2e.example/callback'] } });
+  expect(reg.status()).toBe(201);
+  const clientId = (await reg.json()).client_id as string;
+  await fakeConfig(page, OIDC);
+  const seen = await catchCoreLogin(page);
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    redirect_uri: 'https://client.e2e.example/callback',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    scope: 'notes:read notes:write',
+    state: 'core-state',
+    resource: `${baseURL}/mcp`,
+  });
+  await page.goto(`/oauth/authorize?${q}`);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText('Sign in to finish connecting an app')).toBeVisible();
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.getByRole('button', { name: `Sign in with ${NAME}` }).click();
+  await expect.poll(() => seen.length).toBe(1);
+  const back = new URL(seen[0]).searchParams.get('return') ?? '';
+  expect(back).toMatch(/^\/oauth\/consent\?request=[\w-]+$/);
+  // That consent request is live: once signed in (here: with a password user's token), it shows the app.
+  const user = await createUser(request, 'Core Consent');
+  const id = new URL(back, 'http://x').searchParams.get('request')!;
+  const info = await api<{ client: { name: string } }>(request, 'GET', `/oauth/requests/${id}`, user.token);
+  expect(info.client.name).toBe('E2E Core Assistant');
+});

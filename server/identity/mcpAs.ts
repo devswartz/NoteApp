@@ -10,8 +10,10 @@
 //                             our nvo_at_ tokens are refused at /mcp, the AS metadata answers 404. Before it, the date is
 //                             shown in the reconnect prompt. A date alone (YYYY-MM-DD) means 00:00 UTC that day.
 //
-// MCP_AS unset: exactly what the server did before the switch existed (the v1.5.80 rules): AUTH_MODE local → own;
-// both → own, or both with the older MCP_CORE_AS=1; oidc → core (and /oauth/register|authorize answer 404 as before).
+// MCP_AS unset: own in every AUTH_MODE, oidc included (owner decision 2026-12-13: the published connectors stay on our
+// own AS for good, so signing people in only through the core must never move or break them). The one exception kept
+// from v1.5.80: AUTH_MODE=both with the older MCP_CORE_AS=1 → both. (Before this, unset + AUTH_MODE=oidc meant core,
+// with /oauth/register|authorize answering 404: one forgotten MCP_AS at the oidc flip would have cut every connector.)
 // MCP_AUTHORIZATION_SERVER (default: the core issuer) is still the address listed for the core.
 import { authMode, oidcSettings } from './config.ts';
 
@@ -36,9 +38,8 @@ export function mcpAs(env: NodeJS.ProcessEnv = process.env): McpAs {
   if (!oidcSettings(env)) return 'own';
   const explicit = mcpAsSetting(env);
   if (explicit) return explicit;
-  const mode = authMode(env);
-  if (mode === 'oidc') return 'core';
-  if (mode === 'both' && mcpCoreAsEnabled(env)) return 'both';
+  // Never derived from AUTH_MODE=oidc: see the header (owner decision 2026-12-13).
+  if (authMode(env) === 'both' && mcpCoreAsEnabled(env)) return 'both';
   return 'own';
 }
 
@@ -62,7 +63,7 @@ export function oauthPhase(env: NodeJS.ProcessEnv = process.env, now = Date.now(
   const as = mcpAs(env);
   if (as !== 'core') return 'open';
   const end = oauthEndDate(env);
-  // The end date only counts with an explicit MCP_AS=core (an AUTH_MODE=oidc server never had one).
+  // The end date only counts with an explicit MCP_AS=core (core is never the default).
   return end && mcpAsSetting(env) === 'core' && now >= end.getTime() ? 'off' : 'refresh_only';
 }
 
