@@ -8,6 +8,7 @@ import { errorMessage, signOut, toast } from '../store.ts';
 import { Button, Dialog, Input } from './ui.tsx';
 import { APP_NAME } from '../../shared/config.ts';
 import type { AccountDeletionPreview } from '../../shared/types.ts';
+import { t } from '../i18n/index.ts';
 
 const names = (list: { name: string }[]) => list.map((w) => `“${w.name}”`).join(', ');
 
@@ -65,10 +66,7 @@ export function DeleteAccountCard() {
         {preview && (
           <>
             {!!preview.blockedWorkspaces?.length && (
-              <div data-testid="blocked-ws-list">
-                <strong>Hand these over first</strong> (you own them and others still use them; make another member an owner):{' '}
-                {names(preview.blockedWorkspaces)}.
-              </div>
+              <div data-testid="blocked-ws-list">{t('account.deleteBlocked', { names: names(preview.blockedWorkspaces) })}</div>
             )}
             {preview.deletedWorkspaces.length > 0 && (
               <div data-testid="delete-ws-list">

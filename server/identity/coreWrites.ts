@@ -16,11 +16,11 @@ import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { now } from '../db.ts';
 import { withSystemScope } from '../data/db.ts';
-import { first, run } from '../platform/db/index.ts';
+import { first, run, value } from '../platform/db/index.ts';
 import { HttpError } from '../http.ts';
 import { log } from '../log.ts';
 import { coreWritesActive } from './authority.ts';
-import { CoreError, coreApiRequest, coreApiRequestWithToken, type CoreApiResponse } from './core.ts';
+import { assertServiceTokenRequest, CoreError, coreApiRequest, coreApiRequestWithToken, ServiceWriteRefused, type CoreApiResponse } from './core.ts';
 import { coreUserToken, dropCoreUserToken, REAUTH_REQUIRED } from './sessions.ts';
 import { alert } from './serviceToken.ts';
 
@@ -131,13 +131,26 @@ export function requireWebSession(req: Request): string {
  * of spec §4 "Errors". Nothing local is written here.
  */
 export async function coreWrite(w: CoreWrite): Promise<CoreWriteResult> {
+  // Service token: only POST /v1/orgs with owner_sub = the acting user's sub (core.ts assertServiceTokenRequest),
+  // checked here too so a refused write never reaches core_write_log.
+  let actorSub: string | null = null;
+  if (w.token === 'service') {
+    actorSub = (await withSystemScope('core write', (db) => value<string | null>(db, 'SELECT external_sub FROM users WHERE id = ?', [w.actorUserId]))) ?? null;
+    try {
+      assertServiceTokenRequest(w.method, w.path, w.body, actorSub);
+    } catch (err) {
+      if (!(err instanceof ServiceWriteRefused)) throw err;
+      alert('core_service_write_refused', { action: w.action, method: w.method, path: w.path.split('?')[0] });
+      throw new HttpError(500, 'Something went wrong', 'service_write_refused');
+    }
+  }
   const hash = hashOf(w);
   await logBefore(w.key, w, hash);
   const headers: Record<string, string> = { 'idempotency-key': w.key };
   if (w.ifMatch !== undefined && w.ifMatch !== null) headers['if-match'] = `"${w.ifMatch}"`;
   let r: CoreApiResponse;
   try {
-    if (w.token === 'service') r = await coreApiRequest(w.method, w.path, { body: w.body, headers });
+    if (w.token === 'service') r = await coreApiRequest(w.method, w.path, { body: w.body, headers, actorSub });
     else {
       const sid = w.sessionId;
       if (!sid) throw new HttpError(409, 'Members and invitations of this workspace are now managed by your organisation’s sign-in service. Update the Notivelo app, or make this change in the web app.', 'manage_at_core');

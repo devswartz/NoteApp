@@ -365,11 +365,31 @@ export interface CoreApiResponse {
   body: unknown;
 }
 
+/** The service-token write guard refused a request (never sent). */
+export class ServiceWriteRefused extends Error {}
+
+/**
+ * The one guard on writes with the notivelo-core SERVICE token (Church Platform's condition for core:orgs.write;
+ * docs/design/core-org-authority.md "Service token writes"): reads (GET) pass; the only write is `POST /v1/orgs`, and
+ * only with `owner_sub` equal to the acting user's sub. Anything else throws before a byte is sent. Temporary: removed
+ * when native creates move to the native user token (ADR-081).
+ */
+export function assertServiceTokenRequest(method: string, path: string, body: unknown, actorSub: string | null | undefined): void {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD') return;
+  if (m !== 'POST' || path.split('?')[0] !== '/orgs') throw new ServiceWriteRefused(`service token write refused: ${m} ${path.split('?')[0]} (only POST /orgs)`);
+  const owner = body && typeof body === 'object' ? (body as { owner_sub?: unknown }).owner_sub : undefined;
+  if (typeof owner !== 'string' || !owner) throw new ServiceWriteRefused('service token write refused: POST /orgs without owner_sub');
+  if (!actorSub || owner !== actorSub) throw new ServiceWriteRefused('service token write refused: owner_sub is not the acting user');
+}
+
 /**
  * <method> <coreApi><path> with the service token. A 401 gets one new token and one retry; a second 401 fails closed
- * (CoreError 401) and raises an alert. Network errors throw CoreError status 0.
+ * (CoreError 401) and raises an alert. Network errors throw CoreError status 0. Writes pass assertServiceTokenRequest
+ * (`actorSub`: the acting user's sub) or throw ServiceWriteRefused unsent.
  */
-export async function coreApiRequest(method: string, path: string, init: { body?: unknown; headers?: Record<string, string> } = {}): Promise<CoreApiResponse> {
+export async function coreApiRequest(method: string, path: string, init: { body?: unknown; headers?: Record<string, string>; actorSub?: string | null } = {}): Promise<CoreApiResponse> {
+  assertServiceTokenRequest(method, path, init.body, init.actorSub);
   const s = oidcSettings();
   if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
   const send = async () => {

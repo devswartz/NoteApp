@@ -163,3 +163,22 @@ test('shadow mismatch kinds', () => {
   assert.equal(mismatchKind({ ...a, local: 'owner', core: null, unanswerable: 'unmapped_workspace' }), 'unmapped_workspace');
   assert.equal(mismatchKind({ ...a, local: null, core: null, unanswerable: 'user_not_linked' }), null);
 });
+
+test('service-token guard: reads pass; the only write is POST /orgs with owner_sub = the acting user', async () => {
+  const { assertServiceTokenRequest, ServiceWriteRefused, coreApiRequest } = await import('../server/identity/core.ts');
+  const me = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  assertServiceTokenRequest('GET', `/orgs/${other}/members/${me}`, undefined, null);
+  assertServiceTokenRequest('POST', '/orgs', { kind: 'team', name: 'X', owner_sub: me }, me);
+  const refused = (fn: () => void) => assert.throws(fn, (e) => e instanceof ServiceWriteRefused);
+  refused(() => assertServiceTokenRequest('PATCH', `/orgs/${other}/members/${me}`, { org_role: 'admin', roles: [] }, me)); // role
+  refused(() => assertServiceTokenRequest('DELETE', `/orgs/${other}/members/${me}`, undefined, me)); // membership
+  refused(() => assertServiceTokenRequest('POST', `/orgs/${other}/invitations`, { email: 'a@example.com' }, me)); // invite
+  refused(() => assertServiceTokenRequest('PATCH', `/orgs/${other}`, { name: 'Y' }, me)); // rename
+  refused(() => assertServiceTokenRequest('POST', '/invitations/accept-pending', undefined, me));
+  refused(() => assertServiceTokenRequest('POST', '/orgs', { kind: 'team', name: 'X' }, me)); // no owner_sub
+  refused(() => assertServiceTokenRequest('POST', '/orgs', { kind: 'team', name: 'X', owner_sub: other }, me)); // someone else
+  refused(() => assertServiceTokenRequest('POST', '/orgs', { kind: 'team', name: 'X', owner_sub: me }, null)); // actor unknown
+  // The core client itself refuses before sending (no configuration needed to get there).
+  await assert.rejects(coreApiRequest('PATCH', `/orgs/${other}/members/${me}`, { body: { org_role: 'owner' }, actorSub: me }), (e) => e instanceof ServiceWriteRefused);
+});

@@ -193,6 +193,18 @@ and their auto-accept at sign-up are off while writes go to the core; single-pag
 `:userId` may be `sub:<sub>` for a core member who never signed in to Notivelo (listed with `id: null`, `sub`).
 Order of checks: the local role first (cheap 403/404, Q7 matrix), then the core decides.
 
+### Service token writes (guard; Church Platform's condition for `core:orgs.write`)
+
+The `notivelo-core` **service** token writes **only** `POST /v1/orgs` (new team workspaces made without a web session
+and the workspace import), and always with `owner_sub` = the acting user's sub. One guard in the core client
+(`server/identity/core.ts assertServiceTokenRequest`, called by `coreApiRequest` and first thing in `coreWrite` with the
+actor's `users.external_sub`) throws before anything is sent for any other write method or path with the service token,
+for `POST /v1/orgs` without `owner_sub`, and for an `owner_sub` that is not the actor's: `500 service_write_refused`,
+alert `core_service_write_refused`, no `core_write_log` row. Reads (`GET`) are unaffected. Tests:
+`tests/core-org-authority-units.test.ts` (the guard) and `tests/core-org-writes.test.ts` (refused role, removal, invite
+and foreign-owner creates reach neither the core nor the log; the route's create passes the actor). **Temporary:**
+removed when native creates move to the ADR-081 native user token (target 2026-12-19).
+
 ### Idempotency, versions, errors (`server/identity/coreWrites.ts`)
 
 - **Idempotency-Key** on every core write (POST, PATCH, DELETE; §14.3 requires it): the client's `Idempotency-Key`
@@ -277,7 +289,7 @@ A native write at the core reaches the server through the webhook inbox and the 
 | Core page origin (N3, optional) | `CORE_PUBLIC_ORIGIN` | the `manage_at_core` link; default: the origin of `CORE_API_URL` |
 | Public URL (N3) | `PUBLIC_URL` (`https://app.notiveloapp.com`) | invitations' `return_to` = `<PUBLIC_URL>/w/<workspace>`; its origin must be a redirect-URI origin of `notivelo-web` at the core |
 | Web client scope (N3) | `OIDC_SCOPES` unchanged; the server adds `core:orgs.manage` and the second `resource` itself when core writes are on | |
-| Alerts (log lines `{"type":"alert","code":…}`) | `core_api_unauthorized`, `core_service_token_refused`, `core_api_off`, `core_sweep_missed`, `core_webhook_failed`, `core_write_precondition_missing` (N3) | |
+| Alerts (log lines `{"type":"alert","code":…}`) | `core_api_unauthorized`, `core_service_token_refused`, `core_api_off`, `core_sweep_missed`, `core_webhook_failed`, `core_write_precondition_missing` (N3), `core_service_write_refused` | |
 
 **Key generation** (on the Notivelo host, or in the app container: since N3 the image ships it as
 `/app/scripts/core-key-gen.mjs`, and the import tool as `/app/scripts/core-import/`; Node.js ≥ 16, no packages):

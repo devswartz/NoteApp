@@ -402,6 +402,33 @@ test('org.closed: read-only at once, content deleted 30 days after closed_at (co
   assert.ok(db.prepare('SELECT 1 FROM workspaces WHERE id = ?').get(RECENT));
 });
 
+test('service-token guard: a membership, role or invite write with the service token is refused unsent; create uses owner_sub = actor', async () => {
+  assert.equal((await setMode('core')).status, 200);
+  const { coreWrite } = await import('../server/identity/coreWrites.ts');
+  const ownerId = userOf(owner.sub)!;
+  const n = core.directory.state.writes.length;
+  const logged = (db.prepare('SELECT COUNT(*) AS n FROM core_write_log').get() as { n: number }).n;
+  const tries = [
+    { action: 'role', method: 'PATCH' as const, path: `/orgs/${TEAM}/members/${mia.sub}`, body: { org_role: 'admin', roles: [] } },
+    { action: 'remove', method: 'DELETE' as const, path: `/orgs/${TEAM}/members/${mia.sub}` },
+    { action: 'invite', method: 'POST' as const, path: `/orgs/${TEAM}/invitations`, body: { email: 'x@example.com', org_role: 'member', roles: [] } },
+    { action: 'create_workspace', method: 'POST' as const, path: '/orgs', body: { kind: 'team', name: 'Not mine', owner_sub: mia.sub } },
+    { action: 'create_workspace', method: 'POST' as const, path: '/orgs', body: { kind: 'team', name: 'No owner' } },
+  ];
+  for (const t of tries)
+    await assert.rejects(
+      coreWrite({ ...t, workspaceId: TEAM, actorUserId: ownerId, token: 'service', key: `notivelo:${crypto.randomUUID()}` }),
+      (e: { status?: number; code?: string }) => e.status === 500 && e.code === 'service_write_refused',
+      `${t.method} ${t.path}`,
+    );
+  assert.equal(core.directory.state.writes.length, n, 'nothing reached the core');
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM core_write_log').get() as { n: number }).n, logged, 'nothing logged');
+  // The route's create passes owner_sub = the acting user's sub (the core made them the owner).
+  const made = await cookieCall(ownerB, 'POST', '/workspaces', { name: 'Guarded' });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  assert.equal(dirMember(made.data.id, owner.sub)?.org_role, 'owner');
+});
+
 test('personal workspace: a user who already owns team workspaces still gets one for an unmapped personal org (once)', async () => {
   assert.equal((await setMode('core')).status, 200);
   const tara = core.addAccount({ email: `tara-${crypto.randomUUID().slice(0, 8)}@church.example`, name: 'Tara Team' });
