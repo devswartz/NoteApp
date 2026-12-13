@@ -39,32 +39,33 @@ internal sealed partial class PageView
     }
 }
 
-/// <summary>The hidden <c>bdd-page-state</c> element (BDD mode only, added by MainWindow): 1×1, transparent, never hit; its Name and ItemStatus carry the open page's
-/// <see cref="PageView.BddState"/>, read again every 100 ms.</summary>
-internal sealed class BddReadout : Microsoft.UI.Xaml.Controls.TextBlock
+/// <summary>The hidden <c>bdd-page-state</c> element (BDD mode only, added by MainWindow): a 1×1 transparent text block that is never hit; its Name and ItemStatus
+/// carry the open page's <see cref="PageView.BddState"/>, read again every 100 ms.</summary>
+internal static class BddReadout
 {
-    private readonly Microsoft.UI.Xaml.DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private string _last = "";
-
-    public BddReadout()
+    public static Microsoft.UI.Xaml.Controls.TextBlock Create()
     {
-        Width = 1; Height = 1; Opacity = 0; IsHitTestVisible = false;
-        HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left;
-        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(this, "bdd-page-state");
+        var tb = new Microsoft.UI.Xaml.Controls.TextBlock
+        {
+            Width = 1, Height = 1, Opacity = 0, IsHitTestVisible = false,
+            HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left, VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tb, "bdd-page-state");
+        var last = "";
+        void Update()
+        {
+            string s;
+            try { s = PageView.Current?.BddState() ?? "title=;none=1"; } catch (Exception e) { s = "error=" + e.GetType().Name; }
+            if (s == last) return;
+            last = s;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tb, s);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tb, s);
+        }
+        var timer = new Microsoft.UI.Xaml.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) => Update();
+        tb.Loaded += (_, _) => timer.Start();
+        tb.Unloaded += (_, _) => timer.Stop();
         Update();
-        _timer.Tick += (_, _) => Update();
-        Loaded += (_, _) => _timer.Start();
-        Unloaded += (_, _) => _timer.Stop();
-    }
-
-    private void Update()
-    {
-        string s;
-        try { s = PageView.Current?.BddState() ?? "title=;none=1"; } catch (Exception e) { s = "error=" + e.GetType().Name; }
-        if (s == _last) return;
-        _last = s;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, s);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(this, s);
+        return tb;
     }
 }

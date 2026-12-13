@@ -187,7 +187,7 @@ public sealed partial class MainWindow : Window
         if (Enum.TryParse<AppRoute>(Environment.GetEnvironmentVariable("NOTIVELO_ROUTE"), true, out var route)) shell.Navigate(route);
         Host.Children.Clear();
         Host.Children.Add(shell);
-        if (Data.BddHooks.On) Host.Children.Add(new BddReadout());   // the hidden bdd-page-state element (BDD mode only)
+        if (Data.BddHooks.On) Host.Children.Add(BddReadout.Create());   // the hidden bdd-page-state element (BDD mode only)
     }
 
     /// <summary>The title bar's colours follow the theme of the chrome (Light is light; Hybrid, Dark and the sign-in screens are dark), as the Mac app's window does.</summary>
