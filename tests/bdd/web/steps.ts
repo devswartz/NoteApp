@@ -131,10 +131,19 @@ async function openPage(w: World, title: string) {
     if (!id) throw new Error(`no page "${title}" in the page list or the sample data`);
     await page.goto(`/w/${state(w).fx.workspaceId}/p/${id}`);
   }
-  await expect(page.locator('.page-title, .lock-screen .lock-title').first()).toBeVisible({ timeout: 15_000 });
-  const title$ = page.locator('.page-title');
-  if (await title$.count()) await expect(title$).toHaveValue(title);
-  else await expect(page.locator('.lock-screen .lock-title')).toHaveText(title);
+  // The page's title field, or a locked page's lock screen, shows the title (both checked together: while the page changes,
+  // neither may be there for a moment, so deciding on one of them early raced the switch).
+  await expect
+    .poll(
+      async () => {
+        const field = page.locator('.page-title');
+        if ((await field.count()) && (await field.first().inputValue().catch(() => null)) === title) return true;
+        const lock = page.locator('.lock-screen .lock-title');
+        return (await lock.count()) > 0 && ((await lock.first().textContent().catch(() => null)) ?? '').trim() === title;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   await pageReady(page);
 }
 
@@ -335,12 +344,17 @@ export const steps: Record<string, StepFn> = {
           const pm = img.closest('.ProseMirror')!;
           let block: Element | null = img;
           while (block && block.parentElement !== pm) block = block.parentElement;
-          // text typed right after an inline image stays in the image's own paragraph: that is the line after it
-          const own = [...(block?.childNodes ?? [])].filter((n) => !(n instanceof Element && n.querySelector?.('img')) && (n as Element).tagName !== 'IMG').map((n) => n.textContent ?? '').join('').replace(/​/g, '').trim();
+          // The line after the image: text after it in its own block (an inline image), else the next block with text (a block
+          // image can be followed by empty widget/gap elements).
+          const zw = /[​﻿]/g;
+          const r = document.createRange();
+          r.setStartAfter(img);
+          if (block) r.setEnd(block, block.childNodes.length);
+          const own = block ? r.toString().replace(zw, '').trim() : '';
           if (own) return own;
           let next = block?.nextElementSibling ?? null;
-          while (next && !(next.textContent ?? '').trim() && next.querySelector('img')) next = next.nextElementSibling;
-          return (next?.textContent ?? '').replace(/​/g, '');
+          while (next && !(next.textContent ?? '').replace(zw, '').trim()) next = next.nextElementSibling;
+          return (next?.textContent ?? '').replace(zw, '').trim();
         }),
       )
       .toBe(reads);
