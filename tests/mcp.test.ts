@@ -827,7 +827,7 @@ test('saved views: list_task_views lists them across workspaces; list_tasks with
   assert.ok((await json(t, 'list_tasks', {})).tasks.length >= 5);
 });
 
-test('ADR-082: a read-only core token doesn't list write tools and steps up in the core's scope names; an own token lists them', async () => {
+test('ADR-082: a read-only core token does not list write tools and steps up in the core scope names; an own token lists them', async () => {
   const u = await app.signUp('CoreScoped');
   const t = `tok-core-${++seq}`;
   tokens.set(t, { userId: u.user.id, scopes: ['notes:read'], clientId: 'https://claude.ai/oauth/mcp-client-metadata', clientName: 'Claude', source: 'core' });

@@ -85,7 +85,7 @@ test('metadata: authorization server (RFC 8414) and protected resource (RFC 9728
   assert.equal(as.token_endpoint, `${ORIGIN}/oauth/token`);
   assert.equal(as.registration_endpoint, `${ORIGIN}/oauth/register`);
   assert.deepEqual(as.code_challenge_methods_supported, ['S256']);
-  assert.deepEqual(as.scopes_supported, ['notes:read', 'notes:write', 'notivelo:read', 'notivelo:write'], 'the core's names are aliases (ADR-082)');
+  assert.deepEqual(as.scopes_supported, ['notes:read', 'notes:write', 'notivelo:read', 'notivelo:write'], 'the core names are aliases (ADR-082)');
   assert.equal(as.client_id_metadata_document_supported, true);
   assert.equal(as.authorization_response_iss_parameter_supported, true);
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
