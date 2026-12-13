@@ -547,7 +547,7 @@ test('cutover import: POST /admin/core-links links accounts (sub = our user id) 
   }
 });
 
-test('oidc-only sign-in pages: the core's sign-up and reset pages and the update sentence, only in AUTH_MODE=oidc', async () => {
+test("oidc-only sign-in pages: the core's sign-up and reset pages and the update sentence, only in AUTH_MODE=oidc", async () => {
   const { corePasswordResetUrl, coreSignupUrl } = await import('../server/identity/config.ts');
   // The core's hosted pages: <issuer>/signup and <issuer>/recover; a setting wins; off/garbage = none; no core = none.
   const env = { CORE_ISSUER: 'https://id.example.com/' } as NodeJS.ProcessEnv;
