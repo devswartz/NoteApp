@@ -377,7 +377,8 @@ final class SessionModel {
     }
 
     /// Step 2: the callback URL the browser came back with. Signs in like `signIn` (the token goes to the keychain).
-    func finishCoreSignIn(callback: URL) {
+    /// `done` (signed in or not; `error` says why not) for a sign-in again while signed in (Members' "Sign in again").
+    func finishCoreSignIn(callback: URL, then done: ((Bool) -> Void)? = nil) {
         busy = true
         error = nil
         let core = self.core
@@ -388,8 +389,11 @@ final class SessionModel {
                 guard core === self.core else { return }
                 self.busy = false
                 switch result {
-                case let .success(s): self.didSignIn(s.user, token: latest ?? s.refreshToken)
+                case let .success(s):
+                    self.didSignIn(s.user, token: latest ?? s.refreshToken)
+                    done?(true)
                 case let .failure(e):
+                    defer { done?(false) }
                     if case let .Server(_, _, code)? = e as? CoreError, code == "access_denied" { return } // cancelled: say nothing
                     self.error = CoreBridge.message(e)
                 }
@@ -978,6 +982,7 @@ final class SessionModel {
                 self.setTrees(self.workspaceTrees.compactMap { t in
                     list.first { $0.id == t.workspace.id }.map { UWWorkspaceTree(workspace: $0, tree: t.tree, roles: t.roles, onlyMe: t.onlyMe) }
                 })
+                self.announceRemovedWorkspaces()
             }
         }
     }
@@ -989,7 +994,28 @@ final class SessionModel {
             guard case let .success(list) = result else { return }
             self.setWorkspaces(list)
             if list.isEmpty { self.loadError = "No workspaces yet. Create one in Settings > Workspaces." }
+            self.announceRemovedWorkspaces()
         }
+    }
+
+    /// Workspaces the core dropped from this device because the server no longer lists them (removed by someone else, or
+    /// deleted; `Core.takeRemovedWorkspaces`, each returned once): forget them here and say so in the toast. Waits while no
+    /// shell is there to say it.
+    @discardableResult
+    func announceRemovedWorkspaces() -> Set<String> {
+        guard !preview, phase == .signedIn, let shell = ShellBridge.shared.shell else { return [] }
+        let notices = core.takeRemovedWorkspaces()
+        var lines: [String] = []
+        for n in notices {
+            dropWorkspace(n.workspaceId)
+            if n.name.isEmpty && n.droppedChanges == 0 { continue }
+            lines.append(n.droppedChanges > 0
+                ? L10n.workspaceRemovedNoticeDropped(name: n.name, count: n.droppedChanges)
+                : L10n.workspaceRemovedNotice(name: n.name))
+        }
+        // One toast at a time (a new one replaces the last): several notices share it.
+        if !lines.isEmpty { shell.say(lines.joined(separator: " ")) }
+        return Set(notices.map(\.workspaceId))
     }
 
     private func dropWorkspace(_ ws: String) {
@@ -1040,7 +1066,8 @@ final class SessionModel {
         for d in r.details { details[d.id] = d }
         loadError = nil
         pendingCount = Int(r.pending.total)
-        for ws in r.forgotten where workspaces.contains(where: { $0.id == ws }) || workspaceTrees.contains(where: { $0.workspace.id == ws }) {
+        let noticed = announceRemovedWorkspaces()
+        for ws in r.forgotten where !noticed.contains(ws) && (workspaces.contains(where: { $0.id == ws }) || workspaceTrees.contains(where: { $0.workspace.id == ws })) {
             let name = workspaces.first { $0.id == ws }?.name
             ShellBridge.shared.shell?.say(name.map { "The workspace “\($0)” is no longer available." } ?? "A workspace is no longer available.")
             forgetWorkspace(ws)

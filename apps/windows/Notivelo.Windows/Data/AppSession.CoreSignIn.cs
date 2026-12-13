@@ -33,9 +33,13 @@ internal sealed partial class AppSession
         catch (Exception) { }
     }
 
-    public async void SignInWithCore()
+    public async void SignInWithCore() => await SignInWithCoreAsync();
+
+    /// <summary>The core sign-in; true when it finished. While signed in (the members screen's "Sign in again" after core_reauth_required) it replaces the
+    /// session for the same user and the shell stays; a failure is left in <see cref="Error"/>.</summary>
+    public async Task<bool> SignInWithCoreAsync()
     {
-        if (Preview || Busy) return;
+        if (Preview || Busy) return false;
         Busy = true; Error = null; Raise();
         var core = _core;
         try
@@ -49,13 +53,14 @@ internal sealed partial class AppSession
             var callback = await LoopbackCallback.WaitAsync(listener, port, TimeSpan.FromMinutes(5));
             if (callback is null) throw new TimeoutException("Sign-in took too long. Try again.");
             var (signedIn, latest) = await RunAsync(core, c => (c.FinishCoreSignIn(callback), c.RefreshToken()));
-            if (core != _core) return;
+            if (core != _core) return false;
             Busy = false;
             DidSignIn(signedIn.User, latest ?? signedIn.RefreshToken);
+            return true;
         }
         catch (Exception e)
         {
-            if (core != _core) return;
+            if (core != _core) return false;
             Busy = false;
             Error = e switch
             {
@@ -65,6 +70,7 @@ internal sealed partial class AppSession
                 _ => ErrorText.Message(e),
             };
             Raise();
+            return false;
         }
     }
 }

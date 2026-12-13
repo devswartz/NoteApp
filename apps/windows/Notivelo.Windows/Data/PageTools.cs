@@ -12,7 +12,10 @@ namespace Notivelo.Windows.Data;
 public sealed record PageToolResult<T>(T? Value = default, string? Error = null)
 {
     public bool Ok => Error is null;
+    /// <summary>The server's error code when it gave one (e.g. "core_reauth_required"), for the screens that act on it.</summary>
+    public string? Code { get; init; }
     public static PageToolResult<T> Fail(string error) => new(default, error);
+    public static PageToolResult<T> Fail(string error, string? code) => new(default, error) { Code = code };
 }
 
 public sealed record CommentInfo(string Id, string AuthorId, string Author, string? AuthorColor, string Body, string When, bool Edited, bool Mine, bool CanChange);

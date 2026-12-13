@@ -90,6 +90,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             await LoadAllStored(true);
             PickWorkspace();
             Raise();
+            _ = ShowRemovedWorkspacesAsync();   // workspaces the fresh list no longer has: "You no longer have access to …"
             _ = SyncNow(false);   // every workspace at once (unified workspaces)
             _ = LoadPageToolsAsync();
         }

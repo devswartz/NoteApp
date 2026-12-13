@@ -95,6 +95,12 @@ interface Backend {
     fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
     fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
 
+    /** What the member screens may offer here (who manages members, the roles you may give, Leave, a blocked sentence). Online; null: not available. */
+    fun membershipPolicy(workspaceId: String): MemberPolicy? = null
+
+    /** Workspaces dropped from this device because the server no longer lists them, each once (local). */
+    fun takeRemovedWorkspaces(): List<RemovedWorkspace> = emptyList()
+
     /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
     fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
     /** [inviteInfo] before signing in, on [server]. */
@@ -698,6 +704,12 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
+    override fun membershipPolicy(workspaceId: String): MemberPolicy = call {
+        val r = current().membershipPolicy(workspaceId)
+        MemberPolicy(r.authority, r.myRole, r.personal, r.canInvite, r.assignableRoles, r.canLeave, r.canRename, r.blockedReason, r.blockedCode)
+    }
+    override fun takeRemovedWorkspaces(): List<RemovedWorkspace> =
+        core?.takeRemovedWorkspaces().orEmpty().map { RemovedWorkspace(it.workspaceId, it.name, it.droppedChanges.toInt()) }
     override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
     override fun inviteInfoAt(server: String, token: String) = call { core(server).inviteInfo(token) }
     override fun acceptInvite(token: String) = call { current().acceptInvite(token) }

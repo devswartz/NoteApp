@@ -1,9 +1,10 @@
+import AuthenticationServices
 import NotiveloCore
 import SwiftUI
 
 // Workspace members and invites, and joining by invite link. They look like the sharing dialogs (Sheets.swift).
-// Core calls: workspacePeople, inviteMember, resendInvite, revokeInvite, setMemberRole, removeMember, leaveWorkspace,
-// inviteInfo, acceptInvite.
+// Core calls: workspacePeople, membershipPolicy, inviteMember, resendInvite, revokeInvite, setMemberRole, removeMember,
+// leaveWorkspace, inviteInfo, acceptInvite.
 
 private func looksLikeEmail(_ s: String) -> Bool {
     let parts = s.split(separator: "@", omittingEmptySubsequences: false)
@@ -19,33 +20,62 @@ struct MembersCard: View {
     let listHeight: CGFloat
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    /// ASWebAuthenticationSession, for "Sign in again" (as SignInScreen's "Sign in with <core>").
+    @Environment(\.webAuthenticationSession) private var webAuth
     @State private var data: WorkspacePeople?
+    /// What this sign-in may do here (`Core.membershipPolicy`); nil until it loads, or when it fails (the fallbacks below).
+    @State private var policy: MembershipPolicy?
     @State private var email = ""
     @State private var role = "member"
     @State private var busy = false
     @State private var error: String?
+    /// The failed call's code: "core_reauth_required" offers "Sign in again".
+    @State private var errorCode: String?
     @State private var inviteUrl: String?
     @State private var copied = false
     @State private var confirmLeave = false
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
-    private var myRole: String { session.workspace?.role ?? "member" }
+    private var myRole: String { policy?.myRole ?? session.workspace?.role ?? "member" }
     private var canManage: Bool { myRole == "owner" || myRole == "admin" }
-    private var roles: [String] { myRole == "owner" ? ["owner", "admin", "member", "viewer"] : ["admin", "member", "viewer"] }
+    /// Only owners give admin and owner (Q7).
+    private var roles: [String] {
+        if let policy { return policy.assignableRoles }
+        switch myRole {
+        case "owner": return ["owner", "admin", "member", "viewer"]
+        case "admin": return ["member", "viewer"]
+        default: return []
+        }
+    }
+    /// Membership changes can't be made from this sign-in (the sentence says why): the people stay listed, nothing changes.
+    private var blocked: Bool { policy?.blockedReason != nil }
+    private var canInvite: Bool { canManage && !blocked && policy?.personal != true && policy?.canInvite != false }
+    private var canLeave: Bool { policy?.canLeave ?? true }
 
     /// In Settings (Workspace > Members) the list sits on the page; as a sheet it is a dialog with Done.
     var embedded = false
 
     private var intro: String {
-        "People in “\(session.workspace?.name ?? "Workspace")”." + (canManage ? " Invite someone by email, or change what a member can do." : "")
+        "People in “\(session.workspace?.name ?? "Workspace")”." + (canInvite ? " Invite someone by email, or change what a member can do." : "")
     }
 
     @ViewBuilder private func inner(_ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if canManage { inviteRow(p) }
+            if let reason = policy?.blockedReason { SheetNote(text: reason) }
+            if policy?.personal == true {
+                SheetNote(text: L10n.membersPersonalNote)
+            } else if canInvite {
+                inviteRow(p)
+            }
             if let inviteUrl { inviteBox(inviteUrl, p) }
             if let error { SheetNote(text: error, danger: true) }
+            if error != nil && errorCode == "core_reauth_required" {
+                HStack(spacing: 8) {
+                    DialogButton(title: L10n.membersSignInAgain, style: .primary, enabled: !session.busy) { signInAgain() }
+                    Spacer(minLength: 0)
+                }
+            }
             list(p)
         }
     }
@@ -57,13 +87,15 @@ struct MembersCard: View {
             SettingsCard(detail: intro) {
                 VStack(alignment: .leading, spacing: 12) {
                     inner(p)
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        if confirmLeave {
-                            DialogButton(title: "Cancel") { confirmLeave = false }
-                            DialogButton(title: "Leave “\(name)”", style: .danger, enabled: !busy) { leave() }
-                        } else {
-                            DialogButton(title: "Leave workspace") { confirmLeave = true }
+                    if canLeave {
+                        HStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            if confirmLeave {
+                                DialogButton(title: "Cancel") { confirmLeave = false }
+                                DialogButton(title: "Leave “\(name)”", style: .danger, enabled: !busy) { leave() }
+                            } else {
+                                DialogButton(title: "Leave workspace") { confirmLeave = true }
+                            }
                         }
                     }
                 }
@@ -73,11 +105,11 @@ struct MembersCard: View {
             DialogCard(title: "Members", description: intro, width: width, close: { shell.sheet = nil }) {
                 inner(p)
             } foot: {
-                if confirmLeave {
+                if confirmLeave && canLeave {
                     DialogButton(title: "Cancel") { confirmLeave = false }
                     DialogButton(title: "Leave “\(name)”", style: .danger, enabled: !busy) { leave() }
                 } else {
-                    DialogButton(title: "Leave workspace") { confirmLeave = true }
+                    if canLeave { DialogButton(title: "Leave workspace") { confirmLeave = true } }
                     DialogButton(title: "Done", style: .primary) { shell.sheet = nil }
                 }
             }
@@ -127,10 +159,11 @@ struct MembersCard: View {
 
     private func memberRow(_ m: WorkspaceMember, _ p: Palette) -> some View {
         let me = m.id == session.user?.id
-        // Only an owner changes or removes an owner.
-        let editable = canManage && !me && (m.role != "owner" || myRole == "owner")
+        // Only an owner changes or removes an owner or an admin (Q7).
+        let editable = canManage && !blocked && !me && (myRole == "owner" || m.role == "member" || m.role == "viewer")
         return HStack(spacing: 6) {
-            PersonLine(name: m.name, email: m.email, color: m.color, chip: me ? "you" : nil)
+            // Someone without a Notivelo account yet (a member of the identity core's organisation only) has no email here.
+            PersonLine(name: m.name, email: m.email.isEmpty ? L10n.membersNoAccount : m.email, color: m.color, chip: me ? "you" : nil)
             roleMenu(m.role, p, enabled: editable) { setRole(m, $0) }
             if editable { sheetIconButton("x", "Remove \(m.name)", p) { remove(m) } }
         }
@@ -175,9 +208,17 @@ struct MembersCard: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
     }
 
+    private static func code(_ e: Error) -> String? {
+        if case let .Server(_, _, code)? = e as? CoreError { return code }
+        return nil
+    }
+
     private func fail(_ e: Error) {
         busy = false
-        if !(e is CancellationError) { error = SessionModel.plainMessage(e) }
+        if !(e is CancellationError) {
+            error = SessionModel.plainMessage(e)
+            errorCode = Self.code(e)
+        }
     }
 
     private func load() {
@@ -188,6 +229,42 @@ struct MembersCard: View {
             case let .failure(e): fail(e)
             }
         }
+        // Online only: when it fails the role-based fallbacks stand (only "sign in again" is worth saying).
+        session.call({ try $0.membershipPolicy(workspaceId: ws) }) { result in
+            switch result {
+            case let .success(p): policy = p
+            case let .failure(e):
+                if Self.code(e) == "core_reauth_required" { fail(e) }
+            }
+        }
+    }
+
+    /// "Sign in again" (core_reauth_required): the same flow as SignInScreen's "Sign in with <core>"; it replaces this
+    /// sign-in for the same account, then the list again.
+    private func signInAgain() {
+        error = nil
+        errorCode = nil
+        _Concurrency.Task { @MainActor in
+            guard !session.busy, let url = await session.beginCoreSignIn() else {
+                takeSessionError()
+                return
+            }
+            do {
+                let callback = try await webAuth.authenticate(using: url, callbackURLScheme: SessionModel.coreCallbackScheme, preferredBrowserSession: .shared)
+                session.finishCoreSignIn(callback: callback) { ok in
+                    if ok { load() } else { takeSessionError() }
+                }
+            } catch {
+                // Cancelled by the person (or the sheet couldn't open): nothing changes.
+            }
+        }
+    }
+
+    /// The sign-in's failure (SessionModel.error, shown on the sign-in screen otherwise), here instead.
+    private func takeSessionError() {
+        guard let message = session.error else { return }
+        error = message
+        session.error = nil
     }
 
     /// The list again, and the session's own members (the assignee and share pickers read them).
