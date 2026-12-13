@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, PUBLIC_URL } from '../config.ts';
+import { checkMcpAsConfig } from './mcpAs.ts';
 
 export type AuthMode = 'local' | 'oidc' | 'both';
 const MODES: AuthMode[] = ['local', 'both', 'oidc'];
@@ -285,6 +286,9 @@ export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): strin
   } catch (err) {
     return (err as Error).message;
   }
+  // The MCP_AS switch (ADR-082) is checked in every mode: it is independent of AUTH_MODE.
+  const mcp = checkMcpAsConfig(env);
+  if (mcp) return mcp;
   const mode = authMode(env);
   if (mode === 'local') return null;
   const s = oidcSettings(env);

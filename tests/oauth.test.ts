@@ -85,7 +85,7 @@ test('metadata: authorization server (RFC 8414) and protected resource (RFC 9728
   assert.equal(as.token_endpoint, `${ORIGIN}/oauth/token`);
   assert.equal(as.registration_endpoint, `${ORIGIN}/oauth/register`);
   assert.deepEqual(as.code_challenge_methods_supported, ['S256']);
-  assert.deepEqual(as.scopes_supported, ['notes:read', 'notes:write']);
+  assert.deepEqual(as.scopes_supported, ['notes:read', 'notes:write', 'notivelo:read', 'notivelo:write'], 'the core's names are aliases (ADR-082)');
   assert.equal(as.client_id_metadata_document_supported, true);
   assert.equal(as.authorization_response_iss_parameter_supported, true);
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
@@ -413,4 +413,16 @@ test('token endpoint errors use the OAuth error format', async () => {
   const clientId = (await register()).data.client_id;
   assert.equal((await token({ grant_type: 'password', client_id: clientId })).data.error, 'unsupported_grant_type');
   assert.equal((await token({ grant_type: 'authorization_code', client_id: clientId, code: 'nope', code_verifier: pkce().verifier, redirect_uri: REDIRECT })).data.error, 'invalid_grant');
+});
+
+test('scope aliases (ADR-082): notivelo:read/write = notes:read/write, both ways', async () => {
+  const { parseScopes, scopeNames, canonicalScope } = await import('../server/oauth/config.ts');
+  assert.deepEqual(parseScopes('notivelo:write'), ['notes:read', 'notes:write'], 'write implies read in either name');
+  assert.deepEqual(parseScopes('notivelo:read openid'), ['notes:read']);
+  assert.deepEqual(parseScopes('notivelo:read notes:write'), ['notes:read', 'notes:write'], 'names may be mixed');
+  assert.deepEqual(parseScopes('profile'), ['notes:read'], 'nothing recognised → read');
+  assert.deepEqual(parseScopes('notivelo:admin notes:delete'), ['notes:read'], 'unknown verbs are ignored');
+  assert.equal(canonicalScope('__proto__'), null);
+  assert.deepEqual(scopeNames(['notes:read', 'notes:write'], 'core'), ['notivelo:read', 'notivelo:write']);
+  assert.deepEqual(scopeNames(['notes:write'], 'notivelo'), ['notes:write']);
 });

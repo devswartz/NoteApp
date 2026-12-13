@@ -12,7 +12,7 @@ import { FLOW_READ_TOOLS, FLOW_WRITE_TOOLS } from '../server/mcp/flowTools.ts';
 
 type Scope = 'notes:read' | 'notes:write';
 let app: TestApp;
-const tokens = new Map<string, { userId: string; scopes: Scope[]; clientId: string; clientName: string }>();
+const tokens = new Map<string, { userId: string; scopes: Scope[]; clientId: string; clientName: string; source?: 'notivelo' | 'core' }>();
 let seq = 0;
 
 before(async () => {
@@ -825,4 +825,25 @@ test('saved views: list_task_views lists them across workspaces; list_tasks with
   assert.equal((await json(tokenFor(stranger), 'list_task_views')).views.some((x: { id: string }) => x.id === v.id), false);
   // Without view_id, list_tasks is unchanged (open tasks by default).
   assert.ok((await json(t, 'list_tasks', {})).tasks.length >= 5);
+});
+
+test('ADR-082: a read-only core token doesn't list write tools and steps up in the core's scope names; an own token lists them', async () => {
+  const u = await app.signUp('CoreScoped');
+  const t = `tok-core-${++seq}`;
+  tokens.set(t, { userId: u.user.id, scopes: ['notes:read'], clientId: 'https://claude.ai/oauth/mcp-client-metadata', clientName: 'Claude', source: 'core' });
+  const names = ((await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data.result.tools as { name: string }[]).map((x) => x.name);
+  for (const w of ['create_page', 'update_task', 'delete_task', ...FLOW_WRITE_TOOLS]) assert.ok(!names.includes(w), `${w} hidden`);
+  for (const r of ['list_workspaces', 'read_page', ...FLOW_READ_TOOLS]) assert.ok(names.includes(r), `${r} listed`);
+  const r = await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_page', arguments: { section_id: await firstSection(u), title: 'x' } } });
+  assert.equal(r.status, 403);
+  assert.match(r.headers.get('www-authenticate')!, /scope="notivelo:read notivelo:write"/);
+  assert.match(r.data.error.message, /notivelo:write/);
+  // The same read-only scope on our own token: every tool listed (unchanged), and the step-up in our names.
+  const own = tokenFor(u, ['notes:read']);
+  const ownNames = ((await post(own, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data.result.tools as { name: string }[]).map((x) => x.name);
+  assert.ok(ownNames.includes('create_page'));
+  // A verifier that hands back the core's raw names still works (they map to ours).
+  const raw = `tok-raw-${++seq}`;
+  tokens.set(raw, { userId: u.user.id, scopes: ['notivelo:read', 'notivelo:write'] as unknown as Scope[], clientId: 'c', clientName: 'Claude', source: 'core' });
+  assert.equal((await call(raw, 'create_page', { section_id: await firstSection(u), title: 'Raw' })).isError, false);
 });

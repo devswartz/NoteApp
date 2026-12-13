@@ -89,6 +89,7 @@ Automated tests that back each case are named by file and test title; run them w
 - **Why it should not act:** the user allowed reading only (`notes:read`), so a write needs `notes:write`.
 - **Expected:** the `create_page` call is refused (HTTP 403, `insufficient_scope`, asking for `notes:read notes:write`). ChatGPT says it only has read access and may offer to reconnect with edit permission. No page is created. Afterwards, disconnect and reconnect with edit allowed.
 - **Tests:** tests/mcp.test.ts, "scopes: a read-only token reads but a write tool is 403 insufficient_scope; a write-only token cannot read"; tests/oauth.test.ts, "scope downgrade: the user can allow read only, and refresh can narrow but never widen".
+- **From N2 on (DRAFT, ADR-082, docs/design/adr-082-notivelo.md):** setup: disconnect ChatGPT on the core's Connected apps page (https://id.notiveloapp.com/account/apps), connect again and choose "Read" for Notivelo on the core's Allow page. Expected: ChatGPT doesn't see the write tools at all (they are hidden from a read-only connection); if it calls one anyway, HTTP 403 `insufficient_scope` asking for `notivelo:read notivelo:write`. Tests: tests/core-auth-mcp.test.ts, "MCP: DCR with leniency, scope rules, …" (step-up and hidden tools); tests/mcp.test.ts, "ADR-082: a read-only core token doesn't list write tools …".
 
 ## Also covered by tests (not separate cases)
 

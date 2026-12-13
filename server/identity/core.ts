@@ -42,6 +42,10 @@ export interface CoreClaims {
   acr?: string;
   amr?: string[];
   auth_time?: number;
+  jti?: string;
+  /** Connector (MCP) access tokens, display and audit only (core-v1.12 design §3.3): never used to authorize. */
+  client_name?: string;
+  client_verified?: boolean;
   /** ID tokens only (email / profile scopes). */
   email?: string;
   email_verified?: boolean;
@@ -223,7 +227,12 @@ export function looksLikeCoreJwt(token: string): boolean {
  * Validate a core-signed JWT with the cached keys: signature, alg allow-list, iss, aud, exp/nbf (60 s skew).
  * `unknown_key` means the keys aren't cached (yet): a background refresh has been started.
  */
-export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' }): VerifyResult {
+/**
+ * `typ: 'mcp'` is the strict check for connector tokens at /mcp (core-v1.12 design §7.3, ADR-082): header typ at+jwt
+ * (required), `aud` exactly the one resource (a string, or an array holding only it), exp present, a UUID `sub` that
+ * isn't the `client_id` (a service token is refused), `client_id`, `jti` and `scope` present, no nonce.
+ */
+export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' | 'mcp' }): VerifyResult {
   const s = oidcSettings();
   if (!s) return { ok: false, reason: 'not_core' };
   const d = jwt.decode(token, { complete: true });
@@ -250,6 +259,17 @@ export function verifyCoreJwtSync(token: string, opts: { audience: string | stri
       if (typ && typ !== 'at+jwt' && typ !== 'application/at+jwt' && typ !== 'jwt') return { ok: false, reason: 'invalid' };
       if (claims.nonce !== undefined) return { ok: false, reason: 'invalid' };
       if (!UUID.test(claims.sub)) return { ok: false, reason: 'invalid' };
+    }
+    if (opts.typ === 'mcp') {
+      const typ = String(d.header.typ ?? '').toLowerCase();
+      if (typ !== 'at+jwt' && typ !== 'application/at+jwt') return { ok: false, reason: 'invalid' };
+      const want = Array.isArray(opts.audience) ? opts.audience : [opts.audience];
+      const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      if (want.length !== 1 || aud.length !== 1 || aud[0] !== want[0]) return { ok: false, reason: 'invalid' };
+      if (typeof claims.exp !== 'number') return { ok: false, reason: 'invalid' };
+      if (claims.nonce !== undefined || !UUID.test(claims.sub)) return { ok: false, reason: 'invalid' };
+      for (const k of ['client_id', 'jti', 'scope'] as const) if (typeof claims[k] !== 'string' || !claims[k]) return { ok: false, reason: 'invalid' };
+      if (claims.client_id === claims.sub) return { ok: false, reason: 'invalid' };
     }
     return { ok: true, claims };
   } catch {

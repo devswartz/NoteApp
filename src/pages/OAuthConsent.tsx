@@ -10,6 +10,8 @@ import { platform } from '../platform/index.ts';
 import { Button } from '../components/ui.tsx';
 import { APP_NAME } from '../../shared/config.ts';
 import type { OAuthConsentInfo, OAuthScope } from '../../shared/types.ts';
+import { ReconnectSteps } from '../components/ConnectorReconnect.tsx';
+import { t } from '../i18n/index.ts';
 
 const PENDING_KEY = 'noteapp.pendingOAuth';
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,100}$/;
@@ -64,7 +66,14 @@ export function OAuthConsent() {
           <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
           <span>{APP_NAME}</span>
         </div>
-        {error || !valid ? (
+        {error === 'connector_moved' ? (
+          // MCP_AS=core (ADR-082): our own sign-in for AI apps is closed; the same address connects through the account sign-in.
+          <>
+            <h1>{t('connectorReconnect.movedTitle')}</h1>
+            <p className="muted">{t('connectorReconnect.movedText', { appName: APP_NAME })}</p>
+            <ReconnectSteps connectorUrl={`${location.origin}/mcp`} />
+          </>
+        ) : error || !valid ? (
           <>
             <h1>Can’t connect this app</h1>
             <p className="muted">{ERRORS[error ?? ''] ?? 'This link isn’t a valid connection request.'} Go back to the app and try connecting again.</p>

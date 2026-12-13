@@ -28,6 +28,7 @@ import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../client
 import { log } from '../log.ts';
 import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
+import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import {
@@ -273,7 +274,8 @@ publicAuthRoutes.get(
   })),
 );
 
-authRoutes.get('/me', h((req) => req.user));
+// + connectorReconnect (ADR-082, server/oauth/routes.ts): whether to ask this user to reconnect their AI connectors.
+authRoutes.get('/me', h(async (req) => ({ ...req.user, connectorReconnect: await connectorReconnect(req) })));
 
 // Confirm with the 6-digit code from the email (signed in, unverified). Wrong codes count; after CODE_MAX_ATTEMPTS
 // the code and link end and a new email is needed (server/verification.ts). Per-IP limited like /auth/verify-email.
