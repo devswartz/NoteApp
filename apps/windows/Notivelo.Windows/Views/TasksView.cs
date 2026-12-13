@@ -29,7 +29,7 @@ internal sealed partial class TasksView : ThemedControl
 
     private void OnNoteTasks() { if (_list is not null) FillList(); }
 
-    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); _source.CheckTaskModel(); Rebuild(); }
+    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); _source.LoadTaskFacets(); _source.CheckTaskModel(); Rebuild(); }
 
     protected override UIElement Build()
     {
@@ -40,15 +40,35 @@ internal sealed partial class TasksView : ThemedControl
         var sub = Ui.Text(_source.TasksSubtitle(View), 14, B("TextMuted"), lineHeight: 21);
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
-        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, ids => _source.SetTaskWorkspaceFilter(ids), B, "tasks-ws") is { } chips)
+        // the workspace filter (design §5): All, or pick several; shown with two workspaces or more
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws") is { } chips)
         {
             chips.Margin = new Thickness(0, -6, 0, 18);
             root.Children.Add(chips);
         }
-        if (View == TaskViewKind.Today) root.Children.Add(StatsCard());
+        if (ScopeGoneBanner() is { } gone) root.Children.Add(gone);
+        var calendar = ShowsCalendar;
+        if (View == TaskViewKind.Today && !calendar) root.Children.Add(StatsCard());
 
         _bulkHost = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 18), Visibility = Visibility.Collapsed };
         root.Children.Add(ControlsRow());
+        if (calendar)
+        {
+            // Calendar inside Tasks: the same filtered tasks on a month or a week (the ribbon has Go to today, Previous, Next, Week | Month)
+            _list = null;
+            root.Children.Add(CalendarBody());
+            var shown = CalendarFeed();
+            if (_count is not null) { _count.Text = $"{shown.Count} task{(shown.Count == 1 ? "" : "s")}"; AutomationPropertiesCount(shown.Count); }
+            if (_reset is not null) _reset.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
+            UpdateHead();
+            var csv = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            _scrollView = csv;
+            var cframe = new Grid();
+            cframe.Children.Add(csv);
+            cframe.Children.Add(_bulkHost);
+            UpdateBulkBar();
+            return cframe;
+        }
         _list = new StackPanel();
         // the manual-order drag draws its drop line over the list (TasksView.Order)
         _dragLayer = new Canvas { IsHitTestVisible = false };
@@ -73,6 +93,13 @@ internal sealed partial class TasksView : ThemedControl
         frame.Children.Add(_bulkHost);
         UpdateBulkBar();
         return frame;
+    }
+
+    private void AutomationPropertiesCount(int n)
+    {
+        if (_count is null) return;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_count, _count.Text);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(_count, "count=" + n);
     }
 
     /// <summary>LOOK 4.14: Today has the sun and "You're all caught up"; the others a muted line.</summary>

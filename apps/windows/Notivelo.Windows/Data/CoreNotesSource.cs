@@ -896,8 +896,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         _reminders.TryGetValue(id, out var rs) ? rs.Any(r => r.NextFireAt is not null)
         : full?.ReminderAt is { } at && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var when) && when > DateTimeOffset.Now;
 
-    /// <summary>Whether the person may change this task (viewers can't; a locked task can't be changed here).</summary>
-    private bool CanEditTask(N.Task t) => !t.Locked && (_workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role ?? "member") != "viewer";
+    /// <summary>Whether the person may change this task (viewers can't; a locked task can't be changed here).
+    /// Tasks across workspaces: the core's task_permissions (the role in the task's own workspace, the notebook's role for a task on a page) when it has the task.</summary>
+    private bool CanEditTask(N.Task t) => !t.Locked && (PermissionOf(t.Id)?.CanEdit ?? (_workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role ?? "member") != "viewer");
 
     private static (string? Label, DueTone Tone) DueText(DateOnly? due, DateOnly today)
     {
@@ -1315,6 +1316,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        StopServerEvents();
         StopSync();
         CloseLive();
     }

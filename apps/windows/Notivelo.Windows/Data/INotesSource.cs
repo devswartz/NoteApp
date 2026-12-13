@@ -567,6 +567,59 @@ public interface INotesSource
     bool IsLocalId(string id) => false;
     /// <summary>The workspace a notebook belongs to.</summary>
     string? WorkspaceOfNotebook(string notebookId) => NotebookGroups.FirstOrDefault(g => g.Notebooks.Any(n => n.Id == notebookId))?.Id;
+    // ---- tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md; the core's rewrite/tasks-ws-core calls) ----
+    /// <summary>Make a personal view above workspaces: <paramref name="workspaceIds"/> empty = all; <paramref name="calendar"/>: it shows as a calendar
+    /// (<paramref name="calendarMode"/> "week" or "month").</summary>
+    Task<PageToolResult<SavedView>> CreateSavedViewIn(string name, string queryJson, IReadOnlyList<string> workspaceIds, bool calendar, string? calendarMode) =>
+        CreateSavedView(name, queryJson, false);
+    /// <summary>Change a saved view (see <see cref="SavedViewChange"/>). Null: done; else a sentence.</summary>
+    Task<string?> ChangeSavedView(string id, SavedViewChange change) =>
+        UpdateSavedView(id, change.Name, change.QueryJson, change.ShareIn is not null ? true : change.Unshare ? false : null);
+    /// <summary>The tags of the selected workspaces (one per id; pickers merge them by name).</summary>
+    IReadOnlyList<TagInfo> TaskTags() => Tags();
+    /// <summary>The teams of the selected workspaces (one per id, with their parents; pickers merge them by name).</summary>
+    IReadOnlyList<TeamInfo> TaskTeams() => Teams();
+    /// <summary>The people of the selected workspaces, once each (ids are global).</summary>
+    IReadOnlyList<MemberInfo> TaskMembers() => Members();
+    /// <summary>Read the filter lists (people, tags, teams) of the selected workspaces again; raises Changed when they arrive.</summary>
+    void LoadTaskFacets() { }
+    /// <summary>The user's role in a workspace (null: the one in hand).</summary>
+    string? RoleIn(string? workspaceId) => workspaceId is null ? WorkspaceRole : Workspaces.FirstOrDefault(w => w.Id == workspaceId)?.Role;
+    /// <summary>Where quick add may put a task given the Tasks filter, and the workspace it starts on.</summary>
+    QuickAddTargetsInfo QuickAddTargets() => TasksAcrossRules.QuickAddTargets(Workspaces, TaskWorkspaceFilter, null, DefaultWorkspaceId);
+    /// <summary>The same field change on picked tasks of any workspace; the ones the user can't change are left alone and counted.</summary>
+    Task<BulkReport> BulkPatchAcross(IReadOnlyList<string> ids, TaskPatch patch)
+    {
+        var (ok, viewOnly) = TasksAcrossRules.Partition(ids, id => FindTask(id)?.Editable);
+        var was = ok.Count == 0 ? Array.Empty<(string Id, TaskPatch Undo)>() : BulkUpdateTasks(ok, patch);
+        Func<Task>? undo = was.Count == 0 ? null : () => { foreach (var (id, u) in was) UpdateTask(id, u); return Task.CompletedTask; };
+        return Task.FromResult(new BulkReport(null, ok.Count, viewOnly, Undo: undo));
+    }
+    /// <summary>Complete or reopen picked tasks of any workspace (view-only ones are counted, not changed).</summary>
+    Task<BulkReport> BulkCompleteAcross(IReadOnlyList<string> ids, bool done) => BulkPatchAcross(ids, new TaskPatch(Done: done));
+    /// <summary>Add or remove the tag called <paramref name="tagName"/> on picked tasks: each gets its own workspace's tag of that name; existing tags only
+    /// (a workspace without one is counted as missing).</summary>
+    Task<BulkReport> BulkTagAcross(IReadOnlyList<string> ids, string tagName, bool add)
+    {
+        var (ok, viewOnly) = TasksAcrossRules.Partition(ids, id => FindTask(id)?.Editable);
+        var key = TasksAcrossRules.NameKey(tagName);
+        var tag = TaskTags().FirstOrDefault(t => TasksAcrossRules.NameKey(t.Name) == key);
+        if (tag is null) return Task.FromResult(new BulkReport(null, 0, viewOnly, Missing: ok.Count));
+        var changed = 0;
+        foreach (var id in ok)
+        {
+            var own = GetTaskDetail(id)?.TagIds ?? Array.Empty<string>();
+            var next = add ? BulkRules.ChangeTags(own, new[] { tag.Id }, Array.Empty<string>()) : BulkRules.ChangeTags(own, Array.Empty<string>(), new[] { tag.Id });
+            if (next.SequenceEqual(own)) continue;
+            UpdateTask(id, new TaskPatch(TagIds: next));
+            changed++;
+        }
+        return Task.FromResult(new BulkReport(null, changed, viewOnly));
+    }
+    /// <summary>Bulk Assign's people: everyone in the picked tasks' workspaces, with the workspaces each is not in (shown disabled).</summary>
+    Task<IReadOnlyList<AssignCandidateInfo>> AssignCandidates(IReadOnlyList<string> ids) =>
+        Task.FromResult<IReadOnlyList<AssignCandidateInfo>>(TaskMembers().Where(m => m.Role != "viewer").Select(m => new AssignCandidateInfo(m.Id, m.Name, m.Email, m.Color, Array.Empty<string>())).ToList());
+
     /// <summary>Teams of any workspace (the New task audience picker).</summary>
     Task<IReadOnlyList<TeamInfo>> TeamsOf(string workspaceId) => Task.FromResult(workspaceId == CurrentWorkspaceId ? Teams() : (IReadOnlyList<TeamInfo>)Array.Empty<TeamInfo>());
 

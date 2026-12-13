@@ -6,7 +6,9 @@ public sealed partial class SampleNotesSource : INotesSource
     public event EventHandler? Changed;
 
     public Workspace Workspace { get; private set; } = new("Workspace", "D", "DU", "Demo User", "demo@example.com");
-    public IReadOnlyList<WorkspaceInfo> Workspaces { get; private set; } = new WorkspaceInfo[] { new("sample", "Workspace", "owner") };
+    public IReadOnlyList<WorkspaceInfo> Workspaces { get; private set; } = Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_WORKSPACES") == "2"
+        ? new WorkspaceInfo[] { new("sample", "Workspace", "owner"), new("side", "Side project", "viewer") }
+        : new WorkspaceInfo[] { new("sample", "Workspace", "owner") };
     private string _wsId = "sample";
     public string? CurrentWorkspaceId => _wsId;
     public void SelectWorkspace(string id) { if (Workspaces.Any(w => w.Id == id)) { _wsId = id; var w = Workspaces.First(x => x.Id == id); Workspace = Workspace with { Name = w.Name, Initial = w.Name[..1].ToUpperInvariant() }; Changed?.Invoke(this, EventArgs.Empty); } }

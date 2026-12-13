@@ -348,6 +348,21 @@ internal sealed class RibbonView : ThemedControl
                 new("sun", "Today", Pressed: TaskView == TaskViewKind.Today), new("calendar-range", "Upcoming", Pressed: TaskView == TaskViewKind.Upcoming),
                 new("inbox", "My Tasks", Pressed: TaskView == TaskViewKind.MyTasks), new("list-checks", "All tasks", Pressed: TaskView == TaskViewKind.All),
             }),
+            // Calendar inside Tasks (design §5): List | Calendar, and while it is a calendar its group (Go to today, Previous, Next, Week | Month)
+            new(Notivelo.Windows.Text.L10n.TasksPresentationToggle, new Item[]
+            {
+                new("list-checks", "List", TaskView == TaskViewKind.Team, Pressed: st is not { Calendar: true } || TaskView == TaskViewKind.Team, Id: "ribbon-show-list"),
+                new("calendar-days", "Calendar", TaskView == TaskViewKind.Team, Pressed: st is { Calendar: true } && TaskView != TaskViewKind.Team, Id: "ribbon-show-calendar"),
+            }),
+        }.Concat(st is { Calendar: true } && TaskView != TaskViewKind.Team ? new Group[]
+        {
+            new(Notivelo.Windows.Text.L10n.TasksPresentationCalendar, new Item[]
+            {
+                new("calendar-clock", Notivelo.Windows.Text.L10n.WindowsTasksGoToToday, Id: "ribbon-go-to-today"), new("chevron-left", "Previous"), new("chevron-right", "Next"),
+                new("calendar-range", "Week", Pressed: st.CalendarWeek), new("calendar-days", "Month", Pressed: !st.CalendarWeek),
+            }),
+        } : Array.Empty<Group>()).Concat(new Group[]
+        {
             new("Organise", new Item[]
             {
                 new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskViewState.Defaults(TaskView).Group),
@@ -363,7 +378,7 @@ internal sealed class RibbonView : ThemedControl
             }),
             new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is not null && !st.IsDefaultFor(TaskViewKind.All)), Word: "Save view") }),
             new("Print", new Item[] { new("printer", "Print") }),
-        };
+        }).ToArray();
     }
 
     private IReadOnlyList<Item> Right() => Route == AppRoute.Notes && HasPage

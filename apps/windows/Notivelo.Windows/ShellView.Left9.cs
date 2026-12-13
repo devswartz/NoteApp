@@ -61,7 +61,7 @@ public sealed partial class ShellView
     /// <summary>The regions F6 cycles through, in screen order (the web's useF6Regions): the ribbon, the rail, the sidebar panel and the main area. Hidden ones are left out.</summary>
     private List<FrameworkElement> Regions()
     {
-        FrameworkElement main = _route switch { AppRoute.Tasks => TasksHost, AppRoute.Calendar => CalendarHost, AppRoute.Settings => SettingsHost, _ => PageCard };
+        FrameworkElement main = _route switch { AppRoute.Tasks or AppRoute.Calendar => TasksHost, AppRoute.Settings => SettingsHost, _ => PageCard };
         var all = new List<FrameworkElement> { RibbonHost, RailHost, SidebarHost, main };
         return all.Where(r => r.Visibility == Visibility.Visible && (r != SidebarHost || _sidebarOpen)).ToList();
     }

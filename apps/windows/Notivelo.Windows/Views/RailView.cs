@@ -46,7 +46,7 @@ internal sealed class RailView : ThemedControl
         var top = new StackPanel { Spacing = 4 };
         top.Children.Add(ViewButton("book-open", "Notes", AppRoute.Notes));
         top.Children.Add(ViewButton("list-checks", "Tasks", AppRoute.Tasks));
-        top.Children.Add(ViewButton("calendar-days", "Calendar", AppRoute.Calendar));
+        // no Calendar entry: it is the Tasks view's List | Calendar now (design §5)
         root.Children.Add(top);
 
         var foot = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
