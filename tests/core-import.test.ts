@@ -267,8 +267,7 @@ test('classification: oldest solo self-created workspace without invites is pers
   // An invite to someone already a member (matched on the normalized email of local users) is dropped and counted.
   assert.equal(shared.invites_dropped_already_member, 1);
   assert.ok(!JSON.stringify(p).toLowerCase().includes('bob@example.test'), 'the dropped invite email is not in the plan');
-  assert.match(summaryLines(p).join('
-'), /invites_dropped_already_member 1/);
+  assert.match(summaryLines(p).join('\n'), /invites_dropped_already_member 1/);
   assert.equal(ws(p, W.b1).invites[0].key, inviteKey(W.b1, EMAIL.invite));
 });
 
