@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.86
+
+### Fixed
+- Account deletion works for accounts that sign in with Notivelo ID (confirm by signing in again).
+
 ## v1.5.85
 
 ### Changed
