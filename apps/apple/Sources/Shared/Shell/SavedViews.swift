@@ -62,10 +62,10 @@ struct ViewQuery: Equatable {
             && q.trimmingCharacters(in: .whitespaces) == o.q.trimmingCharacters(in: .whitespaces)
     }
 
-    /// The same setup: filters, sort, group, Completed, list or calendar (and week or month on a calendar): what "modified"
-    /// compares; not the manual order or the chips.
+    /// The same setup: filters, sort, group and Completed (what "modified" compares; not the manual order, the chips or list /
+    /// calendar: a saved view adds those itself, `TaskViewState.presentationChanged`).
     func sameSetup(_ o: ViewQuery) -> Bool {
-        sameFilters(o) && sort == o.sort && group == o.group && showCompleted == o.showCompleted && samePresentation(o)
+        sameFilters(o) && sort == o.sort && group == o.group && showCompleted == o.showCompleted
     }
 
     func samePresentation(_ o: ViewQuery) -> Bool {
@@ -573,7 +573,7 @@ struct SavedViewsMenu: View {
             if let managed, model.canManage(managed, session) {
                 MenuSeparator(palette: p)
                 MenuLabel(palette: p, text: managed.name)
-                MenuItem(palette: p, title: "Save \u{201C}\(managed.name)\u{201D}", icon: "bookmark", disabled: !shell.tv.dirty && !shell.tv.chipsChanged) {
+                MenuItem(palette: p, title: "Save \u{201C}\(managed.name)\u{201D}", icon: "bookmark", disabled: !shell.tv.savedViewChanged) {
                     shell.menu = nil
                     model.saveOpen(managed, shell, session)
                 }
