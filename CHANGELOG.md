@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.80
+
+### Changed
+- Server: migration 038 removes the old saved-views table (`task_views`), whose views were copied into the new saved views by 037; the old per-workspace views API keeps working over the new table.
+- Windows app: Tasks across all your workspaces, saved views above workspaces, and Calendar inside Tasks (List | Calendar toggle; the separate Calendar is gone). The ribbon's Picture and File also work when no text box is being edited: what you pick goes into a new box.
+
 ## v1.5.79
 
 ### Changed
