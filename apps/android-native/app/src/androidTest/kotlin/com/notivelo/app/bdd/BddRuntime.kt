@@ -64,6 +64,7 @@ object BddRuntime {
         val first = attempt(feature, scenario, steps, 1) ?: return
         val second = attempt(feature, scenario, steps, 2)
         if (second == null) {
+            android.util.Log.w("BddRuntime", "flaky: ${feature.name} › $scenario; attempt 1: ${first.message}")
             append("flaky.txt", "$PLATFORM\t${feature.name} › $scenario")
             return
         }
