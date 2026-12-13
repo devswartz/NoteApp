@@ -80,7 +80,7 @@ Run the cases again just before submitting if the content has changed.
 Please do not change the account's password or delete the sample notebooks.
 ```
 
-## 5. From N2 on (DRAFT, not live: use only once `MCP_AS=core` is set in production)
+## 5. N2: Not planned: Notivelo keeps its own OAuth server permanently (owner decision 2026-12-13). (previous DRAFT, kept for reference only)
 
 ADR-082 moves the sign-in for AI connectors to the identity core (docs/design/adr-082-notivelo.md). The connector
 address (`https://app.notiveloapp.com/mcp`) and the domain check file don't change, so nothing is resubmitted; the

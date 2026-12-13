@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.85
+
+### Changed
+- AI connector: Notivelo's own sign-in for Claude and ChatGPT keeps working when sign-in moves to Notivelo ID.
+- Server: with `MCP_AS` unset, `AUTH_MODE=oidc` now keeps Notivelo's own authorization server for the AI connector (before, it switched to the core's).
+- Docs: the N2 plan (moving the connector's OAuth server to the core) is marked not planned.
+
 ## v1.5.84
 
 ### Changed
