@@ -1,4 +1,4 @@
-// Navigation (Track 2): the left rail switches between Notes, Tasks and Calendar, each
+// Navigation (Track 2): the left rail switches between Notes and Tasks (Calendar is a way to show Tasks), each
 // remembering where you were; the Notes panels show the selected notebook, section and
 // page; F6 and arrow keys move around; each view passes axe; the theme toggle works.
 import { expect, test } from '@playwright/test';
@@ -21,11 +21,16 @@ test('rail: switching views remembers the last place in each', async ({ page, co
   await expect(page).toHaveURL(/\/tasks\/my$/);
   await expect(sidebar.getByRole('link', { name: /My Tasks/ })).toHaveAttribute('aria-current', 'page');
 
-  await railTo(page, 'Calendar');
-  await expect(page).toHaveURL(/\/tasks\/calendar$/);
+  // No Calendar in the rail: Tasks' header shows the view as a calendar, with a small month in the panel.
+  await expect(rail.getByRole('button', { name: 'Calendar', exact: true })).toHaveCount(0);
+  await page.getByTestId('pres-toggle').getByRole('button', { name: 'Calendar' }).click();
+  await expect(page).toHaveURL(/\/tasks\/my\?show=calendar$/);
   await expect(sidebar.getByRole('button', { name: 'Next month' })).toBeVisible();
 
+  await railTo(page, 'Notes');
   await railTo(page, 'Tasks');
+  await expect(page).toHaveURL(/\/tasks\/my\?show=calendar$/);
+  await page.getByTestId('pres-toggle').getByRole('button', { name: 'List' }).click();
   await expect(page).toHaveURL(/\/tasks\/my$/);
   await railTo(page, 'Notes');
   await expect(page).toHaveURL(new RegExp(`/p/${pageId}$`));

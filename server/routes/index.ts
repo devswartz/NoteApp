@@ -15,6 +15,7 @@ import { trashRoutes } from './trash.ts';
 import { lockRoutes } from './locks.ts';
 import { taskRoutes } from './tasks.ts';
 import { teamRoutes } from './teams.ts';
+import { savedViewRoutes } from './savedViews.ts';
 import { flowRoutes } from './flow.ts';
 import { searchRoutes } from './search.ts';
 import { unifiedRoutes } from './unified.ts';
@@ -74,7 +75,8 @@ api.use(feedRoutes); // GET /changes: the account-wide change feed (server/feed.
 api.use(unifiedRoutes); // unified workspaces: /tree, /tasks, /search across workspaces, notebook grants (before taskRoutes)
 api.use(accessRequestRoutes); // request access to a notebook (migration 033), the user's workspace order
 api.use(taskRoutes);
-api.use(teamRoutes); // tags, teams, saved task views
+api.use(teamRoutes); // tags, teams, saved task views (old per-workspace API)
+api.use(savedViewRoutes); // saved task views above workspaces: /saved-views (server/savedViews.ts)
 api.use(flowRoutes); // Notivelo Flow: architecture graphs (server/flow/service.ts, docs/flow/DESIGN.md)
 api.use(searchRoutes);
 api.use(fileRoutes);

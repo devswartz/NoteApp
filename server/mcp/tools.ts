@@ -29,7 +29,9 @@ import { sanitizeYDoc } from '../sanitizeDoc.ts';
 import { clip } from '../http.ts';
 import { log } from '../log.ts';
 import { BOXES_KEY, DEFAULT_FIELD, FIRST_BOX, FIRST_BOX_ID, boxField, boxGeoms, fragmentIsEmpty, newBoxMap, readingOrder, type BoxGeom } from '../../shared/pageDoc.ts';
-import type { Priority, Task, TaskPatch } from '../../shared/types.ts';
+import type { Priority, SavedTaskView, Task, TaskPatch } from '../../shared/types.ts';
+import { listSavedViews } from '../savedViews.ts';
+import { matchName, viewFilterGaps, viewMatcher, viewStatus } from '../../shared/taskViewMatch.ts';
 import type { PMNode as PMNodeJson, Todo } from '../onenoteHtml.ts';
 import { appendBlocks, capText, estimateBoxHeight, fillTasks, pageBoxes, prepareContent, READ_DEFAULT_CHARS, type Format } from './content.ts';
 import { APP_NAME } from '../../shared/config.ts';
@@ -474,14 +476,82 @@ async function readPageIn(db: Db, ctx: McpCtx, pageId: string, maxChars: number)
 export interface TaskFilter {
   workspaceId?: string;
   pageId?: string;
-  status: 'open' | 'done' | 'all';
+  /** Default: open (with a view: the view's own status filter). */
+  status?: 'open' | 'done' | 'all';
   assignedToMe: boolean;
+  /** A saved view (list_task_views): its workspaces, base and filters apply. */
+  viewId?: string;
   limit: number;
   offset: number;
 }
 
-export const listTasks = (ctx: McpCtx, f: TaskFilter) => withAccountScope(ctx.userId, (db) => listTasksIn(db, ctx, f));
+/** The saved task views the user has (theirs, and those shared in their workspaces), across workspaces. */
+export async function listTaskViews(ctx: McpCtx) {
+  const views = await listSavedViews(ctx.userId);
+  return {
+    views: views.map((v) => ({
+      id: v.id,
+      name: v.name,
+      shared_workspace_id: v.sharedWorkspaceId,
+      workspaces: v.workspaces,
+      presentation: v.presentation,
+    })),
+  };
+}
+
+/** Most tasks a view is matched against (open, plus the finished ones the view asks for). */
+const VIEW_SCAN = 2000;
+
+export const listTasks = async (ctx: McpCtx, f: TaskFilter) => {
+  // The view is read through its own (account) scope first.
+  const view = f.viewId ? (await listSavedViews(ctx.userId)).find((v) => v.id === f.viewId) : undefined;
+  if (f.viewId && !view) throw new HttpError(404, 'View not found (list_task_views lists the views you have)');
+  return withAccountScope<unknown>(ctx.userId, (db) => (view ? listViewTasksIn(db, ctx, f, view) : listTasksIn(db, ctx, f)));
+};
+
+async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTaskView) {
+  const mine = await myWorkspaceIds(db, ctx.userId);
+  let wsIds = view.workspaces === 'all' ? mine : view.workspaces.filter((w) => mine.includes(w));
+  if (f.workspaceId) {
+    if (!wsIds.includes(f.workspaceId)) throw new HttpError(400, 'That workspace is not in this view');
+    wsIds = [f.workspaceId];
+  }
+  if (f.pageId) {
+    const ws = (await readablePage(db, f.pageId, ctx.userId)).workspaceId;
+    if (!wsIds.includes(ws)) throw new HttpError(400, 'That page is not in this view');
+    wsIds = [ws];
+  }
+  const viewSt = viewStatus(view.query);
+  const status = f.status ?? (viewSt === 'any' ? 'all' : viewSt);
+  // Candidates in the connector's order (open first, by due date; never a task on a locked page), then the view.
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: VIEW_SCAN + 1, offset: 0 });
+  const tags = new Map((await repo.tagNamesIn(db, mine)).map((t) => [t.id, matchName(t.name)]));
+  const teams = new Map((await repo.teamsIn(db, mine)).map((t) => [t.id, { name: matchName(t.name), parentId: t.parent_id }]));
+  const match = viewMatcher(
+    // The status asked for wins over the view's own.
+    f.status ? { ...view.query, showCompleted: false, filters: { ...view.query.filters, status: f.status === 'all' ? 'any' : f.status } } : view.query,
+    { me: ctx.userId, tagName: (id) => tags.get(id), team: (id) => teams.get(id) },
+  );
+  const hits: Task[] = [];
+  for (const id of ids.slice(0, VIEW_SCAN)) {
+    const t = await tasksRepo.getTask(db, id);
+    if (t && match(t)) hits.push(t);
+  }
+  const page = hits.slice(f.offset, f.offset + f.limit);
+  const tasks: TaskOut[] = [];
+  for (const t of page) tasks.push(await taskOut(db, t, ctx.userId));
+  const gaps = viewFilterGaps(view.query);
+  return {
+    view: { id: view.id, name: view.name, workspaces: view.workspaces, presentation: view.presentation },
+    tasks,
+    next_offset: f.offset + f.limit < hits.length ? f.offset + f.limit : null,
+    ...(ids.length > VIEW_SCAN ? { note: `Only the first ${VIEW_SCAN} tasks were checked against the view; narrow it with workspace_id or status.` } : {}),
+    ...(gaps.length ? { not_applied: gaps } : {}),
+  };
+}
+
 async function listTasksIn(db: Db, ctx: McpCtx, f: TaskFilter) {
+  const status = f.status ?? 'open';
   // One page, one workspace, or (neither given) every workspace the user is in.
   let workspaceId: string | null = null;
   let wsIds: string[];
@@ -494,7 +564,7 @@ async function listTasksIn(db: Db, ctx: McpCtx, f: TaskFilter) {
     workspaceId = f.workspaceId;
     wsIds = [workspaceId];
   } else wsIds = await myWorkspaceIds(db, ctx.userId);
-  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status: f.status, assignedToMe: f.assignedToMe, limit: f.limit + 1, offset: f.offset });
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: f.limit + 1, offset: f.offset });
   const tasks: TaskOut[] = [];
   for (const id of ids.slice(0, f.limit)) tasks.push(await taskOut(db, (await tasksRepo.getTask(db, id))!, ctx.userId));
   return { workspace_id: workspaceId, tasks, next_offset: ids.length > f.limit ? f.offset + f.limit : null };

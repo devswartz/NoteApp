@@ -32,6 +32,8 @@ import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openFeedback } from './FeedbackDialog.tsx';
 import { useRibbon } from '../../editor/ribbonState.ts';
 import { importPdfAsPage } from '../../printout/importPdf.ts';
+import { taskView } from '../../pages/tasks/taskViewState.ts';
+import { t } from '../../i18n/index.ts';
 
 const currentPageId = () => location.pathname.match(/\/p\/([^/?#]+)/)?.[1];
 
@@ -136,7 +138,20 @@ export function useShellCommands(wsId: string) {
       nav('upcoming', 'Upcoming', 'u', 'tasks/upcoming', <CalendarRange size={16} />),
       nav('team', 'Team', 'e', 'tasks/team', <Users size={16} />),
       nav('all', 'All tasks', 'a', 'tasks/all', <ListChecks size={16} />),
-      nav('calendar', 'Calendar', 'c', 'tasks/calendar', <CalendarDays size={16} />),
+      {
+        // Calendar is a way to show Tasks (List | Calendar), not a place of its own: G C switches it, or opens My Tasks
+        // as a calendar from elsewhere.
+        id: 'nav.calendar',
+        title: t('tasks.presentation.command'),
+        group: 'Navigation',
+        keys: 'g c',
+        keywords: 'calendar month week list',
+        icon: <CalendarDays size={16} />,
+        run: () => {
+          if (/\/tasks\/(today|my|upcoming|all|team)\/?$/.test(location.pathname)) taskView.togglePresentation();
+          else navigate(`/w/${wsId}/tasks/my?show=calendar`);
+        },
+      },
       nav('notes', 'Notes', 'n', 'notes', <NotebookText size={16} />),
       nav('activity', 'Activity', 'v', 'activity', <Activity size={16} />),
       nav('trash', 'Trash', 'r', 'trash', <Trash2 size={16} />),

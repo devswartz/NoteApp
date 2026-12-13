@@ -1,0 +1,129 @@
+// Does a task belong to a saved view? The server-side twin of the web's predicates (src/lib/taskViews.ts: isMine,
+// inBase, applyFilters), for the AI connector's list_tasks({view_id}) (docs/rewrite/tasks-workspaces-calendar.md §6).
+// Pure: the caller supplies tag and team names. Tags and teams match BY NAME (trimmed, case-insensitive) across the
+// view's workspaces (§4), so a view saved in one workspace finds the same-named tag or team in another.
+//
+// Applied: base (today, upcoming, my, team, all), status (and showCompleted), assignee, assignedBy, priority, due,
+// source, pageId, team (+ subteams), tagsAny, tagsNone, q. Not applied (they need the page tree): notebookId and
+// sectionId; viewFilterGaps names them so callers can say so.
+import { addDays, today } from './dates.ts';
+import type { Task, TaskViewQuery } from './types.ts';
+
+/** Upcoming covers tomorrow through this many days ahead (as src/lib/taskViews.ts). */
+export const UPCOMING_DAYS = 14;
+
+/** Assigned to me, or unassigned tasks I created (personal to-dos). */
+export const isMine = (t: Pick<Task, 'assigneeId' | 'createdBy'>, me: string) => t.assigneeId === me || (!t.assigneeId && t.createdBy === me);
+
+/** A built-in view's starting set: Today / Upcoming / My Tasks are mine (by date); All tasks and Team are everything. */
+export function inBase(base: string, me: string, t = today()): (x: Task) => boolean {
+  if (base === 'today') return (x) => isMine(x, me) && !!x.dueDate && x.dueDate <= t;
+  if (base === 'upcoming') {
+    const last = addDays(t, UPCOMING_DAYS);
+    return (x) => isMine(x, me) && !!x.dueDate && x.dueDate > t && x.dueDate <= last;
+  }
+  if (base === 'my') return (x) => isMine(x, me);
+  return () => true;
+}
+
+interface FilterPick {
+  values: string[];
+  not: boolean;
+}
+
+const strings = (v: unknown, max = 50): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 200).slice(0, max) : []);
+
+/** A filter pick from JSON: {values, not}, or one value as older versions stored it ('any' = off). */
+function pickOf(raw: unknown): FilterPick {
+  if (typeof raw === 'string') return { values: raw === 'any' || raw.length > 200 ? [] : [raw], not: false };
+  if (raw && typeof raw === 'object') {
+    const r = raw as Record<string, unknown>;
+    return { values: [...new Set(strings(r.values))], not: r.not === true };
+  }
+  return { values: [], not: false };
+}
+
+/** The view's status filter: open (default), done or any; showCompleted lists finished tasks too. */
+export function viewStatus(q: TaskViewQuery): 'open' | 'done' | 'any' {
+  const s = (q.filters ?? {}).status;
+  const status = s === 'done' || s === 'any' ? s : 'open';
+  return status === 'open' && q.showCompleted ? 'any' : status;
+}
+
+/** Filters in the view this matcher can't apply. */
+export function viewFilterGaps(q: TaskViewQuery): string[] {
+  const f = (q.filters ?? {}) as Record<string, unknown>;
+  return ['notebookId', 'sectionId'].filter((k) => pickOf(f[k]).values.length);
+}
+
+export interface ViewMatchContext {
+  me: string;
+  /** Lower-cased, trimmed name of a tag id (any of the view's or the tasks' workspaces). */
+  tagName: (id: string) => string | undefined;
+  /** Lower-cased, trimmed name of a team id, and its parent team's id. */
+  team: (id: string) => { name: string; parentId: string | null } | undefined;
+  /** Today (YYYY-MM-DD) in the user's zone; defaults to the server's. */
+  today?: string;
+}
+
+const norm = (s: string) => s.trim().toLowerCase();
+
+/** A predicate for the view's base and filters. */
+export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) => boolean {
+  const f = (q.filters ?? {}) as Record<string, unknown>;
+  const t = ctx.today ?? today();
+  const me = ctx.me;
+  const base = inBase(typeof q.base === 'string' ? q.base : 'all', me, t);
+  const status = viewStatus(q);
+  const text = typeof f.q === 'string' ? norm(f.q) : '';
+  const assignee = pickOf(f.assignee);
+  const assignedBy = pickOf(f.assignedBy);
+  assignedBy.values = assignedBy.values.map((v) => (v === 'me' ? me : v));
+  const priority = pickOf(f.priority);
+  const source = pickOf(f.source);
+  const page = pickOf(f.pageId);
+  const team = pickOf(f.teamId);
+  const subteams = f.includeSubteams !== false;
+  const due = typeof f.due === 'string' ? f.due : 'any';
+  const names = (ids: string[]) => new Set(ids.map((id) => ctx.tagName(id)).filter((n): n is string => !!n));
+  const tagsAny = strings(f.tagsAny);
+  const tagsNone = strings(f.tagsNone);
+  const anyNames = names(tagsAny);
+  const noneNames = names(tagsNone);
+  const teamNames = new Set(team.values.filter((v) => v !== 'none').map((id) => ctx.team(id)?.name).filter((n): n is string => !!n));
+  const teamNone = team.values.includes('none');
+  // Any value matches (or, with "not", none does); no values: no condition.
+  const matches = (p: FilterPick, test: (v: string) => boolean) => !p.values.length || p.values.some(test) !== p.not;
+  return (x) => {
+    if (!base(x)) return false;
+    if (status !== 'any' && x.status !== status) return false;
+    if (text && !x.title.toLowerCase().includes(text) && !(x.description ?? '').toLowerCase().includes(text)) return false;
+    if (
+      !matches(assignee, (v) =>
+        v === 'me' ? isMine(x, me) : v === 'unassigned' ? !x.assigneeId : v === 'others' ? !!x.assigneeId && x.assigneeId !== me : x.assigneeId === v,
+      )
+    )
+      return false;
+    if (!matches(assignedBy, (v) => x.assignedBy === v)) return false;
+    if (!matches(priority, (v) => x.priority === Number(v))) return false;
+    if (due === 'overdue' && !(x.dueDate && x.dueDate < t)) return false;
+    if (due === 'today' && !(x.dueDate && x.dueDate <= t)) return false;
+    if (due === 'week' && !(x.dueDate && x.dueDate <= addDays(t, 7))) return false;
+    if (due === 'none' && x.dueDate) return false;
+    if (!matches(source, (v) => (v === 'notes' ? !!x.pageId : !x.pageId))) return false;
+    if (!matches(page, (v) => x.pageId === v)) return false;
+    if (team.values.length) {
+      const own = x.teamId ? ctx.team(x.teamId) : undefined;
+      const parent = own?.parentId && subteams ? ctx.team(own.parentId) : undefined;
+      const hit = (teamNone && !x.teamId) || (!!own && (teamNames.has(own.name) || (!!parent && teamNames.has(parent.name))));
+      if (hit === team.not) return false;
+    }
+    const tags = (x.tagIds ?? []).map((id) => ctx.tagName(id)).filter((n): n is string => !!n);
+    if (tagsAny.length && !tags.some((n) => anyNames.has(n))) return false;
+    if (tagsNone.length && tags.some((n) => noneNames.has(n))) return false;
+    return true;
+  };
+}
+
+/** Lower-case a name as the matcher compares names. */
+export const matchName = norm;

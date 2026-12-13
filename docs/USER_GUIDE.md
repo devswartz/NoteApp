@@ -61,15 +61,17 @@ The desktop app also has a **global quick capture**: ⌥⌘N (Ctrl+Alt+N on Wind
 | **Upcoming** | The next two weeks, day by day, then later |
 | **Team** | Everyone's tasks, grouped by person |
 | **All Tasks** | Every task you can see, with filters, sorting and grouping |
-| **Calendar** | Month or week. Drag a task to another day to reschedule it, or onto *No date* to clear the date. Double-click a day to add a task. Switch between *Mine* and *Everyone* |
 | **Completed** | What's been done, newest first |
 
-The sidebar counts show how many tasks are in Today, My Tasks and Upcoming.
+The sidebar counts show how many tasks are in Today, My Tasks and Upcoming, across the workspaces you're showing.
 
+- **List or Calendar:** every view can be shown as a list or as a calendar (the **List | Calendar** switch next to the view's title, the ribbon, or **G C**; on phones, the calendar button in the top bar). The calendar shows the same tasks as the list, with the same filters: dated tasks on a month or week grid, undated ones in the *No date* tray. Drag a task to another day to reschedule it, or onto *No date* to clear the date. Double-click a day to add a task. Phones show a week at a time. (Old Calendar links open My Tasks as a calendar.)
+- **Several workspaces:** the workspace chips (or the ribbon's workspace menu) pick which workspaces' tasks you see: all of them, or a few. Filters, grouping and counts cover what you pick. People are listed once; tags and teams with the same name in different workspaces count as one. New tasks go to the one workspace you're showing; with several, quick add asks which (it remembers your last choice). Tasks in a workspace where you're a viewer stay read-only, and bulk actions skip them and say how many.
 - **Today** opens with a small progress strip: what you've finished today, what's left, your streak, and the last 7 days.
 - **Work from the keyboard:** J/K move between tasks, X completes, D/A/1–4 set date, assignee and priority, and R renames (see *Keyboard shortcuts*).
 - **Bulk actions:** select several tasks (S, ⌘-click or Shift-click) and use the bar that appears to complete, reschedule, assign, reprioritise or delete them all at once. One Undo reverts the whole batch.
-- **Saved views:** in All Tasks, set up filters, sorting and grouping, then save them as a named view. Views appear as chips above the list. They're kept per workspace on this device.
+- **Saved views:** set up any view (filters, search, sorting, grouping, list or calendar, and the workspaces shown), then save it as a named view (ribbon → *Save*, or the view menu on phones). Your views are listed under **My views** in the Tasks panel on every device, whichever workspace you're in. Owners and admins can share a view with everyone in one of their workspaces; it's listed under **Shared in** that workspace while that workspace is shown, and sharing a view that covers several workspaces narrows it to that one. If every workspace a view picked is deleted, the view stays and asks you to pick workspaces again.
+- **Bulk assign and tags across workspaces:** people who aren't in every selected task's workspace are shown greyed out (*Not in …*). Tagging gives each task the tag of that name in its own workspace; tasks whose workspace has no such tag are skipped.
 - **Subtasks:** open a task and add subtasks in its *Subtasks* section (quick-add syntax works there too). The parent shows progress, e.g. `2/5`. Subtasks are one level deep and live in their parent's note.
 
 ## Recurring tasks and reminders
@@ -132,7 +134,7 @@ Limitations:
 
 ## Search and commands
 
-- **⌘K** opens the palette. Type to search page titles, page text and tasks (best matches first), or run any command (*New page*, *Go to Calendar*, *Switch theme*, …).
+- **⌘K** opens the palette. Type to search page titles, page text and tasks (best matches first), or run any command (*New page*, *Show Tasks as a calendar or a list*, *Switch theme*, …).
 - **?** shows every keyboard shortcut.
 
 ## Send feedback
@@ -163,7 +165,7 @@ Generated from the app's command registry (the `?` overlay). ⌘ = Ctrl on Windo
 | Upcoming | G U |
 | Team | G E |
 | All Tasks | G A |
-| Calendar | G C |
+| List / Calendar | G C |
 | Completed | G D |
 | Notes | G N |
 | Settings | G S |

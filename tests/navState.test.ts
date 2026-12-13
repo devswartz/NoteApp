@@ -19,7 +19,7 @@ test('viewOf maps routes to rail views', () => {
   assert.equal(viewOf('/w/a/p/x'), 'notes');
   assert.equal(viewOf('/w/a/notes'), 'notes');
   assert.equal(viewOf('/w/a/tasks/today'), 'tasks');
-  assert.equal(viewOf('/w/a/tasks/calendar'), 'calendar');
+  assert.equal(viewOf('/w/a/tasks/calendar'), 'tasks', 'Calendar is shown inside Tasks (the old route redirects there)');
   assert.equal(viewOf('/w/a/settings'), null);
 });
 

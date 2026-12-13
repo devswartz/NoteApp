@@ -1,6 +1,7 @@
 // Pure parts of saved views (no API or platform imports, so unit tests can load them).
 import { migrateFilters, normalizeFilters, sameFilters, type Filters, type GroupKey, type SortKey } from '../../lib/taskViews.ts';
-import { groupOf, sortOf, type BaseId, type ViewSetup } from './viewSetup.ts';
+import { groupOf, setupFromQuery, sortOf, type BaseId, type ViewSetup } from './viewSetup.ts';
+import type { CalendarMode, Presentation, SavedTaskView } from './savedViewTypes.ts';
 
 export interface SavedView {
   id: string;
@@ -24,6 +25,66 @@ export interface SavedView {
   workspaces?: string[];
   /** Its manual order (top-level task ids; query.order), used when its sort is Manual (./manualOrder.ts). */
   order?: string[];
+  /**
+   * Account-level views (/saved-views): the workspace a shared view belongs to (its scope is that workspace alone);
+   * null for a personal view. Per-workspace views (older servers): the workspace they were listed in when shared.
+   */
+  sharedWorkspaceId?: string | null;
+  /** List or calendar (default list). */
+  presentation?: Presentation;
+  calendarMode?: CalendarMode | null;
+  /** The server says the caller may change it (account-level views). */
+  canEdit?: boolean;
+  /** Its picked workspaces were all deleted: it is kept and asks the user to pick again. */
+  scopeGone?: boolean;
+}
+
+/** An account-level view (GET /saved-views) as the app holds it. Scope 'all' is [] (as the chips say "all"). */
+export function fromAccountView(v: SavedTaskView): SavedView {
+  const { base, setup } = setupFromQuery(v.query);
+  const picked = v.workspaces === 'all' ? [] : v.workspaces.filter((x) => typeof x === 'string');
+  return {
+    id: v.id,
+    name: v.name,
+    ...setup,
+    base,
+    shared: v.sharedWorkspaceId != null,
+    sharedWorkspaceId: v.sharedWorkspaceId ?? null,
+    ownerId: v.ownerId,
+    position: v.position,
+    workspaces: v.sharedWorkspaceId ? [v.sharedWorkspaceId] : picked,
+    scopeGone: !v.sharedWorkspaceId && v.workspaces !== 'all' && picked.length === 0,
+    order: Array.isArray(v.query?.order) ? v.query.order.filter((x): x is string => typeof x === 'string') : undefined,
+    presentation: v.presentation === 'calendar' ? 'calendar' : 'list',
+    calendarMode: v.calendarMode === 'week' || v.calendarMode === 'month' ? v.calendarMode : null,
+    canEdit: v.canEdit,
+  };
+}
+
+/** The scope a view is saved with on /saved-views: the chips ([] = all workspaces). */
+export const scopeOfChips = (chips: readonly string[]): 'all' | string[] => (chips.length ? [...chips] : 'all');
+
+/**
+ * The views panel's groups (design §2.4, §5): "My views" (personal ones, always listed) and one "Shared in
+ * <Workspace>" group per workspace in the user's order, listed only while the task filter includes that workspace
+ * (no filter = all). `wsOrder`: the user's workspaces in order.
+ */
+export function viewGroups(views: readonly SavedView[], filter: readonly string[], wsOrder: readonly string[]): { mine: SavedView[]; shared: { workspaceId: string; views: SavedView[] }[] } {
+  const mine = views.filter((v) => !v.sharedWorkspaceId);
+  const inFilter = (ws: string) => !filter.length || filter.includes(ws);
+  const byWs = new Map<string, SavedView[]>();
+  for (const v of views) if (v.sharedWorkspaceId && inFilter(v.sharedWorkspaceId)) byWs.set(v.sharedWorkspaceId, [...(byWs.get(v.sharedWorkspaceId) ?? []), v]);
+  const rank = (ws: string) => {
+    const i = wsOrder.indexOf(ws);
+    return i < 0 ? 1e6 : i;
+  };
+  const shared = [...byWs.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([workspaceId, list]) => ({ workspaceId, views: list }));
+  return { mine, shared };
+}
+
+/** Do the chips differ from what a view remembers? (A view that remembers nothing follows the chips.) */
+export function chipsDiffer(saved: readonly string[] | undefined, chips: readonly string[]): boolean {
+  return !!saved && (saved.length !== chips.length || saved.some((w) => !chips.includes(w)));
 }
 
 /** The saved workspace chips in a stored query's filters, if any. */
@@ -37,9 +98,10 @@ export { groupOf, sortOf };
 /** A saved view's stored setup. */
 export const setupOf = (v: SavedView): ViewSetup => ({ filters: v.filters, sort: v.sort, group: v.group, showCompleted: v.showCompleted });
 
-/** The URL that opens a saved view, in the view it starts from. */
-export function savedViewPath(wsId: string, v: Pick<SavedView, 'id' | 'base'>): string {
-  return `/w/${wsId}/tasks/${v.base}?view=${encodeURIComponent(v.id)}`;
+/** The URL that opens a saved view, in the view it starts from (as a calendar when it is one). */
+export function savedViewPath(wsId: string, v: Pick<SavedView, 'id' | 'base'> & Partial<Pick<SavedView, 'presentation' | 'calendarMode'>>): string {
+  const cal = v.presentation === 'calendar' ? `&show=calendar${v.calendarMode === 'week' ? '&mode=week' : ''}` : '';
+  return `/w/${wsId}/tasks/${v.base}?view=${encodeURIComponent(v.id)}${cal}`;
 }
 
 /** Parse device-stored views (the old format) defensively: unknown fields dropped, missing ones defaulted. */

@@ -127,3 +127,11 @@ export function taskIds(exec: Db, f: { wsIds: string[]; userId: string; pageId?:
 export const subtaskIds = (exec: Db, taskId: string) => column<string>(exec, 'SELECT id FROM tasks WHERE parent_id = ? AND occurrence_of IS NULL ORDER BY created_at, id', [taskId]);
 export const taskOnLockedPage = async (exec: Db, taskId: string) =>
   !!(await first(exec, 'SELECT 1 FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ? AND p.locked_by IS NOT NULL', [taskId]));
+
+// ── Saved views (list_task_views, list_tasks({view_id})): tag and team names of the user's workspaces ──
+export const tagNamesIn = (exec: Db, wsIds: string[]) =>
+  all<{ id: string; name: string }>(exec, 'SELECT id, name FROM tags WHERE workspace_id IN (SELECT value FROM json_each(@ws))', { ws: JSON.stringify(wsIds) });
+export const teamsIn = (exec: Db, wsIds: string[]) =>
+  all<{ id: string; name: string; parent_id: string | null }>(exec, 'SELECT id, name, parent_id FROM teams WHERE workspace_id IN (SELECT value FROM json_each(@ws))', {
+    ws: JSON.stringify(wsIds),
+  });

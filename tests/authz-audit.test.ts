@@ -291,6 +291,12 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/workspaces/:id/task-views', path: (f) => `/workspaces/${f.ws}/task-views`, body: () => ({ name: 'Mine', query: { filters: {}, sort: 'due', group: 'none' } }), expect: READ },
   { method: 'PATCH', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
   { method: 'DELETE', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, expect: ADMIN },
+  // Saved views above workspaces (migration 037): account-wide; `view` is a shared view of the workspace, so changing it
+  // needs owner/admin there, and anyone outside it gets a 404.
+  { method: 'GET', route: '/saved-views', path: () => '/saved-views', expect: { stranger: 200, ...READ } },
+  { method: 'POST', route: '/saved-views', path: () => '/saved-views', body: () => ({ name: 'Mine', query: { filters: {}, sort: 'due', group: 'none' }, workspaces: 'all' }), expect: { stranger: 200, ...READ } },
+  { method: 'PATCH', route: '/saved-views/:id', path: (f) => `/saved-views/${f.view}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
+  { method: 'DELETE', route: '/saved-views/:id', path: (f) => `/saved-views/${f.view}`, expect: ADMIN },
   // Unified workspaces (migration 029): owners and admins list every notebook's name, creator and grants, never content.
   { method: 'GET', route: '/workspaces/:id/notebooks/all', path: (f) => `/workspaces/${f.ws}/notebooks/all`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/notebooks', path: (f) => `/workspaces/${f.ws}/notebooks`, body: () => ({ name: 'New' }), expect: WRITE },

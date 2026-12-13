@@ -1,13 +1,19 @@
-// Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, saved
-// views, "Save this view") · search · ⋯ (Select tasks, Group, Sort, Completed, Reset, Print). Phones have no ribbon.
+// Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, My views,
+// views shared in the shown workspaces, "Save this view") · list/calendar · search · ⋯ (Select tasks, Group, Sort,
+// Completed, Reset, Print). Phones have no ribbon.
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, ChevronDown, ClipboardPaste, Menu, MoreHorizontal, Search, SquareCheck, Users } from 'lucide-react';
 import { selection, useSelection } from './selection.ts';
-import { ui, useStore } from '../../store.ts';
+import { ui } from '../../store.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
-import { savedViewPath, useSavedViews } from './savedViews.ts';
-import { currentSetup, subtaskFold, taskView, useSubtaskFold, useTaskView } from './taskViewState.ts';
+import { savedViewPath, useSavedViews, viewGroups } from './savedViews.ts';
+import { currentSetup, presentationChanged, subtaskFold, taskView, useSubtaskFold, useTaskView } from './taskViewState.ts';
+import { useUnified } from '../../store/unified.ts';
+import { useMyWorkspaces } from './WorkspaceChips.tsx';
+import { useCanEditSome } from './rights.ts';
+import { PresentationIconButton } from './PresentationToggle.tsx';
+import { t } from '../../i18n/index.ts';
 import { useCanPaste, useTaskClip } from '../../store/taskClipboard.ts';
 import { topIds } from '../../lib/taskClip.ts';
 import { pasteIntoList } from './taskActions.ts';
@@ -21,8 +27,24 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
   const state = useTaskView();
   const saved = state.savedId ? views.find((v) => v.id === state.savedId) : undefined;
   const canSave = useCanSaveOver(saved);
-  const dirty = !sameSetup(currentSetup(state), state.opened);
-  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  const dirty = !sameSetup(currentSetup(state), state.opened) || presentationChanged(state);
+  const canEdit = useCanEditSome();
+  const chips = useUnified((s) => s.taskWorkspaceFilter);
+  const workspaces = useMyWorkspaces();
+  const groups = viewGroups(views, chips, workspaces.map((w) => w.id));
+  const viewItem = (v: (typeof views)[number], close: () => void) => (
+    <MenuItem
+      key={v.id}
+      icon={v.sharedWorkspaceId ? <Users size={15} /> : <Bookmark size={15} />}
+      checked={saved?.id === v.id}
+      onSelect={() => {
+        close();
+        navigate(savedViewPath(wsId, v));
+      }}
+    >
+      {v.name}
+    </MenuItem>
+  );
   const title = saved?.name ?? BASE_LABELS[state.base];
   const canPaste = useCanPaste();
   const clipCount = useTaskClip((s) => (s.clip ? topIds(s.clip).length : 0));
@@ -48,25 +70,20 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
                 {BASE_LABELS[b]}
               </MenuItem>
             ))}
-            {views.length > 0 && (
+            {groups.mine.length > 0 && (
               <>
                 <MenuSeparator />
-                <MenuLabel>Views</MenuLabel>
-                {views.map((v) => (
-                  <MenuItem
-                    key={v.id}
-                    icon={v.shared ? <Users size={15} /> : <Bookmark size={15} />}
-                    checked={saved?.id === v.id}
-                    onSelect={() => {
-                      close();
-                      navigate(savedViewPath(wsId, v));
-                    }}
-                  >
-                    {v.name}
-                  </MenuItem>
-                ))}
+                <MenuLabel>{t('tasks.views.mine')}</MenuLabel>
+                {groups.mine.map((v) => viewItem(v, close))}
               </>
             )}
+            {groups.shared.map((g) => (
+              <div key={g.workspaceId}>
+                <MenuSeparator />
+                <MenuLabel>{t('tasks.views.sharedIn', { workspace: workspaces.find((w) => w.id === g.workspaceId)?.name ?? '' })}</MenuLabel>
+                {g.views.map((v) => viewItem(v, close))}
+              </div>
+            ))}
             {canEdit && (
               <>
                 <MenuSeparator />
@@ -78,6 +95,7 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
         )}
       </Dropdown>
       <div className="mobile-top-actions">
+        <PresentationIconButton />
         <NotificationBell size={20} />
         <button className="btn-ghost icon-btn touch" onClick={openMobileSearch} aria-label="Search tasks">
           <Search size={20} />

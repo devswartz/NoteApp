@@ -30,6 +30,10 @@ server certificate must chain to `pg-prod-ca.crt` and name `192.168.12.188`). Up
 freeze), and the SQLite backup and snapshot below are kept. One app container per Postgres schema, never two.
 Devon lifted the schema freeze on 2026-12-09 for migration 036 (Catch up, additive), after a fresh pg_dump; a rollback
 to SQLite (R2) then uses `reverse`, which copies the 036 tables too (rehearsed in CI).
+Migration 037 (saved task views above workspaces, `docs/rewrite/tasks-workspaces-calendar.md` §3) adds two tables and
+copies `task_views` into them, leaving `task_views` in place; take a fresh pg_dump before the release that carries it.
+`reverse` copies the new tables like any other (no table list to edit), and an app rollback to before 037 still finds
+`task_views` (views made after 037 are missing there).
 
 ---
 
@@ -187,8 +191,8 @@ Expect `noteapp.db` (and possibly `-wal`/`-shm`) listed with sizes, and their ch
 R node scripts/pg-cutover/cutover.mjs snapshot --from /data/noteapp.db --to /cut/snapshot.db | tee $BK/snapshot.log
 ```
 
-Expect `snapshot /cut/snapshot.db: … users N, schema 35, integrity ok, foreign key problems 0` and `PASS snapshot`
-(`schema 34` is also fine if migration 035 is not applied; the copy follows the file).
+Expect `snapshot /cut/snapshot.db: … users N, schema 37, integrity ok, foreign key problems 0` and `PASS snapshot`
+(an older number, 34 to 36, is also fine when the later migrations are not applied yet; the copy follows the file).
 
 ### 5. Copy into pg-prod
 
@@ -275,6 +279,8 @@ with short-lived tokens signed by the server's own secret: GET /me, /tree, /work
 tasks, and the first page and its content. This is the tree / page / tasks check; sign-in itself is checked by Devon.)
 Since migration 036 (Catch up) it also prints `migration 036: 036-catch-up.sql applied at …` and GETs `/catchup`,
 `/catchup/count` and `/follow` as every user.
+Since migration 037 (saved task views above workspaces) it also prints `migration 037: 037-saved-task-views.sql applied
+at …` and GETs `/saved-views` as every user (`verify --api` compares `/saved-views` between the engines too).
 
 ```bash
 docker compose logs --since 10m app | grep -c '"level":"error"'

@@ -18,8 +18,10 @@ function useWritableWorkspaces() {
   return all.filter((w) => roles.find((r) => r.id === w.id)?.role !== 'viewer');
 }
 
-export function WorkspacePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const list = useWritableWorkspaces();
+export function WorkspacePicker({ value, onChange, choices }: { value: string; onChange: (id: string) => void; choices?: string[] }) {
+  // `choices`: only these (the shown workspaces the user can add to).
+  const writable = useWritableWorkspaces();
+  const list = choices ? writable.filter((w) => choices.includes(w.id)) : writable;
   const name = useWorkspaceName(value);
   const look = useWorkspaceLook(value);
   return (

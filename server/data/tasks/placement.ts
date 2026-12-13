@@ -44,9 +44,9 @@ import { HttpError, atLeast } from '../../access.ts';
 import { pageAccess, roleIn, taskVisible } from '../access/core.ts';
 import { publish } from '../../events.ts';
 import { editPageDoc, pageDocState } from '../../collab.ts';
-import { childIds, getTask, mustEditTask, taskTagIds, unassignOutsiders, updateTask } from './core.ts';
+import { checkAssignee, childIds, getTask, mustEditTask, taskTagIds, unassignOutsiders, updateTask, validate } from './core.ts';
 import { findTaskElement, notesMarkdown } from '../../taskNotes.ts';
-import { pmToY, trashTasks, yToPm, type PmJson, type TaskTrashed } from './trash.ts';
+import { mustTrash, pmToY, trashTasks, yToPm, type PmJson, type TaskTrashed } from './trash.ts';
 import { sanitizeYDoc } from '../../sanitizeDoc.ts';
 import { DEFAULT_FIELD, boxField, boxGeoms, mainFragment, readingOrder } from '../../../shared/pageDoc.ts';
 import { all, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
@@ -837,6 +837,53 @@ export interface BatchResult {
   changes?: string[];
   /** duplicate: original id → copy id. */
   ids?: Record<string, string>;
+  /**
+   * With `partial: true` (complete, reopen, set, delete): the tasks left unchanged and why. view-only: the caller can't
+   * edit it (viewer in its workspace, or a view-only note); not-found: gone or not visible; invalid: the change doesn't
+   * apply to it (a completed occurrence of a recurring task, a tag or team of another workspace, …).
+   */
+  skipped?: { id: string; reason: 'view-only' | 'not-found' | 'invalid'; message: string }[];
+}
+
+const skipReason = (e: unknown): 'view-only' | 'not-found' | 'invalid' | null =>
+  e instanceof HttpError ? (e.status === 403 ? 'view-only' : e.status === 404 ? 'not-found' : e.status === 400 ? 'invalid' : null) : null;
+
+/**
+ * `partial`: check each task as the action would (in its own workspace, with the caller's role and grants there) and
+ * split off the ones that would fail. The rest then run all or nothing as usual.
+ */
+function* splitEditable(userId: string, ids: string[], action: BatchAction, patch: TaskPatch | null): Q<{ ok: string[]; skipped: NonNullable<BatchResult['skipped']> }> {
+  const ok: string[] = [];
+  const skipped: NonNullable<BatchResult['skipped']> = [];
+  for (const id of ids) {
+    try {
+      if (action === 'delete') yield* mustTrash(userId, id);
+      else {
+        const task = yield* getTask(id);
+        if (!task || !(yield* taskVisible(id, userId))) throw new HttpError(404, 'Task not found');
+        const member = yield* mustEditTask(task, userId, patch ?? undefined);
+        if (patch && !member && (patch.teamId !== undefined || patch.tagIds !== undefined)) throw new HttpError(400, 'Teams and tags are for workspace members');
+        if (patch) {
+          yield* validate(patch, task.workspaceId);
+          if (patch.assigneeId !== undefined) yield* checkAssignee(patch.assigneeId, task.workspaceId, task.pageId, member);
+          if (yield* foreignTags(task.workspaceId, patch)) throw new HttpError(400, 'That tag is in another workspace');
+        }
+      }
+      ok.push(id);
+    } catch (e) {
+      const reason = skipReason(e);
+      if (!reason) throw e;
+      skipped.push({ id, reason, message: (e as Error).message });
+    }
+  }
+  return { ok, skipped };
+}
+
+/** Does the patch name a tag that isn't in this workspace? (Teams: validate.) */
+function* foreignTags(wsId: string, patch: TaskPatch): Q<boolean> {
+  for (const tag of Array.isArray(patch.tagIds) ? patch.tagIds : [])
+    if (typeof tag === 'string' && !(yield* first('SELECT 1 AS x FROM tags WHERE id = ? AND workspace_id = ?', [tag, wsId]))) return true;
+  return false;
 }
 
 /**
@@ -852,6 +899,10 @@ export function* batchTasks(userId: string, body: Record<string, unknown>, setMa
   const action = body.action as BatchAction;
   if (!BATCH_ACTIONS.includes(action)) throw new HttpError(400, `action must be one of ${BATCH_ACTIONS.join(', ')}`);
   const ids = parseIds(body.ids);
+  // partial (tasks across workspaces, docs/rewrite/tasks-workspaces-calendar.md §4): tasks the caller can't change are
+  // skipped and listed instead of failing the whole request. Only for complete, reopen, set and delete.
+  const partial = body.partial === true;
+  if (partial && !['complete', 'reopen', 'set', 'delete'].includes(action)) throw new HttpError(400, 'partial works with complete, reopen, set and delete');
   switch (action) {
     case 'complete':
     case 'reopen':
@@ -864,8 +915,9 @@ export function* batchTasks(userId: string, body: Record<string, unknown>, setMa
         if (bad.length) throw new HttpError(400, `These can’t be set in bulk: ${bad.join(', ')} (use move or detach for where tasks are)`);
         patch = p as TaskPatch;
       } else patch = { status: action === 'complete' ? 'done' : 'open' };
-      const tasks = yield* setMany(ids, patch);
-      return { action, tasks };
+      if (!partial) return { action, tasks: yield* setMany(ids, patch) };
+      const { ok, skipped } = yield* splitEditable(userId, ids, action, patch);
+      return { action, tasks: ok.length ? yield* setMany(ok, patch) : [], skipped };
     }
     case 'move': {
       const r = yield* moveTasks(userId, ids, parseTo(body.to));
@@ -873,8 +925,11 @@ export function* batchTasks(userId: string, body: Record<string, unknown>, setMa
     }
     case 'detach':
       return { action, tasks: yield* detachTasks(userId, ids) };
-    case 'delete':
-      return { action, tasks: [], trash: yield* trashTasks(userId, ids) };
+    case 'delete': {
+      if (!partial) return { action, tasks: [], trash: yield* trashTasks(userId, ids) };
+      const { ok, skipped } = yield* splitEditable(userId, ids, action, null);
+      return { action, tasks: [], trash: ok.length ? yield* trashTasks(userId, ok) : [], skipped };
+    }
     case 'duplicate': {
       const r = yield* duplicateTasks(userId, ids, { subtasks: body.subtasks !== false, to: body.to ? parseTo(body.to) : undefined });
       return { action, tasks: r.tasks, ids: r.ids, changes: r.changes };

@@ -1,7 +1,14 @@
 // Dashboard keyboard workflow, registered in the central shortcut registry
 // (src/hooks/useShortcuts.ts) so the `?` overlay and the palette list them and
 // "G <letter>" sequences keep working. Row keys act on the focused task row.
-import { canEditWorkspace, toggleTask, updateTask, useStore } from '../../store.ts';
+import { toggleTask, updateTask, useStore } from '../../store.ts';
+import { lookupTask } from '../../store/tasks.ts';
+import { anyEditable, canEditTask } from './rights.ts';
+import { roleCanEdit } from './scope.ts';
+
+// Across workspaces the rights are per task (its own workspace's role), never the route's workspace.
+const canEditSome = () => useStore.getState().workspaces.some((w) => roleCanEdit(w.role));
+const focusedEditable = () => canEditTask(lookupTask(focusedId() ?? ''));
 import { useCommands, type Command } from '../../hooks/useShortcuts.ts';
 import type { Priority } from '../../../shared/types.ts';
 import { actionTargets, selection, useSelection } from './selection.ts';
@@ -60,7 +67,7 @@ export function useTaskListCommands() {
       palette: false,
       help: false,
       ...c,
-      when: () => !!focusedId() && (!c.edit || canEditWorkspace()),
+      when: () => !!focusedId() && (!c.edit || focusedEditable()),
     });
     // Selection keys: on the selection, else the focused row, while the list has focus (or something is selected).
     const onTargets = (c: Omit<Command, 'when' | 'group'> & { edit?: boolean }): Command => ({
@@ -68,7 +75,7 @@ export function useTaskListCommands() {
       palette: false,
       help: false,
       ...c,
-      when: () => (!!focusedId() || (c.keys !== 'tab' && c.keys !== 'shift+tab' && useSelection.getState().ids.size > 0)) && actionTargets().length > 0 && (!c.edit || canEditWorkspace()),
+      when: () => (!!focusedId() || (c.keys !== 'tab' && c.keys !== 'shift+tab' && useSelection.getState().ids.size > 0)) && actionTargets().length > 0 && (!c.edit || anyEditable(actionTargets())),
     });
     const help = (id: string, title: string, keys: string | string[]): Command => ({ id: `tasks.list.help.${id}`, title, keys, group: GROUP, palette: false });
     const priority = ([1, 2, 3, 4] as Priority[]).map((p) =>
@@ -123,7 +130,7 @@ export function useTaskListCommands() {
         palette: false,
         // Only when the task list has focus (or a selection exists); otherwise ⌘A selects page text as usual.
         help: false,
-        when: () => canEditWorkspace() && (listFocused() || useSelection.getState().ids.size > 0),
+        when: () => canEditSome() && (listFocused() || useSelection.getState().ids.size > 0),
         run: selection.selectAll,
       },
       {
@@ -140,7 +147,7 @@ export function useTaskListCommands() {
         id: 'tasks.list.selectMode',
         title: 'Select tasks',
         group: GROUP,
-        when: () => canEditWorkspace() && !useSelection.getState().mode,
+        when: () => canEditSome() && !useSelection.getState().mode,
         run: selection.startMode,
       },
     ];

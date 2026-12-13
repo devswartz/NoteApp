@@ -8,12 +8,11 @@ import { byPos } from './treePosition.ts';
 /** The rail view for a path inside a workspace, or null (Settings, Activity). */
 export function viewOf(pathname: string): RailView | null {
   if (/\/p\/[^/]+/.test(pathname) || /\/notes\/?$/.test(pathname)) return 'notes';
-  if (/\/tasks\/calendar\/?$/.test(pathname)) return 'calendar';
   if (/\/tasks\//.test(pathname)) return 'tasks';
   return null;
 }
 
-export const VIEW_HOME: Record<RailView, string> = { notes: 'notes', tasks: 'tasks/today', calendar: 'tasks/calendar' };
+export const VIEW_HOME: Record<RailView, string> = { notes: 'notes', tasks: 'tasks/today' };
 
 /** Track 3 adds `Section.parentId` (nested sections); read it optionally so this works before and after. */
 export const parentOf = (s: Section): string | null => (s as Section & { parentId?: string | null }).parentId ?? null;

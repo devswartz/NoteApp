@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, Flag, Repeat, Tag as TagIcon, UserRound, Users, FileText } from 'lucide-react';
 import { createTask, newTaskAudience, ui, useStore, useUnified } from '../store.ts';
+import { newTaskTarget } from '../store/unified.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { describeRecurrence } from '../../shared/dates.ts';
 import { Avatar, Dropdown, Kbd, Modal } from './ui.tsx';
@@ -33,6 +34,10 @@ function QuickAddInner() {
   const showWs = useShowWorkspaces();
   const standalone = !defaults.pageId;
   const [placement, setPlacement] = useState<Placement | null>(() => (standalone ? defaultPlacement() : null));
+  // Tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md §4): one workspace shown, the task goes there;
+  // several (or all), the user picks among the shown ones they can add to (starting on the last one used). The chip
+  // always names where it goes.
+  const [target] = useState(() => newTaskTarget());
   const taskWs = (standalone && unified && placement?.workspaceId) || currentWs || '';
   const elsewhere = taskWs !== currentWs;
   const people = useWsPeople(taskWs);
@@ -149,6 +154,7 @@ function QuickAddInner() {
           </Dropdown>
           {standalone && unified && showWs && placement && (
             <WorkspacePicker
+              choices={target.choices}
               value={placement.workspaceId}
               onChange={(ws) => {
                 if (ws === placement.workspaceId) return;
