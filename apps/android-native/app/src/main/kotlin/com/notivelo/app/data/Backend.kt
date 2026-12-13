@@ -188,6 +188,33 @@ interface Backend {
     fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = throw BackendError.Other("Saved views are not available.")
     fun deleteTaskView(id: String) {}
 
+    // Tasks across workspaces (core rewrite/tasks-ws-core; docs/rewrite/tasks-workspaces-calendar.md). Saved views belong to the user
+    // and span workspaces; empty workspace ids = all. The defaults read the per-workspace views above (no list or calendar kept).
+
+    /** Every personal view and the shared views of [workspaceIds] (stored; offline the stored list). */
+    fun savedViews(workspaceIds: List<String>): List<com.notivelo.core.SavedViewInfo> =
+        workspaceIds.ifEmpty { cachedWorkspaces().orEmpty().map { it.id } }.flatMap { ws -> taskViews(ws).map { LegacyViews.saved(it) } }.distinctBy { it.id }
+    fun cachedSavedViews(workspaceIds: List<String>): List<com.notivelo.core.SavedViewInfo>? = null
+    fun createSavedView(
+        name: String, queryJson: String, workspaceIds: List<String>,
+        presentation: com.notivelo.core.SavedViewPresentation, calendarMode: com.notivelo.core.SavedViewCalendarMode?,
+    ): com.notivelo.core.SavedViewInfo {
+        val ws = workspaceIds.firstOrNull() ?: cachedWorkspaces()?.firstOrNull()?.id ?: throw BackendError.Other("Saved views are not available.")
+        return LegacyViews.saved(createTaskView(ws, name, queryJson, false))
+    }
+    fun updateSavedView(id: String, changes: com.notivelo.core.SavedViewChanges): com.notivelo.core.SavedViewInfo =
+        LegacyViews.saved(updateTaskViewQuery(id, changes.queryJson ?: throw BackendError.Other("Saved views are not available.")))
+    fun deleteSavedView(id: String) = deleteTaskView(id)
+
+    /** Bulk changes per task across workspaces, with what was skipped; null: not available here (the app then writes task by task). */
+    fun bulkSetTasksAcross(ids: List<String>, changes: TaskChanges): com.notivelo.core.TaskBulkOutcome? = null
+    fun bulkTasksAcross(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskBulkOutcome? = null
+
+    /** Live saved-view updates: [onChange] (off the main thread) after a `saved-views` event; the events socket, after sign-in. */
+    fun listenSavedViews(onChange: (() -> Unit)?) {}
+    fun startServerEvents() {}
+    fun stopServerEvents() {}
+
     /** Your reminders on a task (per person), add one, remove one. Online only. */
     fun taskReminders(taskId: String): List<com.notivelo.core.TaskReminder> = emptyList()
     fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = throw BackendError.Other("Reminders are not available.")
@@ -805,6 +832,22 @@ class CoreBackend(private val storePath: String) : Backend {
         call { current().createTaskView(workspaceId, name, queryJson, shared) }
     override fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = call { current().updateTaskView(id = id, queryJson = queryJson) }
     override fun deleteTaskView(id: String) = call { current().deleteTaskView(id) }
+    override fun savedViews(workspaceIds: List<String>): List<com.notivelo.core.SavedViewInfo> = call { current().savedViews(workspaceIds) }
+    override fun cachedSavedViews(workspaceIds: List<String>): List<com.notivelo.core.SavedViewInfo>? = core?.cachedSavedViews(workspaceIds)
+    override fun createSavedView(
+        name: String, queryJson: String, workspaceIds: List<String>,
+        presentation: com.notivelo.core.SavedViewPresentation, calendarMode: com.notivelo.core.SavedViewCalendarMode?,
+    ): com.notivelo.core.SavedViewInfo = call { current().createSavedView(name, queryJson, workspaceIds, presentation, calendarMode, null) }
+    override fun updateSavedView(id: String, changes: com.notivelo.core.SavedViewChanges): com.notivelo.core.SavedViewInfo = call { current().updateSavedView(id, changes) }
+    override fun deleteSavedView(id: String) = call { current().deleteSavedView(id) }
+    override fun bulkSetTasksAcross(ids: List<String>, changes: TaskChanges): com.notivelo.core.TaskBulkOutcome = call { current().bulkSetTasksAcross(ids, changes) }
+    override fun bulkTasksAcross(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskBulkOutcome = call { current().bulkTasksAcross(ids, action) }
+    override fun listenSavedViews(onChange: (() -> Unit)?) {
+        val c = core ?: return
+        c.setSavedViewsListener(onChange?.let { f -> object : com.notivelo.core.SavedViewsListener { override fun onSavedViewsChanged() = f() } })
+    }
+    override fun startServerEvents() { core?.startServerEvents() }
+    override fun stopServerEvents() { core?.stopServerEvents() }
     override fun taskReminders(taskId: String): List<com.notivelo.core.TaskReminder> = call { current().taskReminders(taskId) }
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
     override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }

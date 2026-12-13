@@ -43,6 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.notivelo.app.ui.tablet.Menu
 import com.notivelo.app.ui.tablet.MenuRow
 import com.notivelo.app.data.AppState
@@ -68,12 +70,16 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.Task
 import java.time.ZoneId
 
-/** The buckets for the state's tasks, as of the screen's "today". */
+/**
+ * The buckets for the state's tasks, as of the screen's "today": the selected workspaces' tasks (the Tasks panel's counts follow the
+ * workspace filter; the app-wide badge counts every workspace).
+ */
 @Composable
 fun rememberBuckets(state: AppState): TaskBuckets {
     val today = LocalToday.current
-    return remember(state.tasks, state.user, today) {
-        TaskBuckets(state.tasks, state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
+    return remember(state.tasks, state.user, today, state.taskWorkspaces) {
+        val chips = state.taskWorkspaces
+        TaskBuckets(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
     }
 }
 
@@ -82,6 +88,14 @@ fun rememberBuckets(state: AppState): TaskBuckets {
 @Composable
 fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier, onNotYet: (String) -> Unit) {
     val p = pal()
+    // Calendar inside Tasks: the same view (base, workspaces, filters, search) on a month or week grid.
+    if (state.tasksCalendar) {
+        com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone, modifier) {
+            TasksHead(state, actions, phone)
+            if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
+        }
+        return
+    }
     val list = state.taskList
     val buckets = rememberBuckets(state)
     val ctx = taskContext(state)
@@ -122,12 +136,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             .verticalScroll(rememberScrollState())
             .padding(top = if (phone) 20.dp else 42.dp, start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 40.dp, bottom = if (phone) 96.dp else 120.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.weight(1f).height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
-            TasksMoreMenu(state, actions)
-        }
-        WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
-        WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
+        TasksHead(state, actions, phone)
         if (list != TaskList.All) {
             if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
         }
@@ -189,6 +198,97 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
         }
     }
     BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter), visible)
+    }
+}
+
+/**
+ * The Tasks header: the title (the view's name), the List | Calendar toggle and ⋯; the subtitle; the workspace chips; and, for a saved
+ * view whose workspaces were all deleted, "Pick workspaces".
+ */
+@Composable
+internal fun TasksHead(state: AppState, actions: ShellActions, phone: Boolean) {
+    val p = pal()
+    val list = state.taskList
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.weight(1f).height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
+        PresentationToggle(state.tasksCalendar) { actions.showTasksAs(it) }
+        TasksMoreMenu(state, actions)
+    }
+    WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
+    WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
+    state.currentView()?.takeIf { it.scopeGone }?.let { v -> ScopeGoneBanner(state, actions, v, Modifier.padding(top = 12.dp)) }
+}
+
+/** List | Calendar (`PresentationToggle.tsx`: ListChecks and CalendarDays icons) in the Tasks top bar. */
+@Composable
+internal fun PresentationToggle(calendar: Boolean, onPick: (Boolean) -> Unit) {
+    val p = pal()
+    val list = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_presentation_list)
+    val cal = androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_presentation_calendar)
+    Row(
+        Modifier.padding(end = 4.dp).background(p.bgHover, RoundedCornerShape(8.dp)).padding(2.dp).testTag("tasks-presentation"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for ((on, icon, label) in listOf(Triple(false, Ic.listChecks, list), Triple(true, Ic.calendarDays, cal))) {
+            val active = on == calendar
+            Box(
+                Modifier.size(36.dp, 30.dp)
+                    .then(if (active) Modifier.shadow(1.dp, RoundedCornerShape(6.dp), clip = false, ambientColor = p.shadow, spotColor = p.shadow) else Modifier)
+                    .background(if (active) p.bgElevated else Color.Transparent, RoundedCornerShape(6.dp))
+                    .tappable { onPick(on) }
+                    .semantics { contentDescription = label }
+                    .testTag(if (on) "show-calendar" else "show-list"),
+                contentAlignment = Alignment.Center,
+            ) { LIcon(icon, 16.dp, if (active) p.text else p.textMuted) }
+        }
+    }
+}
+
+/** A saved view whose workspaces were all deleted: kept, and it asks for new ones (the view's owner). */
+@Composable
+private fun ScopeGoneBanner(state: AppState, actions: ShellActions, v: com.notivelo.core.SavedViewInfo, modifier: Modifier) {
+    val p = pal()
+    var picking by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier.fillMaxWidth().background(p.bgSubtle, shape).border(1.dp, p.border, shape).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        LIcon(Ic.info, 15.dp, p.text2)
+        WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.android_tasks_scopeGone), 13.5f, p.text2, Modifier.weight(1f), lineHeight = 1.4f, maxLines = 3)
+        if (v.canEdit) {
+            Box(Modifier.height(30.dp).background(p.accent, RoundedCornerShape(7.dp)).tappable { picking = true }.padding(horizontal = 10.dp).testTag("pick-workspaces"), contentAlignment = Alignment.Center) {
+                WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.android_tasks_pickWorkspaces), 13f, Color.White, weight = 600, lineHeight = 1f)
+            }
+        }
+    }
+    if (picking) PickWorkspacesDialog(state, onSave = { ids -> picking = false; actions.pickViewWorkspaces(v.id, ids) }) { picking = false }
+}
+
+/** Ticks for each workspace (none ticked: all of them). */
+@Composable
+internal fun PickWorkspacesDialog(state: AppState, onSave: (Set<String>) -> Unit, onDismiss: () -> Unit) {
+    val p = pal()
+    var picked by remember { mutableStateOf(state.taskWorkspaces) }
+    PickerDialog(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.android_tasks_pickWorkspaces), onDismiss) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (w in state.workspaces) {
+                val on = w.id in picked
+                Row(Modifier.fillMaxWidth().tappable { picked = if (on) picked - w.id else picked + w.id }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val box = RoundedCornerShape(4.dp)
+                    Box(Modifier.size(18.dp).background(if (on) p.accentSolid else Color.Transparent, box).border(1.dp, if (on) p.accentSolid else p.borderStrong, box), contentAlignment = Alignment.Center) {
+                        if (on) LIcon(Ic.check, 13.dp, p.textOnAccent)
+                    }
+                    WText(w.name, 14f, p.text, lineHeight = 1.3f)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.weight(1f))
+                PickerButton("Cancel", false, onClick = onDismiss)
+                PickerButton("Save", true) { onSave(picked) }
+            }
+        }
     }
 }
 

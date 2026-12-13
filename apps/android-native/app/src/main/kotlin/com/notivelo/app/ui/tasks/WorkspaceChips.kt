@@ -29,7 +29,7 @@ import com.notivelo.app.ui.tappable
 fun WorkspaceChips(state: AppState, on: Set<String>, modifier: Modifier = Modifier, onChange: (Set<String>) -> Unit) {
     if (state.workspaces.size < 2) return
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        WsChip("All workspaces", on.isEmpty()) { onChange(emptySet()) }
+        WsChip(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_workspaces_all), on.isEmpty()) { onChange(emptySet()) }
         for (w in state.workspaces) {
             val active = w.id in on
             WsChip(w.name, active) {

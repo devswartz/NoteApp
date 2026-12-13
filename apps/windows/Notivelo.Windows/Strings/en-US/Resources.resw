@@ -15,6 +15,9 @@
   <data name="about_thirdPartyNoText" xml:space="preserve"><value>No licence file in the package; licence: {0}.</value></data>
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
+  <data name="android_tasks_pickWorkspaces" xml:space="preserve"><value>Pick workspaces</value></data>
+  <data name="android_tasks_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces.</value></data>
+  <data name="android_tasks_shareIn" xml:space="preserve"><value>Share in {0}</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
   <data name="ax_checklistItem" xml:space="preserve"><value>Checklist item</value></data>
@@ -291,6 +294,10 @@
   <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
   <data name="tasks_addTask" xml:space="preserve"><value>Add task</value></data>
   <data name="tasks_assignee" xml:space="preserve"><value>Assignee</value></data>
+  <data name="tasks_bulk_notMember" xml:space="preserve"><value>Not in {0}</value></data>
+  <data name="tasks_bulk_skippedViewOnly" xml:space="preserve"><value>{0} not changed: view only</value></data>
+  <data name="tasks_bulk_teamMissing" xml:space="preserve"><value>{0} skipped: no team named {1} in their workspace</value></data>
+  <data name="tasks_calendar_undated" xml:space="preserve"><value>No date</value></data>
   <data name="tasks_completed" xml:space="preserve"><value>Completed</value></data>
   <data name="tasks_countOf" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="tasks_foldGroup" xml:space="preserve"><value>Fold group</value></data>
@@ -300,6 +307,10 @@
   <data name="tasks_modified" xml:space="preserve"><value>modified</value></data>
   <data name="tasks_nothingCompleted" xml:space="preserve"><value>Nothing completed yet.</value></data>
   <data name="tasks_nothingScheduled" xml:space="preserve"><value>Nothing scheduled</value></data>
+  <data name="tasks_presentation_calendar" xml:space="preserve"><value>Calendar</value></data>
+  <data name="tasks_presentation_list" xml:space="preserve"><value>List</value></data>
+  <data name="tasks_presentation_toggle" xml:space="preserve"><value>Show as</value></data>
+  <data name="tasks_quickAdd_workspace" xml:space="preserve"><value>Add to</value></data>
   <data name="tasks_removeFilter" xml:space="preserve"><value>Remove {0} filter</value></data>
   <data name="tasks_reorder" xml:space="preserve"><value>Reorder</value></data>
   <data name="tasks_reorderGrip" xml:space="preserve"><value>Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</value></data>
@@ -310,7 +321,13 @@
   <data name="tasks_showGroup" xml:space="preserve"><value>Show group</value></data>
   <data name="tasks_upcomingEmpty" xml:space="preserve"><value>Your tasks due from tomorrow through the next two weeks show here.</value></data>
   <data name="tasks_viewSaved" xml:space="preserve"><value>View saved</value></data>
+  <data name="tasks_views_mine" xml:space="preserve"><value>My views</value></data>
+  <data name="tasks_views_shareNarrows" xml:space="preserve"><value>Sharing limits this view to {0}.</value></data>
+  <data name="tasks_views_sharedIn" xml:space="preserve"><value>Shared in {0}</value></data>
   <data name="tasks_weekStrip" xml:space="preserve"><value>Tasks per day, the next {0} days</value></data>
+  <data name="tasks_workspaces_all" xml:space="preserve"><value>All workspaces</value></data>
+  <data name="tasks_workspaces_label" xml:space="preserve"><value>Show tasks from</value></data>
+  <data name="tasks_workspaces_some" xml:space="preserve"><value>{0} workspaces</value></data>
   <data name="trash_dayLeft" xml:space="preserve"><value>1 day left</value></data>
   <data name="trash_daysLeft" xml:space="preserve"><value>{0} days left</value></data>
   <data name="trash_description" xml:space="preserve"><value>Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</value></data>

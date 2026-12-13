@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
+import com.notivelo.app.data.asUser
 import com.notivelo.app.look.Ic
 import com.notivelo.app.look.LIcon
 import com.notivelo.app.look.WText
@@ -114,9 +115,9 @@ fun TaskSelectBar(
             SelectBarButton(Ic.userRound, "Assign", phone) { open = "assign" }
             Menu(open == "assign", close) {
                 val ws = list.map { it.workspaceId }.distinct().singleOrNull()
-                AssigneeMenuRows(state, null, ws) { who ->
-                    run { actions.bulkUpdateIds(ids, if (who == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = who), "Reassigned") }
-                }
+                val assign = { who: String? -> run { actions.bulkUpdateIds(ids, if (who == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = who), "Reassigned") } }
+                // Tasks of several workspaces: the people of those workspaces; someone not in all of them is shown disabled, "Not in X".
+                if (ws != null || state.membersBy.isEmpty()) AssigneeMenuRows(state, null, ws, assign) else BulkAssignRows(state, list, assign)
             }
         }
         if (!phone) {
@@ -198,4 +199,22 @@ internal fun SelectBarButton(icon: Int, label: String, iconOnly: Boolean, danger
         LIcon(icon, 15.dp, color)
         if (!iconOnly) WText(label, 13f, color, weight = 500, lineHeight = 1f)
     }
+}
+
+/** Bulk Assign across workspaces (§4): everyone of the picked tasks' workspaces; a person missing from one of them is disabled. */
+@Composable
+internal fun BulkAssignRows(state: AppState, tasks: List<com.notivelo.core.Task>, onPick: (String?) -> Unit) {
+    val p = pal()
+    val choices = remember(tasks, state.membersBy, state.workspaces) { com.notivelo.app.data.TasksAcross.assignChoices(tasks, state.membersBy, state.workspaces) }
+    for (c in choices) {
+        val user = state.membersBy.values.flatten().firstOrNull { it.id == c.id }
+        androidx.compose.material3.DropdownMenuItem(
+            text = { WText(c.name + if (c.id == state.user?.id) " (you)" else "", 14f, if (c.notIn != null) p.textMuted else p.text) },
+            onClick = { if (c.notIn == null) onPick(c.id) },
+            enabled = c.notIn == null,
+            leadingIcon = { if (user != null) com.notivelo.app.ui.Avatar(user.asUser(), 18.dp) else LIcon(Ic.userRound, 15.dp, p.textMuted) },
+            trailingIcon = c.notIn?.let { ws -> { WText(androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.tasks_bulk_notMember, ws), 12f, p.textMuted, lineHeight = 1f) } },
+        )
+    }
+    MenuRow("Unassigned", false, leading = { LIcon(Ic.userRound, 15.dp, p.textMuted) }) { onPick(null) }
 }

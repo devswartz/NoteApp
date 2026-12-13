@@ -96,6 +96,8 @@ data class AppState(
     val notebookWs: Map<String, String> = emptyMap(),
     /** Where new standalone tasks and notebooks land when nothing else decides. */
     val defaultWorkspaceId: String? = null,
+    /** The workspace quick add put a task in last (it starts there next time when several are selected). */
+    val lastQuickAddWs: String? = null,
     /** The task views' workspace chips (empty: all workspaces). */
     val taskWorkspaces: Set<String> = emptySet(),
     /** The search palette's workspace chips (empty: all workspaces). */
@@ -151,12 +153,13 @@ data class AppState(
     val settings: SettingsState? = null,
     /** The workspace's Members screen (people, invites), when open. */
     val membersScreen: MembersState? = null,
-    /** The Calendar view: month or week, the day shown, whose tasks, Status. */
+    /** Tasks shown as a calendar (the List | Calendar toggle in the Tasks top bar): month or week and the day shown in [calendar]. */
+    val tasksCalendar: Boolean = false,
     val calendar: CalendarState = CalendarState(),
     /** How the task views are filtered, sorted and grouped (kept while the app runs). */
     val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
-    /** Saved views of All tasks (own and shared), and the one All tasks was opened from. */
-    val savedViews: List<com.notivelo.core.TaskViewInfo> = emptyList(),
+    /** Saved views above workspaces (yours, and the shared ones of the selected workspaces), and the one All tasks was opened from. */
+    val savedViews: List<com.notivelo.core.SavedViewInfo> = emptyList(),
     val openViewId: String? = null,
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
     val selection: Set<String> = emptySet(),
@@ -213,10 +216,15 @@ data class AppState(
         return notebookId in t.onlyMe
     }
 
-    /** Where a new standalone task goes: the single workspace chip that is on, else the default workspace, else the focused one. */
+    /** The workspaces the Tasks screen shows (its filter, else all), in workspace order. */
+    val selectedWorkspaces: List<String> get() = TasksAcross.selected(taskWorkspaces, workspaces)
+
+    /** Where quick add may put a standalone task: the selected workspaces you can add to, starting on the only / last used / default one. */
+    val quickAddTargets: QuickAddTargets get() = TasksAcross.quickAddTargets(workspaces, taskWorkspaces, lastQuickAddWs, defaultWorkspaceId)
+
+    /** Where a new standalone task goes: quick add's starting workspace, else the focused one. */
     val newTaskWorkspaceId: String?
-        get() = taskWorkspaces.singleOrNull()?.takeIf { w -> workspaces.any { it.id == w } }
-            ?: defaultWorkspaceId?.takeIf { w -> workspaces.any { it.id == w } } ?: workspaceId ?: workspaces.firstOrNull()?.id
+        get() = quickAddTargets.defaultId ?: workspaceId?.takeIf { w -> workspaces.any { it.id == w } } ?: workspaces.firstOrNull()?.id
 
     /** Teams, tags and people of one workspace (pickers of a task offer its workspace's only). */
     fun teamsIn(ws: String?): List<TaskTeam> = ws?.let { teamsBy[it] } ?: teams
@@ -406,16 +414,21 @@ interface ShellActions {
     /** Profile: save the name and avatar colour. */
     fun saveProfile(name: String, color: String) {}
 
-    /** The Calendar tab / rail button, and the calendar's day, mode and filters. */
-    fun goCalendar() {}
+    /** Tasks as a list or a calendar (the top bar's toggle, palette G C); the calendar's day and week / month. */
+    fun showTasksAs(calendar: Boolean) {}
+    fun toggleTasksCalendar() {}
     fun setCalendar(calendar: CalendarState) {}
 
     /** The task views' filters, sort and group. */
     fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {}
 
-    /** Saved views: open one in All tasks, save the current filters as a new one, overwrite one with them, delete one. */
+    /**
+     * Saved views: open one in All tasks, save what is on screen (filters, workspaces, list or calendar) as a new one ([shareIn]: share it
+     * in that workspace), overwrite one with it, delete one; [pickViewWorkspaces]: a view whose workspaces are gone gets new ones.
+     */
     fun openSavedView(id: String) {}
-    fun saveView(name: String, shared: Boolean) {}
+    fun saveView(name: String, shareIn: String?) {}
+    fun pickViewWorkspaces(id: String, workspaceIds: Set<String>) {}
     fun updateSavedView(id: String) {}
     fun deleteSavedView(id: String) {}
 

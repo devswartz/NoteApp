@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.notivelo.app.ui.tasks.canEditTask
 
 /** Typing in the search palette waits this long before asking the core. */
 const val SEARCH_DEBOUNCE_MS = 200L
@@ -114,13 +115,10 @@ class AppViewModel(
         viewModelScope.launch {
             _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
         }
-        // The focused workspace follows what is open: remembered for the next launch, its saved views read.
+        // The focused workspace follows what is open: remembered for the next launch. (Saved views are above workspaces.)
         viewModelScope.launch {
             _state.map { it.workspaceId }.distinctUntilChanged().drop(1).collect { ws ->
-                if (ws != null && _state.value.phase == Phase.SignedIn) {
-                    store.workspaceId = ws
-                    loadSavedViews(ws)
-                }
+                if (ws != null && _state.value.phase == Phase.SignedIn) store.workspaceId = ws
             }
         }
         // Where you are, kept on this device for the next launch (NavMemory), once the last place has been put back.
@@ -221,6 +219,13 @@ class AppViewModel(
     override fun signOut() {
         viewModelScope.launch {
             try {
+                blocking {
+                    backend.listenSavedViews(null)
+                    backend.stopServerEvents()
+                }
+            } catch (e: Exception) {
+            }
+            try {
                 blocking { backend.signOut() }
             } catch (e: Exception) {
                 // Signed out here either way.
@@ -303,6 +308,7 @@ class AppViewModel(
             it.copy(phase = Phase.SignedIn, signingIn = false, error = null, user = signedIn.user)
         }
         loadNavMemory(signedIn.user.id)
+        listenForViews()
         loadWorkspaces()
         auth.flushReports()
         extras.loadShared()
@@ -399,7 +405,7 @@ class AppViewModel(
         }
         loadTasks(emptyList())
         for (w in _state.value.workspaces) loadLookups(w.id)
-        _state.value.workspaceId?.let { loadSavedViews(it) }
+        loadSavedViews()
     }
 
     /** The combined tree (stored or from the server): the default workspace and each workspace's tree. */
@@ -579,6 +585,7 @@ class AppViewModel(
     private fun loadNavMemory(userId: String?) {
         if (navLoaded) return
         navLoaded = true
+        store.lastQuickAddWs?.let { w -> _state.update { it.copy(lastQuickAddWs = w) } }
         val m = NavMemory.decode(store.navMemory)
         if (m == null || (userId != null && m.user != null && m.user != userId)) {
             navReady = true
@@ -682,9 +689,16 @@ class AppViewModel(
 
     // Calendar
 
-    override fun goCalendar() {
-        _state.update { it.copy(tab = Tab.Calendar, settings = null, membersScreen = null) }
-        refreshTasks()
+    override fun toggleTasksCalendar() {
+        val s = _state.value
+        showTasksAs(!(s.tab == Tab.Tasks && s.tasksCalendar))
+    }
+
+    /** List or calendar: part of the Tasks view (a saved view remembers it). Opens Tasks when elsewhere. */
+    override fun showTasksAs(calendar: Boolean) {
+        val wasTasks = _state.value.tab == Tab.Tasks
+        _state.update { it.copy(tab = Tab.Tasks, tasksCalendar = calendar, settings = null, membersScreen = null, selection = emptySet(), taskSelectMode = false) }
+        if (!wasTasks) refreshTasks()
     }
 
     override fun setCalendar(calendar: CalendarState) {
@@ -723,10 +737,41 @@ class AppViewModel(
     override fun bulkUpdateIds(ids: List<String>, changes: TaskChanges, label: String) {
         val s = _state.value
         if (ids.isEmpty()) return
+        // Across workspaces (the core's bulk_set_tasks_across): one call, the edit right per task's own workspace, skips reported.
+        // Tasks you can't edit are left out here too, so nothing is shown changed that the server will refuse.
+        val (editable, viewOnly) = TasksAcross.partition(ids) { id -> s.tasks.firstOrNull { it.id == id }?.let { s.canEditTask(it) } ?: false }
+        if (editable.isEmpty()) {
+            _state.update { it.copy(selection = emptySet(), notice = BulkText.skipped(BulkSkips(viewOnly = viewOnly), null)) }
+            return
+        }
+        viewModelScope.launch {
+            val outcome = try {
+                blocking { backend.bulkSetTasksAcross(editable, changes) }
+            } catch (e: BackendError) {
+                if (e is BackendError.SignedOut) return@launch
+                _state.update { it.copy(selection = emptySet(), notice = e.message?.takeIf { m -> m.isNotBlank() } ?: "Could not change the tasks.") }
+                return@launch
+            }
+            if (outcome == null) {
+                bulkTaskByTask(editable, changes, label, viewOnly)
+                return@launch
+            }
+            val skips = TasksAcross.skips(outcome).let { it.copy(viewOnly = it.viewOnly + viewOnly) }
+            val changed = editable.size - outcome.skipped.size
+            val fresh = outcome.result.tasks.associateBy { it.id }
+            _state.update { st -> st.copy(selection = emptySet(), tasks = st.tasks.map { t -> fresh[t.id] ?: t }) }
+            if (changed > 0) sayTask(BulkText.done(label, changed, skips, null), outcome.result.undo) else sayTask(BulkText.skipped(skips, null), null)
+            refreshTasks()
+        }
+    }
+
+    /** Older servers and the look scenes: each task written on its own (one Undo of the reversed changes). */
+    private fun bulkTaskByTask(ids: List<String>, changes: TaskChanges, label: String, viewOnly: Int) {
+        val s = _state.value
         taskUndo = null
         boxUndo = null
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
-        _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
+        _state.update { it.copy(selection = emptySet(), undoLabel = BulkText.done(label, ids.size, BulkSkips(viewOnly = viewOnly), null)) }
         for (id in ids) updateTask(id, changes)
     }
 
@@ -818,6 +863,8 @@ class AppViewModel(
         val ws = pageId?.let { s.workspaceOfPage(it) } ?: extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
+        // The group's values (team, tags by name; the assignee if a member there) carry over into the target workspace.
+        val extras = extras.inWorkspace(ws, s)
         val team = extras.teamId.takeIf { extras.audience == com.notivelo.core.TaskAudience.TEAM }
         val audience = if (extras.audience == com.notivelo.core.TaskAudience.TEAM && team == null) com.notivelo.core.TaskAudience.PRIVATE else extras.audience
         viewModelScope.launch {
@@ -828,8 +875,10 @@ class AppViewModel(
                     blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
                 }
                 // "Add another" (Ctrl+Enter) keeps the dialog open for the next one.
+                if (pageId == null) store.lastQuickAddWs = ws
                 _state.update {
                     it.copy(
+                        lastQuickAddWs = if (pageId == null) ws else it.lastQuickAddWs,
                         quickAdd = if (another) it.quickAdd else null,
                         taskInfo = if (pageId != null) it.taskInfo else it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience)),
                     )
@@ -902,12 +951,28 @@ class AppViewModel(
         }
     }
 
-    // Saved views
+    // Saved views above workspaces (core saved_views; docs/rewrite/tasks-workspaces-calendar.md): every personal view and every shared
+    // view are read once (empty ids = all workspaces); the lists show a shared view only while its workspace is in the filter.
 
-    private suspend fun loadSavedViews(ws: String) {
+    /** The core tells us when views changed elsewhere (the events socket); then they are read again. */
+    private suspend fun listenForViews() {
         try {
-            val views = blocking { backend.taskViews(ws) }.sortedBy { it.position }
-            _state.update { if (it.workspaceId == ws) it.copy(savedViews = views) else it }
+            blocking {
+                backend.listenSavedViews { viewModelScope.launch { loadSavedViews() } }
+                backend.startServerEvents()
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private suspend fun loadSavedViews() {
+        if (_state.value.savedViews.isEmpty()) {
+            val stored = try { blocking { backend.cachedSavedViews(emptyList()) } } catch (e: Exception) { null }
+            if (stored != null) _state.update { it.copy(savedViews = stored.sortedBy { v -> v.position }) }
+        }
+        try {
+            val views = blocking { backend.savedViews(emptyList()) }.sortedBy { it.position }
+            _state.update { it.copy(savedViews = views) }
         } catch (e: BackendError) {
         }
     }
@@ -915,20 +980,42 @@ class AppViewModel(
     override fun openSavedView(id: String) {
         val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
         _state.update {
-            it.copy(tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null,
-                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView))
+            // A view opens with its workspaces (a view whose workspaces are gone keeps the chips; the screen asks to pick again),
+            // as a list or a calendar (week or month).
+            val scope = TasksAcross.filterOf(v, it.workspaces)
+            it.copy(
+                tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null, selection = emptySet(),
+                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView),
+                taskWorkspaces = scope ?: it.taskWorkspaces,
+                tasksCalendar = v.presentation == com.notivelo.core.SavedViewPresentation.CALENDAR,
+                calendar = if (v.presentation == com.notivelo.core.SavedViewPresentation.CALENDAR) it.calendar.copy(mode = with(TasksAcross) { v.calendarMode.toMode() }) else it.calendar,
+            )
         }
     }
 
-    override fun saveView(name: String, shared: Boolean) {
+    private fun presentationOf(s: AppState) =
+        if (s.tasksCalendar) com.notivelo.core.SavedViewPresentation.CALENDAR else com.notivelo.core.SavedViewPresentation.LIST
+
+    private fun modeOf(s: AppState) = if (s.tasksCalendar) with(TasksAcross) { s.calendar.mode.toSaved() } else null
+
+    override fun saveView(name: String, shareIn: String?) {
         val s = _state.value
-        val ws = s.workspaceId ?: return
         if (name.isBlank()) return
         val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        val scope = TasksAcross.scopeOf(s.taskWorkspaces, s.workspaces)
         viewModelScope.launch {
             try {
-                val made = blocking { backend.createTaskView(ws, name.trim().take(60), query, shared) }
-                _state.update { if (it.workspaceId == ws) it.copy(savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, taskList = TaskList.All) else it }
+                var made = blocking { backend.createSavedView(name.trim().take(60), query, scope, presentationOf(s), modeOf(s)) }
+                if (shareIn != null) {
+                    made = blocking { backend.updateSavedView(made.id, com.notivelo.core.SavedViewChanges(shareInWorkspace = shareIn)) }
+                }
+                val view = made
+                _state.update {
+                    it.copy(
+                        savedViews = it.savedViews.filter { v -> v.id != view.id } + view, openViewId = view.id, tab = Tab.Tasks, taskList = TaskList.All,
+                        taskWorkspaces = TasksAcross.filterOf(view, it.workspaces) ?: it.taskWorkspaces,
+                    )
+                }
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not save the view.") }
             }
@@ -936,13 +1023,34 @@ class AppViewModel(
     }
 
     override fun updateSavedView(id: String) {
-        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(_state.value.taskView)
+        val s = _state.value
+        val v = s.savedViews.firstOrNull { it.id == id } ?: return
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        // What is on screen: the query, the workspaces (personal views only; a shared one's is its workspace), list or calendar.
+        val changes = com.notivelo.core.SavedViewChanges(
+            queryJson = query,
+            workspaceIds = if (v.sharedWorkspaceId == null) TasksAcross.scopeOf(s.taskWorkspaces, s.workspaces) else null,
+            presentation = presentationOf(s),
+            calendarMode = modeOf(s),
+            clearCalendarMode = !s.tasksCalendar && v.calendarMode != null,
+        )
+        writeView(id, changes, "Could not update the view.")
+    }
+
+    override fun pickViewWorkspaces(id: String, workspaceIds: Set<String>) {
+        val s = _state.value
+        val scope = TasksAcross.scopeOf(workspaceIds, s.workspaces)
+        _state.update { it.copy(taskWorkspaces = workspaceIds.filter { w -> it.workspaces.any { x -> x.id == w } }.toSet().takeIf { scope.isNotEmpty() } ?: emptySet()) }
+        writeView(id, com.notivelo.core.SavedViewChanges(workspaceIds = scope), "Could not update the view.")
+    }
+
+    private fun writeView(id: String, changes: com.notivelo.core.SavedViewChanges, failure: String) {
         viewModelScope.launch {
             try {
-                val saved = blocking { backend.updateTaskViewQuery(id, query) }
+                val saved = blocking { backend.updateSavedView(id, changes) }
                 _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
             } catch (e: BackendError) {
-                _state.update { it.copy(notice = "Could not update the view.") }
+                _state.update { it.copy(notice = failure) }
             }
         }
     }
@@ -950,7 +1058,7 @@ class AppViewModel(
     override fun saveViewOrder(id: String, order: List<String>) {
         val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
         val kept = order.take(com.notivelo.app.ui.tasks.ManualOrder.MAX)
-        // The stored query with sort "manual" and the order; every other field (base, layout, showCompleted, unknown ones) kept.
+        // The stored query with sort "manual" and the order; every other field (base, showCompleted, unknown ones) kept.
         val query = com.notivelo.app.ui.tasks.ViewQuery.withOrder(v.queryJson, kept) ?: return
         _state.update { st ->
             st.copy(
@@ -959,14 +1067,7 @@ class AppViewModel(
                 taskView = st.taskView.copy(sort = com.notivelo.app.ui.tasks.TaskSort.Manual, order = kept),
             )
         }
-        viewModelScope.launch {
-            try {
-                val saved = blocking { backend.updateTaskViewQuery(id, query) }
-                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
-            } catch (e: BackendError) {
-                _state.update { it.copy(notice = "Could not save the order.") }
-            }
-        }
+        writeView(id, com.notivelo.core.SavedViewChanges(queryJson = query), "Could not save the order.")
     }
 
     override fun deleteSavedView(id: String) {
@@ -975,7 +1076,7 @@ class AppViewModel(
         _state.update { st -> st.copy(savedViews = st.savedViews.filter { it.id != id }, openViewId = if (st.openViewId == id) null else st.openViewId) }
         viewModelScope.launch {
             try {
-                blocking { backend.deleteTaskView(id) }
+                blocking { backend.deleteSavedView(id) }
             } catch (e: BackendError) {
                 _state.update { it.copy(savedViews = before, notice = "Could not delete the view.") }
             }

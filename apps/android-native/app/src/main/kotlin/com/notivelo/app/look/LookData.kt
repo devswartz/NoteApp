@@ -264,8 +264,8 @@ object LookData {
             // A row's due chip tapped: the date menu in place (drawn under the row for the shot).
             "tasks-due-menu" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null, taskMenu = "t-review" to "due")
             "tasks-undo" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, undoLabel = "Task completed") }, mode, sidebar = null)
-            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar) }, mode, sidebar = null)
-            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
+            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, tasksCalendar = true) }, mode, sidebar = null)
+            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, tasksCalendar = true, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
             "empty-tasks-today" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null)
             "empty-tasks-all" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.All) }, mode, sidebar = null)
             "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)

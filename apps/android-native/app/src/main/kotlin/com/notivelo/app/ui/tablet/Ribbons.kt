@@ -66,8 +66,8 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
     if (shellUi.ribbonCollapsed) {
         val strip = when {
             state.settings != null -> "Navigate"
+            state.tab == Tab.Tasks && state.tasksCalendar -> "New · Show · Calendar · Organise · Filter · Views · Print"
             state.tab == Tab.Tasks -> "New · Show · Organise · Filter · Views · Print"
-            state.tab == Tab.Calendar -> "New · Navigate · View · Filter"
             onPage -> "Text · Lists · Insert · Page · View"
             else -> "New · Import"
         }
@@ -86,7 +86,6 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
         when {
             state.settings != null -> RbButton(Ic.arrowLeft, m) { actions.closeSettings() }
             state.tab == Tab.Tasks -> TasksRibbon(m, state, actions, onNotYet)
-            state.tab == Tab.Calendar -> CalendarRibbon(m, state, actions, onNotYet)
             onPage -> NoteRibbon(m, state, actions, onNotYet)
             else -> NotesRibbon(m, index, state, onNotYet)
         }
@@ -215,6 +214,14 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     RbButton(Ic.inbox, m, pressed = list == TaskList.My) { actions.selectTaskList(TaskList.My) }
     RbButton(Ic.listChecks, m, pressed = list == TaskList.All) { actions.selectTaskList(TaskList.All) }
     RbSeparator(m)
+    // Calendar inside Tasks: the List | Calendar toggle, then (shown as a calendar) Today, Previous, Next and Week | Month.
+    RbButton(Ic.listChecks, m, pressed = !state.tasksCalendar) { actions.showTasksAs(false) }
+    RbButton(Ic.calendarDays, m, pressed = state.tasksCalendar) { actions.showTasksAs(true) }
+    if (state.tasksCalendar) {
+        RbSeparator(m)
+        CalendarGroup(m, state, actions)
+    }
+    RbSeparator(m)
     com.notivelo.app.ui.tasks.TaskRibbonFilters(
         state, actions,
         button = { icon, enabled, pressed, caret, onClick -> RbButton(icon, m, enabled = enabled, pressed = pressed, caret = caret, onClick = onClick) },
@@ -227,23 +234,17 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     RbButton(Ic.printer, m) { printTasks() }
 }
 
-/** The Calendar ribbon (SectionRibbons.tsx): New task | Today, Previous, Next | Week, Month | Mine, Everyone, Tags, Team. */
+/** The Tasks ribbon's calendar group (the web's CalendarRibbon, now inside Tasks): Today, Previous, Next | Week, Month. */
 @Composable
-private fun CalendarRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun CalendarGroup(m: RibbonMetrics, state: AppState, actions: ShellActions) {
     val cal = state.calendar
     val today = com.notivelo.app.ui.LocalToday.current
     val cursor = com.notivelo.app.data.CalendarGrid.parse(cal.cursor, today)
     val show = { d: java.time.LocalDate -> actions.setCalendar(cal.copy(cursor = com.notivelo.app.data.CalendarGrid.cursorFor(d, today))) }
-    RbButton(Ic.plus, m) { actions.newTask() }
-    RbSeparator(m)
-    RbButton(Ic.calendarDays, m, enabled = cursor != today) { show(today) }
+    RbButton(Ic.calendarClock, m, enabled = cursor != today) { show(today) }
     RbButton(Ic.chevronLeft, m) { show(com.notivelo.app.data.CalendarGrid.step(cursor, cal.mode, -1)) }
     RbButton(Ic.chevronRight, m) { show(com.notivelo.app.data.CalendarGrid.step(cursor, cal.mode, 1)) }
     RbSeparator(m)
     RbButton(Ic.calendarRange, m, pressed = cal.mode == com.notivelo.app.data.CalendarMode.Week) { actions.setCalendar(cal.copy(mode = com.notivelo.app.data.CalendarMode.Week)) }
     RbButton(Ic.calendarDays, m, pressed = cal.mode == com.notivelo.app.data.CalendarMode.Month) { actions.setCalendar(cal.copy(mode = com.notivelo.app.data.CalendarMode.Month)) }
-    RbSeparator(m)
-    RbButton(Ic.user, m, pressed = !cal.everyone) { actions.setCalendar(cal.copy(everyone = false)) }
-    RbButton(Ic.users, m, pressed = cal.everyone) { actions.setCalendar(cal.copy(everyone = true)) }
-    com.notivelo.app.ui.calendar.CalendarFilterButtons(state, actions) { icon, active, caret, onClick -> RbButton(icon, m, pressed = active, caret = caret, onClick = onClick) }
 }

@@ -188,9 +188,16 @@ data class TaskView(
         val today = ctx.today.toString()
         val weekEnd = ctx.today.plusDays(7).toString()
         val query = if (includeSearch) q.trim().lowercase() else ""
+        // Tags and teams match by name across the selected workspaces (§4): a stored id stands for every id of that name; a team
+        // with the same name in two workspaces matches its own subteams in each.
+        val teamNames = ctx.teams.map { it.id to it.name }
         val scope = teams.filter { it != "none" }.associateWith { id ->
-            if (includeSubteams) setOf(id) + ctx.teams.filter { it.parentId == id }.map { it.id } else setOf(id)
+            val same = com.notivelo.app.data.TasksAcross.expandByName(listOf(id), teamNames)
+            if (includeSubteams) same + ctx.teams.filter { it.parentId != null && it.parentId in same }.map { it.id } else same
         }
+        val tagNames = ctx.tags.map { it.id to it.name }
+        val anyTags = if (tags.isEmpty()) tags else com.notivelo.app.data.TasksAcross.expandByName(tags, tagNames)
+        val noneTags = if (noTags.isEmpty()) noTags else com.notivelo.app.data.TasksAcross.expandByName(noTags, tagNames)
         val pageNotebook = HashMap<String, String>()
         val pageSections = HashMap<String, Set<String>>()
         val tree = ctx.tree
@@ -230,8 +237,8 @@ data class TaskView(
                 hit(FilterKind.Notebook, notebooks) { v -> t.pageId?.let { pageNotebook[it] } == v } &&
                 hit(FilterKind.Section, sections) { v -> t.pageId?.let { pageSections[it] }?.contains(v) == true } &&
                 (pages.isEmpty() || t.pageId in pages) &&
-                (tags.isEmpty() || t.tagIds.any { it in tags }) &&
-                (noTags.isEmpty() || t.tagIds.none { it in noTags }) &&
+                (anyTags.isEmpty() || t.tagIds.any { it in anyTags }) &&
+                (noneTags.isEmpty() || t.tagIds.none { it in noneTags }) &&
                 hit(FilterKind.Team, teams) { v ->
                     val team = ctx.details[t.id]?.teamId
                     if (v == "none") team == null else team != null && scope[v]?.contains(team) == true
@@ -271,9 +278,9 @@ data class TaskView(
             }
         }
         FilterKind.AssignedBy -> assignedBy.sorted().map { v -> if (v == "me") "Me" else ctx.members.firstOrNull { it.id == v }?.name ?: "Someone" }
-        FilterKind.Tags -> tags.mapNotNull { id -> ctx.tags.firstOrNull { it.id == id }?.name }.sorted()
-        FilterKind.NoTags -> noTags.mapNotNull { id -> ctx.tags.firstOrNull { it.id == id }?.name }.sorted()
-        FilterKind.Team -> teams.map { id -> if (id == "none") "No team" else ctx.teams.firstOrNull { it.id == id }?.let { TaskEdit.teamLabel(it, ctx.teams) } ?: "Team" }.sorted()
+        FilterKind.Tags -> tags.mapNotNull { id -> ctx.tags.firstOrNull { it.id == id }?.name }.distinctBy { it.trim().lowercase() }.sorted()
+        FilterKind.NoTags -> noTags.mapNotNull { id -> ctx.tags.firstOrNull { it.id == id }?.name }.distinctBy { it.trim().lowercase() }.sorted()
+        FilterKind.Team -> teams.map { id -> if (id == "none") "No team" else ctx.teams.firstOrNull { it.id == id }?.let { TaskEdit.teamLabel(it, ctx.teams) } ?: "Team" }.distinct().sorted()
         FilterKind.Priority -> priority.sorted().map { if (it == 4) "No priority" else "Priority $it" }
         FilterKind.Due -> listOf(due.label)
         FilterKind.Source -> source.sorted().map { if (it == "notes") "On pages" else "Standalone" }
@@ -335,9 +342,11 @@ data class TaskView(
                     }
                     TaskGrouping.Priority -> add(t.priority.toString(), if (t.priority.toInt() == 4) "No priority" else "Priority ${t.priority}", t)
                     TaskGrouping.Team -> {
+                        // By merged name (§4): the same team name in two workspaces is one group.
                         val id = ctx.details[t.id]?.teamId
-                        val i = teamOrder.indexOfFirst { it.id == id }
-                        if (id != null && i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t, team = id) else add("~", "No team", t)
+                        val own = teamOrder.firstOrNull { it.id == id }
+                        val i = if (own == null) -1 else teamOrder.indexOfFirst { com.notivelo.app.data.TasksAcross.nameKey(it.name) == com.notivelo.app.data.TasksAcross.nameKey(own.name) && it.parentId == null == (own.parentId == null) }
+                        if (id != null && i >= 0) add("t" + i.toString().padStart(5, '0'), TaskEdit.teamLabel(teamOrder[i], ctx.teams), t, team = teamOrder[i].id) else add("~", "No team", t)
                     }
                     TaskGrouping.Note -> {
                         val page = t.pageId?.let { id -> ctx.tree?.pages?.firstOrNull { it.id == id } }

@@ -11,6 +11,9 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="android_tasks_pickWorkspaces" formatted="false">Pick workspaces</string>
+    <string name="android_tasks_scopeGone" formatted="false">This view’s workspaces are gone. Pick workspaces.</string>
+    <string name="android_tasks_shareIn">Share in %1$s</string>
     <string name="appearance_pagesPanel" formatted="false">Show pages in a separate panel</string>
     <string name="appearance_pagesPanelDetail" formatted="false">Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</string>
     <string name="ax_checklistItem" formatted="false">Checklist item</string>
@@ -287,6 +290,10 @@
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
     <string name="tasks_addTask" formatted="false">Add task</string>
     <string name="tasks_assignee" formatted="false">Assignee</string>
+    <string name="tasks_bulk_notMember">Not in %1$s</string>
+    <string name="tasks_bulk_skippedViewOnly">%1$s not changed: view only</string>
+    <string name="tasks_bulk_teamMissing">%1$s skipped: no team named %2$s in their workspace</string>
+    <string name="tasks_calendar_undated" formatted="false">No date</string>
     <string name="tasks_completed" formatted="false">Completed</string>
     <string name="tasks_countOf">%1$s of %2$s</string>
     <string name="tasks_foldGroup" formatted="false">Fold group</string>
@@ -296,6 +303,10 @@
     <string name="tasks_modified" formatted="false">modified</string>
     <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
     <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_presentation_calendar" formatted="false">Calendar</string>
+    <string name="tasks_presentation_list" formatted="false">List</string>
+    <string name="tasks_presentation_toggle" formatted="false">Show as</string>
+    <string name="tasks_quickAdd_workspace" formatted="false">Add to</string>
     <string name="tasks_removeFilter">Remove %1$s filter</string>
     <string name="tasks_reorder" formatted="false">Reorder</string>
     <string name="tasks_reorderGrip" formatted="false">Drag to reorder, or click for Move up / Move down (Alt+↑/↓)</string>
@@ -306,7 +317,13 @@
     <string name="tasks_showGroup" formatted="false">Show group</string>
     <string name="tasks_upcomingEmpty" formatted="false">Your tasks due from tomorrow through the next two weeks show here.</string>
     <string name="tasks_viewSaved" formatted="false">View saved</string>
+    <string name="tasks_views_mine" formatted="false">My views</string>
+    <string name="tasks_views_shareNarrows">Sharing limits this view to %1$s.</string>
+    <string name="tasks_views_sharedIn">Shared in %1$s</string>
     <string name="tasks_weekStrip">Tasks per day, the next %1$s days</string>
+    <string name="tasks_workspaces_all" formatted="false">All workspaces</string>
+    <string name="tasks_workspaces_label" formatted="false">Show tasks from</string>
+    <string name="tasks_workspaces_some">%1$s workspaces</string>
     <string name="trash_dayLeft" formatted="false">1 day left</string>
     <string name="trash_daysLeft">%1$s days left</string>
     <string name="trash_description" formatted="false">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</string>
