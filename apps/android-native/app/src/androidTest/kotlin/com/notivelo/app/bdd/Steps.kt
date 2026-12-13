@@ -385,30 +385,32 @@ object Steps {
                 false
             } else now - since >= 300
         }
-        // One line at a time, each move waited for; a move that didn't land is tried again, an overshoot goes back.
-        fun caretLine(): Int? = w.state()["caret"]?.split(':')?.getOrNull(1)?.toIntOrNull()
-        for (attempt in 0 until 3 * line + 6) {
-            val cur = caretLine() ?: break
-            if (cur == line) break
-            // Down does not step onto an empty paragraph on the emulator (run 49120045657: the caret stayed at bx-blank:1:8), so the
-            // way down is End then Right (the next line's start), the way up is Home then Left.
-            if (cur < line) {
-                w.key(KeyEvent.KEYCODE_MOVE_END)
-                w.key(KeyEvent.KEYCODE_DPAD_RIGHT)
-            } else {
-                w.key(KeyEvent.KEYCODE_MOVE_HOME)
-                w.key(KeyEvent.KEYCODE_DPAD_LEFT)
-            }
+        // Moves in rounds, each judged on a caret that has stopped moving (300 ms the same): the emulator's editor sometimes
+        // doesn't take Down onto an empty paragraph (run 49120045657: stuck at bx-blank:1:8) and sometimes moved one line too far
+        // (run 49132335762: bx-blank:3:0). Down = End then Right, up = Home then Left, then Home on the right line.
+        fun settled(): String? {
+            var seen: String? = null
+            var t0 = 0L
             try {
-                w.waitUntil("the caret to leave line $cur", timeoutMs = 1500) { caretLine() != cur }
+                w.waitUntil("the caret to stop moving", timeoutMs = 3000) {
+                    val c = w.state()["caret"]
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (c != seen) { seen = c; t0 = now; false } else now - t0 >= 300
+                }
             } catch (_: BddTimeout) {
             }
+            return seen
         }
-        w.key(KeyEvent.KEYCODE_MOVE_HOME)
-        try {
-            w.waitUntil("the caret at the start of line $line", timeoutMs = 2000) { w.state()["caret"]?.endsWith(":$line:0") == true }
-        } catch (_: BddTimeout) {
-            w.key(KeyEvent.KEYCODE_MOVE_HOME)
+        for (round in 0 until 3 * line + 6) {
+            val parts = settled()?.split(':') ?: break
+            val cur = parts.getOrNull(1)?.toIntOrNull() ?: break
+            val col = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            when {
+                cur == line && col == 0 -> break
+                cur == line -> w.key(KeyEvent.KEYCODE_MOVE_HOME)
+                cur < line -> { w.key(KeyEvent.KEYCODE_MOVE_END); w.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
+                else -> { w.key(KeyEvent.KEYCODE_MOVE_HOME); w.key(KeyEvent.KEYCODE_DPAD_LEFT) }
+            }
         }
         w.waitUntil("the caret at the start of line $line", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":$line:0") == true }
     }
