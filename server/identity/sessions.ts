@@ -79,10 +79,21 @@ export interface SessionClaims {
   amr?: string[];
   /** The core sign-in (`sid`); absent from MCP tokens. */
   sid?: string;
+  /**
+   * When the user last actually authenticated at the core (`auth_time`, seconds). For a web session it comes from the
+   * ID token of the sign-in that made the session and is never moved forward by a token refresh (a refresh is not an
+   * authentication); account deletion's re-authentication check reads it (server/identity/accountDelete.ts).
+   */
+  authTime?: number;
 }
 
 export function claimsOf(c: Partial<CoreClaims>): SessionClaims {
-  return { acr: c.acr, amr: Array.isArray(c.amr) ? c.amr : undefined, ...(typeof c.sid === 'string' ? { sid: c.sid } : {}) };
+  return {
+    acr: c.acr,
+    amr: Array.isArray(c.amr) ? c.amr : undefined,
+    ...(typeof c.sid === 'string' ? { sid: c.sid } : {}),
+    ...(typeof c.auth_time === 'number' && Number.isFinite(c.auth_time) ? { authTime: c.auth_time } : {}),
+  };
 }
 
 async function accessClaims(tokens: CoreTokenSet): Promise<SessionClaims | null> {
@@ -96,7 +107,10 @@ async function accessClaims(tokens: CoreTokenSet): Promise<SessionClaims | null>
 export async function createBffSession(p: { userId: string; sub: string; sid: string | null; tokens: CoreTokenSet; idClaims: CoreClaims; userAgent: string | null }): Promise<string> {
   const cookie = crypto.randomBytes(32).toString('base64url');
   const ts = new Date();
-  const claims = (await accessClaims(p.tokens)) ?? claimsOf(p.idClaims);
+  const fromAccess = await accessClaims(p.tokens);
+  // auth_time: the ID token's (OIDC Core §2; present when max_age was asked) before the access token's.
+  const idAuthTime = claimsOf(p.idClaims).authTime;
+  const claims = fromAccess ? { ...fromAccess, ...(idAuthTime !== undefined ? { authTime: idAuthTime } : {}) } : claimsOf(p.idClaims);
   const row = {
     id: newId(),
     token_hash: sha(cookie),
@@ -227,7 +241,10 @@ async function doRefresh(stale: BffSession): Promise<BffSession | null> {
         ts.toISOString(),
       ),
     );
-    const claims = await accessClaims(t);
+    const fromAccess = await accessClaims(t);
+    // A refresh is not an authentication: the session keeps the auth_time of its sign-in.
+    const prevAuthTime = sessionClaims(s).authTime;
+    const claims = fromAccess && prevAuthTime !== undefined ? { ...fromAccess, authTime: prevAuthTime } : fromAccess;
     const fresh = await withAccountScope(s.user_id, async (db) => {
       if (claims) await repo.setBffClaims(db, s.id, JSON.stringify(claims));
       return repo.bffSession(db, s.id);

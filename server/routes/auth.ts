@@ -22,7 +22,7 @@ import { APP_NAME } from '../../shared/config.ts';
 import { publish } from '../events.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
-import type { AuthSession } from '../../shared/types.ts';
+import type { AccountDeletionPreview, AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
@@ -31,6 +31,7 @@ import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { connectorReconnect } from '../oauth/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
+import { REAUTH_LOGIN_PATH, deleteConfirmMethod, reauthMaxAgeS, reauthValidUntil, requireRecentReauth } from '../identity/accountDelete.ts';
 import {
   acceptPendingInvites,
   consumeVerificationCode,
@@ -370,19 +371,43 @@ async function updateProfile(exec: Db, req: Request) {
 
 // ── Delete account ──
 // What would happen to the user's workspaces (read-only; shown in Settings before they confirm).
-authRoutes.get('/auth/account/deletion-preview', h((req) => deletionPreview(req.user.id)));
+// Also says how the deletion is confirmed (deleteConfirm: password | reauth, server/identity/accountDelete.ts) and, for
+// reauth, until when this sign-in's re-authentication counts (reauthValidUntil, null when it doesn't).
+authRoutes.get(
+  '/auth/account/deletion-preview',
+  h(async (req) => {
+    const preview = await deletionPreview(req.user.id);
+    const deleteConfirm = await deleteConfirmMethod(req.user.id);
+    if (deleteConfirm === 'password') return { ...preview, deleteConfirm } satisfies AccountDeletionPreview;
+    return {
+      ...preview,
+      deleteConfirm,
+      reauthUrl: REAUTH_LOGIN_PATH,
+      reauthMaxAgeS: reauthMaxAgeS(),
+      reauthValidUntil: await reauthValidUntil(req),
+    } satisfies AccountDeletionPreview;
+  }),
+);
 
-// Delete the signed-in account after re-entering the password. Same 401 as login for a wrong password, and
-// rate limited like a password check. Behind the verified-email gate like every other signed-in route: an
-// unverified account can't reach it (and is removed automatically instead). Sends no email.
+// Delete the signed-in account after confirming it. Password accounts re-enter the password: same 401 as login for a
+// wrong one, and rate limited like a password check. Accounts without a usable password (created by a Notivelo ID
+// sign-in) and every account in AUTH_MODE=oidc need a recent re-authentication at the core instead: 403
+// delete_reauth_required without one (server/identity/accountDelete.ts; docs/design/account-deletion-reauth.md).
+// Behind the verified-email gate like every other signed-in route: an unverified account can't reach it (and is
+// removed automatically instead). Sends no email.
 authRoutes.delete(
   '/auth/account',
   h(async (req, res) => {
     const wait = takeAccountDelete(req, req.user.id);
     if (wait) return void refuse(res, wait);
-    const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
-    const password = String(req.body?.password ?? '').slice(0, 1024);
-    if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
+    if ((await deleteConfirmMethod(req.user.id)) === 'password') {
+      const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
+      const password = String(req.body?.password ?? '').slice(0, 1024);
+      if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
+    } else {
+      await requireRecentReauth(req);
+      log.info('account deletion confirmed by re-authentication', { userId: req.user.id, kind: req.identity?.kind });
+    }
     await deleteAccount(req.user.id);
     return { ok: true };
   }),

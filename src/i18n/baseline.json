@@ -3,7 +3,6 @@
   "src/components/AccountSettings.tsx": 6,
   "src/components/CommandPalette.tsx": 6,
   "src/components/ConnectedApps.tsx": 5,
-  "src/components/DeleteAccount.tsx": 14,
   "src/components/ErrorBoundary.tsx": 4,
   "src/components/GetTheApps.tsx": 4,
   "src/components/Labels.tsx": 6,

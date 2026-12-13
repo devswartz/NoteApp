@@ -1,67 +1,119 @@
-// Settings → Profile → "Delete account": what is deleted and what stays, which workspaces are affected,
-// then password re-entry in a confirm dialog. Server: DELETE /auth/account (server/accounts.ts).
+// Settings → Profile → "Delete account": what is deleted and what stays, which workspaces are affected, then the
+// confirmation in a dialog. Server: DELETE /auth/account (server/accounts.ts, server/identity/accountDelete.ts).
+// The server says how to confirm (deletion preview `deleteConfirm`, docs/design/account-deletion-reauth.md):
+//   password  re-enter the password, as always;
+//   reauth    "Confirm with your <provider>": a fresh sign-in at the core (/api/auth/oidc/login?reauth=1) that comes
+//             back here with ?delete=1; the dialog reopens and the deletion is one click while it counts.
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
-import { api, get } from '../api.ts';
-import { errorMessage, signOut, toast } from '../store.ts';
+import { ApiError, api, apiUrl, get } from '../api.ts';
+import { errorMessage, signOut, toast, useStore } from '../store.ts';
 import { Button, Dialog, Input } from './ui.tsx';
 import { APP_NAME } from '../../shared/config.ts';
 import type { AccountDeletionPreview } from '../../shared/types.ts';
 import { t } from '../i18n/index.ts';
 
 const names = (list: { name: string }[]) => list.map((w) => `“${w.name}”`).join(', ');
+const DEFAULT_PROVIDER = 'Notivelo account';
+const RETURN_PARAM = 'delete';
+
+/** The same page with ?delete=1 (and without it, for `on` false). */
+function withDeleteParam(pathname: string, search: string, on: boolean): string {
+  const q = new URLSearchParams(search);
+  if (on) q.set(RETURN_PARAM, '1');
+  else q.delete(RETURN_PARAM);
+  const s = q.toString();
+  return `${pathname}${s ? `?${s}` : ''}`;
+}
 
 export function DeleteAccountCard() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const email = useStore((s) => s.user?.email ?? '');
+  const returned = new URLSearchParams(location.search).get(RETURN_PARAM) === '1';
   const [preview, setPreview] = useState<AccountDeletionPreview | null>(null);
+  const [provider, setProvider] = useState(DEFAULT_PROVIDER);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Back from the core, but the server doesn't count it (cancelled, or too long ago). */
+  const [reauthFailed, setReauthFailed] = useState(false);
 
   useEffect(() => {
-    get<AccountDeletionPreview>('/auth/account/deletion-preview').then(setPreview).catch(() => setPreview(null));
+    get<AccountDeletionPreview>('/auth/account/deletion-preview')
+      .then((p) => {
+        setPreview(p);
+        if (p.deleteConfirm === 'reauth') {
+          get<{ oidc?: { name?: string } }>('/auth/config')
+            .then((c) => c.oidc?.name && setProvider(c.oidc.name))
+            .catch(() => {});
+          // Back from the core: reopen the dialog to finish.
+          if (returned) {
+            setOpen(true);
+            if (!p.reauthValidUntil) setReauthFailed(true);
+          }
+        }
+      })
+      .catch(() => setPreview(null));
+    // Once per mount: `returned` is read on the way back from the core.
   }, []);
+
+  const reauth = preview?.deleteConfirm === 'reauth';
+  const confirmed = reauth && !!preview?.reauthValidUntil && returned && Date.parse(preview.reauthValidUntil) > Date.now();
 
   const close = () => {
     if (busy) return;
     setOpen(false);
     setPassword('');
     setError(null);
+    setReauthFailed(false);
+    if (returned) navigate(withDeleteParam(location.pathname, location.search, false), { replace: true });
+  };
+
+  /** Full-page navigation to the core's sign-in (max_age=0); it comes back to this page with ?delete=1. */
+  const startReauth = () => {
+    const back = withDeleteParam(location.pathname, location.search, true);
+    const base = apiUrl(`${(preview?.reauthUrl ?? '/api/auth/oidc/login?reauth=1').replace(/^\/api/, '')}`);
+    window.location.assign(`${base}&return=${encodeURIComponent(back)}${email ? `&login_hint=${encodeURIComponent(email)}` : ''}`);
   };
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api('/auth/account', { method: 'DELETE', json: { password } });
+      await api('/auth/account', { method: 'DELETE', json: reauth ? {} : { password } });
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
+      // The re-authentication no longer counts: offer it again.
+      if (e instanceof ApiError && e.code === 'delete_reauth_required') setPreview((p) => (p ? { ...p, reauthValidUntil: null } : p));
       return;
     }
     await signOut();
     navigate('/login');
-    toast(`Your ${APP_NAME} account was deleted.`);
+    toast(t('account.delete.done', { app: APP_NAME }));
   };
+
+  const description = reauth
+    ? confirmed
+      ? t('account.delete.dialogConfirmed', { app: APP_NAME, provider })
+      : t('account.delete.dialogReauth', { app: APP_NAME, provider })
+    : t('account.delete.dialogPassword', { app: APP_NAME });
 
   return (
     <section className="card danger-zone" aria-labelledby="delete-account-title" style={{ marginTop: 24 }}>
       <h3 className="card-title" id="delete-account-title">
-        Delete account
+        {t('account.delete.title')}
       </h3>
-      <p className="muted small card-desc">
-        Permanently deletes your {APP_NAME} account. This can’t be undone, and we can’t recover it for you.
-      </p>
+      <p className="muted small card-desc">{t('account.delete.intro', { app: APP_NAME })}</p>
       <div className="small" style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
         <div>
-          <strong>Deleted:</strong> your sign-in, your private notebooks with their pages, tasks, comments and files, your private tasks, reminders,
-          notifications and devices, and any invitations you sent or received.
+          <strong>{t('account.delete.deletedLabel')}</strong> {t('account.delete.deletedText')}
         </div>
         <div>
-          <strong>Stays:</strong> what you shared with others in workspaces that continue: pages, tasks, comments and files. They show “Deleted user”
-          as the author, and tasks assigned to you become unassigned.
+          <strong>{t('account.delete.staysLabel')}</strong> {t('account.delete.staysText')}
         </div>
         {preview && (
           <>
@@ -70,44 +122,51 @@ export function DeleteAccountCard() {
             )}
             {preview.deletedWorkspaces.length > 0 && (
               <div data-testid="delete-ws-list">
-                <strong>Workspaces deleted for everyone</strong> (you own them and there is no admin to hand them to): {names(preview.deletedWorkspaces)}.
+                <strong>{t('account.delete.wsDeletedLabel')}</strong> {t('account.delete.wsDeletedText', { names: names(preview.deletedWorkspaces) })}
               </div>
             )}
             {preview.transferredWorkspaces.length > 0 && (
               <div data-testid="transfer-ws-list">
-                <strong>Handed over:</strong> {preview.transferredWorkspaces.map((w) => `“${w.name}” to ${w.newOwnerName}`).join(', ')}.
+                <strong>{t('account.delete.wsHandedOverLabel')}</strong>{' '}
+                {preview.transferredWorkspaces.map((w) => t('account.delete.wsHandedOverItem', { name: w.name, owner: w.newOwnerName })).join(', ')}.
               </div>
             )}
             {preview.sharedOwnership.length > 0 && (
               <div>
-                <strong>Other owners carry on:</strong> {names(preview.sharedOwnership)}.
+                <strong>{t('account.delete.wsSharedLabel')}</strong> {names(preview.sharedOwnership)}.
               </div>
             )}
             {preview.leftWorkspaces.length > 0 && (
               <div>
-                <strong>You leave:</strong> {names(preview.leftWorkspaces)}.
+                <strong>{t('account.delete.wsLeftLabel')}</strong> {names(preview.leftWorkspaces)}.
               </div>
             )}
           </>
         )}
       </div>
       <Button variant="danger" icon={<Trash2 size={15} />} onClick={() => setOpen(true)}>
-        Delete account…
+        {t('account.delete.open')}
       </Button>
       <Dialog
         open={open}
         onClose={close}
-        title="Delete your account?"
+        title={t('account.delete.dialogTitle')}
         size="sm"
-        description={`This permanently deletes your ${APP_NAME} account and everything listed above. Enter your password to confirm.`}
+        description={description}
         footer={
           <>
             <Button onClick={close} disabled={busy}>
-              Cancel
+              {t('account.delete.cancel')}
             </Button>
-            <Button variant="danger" form="delete-account-form" type="submit" loading={busy} disabled={!password}>
-              Delete my account
-            </Button>
+            {reauth && !confirmed ? (
+              <Button variant="danger" onClick={startReauth}>
+                {t('account.delete.reauthButton', { provider })}
+              </Button>
+            ) : (
+              <Button variant="danger" form="delete-account-form" type="submit" loading={busy} disabled={!reauth && !password}>
+                {t('account.delete.confirm')}
+              </Button>
+            )}
           </>
         }
       >
@@ -115,18 +174,26 @@ export function DeleteAccountCard() {
           id="delete-account-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (password && !busy) void submit();
+            if ((reauth ? confirmed : !!password) && !busy) void submit();
           }}
         >
-          <Input
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            error={error ?? undefined}
-            onChange={(e) => setPassword(e.target.value)}
-          />
+          {reauth ? (
+            (error || reauthFailed) && (
+              <p className="small" role="alert" style={{ color: 'var(--danger, #c62828)', margin: 0 }}>
+                {error ?? t('account.delete.reauthFailed', { provider })}
+              </p>
+            )
+          ) : (
+            <Input
+              label={t('account.delete.passwordLabel')}
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              error={error ?? undefined}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          )}
         </form>
       </Dialog>
     </section>

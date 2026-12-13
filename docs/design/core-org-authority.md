@@ -252,6 +252,9 @@ user sent are re-pointed to the stand-in user; single-page invites to their addr
 `workspace_members` rows go with the user row (cascade); the core's own memberships of the account are untouched (the
 core account is not deleted). `local` and `shadow` without `CORE_WRITES`: unchanged.
 
+How the deletion is confirmed (password, or a recent re-authentication at the core for accounts created there and for
+everyone in `AUTH_MODE=oidc`): [account-deletion-reauth.md](account-deletion-reauth.md). The 409 above applies after it.
+
 ### Closed orgs (Q10; `server/identity/orgRetention.ts`, migration 040)
 
 `org.closed` (and an org read as `closed`) makes the workspace read-only at once (every role capped at viewer) and
