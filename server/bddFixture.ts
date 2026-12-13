@@ -14,7 +14,7 @@ import { newId, now, pickColor } from './db.ts';
 import { inTx, run } from './platform/db/index.ts';
 import { runAsync } from './platform/db/dual.ts';
 import { withSystemScope, type Db } from './data/db.ts';
-import { createTask as createTaskIn } from './data/tasks/repo.ts';
+import { createTask as createTaskIn, updateTask as updateTaskIn } from './data/tasks/repo.ts';
 import * as pagesCore from './data/pages/core.ts';
 import { pageDocState } from './data/pages/repo.ts';
 import { setLockPasswordHash } from './data/locks/repo.ts';
@@ -187,8 +187,9 @@ export async function seedBddFixture(fx: Fixture = loadFixture(), dir = fixtures
           title: t.title,
           pageId: t.page ? ids[t.page] : undefined,
           assigneeId: t.assignee ? ids[t.assignee] : undefined,
-          status: t.done ? 'done' : 'open',
         });
+        // createTask always makes an open task (it does not take a status): a done one is ticked after.
+        if (t.done) await updateTaskIn(tx, userId, task.id, { status: 'done' });
         ids[t.id] = task.id;
       }
 

@@ -60,7 +60,8 @@ const taskCheck = (page: Page, title: string) => taskRef(page, title).locator('.
 const bell = (page: Page) => page.locator('.bell-btn:visible').first();
 const inbox = (page: Page) => page.locator('.inbox-pop');
 const inboxRow = (page: Page, text: string) => inbox(page).locator('.inbox-item').filter({ hasText: text });
-const openMenu = (page: Page) => page.locator('[role="menu"]:visible').last();
+// Menus: role="menu" lists, and the Dropdown popovers (the page "⋯" menu: a .popover with menuitems, no menu role).
+const openMenu = (page: Page) => page.locator('[role="menu"]:visible, .popover:visible:has([role="menuitem"])').last();
 const menuItem = (page: Page, label: string) => openMenu(page).getByRole('menuitem', { name: new RegExp(`^\\s*${esc(label)}`) }).first();
 const resizer = (page: Page, which: string) =>
   page.getByRole('separator', { name: which === 'sidebar' ? 'Resize sidebar' : which === 'pages panel' ? 'Resize pages panel' : which });
@@ -334,6 +335,9 @@ export const steps: Record<string, StepFn> = {
           const pm = img.closest('.ProseMirror')!;
           let block: Element | null = img;
           while (block && block.parentElement !== pm) block = block.parentElement;
+          // text typed right after an inline image stays in the image's own paragraph: that is the line after it
+          const own = [...(block?.childNodes ?? [])].filter((n) => !(n instanceof Element && n.querySelector?.('img')) && (n as Element).tagName !== 'IMG').map((n) => n.textContent ?? '').join('').replace(/​/g, '').trim();
+          if (own) return own;
           let next = block?.nextElementSibling ?? null;
           while (next && !(next.textContent ?? '').trim() && next.querySelector('img')) next = next.nextElementSibling;
           return (next?.textContent ?? '').replace(/​/g, '');

@@ -65,7 +65,7 @@ Feature: Ribbon buttons on the wide layout
   @smoke @pending-web
   Scenario: The Image button inserts a picture when no box is being edited
     Mac regression: Insert image did nothing without a box in edit mode (fixed 2a1d7e32,
-    "works with no box being edited"). Pending on web: its ribbon's Image is disabled while
+    "works with no box being edited"; Windows port 48579515). Pending on web: its ribbon's Image is disabled while
     no text box is being edited ("Click in a page to format", src/editor/Toolbar.tsx).
     Given the file picker will return "sample.png"
     When I take the caret out of the text boxes
