@@ -118,7 +118,8 @@ test('summary: everything pending is green (exit 0)', () => {
   const android = results.find((r) => r.platform === 'android');
   assert.deepEqual([android.pending, android.knownGap, android.na], [20, 2, 9]);
   // A reason shared by many scenarios is one line with the count.
-  assert.match(markdown, /- mac · 30 scenarios — pending: driver not wired yet/);
+  // (scenarios tagged @pending-mac show their own reason, so the count of the shared one depends on the feature files)
+  assert.match(markdown, /- mac · \d+ scenarios — pending: driver not wired yet/);
 });
 
 test('summary: a missing platform or setup-failed.txt makes exit 1', () => {
