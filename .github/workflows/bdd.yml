@@ -14,8 +14,6 @@ name: BDD
 #   NotiveloMacBddTests (Mac); android = Compose UI tests on the emulator (apps/android-native/scripts/bdd-android.sh).
 # Steps a driver doesn't define yet, and scenarios tagged @pending-<platform>, report pending.
 on:
-  push: # TEMP (web driver verification): remove before the PR
-    branches: [bdd/web-driver-finish]
   workflow_dispatch:
     inputs:
       platforms:
@@ -68,9 +66,9 @@ permissions:
 
 env:
   # Inputs are empty on any other event; these fall back to the defaults above.
-  PLATFORMS: ${{ inputs.platforms || (github.event_name == 'push' && 'web' || 'all') }}
+  PLATFORMS: ${{ inputs.platforms || 'all' }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
-  WEB_REF: ${{ inputs.web_ref || (github.event_name == 'push' && github.sha || 'main') }} # TEMP push: this commit
+  WEB_REF: ${{ inputs.web_ref || 'main' }}
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
   FEATURES_REF: ${{ inputs.features_ref || inputs.native_ref || github.sha }}
   UI_SUITES: ${{ inputs.ui_suites && 'true' || 'false' }}
@@ -161,7 +159,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }} # TEMP push guard
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,' }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -282,7 +280,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) }} # TEMP push guard
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,' }}
     runs-on: xcode-27
     timeout-minutes: 100
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
@@ -449,7 +447,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,')) }} # TEMP push guard
+    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:
