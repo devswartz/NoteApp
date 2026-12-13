@@ -31,6 +31,7 @@ pub mod ink;
 pub mod ink_model;
 mod locked;
 mod markdown_import;
+mod memberships;
 mod offline;
 mod oidc;
 mod page_undo;
@@ -69,6 +70,7 @@ pub use ink::{
 pub use ink_model::*;
 pub use locked::*;
 pub use markdown_import::*;
+pub use memberships::{MembershipPolicy, RemovedWorkspaceNotice};
 pub use offline::{PrefetchReport, ResumeOutcome, TokenListener};
 pub use oidc::*;
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};

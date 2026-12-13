@@ -42,6 +42,9 @@ use crate::{encode_component, ApiError, AuthSession, Client, Request, Response, 
 /// Marks a stored refresh token as the core's (see the module docs).
 pub const OIDC_PREFIX: &str = "oidc1.";
 
+/// The user scope for membership writes at the core's `/v1` (contract v0.5 §1, §15.3).
+pub const CORE_MANAGE_SCOPE: &str = "core:orgs.manage";
+
 /// What the server says about signing in (`GET /api/auth/config`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +57,12 @@ pub struct AuthConfig {
     /// False when passwords are off (AUTH_MODE=oidc); absent from servers without the core.
     #[serde(default)]
     pub local_passwords: Option<bool>,
+    /// Who changes workspace memberships (invites, roles, removals, leaving, renames): `core` when
+    /// the identity core is the authority and the apps write to it directly (ADR-081,
+    /// `core_orgs.rs`); `local` or absent (every server before core-org-authority N3): the
+    /// server's own routes, as before.
+    #[serde(default)]
+    pub membership_authority: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -74,6 +83,11 @@ pub struct OidcInfo {
     /// The API's absolute URI, sent as RFC 8707 `resource` (the access token's `aud`).
     #[serde(default)]
     pub audience: Option<String>,
+    /// The identity core's `/v1` resource (`https://<core host>/v1`, no trailing slash), when the
+    /// native client may manage memberships there (ADR-081). Sign-in then names it as a second
+    /// `resource` with scope `core:orgs.manage`, and `core_orgs.rs` refreshes to it.
+    #[serde(default)]
+    pub core_api: Option<String>,
 }
 
 /// This build's platform, as the server names it in `oidc.clients`.
@@ -130,11 +144,13 @@ struct Discovery {
 #[derive(Debug, Clone)]
 pub(crate) struct Endpoints {
     issuer: String,
-    client_id: String,
-    token_endpoint: String,
+    pub(crate) client_id: String,
+    pub(crate) token_endpoint: String,
     revocation_endpoint: Option<String>,
     /// RFC 8707 `resource` (our API's absolute URI), when the server names one.
     resource: Option<String>,
+    /// The core's `/v1` resource for membership writes (`OidcInfo::core_api`).
+    pub(crate) core_api: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -149,15 +165,17 @@ struct Pending {
 pub(crate) struct OidcState {
     pending: std::sync::Mutex<Option<Pending>>,
     endpoints: std::sync::Mutex<Option<Endpoints>>,
+    /// Membership writes at the core (`core_orgs.rs`): the `/v1` token and retry keys.
+    pub(crate) orgs: crate::core_orgs::CoreOrgsState,
 }
 
 #[derive(Deserialize)]
-struct TokenSet {
-    access_token: String,
+pub(crate) struct TokenSet {
+    pub(crate) access_token: String,
     #[serde(default)]
-    expires_in: Option<u64>,
+    pub(crate) expires_in: Option<u64>,
     #[serde(default)]
-    refresh_token: Option<String>,
+    pub(crate) refresh_token: Option<String>,
     #[serde(default)]
     id_token: Option<String>,
 }
@@ -225,7 +243,7 @@ pub fn callback_params(url: &str) -> HashMap<String, String> {
     m
 }
 
-fn form(pairs: &[(&str, &str)]) -> String {
+pub(crate) fn form(pairs: &[(&str, &str)]) -> String {
     pairs
         .iter()
         .map(|(k, v)| format!("{}={}", encode_component(k), encode_component(v)))
@@ -233,7 +251,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-fn http_error(status: u16, message: &str, code: Option<&str>) -> ApiError {
+pub(crate) fn http_error(status: u16, message: &str, code: Option<&str>) -> ApiError {
     ApiError::Http {
         status,
         message: message.to_string(),
@@ -260,7 +278,7 @@ impl Client {
             .map_err(ApiError::Network)
     }
 
-    fn core_form(&self, url: &str, body: &str) -> Result<Response, ApiError> {
+    pub(crate) fn core_form(&self, url: &str, body: &str) -> Result<Response, ApiError> {
         self.transport
             .send_form(url, body)
             .map_err(ApiError::Network)
@@ -290,6 +308,7 @@ impl Client {
             token_endpoint: d.token_endpoint,
             revocation_endpoint: d.revocation_endpoint,
             resource: info.audience.clone(),
+            core_api: info.core_api.clone(),
         })
     }
 
@@ -321,15 +340,27 @@ impl Client {
             token_endpoint: d.token_endpoint.clone(),
             revocation_endpoint: d.revocation_endpoint.clone(),
             resource: info.audience.clone(),
+            core_api: info.core_api.clone(),
         };
         let verifier = random_b64(48)?;
         let state = random_b64(24)?;
         let nonce = random_b64(24)?;
+        // Membership management at the core (ADR-081): the grant also names the core's `/v1` and
+        // `core:orgs.manage`; the code is still exchanged for our API only, and `core_orgs.rs`
+        // refreshes to `/v1` when a member is invited, removed or changed.
+        let core_api = endpoints
+            .core_api
+            .clone()
+            .filter(|_| endpoints.resource.is_some());
+        let mut scopes = info.scopes.clone();
+        if core_api.is_some() && !scopes.split_whitespace().any(|s| s == CORE_MANAGE_SCOPE) {
+            scopes = format!("{scopes} {CORE_MANAGE_SCOPE}");
+        }
         let mut params = vec![
             ("response_type", "code".to_string()),
             ("client_id", endpoints.client_id.clone()),
             ("redirect_uri", redirect_uri.to_string()),
-            ("scope", info.scopes.clone()),
+            ("scope", scopes),
             ("state", state.clone()),
             ("nonce", nonce),
             ("code_challenge", pkce_challenge(&verifier)),
@@ -337,6 +368,9 @@ impl Client {
         ];
         if let Some(r) = &endpoints.resource {
             params.push(("resource", r.clone()));
+        }
+        if let Some(c) = core_api {
+            params.push(("resource", c));
         }
         // The core issues refresh tokens (offline_access) only with explicit consent.
         if info
@@ -435,6 +469,7 @@ impl Client {
             ApiError::Decode("the sign-in provider sent no refresh token (offline_access)".into())
         })?;
         *self.oidc.endpoints.lock().unwrap() = Some(pending.endpoints);
+        self.forget_core_token();
         let s = AuthSession {
             access_token: t.access_token,
             expires_in: t.expires_in.unwrap_or(900),
@@ -445,7 +480,7 @@ impl Client {
         Ok(s)
     }
 
-    fn token_answer(res: Response) -> Result<TokenSet, ApiError> {
+    pub(crate) fn token_answer(res: Response) -> Result<TokenSet, ApiError> {
         if !(200..300).contains(&res.status) {
             let data: Value = serde_json::from_str(&res.body).unwrap_or(Value::Null);
             return Err(http_error(
@@ -460,7 +495,7 @@ impl Client {
     }
 
     /// The core's endpoints: as of the sign-in, or found again (after a restore) through our server.
-    fn core_endpoints(&self) -> Result<Endpoints, ApiError> {
+    pub(crate) fn core_endpoints(&self) -> Result<Endpoints, ApiError> {
         if let Some(e) = self.oidc.endpoints.lock().unwrap().clone() {
             return Ok(e);
         }
@@ -548,5 +583,6 @@ impl Client {
             }
         }
         *self.oidc.endpoints.lock().unwrap() = None;
+        self.forget_core_token();
     }
 }

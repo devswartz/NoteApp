@@ -1011,3 +1011,49 @@ fn account_feed_applies_across_workspaces_and_keeps_queued_changes() {
     s.clear().unwrap();
     assert_eq!(s.account_cursor().unwrap(), None);
 }
+
+#[test]
+fn a_workspace_gone_from_the_list_is_purged_with_its_queue_and_a_notice() {
+    // Change spec §5: GET /workspaces no longer lists a stored workspace (removed, or deleted).
+    let s = Store::open_in_memory().unwrap();
+    s.put_workspaces(&[workspace("w1"), workspace("w2")])
+        .unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    s.put_page_doc("p1", b"doc").unwrap();
+    s.queue_updates("p1", &[b"u1".to_vec(), b"u2".to_vec()])
+        .unwrap()
+        .unwrap();
+    s.queue_task_op("w1", "t9", None, &TaskOp::Delete).unwrap();
+    assert_eq!(s.queued_pages().unwrap(), vec!["p1".to_string()]);
+
+    s.put_workspaces(&[workspace("w2")]).unwrap();
+    // Everything of w1 is gone, queued page edits included.
+    assert!(s.tree("w1").unwrap().is_none());
+    assert!(s.page_doc("p1").unwrap().is_none());
+    assert!(s.queued_pages().unwrap().is_empty());
+    assert!(s.task_ops().unwrap().is_empty());
+    // One notice, with the unsent changes counted (two page edits, one task change), once.
+    assert_eq!(
+        s.take_removed_workspaces().unwrap(),
+        vec![RemovedWorkspace {
+            id: "w1".into(),
+            name: "Space w1".into(),
+            dropped_changes: 3,
+        }]
+    );
+    assert!(s.take_removed_workspaces().unwrap().is_empty());
+    // w2 is untouched.
+    assert_eq!(s.workspaces().unwrap().unwrap().len(), 1);
+
+    // A workspace this device left itself: no notice.
+    s.put_workspaces(&[workspace("w2"), workspace("w3")])
+        .unwrap();
+    s.put_workspaces(&[workspace("w2")]).unwrap();
+    s.dismiss_removed_workspace("w3").unwrap();
+    assert!(s.take_removed_workspaces().unwrap().is_empty());
+
+    // Sign-out drops the notices with everything else.
+    s.put_workspaces(&[]).unwrap();
+    s.clear().unwrap();
+    assert!(s.take_removed_workspaces().unwrap().is_empty());
+}

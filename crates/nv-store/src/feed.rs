@@ -372,7 +372,10 @@ fn apply_entry(
 }
 
 /// Delete everything stored for a workspace, queued changes included.
-fn forget_in(tx: &Transaction, workspace_id: &str) -> Result<()> {
+/// Delete everything stored for a workspace, queued changes included, and keep a notice of it
+/// (`Store::take_removed_workspaces`) when the store knew the workspace or held unsent changes there.
+pub(crate) fn forget_in(tx: &Transaction, workspace_id: &str) -> Result<()> {
+    crate::note_removed_workspace(tx, workspace_id)?;
     tx.execute(
         "DELETE FROM outbox WHERE page_id IN
              (SELECT page_id FROM page_docs WHERE workspace_id = ?1)

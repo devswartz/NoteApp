@@ -742,8 +742,35 @@ impl Store {
 
     /// Replace the workspace list. Everything stored for a workspace that is no longer listed
     /// (its tree, tasks and page documents) is deleted.
+    ///
+    /// A workspace stored before and missing now (this account left it, was removed, or it was
+    /// deleted; change spec §5) is purged first: its tree, tasks, page documents, feed cursor and
+    /// every queued change (page edits included), with a notice for `take_removed_workspaces`.
     pub fn put_workspaces(&self, workspaces: &[Workspace]) -> Result<()> {
         self.write(|tx| {
+            let keep: std::collections::HashSet<&str> =
+                workspaces.iter().map(|w| w.id.as_str()).collect();
+            let mut gone: Vec<String> = Vec::new();
+            {
+                let mut st = tx.prepare(
+                    "SELECT id FROM workspaces
+                     UNION SELECT workspace_id FROM nodes
+                     UNION SELECT workspace_id FROM tasks
+                     UNION SELECT workspace_id FROM task_ops
+                     UNION SELECT workspace_id FROM tree_ops
+                     UNION SELECT workspace_id FROM feed",
+                )?;
+                let ids = st.query_map([], |r| r.get::<_, String>(0))?;
+                for id in ids {
+                    let id = id?;
+                    if !id.is_empty() && !keep.contains(id.as_str()) {
+                        gone.push(id);
+                    }
+                }
+            }
+            for id in &gone {
+                feed::forget_in(tx, id)?;
+            }
             tx.execute("DELETE FROM workspaces", [])?;
             for (i, w) in workspaces.iter().enumerate() {
                 tx.execute(
@@ -1137,7 +1164,7 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at') OR key LIKE 'app:%';",
+                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';",
             )?;
             Ok(())
         })?;
@@ -1146,6 +1173,102 @@ impl Store {
             .conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         Ok(())
+    }
+}
+
+/// A workspace this device stopped storing because the server no longer lists it for this
+/// account (left, removed, or deleted): for the notice the apps show (`take_removed_workspaces`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovedWorkspace {
+    pub id: String,
+    /// Its name as last stored ("" when only its rows were stored).
+    pub name: String,
+    /// Changes made on this device that never reached the server and were discarded with it:
+    /// page edits, task changes and notebook/section/page changes.
+    pub dropped_changes: u32,
+}
+
+const REMOVED_KEY: &str = "removed_workspaces";
+
+fn removed_list(tx: &Transaction) -> Result<Vec<RemovedWorkspace>> {
+    let json: Option<String> = tx
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [REMOVED_KEY],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+fn put_removed_list(tx: &Transaction, list: &[RemovedWorkspace]) -> Result<()> {
+    if list.is_empty() {
+        tx.execute("DELETE FROM meta WHERE key = ?1", [REMOVED_KEY])?;
+    } else {
+        tx.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![REMOVED_KEY, to_json(&list)?],
+        )?;
+    }
+    Ok(())
+}
+
+/// Before a workspace's rows are purged: note it (name, unsent changes) for the apps' notice.
+pub(crate) fn note_removed_workspace(tx: &Transaction, workspace_id: &str) -> Result<()> {
+    let name: Option<String> = tx
+        .query_row(
+            "SELECT json FROM workspaces WHERE id = ?1",
+            [workspace_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|j| serde_json::from_str::<Workspace>(&j).ok())
+        .map(|w| w.name);
+    let dropped: i64 = tx.query_row(
+        "SELECT (SELECT COUNT(*) FROM outbox WHERE page_id IN
+                    (SELECT page_id FROM page_docs WHERE workspace_id = ?1)
+                 OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1))
+              + (SELECT COUNT(*) FROM task_ops WHERE workspace_id = ?1)
+              + (SELECT COUNT(*) FROM tree_ops WHERE workspace_id = ?1)",
+        [workspace_id],
+        |r| r.get(0),
+    )?;
+    if name.is_none() && dropped == 0 {
+        return Ok(());
+    }
+    let mut list = removed_list(tx)?;
+    list.retain(|r| r.id != workspace_id);
+    list.push(RemovedWorkspace {
+        id: workspace_id.to_string(),
+        name: name.unwrap_or_default(),
+        dropped_changes: dropped.clamp(0, u32::MAX as i64) as u32,
+    });
+    // A bounded list: the newest 50.
+    let excess = list.len().saturating_sub(50);
+    let list = list.split_off(excess);
+    put_removed_list(tx, &list)
+}
+
+impl Store {
+    /// The workspaces dropped from the store since the last call (oldest first), then forgets
+    /// them: show "You no longer have access to …" (and how many unsent changes were discarded).
+    pub fn take_removed_workspaces(&self) -> Result<Vec<RemovedWorkspace>> {
+        self.write(|tx| {
+            let list = removed_list(tx)?;
+            put_removed_list(tx, &[])?;
+            Ok(list)
+        })
+    }
+
+    /// Drop the notice for a workspace this device itself left or deleted (nothing to tell).
+    pub fn dismiss_removed_workspace(&self, workspace_id: &str) -> Result<()> {
+        self.write(|tx| {
+            let mut list = removed_list(tx)?;
+            list.retain(|r| r.id != workspace_id);
+            put_removed_list(tx, &list)
+        })
     }
 }
 

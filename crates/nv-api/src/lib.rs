@@ -10,6 +10,7 @@
 mod account;
 mod admin;
 mod catchup;
+pub mod core_orgs;
 mod files;
 mod inbox;
 mod locks;
@@ -33,6 +34,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 pub use admin::*;
+pub use core_orgs::{
+    core_role, notivelo_role, CoreInvitation, CoreReply, CoreRequest, MemberOrgInfo, Roster,
+    WorkspaceOrg,
+};
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use oidc::{
     callback_params, native_platform, pkce_challenge, AuthConfig, OidcInfo, OidcStart, OIDC_PREFIX,
@@ -212,6 +217,13 @@ pub trait Transport: Send + Sync {
         Err("this transport cannot post forms".into())
     }
 
+    /// A call to the identity core's `/v1` (membership writes, `core_orgs.rs`): any method, extra
+    /// headers (`Idempotency-Key`, `If-Match`), the `Retry-After` header back. Err only when no
+    /// response arrived.
+    fn send_core(&self, _req: &CoreRequest) -> Result<CoreReply, String> {
+        Err("this transport cannot call the identity core".into())
+    }
+
     /// GET bytes. Err only when no response arrived.
     fn download(&self, _req: &DownloadRequest) -> Result<BinaryResponse, String> {
         Err("this transport cannot download files".into())
@@ -335,6 +347,60 @@ impl Transport for UreqTransport {
                 .header("Accept", "application/json")
                 .send(form),
         )
+    }
+
+    fn send_core(&self, req: &CoreRequest) -> Result<CoreReply, String> {
+        let auth = format!("Bearer {}", req.bearer);
+        let res = if req.method == "GET" {
+            let mut r = within(self.agent.get(&req.url), Some(CORE_FORM_TIMEOUT))
+                .header("Authorization", &auth)
+                .header("Accept", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.call()
+        } else if req.method == "DELETE" && req.body.is_none() {
+            let mut r = within(self.agent.delete(&req.url), Some(CORE_FORM_TIMEOUT))
+                .header("Authorization", &auth)
+                .header("Accept", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.call()
+        } else {
+            let mut r = match req.method {
+                "PATCH" => within(self.agent.patch(&req.url), Some(CORE_FORM_TIMEOUT)),
+                "PUT" => within(self.agent.put(&req.url), Some(CORE_FORM_TIMEOUT)),
+                "DELETE" => {
+                    within(self.agent.delete(&req.url), Some(CORE_FORM_TIMEOUT)).force_send_body()
+                }
+                _ => within(self.agent.post(&req.url), Some(CORE_FORM_TIMEOUT)),
+            }
+            .header("Authorization", &auth)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.send(req.body.as_deref().unwrap_or("{}"))
+        };
+        let mut res = res.map_err(|e| e.to_string())?;
+        let header = |h: &str| {
+            res.headers()
+                .get(h)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from)
+        };
+        let retry_after = header("retry-after").and_then(|v| v.trim().parse().ok());
+        let request_id = header("x-request-id");
+        let status = res.status().as_u16();
+        let body = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        Ok(CoreReply {
+            status,
+            body,
+            retry_after,
+            request_id,
+        })
     }
 
     fn upload(&self, req: &UploadRequest<'_>) -> Result<Response, String> {
@@ -574,6 +640,23 @@ impl Client {
         }
     }
 
+    /// Take a rotated refresh token (a refresh for another resource, `core_orgs.rs`): memory and
+    /// `on_rotated` (secure storage) at once; the access token for our API stays as it is.
+    pub(crate) fn adopt_refresh(&self, refresh: &str) {
+        let rotated = {
+            let mut t = self.tokens.lock().unwrap();
+            let rotated = t.refresh.as_deref() != Some(refresh);
+            t.refresh = Some(refresh.to_string());
+            rotated
+        };
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(refresh);
+            }
+        }
+    }
+
     fn set_user(&self, u: &User) {
         self.tokens.lock().unwrap().user = Some(u.clone());
     }
@@ -768,6 +851,8 @@ impl Client {
                 refresh: None,
                 user: None,
             };
+            drop(t);
+            self.forget_core_token();
         }
     }
 
@@ -784,6 +869,7 @@ impl Client {
             r
         };
         *self.file_keys.lock().unwrap() = Default::default();
+        self.forget_core_token();
         if let Some(r) = refresh.as_deref().filter(|r| r.starts_with(OIDC_PREFIX)) {
             self.oidc_logout(r);
             return;
@@ -994,7 +1080,11 @@ impl Client {
             &format!("/workspaces/{}/members", encode_component(workspace_id)),
             None,
         )?;
-        serde_json::from_value(v["members"].clone()).map_err(|e| ApiError::Decode(e.to_string()))
+        let all: Vec<Member> = serde_json::from_value(v["members"].clone())
+            .map_err(|e| ApiError::Decode(e.to_string()))?;
+        // Members the identity core lists who have no Notivelo account yet (id null) can't be
+        // assigned or shared with: left out here (`member_roster` has them).
+        Ok(all.into_iter().filter(|m| !m.id.is_empty()).collect())
     }
 
     /// The caller's reminders on a task (GET /tasks/:id/reminders), oldest first.
