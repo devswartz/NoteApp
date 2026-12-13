@@ -122,6 +122,9 @@
     <string name="lock_triesLeft">%1$s tries left before unlocking is paused for 15 minutes.</string>
     <string name="lock_triesLeftOne" formatted="false">1 try left before unlocking is paused for 15 minutes.</string>
     <string name="lock_unlock" formatted="false">Unlock</string>
+    <string name="members_noAccount" formatted="false">No Notivelo account yet</string>
+    <string name="members_personalNote" formatted="false">This is your personal workspace, so it has no other members. Create a team workspace to work with others.</string>
+    <string name="members_signInAgain" formatted="false">Sign in again</string>
     <string name="menu_checklist" formatted="false">Checklist</string>
     <string name="menu_clearFormatting" formatted="false">Clear Formatting</string>
     <string name="menu_fileAttachment" formatted="false">File Attachment…</string>
@@ -268,6 +271,8 @@
     <string name="sidebar_sortPages" formatted="false">Sort pages</string>
     <string name="sidebar_sortTitle" formatted="false">Title</string>
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
+    <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
+    <string name="signIn_withCore">Sign in with %1$s</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
@@ -385,4 +390,6 @@
     <string name="windows_tasks_skipped">%1$s not changed</string>
     <string name="windows_tasks_tagMissing">%1$s skipped: no tag named %2$s in their workspace</string>
     <string name="windows_tasks_workspacesOfView">Workspaces: %1$s</string>
+    <string name="workspace_removedNotice">You no longer have access to “%1$s”.</string>
+    <string name="workspace_removedNoticeDropped">You no longer have access to “%1$s”. %2$s unsent changes there were discarded.</string>
 </resources>

@@ -482,9 +482,14 @@ pub struct Team {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Member {
+    /// Empty for someone the identity core lists who has no Notivelo account yet (the server
+    /// sends `id: null`; core-org-authority, change spec §5).
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub id: String,
-    #[serde(default)]
+    /// Empty when the server doesn't send one (`null` or absent).
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub email: String,
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub name: String,
     #[serde(default)]
     pub color: String,
@@ -1505,4 +1510,9 @@ pub struct FollowList {
     pub items: Vec<FollowItem>,
     #[serde(default)]
     pub next_cursor: Option<String>,
+}
+
+/// A string field that may be `null`: read as "".
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
 }

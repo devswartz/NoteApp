@@ -1,4 +1,5 @@
 using N = Notivelo.Native;
+using L10n = Notivelo.Windows.Text.L10n;
 
 namespace Notivelo.Windows.Data;
 
@@ -21,6 +22,47 @@ internal sealed partial class CoreNotesSource
                 p.Members.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList(),
                 p.Invites.Select(i => new PendingInviteInfo(i.Email, i.Role, i.ExpiresAt)).ToList());
         });
+    }
+
+    public Task<PageToolResult<MembershipPolicyInfo>> LoadMembershipPolicy()
+    {
+        if (Ws is not { } ws) return Task.FromResult(NoWorkspace<MembershipPolicyInfo>());
+        return Tool(async () =>
+        {
+            var p = await _session.CallAsync(c => c.MembershipPolicy(ws));
+            return new MembershipPolicyInfo(p.Authority, p.MyRole, p.Personal, p.CanInvite, p.AssignableRoles.ToArray(), p.CanLeave, p.CanRename, p.BlockedReason, p.BlockedCode);
+        });
+    }
+
+    public async Task<string?> SignInAgainWithCore()
+    {
+        if (await _session.SignInWithCoreAsync()) return null;
+        var said = _session.Error ?? "";
+        _session.ClearError();   // shown on the members screen, not left for the sign-in screen
+        return said;
+    }
+
+    private readonly List<string> _removedNotices = new();
+
+    /// <summary>After the workspace list or a sync: one notice per workspace the core dropped from this device because the server no longer lists it (core
+    /// take_removed_workspaces; each comes once). Kept until the shell listens to <see cref="Notice"/>. True when there was any.</summary>
+    private async Task<bool> ShowRemovedWorkspacesAsync()
+    {
+        try
+        {
+            foreach (var r in await _session.CallAsync(c => c.TakeRemovedWorkspaces()))
+            {
+                if (r.DroppedChanges > 0) _removedNotices.Add(L10n.WorkspaceRemovedNoticeDropped(r.Name, r.DroppedChanges));
+                else if (r.Name.Length > 0) _removedNotices.Add(L10n.WorkspaceRemovedNotice(r.Name));
+            }
+        }
+        catch (Exception) { }
+        if (_removedNotices.Count == 0 || _disposed) return _removedNotices.Count > 0;
+        if (Notice is not { } notice) return true;
+        var all = _removedNotices.ToArray();
+        _removedNotices.Clear();
+        foreach (var t in all) notice(t);
+        return true;
     }
 
     public Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role)
@@ -113,5 +155,6 @@ internal sealed partial class CoreNotesSource
         if (select is not null && list.Any(w => w.Id == select)) SelectWorkspace(select);
         else PickWorkspace();
         Raise();
+        _ = ShowRemovedWorkspacesAsync();
     }
 }

@@ -42,6 +42,9 @@ import com.notivelo.app.ui.tasks.canEditTask
 /** Typing in the search palette waits this long before asking the core. */
 const val SEARCH_DEBOUNCE_MS = 200L
 
+/** A member change refused because this sign-in predates the identity core's member management: sign in with the core once more. */
+const val REAUTH_CODE = "core_reauth_required"
+
 /** How often an app that opened offline asks the server again. */
 const val OFFLINE_RETRY_MS = 15_000L
 private const val SEARCH_LIMIT = 20
@@ -318,6 +321,8 @@ class AppViewModel(
         checkForUpdate()
         account.catchUpMentions()
         invites.resume()
+        // Signed in again from the Members screen ("Sign in again" with the identity core): read it again with the new session.
+        if (_state.value.membersScreen != null) openMembers()
     }
 
     // New version (row 66)
@@ -351,6 +356,7 @@ class AppViewModel(
         try {
             val fresh = blocking { backend.workspaces() }
             applyWorkspaces(fresh)
+            takeRemovedWorkspaces()
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
             expire()
@@ -461,6 +467,7 @@ class AppViewModel(
             try {
                 val fresh = blocking { backend.workspaces() }
                 applyWorkspaces(fresh)
+                takeRemovedWorkspaces()
                 if (select != null) focusWorkspace(select)
                 loadAccount()
             } catch (e: BackendError.SignedOut) {
@@ -1087,8 +1094,20 @@ class AppViewModel(
         _state.update { it.copy(taskDetailId = id) }
     }
 
+    /** The toast went: the [AppState.notice] if one shows, else the removed-workspace notice it showed (the next one follows). */
     override fun clearNotice() {
-        _state.update { it.copy(notice = null) }
+        _state.update { if (it.notice == null && it.removedWorkspaces.isNotEmpty()) it.copy(removedWorkspaces = it.removedWorkspaces.drop(1)) else it.copy(notice = null) }
+    }
+
+    /**
+     * Workspaces the core dropped from the device since the last look (the server no longer lists them): queued for the toast, one
+     * each (a nameless one with nothing discarded says nothing). True when there were any.
+     */
+    private suspend fun takeRemovedWorkspaces(): Boolean {
+        val removed = try { blocking { backend.takeRemovedWorkspaces() } } catch (e: Exception) { emptyList() }
+        val shown = removed.filter { it.name.isNotBlank() || it.droppedChanges > 0 }
+        if (shown.isNotEmpty()) _state.update { it.copy(removedWorkspaces = it.removedWorkspaces + shown) }
+        return removed.isNotEmpty()
     }
 
     private fun refreshTasks() {
@@ -1361,6 +1380,23 @@ class AppViewModel(
                 membersFailed(ws, e, "Could not load the members.")
             }
         }
+        loadMemberPolicy(ws, onScreen = true)
+    }
+
+    override fun loadMemberPolicy(workspaceId: String) = loadMemberPolicy(workspaceId, onScreen = false)
+
+    /** Read the core's membership policy; a failure keeps the last one (or the plain rules), except that the Members screen ([onScreen]) offers signing in again. */
+    private fun loadMemberPolicy(ws: String, onScreen: Boolean) {
+        viewModelScope.launch {
+            try {
+                val policy = blocking { backend.membershipPolicy(ws) } ?: return@launch
+                _state.update { it.copy(memberPolicies = it.memberPolicies + (ws to policy)) }
+            } catch (e: BackendError.Other) {
+                if (onScreen && e.code == REAUTH_CODE) membersFailed(ws, e, "")
+            } catch (e: Exception) {
+                // Quiet: the screens fall back to the role rules.
+            }
+        }
     }
 
     override fun closeMembers() {
@@ -1409,7 +1445,7 @@ class AppViewModel(
         val ws = s.workspaceId ?: return
         val screen = s.membersScreen
         if (screen == null || screen.busy) return
-        updateMembers(ws) { it.copy(busy = true, error = null) }
+        updateMembers(ws) { it.copy(busy = true, error = null, reauth = false) }
         viewModelScope.launch {
             try {
                 call(ws)
@@ -1430,7 +1466,7 @@ class AppViewModel(
             is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: failure
             else -> failure
         }
-        updateMembers(ws) { it.copy(busy = false, error = message) }
+        updateMembers(ws) { it.copy(busy = false, error = message, reauth = (e as? BackendError.Other)?.code == REAUTH_CODE) }
     }
     // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md): the core keeps the tree, tasks and page edits on the device and
     // sends what is queued; the app syncs on launch, workspace switch, foreground, network back, after unlocking, and on a timer.
@@ -1515,6 +1551,7 @@ class AppViewModel(
             null
         }
         if (r != null) applySync(r)
+        takeRemovedWorkspaces()
         val pending = try { blocking { backend.pendingChanges() } } catch (e: Exception) { r?.result?.waiting ?: 0 }
         _state.update { it.copy(syncOffline = r?.result?.offline ?: it.syncOffline, waiting = pending) }
         // Still offline (the id did not change): edit it again.
@@ -1525,7 +1562,8 @@ class AppViewModel(
         val r = a.result
         if (r.remapped.isNotEmpty()) _state.update { OfflineSync.remap(it, r.remapped) }
         if (a.forgotten.isNotEmpty()) {
-            _state.update { it.copy(notice = if (a.forgotten.size == 1) "A workspace is no longer available." else "Some workspaces are no longer available.") }
+            // The core's notices name the workspaces (and say what was discarded); the general sentence only when it has none.
+            if (!takeRemovedWorkspaces()) _state.update { it.copy(notice = if (a.forgotten.size == 1) "A workspace is no longer available." else "Some workspaces are no longer available.") }
             reloadWorkspaces(null)
             return
         }

@@ -19,6 +19,14 @@ import com.notivelo.app.look.pal
 import com.notivelo.core.PageMeta
 import kotlinx.coroutines.delay
 
+/** The toast's text for a workspace dropped from the device ([com.notivelo.app.data.AppState.removedWorkspaces]'s first), with the unsent changes discarded when any. */
+@Composable
+fun removedWorkspaceNotice(r: com.notivelo.app.data.RemovedWorkspace?): String? = when {
+    r == null -> null
+    r.droppedChanges > 0 -> androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.workspace_removedNoticeDropped, r.name, r.droppedChanges.toString())
+    else -> androidx.compose.ui.res.stringResource(com.notivelo.app.R.string.workspace_removedNotice, r.name)
+}
+
 /** A transient message at the bottom (the web's toast: `--bg-inverse`, radius 12, 13.5). Clears itself after 2.5 s. */
 @Composable
 fun NotYetToast(message: String?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {

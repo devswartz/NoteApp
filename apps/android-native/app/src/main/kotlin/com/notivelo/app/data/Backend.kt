@@ -52,6 +52,13 @@ interface Backend {
     /** Confirm the address with an emailed invite link's proof and join (core `verify_invite`): the joined workspace's id. */
     fun verifyInvite(token: String, proof: String): String? = throw BackendError.Other("Email confirmation is not available.")
 
+    /** "Sign in with <core>" (docs/design/core-auth-migration.md §6): the button's name when [server] advertises the Universal Core, else null. */
+    fun coreSignInName(server: String): String? = null
+    /** Start a core sign-in: the URL to open in the browser (Custom Tabs). */
+    fun beginCoreSignIn(server: String, redirectUri: String): String = throw BackendError.Other("Organisation sign-in is not available.")
+    /** Finish it with the callback URL the browser sent back to the app. */
+    fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn = throw BackendError.Other("Organisation sign-in is not available.")
+
     /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
     fun profile(): User = throw BackendError.Other("The profile is not available.")
 
@@ -87,6 +94,12 @@ interface Backend {
     /** Change a member's role (owner, admin, member, viewer) and take a member out of the workspace. */
     fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
     fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
+
+    /** What the member screens may offer here (who manages members, the roles you may give, Leave, a blocked sentence). Online; null: not available. */
+    fun membershipPolicy(workspaceId: String): MemberPolicy? = null
+
+    /** Workspaces dropped from this device because the server no longer lists them, each once (local). */
+    fun takeRemovedWorkspaces(): List<RemovedWorkspace> = emptyList()
 
     /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
     fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
@@ -673,6 +686,15 @@ class CoreBackend(private val storePath: String) : Backend {
         call { core(server).registerInvited(name, email, password, com.notivelo.core.InviteLink(token, proof)) }
     override fun verifyEmailCode(code: String) = call { current().verifyEmailCode(code) }
     override fun verifyInvite(token: String, proof: String): String? = call { current().verifyInvite(token, proof) }
+
+    override fun coreSignInName(server: String): String? =
+        try { core(server).signInOptions().coreName } catch (e: CoreException) { null }
+
+    override fun beginCoreSignIn(server: String, redirectUri: String): String =
+        call { core(server).beginCoreSignIn(redirectUri).authorizeUrl }
+
+    override fun finishCoreSignIn(server: String, callbackUrl: String): SignedIn =
+        call { core(server).finishCoreSignIn(callbackUrl) }
     override fun profile(): User = call { current().profile() }
     override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
         call { current().reportClientError("error", message, stack, source, version, userAgent) }
@@ -709,6 +731,12 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
+    override fun membershipPolicy(workspaceId: String): MemberPolicy = call {
+        val r = current().membershipPolicy(workspaceId)
+        MemberPolicy(r.authority, r.myRole, r.personal, r.canInvite, r.assignableRoles, r.canLeave, r.canRename, r.blockedReason, r.blockedCode)
+    }
+    override fun takeRemovedWorkspaces(): List<RemovedWorkspace> =
+        core?.takeRemovedWorkspaces().orEmpty().map { RemovedWorkspace(it.workspaceId, it.name, it.droppedChanges.toInt()) }
     override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
     override fun inviteInfoAt(server: String, token: String) = call { core(server).inviteInfo(token) }
     override fun acceptInvite(token: String) = call { current().acceptInvite(token) }

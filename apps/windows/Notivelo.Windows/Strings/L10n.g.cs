@@ -146,6 +146,9 @@ public static class L10n
     public static string LockTriesLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("lock_triesLeft", "{0} tries left before unlocking is paused for 15 minutes."), count);
     public static string LockTriesLeftOne => Get("lock_triesLeftOne", "1 try left before unlocking is paused for 15 minutes.");
     public static string LockUnlock => Get("lock_unlock", "Unlock");
+    public static string MembersNoAccount => Get("members_noAccount", "No Notivelo account yet");
+    public static string MembersPersonalNote => Get("members_personalNote", "This is your personal workspace, so it has no other members. Create a team workspace to work with others.");
+    public static string MembersSignInAgain => Get("members_signInAgain", "Sign in again");
     public static string MenuChecklist => Get("menu_checklist", "Checklist");
     public static string MenuClearFormatting => Get("menu_clearFormatting", "Clear Formatting");
     public static string MenuFileAttachment => Get("menu_fileAttachment", "File Attachment…");
@@ -292,6 +295,8 @@ public static class L10n
     public static string SidebarSortPages => Get("sidebar_sortPages", "Sort pages");
     public static string SidebarSortTitle => Get("sidebar_sortTitle", "Title");
     public static string SidebarSwitchNotebook => Get("sidebar_switchNotebook", "Switch notebook");
+    public static string SignInOrPassword => Get("signIn_orPassword", "or use your Notivelo password");
+    public static string SignInWithCore(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signIn_withCore", "Sign in with {0}"), name);
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
@@ -409,4 +414,6 @@ public static class L10n
     public static string WindowsTasksSkipped(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_skipped", "{0} not changed"), count);
     public static string WindowsTasksTagMissing(object count, object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_tagMissing", "{0} skipped: no tag named {1} in their workspace"), count, name);
     public static string WindowsTasksWorkspacesOfView(object names) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_workspacesOfView", "Workspaces: {0}"), names);
+    public static string WorkspaceRemovedNotice(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNotice", "You no longer have access to “{0}”."), name);
+    public static string WorkspaceRemovedNoticeDropped(object name, object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("workspace_removedNoticeDropped", "You no longer have access to “{0}”. {1} unsent changes there were discarded."), name, count);
 }
