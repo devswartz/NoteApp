@@ -31,8 +31,12 @@ export async function loadTree() {
 export async function loadMembers() {
   const wsId = st().wsId;
   if (!wsId) return;
-  const r = await cached<{ members: Member[]; invites: PendingInvite[] }>(`members:${wsId}`, `/workspaces/${wsId}/members`);
-  if (st().wsId === wsId) set({ members: r.members, invites: r.invites });
+  const r = await cached<{ members: Member[]; invites: PendingInvite[]; coreWrites?: boolean; kind?: 'team' | 'personal'; invitesUnavailable?: boolean }>(
+    `members:${wsId}`,
+    `/workspaces/${wsId}/members`,
+  );
+  if (st().wsId === wsId)
+    set({ members: r.members, invites: r.invites, membersMeta: { coreWrites: r.coreWrites === true, kind: r.kind ?? null, invitesUnavailable: r.invitesUnavailable === true } });
 }
 
 export async function loadTags() {

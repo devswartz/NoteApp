@@ -237,11 +237,16 @@ export async function freshAccessToken(): Promise<string | null> {
 }
 
 // ───────────── Requests ─────────────
+/** The server's code for "re-authorise at the core, then try again" (core-first membership writes). */
+export const REAUTH_REQUIRED = 'reauth_required';
+
 export class ApiError extends Error {
   /** Server request id (X-Request-Id), to match a report with the server log. */
   requestId?: string;
   /** Stable machine-readable code from the server, e.g. 'email_unverified'. */
   code?: string;
+  /** Extra fields of the error answer (e.g. `url` with code manage_at_core). */
+  details?: Record<string, unknown>;
   constructor(public status: number, message: string, requestId?: string | null, code?: string) {
     super(message);
     this.requestId = requestId ?? undefined;
@@ -289,11 +294,51 @@ export function setEmailUnverifiedHandler(fn: () => void) {
   onEmailUnverified = fn;
 }
 
+/**
+ * Membership and workspace writes (docs/design/core-org-authority.md): one Idempotency-Key per user action, so a
+ * retry or a double click can't invite twice when the identity core is the authority. The server prefixes it.
+ */
+const IDEMPOTENT_WRITE = /^\/workspaces(\/import)?$|^\/workspaces\/[^/]+(\/(members|invites|transfer-ownership)(\/.*)?)?$/;
+const newActionKey = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+
+/** Where the app goes back to after a re-authorisation (and the note that tells the user to try again). */
+export const REAUTH_NOTE_KEY = 'noteapp.reauth';
+/** Set before a re-authorisation; the members panel says "try that again" once when it finds it. */
+export const REAUTH_RESUME_KEY = 'noteapp.reauth.resume';
+
+/**
+ * 401 reauth_required (a web session from before core writes): one silent re-authorisation at the core (prompt=none;
+ * the server falls back to the normal sign-in when needed), back to this page. Once per minute at most, so a core that
+ * keeps refusing can't loop the page.
+ */
+function startReauth(): boolean {
+  if (typeof window === 'undefined' || !cookieSession) return false;
+  try {
+    const prev = Number(window.sessionStorage.getItem(REAUTH_NOTE_KEY) ?? 0);
+    if (Date.now() - prev < 60_000) return false;
+    window.sessionStorage.setItem(REAUTH_NOTE_KEY, String(Date.now()));
+    window.sessionStorage.setItem(REAUTH_RESUME_KEY, '1');
+  } catch {
+    /* no sessionStorage: still go */
+  }
+  const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  window.location.assign(apiUrl(`/auth/oidc/login?silent=1&return=${encodeURIComponent(here)}`));
+  return true;
+}
+
 export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}, retry = true): Promise<T> {
   // /auth/* are the public sign-in endpoints (no token), except asking for a new confirmation email, which needs one.
   // Account deletion (/auth/account…) is signed in too, and its 401 means "wrong password", not "session over".
   const signedIn = path === '/auth/resend-verification' || path.startsWith('/auth/account');
   const isAuth = path.startsWith('/auth/') && !signedIn;
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && IDEMPOTENT_WRITE.test(path.split('?')[0]) && !new Headers(init.headers).has('Idempotency-Key')) {
+    // Set on init itself, so the retry below (after a refresh) sends the same key.
+    const h = new Headers(init.headers);
+    h.set('Idempotency-Key', newActionKey());
+    init = { ...init, headers: h };
+  }
   const headers = new Headers(init.headers);
   const token = isAuth ? null : await freshAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -303,14 +348,21 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     body = JSON.stringify(init.json);
   }
   const res = await fetchWithRetry(apiUrl(path), { ...init, headers, body });
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (res.status === 401 && data?.code === REAUTH_REQUIRED) {
+    // The session is fine; the core wants a new permission for this change. Re-authorise and come back.
+    if (startReauth()) throw new ApiError(401, 'Signing you in again to make this change…', data?.requestId, REAUTH_REQUIRED);
+    throw new ApiError(401, data?.error ?? 'Sign in again to make this change.', data?.requestId ?? res.headers.get('x-request-id'), REAUTH_REQUIRED);
+  }
   if (res.status === 401 && !isAuth && !path.startsWith('/auth/account')) {
     if (retry && (await refreshSession().catch(() => null))) return api<T>(path, init, false);
     onUnauthorized();
   }
-  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   if (!res.ok) {
     if (res.status === 403 && data?.code === EMAIL_UNVERIFIED) onEmailUnverified();
-    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.requestId ?? res.headers.get('x-request-id'), data?.code);
+    const err = new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, data?.requestId ?? res.headers.get('x-request-id'), data?.code);
+    if (data && typeof data === 'object') err.details = data as Record<string, unknown>;
+    throw err;
   }
   return data as T;
 }

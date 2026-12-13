@@ -214,7 +214,9 @@ export async function startMockCore(opts: MockCoreOptions) {
             return { scope: 'openid email profile offline_access', audience, accessTokenTTL: client.clientId === webClientId ? ttl.web : ttl.native, ...jwtFormat };
           if (resource === mcpResource) return { scope: MCP_SCOPES.join(' '), audience: mcpResource, accessTokenTTL: ttl.mcp, ...jwtFormat };
           // The core's own app API, for our service client (client_credentials).
-          if (resource === coreApi && client.clientId === webClientId) return { scope: 'apps:read', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
+          // The web client: its legacy service token (apps:read) and the user-bound /v1 token (ADR-080 option A:
+          // core:orgs.manage, granted when the authorisation request named both resources).
+          if (resource === coreApi && client.clientId === webClientId) return { scope: 'apps:read core:orgs.manage', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           if (resource === coreApi && client.clientId === (opts.serviceClientId ?? 'notivelo-core'))
             return { scope: 'core:orgs.read core:members.read core:orgs.write', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           throw new Provider.errors.InvalidTarget();
@@ -272,9 +274,12 @@ export async function startMockCore(opts: MockCoreOptions) {
       params: Record<string, string>;
       prompt: { name: string; details: { missingOIDCScope?: string[]; missingOIDCClaims?: string[]; missingResourceScopes?: Record<string, string[]> } };
       grantId?: string;
+      session?: { accountId?: string };
     };
     const hint = details.params.login_hint;
-    const account = (hint ? accounts.get(hint) : undefined) ?? [...accounts.values()].find((a) => a.email === hint) ?? (defaultSub ? accounts.get(defaultSub) : undefined);
+    // No hint: the account already signed in at the core (SSO), as the real core continues its session.
+    const sso = details.session?.accountId ? accounts.get(details.session.accountId) : undefined;
+    const account = (hint ? accounts.get(hint) : undefined) ?? [...accounts.values()].find((a) => a.email === hint) ?? sso ?? (defaultSub ? accounts.get(defaultSub) : undefined);
     if (!account || account.status === 'suspended') {
       res.writeHead(400).end('no account');
       return;
@@ -297,7 +302,7 @@ export async function startMockCore(opts: MockCoreOptions) {
   const json = (res: http.ServerResponse, status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 
   /** The orgs/memberships API (contract v0.4.1; tests/fixtures/mockCoreDirectory.ts). */
-  const directory = createDirectory();
+  const directory = createDirectory({ emailOf: (sub) => accounts.get(sub)?.email ?? null });
   /** Answer the next N /v1 calls with 401 (tests of the one-refresh-then-fail-closed rule). */
   const fail401 = { next: 0 };
 

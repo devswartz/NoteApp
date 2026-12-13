@@ -38,7 +38,7 @@ interface Invitation {
   org: string;
   email: string;
   org_role: string;
-  status: 'pending' | 'revoked';
+  status: 'pending' | 'revoked' | 'accepted';
   expires_at: string;
   created_at: string;
 }
@@ -55,7 +55,7 @@ const json = (res: http.ServerResponse, status: number, body: unknown, headers: 
   res.writeHead(status, { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', 'cache-control': 'no-store', ...headers }).end(body === undefined ? undefined : JSON.stringify(body));
 const problem = (res: http.ServerResponse, status: number, code: string, extra: Record<string, unknown> = {}) => json(res, status, { type: `https://core.test/problems/${code}`, title: code, status, code, request_id: `req_${crypto.randomBytes(6).toString('hex')}`, ...extra });
 
-export function createDirectory() {
+export function createDirectory(opts: { emailOf?: (sub: string) => string | null } = {}) {
   let seq = 0;
   const orgs = new Map<string, DirOrg>();
   const members = new Map<string, DirMember>();
@@ -71,6 +71,10 @@ export function createDirectory() {
     sendOrgsComplete: true,
     /** Every /v1 path answers 404 (the core's API switched off). */
     apiOff: false,
+    /** Answer every write (POST/PATCH/DELETE) with this status (e.g. 503), without doing it. 0 = off. */
+    failWrites: 0,
+    /** Every write seen (method path), for tests. */
+    writes: [] as string[],
   };
 
   function upsertOrg(o: Partial<DirOrg> & { id: string }): DirOrg {
@@ -255,9 +259,36 @@ export function createDirectory() {
       }
       if (req.method === 'DELETE' && m[2]) {
         const inv = invitations.get(m[2]);
-        if (inv && inv.org === o.id) inv.status = 'revoked';
+        if (inv && inv.org === o.id && inv.status === 'pending') inv.status = 'revoked';
         return json(res, 204, undefined);
       }
+    }
+    m = /^\/v1\/orgs\/([^/]+)\/transfer-ownership$/.exec(p);
+    if (m && req.method === 'POST') {
+      const o = visible(m[1]);
+      const mine = o && roleOf(o.id, caller.sub);
+      if (!o || !mine) return problem(res, 404, 'not_found');
+      if (mine !== 'owner') return problem(res, 403, 'forbidden_role');
+      const to = String(body.to_sub ?? '');
+      if (!roleOf(o.id, to)) return problem(res, 422, 'validation_failed', { errors: [{ path: '/to_sub', code: 'not_a_member' }] });
+      const keepAs = String(body.keep_as ?? 'admin');
+      setMember(o.id, to, { org_role: 'owner' });
+      setMember(o.id, caller.sub, { org_role: keepAs });
+      return json(res, 200, { org: o.id, owner: to, keep_as: keepAs });
+    }
+    if (req.method === 'POST' && p === '/v1/invitations/accept-pending') {
+      const email = opts.emailOf?.(caller.sub)?.toLowerCase() ?? null;
+      const joined: unknown[] = [];
+      for (const inv of invitations.values()) {
+        if (inv.status !== 'pending' || !email || inv.email.toLowerCase() !== email || Date.parse(inv.expires_at) < Date.now()) continue;
+        const o = orgs.get(inv.org);
+        if (!o || o.status !== 'active' || o.kind === 'personal') continue;
+        if (roleOf(o.id, caller.sub)) continue;
+        const mm = setMember(o.id, caller.sub, { org_role: inv.org_role });
+        inv.status = 'accepted';
+        joined.push({ org: o.id, org_kind: o.kind, org_name: o.name, org_version: o.version, status: 'active', org_role: mm.org_role, roles: [], membership_version: mm.version, app_installation: o.installed ? 'enabled' : 'not_installed', invitation: inv.id });
+      }
+      return json(res, 200, { joined });
     }
     m = /^\/v1\/orgs\/([^/]+)\/members\/([^/]+)$/.exec(p);
     if (m) {
@@ -331,15 +362,37 @@ export function createDirectory() {
   /** Handle a /v1 path this module owns. False: not ours (the caller answers). */
   async function handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL, caller: Caller): Promise<boolean> {
     const p = url.pathname;
-    const owned = p === '/v1/orgs' || p.startsWith('/v1/orgs/') || (p === '/v1/memberships' && url.searchParams.has('changed_since'));
+    const owned = p === '/v1/orgs' || p.startsWith('/v1/orgs/') || p === '/v1/invitations/accept-pending' || (p === '/v1/memberships' && url.searchParams.has('changed_since'));
     if (!owned && !state.apiOff) return false;
     if (state.apiOff) {
       problem(res, 404, 'not_found');
       return true;
     }
     const isWrite = req.method !== 'GET';
-    if (isWrite && (p === '/v1/orgs' || p.startsWith('/v1/orgs/'))) {
+    if (isWrite && (p === '/v1/orgs' || p.startsWith('/v1/orgs/') || p === '/v1/invitations/accept-pending')) {
+      state.writes.push(`${req.method} ${p}`);
+      if (state.failWrites) {
+        problem(res, state.failWrites, state.failWrites === 429 ? 'rate_limited' : 'unavailable', state.failWrites === 429 ? { retry_after: 7 } : {});
+        return true;
+      }
+      if (p === '/v1/invitations/accept-pending' && !req.headers['idempotency-key']) req.headers['idempotency-key'] = `auto:${crypto.randomUUID()}`; // optional there (§15.2)
       await handleWrite(req, res, url, caller);
+      return true;
+    }
+    // GET …/invitations takes the user token (owner/admin; §14.3).
+    const invList = /^\/v1\/orgs\/([^/]+)\/invitations$/.exec(p);
+    if (invList && caller.user) {
+      const o = visible(invList[1]);
+      const mine = o && roleOf(o.id, caller.sub);
+      if (!o || !mine) problem(res, 404, 'not_found');
+      else if (mine !== 'owner' && mine !== 'admin') problem(res, 403, 'forbidden_role');
+      else
+        json(res, 200, {
+          org: o.id,
+          invitations: [...invitations.values()]
+            .filter((i) => i.org === o.id && i.status === 'pending')
+            .map((i) => ({ id: i.id, status: i.status, email: i.email, org_role: i.org_role, roles: [], expires_at: i.expires_at, created_at: i.created_at })),
+        });
       return true;
     }
     if (caller.user) {

@@ -212,7 +212,10 @@ test('cutover: snapshot, rebuild check (counts only), rebuild; then core mode li
   const list = await app.call('GET', `/workspaces/${W}/members`, alice.token);
   assert.equal(list.status, 200);
   const dana = list.data.members.find((m: { coreOnly?: boolean }) => m.coreOnly);
-  assert.deepEqual(dana, { id: null, email: null, name: 'Dana D', color: '#9ca3af', role: 'member', coreOnly: true });
+  const { sub: danaSub, membershipVersion: danaVersion, ...danaRest } = dana;
+  assert.deepEqual(danaRest, { id: null, email: null, name: 'Dana D', color: '#9ca3af', role: 'member', coreOnly: true });
+  assert.equal(danaSub, DANA, 'core-only members carry their sub (N3: member routes take sub:<sub>)');
+  assert.equal(typeof danaVersion, 'number');
 });
 
 test('core: role changes, org rename, removal via webhooks; point lookup on a stale row; Q7 owners-only for admins', async () => {
@@ -230,7 +233,10 @@ test('core: role changes, org rename, removal via webhooks; point lookup on a st
   const q7 = await app.call('PATCH', `/workspaces/${W}/members/${bob.user.id}`, carol.token, { role: 'admin' });
   assert.equal(q7.status, 403);
   assert.equal(q7.data.code, 'forbidden_role');
-  assert.equal((await app.call('PATCH', `/workspaces/${W}/members/${bob.user.id}`, carol.token, { role: 'member' })).status, 200);
+  // N3: membership writes go to the core with the web session's user token; a password/native token can't.
+  const noSession = await app.call('PATCH', `/workspaces/${W}/members/${bob.user.id}`, carol.token, { role: 'member' });
+  assert.equal(noSession.status, 409);
+  assert.equal(noSession.data.code, 'core_session_required');
   // org.updated → GET /v1/orgs/{id} → the name becomes the workspace name.
   const o = core.directory.upsertOrg({ id: W, name: 'Beta' });
   assert.equal(await hook({ type: 'org.updated', subject: W, org: W, data: { org_version: o.version, fields: ['name'] } }), 202);
