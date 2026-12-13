@@ -795,3 +795,78 @@ test('accounts-receipt: clean top-up (new user created, imported one exists_same
   all = lines.join('\n');
   assert.ok(!all.includes('@') && !/Accountname/.test(all) && !Object.values(A).some((id) => all.includes(id)), 'no email, name or id printed');
 });
+
+// ───────────── Re-sync after N1 (fresh export while still in local authority) ─────────────
+test('re-sync: mapped workspaces keep their class, new ones are classified, promotions merge with keep_higher, load-mapping again and diff = 0', async () => {
+  // N1 as done: the plan of today's data imported for real and mapped (the load-mapping test left the mapping).
+  freshCore();
+  const n1 = buildPlan(db, resolved);
+  const n1Dry = await runPlan(n1, opCore(), { dryRun: true });
+  const n1Real = await runPlan(n1, opCore(), { dryRun: false, dryRunReceipt: n1Dry });
+  loadMapping(db, n1, n1Real, { backupDir: path.join(tmp, 'resync-backups') });
+
+  // Changes since N1 (in local authority).
+  const NEW = { team: '11111111-1111-4111-8111-000000000101', aliceSolo: '11111111-1111-4111-8111-000000000102', ginaSolo: '11111111-1111-4111-8111-000000000103' };
+  const addWs = db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)');
+  const addM = db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)');
+  const t = '2026-12-14T00:00:00.000Z';
+  addWs.run(NEW.team, 'New team', U.bob, t);
+  addM.run(NEW.team, U.bob, 'owner', t);
+  addM.run(NEW.team, U.gina, 'member', t);
+  addWs.run(NEW.aliceSolo, 'Alice newer solo', U.alice, t);
+  addM.run(NEW.aliceSolo, U.alice, 'owner', t);
+  addWs.run(NEW.ginaSolo, 'Gina notes', U.gina, t);
+  addM.run(NEW.ginaSolo, U.gina, 'owner', t);
+  const setRole = db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?');
+  setRole.run('admin', W.shared, U.bob); // promotion: member → admin
+  addM.run(W.a1, U.dave, 'member', t); // someone joined a workspace mapped to a personal org
+
+  try {
+    // The mapped personal workspace with a new member: ambiguous, but stays personal (no kept-id team org), and
+    // neither override can move a mapped workspace.
+    let p = buildPlan(db, resolved);
+    assert.deepEqual([ws(p, W.a1).classification, ws(p, W.a1).reason, ws(p, W.a1).effective], ['ambiguous', 'mapped_personal_not_solo', 'personal']);
+    assert.equal(ws(p, W.a1).owner_sub, SUB(U.alice));
+    assert.ok(!p.ops.some((o) => o.kind === 'org' && o.workspace_id === W.a1), 'no kept-id org call for a mapped personal workspace');
+    assert.throws(() => buildPlan(db, { team: [...resolved.team, W.a1] }), /mapped to a personal org/);
+    assert.throws(() => buildPlan(db, { ...resolved, personal: [W.a2] }), /already mapped/);
+    assert.match(summaryLines(p).join('\n'), /mapped to a personal org, but now has other members/);
+    db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(W.a1, U.dave); // the owner's decision
+
+    p = buildPlan(db, resolved);
+    const cls = (id: string) => [ws(p, id).classification, ws(p, id).reason];
+    assert.deepEqual(cls(W.a1), ['personal', 'mapped_personal']);
+    assert.deepEqual(cls(W.a2), ['team', 'mapped_team'], 'a mapped kept-id org stays team even though it is solo');
+    assert.deepEqual(cls(W.c1), ['team', 'mapped_team'], 'the N1 --team override is kept by the mapping (passing it again is harmless)');
+    assert.deepEqual(cls(NEW.team), ['team', 'shared']);
+    assert.deepEqual(cls(NEW.aliceSolo), ['team', 'owner_has_personal']);
+    assert.deepEqual(cls(NEW.ginaSolo), ['personal', 'oldest_solo']);
+
+    // Dry run: the promotion is a 409 conflict (core member → plan admin); new team members are dry-run dependent.
+    const dry = await runPlan(p, opCore(), { dryRun: true });
+    assert.equal(dry.totals.conflicts, 1);
+    assert.equal(dry.totals.unknown_account + dry.totals.errors, 0);
+    assert.match(summaryLines(p, [{ file: 'dry.json', receipt: dry }]).join('\n'), new RegExp(`workspace ${W.shared}: member → admin\n`));
+    // Promotions only: keep_higher (dry run and real run alike).
+    const dryK = await runPlan(p, opCore(), { dryRun: true, onConflict: 'keep_higher' });
+    assert.equal(dryK.totals.conflicts + dryK.totals.errors + dryK.totals.unknown_account, 0);
+    const real = await runPlan(p, opCore(), { dryRun: false, onConflict: 'keep_higher', dryRunReceipt: dryK });
+    assert.equal(real.totals.conflicts + real.totals.errors + real.totals.unknown_account, 0);
+    assert.equal(state.orgs.get(NEW.team)?.kind, 'team');
+    assert.equal(state.members.get(W.shared)!.get(SUB(U.bob))!.org_role, 'admin');
+
+    // load-mapping again: the new workspaces are inserted, everything else unchanged; then diff = 0.
+    const r = loadMapping(db, p, real, { backupDir: path.join(tmp, 'resync-backups') });
+    assert.deepEqual([r.inserted, r.updated, r.skipped.length, r.unmapped.length], [3, 0, 0, 0]);
+    const row = db.prepare('SELECT org_id, kind, mapped_by FROM org_workspaces WHERE workspace_id = ?');
+    assert.deepEqual(row.get(NEW.ginaSolo), { org_id: state.personal.get(SUB(U.gina)), kind: 'personal', mapped_by: 'personal_map' });
+    assert.deepEqual(row.get(NEW.team), { org_id: NEW.team, kind: 'team', mapped_by: 'kept' });
+    const d = await diffAll(db, svcCore());
+    assert.equal(d.total_difference, 0, JSON.stringify(d.workspaces.filter((x) => x.difference)));
+  } finally {
+    db.prepare('DELETE FROM workspace_members WHERE workspace_id IN (?, ?, ?) OR (workspace_id = ? AND user_id = ?)').run(NEW.team, NEW.aliceSolo, NEW.ginaSolo, W.a1, U.dave);
+    db.prepare('DELETE FROM org_workspaces WHERE workspace_id IN (?, ?, ?)').run(NEW.team, NEW.aliceSolo, NEW.ginaSolo);
+    db.prepare('DELETE FROM workspaces WHERE id IN (?, ?, ?)').run(NEW.team, NEW.aliceSolo, NEW.ginaSolo);
+    setRole.run('member', W.shared, U.bob);
+  }
+});

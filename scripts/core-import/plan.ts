@@ -3,7 +3,7 @@
 // §7 N1 / orgs contract §7, §7.1, §13.3. Pure functions over a DB handle; the CLI (cli.ts) does the I/O.
 //
 // THE PLAN HOLDS INVITATION EMAILS. It stays on the server (0600) and is never printed or committed.
-import type { Db } from './db.ts';
+import { columnsOf, type Db } from './db.ts';
 import { sha256 } from './files.ts';
 
 export const PLAN_FORMAT = 'notivelo-core-import-plan/1';
@@ -161,6 +161,14 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
     .all() as InviteRow[];
   const mapped = new Map<string, string>();
   for (const r of db.prepare('SELECT org_id, workspace_id FROM org_workspaces').all() as { org_id: string; workspace_id: string }[]) mapped.set(r.workspace_id, r.org_id);
+  // Re-sync after N1 (migration 039): a workspace that load-mapping already mapped keeps its class. A kept-id team org
+  // stays team even if it is solo now; a personal map is immutable at the core, so it stays personal. Only workspaces
+  // without such a mapping (created since) are classified by the rule below.
+  const mappedKind = new Map<string, 'team' | 'personal'>();
+  const owCols = columnsOf(db, 'org_workspaces');
+  if (owCols.includes('kind') && owCols.includes('mapped_by'))
+    for (const r of db.prepare('SELECT workspace_id, kind, mapped_by FROM org_workspaces').all() as { workspace_id: string; kind: string; mapped_by: string | null }[])
+      if (r.mapped_by) mappedKind.set(r.workspace_id, r.kind === 'personal' ? 'personal' : 'team');
 
   const known = new Set(wsRows.map((w) => w.id));
   for (const id of [...forcePersonal, ...forceTeam]) if (!known.has(id)) throw new PlanError(`override names an unknown workspace ${id}`);
@@ -229,8 +237,28 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
   const all = [...byWs.values()];
   const soleMember = (w: PlanWorkspace) => (w.members.length === 1 ? w.members[0] : null);
   const candidates = new Map<string, PlanWorkspace[]>(); // user id → candidates, oldest first
+  const hasMappedPersonal = new Set<string>(); // users whose personal workspace is already mapped (re-sync)
   for (const w of all) {
     const sole = soleMember(w);
+    const prior = mappedKind.get(w.id);
+    if (prior === 'team') {
+      w.classification = 'team';
+      w.reason = 'mapped_team';
+      continue;
+    }
+    if (prior === 'personal') {
+      if (sole && !w.invites.length) {
+        w.classification = 'personal';
+        w.reason = 'mapped_personal';
+        hasMappedPersonal.add(sole.user_id);
+      } else {
+        // The core personal org has exactly one member: the new members or invites cannot be imported.
+        w.classification = 'ambiguous';
+        w.reason = 'mapped_personal_not_solo';
+        if (w.created_by) hasMappedPersonal.add(w.created_by);
+      }
+      continue;
+    }
     if (w.members.length === 0) {
       w.classification = 'ambiguous';
       w.reason = 'no_members';
@@ -259,7 +287,11 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
     list.push(w);
     candidates.set(sole.user_id, list);
   }
-  for (const [, list] of candidates) {
+  for (const [userId, list] of candidates) {
+    if (hasMappedPersonal.has(userId)) {
+      for (const w of list) w.reason = 'owner_has_personal';
+      continue;
+    }
     list.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
     const oldest = list[0];
     const tied = list.filter((w) => w.created_at === oldest.created_at);
@@ -279,11 +311,14 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
   // ── Overrides ──
   for (const id of forceTeam) {
     const w = byWs.get(id)!;
+    if (mappedKind.get(id) === 'personal') throw new PlanError(`--team ${id}: it is mapped to a personal org at the core (immutable); it cannot become team in a re-sync`);
+    if (mappedKind.get(id) === 'team') continue; // already a kept-id team org: the override changes nothing
     w.classification = 'team';
     w.reason = 'override_team';
   }
   for (const id of forcePersonal) {
     const w = byWs.get(id)!;
+    if (mappedKind.has(id)) throw new PlanError(`--personal ${id}: it is already mapped at the core (${mappedKind.get(id)}); a re-sync keeps that`);
     const sole = soleMember(w);
     if (!sole) throw new PlanError(`--personal ${id}: a workspace with ${w.members.length ? 'other members' : 'no members'} is never personal`);
     if (w.invites.length) throw new PlanError(`--personal ${id}: it has pending invites (revoke them first or keep it team)`);
@@ -291,6 +326,7 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
     for (const other of all) {
       if (other.id !== id && other.classification === 'personal' && soleMember(other)?.user_id === sole.user_id) {
         if (forcePersonal.has(other.id)) throw new PlanError(`--personal names two workspaces of the same user (${other.id}, ${id})`);
+        if (mappedKind.get(other.id) === 'personal') throw new PlanError(`--personal ${id}: this user's personal workspace ${other.id} is already mapped at the core`);
         other.classification = 'team';
         other.reason = 'other_personal_override';
       }
@@ -299,9 +335,14 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
     w.reason = 'override_personal';
   }
 
+  // The user whose core personal org a personal workspace maps to: its sole member, or (a mapped personal workspace
+  // that is no longer solo) its creator, who was the sole member when it was mapped.
+  const ownerOf = (w: PlanWorkspace) => soleMember(w)?.user_id ?? w.created_by ?? '';
   for (const w of all) {
-    w.effective = w.classification === 'personal' ? 'personal' : 'team';
-    w.owner_sub = w.effective === 'personal' ? soleMember(w)!.sub : null;
+    // A mapped personal workspace stays personal even when ambiguous (the core mapping is immutable; --allow-ambiguous
+    // must not turn it into a kept-id team org).
+    w.effective = w.classification === 'personal' || mappedKind.get(w.id) === 'personal' ? 'personal' : 'team';
+    w.owner_sub = w.effective === 'personal' ? (soleMember(w)?.sub ?? subOf(w.created_by)?.sub ?? null) : null;
     if (w.effective === 'team' && w.members.length && !w.members.some((m) => m.role === 'owner')) w.warnings.push('no_owner');
     if (w.members.some((m) => m.sub_source === 'user_id')) w.warnings.push('member_not_linked');
     // The core takes only canonical lower-case UUIDs as kept org ids and subs (400 invalid_request otherwise).
@@ -312,7 +353,7 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
 
   // ── Per-user view (ids only) ──
   const personalOf = new Map<string, string>();
-  for (const w of all) if (w.effective === 'personal') personalOf.set(soleMember(w)!.user_id, w.id);
+  for (const w of all) if (w.effective === 'personal') personalOf.set(ownerOf(w), w.id);
   const memberOf = new Set(members.map((m) => m.user_id));
   const userList = [...users.values()].map((u) => {
     const s = subOf(u.id)!;

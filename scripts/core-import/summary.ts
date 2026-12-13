@@ -15,6 +15,10 @@ const REASONS: Record<string, string> = {
   override_team: 'override --team',
   override_personal: 'override --personal',
   other_personal_override: 'override --personal chose another workspace of this user',
+  mapped_team: 'already mapped: kept-id team org (re-sync)',
+  mapped_personal: 'already mapped: personal org (re-sync)',
+  owner_has_personal: "solo, but its creator's personal workspace is already mapped",
+  mapped_personal_not_solo: 'AMBIGUOUS: mapped to a personal org, but now has other members or pending invites (they cannot be imported)',
 };
 
 const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, ' ');

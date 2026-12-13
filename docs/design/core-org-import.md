@@ -298,6 +298,40 @@ cp -a core-n1/receipts core-n1/backups core-n1/diff.json $BK/
 Copy the two receipts to CT120 `/srv/core/import/` (0600). Delete `core-n1/core-import.key` / `core-n1/op-token`
 now; delete `core-n1/plan*.json` once N1's exit criteria are confirmed.
 
+## Re-sync before the flip (N1 done, still `WORKSPACE_AUTHORITY=local`)
+
+While Notivelo stays in local authority after N1, workspaces and memberships keep changing locally. Right before the
+switch the same tool re-syncs them, **after** the account top-up (new members need their core accounts):
+`export` (a new plan file; the N1 plan is not needed) → `summary` → `import --dry-run` → `import` (real) →
+`load-mapping` → `diff` = 0. Every step is idempotent: what N1 imported answers `exists_same`.
+
+**Classification in a re-sync.** A workspace that `load-mapping` already mapped (`org_workspaces.mapped_by` set) keeps
+its class: `kept` → team (`already mapped: kept-id team org`, even if it is solo now), `personal_map` → personal
+(`already mapped: personal org`; a core personal map is immutable). Only workspaces without a mapping (created since)
+follow the personal rule, and a user whose personal workspace is already mapped gets no second one (`solo, but its
+creator's personal workspace is already mapped` → team). `--team` / `--personal` refuse a mapped workspace (`--team` on
+a mapped team workspace changes nothing, so the N1 overrides may be passed again). A mapped personal workspace that
+now has other members or pending invites is **AMBIGUOUS** (`mapped to a personal org, but now has other members or
+pending invites`): a core personal org has exactly one member, so they cannot be imported. The owner decides (remove
+them in Notivelo, or move the content to a team workspace); `--allow-ambiguous` keeps it personal (never a kept-id
+team org) and its extra members stay out of the core.
+
+**What the import can and cannot change.** New team workspaces → kept-id orgs (`created`); new memberships and pending
+invites → `created`; renamed team workspaces → `updated` (`on_conflict=update_name`). A changed membership (role or
+app roles) → `409 import_conflict`, listed by `summary` as `workspace <id>: <core role> → <plan role>`:
+
+| Change in Notivelo since N1 | What to do |
+|---|---|
+| promotion (plan role higher than the core's) | dry run and real run with `--on-conflict keep_higher`: the higher role wins, app roles are unioned (`updated`) |
+| demotion (plan role lower) | `keep_higher` keeps the core's higher role (and adds the new app role): **not** a fix. The import has no way to lower a role. A core-side change is needed: the org's owner (or an admin, within the core's rules) changes the role on the core's organization page, or Church Platform does it as an operator change. Then the re-run shows `exists_same` or only an app-role difference |
+| member removed | the import never removes: `diff` shows it as `extra`. Same core-side change (remove on the core's organization page) |
+| workspace deleted | its org stays at the core (not in `diff`, which walks local workspaces). Close it at the core if wanted |
+
+`keep_higher` is one switch for the whole run: use it only when every listed conflict is a promotion (or an app-role
+difference with the same org role); with a demotion among them, fix that at the core first, then dry run again.
+`load-mapping` with the new plan and its real receipt inserts the new workspaces and leaves the rest `unchanged`;
+`diff` must then be 0 (demotions and removals not yet fixed at the core show up there).
+
 ## Rollback
 
 - Core rows stay (harmless while `WORKSPACE_AUTHORITY=local`). A wrong personal map is an operator repair at the core
@@ -315,7 +349,9 @@ real-run gates, `load-mapping` before/after 039 (and linking never-linked member
 them), `restore-mapping`, `diff`, and the CLI's exit codes and output; dropped invites of existing members; the v1.1
 role mapping, membership conflicts in `summary` and `--on-conflict keep_higher`; `export-accounts` (the sample's key
 sets and the core's validation rules, skip reasons and counts, the sign-in risk line, 0600, no overwrite, nothing
-personal on stdout); `accounts-receipt` (clean, conflicts by kind, `password_drift`, refusals with the fix, another
+personal on stdout); the re-sync (mapped workspaces keep their class, overrides refused on them, a mapped personal
+workspace with new members is ambiguous but stays personal, new workspaces classified, a promotion merged with
+`keep_higher`, load-mapping again, diff 0); `accounts-receipt` (clean, conflicts by kind, `password_drift`, refusals with the fix, another
 file, counts only).
 
 ## Follow-ups
