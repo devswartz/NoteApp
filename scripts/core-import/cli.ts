@@ -2,9 +2,10 @@
 // Runbook: docs/design/core-org-import.md. Run with the server's tooling and DB settings (same env as the server):
 //
 //   node --import tsx scripts/core-import/cli.ts export       --out <plan.json> [--personal <ws>]… [--team <ws>]… [--app-roles legacy|none] [--force]
+//   node --import tsx scripts/core-import/cli.ts export-accounts --out <users.json>   (the core's account import file, 0600, never overwritten)
 //   node --import tsx scripts/core-import/cli.ts summary      --plan <plan.json> [--receipt <receipt.json>]…
-//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run                       <core options>
-//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run-receipt <file> [--allow-ambiguous] <core options>
+//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run [--on-conflict keep_higher]                       <core options>
+//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher] [--allow-ambiguous] <core options>
 //   node --import tsx scripts/core-import/cli.ts load-mapping --plan <plan.json> --receipt <real receipt> --backup-dir <dir>
 //   node --import tsx scripts/core-import/cli.ts diff         [--out <report.json>] <core options>
 //   node --import tsx scripts/core-import/cli.ts restore-mapping --backup <org_workspaces-backup-….json>   (rollback)
@@ -15,12 +16,13 @@
 // Defaults come from the server env: CORE_API_URL / CORE_ISSUER, CORE_INTERNAL_URL; for `diff` also
 // CORE_SERVICE_KEY_FILE, CORE_SERVICE_KEY_ID and the client `notivelo-core`.
 //
-// Never prints the plan (it holds invitation emails), a token or a key. Exit codes: 0 clean, 1 differences or
+// Never prints the plan (it holds invitation emails), the accounts file (emails, bcrypt hashes), a token or a key. Exit codes: 0 clean, 1 differences or
 // refusals found, 2 usage or setup error.
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { CoreClient, coreTarget, tokenFromFile, tokenFromKey, type TokenSource } from './core-client.ts';
+import { accountCountLines, buildAccounts } from './accounts.ts';
 import { type Db, openDb } from './db.ts';
 import { diffAll, diffLines } from './diff.ts';
 import { readJson, stamp, writePrivateJson } from './files.ts';
@@ -121,6 +123,22 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         io.out(`review: node --import tsx scripts/core-import/cli.ts summary --plan ${out}`);
         return 0;
       }
+      case 'export-accounts': {
+        const out = need(one, 'out');
+        if (flags.has('force')) throw new UsageError('export-accounts never overwrites: remove the old file first');
+        const h = open(true);
+        const r = (() => {
+          try {
+            return buildAccounts(h.db);
+          } finally {
+            h.close();
+          }
+        })();
+        writePrivateJson(out, r.file);
+        io.out(`accounts written to ${out} (0600; holds emails and bcrypt hashes: hand it over root-to-root, never print, copy into chat or commit it)`);
+        for (const l of accountCountLines(r.counts)) io.out(l);
+        return 0;
+      }
       case 'summary': {
         const plan = loadPlan(need(one, 'plan'));
         const receipts = (many.get('receipt') ?? []).map((f) => ({ file: path.basename(f), receipt: readJson<Receipt>(f) }));
@@ -134,9 +152,12 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         const drFile = one.get('dry-run-receipt');
         if (dryRun && drFile) throw new UsageError('--dry-run and --dry-run-receipt exclude each other');
         if (!dryRun && !drFile) throw new UsageError('pass --dry-run, or --dry-run-receipt <file> for the real run');
+        const onConflict = one.get('on-conflict') ?? null;
+        if (onConflict !== null && onConflict !== 'keep_higher') throw new UsageError('--on-conflict is keep_higher (memberships only)');
         const core = coreClient(one, env, { clientId: 'core-import', scope: 'core:import', keyFromEnv: false });
         const receipt = await runPlan(plan, core, {
           dryRun,
+          onConflict,
           allowAmbiguous: flags.has('allow-ambiguous'),
           dryRunReceipt: drFile ? readJson<Receipt>(drFile) : undefined,
           log: io.err,
@@ -156,9 +177,13 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
           const r = loadMapping(h.db, plan, receipt, { backupDir: need(one, 'backup-dir') });
           io.out(`backup of org_workspaces and core_ignored_orgs: ${r.backup_file}`);
           io.out(`org_workspaces: inserted ${r.inserted}, updated ${r.updated}, unchanged ${r.unchanged}; core_ignored_orgs added ${r.ignored_added}`);
+          io.out(
+            `users (sub = users.id): linked ${r.users_linked}, already linked ${r.users_already_linked}, ` +
+              `not confirmed by the receipt ${r.users_unconfirmed}, conflict ${r.users_link_conflict}`,
+          );
           for (const s of r.skipped) io.out(`skipped workspace ${s.workspace_id}: ${s.why}`);
           for (const id of r.unmapped) io.out(`UNMAPPED workspace ${id} (not in this plan: export and import again)`);
-          return r.skipped.length || r.unmapped.length ? 1 : 0;
+          return r.skipped.length || r.unmapped.length || r.users_unconfirmed || r.users_link_conflict ? 1 : 0;
         } finally {
           h.close();
         }
@@ -168,7 +193,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         const h = open(false);
         try {
           const r = restoreMapping(h.db, backup);
-          io.out(`restored org_workspaces ${r.org_workspaces} rows, core_ignored_orgs ${r.core_ignored_orgs} rows`);
+          io.out(`restored org_workspaces ${r.org_workspaces} rows, core_ignored_orgs ${r.core_ignored_orgs} rows; users unlinked ${r.users_unlinked}`);
           return 0;
         } finally {
           h.close();
@@ -188,7 +213,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         }
       }
       default:
-        throw new UsageError(`unknown command "${cmd}" (export, summary, import, load-mapping, diff, restore-mapping; see docs/design/core-org-import.md)`);
+        throw new UsageError(`unknown command "${cmd}" (export, export-accounts, summary, import, load-mapping, diff, restore-mapping; see docs/design/core-org-import.md)`);
     }
   } catch (err) {
     io.err(`core-import ${cmd}: ${(err as Error).message}`);

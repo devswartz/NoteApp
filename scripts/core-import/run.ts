@@ -20,6 +20,10 @@ export interface ReceiptRow {
   /** personal_map / org: the org id the core answered with. */
   org?: string | null;
   request_id: string | null;
+  /** membership conflict (409): the core's current org role and status, and the org role this plan asked for. */
+  current_org_role?: string | null;
+  current_status?: string | null;
+  plan_org_role?: string;
 }
 
 export interface ReceiptTotals {
@@ -37,6 +41,8 @@ export interface Receipt {
   format: typeof RECEIPT_FORMAT;
   mode: 'dry_run' | 'real';
   plan_sha256: string;
+  /** `keep_higher`: memberships were sent with ?on_conflict=keep_higher (higher org role wins, app roles unioned). */
+  on_conflict?: 'keep_higher' | null;
   core_api: string;
   started_at: string;
   finished_at: string;
@@ -62,10 +68,12 @@ export function totalsOf(rows: ReceiptRow[]): ReceiptTotals {
 }
 
 /** A receipt the real run may follow: a dry run of this very plan with 0 conflicts, 0 unknown_account, 0 errors. */
-export function checkDryRunReceipt(plan: Plan, r: Receipt): void {
+export function checkDryRunReceipt(plan: Plan, r: Receipt, onConflict: 'keep_higher' | null = null): void {
   if (r?.format !== RECEIPT_FORMAT) throw new PlanError('--dry-run-receipt is not a receipt file');
   if (r.mode !== 'dry_run') throw new PlanError('--dry-run-receipt is not from a dry run');
   if (r.plan_sha256 !== plan.plan_sha256) throw new PlanError('--dry-run-receipt is for another plan (export changed): dry-run this plan first');
+  if ((r.on_conflict ?? null) !== onConflict)
+    throw new PlanError(`--dry-run-receipt was made ${r.on_conflict ? 'with' : 'without'} --on-conflict keep_higher: dry-run again with the same option as the real run`);
   if (r.aborted) throw new PlanError(`the dry run was aborted (${r.aborted})`);
   const t = r.totals;
   if (t.conflicts || t.unknown_account || t.errors)
@@ -75,15 +83,17 @@ export function checkDryRunReceipt(plan: Plan, r: Receipt): void {
 export async function runPlan(
   plan: Plan,
   core: CoreClient,
-  o: { dryRun: boolean; allowAmbiguous?: boolean; dryRunReceipt?: Receipt; log?: (line: string) => void },
+  o: { dryRun: boolean; onConflict?: string | null; allowAmbiguous?: boolean; dryRunReceipt?: Receipt; log?: (line: string) => void },
 ): Promise<Receipt> {
   const log = o.log ?? (() => {});
+  if (o.onConflict != null && o.onConflict !== 'keep_higher') throw new PlanError('on_conflict must be keep_higher (memberships only)');
+  const onConflict = o.onConflict === 'keep_higher' ? 'keep_higher' : null;
   if (!o.dryRun) {
     const amb = unresolvedAmbiguous(plan);
     if (amb.length && !o.allowAmbiguous)
       throw new PlanError(`${amb.length} ambiguous workspace(s): resolve each with --personal/--team at export (or pass --allow-ambiguous to import them as team)`);
     if (!o.dryRunReceipt) throw new PlanError('a real run needs --dry-run-receipt <the clean dry run of this plan>');
-    checkDryRunReceipt(plan, o.dryRunReceipt);
+    checkDryRunReceipt(plan, o.dryRunReceipt, onConflict);
   }
   const started = new Date().toISOString();
   const rows: ReceiptRow[] = [];
@@ -91,7 +101,12 @@ export async function runPlan(
   let aborted: string | null = null;
   for (const [i, op] of plan.ops.entries()) {
     // Org calls also sync a renamed workspace's name (same provenance only; any other difference stays 409).
-    const params = [...(o.dryRun ? ['dry_run=true'] : []), ...(op.kind === 'org' ? ['on_conflict=update_name'] : [])];
+    // Memberships: only with --on-conflict keep_higher (re-runs on the owner's word; off by default).
+    const params = [
+      ...(o.dryRun ? ['dry_run=true'] : []),
+      ...(op.kind === 'org' ? ['on_conflict=update_name'] : []),
+      ...(op.kind === 'membership' && onConflict ? ['on_conflict=keep_higher'] : []),
+    ];
     const res = await core.request(op.method, `${op.path}${params.length ? `?${params.join('&')}` : ''}`, op.body);
     const j = res.json ?? {};
     const result = j.result;
@@ -107,6 +122,11 @@ export async function runPlan(
     if (o.dryRun && op.kind === 'org' && outcome === 'created') createdInDryRun.add(op.workspace_id);
     const row: ReceiptRow = { kind: op.kind, workspace_id: op.workspace_id, status: res.status, outcome, code, request_id: res.requestId };
     if (op.ref) row.ref = op.ref;
+    if (op.kind === 'membership' && outcome === 'conflict') {
+      row.current_org_role = typeof j.current_org_role === 'string' ? j.current_org_role : null;
+      row.current_status = typeof j.current_status === 'string' ? j.current_status : null;
+      row.plan_org_role = String(op.body.org_role);
+    }
     if (op.kind === 'org' || op.kind === 'personal_map') {
       const org = j.org ?? j.id;
       row.org = typeof org === 'string' ? org : op.kind === 'org' && OK.has(outcome) ? op.workspace_id : null;
@@ -123,6 +143,7 @@ export async function runPlan(
     format: RECEIPT_FORMAT,
     mode: o.dryRun ? 'dry_run' : 'real',
     plan_sha256: plan.plan_sha256,
+    on_conflict: onConflict,
     core_api: core.target.api,
     started_at: started,
     finished_at: new Date().toISOString(),
