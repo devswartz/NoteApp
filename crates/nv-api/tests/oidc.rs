@@ -391,3 +391,53 @@ fn concurrent_callers_share_one_refresh() {
         .count();
     assert_eq!(forms, 1, "one refresh, so rt1 is presented exactly once");
 }
+
+/// A step-up ("Sign in again" after `core_reauth_required`) extends the same grant at the core, and
+/// revoking any refresh token of a grant revokes all of it. So signing in again while signed in
+/// must only replace the stored token: no revocation of the old one. Only `logout` revokes.
+#[test]
+fn signing_in_again_replaces_the_token_without_revoking_the_old_one() {
+    let s = Script::default();
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    let revocations = |s: &Script| {
+        s.seen()
+            .iter()
+            .filter(|x| matches!(x, Seen::Form { url, .. } if url.ends_with("/revocation")))
+            .count()
+    };
+    let (state, _) = begin(&s, &c);
+    s.reply(200, json!({ "access_token": "at1", "expires_in": 900, "refresh_token": "rt1", "id_token": "idt", "token_type": "Bearer" }))
+        .reply(200, json!({ "user": user(), "outcome": "linked" }));
+    c.oidc_complete(&format!("{REDIRECT}?code=c1&state={state}"))
+        .unwrap();
+    assert_eq!(c.session_refresh_token().as_deref(), Some("oidc1.rt1"));
+
+    // Sign in again while signed in (the same grant, now with core:orgs.manage).
+    let (state, _) = begin(&s, &c);
+    s.reply(200, json!({ "access_token": "at2", "expires_in": 900, "refresh_token": "rt2", "id_token": "idt2", "token_type": "Bearer" }))
+        .reply(200, json!({ "user": user(), "outcome": "linked" }));
+    c.oidc_complete(&format!("{REDIRECT}?code=c2&state={state}"))
+        .unwrap();
+    assert_eq!(c.session_refresh_token().as_deref(), Some("oidc1.rt2"));
+    assert_eq!(revocations(&s), 0, "the old refresh token is not revoked");
+    assert!(
+        !s.seen()
+            .iter()
+            .any(|x| matches!(x, Seen::Json(r) if r.url.ends_with("/auth/logout"))),
+        "nor signed out at the server"
+    );
+
+    // The new token refreshes (the grant is alive).
+    s.reply(
+        200,
+        json!({ "access_token": "at3", "expires_in": 900, "refresh_token": "rt3" }),
+    );
+    c.refresh().unwrap();
+    assert_eq!(form_of(s.seen().last().unwrap())["refresh_token"], "rt2");
+
+    // Only sign-out revokes, once, with the current token.
+    s.reply(200, json!({}));
+    c.logout();
+    assert_eq!(revocations(&s), 1);
+    assert_eq!(form_of(s.seen().last().unwrap())["token"], "rt3");
+}
