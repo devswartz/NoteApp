@@ -13,7 +13,7 @@ Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight
   1. **on demand**: a manual run (`workflow_dispatch`) with the input `run_ui_tests` (default `true`), or
   2. **on a full release**, where they run in full and the release job `needs:` them, so a failure stops the release:
      - **web/server release** on `main`: `scripts/release.sh` → `release.yml`, whose `promote` needs `e2e` (the reusable
-       `e2e.yml`; `bdd` joins it later). See `main`'s copy of this page.
+       `e2e.yml`) and `bdd` (calls `bdd.yml`; PR #318). See `main`'s copy of this page.
      - **store releases**: `scripts/release.sh --store` → `release.yml` (`store=true`) → `apple-release.yml` with `submit=true`
        (App Store + Mac App Store). Its `checks` job (the reusable `apple-checks.yml`, the same suite as `apple-native.yml`'s
        `checks`) runs first, and `build` (archive, upload, then submit) needs it.
@@ -61,7 +61,7 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 
 | Workflow | Job | Gate |
 |---|---|---|
-| `release.yml` (via `scripts/release.sh [--store]`) | `plan` → `e2e` (calls `e2e.yml`) → `promote` → `tag` → `apps` (starts the builds) | `promote` needs `[plan, e2e]`; later `bdd` (calls `bdd.yml`) next to `e2e` and `promote` needs `[plan, e2e, bdd]`. Nothing is promoted, tagged or built if they fail. |
+| `release.yml` (via `scripts/release.sh [--store]`) | `plan` → `e2e` (calls `e2e.yml`) → `promote` → `tag` → `apps` (starts the builds) | `bdd` (calls `bdd.yml`: web + each native platform released) next to `e2e`; `promote` needs `[plan, e2e, bdd]` (PR #318). Nothing is promoted, tagged or built if they fail. |
 | `apple-release.yml` (started by `release.yml` on the tag) | `source` → `checks` (calls `apple-checks.yml` with the native commit) → `build` (archive, upload) → `submit` | `checks` runs on a STORE release (`submit=true`) or by hand (`run_ui_tests`); `build` needs it and is skipped if it fails or is cancelled, so nothing is uploaded or submitted. A non-store release upload (TestFlight at the release version, `submit=false`) does not run `checks`. |
 | `desktop.yml` `windows-store` (Store MSIX on a store release) | – | **Not gated by FlaUI yet**: the FlaUI suite lives in `windows.yml` on the native branch. Follow-up: a reusable `windows-uitest` (like `apple-checks.yml`) that `desktop.yml`'s `windows-store` needs. |
 
@@ -119,9 +119,9 @@ whose file differs, the branch's version is what runs. Run one Apple run at a ti
 `bdd.yml` (`workflow_dispatch` + `workflow_call`, docs/testing/bdd.md §12) exists; run it on demand with
 `gh workflow run bdd.yml --ref <branch> [-f platforms=windows] [-f suite=smoke]`. Its release gates:
 
-- `release.yml` (`main`): a `bdd` job next to `e2e` (both `needs: plan`; `release.yml` calls `e2e.yml` and `bdd.yml`
+- **Done (PR #318, 2026-12-13)** `release.yml` (`main`): a `bdd` job next to `e2e` (both `needs: plan`; `release.yml` calls `e2e.yml` and `bdd.yml`
   separately), and `promote`'s `needs: [plan, e2e, bdd]`.
-- `apple-release.yml` (`main`, store releases): a `bdd` job (Apple platforms, same `if:` as `checks`) and `build`'s
+- **Done (PR #318)** `apple-release.yml` (`main`, store releases): a `bdd` job (after `checks`, never beside it) (Apple platforms, same `if:` as `checks`) and `build`'s
   `needs: [source, checks, bdd]` with the same success condition (comment at `build`).
 - `windows.yml` (`rewrite/native`): **done**: job `bdd` (calls `bdd.yml` with `platforms: windows` on `store_package=true`) and `windows-store`'s `needs: [windows-uitest, bdd]`.
 - `android-native.yml`: the future store job (comment at the end of the file).
