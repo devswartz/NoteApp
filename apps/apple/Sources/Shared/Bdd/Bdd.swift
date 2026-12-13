@@ -290,7 +290,7 @@ final class BddProbe {
             }
             n.children.forEach(walk)
         }
-        func title(ofTask id: String) -> String {
+        func taskTitle(_ id: String) -> String {
             live.taskCallbacks.title(id: id) ?? BddStore.shared.tasks.first { $0.id == id }?.title ?? ""
         }
         /// A box's block lines: paragraphs and headings, each list item, each task line (its title), an image as "[image]".
@@ -301,7 +301,7 @@ final class BddProbe {
                 case .bulletList, .orderedList, .taskList:
                     for item in n.children { out.append(text(item.children.first ?? item)) }
                 case .taskRef:
-                    out.append(attr(n, "taskId").map(title(ofTask:)) ?? "")
+                    out.append(attr(n, "taskId").map(taskTitle) ?? "")
                 case .image:
                     out.append("[image]")
                 default:
@@ -321,7 +321,7 @@ final class BddProbe {
             if let t = BddStore.shared.tasks.first(where: { $0.id == id }) { return t.done }
             return false
         }
-        let taskList = taskIds.map { "\($0)~\(clean(title(ofTask: $0)))~\(done($0) ? 1 : 0)" }.joined(separator: "|")
+        let taskList = taskIds.map { "\($0)~\(clean(taskTitle($0)))~\(done($0) ? 1 : 0)" }.joined(separator: "|")
         let focus = EditorFocus.shared
         let caret = focus.active ? "box" : "none"
         let caretTask = focus.active ? (focus.box?.currentTaskId() ?? "none") : "none"
