@@ -26,8 +26,7 @@ import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
-import { getDiscovery } from '../identity/core.ts';
+import { authMode, corePasswordResetUrl, coreSignupUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
@@ -258,21 +257,15 @@ publicAuthRoutes.post(
 );
 
 /**
- * AUTH_MODE=oidc (the core is the only way in): `oidcSignup` (the core's discovery lists prompt=create, so the web's
- * "Create your account" page can open the core's sign-up) and `passwordResetUrl` (CORE_PASSWORD_RESET_URL, see
- * server/identity/config.ts; absent when off). Nothing in local or both mode, so those answers stay as they were.
+ * AUTH_MODE=oidc (the core is the only way in): the core's hosted pages the web's sign-up, invite and reset pages link
+ * to instead of the password forms (CORE_SIGNUP_URL, CORE_PASSWORD_RESET_URL; server/identity/config.ts), each absent
+ * when off. Nothing in local or both mode, so those answers stay as they were.
  */
-async function oidcOnlyPages(): Promise<{ oidcSignup?: boolean; passwordResetUrl?: string }> {
+function oidcOnlyPages(): { signupUrl?: string; passwordResetUrl?: string } {
   if (localEnabled() || !oidcEnabled()) return {};
+  const signup = coreSignupUrl();
   const reset = corePasswordResetUrl();
-  // The page must not wait on a slow or unreachable core: no answer in 2 s counts as "no sign-up".
-  const signup = await Promise.race([
-    getDiscovery()
-      .then((d) => Array.isArray(d.prompt_values_supported) && d.prompt_values_supported.includes('create'))
-      .catch(() => false),
-    new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref()),
-  ]);
-  return { oidcSignup: signup, ...(reset ? { passwordResetUrl: reset } : {}) };
+  return { ...(signup ? { signupUrl: signup } : {}), ...(reset ? { passwordResetUrl: reset } : {}) };
 }
 
 // What the sign-in page should offer. `signupOpen` is true when anyone may
@@ -282,7 +275,7 @@ publicAuthRoutes.get(
   h(async (req) => ({
     ...oidcPublicConfig(req),
     // AUTH_MODE=oidc only: what the web's sign-up and reset pages offer instead of the password forms.
-    ...(await oidcOnlyPages()),
+    ...oidcOnlyPages(),
     // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
     // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.
     ...(authMode() !== 'local' ? authorityCapabilities() : { membershipAuthority: 'local' as const }),

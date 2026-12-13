@@ -178,16 +178,14 @@
   "members.reauthDone": "You’re signed in again. Please make that change once more.",
   "workspaces.closeAtCoreTitle": "Close it on your organisation’s page",
   "workspaces.closeAtCoreOpen": "Open page",
-  "login.core.registerText": "{appName} accounts are now made with your {name}. Create yours there; you’ll come back here afterwards.",
-  "login.core.registerTextNoSignup": "{appName} now signs you in with your {name}. Continue there; you’ll come back here afterwards.",
+  "login.core.registerText": "{appName} accounts are now made with your {name}. Create yours, then come back here and sign in.",
+  "login.core.registerTextNoSignup": "{appName} now signs you in with your {name}.",
   "login.core.registerButton": "Create your {name}",
-  "login.core.continueButton": "Continue with {name}",
   "login.core.forgotText": "Passwords are now managed by your {name}. Choose a new one there, then sign in again.",
   "login.core.forgotTextNoLink": "Passwords are now managed by your {name}. Its sign-in page can help you choose a new one.",
   "login.core.resetButton": "Reset password at {name}",
   "login.core.signInButton": "Sign in with {name}",
   "login.core.backToSignIn": "Back to sign in",
   "login.updateApp.message": "Sign-in has moved to your {name}. Update the {appName} app to continue.",
-  "login.updateApp.download": "Get the new {appName} app",
-  "invite.core.continue": "Continue with {name}"
+  "login.updateApp.download": "Get the new {appName} app"
 }

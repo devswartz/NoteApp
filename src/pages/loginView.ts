@@ -6,9 +6,9 @@ export interface AuthConfigView {
   signupOpen?: boolean;
   oidc?: { name: string };
   localPasswords?: boolean;
-  /** AUTH_MODE=oidc only: the core's discovery lists prompt=create. */
-  oidcSignup?: boolean;
-  /** AUTH_MODE=oidc only: the core's password-reset page (CORE_PASSWORD_RESET_URL), absent when not known. */
+  /** AUTH_MODE=oidc only: the core's hosted sign-up page (CORE_SIGNUP_URL, default <issuer>/signup), absent when off. */
+  signupUrl?: string;
+  /** AUTH_MODE=oidc only: the core's hosted reset page (CORE_PASSWORD_RESET_URL, default <issuer>/recover), absent when off. */
   passwordResetUrl?: string;
 }
 
@@ -25,8 +25,8 @@ export function loginKind(c: AuthConfigView | null, sameOrigin: boolean): LoginK
   return sameOrigin ? 'core' : 'update-app';
 }
 
-/** Only a plain https link is followed (the server already checks it; this keeps a bad value off the page). */
-export function safeResetUrl(v: unknown): string | null {
+/** Only a plain https link to a core page is followed (the server already checks it; this keeps a bad value off the page). */
+export function safeCoreUrl(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 500) return null;
   try {
     const u = new URL(v);
@@ -38,8 +38,19 @@ export function safeResetUrl(v: unknown): string | null {
 
 /**
  * The core sign-in URL (server/identity/routes.ts beginLogin): back to `back` afterwards, `login_hint` an invitee's
- * address, `signup=1` asks for the core's sign-up page (the server adds prompt=create only if the core supports it).
+ * address.
  */
-export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string; signup?: boolean }): string {
-  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}${o.signup ? '&signup=1' : ''}`;
+export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string }): string {
+  return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}`;
+}
+
+/**
+ * The core's hosted sign-up page with `return_to`: the absolute Notivelo page to come back to (the sign-in page or the
+ * invite). `return_to` is what the core team expects; to be confirmed. No email is passed: the sign-up page isn't known
+ * to take one.
+ */
+export function coreSignupHref(signupUrl: string, returnTo: string): string {
+  const u = new URL(signupUrl);
+  u.searchParams.set('return_to', returnTo);
+  return u.toString();
 }

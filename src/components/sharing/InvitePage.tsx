@@ -9,7 +9,7 @@ import { platform } from '../../platform/index.ts';
 import { APP_NAME } from '../../../shared/config.ts';
 import type { InviteInfo } from '../../../shared/types.ts';
 import { t } from '../../i18n/index.ts';
-import { coreLoginHref, loginKind, type AuthConfigView } from '../../pages/loginView.ts';
+import { coreLoginHref, coreSignupHref, loginKind, safeCoreUrl, type AuthConfigView } from '../../pages/loginView.ts';
 
 const PENDING_KEY = 'noteapp.pendingInvite';
 /** `<token> <proof>`: the emailed invite link's proof (`#e=…`, server/workspaces.ts inviteEmailProof). */
@@ -71,14 +71,14 @@ export function InvitePage() {
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // AUTH_MODE=oidc on the web (src/pages/loginView.ts): the core's name. Then there is no password sign-up here, so
-  // the button goes straight to the core's sign-up/sign-in instead of /login?mode=register.
-  const [coreOnly, setCoreOnly] = useState<string | null>(null);
+  // AUTH_MODE=oidc on the web (src/pages/loginView.ts): there is no password sign-up, so the invite offers the core's
+  // hosted sign-up (back to this invite afterwards) and its sign-in, instead of /login?mode=register.
+  const [coreOnly, setCoreOnly] = useState<{ name: string; signupUrl: string | null } | null>(null);
   useEffect(() => {
     if (user) return;
     get<AuthConfigView>('/auth/config')
       .then((c) => {
-        if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly(c.oidc!.name);
+        if (loginKind(c, sameOriginApi()) === 'core') setCoreOnly({ name: c.oidc!.name, signupUrl: safeCoreUrl(c.signupUrl) });
       })
       .catch(() => {});
   }, [user]);
@@ -122,7 +122,7 @@ export function InvitePage() {
   const signInFirst = () => {
     rememberPendingInvite(token, info?.workspaceId ?? '', info?.page?.id);
     // Back to home afterwards: it finishes the remembered invite (App.tsx takePendingInvite).
-    if (coreOnly) return window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email, signup: true }));
+    if (coreOnly) return window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back: '/', hint: info?.email }));
     navigate(info ? `/login?mode=register&email=${encodeURIComponent(info.email)}` : '/login', { replace: true });
   };
 
@@ -187,9 +187,27 @@ export function InvitePage() {
                 {busy ? (info.page ? 'Opening…' : 'Joining…') : info.page ? 'Open the page' : `Join ${info.workspaceName}`}
               </button>
             ) : (
-              <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
-                {coreOnly ? t('invite.core.continue', { name: coreOnly }) : 'Sign in or create an account'}
-              </button>
+              coreOnly ? (
+                <>
+                  {coreOnly.signupUrl && (
+                    // The core's sign-up, then back to this invite to sign in and join.
+                    <a
+                      className="btn btn-primary btn-lg invite-cta"
+                      href={coreSignupHref(coreOnly.signupUrl, `${window.location.origin}/invite/${encodeURIComponent(token)}`)}
+                      rel="noopener noreferrer"
+                    >
+                      {t('login.core.registerButton', { name: coreOnly.name })}
+                    </a>
+                  )}
+                  <button className={`btn btn-${coreOnly.signupUrl ? 'secondary' : 'primary'} btn-lg invite-cta`} onClick={signInFirst}>
+                    {t('login.core.signInButton', { name: coreOnly.name })}
+                  </button>
+                </>
+              ) : (
+                <button className="btn btn-primary btn-lg invite-cta" onClick={signInFirst}>
+                  Sign in or create an account
+                </button>
+              )
             )}
           </>
         )}

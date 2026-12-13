@@ -9,11 +9,12 @@ import { api, createUser, uniqueEmail } from './helpers.ts';
 test.use({ serviceWorkers: 'block' });
 
 const NAME = 'Notivelo account';
-const RESET = 'https://id.example.com/password/reset';
+const RESET = 'https://id.example.com/recover';
+const SIGNUP = 'https://id.example.com/signup';
 
 type Extra = Record<string, unknown>;
 const BOTH: Extra = { oidc: { name: NAME, issuer: 'https://id.example.com', loginUrl: '/api/auth/oidc/login' }, localPasswords: true };
-const OIDC: Extra = { ...BOTH, localPasswords: false, oidcSignup: true, passwordResetUrl: RESET };
+const OIDC: Extra = { ...BOTH, localPasswords: false, signupUrl: SIGNUP, passwordResetUrl: RESET };
 
 /** Answer /api/auth/config with the real config plus `extra` (null: the real one, i.e. AUTH_MODE=local). */
 async function fakeConfig(page: Page, extra: Extra | null) {
@@ -78,10 +79,9 @@ test('AUTH_MODE oidc: sign-in is one button to the core, no password form', asyn
   await expect.poll(() => seen.length).toBe(1);
   const u = new URL(seen[0]);
   expect(u.searchParams.get('return')).toBe('/');
-  expect(u.searchParams.has('signup')).toBe(false);
 });
 
-test('AUTH_MODE oidc: the register page explains and opens the core sign-up with the invited address', async ({ page }) => {
+test('AUTH_MODE oidc: the register page links to the core sign-up (return_to: back here), sign-in second', async ({ page, baseURL }) => {
   await fakeConfig(page, OIDC);
   const seen = await catchCoreLogin(page);
   await openLogin(page, `?mode=register&email=${encodeURIComponent('new.person@e2e.test')}`);
@@ -89,22 +89,27 @@ test('AUTH_MODE oidc: the register page explains and opens the core sign-up with
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
   await expect(box).toContainText(`accounts are now made with your ${NAME}`);
   await expect(page.getByLabel('Password')).toHaveCount(0);
+  const href = new URL((await box.getByRole('link', { name: `Create your ${NAME}` }).getAttribute('href'))!);
+  expect(`${href.origin}${href.pathname}`).toBe(SIGNUP);
+  expect(href.searchParams.get('return_to')).toBe(`${new URL(baseURL!).origin}/login`);
+  expect([...href.searchParams.keys()]).toEqual(['return_to']); // no email: the core's page isn't known to take one
   await page.screenshot({ path: test.info().outputPath('oidc-register.png') });
-  await box.getByRole('button', { name: `Create your ${NAME}` }).click();
+  // Sign-in stays as the second action, with the invited address as login_hint.
+  await box.getByRole('button', { name: `Sign in with ${NAME}` }).click();
   await expect.poll(() => seen.length).toBe(1);
   const u = new URL(seen[0]);
-  expect(u.searchParams.get('signup')).toBe('1');
   expect(u.searchParams.get('login_hint')).toBe('new.person@e2e.test');
   expect(u.searchParams.get('return')).toBe('/');
 });
 
-test('AUTH_MODE oidc: without core sign-up the register page says "Continue with" (plain sign-in)', async ({ page }) => {
-  await fakeConfig(page, { ...OIDC, oidcSignup: false });
+test('AUTH_MODE oidc: with CORE_SIGNUP_URL off the register page offers sign-in only', async ({ page }) => {
+  await fakeConfig(page, { ...OIDC, signupUrl: undefined });
   await openLogin(page, '?mode=register');
   const box = page.getByTestId('login-core-register');
-  await expect(box.getByRole('button', { name: `Continue with ${NAME}` })).toBeVisible();
+  await expect(box.getByRole('button', { name: `Sign in with ${NAME}` })).toBeVisible();
+  await expect(box.getByRole('link')).toHaveCount(0);
   await box.getByRole('button', { name: 'Back to sign in' }).click();
-  await expect(page.getByRole('button', { name: `Sign in with ${NAME}` })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
 });
 
 test('AUTH_MODE oidc: the forgot page links to the core reset page, or offers sign-in when none is known', async ({ page }) => {
@@ -117,6 +122,8 @@ test('AUTH_MODE oidc: the forgot page links to the core reset page, or offers si
   await expect(box.getByRole('link', { name: `Reset password at ${NAME}` })).toHaveAttribute('href', RESET);
   await page.screenshot({ path: test.info().outputPath('oidc-forgot.png') });
 
+  await expect(box.getByRole('button', { name: `Sign in with ${NAME}` })).toBeVisible();
+
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await fakeConfig(page, { ...OIDC, passwordResetUrl: undefined });
   const seen = await catchCoreLogin(page);
@@ -126,21 +133,26 @@ test('AUTH_MODE oidc: the forgot page links to the core reset page, or offers si
   await expect.poll(() => seen.length).toBe(1);
 });
 
-test('AUTH_MODE oidc: an invite link goes straight to the core sign-up with the invited address', async ({ browser, request }) => {
+test('AUTH_MODE oidc: an invite offers the core sign-up (back to the invite) and the core sign-in', async ({ browser, request, baseURL }) => {
   const owner = await createUser(request, 'Ida Inviter');
   const { id: teamId } = await api<{ id: string }>(request, 'POST', '/workspaces', owner.token, { name: 'Core Invite Team' });
   const email = uniqueEmail('core-invitee');
   const r = await api<{ inviteUrl?: string }>(request, 'POST', `/workspaces/${teamId}/members`, owner.token, { email, role: 'member' });
+  const invitePath = new URL(r.inviteUrl!).pathname;
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
   const page = await ctx.newPage();
   await fakeConfig(page, OIDC);
   const seen = await catchCoreLogin(page);
-  await page.goto(new URL(r.inviteUrl!).pathname);
+  await page.goto(invitePath);
   await expect(page.getByRole('heading', { name: 'Join Core Invite Team' })).toBeVisible();
-  await page.getByRole('button', { name: `Continue with ${NAME}` }).click();
+  await expect(page.getByRole('button', { name: 'Sign in or create an account' })).toHaveCount(0);
+  const href = new URL((await page.getByRole('link', { name: `Create your ${NAME}` }).getAttribute('href'))!);
+  expect(`${href.origin}${href.pathname}`).toBe(SIGNUP);
+  expect(href.searchParams.get('return_to')).toBe(`${new URL(baseURL!).origin}${invitePath}`);
+  await page.screenshot({ path: test.info().outputPath('oidc-invite.png') });
+  await page.getByRole('button', { name: `Sign in with ${NAME}` }).click();
   await expect.poll(() => seen.length).toBe(1);
   const u = new URL(seen[0]);
-  expect(u.searchParams.get('signup')).toBe('1');
   expect(u.searchParams.get('login_hint')).toBe(email);
   expect(u.searchParams.get('return')).toBe('/');
   // The invite is remembered, so home finishes it after the core sign-in.

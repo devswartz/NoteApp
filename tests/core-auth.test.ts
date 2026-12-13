@@ -547,59 +547,47 @@ test('cutover import: POST /admin/core-links links accounts (sub = our user id) 
   }
 });
 
-test('oidc-only sign-in pages: sign-up prompt, password-reset link and the update sentence only in AUTH_MODE=oidc', async () => {
-  const { authorizePrompt } = await import('../server/identity/routes.ts');
-  const { corePasswordResetUrl } = await import('../server/identity/config.ts');
-  // The prompt: unchanged for every normal sign-in; `create` only for a sign-up at a core that lists it.
-  assert.deepEqual(authorizePrompt({ silent: true, offline: true, signup: true, supported: ['create'] }), { prompt: 'none' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: true }), { prompt: 'consent' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: false }), {});
-  assert.deepEqual(authorizePrompt({ silent: false, offline: true, signup: true, supported: ['none', 'login', 'consent'] }), { prompt: 'consent' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: true, signup: true, supported: ['none', 'consent', 'create'] }), { prompt: 'create consent' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: false, signup: true, supported: ['create'] }), { prompt: 'create' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: true, signup: false, supported: ['create'] }), { prompt: 'consent' });
-  assert.deepEqual(authorizePrompt({ silent: false, offline: true, signup: true, supported: 'create' }), { prompt: 'consent' }, 'only a list counts');
-  // CORE_PASSWORD_RESET_URL: default under the issuer, a setting wins, off/garbage = none, no core = none.
+test('oidc-only sign-in pages: the core's sign-up and reset pages and the update sentence, only in AUTH_MODE=oidc', async () => {
+  const { corePasswordResetUrl, coreSignupUrl } = await import('../server/identity/config.ts');
+  // The core's hosted pages: <issuer>/signup and <issuer>/recover; a setting wins; off/garbage = none; no core = none.
   const env = { CORE_ISSUER: 'https://id.example.com/' } as NodeJS.ProcessEnv;
-  assert.equal(corePasswordResetUrl(env), 'https://id.example.com/password/reset');
+  assert.equal(corePasswordResetUrl(env), 'https://id.example.com/recover');
+  assert.equal(coreSignupUrl(env), 'https://id.example.com/signup');
   assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: 'https://id.example.com/forgot' }), 'https://id.example.com/forgot');
-  for (const v of ['', 'off', 'none', '-', 'javascript:alert(1)', 'http://id.example.com/reset', 'not a url'])
+  assert.equal(coreSignupUrl({ ...env, CORE_SIGNUP_URL: 'https://id.example.com/join' }), 'https://id.example.com/join');
+  for (const v of ['', 'off', 'none', '-', 'javascript:alert(1)', 'http://id.example.com/reset', 'not a url']) {
     assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: v }), null, JSON.stringify(v));
+    assert.equal(coreSignupUrl({ ...env, CORE_SIGNUP_URL: v }), null, JSON.stringify(v));
+  }
   assert.equal(corePasswordResetUrl({} as NodeJS.ProcessEnv), null);
+  assert.equal(coreSignupUrl({} as NodeJS.ProcessEnv), null);
 
-  // AUTH_MODE=both (today): /auth/config has none of the new fields; passwords answer as before.
+  // AUTH_MODE=both (today): /auth/config has none of the new fields; a password sign-in works as before.
   const both = (await app.call('GET', '/auth/config')).data;
   assert.equal(both.localPasswords, true);
-  assert.ok(!('oidcSignup' in both) && !('passwordResetUrl' in both), JSON.stringify(both));
-  const login = (await fetch(`${app.origin}/api/auth/oidc/login?signup=1`, { redirect: 'manual' })).headers.get('location')!;
-  assert.equal(new URL(login).searchParams.get('prompt'), 'consent', 'signup=1 changes nothing in AUTH_MODE=both');
-
+  assert.ok(!('signupUrl' in both) && !('passwordResetUrl' in both), JSON.stringify(both));
   const pw = await app.signUp('Olga');
-  const discovery = (await (await fetch(`${core.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)).json()) as { prompt_values_supported?: string[] };
-  const coreCreates = !!discovery.prompt_values_supported?.includes('create');
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
+
+  const issuer = core.issuer.replace(/\/+$/, '');
   process.env.AUTH_MODE = 'oidc';
   try {
     const c = (await app.call('GET', '/auth/config')).data;
     assert.equal(c.localPasswords, false);
-    assert.equal(c.oidcSignup, coreCreates);
-    assert.equal(c.passwordResetUrl, `${core.issuer.replace(/\/+$/, '')}/password/reset`);
-    // Sign-up asks for the core's sign-up page only when it supports prompt=create; consent (refresh tokens) stays.
-    const res = await fetch(`${app.origin}/api/auth/oidc/login?return=%2F&signup=1&login_hint=${encodeURIComponent('new@church.example')}`, { redirect: 'manual' });
-    assert.equal(res.status, 302);
-    const authorize = new URL(res.headers.get('location')!);
-    assert.equal(authorize.searchParams.get('prompt'), coreCreates ? 'create consent' : 'consent');
-    assert.equal(authorize.searchParams.get('login_hint'), 'new@church.example');
-    const plain = new URL((await fetch(`${app.origin}/api/auth/oidc/login`, { redirect: 'manual' })).headers.get('location')!);
-    assert.equal(plain.searchParams.get('prompt'), 'consent', 'a normal sign-in is unchanged');
+    assert.equal(c.signupUrl, `${issuer}/signup`);
+    assert.equal(c.passwordResetUrl, `${issuer}/recover`);
     // Old app builds posting a password: same code, a sentence that tells them what to do.
     const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
     assert.equal(r.status, 403);
     assert.equal(r.data.code, 'local_auth_disabled');
     assert.equal(r.data.error, `Update the ${APP_NAME} app, then sign in with your Church Platform.`);
     process.env.CORE_PASSWORD_RESET_URL = 'off';
-    assert.ok(!('passwordResetUrl' in (await app.call('GET', '/auth/config')).data), 'off: no reset link');
+    process.env.CORE_SIGNUP_URL = 'none';
+    const off = (await app.call('GET', '/auth/config')).data;
+    assert.ok(!('passwordResetUrl' in off) && !('signupUrl' in off), 'off: no links');
   } finally {
     delete process.env.CORE_PASSWORD_RESET_URL;
+    delete process.env.CORE_SIGNUP_URL;
     process.env.AUTH_MODE = 'both';
   }
 });

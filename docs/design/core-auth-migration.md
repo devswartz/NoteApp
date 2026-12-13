@@ -306,9 +306,10 @@ OIDC_PROVIDER_NAME="Notivelo account"
 # The core's app API; default <CORE_ISSUER>/v1:
 # CORE_API_URL=https://id-preprod.devswartz.com/v1
 CORE_WEBHOOK_SECRET=
-# AUTH_MODE=oidc only: the core's "forgot password" page, linked from /login?mode=forgot. Default
-# <CORE_ISSUER>/password/reset (Unverified, see §6 "oidc-only sign-in pages"); off = no link.
-# CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/password/reset
+# AUTH_MODE=oidc only: the core's hosted pages the web links to (§6 "oidc-only sign-in pages").
+# Defaults <CORE_ISSUER>/signup (core-v1.11) and <CORE_ISSUER>/recover; off = no link.
+# CORE_SIGNUP_URL=https://id-preprod.devswartz.com/signup
+# CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
 ```
 
 #### Swapping the core's domain (preprod → production)
@@ -490,32 +491,32 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
 #### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)
 
 With passwords off, the pages that used to hold a password form no longer end in a bare heading
-(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`):
+(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`). The core hosts sign-up
+and password reset itself (core team, 2026-12-13): `<issuer>/signup` (self sign-up, ships in core-v1.11; accounts are
+also created from invites, and every sign-in gets a personal org) and `<issuer>/recover` (exists now).
 
-* `/login?mode=register` (where invite links used to land) explains that accounts are made with the core and
-  has one button to `/api/auth/oidc/login?…&signup=1`, with the invitee's address as `login_hint`. The server
-  turns `signup=1` into `prompt=create consent` (OpenID Connect "Initiating User Registration" 1.0) only when the
-  core's discovery lists `create` in `prompt_values_supported`, and only in AUTH_MODE=oidc; otherwise it is the
-  normal sign-in (`prompt=consent`). `GET /api/auth/config` says which (`oidcSignup`), so the page's wording
-  matches. `consent` stays in the prompt because the core only issues refresh tokens (offline_access) with it.
+* `/login?mode=register` explains that accounts are made with the core. Primary action: a link to the core's sign-up
+  page, `signupUrl` in `/auth/config` (from **`CORE_SIGNUP_URL`**, default `<CORE_ISSUER>/signup`), with
+  `return_to=<origin>/login`. Secondary: "Sign in with …" (`/api/auth/oidc/login`, the invitee's address as
+  `login_hint`, as before). No email is put on the sign-up link.
+* The invite page offers the same two actions instead of sending people to `/login?mode=register`: sign-up with
+  `return_to=<origin>/invite/<token>` (so they come back to the invite and sign in), and sign-in, which remembers the
+  invite and returns to `/`, where it is finished.
 * `/login?mode=forgot` explains that passwords are managed at the core and links to its reset page,
-  `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default `<CORE_ISSUER>/password/reset`;
-  `off`, `none`, `-` or empty for no link, then the page offers "Sign in with …" instead). **Unverified:** the
-  core's discovery document advertises no reset page, and nobody has confirmed that `/password/reset` exists at
-  the core; check it (or set the real URL) before the flip. Whether the core offers self sign-up at all
-  (`prompt=create`, or a link on its sign-in page) is also unverified; the 2026-12-10 invite audit found none.
-* The invite page's button ("Continue with …") goes straight to the core's sign-up/sign-in, with the invited
-  address as `login_hint` and back to `/`, which finishes the remembered invite, instead of to
-  `/login?mode=register`.
+  `passwordResetUrl` (from **`CORE_PASSWORD_RESET_URL`**, default `<CORE_ISSUER>/recover`), with "Sign in with …" as
+  the second action.
+* Either setting `off`, `none`, `-` or empty (or not an absolute https URI) drops that link; the page then offers
+  "Sign in with …" only. Both fields appear in `/auth/config` only in AUTH_MODE=oidc.
+* **To confirm with the core team:** that `/signup` honours `return_to` (the parameter name is assumed), and whether it
+  takes the email to prefill (`login_hint` or `email`); until then no email is sent to it.
 * App shells whose page isn't served by the server (old Tauri apps and the `.dmg`, the Capacitor Android APK and
   old iOS app) can't use the core's cookie sign-in. They used to show an empty card; with a bundle from this
   change on they say "Sign-in has moved to your <name>. Update the Notivelo app to continue." and link to the
   download page (`DOWNLOADS_URL`). Copies installed before keep their old bundle and still show the empty card.
 * Old builds that still post a password get 403 `local_auth_disabled` (code unchanged, newer native builds act
   on it) with the sentence "Update the Notivelo app, then sign in with your <name>."
-* `oidcSignup` and `passwordResetUrl` appear in `/auth/config` only in AUTH_MODE=oidc (the discovery lookup
-  answers within 2 s or counts as "no sign-up"). Tests: `tests/core-auth.test.ts` ("oidc-only sign-in pages"),
-  `tests/login-view.test.ts`, `tests/e2e/76-oidc-signin.spec.ts`.
+* Tests: `tests/core-auth.test.ts` ("oidc-only sign-in pages"), `tests/login-view.test.ts`,
+  `tests/e2e/76-oidc-signin.spec.ts`.
 
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 
