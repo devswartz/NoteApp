@@ -1,0 +1,35 @@
+@web @windows @mac @ipad @android
+Feature: Editing around images and blank lines
+  Regressions: text could not be typed after an image, Enter after an image did not
+  start a new line, and Backspace on a blank line did not remove it.
+
+  Background:
+    Given I am signed in with sample data
+
+  @smoke
+  Scenario: Typing right after an image adds text after it
+    Given I open the page "Image page"
+    When I click just after the image
+    And I type "After the image"
+    Then the line after the image reads "After the image"
+    And the page has 1 image
+
+  @smoke
+  Scenario: Enter after an image starts a new line under it
+    Given I open the page "Image page"
+    When I click just after the image
+    And I press "Enter"
+    And I type "New line"
+    Then the line after the image reads "New line"
+    And the page has 1 image
+    And the page contains the text "Before the image"
+
+  @smoke
+  Scenario: Backspace on a blank line removes the line
+    Given I open the page "Blank line page"
+    Then the box containing "Line one" has 3 lines
+    When I place the caret at the start of line 2 of the box containing "Line one"
+    And I press "Backspace"
+    Then the box containing "Line one" has 2 lines
+    And line 1 of the box containing "Line one" reads "Line one"
+    And line 2 of the box containing "Line one" reads "Line two"

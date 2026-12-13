@@ -184,6 +184,15 @@ class BoxInput(var engine: TextEngine) {
         if (count < 0) 0 else t.length
     }
 
+    /** The caret at the end of a picture's line, beside the picture (the engine keeps it there, between blocks). */
+    fun setCaretBeside(offset: Int): Boolean {
+        if (render.view.marked != null) return setSelection(offset, offset)
+        clearRegion()
+        engine.setCaretBeside(clamp(offset))
+        refresh(true)
+        return true
+    }
+
     fun setSelection(start: Int, end: Int): Boolean {
         val a = clamp(start)
         val b = clamp(end)

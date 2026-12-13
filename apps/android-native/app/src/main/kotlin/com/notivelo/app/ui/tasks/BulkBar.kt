@@ -56,6 +56,12 @@ object BulkUndo {
 }
 
 /**
+ * Where the select bar (and the Undo toast) sits over the bottom of its view, on the Tasks screen and over a note alike: 16 dp in from the
+ * sides, 12 dp up on phones and 24 dp on tablets (the web's `.bulk-bar { bottom: 24px }`), centred.
+ */
+fun Modifier.selectBarInsets(phone: Boolean): Modifier = padding(start = 16.dp, end = 16.dp, bottom = if (phone) 12.dp else 24.dp)
+
+/**
  * Over the task views: the select bar ([TaskSelectBar], the same one a note uses) while rows are picked (a long-press) or in "Select
  * tasks" mode (the ⋯ menu), and the Undo toast of the last write for [UNDO_WINDOW_MS]. [visible]: the rows the view shows (Select all,
  * All). Leaving the view ends the selection and the mode.
@@ -73,7 +79,7 @@ fun BulkLayer(state: AppState, actions: ShellActions, phone: Boolean, modifier: 
     }
     val ids = BulkUndo.selectable(state)
     val mode = state.taskSelectMode
-    Column(modifier.padding(start = 16.dp, end = 16.dp, bottom = if (phone) 12.dp else 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.selectBarInsets(phone), horizontalAlignment = Alignment.CenterHorizontally) {
         if (undo != null && ids.isEmpty()) {
             val shape = RoundedCornerShape(10.dp)
             Row(

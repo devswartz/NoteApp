@@ -13,7 +13,9 @@ namespace Notivelo.Windows;
 /// <summary>The app shell (LOOK 3.1 / 3.3): ribbon, rail, resizable sidebar, main (page, Tasks views). Wide layout only.</summary>
 public sealed partial class ShellView : UserControl
 {
+    /// <summary>The web's sidebarState.ts: SIDEBAR_DEFAULT / MIN / MAX and PAGES_DEFAULT / MIN / MAX.</summary>
     private const double SidebarDefault = 216, SidebarMin = 180, SidebarMax = 420;
+    private const double PagesDefault = 200, PagesMin = 160, PagesMax = 380;
 
     private readonly INotesSource _source;
     private readonly RailView _rail;
@@ -34,7 +36,9 @@ public sealed partial class ShellView : UserControl
     private AppRoute _route = AppRoute.Notes;
     private string? _pageId;
     private TaskViewKind _taskView = TaskViewKind.Today;
-    private double _sidebarWidth = SidebarDefault;
+    /// <summary>The panels' widths, dragged on their right edges and kept on this device (AppSettings).</summary>
+    private double _sidebarWidth = Math.Clamp(AppSettings.SidebarWidth ?? SidebarDefault, SidebarMin, SidebarMax);
+    private double _pagesWidth = Math.Clamp(AppSettings.PagesWidth ?? PagesDefault, PagesMin, PagesMax);
     private bool _sidebarOpen = true;
     private ThemeMode _theme = ShellRules.ParseTheme(AppSettings.Theme, ThemeMode.Hybrid);
     private readonly global::Windows.UI.ViewManagement.UISettings _ui = new();
@@ -119,7 +123,10 @@ public sealed partial class ShellView : UserControl
         PageCard.Child = _page;
         TasksHost.Child = _tasks;
         SettingsHost.Child = _settings;
-        SidebarCell.Children.Add(MakeGrip());
+        SidebarCell.Children.Add(new PanelResizer(Notivelo.Windows.Text.L10n.PanelResizeSidebar, "sidebar-resizer", SidebarMin, SidebarMax, SidebarDefault,
+            () => _sidebarWidth, (w, keep) => { _sidebarWidth = w; ApplySidebar(); if (keep) AppSettings.SidebarWidth = w; }));
+        PagesCell.Children.Add(new PanelResizer(Notivelo.Windows.Text.L10n.PanelResizePages, "pages-resizer", PagesMin, PagesMax, PagesDefault,
+            () => _pagesWidth, (w, keep) => { _pagesWidth = w; ApplySidebar(); if (keep) AppSettings.PagesWidth = w; }));
 
         // a view button on the rail also brings a hidden sidebar back (the web's Rail.tsx)
         _rail.RouteChanged += r => { if (!_sidebarOpen) { _sidebarOpen = true; ApplySidebar(); _rail.SetSidebarOpen(true); } GoTo(r); };
@@ -622,8 +629,8 @@ public sealed partial class ShellView : UserControl
     /// <summary>Below this width Settings hides the notes sidebar so its sections keep their room (the web's settings page shows no tree; Mac audit 87).</summary>
     private const double SettingsTreeMin = 1100;
 
-    /// <summary>The pages panel's width (the web's PAGES_DEFAULT) and the window width from which it shows (the web's FOLD_QUERY, max-width 1199px).</summary>
-    private const double PagesWidth = 200, PagesMinWindow = 1200;
+    /// <summary>The window width from which the pages panel shows (the web's FOLD_QUERY, max-width 1199px).</summary>
+    private const double PagesMinWindow = 1200;
 
     private void ApplySidebar()
     {
@@ -631,8 +638,8 @@ public sealed partial class ShellView : UserControl
         SidebarColumn.Width = shown ? new GridLength(_sidebarWidth + 1) : new GridLength(0);
         SidebarCell.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         var split = shown && _route == AppRoute.Notes && AppSettings.PagesPanel && ActualWidth >= PagesMinWindow;
-        PagesColumn.Width = split ? new GridLength(PagesWidth + 1) : new GridLength(0);
-        PagesHost.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        PagesColumn.Width = split ? new GridLength(_pagesWidth + 1) : new GridLength(0);
+        PagesCell.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         if (split != _split) { _split = split; UpdateSidebars(); }
     }
 
@@ -648,29 +655,5 @@ public sealed partial class ShellView : UserControl
         var open = OpenSectionNow();
         _sidebar.Update(_route == AppRoute.Settings ? _before : _route, _pageId, _taskView, open, _split);
         if (_split) _pagesPanel.Update(AppRoute.Notes, _pageId, _taskView, open, true);
-    }
-
-    private UIElement MakeGrip()
-    {
-        var grip = new CursorBorder(InputSystemCursorShape.SizeWestEast)
-        {
-            Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Background = new SolidColorBrush(Colors.Transparent), Margin = new Thickness(0, 0, -3, 0),
-        };
-        var line = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
-        line.Background = ThemeBrushes.Get("Accent", ElementTheme.Dark);
-        grip.Children.Add(line);
-        var dragging = false;
-        grip.PointerEntered += (_, _) => line.Visibility = Visibility.Visible;
-        grip.PointerExited += (_, _) => { if (!dragging) line.Visibility = Visibility.Collapsed; };
-        grip.PointerPressed += (s, e) => { dragging = true; grip.CapturePointer(e.Pointer); line.Visibility = Visibility.Visible; };
-        grip.PointerMoved += (s, e) =>
-        {
-            if (!dragging) return;
-            var x = e.GetCurrentPoint(Body).Position.X - 64;
-            _sidebarWidth = Math.Clamp(x, SidebarMin, SidebarMax);
-            ApplySidebar();
-        };
-        grip.PointerReleased += (s, e) => { dragging = false; grip.ReleasePointerCapture(e.Pointer); line.Visibility = Visibility.Collapsed; };
-        return grip;
     }
 }

@@ -41,6 +41,28 @@ object EditorFocus {
             pasteAsked = 0L
             if (System.currentTimeMillis() - asked < 5000L) v.post { if (v.isAttachedToWindow && view === v) { v.doPaste(); v.onEdited?.invoke() } }
         }
+        // The link menu's Edit link / Remove link on a drawn box (ui/page/NoteLinks.kt): once the box opens with the caret at the link
+        // (the view's own first post), the link editor opens on the link, or the link's mark comes off.
+        val link = linkAsked
+        if (link != 0L) {
+            linkAsked = 0L
+            val remove = linkRemove
+            if (System.currentTimeMillis() - link < 5000L) v.post {
+                v.post {
+                    if (v.isAttachedToWindow && view === v && v.openLinkEditor() && remove) v.removeLink()
+                }
+            }
+        }
+    }
+
+    /** When the link menu asked for its link to be edited or removed once its box opens (0: none asked); [linkRemove]: removed. */
+    private var linkAsked = 0L
+    private var linkRemove = false
+
+    /** The next box opened for editing (within a few seconds) opens the link editor on the link at the caret, or [remove]s that link. */
+    fun linkWhenOpened(remove: Boolean) {
+        linkAsked = System.currentTimeMillis()
+        linkRemove = remove
     }
 
     /** When Paste on empty canvas made a box for the clipboard's text or picture (0: none asked). */

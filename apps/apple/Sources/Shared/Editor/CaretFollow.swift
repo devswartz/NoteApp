@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreText
+import Foundation
 
 /// What the page keeps in view while a box is edited (Mac `MacCanvasView.keepCaretVisible`, iPad/iPhone `PageScrollView`).
 ///
@@ -18,5 +20,38 @@ enum CaretFollow {
         if rect.minY < offset { return rect.minY }
         if rect.maxY > offset + height { return min(rect.minY, rect.maxY - height) }
         return offset
+    }
+
+    /// Where the keyboard was when the page last followed it: the box, its selection (engine view offsets) and the focused
+    /// task title, if any.
+    struct Mark: Equatable {
+        let box: String
+        let anchor: UInt32
+        let head: UInt32
+        let title: String?
+    }
+
+    /// Whether a redraw of the box being edited follows the caret: only when the caret moved (typing, Enter, a click,
+    /// arrows, undo) or another place took the keyboard (another box, a task title). A redraw that leaves the caret where it
+    /// was (a task or checklist item ticked, a title renamed, the box laid out again) keeps the scroll: ticking a box far
+    /// from the caret scrolled the page to the caret (Devon, Mac 1.99.615).
+    static func follows(last: Mark?, now: Mark) -> Bool {
+        last != now
+    }
+}
+
+/// Where a click or tap in a task line's title puts the caret in its field. The title is drawn on one line (BoxRender's
+/// task row) in the field's font, so the offset nearest the point is the one the field would pick: the first click lands
+/// the caret there instead of selecting the whole title (Devon, Mac 1.99.615).
+enum TitleCaret {
+    /// The UTF-16 offset in `title` nearest `x` points right of the title's left edge, laid out with `attributes` (its
+    /// font). Left of the title: 0; right of it: its end.
+    static func offset(in title: String, attributes: [NSAttributedString.Key: Any], x: CGFloat) -> Int {
+        let length = (title as NSString).length
+        guard length > 0, x > 0 else { return 0 }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: title, attributes: attributes))
+        if x >= CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) { return length }
+        let i = CTLineGetStringIndexForPosition(line, CGPoint(x: x, y: 0))
+        return i == kCFNotFound ? length : min(max(i, 0), length)
     }
 }

@@ -233,6 +233,8 @@ internal static class TaskBulkBar
     private static StackPanel Card(Func<string, Brush> B, UIElement row, string prefix, int n)
     {
         var bar = new Border { Background = B("BgElevated"), BorderBrush = B("BorderStrong"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Child = row };
+        // the web's .bulk-bar shadow (--shadow-lg), as the app's other floating cards draw it; the same card on a page and on the Tasks lists
+        try { bar.Shadow = new ThemeShadow(); bar.Translation = new System.Numerics.Vector3(0, 0, 32); } catch { }
         // the id sits on a StackPanel (a Border has no UI Automation peer)
         var tagged = new StackPanel { Children = { bar } };
         AutomationProperties.SetAutomationId(tagged, prefix + "-bar");

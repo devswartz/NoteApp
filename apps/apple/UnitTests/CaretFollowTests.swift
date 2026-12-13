@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreText
+import UIKit
 import XCTest
 
 /// Typing in a task at the top of a long box keeps the page at the top (`CaretFollow`, compiled into this bundle on its own).
@@ -27,5 +29,27 @@ final class CaretFollowTests: XCTestCase {
         XCTAssertEqual(CaretFollow.target(caret: caret, focusedTitle: nil), caret)
         XCTAssertEqual(CaretFollow.offset(1000, height: 800, showing: caret), 1000, "a caret in view does not scroll")
         XCTAssertEqual(CaretFollow.offset(1500, height: 800, showing: caret), 1200, "a caret above the view scrolls up to it")
+    }
+
+    /// Ticking a task or checklist item draws the box again with the caret where it was: the page doesn't follow it.
+    func testARedrawWithTheCaretUnmovedKeepsTheScroll() {
+        let before = CaretFollow.Mark(box: "b1", anchor: 40, head: 40, title: nil)
+        XCTAssertFalse(CaretFollow.follows(last: before, now: CaretFollow.Mark(box: "b1", anchor: 40, head: 40, title: nil)))
+        XCTAssertTrue(CaretFollow.follows(last: before, now: CaretFollow.Mark(box: "b1", anchor: 41, head: 41, title: nil)), "typing follows")
+        XCTAssertTrue(CaretFollow.follows(last: before, now: CaretFollow.Mark(box: "b1", anchor: 40, head: 40, title: "t1")), "a title taking the keyboard follows")
+        XCTAssertTrue(CaretFollow.follows(last: before, now: CaretFollow.Mark(box: "b2", anchor: 40, head: 40, title: nil)), "another box follows")
+        XCTAssertTrue(CaretFollow.follows(last: nil, now: before), "the first caret of an edit follows")
+    }
+
+    /// A click in a task title puts the caret at the nearest character boundary, not select-all.
+    func testTitleCaretLandsWhereClicked() {
+        let font = UIFont.systemFont(ofSize: 16)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let title = "Buy milk"
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: -5), 0)
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: 2000), (title as NSString).length)
+        let buy = NSAttributedString(string: "Buy", attributes: attrs).size().width
+        XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: buy + 0.5), 3)
+        XCTAssertEqual(TitleCaret.offset(in: "", attributes: attrs, x: 40), 0)
     }
 }

@@ -31,4 +31,11 @@ class TaskLinesTest {
         TaskLines.settle(local, mapOf("t1" to task("t1", "Call Sam"), "t2" to task("t2", "Buy")))
         assertEquals(mapOf("t2" to "Buy milk", "t3" to "New"), local)
     }
+
+    @Test fun titleFieldCaretStartsWhereTappedElseAtTheEnd() {
+        assertEquals(3, TaskLines.caret(3, "Buy milk"))
+        assertEquals(0, TaskLines.caret(0, "Buy milk"))
+        assertEquals(8, TaskLines.caret(-1, "Buy milk"))
+        assertEquals(8, TaskLines.caret(40, "Buy milk"))
+    }
 }

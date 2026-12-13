@@ -454,72 +454,13 @@ struct NoteBulkBar: View {
         let p = palette
         let nt = NoteTasks.shared
         let ids = nt.picks(on: pageId)
-        let list = session.tasks.filter { ids.contains($0.id) }
-        let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
-        let on = nt.supported
-        let n = ids.count
-        let sticky = nt.sticky && nt.pickPage == pageId
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                if n == 0 {
-                    Text(phone ? "Tap tasks to select" : "Click tasks to select them").font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
-                        .padding(.horizontal, 8)
-                    button(p, "check-check", "Select all", words: true) { if let all = TaskLineHub.pageTaskIds?() { nt.selectAll(all, page: pageId) } }
-                } else {
-                    Text("\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
-                    if let all = TaskLineHub.pageTaskIds?(), all.count > n {
-                        button(p, "square-check-big", "All") { nt.selectAll(all, page: pageId) }
-                    }
-                    button(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete") {
-                        if on {
-                            session.bulkTasks(ids, allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
-                        } else {
-                            for t in list { session.setDone(t, !allDone) }
-                        }
-                        nt.afterAction()
-                    }
-                    if on {
-                        button(p, "folder-input", "Move…") { moving = true }
-                        button(p, "link-2-off", "Break free") {
-                            session.detachTasks(ids, shell: shell)
-                            nt.afterAction()
-                        }
-                        button(p, "scissors", "Cut") {
-                            session.clipTasks(.cut, ids, fromPage: pageId)
-                            nt.afterAction()
-                        }
-                        button(p, "copy", "Copy") {
-                            session.clipTasks(.copy, ids, fromPage: pageId)
-                            nt.afterAction()
-                        }
-                    }
-                    button(p, "trash", "Delete", danger: true) {
-                        session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
-                        nt.afterAction()
-                    }
-                }
-                if sticky {
-                    // The web's primary "Done" (End selecting, Esc).
-                    Button { nt.clearPicks() } label: {
-                        Text("Done").font(.web(13, 600)).foregroundStyle(Color.white)
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Done selecting")
-                    .padding(.leading, 4)
-                } else {
-                    button(p, "x", "Done") { nt.clearPicks() }
-                }
+        // The same bar as the Tasks pane's (`BulkBar`, Mac 1.99.615): labels while they fit, then icons only.
+        ViewThatFits(in: .horizontal) {
+            ForEach([false, true], id: \.self) { icons in
+                barRow(p, ids, icons: icons).fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 8)
         }
-        .frame(height: 48)
-        .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.border.color, lineWidth: 1))
-        .shadowLg(p)
-        .frame(maxWidth: phone ? .infinity : 640)
-        .padding(.horizontal, phone ? 10 : 0).padding(.bottom, 12)
+        .selectBarChrome(p, phone: phone)
         .sheet(isPresented: $moving) {
             TaskMovePicker(palette: p, exclude: nil) { page in
                 moving = false
@@ -531,17 +472,55 @@ struct NoteBulkBar: View {
         }
     }
 
-    private func button(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false, words: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Icon(icon, 15, danger ? p.danger.color : p.text2.color)
-                if !phone || words { Text(title).font(.web(13, 500)).foregroundStyle(danger ? p.danger.color : p.text2.color) }
+    /// One width variant of the bar: with labels, or icons only (`icons`).
+    private func barRow(_ p: Palette, _ ids: [String], icons: Bool) -> some View {
+        let nt = NoteTasks.shared
+        let list = session.tasks.filter { ids.contains($0.id) }
+        let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
+        let on = nt.supported
+        let n = ids.count
+        let sticky = nt.sticky && nt.pickPage == pageId
+        return HStack(spacing: 4) {
+            if n == 0 {
+                if !icons { SelectBarParts.hint(p, phone: phone) }
+                SelectBarParts.button(p, "check-check", L10n.taskSelectSelectAll, icons: icons) {
+                    if let all = TaskLineHub.pageTaskIds?() { nt.selectAll(all, page: pageId) }
+                }
+            } else {
+                SelectBarParts.count(p, "\(n) selected")
+                if let all = TaskLineHub.pageTaskIds?(), all.count > n {
+                    SelectBarParts.button(p, "square-check-big", L10n.taskSelectAll, icons: icons) { nt.selectAll(all, page: pageId) }
+                }
+                SelectBarParts.button(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", icons: icons) {
+                    if on {
+                        session.bulkTasks(ids, allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
+                    } else {
+                        for t in list { session.setDone(t, !allDone) }
+                    }
+                    nt.afterAction()
+                }
+                if on {
+                    SelectBarParts.button(p, "folder-input", "Move…", icons: icons) { moving = true }
+                    SelectBarParts.button(p, "link-2-off", L10n.taskBulkBreakFree, icons: icons) {
+                        session.detachTasks(ids, shell: shell)
+                        nt.afterAction()
+                    }
+                    SelectBarParts.button(p, "scissors", "Cut", icons: icons) {
+                        session.clipTasks(.cut, ids, fromPage: pageId)
+                        nt.afterAction()
+                    }
+                    SelectBarParts.button(p, "copy", "Copy", icons: icons) {
+                        session.clipTasks(.copy, ids, fromPage: pageId)
+                        nt.afterAction()
+                    }
+                }
+                SelectBarParts.button(p, "trash", "Delete", danger: true, icons: icons) {
+                    session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
+                    nt.afterAction()
+                }
             }
-            .padding(.horizontal, 8).frame(height: 34)
-            .contentShape(Rectangle())
+            SelectBarParts.done(p, sticky: sticky, icons: icons) { nt.clearPicks() }
         }
-        .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-        .accessibilityLabel(title)
     }
 }
 
