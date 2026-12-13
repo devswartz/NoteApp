@@ -5,8 +5,9 @@
 // Each old view still appears in the old per-workspace list where it did, with the same filters. Running the backfill
 // again changes nothing.
 //
-// The first test runs on whichever engine the suite uses (DB_DRIVER): legacy rows go into task_views (which 037 keeps),
-// then the engine's own 037 file (server/migrations/037-… or server/migrations/pg/037-…) runs again over them.
+// The first test runs on whichever engine the suite uses (DB_DRIVER): legacy rows go into task_views, then the engine's
+// own 037 file (server/migrations/037-… or server/migrations/pg/037-…) runs again over them. Migration 038 has dropped
+// task_views from the test database, so the test puts the legacy table back for the run and drops it afterwards.
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -41,7 +42,31 @@ async function runMigration037() {
 
 const T = '2026-01-02T03:04:05.000Z';
 
+// task_views as 014 (SQLite) and pg/034-baseline (Postgres) made it, foreign keys left out (038 dropped the table).
+async function legacyTaskViews(create: boolean) {
+  const { db } = await import('../server/db.ts');
+  const sql = !create
+    ? 'DROP TABLE IF EXISTS task_views'
+    : PG
+      ? `CREATE TABLE task_views (id text COLLATE "C", workspace_id text COLLATE "C" NOT NULL, owner_id text COLLATE "C" NOT NULL,
+           shared bigint NOT NULL DEFAULT 0, name text COLLATE "C" NOT NULL, query text COLLATE "C" NOT NULL,
+           position double precision NOT NULL, created_at text COLLATE "C" NOT NULL, PRIMARY KEY (id))`
+      : `CREATE TABLE task_views (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, owner_id TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0,
+           name TEXT NOT NULL, query TEXT NOT NULL, position REAL NOT NULL, created_at TEXT NOT NULL)`;
+  if (PG) (db as unknown as { client: { call(o: { sql: string; mode: 'simple' }): unknown } }).client.call({ sql, mode: 'simple' });
+  else db.exec(sql);
+}
+
 test('037 backfill: shared, personal all / picked / legacy / vanished picks, calendar layout, positions; twice is a no-op', async () => {
+  await legacyTaskViews(true);
+  try {
+    await backfill();
+  } finally {
+    await legacyTaskViews(false);
+  }
+});
+
+async function backfill() {
   const { db } = await import('../server/db.ts');
   // Workspace ages decide the per-owner order: ws1 (Ann's own) before ws2.
   db.prepare('UPDATE workspaces SET created_at = ? WHERE id = ?').run('2026-01-01T00:00:00.000Z', ws1);
@@ -140,9 +165,9 @@ test('037 backfill: shared, personal all / picked / legacy / vanished picks, cal
   assert.deepEqual(annSaved.get('mig-shared-000005')!.workspaces, [ws2]);
   // A view's id stays its own: the old table is left as it was (read-only from now on).
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM task_views WHERE id LIKE 'mig-%'").get() as { n: number }).n, rows.length);
-});
+}
 
-test('037 through the SQLite migration runner: a database at 036 with views migrates once, task_views kept', () => {
+test('037 through the SQLite migration runner: a database at 036 with views migrates once, task_views kept; 038 then drops it', () => {
   // Runs the SQLite files on a private better-sqlite3 database (the Postgres twin is covered above on the pg job).
   return import('../server/db.ts').then(({ loadMigrations, migrate }) => {
     const all = loadMigrations();
@@ -180,7 +205,9 @@ test('037 through the SQLite migration runner: a database at 036 with views migr
     db.prepare("DELETE FROM workspaces WHERE id = 'w2'").run();
     assert.deepEqual(db.prepare('SELECT id FROM saved_task_views ORDER BY id').all(), [{ id: 'v1' }]);
     assert.deepEqual(db.prepare('SELECT workspace_id FROM saved_task_view_workspaces').all(), [{ workspace_id: 'w1' }]);
-    migrate(db, all); // the rest, if any, still apply on top
+    migrate(db, all); // the rest still apply on top: 038 drops task_views, the saved views stay
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name IN ('task_views', 'task_views_workspace')").get(), undefined);
+    assert.deepEqual(db.prepare('SELECT id FROM saved_task_views ORDER BY id').all(), [{ id: 'v1' }]);
     assert.deepEqual(db.pragma('foreign_key_check'), []);
     db.close();
   });
