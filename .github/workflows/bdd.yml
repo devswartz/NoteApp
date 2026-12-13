@@ -159,7 +159,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,' }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -280,7 +280,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,' }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
     runs-on: xcode-27
     timeout-minutes: 100
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
@@ -447,7 +447,7 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,' }}
+    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:
