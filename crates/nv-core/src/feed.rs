@@ -358,12 +358,22 @@ pub(crate) struct FeedState {
     error: Mutex<Option<String>>,
     /// Whether the server has unified workspaces (`unified.rs`); none until known.
     pub(crate) unified: Mutex<Option<bool>>,
+    /// Whether the server has the account-wide saved views (`tasks_across.rs`); none until known.
+    pub(crate) saved_views: Mutex<Option<bool>>,
+    /// Told when saved views change (`events.rs`).
+    pub(crate) views_listener: Mutex<Option<Arc<dyn crate::events::SavedViewsListener>>>,
+    /// The events socket's stop flag while it runs (`events.rs`).
+    pub(crate) events: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl FeedState {
     pub(crate) fn clear(&self) {
         self.offline.store(false, Ordering::SeqCst);
         *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // Signed out: the events socket closes (start it again after the next sign-in).
+        if let Some(stop) = self.events.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            stop.store(true, Ordering::SeqCst);
+        }
     }
 }
 
@@ -819,6 +829,11 @@ impl Core {
             f.recheck_features();
         }
         *self.feed.unified.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .feed
+            .saved_views
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Send a page's queued offline edits when it is not open: opens it live in the
