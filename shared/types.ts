@@ -88,6 +88,10 @@ export interface Workspace {
   icon?: string | null;
   /** The icon's colour, "#rrggbb"; null or absent = neutral (no colour). */
   iconColor?: string | null;
+  /** The core org (docs/design/core-org-authority.md), when the workspace is mapped: its id, version and kind. */
+  orgId?: string;
+  orgVersion?: number | null;
+  kind?: 'team' | 'personal';
 }
 
 // ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──
@@ -207,6 +211,10 @@ export interface Health {
 /** A workspace member as other members see them (verification status is private to the account). */
 export interface Member extends Omit<User, 'emailVerified'> {
   role: Role;
+  /** The core account (`sub`), when linked (docs/design/core-org-authority.md; native apps write at the core, ADR-081). */
+  sub?: string | null;
+  /** The core membership_version (If-Match for writes at the core); null before the core is the authority. */
+  membershipVersion?: number | null;
 }
 
 /**
@@ -221,6 +229,9 @@ export interface CoreOnlyMember {
   color: string;
   role: Role;
   coreOnly: true;
+  /** The core account; member routes take `sub:<sub>` in place of a user id for these members. */
+  sub?: string;
+  membershipVersion?: number | null;
 }
 
 export interface PendingInvite {

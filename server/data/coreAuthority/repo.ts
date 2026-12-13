@@ -113,13 +113,20 @@ export interface OrgMapRow {
   kind: string | null;
   org_version: number | null;
   org_status: string | null;
+  closed_at?: string | null;
 }
 
 export const orgMap = (exec: Db, org: string) =>
-  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status FROM org_workspaces WHERE org_id = ?', [org]);
+  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status, closed_at FROM org_workspaces WHERE org_id = ?', [org]);
 
 export const orgMapOfWorkspace = (exec: Db, workspaceId: string) =>
-  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status FROM org_workspaces WHERE workspace_id = ?', [workspaceId]);
+  first<OrgMapRow>(exec, 'SELECT org_id, workspace_id, kind, org_version, org_status, closed_at FROM org_workspaces WHERE workspace_id = ?', [workspaceId]);
+
+/** Org map rows of several workspaces (GET /workspaces: orgId, orgVersion, kind). */
+export const orgMapsOfWorkspaces = (exec: Db, workspaceIds: string[]) =>
+  workspaceIds.length
+    ? all<OrgMapRow>(exec, `SELECT org_id, workspace_id, kind, org_version, org_status, closed_at FROM org_workspaces WHERE workspace_id IN (${workspaceIds.map(() => '?').join(', ')})`, workspaceIds)
+    : Promise.resolve([] as OrgMapRow[]);
 
 export const mappedOrgIds = (exec: Db) => column<string>(exec, 'SELECT org_id FROM org_workspaces ORDER BY org_id', []);
 
@@ -134,6 +141,60 @@ export async function applyOrgInfo(exec: Db, o: { id: string; name: string | nul
 
 export async function setOrgStatus(exec: Db, org: string, status: string, ts: string): Promise<void> {
   await run(exec, 'UPDATE org_workspaces SET org_status = ?, synced_at = ? WHERE org_id = ?', [status, ts, org]);
+  // Migration 040: the retention clock (Q10) starts when the org is first seen closed (org.closed sets the core's time).
+  if (status === 'closed') await run(exec, 'UPDATE org_workspaces SET closed_at = COALESCE(closed_at, ?) WHERE org_id = ?', [ts, org]);
+}
+
+/** org.closed: the core's closed_at (kept when already set). */
+export async function setClosedAt(exec: Db, org: string, closedAt: string): Promise<void> {
+  await run(exec, 'UPDATE org_workspaces SET closed_at = COALESCE(closed_at, ?) WHERE org_id = ?', [closedAt, org]);
+}
+
+/** Workspaces whose org closed before `cutoff` (the retention job; a deleted workspace takes its map row with it). */
+export const closedDue = (exec: Db, cutoff: string, limit: number) =>
+  all<{ org_id: string; workspace_id: string; closed_at: string }>(
+    exec,
+    `SELECT org_id, workspace_id, closed_at FROM org_workspaces
+     WHERE org_status = 'closed' AND closed_at IS NOT NULL AND closed_at <= ? ORDER BY closed_at LIMIT ?`,
+    [cutoff, limit],
+  );
+
+/** Never map or auto-create this org again (closed and deleted, or an operator's word). */
+export async function ignoreOrg(exec: Db, org: string, reason: string, ts: string): Promise<void> {
+  await run(exec, 'INSERT INTO core_ignored_orgs (org_id, reason, created_at) VALUES (?, ?, ?) ON CONFLICT (org_id) DO NOTHING', [org, reason, ts]);
+}
+
+/** A workspace Notivelo created at the core (POST /v1/orgs: mapped_by created) or for a personal org (kind personal). */
+export async function insertCreatedMapping(exec: Db, m: { org: string; workspaceId: string; kind: 'team' | 'personal'; name: string | null; version: number; status: string; mappedBy: string }, ts: string): Promise<void> {
+  await run(
+    exec,
+    'INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_version, org_status, mapped_by, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [m.org, m.workspaceId, m.name, ts, m.kind, m.version, m.status, m.mappedBy, ts],
+  );
+}
+
+/** The workspace ids a user created (personal-workspace rule for new core users). */
+export const workspacesCreatedBy = (exec: Db, userId: string) => column<string>(exec, 'SELECT id FROM workspaces WHERE created_by = ?', [userId]);
+
+// ── Invite extras (core_invite_grants, Q4) ──
+
+export async function storeInviteGrants(exec: Db, g: { invitationId: string; workspaceId: string; emailHash: string; grants: string; expiresAt: string | null }, ts: string): Promise<void> {
+  await run(
+    exec,
+    `INSERT INTO core_invite_grants (invitation_id, workspace_id, email_hash, grants, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (invitation_id) DO UPDATE SET grants = excluded.grants, expires_at = excluded.expires_at`,
+    [g.invitationId, g.workspaceId, g.emailHash, g.grants, g.expiresAt, ts],
+  );
+}
+export const inviteGrantsById = (exec: Db, invitationId: string) =>
+  first<{ invitation_id: string; workspace_id: string; email_hash: string; grants: string; expires_at: string | null }>(exec, 'SELECT invitation_id, workspace_id, email_hash, grants, expires_at FROM core_invite_grants WHERE invitation_id = ?', [invitationId]);
+export const inviteGrantsForEmail = (exec: Db, emailHash: string) =>
+  all<{ invitation_id: string; workspace_id: string; grants: string; expires_at: string | null }>(exec, 'SELECT invitation_id, workspace_id, grants, expires_at FROM core_invite_grants WHERE email_hash = ? ORDER BY created_at', [emailHash]);
+export async function deleteInviteGrants(exec: Db, invitationId: string): Promise<void> {
+  await run(exec, 'DELETE FROM core_invite_grants WHERE invitation_id = ?', [invitationId]);
+}
+export async function pruneInviteGrants(exec: Db, ts: string): Promise<void> {
+  await run(exec, 'DELETE FROM core_invite_grants WHERE expires_at IS NOT NULL AND expires_at < ?', [ts]);
 }
 
 export async function insertAutoMapping(exec: Db, org: string, workspaceId: string, kind: string, name: string | null, version: number, status: string, ts: string): Promise<void> {
@@ -193,9 +254,9 @@ export const membersOfWorkspace = (exec: Db, workspaceId: string) =>
 
 /** Core members of an org with no Notivelo account (no users.external_sub = sub), for member lists (Q13). */
 export const coreOnlyMembers = (exec: Db, org: string) =>
-  all<{ sub: string; display_name: string | null; org_role: string }>(
+  all<{ sub: string; display_name: string | null; org_role: string; membership_version: number | null }>(
     exec,
-    `SELECT c.sub, c.display_name, c.org_role FROM core_memberships c
+    `SELECT c.sub, c.display_name, c.org_role, c.membership_version FROM core_memberships c
      WHERE c.org_id = ? AND c.status = 'active' AND NOT EXISTS (SELECT 1 FROM users u WHERE u.external_sub = c.sub) ORDER BY c.display_name, c.sub`,
     [org],
   );
@@ -290,3 +351,12 @@ export async function resolveMismatches(exec: Db, workspaceId: string, userId: s
 
 export const openMismatchCounts = (exec: Db) =>
   all<{ kind: string; n: number }>(exec, 'SELECT kind, COUNT(*) AS n FROM workspace_authority_mismatches WHERE resolved_at IS NULL GROUP BY kind ORDER BY kind', []);
+
+/** The local email of a user (core_invite_grants match by its normalized hash). */
+export const userEmail = (exec: Db, userId: string) => value<string>(exec, 'SELECT email FROM users WHERE id = ?', [userId]);
+export const userName = (exec: Db, userId: string) => value<string>(exec, 'SELECT name FROM users WHERE id = ?', [userId]);
+
+/** core_write_log: the workspace a create_workspace made (its id is the new org id). */
+export async function setWriteLogWorkspace(exec: Db, key: string, workspaceId: string): Promise<void> {
+  await run(exec, 'UPDATE core_write_log SET workspace_id = ? WHERE idempotency_key = ?', [workspaceId, key]);
+}

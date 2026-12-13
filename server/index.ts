@@ -22,6 +22,7 @@ import { startMembershipSweep } from './identity/memberships.ts';
 import { checkAuthorityConfig, workspaceAuthority } from './identity/authority.ts';
 import { startDeltaSweep } from './identity/orgSync.ts';
 import { startInboxWorker } from './identity/webhookInbox.ts';
+import { startClosedOrgRetention } from './identity/orgRetention.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
 import { pruneCatchUp } from './catchup.ts';
 import type { AddressInfo } from 'node:net';
@@ -97,6 +98,7 @@ const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core me
 // shadow/core only (each tick checks the flag): the 15-minute delta sweep and the webhook inbox's retry tick.
 const stopDeltaSweep = startDeltaSweep();
 const stopInbox = startInboxWorker();
+const stopRetention = startClosedOrgRetention(); // core only: content of closed orgs deleted 30 days after closed_at (Q10)
 // The bound port, not PORT: with PORT=0 (tests) the OS picks a free one and this line names it.
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${(server.address() as AddressInfo).port} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 
@@ -121,6 +123,7 @@ async function shutdown(signal: string) {
     stopMembershipSweep();
     stopDeltaSweep();
     stopInbox();
+    stopRetention();
     saved = shutdownCollab(); // false: a page couldn't be saved (logged); exit non-zero so it shows
     closeAllEvents();
     server.closeAllConnections();

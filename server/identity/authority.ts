@@ -110,6 +110,15 @@ export function workspaceAuthority(env: NodeJS.ProcessEnv = process.env): Worksp
 
 export const coreAuthority = (env: NodeJS.ProcessEnv = process.env) => workspaceAuthority(env) === 'core';
 export const shadowAuthority = (env: NodeJS.ProcessEnv = process.env) => workspaceAuthority(env) === 'shadow';
+/**
+ * Membership writes go to the core first (server/identity/coreWrites.ts): `core`, or `shadow` with CORE_WRITES=1 (the
+ * staging rehearsal of N2b). Local invites, their mailer and their auto-accept at sign-up are off then.
+ */
+export function coreWritesActive(env: NodeJS.ProcessEnv = process.env): boolean {
+  const a = workspaceAuthority(env);
+  return a === 'core' || (a === 'shadow' && /^(1|true|yes|on)$/i.test((env.CORE_WRITES ?? '').trim()));
+}
+
 /** The core is read (sweep, webhook inbox, point lookups): shadow or core. */
 export const coreReads = (env: NodeJS.ProcessEnv = process.env) => workspaceAuthority(env) !== 'local';
 

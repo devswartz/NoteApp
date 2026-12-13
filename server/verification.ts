@@ -43,6 +43,7 @@ import { adminEmails } from './admin.ts';
 import { log } from './log.ts';
 import { deleteAccount } from './accounts.ts';
 import type { Role } from '../shared/types.ts';
+import { coreWritesActive } from './identity/authority.ts';
 
 export const VERIFY_TTL_S = 24 * 60 * 60;
 
@@ -164,14 +165,16 @@ If you didn't create an account, you can ignore this email.`,
 
 /** Add the account to every workspace it has a live invite for, and consume those invites. Call inside a transaction. */
 export async function acceptPendingInvites(tx: Db, userId: string, email: string, ts = now()) {
-  const invites = await workspaces.liveInvitesFor(tx, email, ts);
+  // Core-first writes (docs/design/core-org-authority.md): workspace invitations live at the core, which accepts them
+  // at sign-in; only single-page invites (local page shares) are applied here.
+  const invites = coreWritesActive() ? [] : await workspaces.liveInvitesFor(tx, email, ts);
   for (const inv of invites) {
     const added = await workspaces.addMemberIfAbsent(tx, { workspaceId: inv.workspace_id, userId, role: inv.role as Role, joinedAt: ts });
     if (added) await applyInviteGrants(tx, inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
 
     publish({ type: 'members', workspaceId: inv.workspace_id });
   }
-  await workspaces.deleteLiveInvitesFor(tx, email, ts);
+  if (!coreWritesActive()) await workspaces.deleteLiveInvitesFor(tx, email, ts);
   if (await acceptPendingPageInvites(tx, userId, email, ts)) publish({ type: 'shared-pages' }, { userIds: [userId] }); // single pages shared with this address (#98)
 }
 

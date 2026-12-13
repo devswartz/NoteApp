@@ -11,6 +11,7 @@ import { publish } from '../events.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { acceptPendingInvites } from '../verification.ts';
 import { oidcSettings } from './config.ts';
+import { coreAuthority } from './authority.ts';
 import type { CoreMembership } from './core.ts';
 import type { Role } from '../../shared/types.ts';
 
@@ -77,7 +78,9 @@ export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: strin
       inTx(db, async (tx) => {
         await repo.insertLinkedUser(tx, { id: userId, email, name, passwordHash: hash, color: pickColor(), ts, verified, sub: id.sub });
         if (verified) await acceptPendingInvites(tx, userId, email, ts);
-        await createWorkspace(userId, `${name.split(' ')[0]}'s Space`, true, tx);
+        // Core authority: the personal workspace gets the id of the account's core personal org; the sign-in
+        // reconcile creates it (orgSync.ts ensurePersonalWorkspace), not a random id here.
+        if (!coreAuthority()) await createWorkspace(userId, `${name.split(' ')[0]}'s Space`, true, tx);
       }),
     );
   } catch (e) {

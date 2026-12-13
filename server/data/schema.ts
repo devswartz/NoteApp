@@ -134,6 +134,8 @@ export interface OrgWorkspacesTable {
   /** kept | personal_map | created | auto */
   mapped_by: string | null;
   synced_at: Iso | null;
+  /** Migration 040: when the core closed the org (org.closed); the retention job deletes the workspace 30 days later. */
+  closed_at: Iso | null;
 }
 
 export interface OidcLoginStatesTable {

@@ -27,7 +27,7 @@ import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
 import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
-import { oidcPublicConfig } from '../identity/routes.ts';
+import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import {
@@ -260,6 +260,9 @@ publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
+    // Workspace authority (docs/design/core-org-authority.md): workspaceAuthority, coreApiUrl, coreWrites. Absent on a
+    // local-only install (AUTH_MODE=local), which is always `local`.
+    ...(authMode() !== 'local' ? authorityCapabilities() : {}),
     /** Only with the core on (AUTH_MODE oidc/both): false = hide the password form, sign-up and reset. Absent in local mode. */
     ...(authMode() !== 'local' ? { localPasswords: localEnabled() } : {}),
     signupMode: signupMode(),

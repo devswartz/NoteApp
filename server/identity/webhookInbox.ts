@@ -156,7 +156,7 @@ async function applyEvent(r: repo.InboxRow): Promise<'applied' | 'ignored'> {
     }
     case 'org.closed': {
       const id = org ?? subject;
-      await markOrgClosed(id, versionOf(data, 'org_version'));
+      await markOrgClosed(id, versionOf(data, 'org_version'), typeof data.closed_at === 'string' ? data.closed_at : null);
       return 'applied';
     }
     case 'app.installed': {

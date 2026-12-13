@@ -392,6 +392,24 @@ export async function coreApiRequest(method: string, path: string, init: { body?
   return r;
 }
 
+/**
+ * <method> <coreApi><path> with a given bearer token (a user-bound /v1 token, ADR-080 option A). No retry here: the
+ * caller (server/identity/coreWrites.ts) decides what a 401 means. Network errors and timeouts throw CoreError status 0.
+ */
+export async function coreApiRequestWithToken(method: string, path: string, token: string, init: { body?: unknown; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<CoreApiResponse> {
+  const s = oidcSettings();
+  if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
+  const headers: Record<string, string> = { accept: 'application/json', authorization: `Bearer ${token}`, ...(init.headers ?? {}) };
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  let r: { status: number; text: string };
+  try {
+    r = await coreFetch(`${s.coreApi}${path}`, { method, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) }, init.timeoutMs ?? 10_000);
+  } catch (err) {
+    throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
+  }
+  return { status: r.status, body: safeJson(r.text) };
+}
+
 /** GET <coreApi><path>: the JSON body of a 2xx, else CoreError with the status (401 already retried once). */
 async function coreApiGet(path: string): Promise<unknown> {
   const r = await coreApiRequest('GET', path);

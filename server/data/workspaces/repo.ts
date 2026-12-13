@@ -105,9 +105,9 @@ export const uploadsIn = (exec: Db, wsId: string) => all<{ id: string; ext: stri
 export const deleteWorkspace = (exec: Db, wsId: string) => run(exec, 'DELETE FROM workspaces WHERE id = ?', [wsId]);
 
 export const membersOf = (exec: Db, wsId: string) =>
-  all<{ id: string; email: string; name: string; color: string; role: Role }>(
+  all<{ id: string; email: string; name: string; color: string; role: Role; sub: string | null; membershipVersion: number | null }>(
     exec,
-    `SELECT u.id, u.email, u.name, u.color, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id
+    `SELECT u.id, u.email, u.name, u.color, m.role, u.external_sub AS sub, m.membership_version AS membershipVersion FROM workspace_members m JOIN users u ON u.id = m.user_id
      WHERE m.workspace_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
     [wsId],
   );

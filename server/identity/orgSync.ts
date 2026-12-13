@@ -226,7 +226,7 @@ export async function refreshOrg(org: string): Promise<'updated' | 'not_visible'
 }
 
 /** org.closed: the workspace becomes read-only (Q10): status closed, every role capped to viewer (members were already removed by the core). */
-export async function markOrgClosed(org: string, version: number): Promise<void> {
+export async function markOrgClosed(org: string, version: number, closedAt?: string | null): Promise<void> {
   const core = coreAuthority();
   const fx = newEffects();
   const ts = now();
@@ -234,6 +234,8 @@ export async function markOrgClosed(org: string, version: number): Promise<void>
     inTx(db, async (tx) => {
       const map = await repo.orgMap(tx, org);
       if (!map) return;
+      // The retention clock (Q10, server/identity/orgRetention.ts) runs from the core's closed_at.
+      if (closedAt && !Number.isNaN(Date.parse(closedAt))) await repo.setClosedAt(tx, org, new Date(closedAt).toISOString());
       await repo.applyOrgInfo(tx, { id: org, name: null, status: 'closed', version }, ts);
       await repo.setOrgStatus(tx, org, 'closed', ts);
       if (core) await reconcileOrg(tx, org, ts, fx);
@@ -466,13 +468,17 @@ export async function applySubMemberships(sub: string, userId: string | null, me
   const ts = now();
   const live = memberships.filter((m) => (m.status === 'active' || m.status === 'suspended') && m.app_installation === 'enabled');
   const candidates: string[] = [];
+  const found: { personal: SubMembership | null } = { personal: null };
   await withSystemScope(SYNC, (db) =>
     inTx(db, async (tx) => {
       const listed = new Set<string>();
       for (const m of live) {
         listed.add(m.org);
         await repo.storeMembership(tx, { sub, org: m.org, status: m.status, org_role: m.org_role, membership_version: m.membership_version, org_kind: m.org_kind, org_name: m.org_name }, ts, false);
-        if (!(await repo.orgMap(tx, m.org)) && m.status === 'active' && m.org_kind !== 'personal') candidates.push(m.org);
+        if (!(await repo.orgMap(tx, m.org)) && m.status === 'active') {
+          if (m.org_kind !== 'personal') candidates.push(m.org);
+          else if (m.org_role === 'owner') found.personal = m;
+        }
       }
       for (const r of await repo.membershipsOfSub(tx, sub)) if (!listed.has(r.org_id) && r.status !== 'ended') await repo.endMembership(tx, sub, r.org_id, ts, Number(r.membership_version));
       if (!core || !userId) return;
@@ -482,20 +488,53 @@ export async function applySubMemberships(sub: string, userId: string | null, me
   runEffects(fx);
   if (core && userId) {
     await autoCreateAll(candidates);
+    if (found.personal) await ensurePersonalWorkspace(found.personal, userId, sub).catch((err) => log.warn('personal workspace not created', { err: errText(err) }));
     await acceptPendingInvitationsSeam(userId, sub);
   }
   return { added: [...fx.members], removed: fx.ended.map((e) => e.ws) };
 }
 
 /**
- * SEAM (owner decision Q5, core-v1.10): after a core-mode sign-in, accept the user's pending core invitations for a
- * verified email (`POST /v1/invitations/accept-pending`, user token). Not wired in N0: the user-bound core token (BFF)
- * comes with the write path. A later change calls the core here, then re-runs the ?sub= reconcile and applies
- * core_invite_grants for the user's email. Until then local invites keep being auto-accepted at sign-up
- * (server/verification.ts acceptPendingInvites), unchanged.
+ * After a core-mode ?sub= reconcile (sign-in, the native link, a re-sync after accept-pending): hand out the Notivelo-only
+ * extras (teams, notebooks) of core invitations addressed to the user's email for workspaces they now belong to (Q4,
+ * core_invite_grants). The accept-pending call itself needs the user-bound token, so the web sign-in makes it
+ * (server/identity/routes.ts afterCoreSignIn); the core also auto-accepts at sign-in (core-v1.10, Q5). Never throws.
  */
-export async function acceptPendingInvitationsSeam(_userId: string, _sub: string): Promise<void> {
-  // Intentionally empty in N0.
+export async function acceptPendingInvitationsSeam(userId: string, _sub: string): Promise<void> {
+  try {
+    const { applyInviteGrantsFor } = await import('./writeThrough.ts');
+    await applyInviteGrantsFor(userId);
+  } catch (err) {
+    log.warn('invite extras not applied', { err: errText(err) });
+  }
+}
+
+/**
+ * Personal workspace for a new core user (spec §1 "Personal, new user"): the account's personal org (org_kind
+ * personal, the user its owner) has no workspace yet → create one with id = the org id, personal seed content,
+ * org_workspaces kind personal. Only for users who never created a workspace (existing users keep theirs; N1 mapped
+ * them), never for an ignored org or an id that is already a workspace.
+ */
+export async function ensurePersonalWorkspace(m: SubMembership, userId: string, sub: string): Promise<string | null> {
+  if (!coreAuthority()) return null;
+  const pre = await withSystemScope(SYNC, async (db) => ({
+    mapped: !!(await repo.orgMap(db, m.org)),
+    ignored: await repo.orgIgnored(db, m.org),
+    taken: await repo.workspaceIdTaken(db, m.org),
+    created: (await repo.workspacesCreatedBy(db, userId)).length,
+  }));
+  if (pre.mapped || pre.ignored || pre.created > 0) return null;
+  if (pre.taken) {
+    await logMismatchRow({ source: 'personal_create', kind: 'workspace_id_taken', workspace_id: m.org, org_id: m.org, user_id: userId, sub, local: 'workspace exists, not mapped', core: 'personal org' });
+    return null;
+  }
+  const name = await withSystemScope(SYNC, async (db) => (await repo.userName(db, userId)) ?? '');
+  const label = `${(name.split(' ')[0] || 'My').slice(0, 80)}'s Space`;
+  const { createMappedWorkspace } = await import('./writeThrough.ts');
+  const id = await createMappedWorkspace({ id: m.org, name: m.org_name, status: 'active', version: 0 }, userId, sub, label, 'personal');
+  // The owner membership with its real version.
+  await applyChanges([{ org: m.org, sub, status: m.status, org_role: m.org_role, membership_version: m.membership_version, reason: null, display_name: null }], [], { fresh: true });
+  return id;
 }
 
 // ── Point lookup with TTL (§3.5) ──
