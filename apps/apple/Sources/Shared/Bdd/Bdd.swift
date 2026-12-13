@@ -74,10 +74,10 @@ enum Bdd {
         return core
     }
 
-    /// A page just opened live: an empty one gets its sample document (once; afterwards the store has it with the edits).
+    /// A page just opened live: it gets its document (the sample one, or the page as it was when last closed, so edits stay
+    /// across leaving and reopening it). Applying a Yjs update twice changes nothing, so this is safe on every open.
     static func seed(_ page: LivePage, pageId: String) {
-        let info = page.info()
-        guard info.boxes.isEmpty, info.content.isEmpty || info.text.isEmpty, let doc = BddStore.shared.docs[pageId] else { return }
+        guard let doc = BddStore.shared.docs[pageId] else { return }
         try? page.applyUpdate(update: doc)
     }
 
@@ -110,7 +110,7 @@ final class BddStore {
     @ObservationIgnored private(set) var password = ""
     @ObservationIgnored private(set) var notifications: [AppNotification] = []
     @ObservationIgnored private(set) var people: [String: String] = [:]
-    @ObservationIgnored private(set) var docs: [String: Data] = [:]
+    @ObservationIgnored var docs: [String: Data] = [:]
     @ObservationIgnored var picks: [String] = []
     @ObservationIgnored private var made = 0
 
@@ -323,8 +323,10 @@ final class BddProbe {
         }
         let taskList = taskIds.map { "\($0)~\(clean(taskTitle($0)))~\(done($0) ? 1 : 0)" }.joined(separator: "|")
         let focus = EditorFocus.shared
-        let caret = focus.active ? "box" : "none"
-        let caretTask = focus.active ? (focus.box?.currentTaskId() ?? "none") : "none"
+        // A task line's title has its own field: the caret there counts as in the box too.
+        let taskWithCaret = focus.box?.currentTaskId()
+        let caret = focus.active || taskWithCaret != nil ? "box" : "none"
+        let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
             + "tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);"

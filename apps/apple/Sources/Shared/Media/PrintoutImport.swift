@@ -167,7 +167,18 @@ final class PrintoutImport {
                                      more: total > sheets.count ? " (the first \(sheets.count) of \(total) pages)" : "")
             shell.expanded.insert(sectionId)
             shell.open(page: pageId)
+            consumeWhenOpen(pageId, shell, tries: 40)
         }
+    }
+
+    /// BDD mode: put the printout in once the new page is open on its live page (checked every quarter second, 10 s).
+    private func consumeWhenOpen(_ pageId: String, _ shell: Shell, tries: Int) {
+        guard tries > 0, pending[pageId] != nil else { return }
+        if let host = shell.openLive, host.pageId == pageId, host.info != nil {
+            consume(pageId: pageId, host: host, shell)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.consumeWhenOpen(pageId, shell, tries: tries - 1) }
     }
 
     func consume(pageId: String, host: LivePageModel, _ shell: Shell) {

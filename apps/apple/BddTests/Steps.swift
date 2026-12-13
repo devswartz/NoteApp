@@ -46,7 +46,7 @@ enum Steps {
         "page.set_title": { w, a in
             let app = try Driver.app(w)
             let title = Driver.element(app, "page-title")
-            try Driver.wait("the page title") { title.exists && title.isHittable }
+            try Driver.wait("the page title") { title.exists && Driver.hittable(title) }
             Driver.click(title)
             try Driver.waitForKeyboardFocus(app, title)
             Driver.selectAll(app)
@@ -58,7 +58,7 @@ enum Steps {
         "page.open_menu": { w, _ in
             let app = try Driver.app(w)
             let button = Driver.element(app, "page-options")
-            try Driver.wait("the page options button") { button.exists && button.isHittable }
+            try Driver.wait("the page options button") { button.exists && Driver.hittable(button) }
             Driver.click(button)
             try Driver.waitMenuOpen(app)
         },
@@ -69,7 +69,7 @@ enum Steps {
         "menu.choose": { w, a in
             let app = try Driver.app(w)
             let item = Driver.menuItem(app, a[0])
-            try Driver.wait("the menu item \"\(a[0])\"") { item.exists && item.isHittable }
+            try Driver.wait("the menu item \"\(a[0])\"") { item.exists && Driver.hittable(item) }
             try Driver.waitStill(item)
             Driver.click(item)
         },
@@ -87,7 +87,7 @@ enum Steps {
             let app = try Driver.app(w)
             guard let id = Driver.ribbonIds[a[0]] else { throw BddStepFailure(description: "no ribbon button \"\(a[0])\"") }
             let button = Driver.element(app, id)
-            try Driver.wait("the \"\(a[0])\" ribbon button") { button.exists && button.isHittable && button.isEnabled }
+            try Driver.wait("the \"\(a[0])\" ribbon button") { button.exists && Driver.hittable(button) && button.isEnabled }
             Driver.click(button)
         },
 
@@ -98,12 +98,17 @@ enum Steps {
             try Driver.waitState(w, "the caret in a text box") { $0["caret"] != "none" }
         },
         "edit.caret_line_start": { w, a in
-            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad line \(a[0])") }
+            guard let n = Int(a[0]), n >= 1 else { throw BddStepFailure(description: "bad line \(a[0])") }
             let (box, _, count) = try Driver.line(w, containing: a[1])
-            try Driver.clickInBox(w, box: box, line: n - 1, of: count, atEnd: true)
+            let app = try Driver.app(w)
+            // Click at the end of the line before (or of line 1), then a key: Right goes on to the next line's start.
+            try Driver.clickInBox(w, box: box, line: max(n - 2, 0), of: count, atEnd: true)
             try Driver.waitState(w, "the caret in a text box") { $0["caret"] != "none" }
-            // The click left the caret at the end of the line: Home (Mod+Left on the Mac and the iPad keyboard) takes it to the start.
-            try Driver.app(w).typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .command)
+            if n == 1 {
+                app.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: .command)
+            } else {
+                app.typeKey(XCUIKeyboardKey.rightArrow.rawValue, modifierFlags: [])
+            }
         },
         "edit.click_after_image": { w, _ in
             let state = try Driver.state(w)
@@ -207,7 +212,7 @@ enum Steps {
         "inbox.open": { w, _ in
             let app = try Driver.app(w)
             let bell = Driver.element(app, "rail-bell")
-            try Driver.wait("the notifications bell") { bell.exists && bell.isHittable }
+            try Driver.wait("the notifications bell") { bell.exists && Driver.hittable(bell) }
             Driver.click(bell)
             try Driver.wait("the notifications list") { Driver.element(app, "inbox-show-read").exists || Driver.element(app, "inbox-mark-all").exists || Driver.labelled(app, "Notifications", contains: false).exists }
         },
@@ -255,7 +260,7 @@ enum Steps {
         "lock.unlock": { w, _ in
             let app = try Driver.app(w)
             let field = app.secureTextFields.firstMatch
-            try Driver.wait("the locked-notes password field") { field.exists && field.isHittable }
+            try Driver.wait("the locked-notes password field") { field.exists && Driver.hittable(field) }
             Driver.click(field)
             try Driver.waitForKeyboardFocus(app, field)
             field.typeText(Fixture.shared.password)
@@ -402,20 +407,35 @@ enum Driver {
     }
 
     static func labelled(_ app: XCUIApplication, _ text: String, contains: Bool = false, type: XCUIElement.ElementType = .any) -> XCUIElement {
-        let p = contains ? NSPredicate(format: "label CONTAINS %@", text) : NSPredicate(format: "label == %@", text)
+        // The Mac puts a static text's words in its value, the iPad in its label.
+        let p = contains ? NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)
+            : NSPredicate(format: "label == %@ OR value == %@", text, text)
         return app.descendants(matching: type).matching(p).firstMatch
     }
 
     /// A page row in the sidebar tree or the pages panel (Mac `page-row-<id>`, iPad `sidebar-page:<id>`) showing this title.
     static func pageRow(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
-        return app.descendants(matching: .any).matching(rows).containing(NSPredicate(format: "label == %@", title)).firstMatch
+        return app.descendants(matching: .any).matching(rows).containing(NSPredicate(format: "label == %@ OR value == %@", title, title)).firstMatch
     }
 
     /// A menu item: a button with this title, else anything labelled with it.
     static func menuItem(_ app: XCUIApplication, _ title: String) -> XCUIElement {
         let button = labelled(app, title, type: .button)
-        return button.exists ? button : labelled(app, title)
+        if button.exists { return button }
+        // A menu row with a shortcut hint reads "Make task, ⌘↩".
+        let starts = app.descendants(matching: .button).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
+        return starts.exists ? starts : labelled(app, title)
+    }
+
+    /// Ready for a click: hittable on the iPad; on the Mac `isHittable` is unreliable for SwiftUI controls, so on screen with a
+    /// frame (the click goes to its centre).
+    static func hittable(_ el: XCUIElement) -> Bool {
+        #if os(macOS)
+        return el.exists && !el.frame.isEmpty
+        #else
+        return el.exists && el.isHittable
+        #endif
     }
 
     static func click(_ el: XCUIElement) {
@@ -447,7 +467,7 @@ enum Driver {
     static func clickId(_ w: BddWorld, _ id: String) throws {
         let app = try app(w)
         let el = element(app, id)
-        try wait("\(id)") { el.exists && el.isHittable }
+        try wait("\(id)") { el.exists && Driver.hittable(el) }
         click(el)
     }
 
@@ -594,7 +614,7 @@ enum Driver {
         if picker.label.contains(name) { return }
         click(picker)
         let item = labelled(app, name)
-        try wait("the notebook \"\(name)\" in the picker") { item.exists && item.isHittable }
+        try wait("the notebook \"\(name)\" in the picker") { item.exists && Driver.hittable(item) }
         click(item)
         try wait("the notebook \"\(name)\" to open") { picker.label.contains(name) }
     }
@@ -603,7 +623,16 @@ enum Driver {
         let app = try app(w)
         guard let id = Fixture.shared.sections[name] else { throw BddStepFailure(description: "no sample section \"\(name)\"") }
         let row = element(app, "section-row-\(id)")
-        try wait("the section \"\(name)\"") { row.exists && row.isHittable }
+        try wait("the section \"\(name)\"") { row.exists }
+        if !hittable(row) {
+            // Below the fold of a long tree (the iPad's pages fold under their sections): fold the open sections.
+            for _ in 0..<4 {
+                let fold = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Collapse'")).firstMatch
+                if hittable(row) || !fold.exists { break }
+                click(fold)
+            }
+        }
+        try wait("the section \"\(name)\" on screen") { hittable(row) }
         click(row)
         w.section = id
     }
@@ -622,7 +651,7 @@ enum Driver {
                 if unfold.exists { click(unfold) }
             }
         }
-        try wait("the page \"\(title)\" in the page list") { row.exists && row.isHittable }
+        try wait("the page \"\(title)\" in the page list") { row.exists && Driver.hittable(row) }
         click(row)
         try waitState(w, "the page \"\(title)\" to open") { $0["title"] == title }
     }
@@ -630,16 +659,16 @@ enum Driver {
     static func createPage(_ w: BddWorld) throws {
         let app = try app(w)
         let add = element(app, "page-add")
-        if add.exists && add.isHittable {
+        if add.exists && Driver.hittable(add) {
             click(add)
         } else {
             // No pages panel (a narrower window): the section row's menu has New page.
             let section = w.section ?? Fixture.shared.sections["Work"] ?? ""
             let row = element(app, "section-row-\(section)")
-            try wait("the section row") { row.exists && row.isHittable }
+            try wait("the section row") { row.exists && Driver.hittable(row) }
             secondaryClick(row)
             let item = menuItem(app, "New page")
-            try wait("New page in the section menu") { item.exists && item.isHittable }
+            try wait("New page in the section menu") { item.exists && Driver.hittable(item) }
             try waitStill(item)
             click(item)
         }
@@ -649,18 +678,18 @@ enum Driver {
     static func renameInList(_ w: BddWorld, _ old: String, to new: String) throws {
         let app = try app(w)
         let row = pageRow(app, old)
-        try wait("the page \"\(old)\" in the page list") { row.exists && row.isHittable }
+        try wait("the page \"\(old)\" in the page list") { row.exists && Driver.hittable(row) }
         secondaryClick(row)
         let item = menuItem(app, "Rename")
-        try wait("Rename in the row menu") { item.exists && item.isHittable }
+        try wait("Rename in the row menu") { item.exists && Driver.hittable(item) }
         try waitStill(item)
         click(item)
-        let field = app.textFields.firstMatch
-        try wait("the rename field") { field.exists }
+        let named = app.textFields.matching(NSPredicate(format: "value == %@", old)).firstMatch
+        try wait("the rename field") { named.exists || app.textFields.firstMatch.exists }
+        let field = named.exists ? named : app.textFields.firstMatch
         try waitForKeyboardFocus(app, field)
-        selectAll(app)
-        app.typeText(new)
-        app.typeText("\n")
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(new + "\n")
         try wait("the page to be renamed \"\(new)\"") { pageRow(app, new).exists }
     }
 
@@ -713,7 +742,11 @@ enum Driver {
     }
 
     static func width(_ el: XCUIElement) throws -> Double {
-        guard let v = el.value as? String, let n = Double(v) else { throw BddStepFailure(description: "no width on \(el.identifier)") }
+        if let n = el.value as? NSNumber { return n.doubleValue }
+        let text = (el.value as? String) ?? ""
+        guard let n = Double(text.filter { $0.isNumber || $0 == "." }) else {
+            throw BddStepFailure(description: "no width on \(el.identifier) (value \(String(describing: el.value)))")
+        }
         return n
     }
 }

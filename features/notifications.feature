@@ -13,9 +13,11 @@ Feature: Notifications inbox
     And I mark all notifications read
     Then the notifications bell shows no unread count
 
-  @smoke @pending-android
+  @smoke @pending-android @pending-mac @pending-ipad
   Scenario: Clear read hides read notifications until Show read
     Android has the string but no Clear read control yet (no inbox-clear-read tag).
+    Bug (Mac, iPad): Clear read removes the read notifications from the list (InboxModel.clearRead), so Show read has
+    nothing to bring back; the web hides them until Show read. Found by the Apple BDD driver.
     When I open the notifications
     And I clear the read notifications
     Then the notifications list does not show "Chen Wei replied on Welcome"

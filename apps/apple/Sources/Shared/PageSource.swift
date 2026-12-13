@@ -275,6 +275,8 @@ final class LivePageModel: PageSource {
         presenceToken += 1
         tasksStore.flush()
         generation += 1
+        // BDD mode: the page as it is now opens again next time (the offline core has no stored copy of a sample page).
+        if Bdd.on, let live { BddStore.shared.docs[pageId] = live.document() }
         if let live { Self.closeInBackground(live) }
         live = nil
         session?.refreshPending()
