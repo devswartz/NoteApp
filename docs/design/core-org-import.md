@@ -15,12 +15,13 @@ developer PC, never against prod from CI.
 | Command | Reads / writes | Output |
 |---|---|---|
 | `export --out <plan>` `[--personal <ws>]… [--team <ws>]… [--app-roles legacy\|none]` | Notivelo DB **read-only** (SQLite or Postgres, same env as the server) | the **plan** (0600). It holds invitation **emails**: keep it on the server, never print, copy into chat or commit it |
+| `export-accounts --out <users.json>` | Notivelo DB **read-only** | the core's **account import file** (format `notivelo-account-import/1`, see "Account top-up"), 0600, never overwritten (no `--force`). It holds **emails and bcrypt hashes**. Prints counts only |
 | `summary --plan <plan> [--receipt <r>]…` | plan, receipts | what the owner reviews: workspace names, ids, member and invite **counts**, classification with the reason, receipt totals. No emails, no user names |
-| `import --plan <plan> --receipts <dir> --dry-run` | core `PUT /v1/imports/*?dry_run=true` | `receipt-dry-run-<time>.json` (no emails) |
-| `import --plan <plan> --receipts <dir> --dry-run-receipt <file>` | core `PUT /v1/imports/*` (real) | `receipt-real-<time>.json`. Refused unless the dry-run receipt is for this exact plan and clean, and no workspace is still ambiguous |
-| `load-mapping --plan <plan> --receipt <real receipt> --backup-dir <dir>` | Notivelo DB (writes `org_workspaces`, `core_ignored_orgs`; **needs migration 039**) | `org_workspaces-backup-<time>-<rnd>.json` first, then counts |
+| `import --plan <plan> --receipts <dir> --dry-run [--on-conflict keep_higher]` | core `PUT /v1/imports/*?dry_run=true` | `receipt-dry-run-<time>.json` (no emails) |
+| `import --plan <plan> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher]` | core `PUT /v1/imports/*` (real) | `receipt-real-<time>.json`. Refused unless the dry-run receipt is for this exact plan, made with the same `--on-conflict`, and clean, and no workspace is still ambiguous |
+| `load-mapping --plan <plan> --receipt <real receipt> --backup-dir <dir>` | Notivelo DB (writes `org_workspaces`, `core_ignored_orgs`, and `users.external_sub` of never-linked members; **needs migration 039**) | `org_workspaces-backup-<time>-<rnd>.json` first, then counts |
 | `diff [--out <file>]` | Notivelo DB read-only + core `GET /v1/orgs/{org}/members?status=all` | per workspace: local/core counts, missing/extra/role/inactive; exit 0 only when the total difference is 0 |
-| `restore-mapping --backup <file>` | Notivelo DB | rollback of `load-mapping` (puts both tables back as the backup has them) |
+| `restore-mapping --backup <file>` | Notivelo DB | rollback of `load-mapping` (puts both tables back as the backup has them, and unlinks the users that run linked) |
 
 Exit codes: `0` clean, `1` differences/refusals found (dry run not clean, diff ≠ 0, unmapped workspaces), `2` usage or
 setup error. Nothing prints a token, a key, an email or a user name.
@@ -31,8 +32,22 @@ setup error. Nothing prints a token, a key, an email or a user name.
 |---|---|---|
 | team (kept id) | `PUT /v1/imports/orgs/{ws id}?on_conflict=update_name` | `{kind:"team", name, source:"notivelo", source_ref:"workspace:<id>", created_at, apps:["notivelo"]}`. Already imported in v1.1 → `exists_same`; renamed since → `updated` (name only; any other provenance or kind stays `409`) |
 | personal | `PUT /v1/imports/app-workspaces/notivelo/{ws id}` | `{kind:"personal", owner_sub, name, source_ref:"workspace:<id>"}` → the answer's `org` is the account's personal org id. **Immutable** once real |
-| members of team orgs | `PUT /v1/imports/memberships/{ws id}/{sub}` | `{org_role, status:"active", roles, joined_at}`; owner/admin/member 1:1, viewer → guest; no `keep_higher`. `roles` = `["notivelo.<Notivelo role>"]` (`--app-roles legacy`, default: exactly what the v1.1 import wrote, so existing rows are `exists_same`; the core compares app roles too) |
-| pending invites of team orgs | `PUT /v1/imports/invitations/{ws id}/notivelo:<sha256("<ws id>\|<lower-case email>")>` | `{email, org_role, roles:[], invited_by_sub?, expires_at?}`; expired invites are skipped (counted). No email is sent until the batch release |
+| members of team orgs | `PUT /v1/imports/memberships/{ws id}/{sub}` | `{org_role, status:"active", roles, joined_at}`; owner/admin/member 1:1, viewer → guest (= v1.1's `CORE_MEMBERSHIP_ROLE`, core `import/schema.ts`). `roles` = `["notivelo.<Notivelo role>"]` (`--app-roles legacy`, default: exactly what the v1.1 import wrote: `core.app_role_assignments` app `notivelo`, role = the Notivelo role). Without `--on-conflict`: no `on_conflict` parameter |
+| pending invites of team orgs | `PUT /v1/imports/invitations/{ws id}/notivelo:<sha256("<ws id>\|<lower-case email>")>` | `{email, org_role, roles:[], invited_by_sub?, expires_at?}`; expired invites are skipped (counted); invites to someone who is **already a member** are dropped (counted). No email is sent until the batch release |
+
+**Memberships: exists_same and conflicts (core-v1.10).** The core answers `exists_same` only when the org role, the
+status (`active`) **and the exact set of app roles** all match; anything else is `409 import_conflict` with the core's
+current org role and status. The mapping above reproduces v1.1 exactly, so every membership v1.1 wrote is `exists_same`;
+a conflict means the membership changed at the core or in Notivelo since. `summary` lists each membership conflict as
+`workspace <id>: <core role now> → <role in this plan>` (ids and roles only; `(app roles differ)` when the org role is
+the same), so ops and the owner can decide: leave the core as it is, or re-run with **`--on-conflict keep_higher`**
+(off by default; memberships only): the higher org role wins, `active` wins, app roles are unioned (result
+`updated`). The option goes on the dry run and the real run alike (the real run refuses a dry-run receipt made with
+a different setting); it is recorded in the receipt.
+
+**Invitations to existing members.** A pending invite whose email (NFKC, trimmed, lower-case) belongs to a local user who
+is already a member of that workspace is **dropped** from the plan and counted (`summary`: `invites_dropped_already_member`,
+per workspace `(+n already member, dropped)`): the core's batch release would email them and leave the invitation pending.
 
 `sub` = `users.external_sub`, or `users.id` for a user never linked (flagged `member_not_linked`: that core account
 must exist, see prerequisites). Personal workspaces get no member or invitation calls (a personal org has exactly one
@@ -40,7 +55,7 @@ member, its owner). Every call carries `Idempotency-Key: notivelo-import:<hash o
 sends the same key; 429 waits for `Retry-After`, 5xx/network errors retry 3 times.
 
 **Dry-run limit and the account probe.** The core runs each import call in its own transaction and rolls a dry run
-back per call, so in a dry run the members and invites of a team org that does not exist yet (made after the v1.1
+back per row (HTTP and `core-admin` CLI alike; confirmed for core-v1.10), so in a dry run the members and invites of a team org that does not exist yet (made after the v1.1
 import) answer `404`: the receipt counts them as `dry run dependent`, not as errors. Their accounts are still checked:
 for each such `sub` (and inviter) the dry run sends one rolled-back personal map
 (`PUT /v1/imports/app-workspaces/notivelo/probe:<sub>?dry_run=true`), which answers `422 unknown_account` for a sub
@@ -75,7 +90,8 @@ run refuses while any is left (`--allow-ambiguous` imports them as team; use it 
    `core_ops`, `serviceScopes: ["core:import"]`, `private_key_jwt`, and the core resource with `core:import` in its
    `serviceScopes`. Its key pair stays with the operator (a P-256 PKCS#8 PEM; N0's `scripts/core-key-gen.mjs` makes one
    and prints the public JWK).
-3. **New accounts since the v1.1 import** imported first (UPB, `core-admin import … --allow-existing`, runbook §17).
+3. **New accounts since the v1.1 import** imported first: Homelab makes the file with `export-accounts` (step 1b), UPB
+   loads it (`core-admin import … --dry-run --allow-existing`, then real with `--allow-existing`, runbook §17).
    Otherwise the dry run shows `unknown_account`.
 4. For `load-mapping` and `diff`: **N0 deployed** (migration 039 applied on prod; the tool checks for
    `org_workspaces.kind`, `org_workspaces.mapped_by` and `core_ignored_orgs` at run time and refuses without them) and
@@ -89,6 +105,7 @@ run refuses while any is left (`--allow-ambiguous` imports them as team; use it 
 |---|---|
 | CT115 `/opt/noteapp/core-import-tool/` | the tool (`cli.ts` and siblings), from this branch at a pinned commit, mounted read-only at `/app/scripts/core-import` (not in the image yet) |
 | CT115 `/opt/noteapp/prod/core-n1/` (owner 1000, 0700), `/work` in the container | `plan.json` (**emails**), `plan-v2.json`… after overrides, `receipts/receipt-dry-run-*.json`, `receipts/receipt-real-*.json`, `backups/org_workspaces-backup-*.json`, `diff.json`, `op-token` or `core-import.key` (only during the run, then deleted) |
+| CT115 `/opt/noteapp/prod/core-n1/users.json` (0600, uid 1000) | the account top-up file (**emails, bcrypt hashes**); handed to CT120 `/srv/core/import/users.json` root-to-root, deleted on both hosts after the real core import |
 | CT115 `/mnt/noteapp-backups/prod/core-n1-<date>/` | `notivelo-pre-n1.dump` (pg_dump), a copy of the receipts and the `org_workspaces` backup after the run |
 | CT120 `/srv/core/import/` (0600) | `core-pre-n1.dump` is ops' choice of place for the core dump; the receipts copied next to the v1.1 and v1.8 receipts (spec §7 N1) |
 
@@ -122,7 +139,35 @@ BK=/mnt/noteapp-backups/prod/core-n1-$(date +%Y%m%d); mkdir -p $BK
 pg_dump -Fc -n notivelo -d "$(head -1 /etc/notivelo/pg-prod.url)" -f $BK/notivelo-pre-n1.dump && ls -l $BK
 ```
 On the core side (ops, as runbook §17 step 1): `pg_dump -Fc core > /srv/core/import/core-pre-n1.dump` on pg-prod (or
-wherever the core dumps go). Both must exist before step 5.
+wherever the core dumps go; the host's root disk is fine). Both must exist before step 5. Verify every dump with
+`pg_restore -l <dump> >/dev/null && echo ok`.
+
+If the backup DAS is offline: write the dumps to CT115's local disk instead (`BK=/opt/noteapp/prod/core-n1/backups`,
+root, files 0600), verify them with `pg_restore -l`, and copy them to the DAS when it is back.
+
+### 1b. Account top-up (before any dry run)
+
+```bash
+N1 export-accounts --out /work/users.json
+```
+Prints counts only, e.g. `users N: with password …, without password …`, `exported M (already linked with sub = id …,
+never linked …), skipped K: <reason> n, …` and `never linked (external_sub empty): exported …, skipped …`. Send those
+lines to the Notivelo manager. Then the file goes **root-to-root** to CT120 `/srv/core/import/users.json` (uid 1000,
+0600), never through chat; UPB runs `core-admin import /run/core/import/users.json --dry-run --allow-existing
+--receipt …`, then the same without `--dry-run`, then deletes `users.json` on **both** hosts.
+
+The file is exactly the core's `notivelo-account-import/1` (Church Platform `core/service/src/import/README.md`,
+`schema.ts`): `{"workspaces": [], "users": [{user_id, email, bcrypt_hash, display_name, verified: true,
+workspace_ids: []}]}`. `user_id` = `users.id` (= `sub`), email normalized as the core does (NFKC, trimmed,
+lower-case), `bcrypt_hash` as stored, `display_name` = `users.name` (trimmed, ≤ 200). **Accounts only**: workspaces
+and memberships come from the N1 plan (the account import would make every workspace a team org, personal ones
+included). Every user is exported; rows already imported in v1.1 answer `exists_same`. Since the core refuses the
+whole file on any bad row, rows it would reject are skipped and counted by reason: `deleted_user_placeholder`,
+`id_not_canonical_uuid`, `linked_to_other_sub` (external_sub is another id: the account already exists at the core),
+`email_not_verified` (the import takes the verified cohort only), `invalid_email`, `duplicate_email` (all rows of the
+duplicate), `no_password` (not bcrypt cost 10). A **never-linked member** (`member_not_linked`, sub = users.id) is
+exported like everyone else, so the top-up creates their account with `sub = users.id`; if they are counted as
+skipped, their N1 memberships will show `unknown_account`: stop and ask.
 
 ### 2. Export and review the classification
 
@@ -181,7 +226,13 @@ word (owner question 12).
 N1 load-mapping --plan /work/plan.json --receipt /work/receipts/receipt-real-<time>.json --backup-dir /work/backups
 ```
 Pass: exit 0; `org_workspaces: inserted …, updated …, unchanged …; core_ignored_orgs added <number of personal
-workspaces>`; no `skipped` or `UNMAPPED` lines. A workspace created after the export is `UNMAPPED`: export, dry-run,
+workspaces>`; `users (sub = users.id): linked n, already linked …, not confirmed by the receipt 0, conflict 0`; no
+`skipped` or `UNMAPPED` lines. **Linking never-linked members:** for each plan member whose sub is their `users.id`,
+`load-mapping` sets `users.external_sub = users.id` (and `external_linked_at`), but only when the real receipt
+confirms the core account (a membership or personal map of that sub the core accepted) and no other user holds that
+sub; otherwise it counts them (`not confirmed` / `conflict`, exit 1) and changes nothing for them. Without the link
+their first core sign-in would fall back to email linking. `restore-mapping` unlinks exactly the users that were
+unlinked before (listed in the backup). A workspace created after the export is `UNMAPPED`: export, dry-run,
 import and load again (idempotent; the earlier ones stay `exists_same`/`unchanged`). Without 039 it refuses with
 `migration 039 … is not applied here` and writes nothing.
 
@@ -214,7 +265,10 @@ now; delete `core-n1/plan*.json` once N1's exit criteria are confirmed.
 `tests/core-import.test.ts` (fast suite, SQLite and Postgres jobs): a mocked core (imports with per-call dry run,
 idempotent re-runs, `409`/`422` refusals, members listing with paging) and fixtures for solo, shared, pending-invite,
 renamed and ambiguous workspaces (tie, creator unknown, solo not creator), overrides, receipts without emails, the
-real-run gates, `load-mapping` before/after 039, `restore-mapping`, `diff`, and the CLI's exit codes and output.
+real-run gates, `load-mapping` before/after 039 (and linking never-linked members only when the receipt confirms
+them), `restore-mapping`, `diff`, and the CLI's exit codes and output; dropped invites of existing members; the v1.1
+role mapping, membership conflicts in `summary` and `--on-conflict keep_higher`; `export-accounts` (the sample's key
+sets and the core's validation rules, skip reasons and counts, 0600, no overwrite, nothing personal on stdout).
 
 ## Follow-ups
 

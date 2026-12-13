@@ -47,6 +47,12 @@ export interface PlanWorkspace {
   invites: PlanInvite[];
   /** Expired invites (not imported), count only. */
   expired_invites: number;
+  /**
+   * Pending invites dropped because the email belongs to a user who is already a member of this workspace (matched
+   * on the normalized email of local users), count only. The core's batch release would email them and leave the
+   * invitation pending.
+   */
+  invites_dropped_already_member: number;
   classification: Classification;
   /** Why (machine-readable, also what summary prints). */
   reason: string;
@@ -97,6 +103,7 @@ export interface ExportOptions {
 
 interface UserRow {
   id: string;
+  email: string | null;
   external_sub: string | null;
 }
 interface WsRow {
@@ -123,6 +130,9 @@ interface InviteRow {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const isCanonicalUuid = (s: string) => UUID.test(s) && s !== '00000000-0000-0000-0000-000000000000';
 
+/** Email match key: NFKC, trimmed, lower-case (the core's normalizeIdentifier, without its validity checks). */
+const emailKey = (s: string) => s.normalize('NFKC').trim().toLowerCase();
+
 export const inviteKey = (workspaceId: string, email: string) => sha256(`${workspaceId}|${email.trim().toLowerCase()}`);
 
 export class PlanError extends Error {}
@@ -136,7 +146,7 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
   const appRoles = opts.appRoles ?? 'legacy';
 
   const users = new Map<string, UserRow>();
-  for (const u of db.prepare('SELECT id, external_sub FROM users ORDER BY id').all() as UserRow[]) if (u.id !== DELETED_USER_ID) users.set(u.id, u);
+  for (const u of db.prepare('SELECT id, email, external_sub FROM users ORDER BY id').all() as UserRow[]) if (u.id !== DELETED_USER_ID) users.set(u.id, u);
   const subOf = (userId: string | null): { sub: string; source: 'external_sub' | 'user_id' } | null => {
     if (!userId) return null;
     const u = users.get(userId);
@@ -165,6 +175,7 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
       members: [],
       invites: [],
       expired_invites: 0,
+      invites_dropped_already_member: 0,
       classification: 'team',
       reason: 'shared',
       effective: 'team',
@@ -183,11 +194,23 @@ export function buildPlan(db: Db, opts: ExportOptions = {}): Plan {
     }
     ws.members.push({ user_id: m.user_id, sub: s.sub, sub_source: s.source, role: m.role as NvRole, org_role: coreRole(m.role), joined_at: m.joined_at });
   }
+  // Normalized email → user ids (to drop invites of people who are already members).
+  const usersByEmail = new Map<string, string[]>();
+  for (const u of users.values()) {
+    if (typeof u.email !== 'string') continue;
+    const k = emailKey(u.email);
+    usersByEmail.set(k, [...(usersByEmail.get(k) ?? []), u.id]);
+  }
+  const memberSet = new Set(members.map((m) => `${m.workspace_id}|${m.user_id}`));
   for (const i of invites) {
     const ws = byWs.get(i.workspace_id);
     if (!ws) continue;
     if (i.expires_at && i.expires_at <= nowIso) {
       ws.expired_invites++;
+      continue;
+    }
+    if ((usersByEmail.get(emailKey(i.email)) ?? []).some((uid) => memberSet.has(`${i.workspace_id}|${uid}`))) {
+      ws.invites_dropped_already_member++;
       continue;
     }
     ws.invites.push({

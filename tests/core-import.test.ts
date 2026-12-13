@@ -1,6 +1,7 @@
 // N1 import tooling (scripts/core-import, docs/design/core-org-import.md) against a mocked core: export and personal
 // classification (solo, shared, pending invites, ambiguous cases, overrides), dry run / real run receipts without
-// emails, load-mapping (needs migration 039; checked at run time) and the local vs core diff.
+// emails, load-mapping (needs migration 039; checked at run time) and the local vs core diff; export-accounts (the
+// core's account import file, notivelo-account-import/1); membership conflicts and --on-conflict keep_higher.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +13,8 @@ import Database from 'better-sqlite3';
 
 process.env.DB_FILE = ':memory:';
 const { db, loadMigrations, migrate } = await import('../server/db.ts');
-const { buildPlan, inviteKey, PlanError } = await import('../scripts/core-import/plan.ts');
+const { buildPlan, coreRole, inviteKey, PlanError } = await import('../scripts/core-import/plan.ts');
+const { buildAccounts, normalizeEmail } = await import('../scripts/core-import/accounts.ts');
 const { CoreClient, coreTarget } = await import('../scripts/core-import/core-client.ts');
 const { runPlan } = await import('../scripts/core-import/run.ts');
 const { summaryLines } = await import('../scripts/core-import/summary.ts');
@@ -62,6 +64,8 @@ before(() => {
   const addInv = db.prepare('INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at, token_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   addInv.run(W.b1, EMAIL.invite, 'viewer', U.bob, '2026-12-01T00:00:00.000Z', 'h1', '2099-01-01T00:00:00.000Z');
   addInv.run(W.shared, EMAIL.expired, 'member', U.alice, '2025-01-01T00:00:00.000Z', 'h2', '2025-01-15T00:00:00.000Z');
+  // A pending invite for someone who is already a member (bob, other case and spaces): dropped from the plan.
+  addInv.run(W.shared, ' Bob@Example.TEST', 'viewer', U.alice, '2026-12-01T00:00:00.000Z', 'h3', '2099-01-01T00:00:00.000Z');
 });
 
 // ───────────── Mock core (contract §7, §13.3 imports; §3.3 members) ─────────────
@@ -73,7 +77,7 @@ interface Org {
 }
 interface State {
   orgs: Map<string, Org>;
-  members: Map<string, Map<string, { org_role: string; status: string }>>;
+  members: Map<string, Map<string, { org_role: string; status: string; roles?: string[] }>>;
   personal: Map<string, string>; // sub → personal org id
   map: Map<string, string>; // notivelo ws id → org
   invitations: Map<string, Record<string, unknown>>;
@@ -105,8 +109,9 @@ function freshCore() {
     state.orgs.set(id, { kind: 'team', name, source: 'notivelo', source_ref: `workspace:${id}` });
     state.members.set(id, new Map());
   }
-  state.members.get(W.a1)!.set(SUB(U.alice), { org_role: 'owner', status: 'active' });
-  state.members.get(W.shared)!.set(SUB(U.alice), { org_role: 'owner', status: 'active' });
+  // As v1.1 wrote them: org role owner, app role notivelo.owner (core.app_role_assignments app notivelo, role owner).
+  state.members.get(W.a1)!.set(SUB(U.alice), { org_role: 'owner', status: 'active', roles: ['notivelo.owner'] });
+  state.members.get(W.shared)!.set(SUB(U.alice), { org_role: 'owner', status: 'active', roles: ['notivelo.owner'] });
 }
 
 function handle(method: string, url: URL, auth: string, body: Record<string, unknown>): { status: number; json: unknown } {
@@ -155,9 +160,24 @@ function handle(method: string, url: URL, auth: string, body: Record<string, unk
       if (!accounts.has(sub)) return done(422, { code: 'unknown_account' });
       const m = s.members.get(org)!;
       const cur = m.get(sub);
-      if (cur && cur.org_role !== body.org_role) return done(409, { code: 'import_conflict' });
-      if (cur) return done(200, { org, sub, org_role: cur.org_role, result: 'exists_same' });
-      m.set(sub, { org_role: String(body.org_role), status: String(body.status ?? 'active') });
+      const want = [...new Set((body.roles as string[] | undefined) ?? [])].sort();
+      const status = String(body.status ?? 'active');
+      if (cur) {
+        // Core v1.10: exists_same only when org_role, status AND the exact app-role set match.
+        const have = [...(cur.roles ?? [])].sort();
+        if (cur.org_role === body.org_role && cur.status === status && have.join(' ') === want.join(' '))
+          return done(200, { org, sub, org_role: cur.org_role, result: 'exists_same' });
+        if (url.searchParams.get('on_conflict') !== 'keep_higher')
+          return done(409, { code: 'import_conflict', detail: 'differs', org, current_org_role: cur.org_role, current_status: cur.status });
+        const RANK: Record<string, number> = { guest: 1, member: 2, admin: 3, owner: 4 };
+        const role = (RANK[String(body.org_role)] ?? 0) > (RANK[cur.org_role] ?? 0) ? String(body.org_role) : cur.org_role;
+        const next = { org_role: role, status: cur.status === 'active' || status === 'active' ? 'active' : status, roles: [...new Set([...have, ...want])].sort() };
+        if (next.org_role === cur.org_role && next.status === cur.status && next.roles.length === have.length)
+          return done(200, { org, sub, org_role: cur.org_role, result: 'exists_same' });
+        m.set(sub, next);
+        return done(200, { org, sub, org_role: role, result: 'updated' });
+      }
+      m.set(sub, { org_role: String(body.org_role), status, roles: want });
       return done(201, { org, sub, org_role: body.org_role, result: 'created' });
     }
     if (p[1] === 'invitations') {
@@ -244,6 +264,10 @@ test('classification: oldest solo self-created workspace without invites is pers
   // Expired invites are skipped (counted), pending ones kept with their hash key.
   assert.equal(shared.invites.length, 0);
   assert.equal(shared.expired_invites, 1);
+  // An invite to someone already a member (matched on the normalized email of local users) is dropped and counted.
+  assert.equal(shared.invites_dropped_already_member, 1);
+  assert.ok(!JSON.stringify(p).toLowerCase().includes('bob@example.test'), 'the dropped invite email is not in the plan');
+  assert.match(summaryLines(p).join('\n'), /invites_dropped_already_member 1/);
   assert.equal(ws(p, W.b1).invites[0].key, inviteKey(W.b1, EMAIL.invite));
 });
 
@@ -401,6 +425,10 @@ test('load-mapping: one org_workspaces row per workspace, personal → personal 
   assert.deepEqual([a1.org_id, a1.kind, a1.mapped_by], [state.personal.get(SUB(U.alice)), 'personal', 'personal_map']);
   const shared = rows.find((x) => x.workspace_id === W.shared)!;
   assert.deepEqual([shared.org_id, shared.kind, shared.mapped_by], [W.shared, 'team', 'kept']);
+  // frank (member_not_linked, sub = his id) is linked now: the real receipt confirms his core account.
+  assert.deepEqual([r.users_linked, r.users_already_linked, r.users_unconfirmed, r.users_link_conflict], [1, 0, 0, 0]);
+  const extSub = (id: string) => (db.prepare('SELECT external_sub FROM users WHERE id = ?').get(id) as { external_sub: string | null }).external_sub;
+  assert.equal(extSub(U.frank), U.frank);
   const ign = db.prepare('SELECT org_id, reason FROM core_ignored_orgs').all() as { org_id: string; reason: string }[];
   assert.deepEqual(ign, [{ org_id: W.a1, reason: LEFTOVER_REASON }]);
   // The backup holds the row from before.
@@ -409,6 +437,7 @@ test('load-mapping: one org_workspaces row per workspace, personal → personal 
 
   const again = loadMapping(db, p, real, { backupDir });
   assert.deepEqual([again.inserted, again.updated, again.ignored_added, again.unchanged], [0, 0, 0, Object.keys(W).length]);
+  assert.deepEqual([again.users_linked, again.users_already_linked], [0, 1]);
 
   const d = await diffAll(db, svcCore());
   assert.equal(d.total_difference, 0, JSON.stringify(d.workspaces.filter((x) => x.difference)));
@@ -424,12 +453,20 @@ test('load-mapping: one org_workspaces row per workspace, personal → personal 
 
   // Rollback restores the pre-N1 rows exactly, then load-mapping again brings the N1 rows back.
   const restored = restoreMapping(db, JSON.parse(fs.readFileSync(r.backup_file, 'utf8')));
-  assert.deepEqual(restored, { org_workspaces: 1, core_ignored_orgs: 0 });
+  assert.deepEqual(restored, { org_workspaces: 1, core_ignored_orgs: 0, users_unlinked: 1 });
+  assert.equal(extSub(U.frank), null, 'rollback unlinks frank again');
+  // Without a receipt row confirming frank's account, he is not linked (counted as unconfirmed).
+  const doctored = { ...real, rows: real.rows.filter((x) => x.ref !== U.frank) };
+  const unconf = loadMapping(db, p, doctored, { backupDir });
+  assert.deepEqual([unconf.users_linked, unconf.users_unconfirmed], [0, 1]);
+  assert.equal(extSub(U.frank), null);
+  restoreMapping(db, JSON.parse(fs.readFileSync(unconf.backup_file, 'utf8')));
   assert.deepEqual(db.prepare('SELECT org_id, workspace_id FROM org_workspaces').all(), [{ org_id: W.a1, workspace_id: W.a1 }]);
   assert.equal(Number((db.prepare('SELECT count(*) AS n FROM core_ignored_orgs').get() as { n: number }).n), 0);
   assert.throws(() => restoreMapping(db, { format: 'x' }), /not a load-mapping backup/);
   const back = loadMapping(db, p, real, { backupDir });
-  assert.deepEqual([back.skipped.length, back.unmapped.length, back.ignored_added], [0, 0, 1]);
+  assert.deepEqual([back.skipped.length, back.unmapped.length, back.ignored_added, back.users_linked], [0, 0, 1, 1]);
+  assert.equal(extSub(U.frank), U.frank);
 });
 
 test('CLI: export writes a 0600 plan and prints no email; summary, import and diff exit codes', async () => {
@@ -471,4 +508,157 @@ test('CLI: export writes a 0600 plan and prints no email; summary, import and di
   assert.ok(noEmail(all), 'nothing printed holds an email');
   assert.ok(!all.includes('op-token') && !all.includes('svc-token'), 'tokens are never printed');
   assert.ok(!/Realname/.test(all));
+});
+
+test('roles: org_role and app roles are exactly what the v1.1 account import wrote (core CORE_MEMBERSHIP_ROLE, app role = Notivelo role)', () => {
+  // Church Platform core/service/src/import/schema.ts CORE_MEMBERSHIP_ROLE; notivelo.ts writes app_role_assignments
+  // (app notivelo, role = the Notivelo role), which the imports API reads back as "notivelo.<role>".
+  const V11 = { owner: 'owner', admin: 'admin', member: 'member', viewer: 'guest' } as const;
+  for (const [nv, core] of Object.entries(V11)) assert.equal(coreRole(nv), core);
+  const p = buildPlan(db, resolved);
+  for (const op of p.ops.filter((o) => o.kind === 'membership')) {
+    const m = ws(p, op.workspace_id).members.find((x) => x.sub === op.ref)!;
+    assert.deepEqual(op.body.roles, [`notivelo.${m.role}`]);
+    assert.equal(op.body.org_role, V11[m.role]);
+    assert.equal(op.body.status, 'active');
+  }
+});
+
+test('membership conflicts: summary lists workspace and old/new role only; --on-conflict keep_higher (off by default) merges on a re-run', async () => {
+  freshCore();
+  // The core has bob as admin in the shared team org (higher than his Notivelo member role).
+  state.members.get(W.shared)!.set(SUB(U.bob), { org_role: 'admin', status: 'active', roles: ['notivelo.admin'] });
+  const p = buildPlan(db, resolved);
+  requests.length = 0;
+  const dry = await runPlan(p, opCore(), { dryRun: true });
+  assert.equal(dry.totals.conflicts, 1);
+  assert.equal(dry.on_conflict, null);
+  assert.ok(requests.every((r) => !r.url.includes('keep_higher')), 'keep_higher is off by default');
+  const row = dry.rows.find((r) => r.kind === 'membership' && r.outcome === 'conflict')!;
+  assert.deepEqual([row.current_org_role, row.current_status, row.plan_org_role], ['admin', 'active', 'member']);
+  const text = summaryLines(p, [{ file: 'dry.json', receipt: dry }]).join('\n');
+  assert.match(text, new RegExp(`membership conflicts 1 .*\\n    workspace ${W.shared}: admin → member\\n`));
+  assert.ok(!text.includes(SUB(U.bob)) && noEmail(text), 'no sub or email in the conflict lines');
+  await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry }), /1 conflicts/);
+
+  requests.length = 0;
+  const dryK = await runPlan(p, opCore(), { dryRun: true, onConflict: 'keep_higher' });
+  assert.equal(dryK.totals.conflicts, 0);
+  assert.equal(dryK.on_conflict, 'keep_higher');
+  assert.ok(requests.filter((r) => r.url.includes('/imports/memberships/')).every((r) => r.url.includes('on_conflict=keep_higher')));
+  assert.ok(requests.filter((r) => !r.url.includes('/imports/memberships/')).every((r) => !r.url.includes('keep_higher')));
+  // The real run must use the same option as its dry run.
+  await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dryK }), /keep_higher/);
+  await assert.rejects(runPlan(p, opCore(), { dryRun: true, onConflict: 'overwrite' }), /keep_higher/);
+  const real = await runPlan(p, opCore(), { dryRun: false, onConflict: 'keep_higher', dryRunReceipt: dryK });
+  assert.equal(real.totals.conflicts + real.totals.errors, 0);
+  assert.equal(real.totals.per_kind.membership.updated, 1);
+  assert.deepEqual(state.members.get(W.shared)!.get(SUB(U.bob)), { org_role: 'admin', status: 'active', roles: ['notivelo.admin', 'notivelo.member'] });
+});
+
+// ───────────── export-accounts (core format notivelo-account-import/1) ─────────────
+// Key sets of Church Platform core/service/src/import/sample-notivelo-import.json (and schema.ts, which refuses any
+// other key as unknown_field).
+const SAMPLE_TOP_KEYS = ['users', 'workspaces'];
+const SAMPLE_USER_KEYS = ['bcrypt_hash', 'display_name', 'email', 'user_id', 'verified', 'workspace_ids'];
+const CORE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CORE_BCRYPT_10 = /^\$2[ab]\$10\$[./A-Za-z0-9]{53}$/;
+const fakeHash = (v: '2a' | '2b', c: string, cost = '10') => `$${v}$${cost}$${c.repeat(53)}`;
+const A = {
+  plain: '22222222-2222-4222-8222-000000000001', // verified, bcrypt, never linked (external_sub NULL) → exported
+  linked: '22222222-2222-4222-8222-000000000002', // external_sub = id (v1.1) → exported
+  other: '22222222-2222-4222-8222-000000000003', // external_sub = another sub (core-created) → skipped
+  unverified: '22222222-2222-4222-8222-000000000004',
+  nopass: '22222222-2222-4222-8222-000000000005',
+  cost12: '22222222-2222-4222-8222-000000000006',
+  dup1: '22222222-2222-4222-8222-000000000007',
+  dup2: '22222222-2222-4222-8222-000000000008',
+  bademail: '22222222-2222-4222-8222-000000000009',
+};
+const ACC_NAME = 'Zed Accountname';
+
+function accountsDb(): Database.Database {
+  const adb = new Database(':memory:');
+  migrate(adb, loadMigrations());
+  const add = adb.prepare('INSERT INTO users (id, email, name, password_hash, color, created_at, email_verified_at, external_sub) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const t = '2026-12-01T00:00:00.000Z';
+  add.run(A.plain, ' Zed.Plain@Example.TEST ', `  ${ACC_NAME}  `, fakeHash('2b', 'a'), '#000', t, t, null);
+  add.run(A.linked, 'linked@example.test', 'Linked Accountname', fakeHash('2a', 'b'), '#000', t, t, A.linked);
+  add.run(A.other, 'other@example.test', 'Other Accountname', fakeHash('2b', 'c'), '#000', t, t, '01900000-0000-7000-8000-00000000abcd');
+  add.run(A.unverified, 'unverified@example.test', 'Unverified Accountname', fakeHash('2b', 'd'), '#000', t, null, null);
+  add.run(A.nopass, 'nopass@example.test', 'Nopass Accountname', 'x', '#000', t, t, null);
+  add.run(A.cost12, 'cost12@example.test', 'Cost Accountname', fakeHash('2b', 'e', '12'), '#000', t, t, null);
+  add.run(A.dup1, 'dup@example.test', 'Dup Accountname', fakeHash('2b', 'f'), '#000', t, t, null);
+  add.run(A.dup2, 'ｄup@example.test', 'Dup Two Accountname', fakeHash('2b', 'g'), '#000', t, t, null); // NFKC → dup@…
+  add.run(A.bademail, 'no-at-sign', 'Bad Accountname', fakeHash('2b', 'h'), '#000', t, t, null);
+  add.run('u-legacy', 'legacy@example.test', 'Legacy Accountname', fakeHash('2b', 'i'), '#000', t, t, null);
+  add.run('deleted-user', 'deleted@example.invalid', 'Deleted user', 'x', '#000', t, null, null);
+  return adb;
+}
+
+test('export-accounts: exactly the core format (sample keys, core validation rules), skips with reasons, counts', () => {
+  const adb = accountsDb();
+  const { file, counts } = buildAccounts(adb);
+  assert.deepEqual(Object.keys(file).sort(), SAMPLE_TOP_KEYS);
+  assert.deepEqual(file.workspaces, [], 'accounts only: orgs and memberships come from the N1 plan');
+  assert.deepEqual(file.users.map((u) => u.user_id).sort(), [A.plain, A.linked].sort());
+  const emails = new Set<string>();
+  for (const u of file.users) {
+    assert.deepEqual(Object.keys(u).sort(), SAMPLE_USER_KEYS);
+    assert.match(u.user_id, CORE_UUID);
+    assert.match(u.bcrypt_hash, CORE_BCRYPT_10);
+    assert.equal(u.verified, true);
+    assert.deepEqual(u.workspace_ids, []);
+    assert.ok(typeof u.display_name === 'string' && u.display_name.length <= 200);
+    assert.equal(normalizeEmail(u.email), u.email, 'email already normalized as the core does');
+    assert.ok(!emails.has(u.email));
+    emails.add(u.email);
+  }
+  const plain = file.users.find((u) => u.user_id === A.plain)!;
+  assert.deepEqual([plain.email, plain.display_name, plain.bcrypt_hash], ['zed.plain@example.test', ACC_NAME, fakeHash('2b', 'a')]);
+  assert.deepEqual(counts, {
+    total: 11,
+    exported: 2,
+    with_password: 8,
+    without_password: 3,
+    already_linked: 1,
+    not_linked_exported: 1,
+    not_linked_skipped: 7,
+    skipped: {
+      deleted_user_placeholder: 1,
+      id_not_canonical_uuid: 1,
+      linked_to_other_sub: 1,
+      email_not_verified: 1,
+      invalid_email: 1,
+      duplicate_email: 2,
+      no_password: 2,
+    },
+  });
+  // The shared fixture DB (SQLite or Postgres job): ids are not UUIDs, so nothing is exported, nothing fails.
+  const onMain = buildAccounts(db);
+  assert.equal(onMain.counts.exported, 0);
+  assert.equal(onMain.counts.skipped.id_not_canonical_uuid, Object.keys(U).length);
+});
+
+test('CLI export-accounts: 0600, never overwrites, prints counts only (no email, name, id or hash)', async () => {
+  const adb = accountsDb();
+  const lines: string[] = [];
+  const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), openDb: () => ({ db: adb, driver: 'test', close: () => {} }), env: {} };
+  const out = path.join(tmp, 'accounts', 'users.json');
+  assert.equal(await main(['export-accounts', '--out', out], io), 0);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(out).mode & 0o777, 0o600);
+  const first = fs.readFileSync(out, 'utf8');
+  assert.equal((JSON.parse(first) as { users: unknown[] }).users.length, 2);
+  assert.equal(await main(['export-accounts', '--out', out], io), 2, 'refuses to overwrite');
+  assert.equal(await main(['export-accounts', '--out', out, '--force'], io), 2, 'no --force either');
+  assert.equal(fs.readFileSync(out, 'utf8'), first, 'the file is unchanged');
+  assert.equal(await main(['export-accounts'], io), 2, '--out is required');
+  const all = lines.join('\n');
+  assert.match(all, /users 11: with password 8, without password 3/);
+  assert.match(all, /exported 2 \(already linked with sub = id 1, never linked 1\), skipped 9: .*duplicate_email 2/);
+  assert.match(all, /never linked \(external_sub empty\): exported 1, skipped 7/);
+  assert.ok(!all.includes('@'), 'no email printed');
+  assert.ok(!all.includes('$2'), 'no hash printed');
+  assert.ok(!/Accountname/.test(all), 'no name printed');
+  assert.ok(!Object.values(A).some((id) => all.includes(id)), 'no user id printed');
 });
