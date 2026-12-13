@@ -366,8 +366,9 @@ export async function startMockCore(opts: MockCoreOptions) {
     const m = /^\/v1\/accounts\/([^/]+)$/.exec(url.pathname);
     if (m) {
       const a = accounts.get(decodeURIComponent(m[1]));
-      if (!a) return json(res, 404, { error: 'not_found' });
-      return json(res, 200, { sub: a.sub, status: a.status ?? 'active', email: a.email, email_verified: a.email_verified, verified_by: a.verified_by ?? (a.email_verified ? 'mailbox_proof' : 'imported_unproven'), name: a.name });
+      if (!a || opts.noAccountsEndpoint) return json(res, 404, { error: 'not_found' });
+      // {sub, display_name, status, email, email_verified}; no email when the account has none.
+      return json(res, 200, { sub: a.sub, display_name: a.name, status: a.status ?? 'active', ...(a.email ? { email: a.email } : {}), email_verified: a.email_verified });
     }
     return json(res, 404, { error: 'not_found' });
   }
