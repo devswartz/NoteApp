@@ -385,13 +385,20 @@ object Steps {
                 false
             } else now - since >= 300
         }
-        // One key at a time, each waited for: a key sent while the editor was still busy with the last one was lost now and then
-        // (run 49058480746: Home, Down, Home left the caret on line 1). A lost key is sent again; an overshoot goes back up.
+        // One line at a time, each move waited for; a move that didn't land is tried again, an overshoot goes back.
         fun caretLine(): Int? = w.state()["caret"]?.split(':')?.getOrNull(1)?.toIntOrNull()
         for (attempt in 0 until 3 * line + 6) {
             val cur = caretLine() ?: break
             if (cur == line) break
-            w.key(if (cur < line) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+            // Down does not step onto an empty paragraph on the emulator (run 49120045657: the caret stayed at bx-blank:1:8), so the
+            // way down is End then Right (the next line's start), the way up is Home then Left.
+            if (cur < line) {
+                w.key(KeyEvent.KEYCODE_MOVE_END)
+                w.key(KeyEvent.KEYCODE_DPAD_RIGHT)
+            } else {
+                w.key(KeyEvent.KEYCODE_MOVE_HOME)
+                w.key(KeyEvent.KEYCODE_DPAD_LEFT)
+            }
             try {
                 w.waitUntil("the caret to leave line $cur", timeoutMs = 1500) { caretLine() != cur }
             } catch (_: BddTimeout) {

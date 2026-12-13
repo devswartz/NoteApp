@@ -27,10 +27,12 @@ internal sealed partial class BoxTextView
         title.PointerPressed += (_, e) =>
         {
             var pt = e.GetCurrentPoint(title);
+            Trace($"TEMP title pointer {taskId} left={pt.Properties.IsLeftButtonPressed} ro={ReadOnly} int={Interactive}");
             if (!pt.Properties.IsLeftButtonPressed || ReadOnly || !Interactive) return;
             if (Down(VirtualKey.Control) || Down(VirtualKey.Shift) || Down(VirtualKey.Menu)) return;
             if (PageId is { } page && NoteTasks.PicksOn(page).Count > 0) return;
             e.Handled = true;
+            Trace($"TEMP title press {taskId} editable");
             BeginTitleEdit(taskId, text, TitleCaretAt(text, pt.Position.X - title.Padding.Left));
         };
         title.Tapped += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
@@ -95,6 +97,7 @@ internal sealed partial class BoxTextView
             // a field replaced by the next drawing of the box hands over to it; only the current field leaving ends the edit
             if (_titleBox != tb || _titleEditId != taskId || tb.XamlRoot is null) return;
             if (FocusManager.GetFocusedElement(tb.XamlRoot) == tb) return;
+            Trace($"TEMP title lost focus to {FocusManager.GetFocusedElement(tb.XamlRoot)?.GetType().Name} -> finish {taskId}");
             FinishTitleEdit(taskId, save: true, refocus: false);
         });
         tb.Loaded += (_, _) =>
@@ -102,8 +105,10 @@ internal sealed partial class BoxTextView
             var tries = 0;
             void Take()
             {
-                if (_titleBox != tb || _titleEditId != taskId) return;
-                if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
+                if (_titleBox != tb || _titleEditId != taskId) { Trace($"TEMP title take stale {taskId}"); return; }
+                var okf = tb.Focus(FocusState.Programmatic);
+                Trace($"TEMP title take {taskId} try={tries} focus={okf} focused={FocusManager.GetFocusedElement(tb.XamlRoot)?.GetType().Name} loaded={tb.IsLoaded} vis={tb.Visibility} en={tb.IsEnabled}");
+                if (okf && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
                 {
                     tb.Select(Math.Clamp(_titleEditCaret, 0, tb.Text.Length), 0);
                     return;
@@ -119,6 +124,7 @@ internal sealed partial class BoxTextView
     private void FinishTitleEdit(string taskId, bool save, bool refocus)
     {
         if (_titleEditId != taskId) return;
+        Trace($"TEMP title finish {taskId} save={save} | " + Environment.StackTrace.Replace(Environment.NewLine, " | "));
         var text = _titleEditText;
         _titleEditId = null;
         _titleBox = null;

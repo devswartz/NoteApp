@@ -25,9 +25,11 @@ Feature: Notifications inbox
     And the notifications list shows "Ana Lima mentioned you on Task page"
     And the notifications bell shows 2 unread
 
-  @smoke @pending-android
+  @smoke @pending-android @pending-mac
   Scenario: Dismiss one notification
     Android rows swipe to mark read; a Dismiss button is not there yet.
+    Pending on Mac (driver, run 49120045657): the hover-only Dismiss button is clicked before it shows, so the click opens the
+    row instead (the popover closes and the other rows are gone); the driver needs to wait for the button after the hover.
     When I open the notifications
     And I dismiss the notification "Ben Okafor assigned you Draft release notes"
     Then the notifications list does not show "Ben Okafor assigned you Draft release notes"

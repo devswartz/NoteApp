@@ -229,6 +229,8 @@ public sealed partial class SampleNotesSource : INotesSource
         _made[id] = Task(id, title, 0, null, DueTone.None, pageId is null ? null : PageTitleOf(pageId), null, done);
         if (pageId is not null) OnPage(pageId).Add(id);
         Log($"create {id} {title}");
+        // BDD mode behaves as the core source does: the new task is announced, so the line made by Task/Make task draws it (not "deleted")
+        if (Bdd) { _tasksVersion++; Raise(); }
     }
     public void DeleteTask(string id)
     {
