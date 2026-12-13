@@ -325,6 +325,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: apple-native
+          cache-on-failure: true
       - name: Build the core
         run: bash crates/nv-core/build-xcframework.sh
 

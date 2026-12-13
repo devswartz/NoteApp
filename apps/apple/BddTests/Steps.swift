@@ -185,11 +185,12 @@ enum Steps {
         "page.note_scroll": { w, _ in w.noted["scroll"] = try Driver.scrollMark(w) },
         "page.scroll_unchanged": { w, _ in
             guard let before = w.noted["scroll"] as? CGFloat else { throw BddStepFailure(description: "no scroll position noted") }
-            func moved() throws -> CGFloat { abs(try Driver.scrollMark(w) - before) }
-            if try moved() > 2 { throw BddStepFailure(description: "the page moved \(Int(try moved())) points") }
+            let first = abs(try Driver.scrollMark(w) - before)
+            if first > 2 { throw BddStepFailure(description: "the page moved \(Int(first)) points") }
             // A late jump fails too: still in place half a second later (a stability check, not a wait).
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            if try moved() > 2 { throw BddStepFailure(description: "the page moved \(Int(try moved())) points after a moment") }
+            let later = abs(try Driver.scrollMark(w) - before)
+            if later > 2 { throw BddStepFailure(description: "the page moved \(Int(later)) points after a moment") }
         },
         "page.badge": { w, a in
             let app = try Driver.app(w)
