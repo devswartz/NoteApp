@@ -8,4 +8,4 @@ Sources/iOS/*.entitlements
 Sources/macOS/*.entitlements
 Frameworks/
 BDDFixtures/*
-!BDDFixtures/README.md
+!BDDFixtures/.gitkeep
