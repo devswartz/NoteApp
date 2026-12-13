@@ -59,6 +59,12 @@ internal static class BddReadout
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left, VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Bottom,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tb, "bdd-page-state");
+        // TEMP diagnostics: who moves the keyboard focus
+        Microsoft.UI.Xaml.Input.FocusManager.GettingFocus += (_, e) =>
+        {
+            string D(Microsoft.UI.Xaml.DependencyObject? d) => d is null ? "null" : d.GetType().Name + "#" + Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(d);
+            BoxTextView.Trace($"getting focus {D(e.OldFocusedElement)} -> {D(e.NewFocusedElement)} state={e.FocusState} dir={e.Direction} | " + Environment.StackTrace.Replace(Environment.NewLine, " | "));
+        };
         var last = "";
         void Update()
         {
