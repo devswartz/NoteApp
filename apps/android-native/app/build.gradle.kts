@@ -33,6 +33,15 @@ android {
     buildFeatures { compose = true }
     testOptions { unitTests { isIncludeAndroidResources = true } }
     packaging { resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*", "/META-INF/NOTICE*") }
+    sourceSets {
+        // BDD (docs/testing/bdd.md, sections 8 and 9): the generated scenario tests (node scripts/bdd/gen.mjs --platform android
+        // --out app/build/generated/bdd/androidTest/kotlin; never committed) and the sample data the driver loads
+        // (features/fixtures: sample-data.json, sample.png, Quarterly report.pdf), both in the test APK only.
+        getByName("androidTest") {
+            java.srcDir(layout.buildDirectory.dir("generated/bdd/androidTest/kotlin"))
+            assets.srcDir("../../../features/fixtures")
+        }
+    }
 }
 
 // The screenshot tests (package look) only run with -Pshots (CI: recordPaparazziDebug): without goldens a verify run would fail.

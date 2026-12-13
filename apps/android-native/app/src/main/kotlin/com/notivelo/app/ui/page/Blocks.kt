@@ -1,5 +1,7 @@
 package com.notivelo.app.ui.page
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -749,7 +751,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
             if (dropSubtask) meta -= 28f
             val compactChecklist = !env.phone && 34f + meta > lineW - 6f
             Row(
-                Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover)
+                Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover).testTag("task:$id")
                     .onSizeChanged { lineW = it.width / density },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -764,14 +766,14 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     // The hand over it (a mouse): a button, ticked on the click (`tappable` fires on release, not on the press).
                     TaskCircle(
                         priority, done, p, 18.dp,
-                        Modifier.testTag("task-circle-$id").pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).tappable { actions.toggleTask(id) },
+                        Modifier.testTag("task-circle-$id").semantics { stateDescription = if (done) "done" else "open" }.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).tappable { actions.toggleTask(id) },
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 val found = findMarked(AnnotatedString(task.title))
                 Text(
                     text = found.text,
-                    modifier = Modifier.weight(1f).then(found.modifier),
+                    modifier = Modifier.weight(1f).then(found.modifier).testTag("task-title:$id"),
                     onTextLayout = found.onLayout,
                     color = if (done) p.textMuted else p.text,
                     style = WebType.style(env.body, 400, 1.7f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),

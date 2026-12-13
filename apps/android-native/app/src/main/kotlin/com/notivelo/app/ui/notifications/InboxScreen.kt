@@ -72,7 +72,7 @@ fun BellButton(size: Int, icon: Int, modifier: Modifier = Modifier) {
     val inbox = LocalInbox.current
     val badge = InboxRules.badge(inbox.unread)
     Box(
-        modifier.size(size.dp).tappable(inbox.open).semantics { contentDescription = InboxRules.label(inbox.unread) },
+        modifier.size(size.dp).tappable(inbox.open).semantics { contentDescription = InboxRules.label(inbox.unread) }.testTag("rail-bell"),
         contentAlignment = Alignment.Center,
     ) {
         LIcon(icon, 20.dp, p.text2)
@@ -349,7 +349,7 @@ private fun InboxRow(n: AppNotification, state: AppState, now: Instant, onOpen: 
     val p = pal()
     val actor = state.members.firstOrNull { it.id == n.actorId }
     Row(
-        Modifier.fillMaxWidth().tappable(onOpen).padding(8.dp),
+        Modifier.fillMaxWidth().tappable(onOpen).testTag("inbox-item-${n.id}").padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (actor != null) {

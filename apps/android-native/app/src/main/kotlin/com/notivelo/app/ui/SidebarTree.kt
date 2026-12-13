@@ -1,5 +1,6 @@
 package com.notivelo.app.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -150,6 +151,7 @@ private fun SectionNode(
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
             // Without dragging (a viewer) a long press still opens the row's menu.
             .rowTap({ onSection(section) }, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }) else null)
+            .testTag("section-row-${section.id}")
             .treeDrag(drag, NodeKind.Section, section.id) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             .dropMark(drag, NodeKind.Section, section.id, p.accent)
             .padding(start = (6 + 14 * depth).dp),
@@ -205,9 +207,9 @@ private fun SectionNode(
 }
 
 @Composable
-private fun RowAction(icon: Int, size: Dp, label: String, onClick: () -> Unit) {
+private fun RowAction(icon: Int, size: Dp, label: String, tag: String? = null, onClick: () -> Unit) {
     val p = pal()
-    Box(Modifier.size(24.dp).tappable(onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(24.dp).tappable(onClick).semantics { contentDescription = label }.then(if (tag != null) Modifier.testTag(tag) else Modifier), contentAlignment = Alignment.Center) {
         LIcon(icon, size, p.text2)
     }
 }
@@ -231,6 +233,7 @@ fun PageRow(
             .height(metrics.pageHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
             .rowTap(onClick, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
+            .testTag("page-row-${page.id}")
             .treeDrag(drag, NodeKind.Page, page.id) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .dropMark(drag, NodeKind.Page, page.id, p.accent)
             .padding(start = (6 + 14 * (depth + 1) + 20).dp),
@@ -262,7 +265,7 @@ fun PageRow(
             }
         }
         if (metrics.actions) {
-            RowAction(Ic.ellipsis, 15.dp, stringResource(R.string.sidebar_pageOptions)) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            RowAction(Ic.ellipsis, 15.dp, stringResource(R.string.sidebar_pageOptions), "page-more-${page.id}") { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }

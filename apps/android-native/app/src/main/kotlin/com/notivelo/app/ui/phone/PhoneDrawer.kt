@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.phone
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -146,7 +147,7 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
     ) {
         Box(Modifier.weight(1f)) {
             Row(
-                Modifier.fillMaxWidth().height(36.dp).tappable { open = true }.padding(start = 8.dp, end = 21.dp),
+                Modifier.fillMaxWidth().height(36.dp).tappable { open = true }.testTag("notebook-picker").padding(start = 8.dp, end = 21.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 InitialTile(notebook.name, parseHex(notebook.color), 22.dp, 6.dp, 12f)

@@ -16,6 +16,8 @@ name: BDD
 #   android        generates the Kotlin and compiles it with the androidTest sources (Gradle init script adds the srcDir
 #                  until app/build.gradle.kts does); the emulator run comes with the Android driver. Results: pending.
 on:
+  push: # TEMP (android driver verification): remove before merge
+    branches: [casa/520e0c87-bdd-driver-android-compo]
   workflow_dispatch:
     inputs:
       platforms:
@@ -68,7 +70,7 @@ permissions:
 
 env:
   # Inputs are empty on any other event; these fall back to the defaults above.
-  PLATFORMS: ${{ inputs.platforms || 'all' }}
+  PLATFORMS: ${{ inputs.platforms || (github.event_name == 'push' && 'android' || 'all') }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
   WEB_REF: ${{ inputs.web_ref || 'main' }}
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
@@ -87,7 +89,7 @@ defaults:
 jobs:
   web:
     name: web (Playwright)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
+    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -154,7 +156,7 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
     # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
     runs-on: windows-latest
     timeout-minutes: 75
@@ -273,7 +275,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
+    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
     runs-on: xcode-27
     timeout-minutes: 90
     # One Apple run at a time (NOTES.md): shares apple-native.yml's group.
@@ -346,9 +348,9 @@ jobs:
 
   android:
     name: android (emulator)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
+    if: ${{ (inputs.platforms || (github.event_name == 'push' && 'android' || 'all')) == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
@@ -374,10 +376,14 @@ jobs:
           node-version: 22
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
-      - name: Generate the scenarios
-        run: node .bdd/scripts/bdd/gen.mjs --platform android --out apps/android-native/app/build/generated/bdd/androidTest/kotlin --features .bdd/features --tags "$BDD_TAGS"
+      # The androidTest assets are features/fixtures of the app checkout (app/build.gradle.kts); with another features_ref the
+      # scenarios' own fixtures go there.
+      - name: Generate the scenarios (and the fixtures of features_ref)
+        run: |
+          node .bdd/scripts/bdd/gen.mjs --platform android --out apps/android-native/app/build/generated/bdd/androidTest/kotlin --features .bdd/features --tags "$BDD_TAGS"
+          mkdir -p features/fixtures && cp -R .bdd/features/fixtures/. features/fixtures/
 
-      # The core and the androidTest compile, as android-native.yml ui-tests.
+      # The core, the notices and the app, as android-native.yml ui-tests (x86_64 core only).
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -401,20 +407,68 @@ jobs:
         run: cargo install cargo-ndk --locked
       - name: Build the core (x86_64)
         run: bash crates/nv-core/build-android.sh
-      - name: Compile the runtime and the generated tests (androidTest)
+      - name: List the release runtime dependencies
         working-directory: apps/android-native
         run: |
           VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
-          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" \
-            --init-script "$GITHUB_WORKSPACE/.bdd/scripts/bdd/android-gen-srcdir.gradle" :app:compileDebugAndroidTestKotlin
-      # Phase 2 (Android driver): the emulator run, as android-native.yml ui-tests, with
-      # ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.notivelo.app.bdd.gen
-      # and app/build/outputs/androidTest-results/connected/**/TEST-*.xml copied to $BDD_OUT/android/.
-      - name: Report the scenarios (no emulator run yet)
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
+      # Built before the emulator starts, so the 25-minute BDD step is the emulator run only.
+      - name: Build the debug app and the tests (with the generated scenarios)
+        working-directory: apps/android-native
         run: |
-          node .bdd/scripts/bdd/pending-junit.mjs --platform android --features .bdd/features --tags "$BDD_TAGS" \
-            --reason "the Android BDD driver and emulator run are not set up yet (phase 2)" \
-            --out "$BDD_OUT/android/junit.xml"
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:assembleDebug :app:assembleDebugAndroidTest
+
+      # The cached AVD of android-native.yml (same key), KVM on the hosted runner.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-google_apis-pixel6-v1
+      - name: Create the AVD snapshot (cache miss only)
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2.35.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "Generated the AVD snapshot for caching."
+
+      # One emulator session: the BDD scenarios (package com.notivelo.app.bdd.gen; JUnit from the instrumentation runner, skip
+      # reasons and flaky.txt and the failure shots from the device, bdd-out/android), then with ui_suites the rest of the emulator
+      # UI tests. apps/android-native/scripts/bdd-android.sh does both.
+      - name: BDD scenarios on the emulator
+        timeout-minutes: 35
+        uses: reactivecircus/android-emulator-runner@v2.35.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 576M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          enable-hw-keyboard: true
+          working-directory: apps/android-native
+          script: bash scripts/bdd-android.sh
       - name: Note a setup failure
         if: failure()
         run: bash .bdd/scripts/bdd/ci-setup-failed.sh android || true
@@ -423,6 +477,16 @@ jobs:
         with:
           name: bdd-android
           path: bdd-out/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload the emulator reports and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-bdd-reports
+          path: |
+            apps/android-native/app/build/reports/androidTests
+            apps/android-native/ui-test-out
           if-no-files-found: ignore
           retention-days: 14
 
