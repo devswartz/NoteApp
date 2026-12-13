@@ -176,9 +176,9 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
   (register/authorize 404), but connections made with it before the switch keep working and refreshing
   until unused for 30 days (no forced disconnects, §9).
   **Superseded for AI connectors (2026-12-13, ADR-082):** which AS `/mcp` lists is now the separate `MCP_AS` switch
-  (`own|both|core`), the core's scope names `notivelo:*` are accepted as aliases of `notes:*`, and our `/oauth` stops
-  on an announced date (`MCP_OAUTH_END_DATE`), which disconnects every connection made with it. See
-  [adr-082-notivelo.md](adr-082-notivelo.md); its §2 table lists the old `AUTH_MODE`-only behaviour as the default.
+  (`own|both|core`), the core's scope names `notivelo:*` are accepted as aliases of `notes:*`. **Owner decision
+  2026-12-13:** the published connectors stay on our own AS for good (`MCP_AS=own`, the default in every `AUTH_MODE`):
+  `oidc` mode no longer lists the core or closes our `/oauth`. See [adr-082-notivelo.md](adr-082-notivelo.md).
 * Rollback: the runtime flag back to `both` (or `local`) brings our AS back at once; connections made
   through the core keep working in every mode.
 
@@ -653,8 +653,10 @@ How the design guarantees it:
 
 9. Communicate the date. Flip: `PUT /api/admin/auth-mode {"mode":"oidc"}`. Effective within 1 s.
 10. What changes: the password form, sign-up and reset are refused (403 `local_auth_disabled`; clients hide
-    them because `localPasswords:false`); `/mcp` advertises only the core, and our `/oauth` takes no new
-    connections (register/authorize 404, `authorization_code` refused). What does **not** change: everyone
+    them because `localPasswords:false`). **AI connectors do not change** (owner decision 2026-12-13,
+    [adr-082-notivelo.md](adr-082-notivelo.md)): `/mcp` keeps listing only our own AS and `/oauth` stays fully open
+    (`MCP_AS=own`, also the default when `MCP_AS` is unset); the consent page signs people in through the core's web
+    sign-in and comes back to the consent page (test: `oauth-own-oidc.test.ts`). What does **not** change: everyone
     already signed in stays signed in. Password-made app sessions keep refreshing; AI connections made with
     our AS keep working and refreshing (`/oauth/token` refresh + `/oauth/revoke` stay open, `nvo_` tokens stay
     valid on `/mcp`). Both end naturally after 30 days unused (rotating refresh tokens), at sign-out, or when

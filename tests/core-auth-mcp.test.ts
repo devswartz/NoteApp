@@ -227,14 +227,20 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   assert.match((await notLinked.json()).error.message, /No .+ account is linked to the account you signed in with/, 'a clear error, not a bare invalid_token');
   assert.match(notLinked.headers.get('www-authenticate') ?? '', /error="invalid_token", error_description="No /);
 
-  // In oidc mode the metadata lists only the core, and the core's tokens still work.
+  // In oidc mode the metadata still lists only our own AS (MCP_AS unset = own, owner decision 2026-12-13); the core's
+  // tokens still work. Only an explicit MCP_AS=core lists the core.
   process.env.AUTH_MODE = 'oidc';
   try {
     const m2 = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json();
-    assert.deepEqual(m2.authorization_servers, [core.issuer]);
-    assert.deepEqual(m2.scopes_supported, ['notivelo:read', 'notivelo:write'], 'the core names, write up front');
+    assert.deepEqual(m2.authorization_servers, [PUBLIC]);
+    assert.deepEqual(m2.scopes_supported, ['notes:read', 'notes:write']);
     assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 5, method: 'tools/list' })).status, 200);
+    process.env.MCP_AS = 'core';
+    const m2c = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json();
+    assert.deepEqual(m2c.authorization_servers, [core.issuer]);
+    assert.deepEqual(m2c.scopes_supported, ['notivelo:read', 'notivelo:write'], 'the core names, write up front');
   } finally {
+    delete process.env.MCP_AS;
     process.env.AUTH_MODE = 'both';
   }
   // Rollback to local: metadata points at our own AS again, but connections made through the core keep working
@@ -274,7 +280,7 @@ test('MCP: a CIMD client (Claude-style document with jwt-bearer) connects withou
   assert.equal(r.status, 200);
 });
 
-test('zero downtime: a connection made with our own AS before the switch keeps working (and refreshing) in oidc mode', async () => {
+test('zero downtime: a connection made with our own AS before the oidc flip keeps working, and new ones are still made (MCP_AS unset = own)', async () => {
   const u = await app.signUp('Legacy');
   const redirect = 'https://claude.example/cb';
   const reg = await (await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Old AI', redirect_uris: [redirect] }) })).json();
@@ -297,9 +303,11 @@ test('zero downtime: a connection made with our own AS before the switch keeps w
     const r = await tok({ grant_type: 'refresh_token', refresh_token: t.data.refresh_token, client_id: reg.client_id });
     assert.equal(r.status, 200, 'and it still refreshes');
     assert.equal((await mcp(r.data.access_token)).status, 200);
-    // But no new connections through our AS.
-    assert.equal((await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 404);
-    assert.equal((await tok({ grant_type: 'authorization_code', code: 'x', client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier })).data.error, 'unsupported_grant_type');
+    // And new connections are still made with our AS (owner decision 2026-12-13): the flip moves sign-in, not connectors.
+    assert.deepEqual((await (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json()).authorization_servers, [PUBLIC]);
+    const again = await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'New AI', redirect_uris: [redirect] }) });
+    assert.equal(again.status, 201);
+    assert.equal((await tok({ grant_type: 'authorization_code', code: 'x', client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier })).data.error, 'invalid_grant', 'a bad code is just a bad code, not a refusal');
   } finally {
     process.env.AUTH_MODE = 'both';
   }
@@ -481,15 +489,16 @@ test('ADR-082: MCP_AS config checks', async () => {
   assert.match(checkMcpAsConfig({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: 'soon' }) ?? '', /MCP_OAUTH_END_DATE must be a date/);
   assert.match(checkMcpAsConfig({ ...base, MCP_AS: 'both', MCP_OAUTH_END_DATE: '2027-02-01' }) ?? '', /only applies with MCP_AS=core/);
   assert.equal(checkMcpAsConfig({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: '2027-02-01' }), null);
-  // Legacy: no MCP_AS → derived from AUTH_MODE (and MCP_CORE_AS) as in v1.5.80.
+  // No MCP_AS → own in every AUTH_MODE, oidc included (owner decision 2026-12-13); MCP_CORE_AS=1 with both stays both.
   assert.equal(mcpAs({ ...base, AUTH_MODE: 'local' }), 'own');
   assert.equal(mcpAs({ ...base, AUTH_MODE: 'both' }), 'own');
   assert.equal(mcpAs({ ...base, AUTH_MODE: 'both', MCP_CORE_AS: '1' }), 'both');
-  assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc' }), 'core');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc' }), 'own', 'the oidc flip alone never moves connectors to the core');
   assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc', MCP_AS: 'own' }), 'own');
+  assert.equal(mcpAs({ ...base, AUTH_MODE: 'oidc', MCP_AS: 'core' }), 'core');
   // The end date counts only with an explicit MCP_AS=core.
   const past = { MCP_OAUTH_END_DATE: '2020-01-01' };
-  assert.equal(oauthPhase({ ...base, AUTH_MODE: 'oidc', ...past }), 'refresh_only');
+  assert.equal(oauthPhase({ ...base, AUTH_MODE: 'oidc', ...past }), 'open');
   assert.equal(oauthPhase({ ...base, MCP_AS: 'core', ...past }), 'off');
   assert.equal(oauthPhase({ ...base, MCP_AS: 'core', MCP_OAUTH_END_DATE: '2099-01-01' }), 'refresh_only');
   assert.equal(oauthPhase({ ...base, MCP_AS: 'both', ...past }), 'open');

@@ -600,9 +600,9 @@ test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off
     // Existing app sessions keep working until they end; the core's do too.
     assert.equal((await app.call('GET', '/me', pw.token)).status, 200);
     assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 200);
-    // Our connector AS takes no new connections in oidc mode (old ones still refresh: tests/core-auth-mcp.test.ts).
-    assert.equal((await fetch(`${app.origin}/oauth/register`, { method: 'POST' })).status, 404);
-    assert.equal((await fetch(`${app.origin}/oauth/authorize?client_id=x`, { redirect: 'manual' })).status, 404);
+    // Our connector AS stays open in oidc mode (MCP_AS unset = own, owner decision 2026-12-13; tests/oauth-own-oidc.test.ts).
+    assert.notEqual((await fetch(`${app.origin}/oauth/register`, { method: 'POST' })).status, 404);
+    assert.equal((await fetch(`${app.origin}/oauth/authorize?client_id=x`, { redirect: 'manual' })).headers.get('location'), '/oauth/consent?error=invalid_client');
   } finally {
     process.env.AUTH_MODE = 'local';
   }

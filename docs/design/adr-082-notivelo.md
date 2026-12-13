@@ -1,7 +1,36 @@
 # ADR-082 on Notivelo's side: AI connectors through the identity core
 
-Status: **N1 built** (branch `feat/adr082-n1`, 2026-12-13). N2 and N4 are configuration switches in that build; nothing
-changes for today's connectors until an operator sets them.
+Status: **N1 built** (branch `feat/adr082-n1`, 2026-12-13). **Owner decision 2026-12-13: Notivelo stays on its own
+authorization server.** The published AI connectors (Claude plugin and directory, ChatGPT) keep using Notivelo's own
+`/oauth` permanently: `MCP_AS=own` is the production setting, there is no reconnect, and **N2, N3 and N4 are not
+planned**. Prod will later flip `AUTH_MODE=oidc` (sign-in only through the identity core, "Notivelo ID") and core
+workspace authority; that flip does not touch connectors (§0). The `both`/`core` settings and the N2–N4 runbook below
+stay in the code and on this page for reference only.
+
+## 0. Own AS under `AUTH_MODE=oidc` (owner decision 2026-12-13, branch `fix/oauth-own-under-oidc`)
+
+With `MCP_AS=own` (or `MCP_AS` unset) and `AUTH_MODE=oidc`:
+
+- `/.well-known/oauth-protected-resource[/mcp]` lists only our own AS, `resource` = `<origin>/mcp` (the resource our AS
+  binds its tokens to; `MCP_RESOURCE` is only advertised while the core is listed), scopes `notes:read notes:write`;
+  `/.well-known/oauth-authorization-server` is served.
+- `/oauth/register`, `/oauth/authorize`, `/oauth/token` (code and refresh), `/oauth/revoke` and the consent API are
+  open: every gate in `server/oauth/routes.ts` follows `oauthPhase()` (`server/identity/mcpAs.ts`), i.e. `MCP_AS`,
+  never `AUTH_MODE` on its own.
+- Consent sign-in: password sign-in is refused, so the consent page (`src/pages/OAuthConsent.tsx`) sends the person to
+  `/login`, whose one "Sign in with Notivelo account" button starts the core's web sign-in
+  (`/api/auth/oidc/login?return=/oauth/consent?request=…`, `src/pages/Login.tsx` `toCore` + `pendingOAuthPath`); the
+  callback returns to the consent page, signed in with the cookie session.
+- `nvo_at_` tokens are accepted at `/mcp` and the tools act as the user who consented; core tokens are accepted too
+  (honoured by `AUTH_MODE`), but nothing sends a connector to the core.
+- `GET /api/me` → `connectorReconnect.needed` is false (no banner, no Settings notice).
+
+**Default changed:** `MCP_AS` unset used to mean `core` under `AUTH_MODE=oidc` (the v1.5.80 rule: PRM listing the core,
+`/oauth/register|authorize` 404, new code exchanges refused). Since this branch it means `own` in every `AUTH_MODE`
+(only `AUTH_MODE=both` + the old `MCP_CORE_AS=1` still gives `both`), so forgetting `MCP_AS` at the oidc flip cannot cut
+the connectors. Set `MCP_AS=own` in prod anyway, explicitly. Tests: `tests/oauth-own-oidc.test.ts` (the whole flow
+against the mock core: PRM → DCR → authorize → core sign-in → consent → code → token → `/mcp` → refresh → revoke),
+`tests/e2e/76-oidc-signin.spec.ts` (the sign-in button returns to the consent URL).
 
 Sources: ADR-082 "AI connectors through the core" and the core-v1.12 AI connectors design (v0.3, §3.2, §5, §5.1, §7.3,
 §7.4, §7.6, §7.9), both in the core repository's shared docs, plus Notivelo's review of 2026-12-13 (corrections C1–C10)
@@ -40,8 +69,8 @@ Both are read from the environment on each request; changing them means editing 
 |---|---|---|---|---|---|---|---|---|
 | unset, `AUTH_MODE=local` or `both` (**default = today**) | before N2 | ours | `notes:read notes:write` | open | open | yes | served | no |
 | unset, `AUTH_MODE=both`, `MCP_CORE_AS=1` (v1.5.80 flag) | = `both` | core, ours | all four / `notivelo:read notivelo:write` | open | open | yes | served | no |
-| unset, `AUTH_MODE=oidc` | = `core` (legacy) | core | `notivelo:read notivelo:write` | **404** (as before) | code refused, refresh open | yes | served | yes (no date) |
-| `MCP_AS=own` (alias `notivelo`) | N1 | ours | `notes:read notes:write` | open (in every `AUTH_MODE`) | open | yes | served | no |
+| unset, `AUTH_MODE=oidc` | = `own` (since 2026-12-13; was `core`) | ours | `notes:read notes:write` | open | open | yes | served | no |
+| `MCP_AS=own` (alias `notivelo`) | N1, **the production setting** | ours | `notes:read notes:write` | open (in every `AUTH_MODE`) | open | yes | served | no |
 | `MCP_AS=both` | staging / rollback | core, ours | all four / `notivelo:read notivelo:write` | open | open | yes | served | no (Settings links the core's apps page) |
 | `MCP_AS=core` | **N2 / N3** | core | `notivelo:read notivelo:write` | **410** `invalid_request` + pointer (register); authorize → `/oauth/consent?error=connector_moved` (the reconnect guide) | code refused (`unsupported_grant_type`), **refresh and revoke open** | yes | served | **yes** |
 | `MCP_AS=core` + `MCP_OAUTH_END_DATE` in the future | N3 with the date announced | core | `notivelo:read notivelo:write` | as above | as above | yes | served | yes, with the date |
@@ -49,7 +78,7 @@ Both are read from the environment on each request; changing them means editing 
 
 Rules:
 - `MCP_AS` is independent of `AUTH_MODE` (which only decides how people sign in to the app). With `MCP_AS` unset the
-  server behaves exactly as v1.5.80.
+  server behaves as v1.5.80 except under `AUTH_MODE=oidc`, which now means `own` instead of `core` (§0).
 - `MCP_AS=both|core` needs `CORE_ISSUER`; `MCP_OAUTH_END_DATE` must be `YYYY-MM-DD` (00:00 UTC) or an ISO date-time
   and is only allowed with `MCP_AS=core`. The server refuses to start otherwise (`checkIdentityConfig`).
 - Core tokens are accepted at `/mcp` whenever the core is configured and either honoured by `AUTH_MODE` (as before)
@@ -75,6 +104,8 @@ core's Connected apps page (also shown alone while `MCP_AS=both`). Strings: `con
 `src/i18n/en.json`. The consent page shows the same steps for `?error=connector_moved`.
 
 ## 4. Runbook
+
+**Not planned (owner decision 2026-12-13, §0).** Kept for reference only; do not run N2–N4 without a new decision.
 
 ### N2: new connections through the core (`MCP_AS=core`)
 
