@@ -142,7 +142,7 @@ public static class Steps
         ["edit.click_end_of_text"] = (w, a) =>
         {
             var app = w.RequireApp();
-            var (box, line) = BddApp.Until(() => LineWith(app, a[0]), "a box line with the text \"" + a[0] + "\"");
+            var (box, line) = BddApp.UntilValue(() => LineWith(app, a[0]), "a box line with the text \"" + a[0] + "\"");
             ClickLineEnd(app, box, line);
             var id = BddApp.Id(box)["box-box-".Length..];
             BddApp.Until(() => BddApp.Key(app.PageState, "caret") is { } c && c.StartsWith(id + ":" + (line + 1) + ":"),
@@ -168,7 +168,7 @@ public static class Steps
         ["edit.click_after_image"] = (w, _) =>
         {
             var app = w.RequireApp();
-            var (box, line) = BddApp.Until(() => ImageLine(app), "a box with an image");
+            var (box, line) = BddApp.UntilValue(() => ImageLine(app), "a box with an image");
             var bands = Bands(box);
             var r = box.BoundingRectangle;
             var s = app.Scale;

@@ -5,6 +5,7 @@
 #nullable enable
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -122,6 +123,22 @@ internal sealed class BddApp : IDisposable
             Poll();
         }
     }
+
+    /// <summary><see cref="Until{T}(Func{T}, string, int)"/>, and on timeout what was last seen.</summary>
+    public static T Until<T>(Func<T?> f, string what, Func<string> seen, int ms = StepMs) where T : class
+    {
+        try { return Until(f, what, ms); }
+        catch (TimeoutException e)
+        {
+            string s;
+            try { s = seen(); } catch (Exception x) { s = x.Message; }
+            throw new TimeoutException(e.Message + "; last seen: " + s);
+        }
+    }
+
+    /// <summary>The same wait for a value (a tuple): until <paramref name="f"/> gives one.</summary>
+    public static T UntilValue<T>(Func<T?> f, string what, int ms = StepMs) where T : struct =>
+        ((StrongBox<T>)Until(() => f() is { } v ? new StrongBox<T>(v) : null, what, ms)).Value!;
 
     public static void Until(Func<bool> ok, string what, Func<string>? seen = null, int ms = StepMs)
     {
