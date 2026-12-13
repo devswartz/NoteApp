@@ -342,7 +342,10 @@ test('a session from before core writes: invalid_target → 401 reauth_required 
   assert.equal(r.status, 401, JSON.stringify(r.data));
   assert.equal(r.data.code, 'reauth_required');
   assert.equal((await cookieCall(earlyB, 'GET', '/me')).status, 200, 'the session itself is still good');
+  const revocations = core.revocationCalls.count;
   await webLogin(early.email, `/w/${ORG}`, earlyB, '&silent=1');
+  // The step-up extended the same grant: revoking the replaced session's refresh token would revoke the new one too.
+  assert.equal(core.revocationCalls.count, revocations, 'a re-authorisation sends no revocation to the core');
   const again = await cookieCall(earlyB, 'PATCH', `/workspaces/${ORG}`, { name: 'Early birds' });
   assert.equal(again.status, 200, JSON.stringify(again.data));
   assert.equal(core.directory.orgs.get(ORG)!.name, 'Early birds');
@@ -372,6 +375,35 @@ test('single-flight: an app refresh and a core token refresh at once never prese
   }
   assert.equal((await cookieCall(ownerB, 'GET', '/me')).status, 200);
   assert.equal((await cookieCall(ownerB, 'PATCH', `/workspaces/${PERSONAL_OWNER}`, { name: 'Olivia at home' })).status, 200);
+});
+
+test('a re-authorisation extends the same core grant: the old row ends locally, nothing is revoked at the core; only sign-out revokes', async () => {
+  const { coreUserToken, dropCoreUserToken } = await import('../server/identity/sessions.ts');
+  const stepper = core.addAccount({ email: `stepper-${crypto.randomUUID().slice(0, 8)}@church.example`, name: 'Step Up' });
+  const b = await webLogin(stepper.email);
+  const stepperId = userOf(stepper.sub)!;
+  const live = () => db.prepare('SELECT id FROM bff_sessions WHERE user_id = ? AND revoked_at IS NULL').all(stepperId) as { id: string }[];
+  const [first] = live();
+  assert.ok(first);
+  const revocations = core.revocationCalls.count;
+  // prompt=none with the core session still there: the core reuses (extends) the grant of the first sign-in.
+  await webLogin(stepper.email, '/notes', b, '&silent=1');
+  assert.equal(core.revocationCalls.count, revocations, 'no revocation at the core for the replaced session');
+  const rows = live();
+  assert.equal(rows.length, 1, 'the replaced session row ended locally');
+  assert.notEqual(rows[0].id, first.id);
+  // The grant is alive: the new session refreshes both the app token and the /v1 token, twice (rotation).
+  for (let i = 0; i < 2; i++) {
+    db.prepare("UPDATE bff_sessions SET access_expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(rows[0].id);
+    dropCoreUserToken(rows[0].id);
+    assert.equal((await cookieCall(b, 'GET', '/me')).status, 200);
+    assert.equal(typeof (await coreUserToken(rows[0].id)), 'string');
+  }
+  // A real sign-out is the one place that revokes at the core.
+  const out = await cookieCall(b, 'POST', '/auth/oidc/logout', {});
+  assert.equal(out.status, 200, JSON.stringify(out.data));
+  assert.equal(core.revocationCalls.count, revocations + 1, 'sign-out revokes the refresh token at the core');
+  assert.equal(live().length, 0);
 });
 
 test('org.closed: read-only at once, content deleted 30 days after closed_at (core mode only)', async () => {

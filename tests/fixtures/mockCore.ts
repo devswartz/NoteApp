@@ -116,6 +116,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const apiCalls: string[] = [];
   /** POSTs to /token (any grant; tests count refreshes). */
   const tokenCalls = { count: 0 };
+  /** POSTs to the revocation endpoint. Revoking any refresh token of a grant revokes the whole grant (library default). */
+  const revocationCalls = { count: 0 };
 
   const server = http.createServer();
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -369,6 +371,7 @@ export async function startMockCore(opts: MockCoreOptions) {
       return;
     }
     if (url.pathname === '/token' && req.method === 'POST') tokenCalls.count++;
+    if (url.pathname.endsWith('/revocation') && req.method === 'POST') revocationCalls.count++;
     handler(req, res);
   });
 
@@ -486,6 +489,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     accounts,
     apiCalls,
     tokenCalls,
+    revocationCalls,
     addAccount,
     setMembership,
     setEntitlements,
