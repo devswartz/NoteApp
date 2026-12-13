@@ -14,6 +14,8 @@ name: BDD
 #   NotiveloMacBddTests (Mac); android = Compose UI tests on the emulator (apps/android-native/scripts/bdd-android.sh).
 # Steps a driver doesn't define yet, and scenarios tagged @pending-<platform>, report pending.
 on:
+  push: # TEMP (native driver verification): remove before merge
+    branches: [casa/4723f2f5-finish-bdd-drivers-merge]
   workflow_dispatch:
     inputs:
       platforms:
@@ -66,7 +68,7 @@ permissions:
 
 env:
   # Inputs are empty on any other event; these fall back to the defaults above.
-  PLATFORMS: ${{ inputs.platforms || 'all' }}
+  PLATFORMS: ${{ inputs.platforms || (github.event_name == 'push' && 'windows,apple,android' || 'all') }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
   WEB_REF: ${{ inputs.web_ref || 'main' }}
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
@@ -85,7 +87,7 @@ defaults:
 jobs:
   web:
     name: web (Playwright)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
+    if: ${{ github.event_name != 'push' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
