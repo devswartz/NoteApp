@@ -1,64 +1,136 @@
-#if NV_LEFT4
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Data;
 
-// Saved task views and backlinks over the core (apple-left4: task_views, create/update/delete_task_view, backlinks). Online only; a call answers one sentence on failure
-// (the server's own words: 403 sharing needs an owner or admin, 404 gone, 400 name or query). Compiled only with the left4 core bindings (see Notivelo.Windows.csproj, NvLeft4).
+// Saved task views and backlinks over the core. Tasks across workspaces (rewrite/tasks-ws-core, docs/rewrite/tasks-workspaces-calendar.md §2): a view belongs to the
+// user and spans workspaces (saved_views / create / update / delete_saved_view); a shared view belongs to one workspace and is listed only while that workspace is
+// in the Tasks filter. Servers without "saved-views" are served by the core from the old per-workspace calls. The stored list answers at once
+// (cached_saved_views), the server's follows; the core's SavedViewsListener (server events, started after sign-in) reloads it. A call answers one sentence on failure.
 internal sealed partial class CoreNotesSource
 {
     private IReadOnlyList<SavedView> _views = Array.Empty<SavedView>();
     private string? _viewsFor;
     private string? _viewsAsked;
     private DateTime _viewsTried = DateTime.MinValue;
+    private bool _eventsStarted;
 
     public bool CanSaveViews => true;
-    public IReadOnlyList<SavedView> SavedViews => _viewsFor == _wsId ? _views : Array.Empty<SavedView>();
+    /// <summary>Every personal view and the shared views of the selected workspaces, as last read.</summary>
+    public IReadOnlyList<SavedView> SavedViews => _views.Where(v => TasksAcrossRules.Listed(v, _taskWs)).ToList();
 
-    private static SavedView Map(N.TaskViewInfo v) => new(v.Id, v.Name, v.QueryJson, v.Shared, v.OwnerId, v.Position);
+    private static SavedView Map(N.SavedViewInfo v) => new(v.Id, v.Name, v.QueryJson, v.SharedWorkspaceId is not null, v.OwnerId, v.Position,
+        v.AllWorkspaces ? Array.Empty<string>() : v.WorkspaceIds, v.SharedWorkspaceId, v.ScopeGone, v.Presentation == N.SavedViewPresentation.Calendar,
+        v.CalendarMode switch { N.SavedViewCalendarMode.Week => "week", N.SavedViewCalendarMode.Month => "month", _ => null }, v.CanEdit);
+
+    private static N.SavedViewCalendarMode? Mode(bool calendar, string? mode) =>
+        !calendar ? null : mode == "week" ? N.SavedViewCalendarMode.Week : N.SavedViewCalendarMode.Month;
+
+    /// <summary>The key of the list asked for: the views are read for all workspaces (shared ones are filtered on the device), once per sign-in unless forced.</summary>
+    private const string ViewsKey = "all";
 
     public async void LoadSavedViews(bool force = false)
     {
-        if (_disposed || _wsId is not { } ws) return;
-        if (!force && (_viewsFor == ws || _viewsAsked == ws && DateTime.UtcNow - _viewsTried < TimeSpan.FromSeconds(30))) return;
-        _viewsAsked = ws; _viewsTried = DateTime.UtcNow;
+        if (_disposed) return;
+        StartServerEvents();
+        if (!force && (_viewsFor == ViewsKey || _viewsAsked == ViewsKey && DateTime.UtcNow - _viewsTried < TimeSpan.FromSeconds(30))) return;
+        _viewsAsked = ViewsKey; _viewsTried = DateTime.UtcNow;
         try
         {
-            var list = await _session.CallAsync(c => c.TaskViews(ws));
-            if (ws != _wsId) return;
-            _views = list.Select(Map).OrderBy(v => v.Position).ToList();
-            _viewsFor = ws;
+            // the stored list first (offline, or while the server answers)
+            if (_viewsFor is null && await Task.Run(() => Try(() => _session.Core.CachedSavedViews(Array.Empty<string>()))) is { } stored && !_disposed)
+            {
+                _views = stored.Select(Map).ToList();
+                Raise();
+            }
+            var list = await _session.CallAsync(c => c.SavedViews(Array.Empty<string>()));
+            if (_disposed) return;
+            _views = list.Select(Map).ToList();
+            _viewsFor = ViewsKey;
             Raise();
         }
-        catch (Exception) { }   // offline or signed out: the sidebar shows none, the next ask (30 s later) tries again
+        catch (Exception) { }   // offline or signed out: the stored list stays, the next ask (30 s later) tries again
     }
 
-    public async Task<PageToolResult<SavedView>> CreateSavedView(string name, string queryJson, bool shared)
+    /// <summary>Server events (the core's events socket): a view changed on another device or by an admin, so the list is read again. Once per source.</summary>
+    private void StartServerEvents()
     {
-        if (_wsId is not { } ws) return NoWorkspace<SavedView>();
+        if (_eventsStarted || _disposed || _session.Unconfirmed) return;
+        _eventsStarted = true;
+        try
+        {
+            _session.Core.SetSavedViewsListener(new ViewsHook(this));
+            _session.Core.StartServerEvents();
+        }
+        catch (Exception e) { System.Diagnostics.Debug.WriteLine("server events: " + e.Message); }
+    }
+
+    private void StopServerEvents()
+    {
+        if (!_eventsStarted) return;
+        try { _session.Core.SetSavedViewsListener(null); _session.Core.StopServerEvents(); } catch (Exception) { }
+        _eventsStarted = false;
+    }
+
+    /// <summary>Hears the core's "views changed" off the UI thread; hops to it and reads the list again.</summary>
+    private sealed class ViewsHook : N.SavedViewsListener
+    {
+        private readonly CoreNotesSource _owner;
+        public ViewsHook(CoreNotesSource owner) { _owner = owner; }
+
+        public void OnSavedViewsChanged()
+        {
+            try { _owner._session.Post(() => { if (!_owner._disposed) _owner.LoadSavedViews(true); }); } catch { }
+        }
+    }
+
+    private void PutView(SavedView v)
+    {
+        _views = _views.Where(x => x.Id != v.Id).Append(v).OrderBy(x => x.Position).ToList();
+        Raise();
+    }
+
+    public Task<PageToolResult<SavedView>> CreateSavedView(string name, string queryJson, bool shared) =>
+        CreateSavedViewIn(name, queryJson, TasksAcrossRules.ScopeOf(_taskWs, Workspaces), false, null);
+
+    public async Task<PageToolResult<SavedView>> CreateSavedViewIn(string name, string queryJson, IReadOnlyList<string> workspaceIds, bool calendar, string? calendarMode)
+    {
         if (SavedViewRules.CleanName(name) is not { } clean) return PageToolResult<SavedView>.Fail("Give the view a name.");
-        var r = await Tool(async () => Map(await _session.CallAsync(c => c.CreateTaskView(ws, clean, queryJson, shared))));
-        if (r.Ok && ws == _wsId && r.Value is { } v) { _views = SavedViews.Append(v).OrderBy(x => x.Position).ToList(); _viewsFor = ws; Raise(); }
+        var ids = workspaceIds.ToArray();
+        var r = await Tool(async () => Map(await _session.CallAsync(c => c.CreateSavedView(clean, queryJson, ids,
+            calendar ? N.SavedViewPresentation.Calendar : N.SavedViewPresentation.List, Mode(calendar, calendarMode), null))));
+        if (r.Ok && r.Value is { } v) PutView(v);
         return r;
     }
 
-    public async Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null)
+    public Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null)
+    {
+        // the old "Share with the workspace": the workspace in hand, or the view's single one
+        string? shareIn = null;
+        if (shared == true) shareIn = _views.FirstOrDefault(v => v.Id == id) is { WorkspaceIds: { Count: 1 } one } ? one[0] : _wsId;
+        return ChangeSavedView(id, new SavedViewChange(name, queryJson, ShareIn: shareIn, Unshare: shared == false));
+    }
+
+    public async Task<string?> ChangeSavedView(string id, SavedViewChange change)
     {
         string? clean = null;
-        if (name is not null && (clean = SavedViewRules.CleanName(name)) is null) return "Give the view a name.";
-        var ws = _wsId;
-        var r = await Tool(async () => Map(await _session.CallAsync(c => c.UpdateTaskView(id, clean, queryJson, shared, null))));
+        if (change.Name is not null && (clean = SavedViewRules.CleanName(change.Name)) is null) return "Give the view a name.";
+        var changes = new N.SavedViewChanges(
+            Name: clean, QueryJson: change.QueryJson, WorkspaceIds: change.WorkspaceIds?.ToArray(),
+            Presentation: change.Calendar is { } cal ? (cal ? N.SavedViewPresentation.Calendar : N.SavedViewPresentation.List) : null,
+            CalendarMode: change.Calendar == true ? Mode(true, change.CalendarMode) : null, ClearCalendarMode: change.Calendar == false,
+            Position: null, ShareInWorkspace: change.ShareIn, Unshare: change.Unshare);
+        var r = await Tool(async () => Map(await _session.CallAsync(c => c.UpdateSavedView(id, changes))));
         if (!r.Ok) return r.Error;
-        if (ws == _wsId && r.Value is { } v) { _views = SavedViews.Select(x => x.Id == id ? v : x).OrderBy(x => x.Position).ToList(); Raise(); }
+        if (r.Value is { } v) PutView(v);
         return null;
     }
 
     public async Task<string?> DeleteSavedView(string id)
     {
-        var ws = _wsId;
-        var err = await Do(c => { c.DeleteTaskView(id); return null; });
+        var err = await Do(c => { c.DeleteSavedView(id); return null; });
         if (err is not null) return err;
-        if (ws == _wsId) { _views = SavedViews.Where(x => x.Id != id).ToList(); Raise(); }
+        _views = _views.Where(x => x.Id != id).ToList();
+        Raise();
         return null;
     }
 
@@ -68,4 +140,3 @@ internal sealed partial class CoreNotesSource
         return list.Select(b => new BacklinkItem(b.PageId, b.Title, b.Icon, b.NotebookName.Length > 0 ? b.NotebookName + " › " + b.SectionName : b.SectionName, Ago(b.UpdatedAt))).ToList();
     });
 }
-#endif

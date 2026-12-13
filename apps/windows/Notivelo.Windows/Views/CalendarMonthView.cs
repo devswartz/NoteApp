@@ -28,7 +28,15 @@ internal sealed class CalendarMonthView : ThemedControl
     public static CalendarStatus Status => (CalendarStatus)Math.Clamp(AppSettings.CalendarStatus, 0, 2);
 
     private const string DragPrefix = "notivelo-task:";
-    private bool CanEdit => _source.WorkspaceRole != "viewer";
+    /// <summary>Tasks across workspaces: the Calendar is a way to show the Tasks view (design §5). <see cref="Feed"/> gives the view's filtered tasks (open and, with
+    /// Completed or a Status, done ones); the Status select and the Mine / Everyone / Tags / Team filters are then the list's. Null: the old Calendar on its own.</summary>
+    public Func<IReadOnlyList<CalendarTask>>? Feed { get; set; }
+    /// <summary>Week or month, kept by the Tasks view (per view, and in a saved view); null: the device setting.</summary>
+    public Func<bool>? WeekState { get; set; }
+    public Action<bool>? SetWeekState { get; set; }
+    private bool IsWeek => WeekState?.Invoke() ?? Week;
+    // drag and the day's add follow each task's own edit right (its workspace) inside Tasks; the old Calendar went by the workspace in hand
+    private bool CanEdit => Feed is not null ? _source.QuickAddTargets().Workspaces.Count > 0 || _source.WorkspaceRole != "viewer" : _source.WorkspaceRole != "viewer";
 
     public CalendarMonthView(INotesSource source) { _source = source; _month = FirstOf(Today); }
 
@@ -41,18 +49,18 @@ internal sealed class CalendarMonthView : ThemedControl
     /// <summary>Previous / next: a month, or a week in the Week view.</summary>
     public void Step(int n)
     {
-        if (Week) { _cursor = _cursor.AddDays(7 * n); _month = FirstOf(_cursor); }
+        if (IsWeek) { _cursor = _cursor.AddDays(7 * n); _month = FirstOf(_cursor); }
         else { _month = _month.AddMonths(n); _cursor = _month; }
         Rebuild();
     }
 
     public void SetWeek(bool week)
     {
-        if (week == Week) return;
+        if (week == IsWeek) return;
         // the week of the month shown (today's when this is the month of today); back to the month of the week
         if (week) _cursor = _month.Year == Today.Year && _month.Month == Today.Month ? Today : _month;
         else _month = FirstOf(_cursor);
-        AppSettings.CalendarWeek = week;
+        if (SetWeekState is { } set) set(week); else AppSettings.CalendarWeek = week;
         Rebuild();
     }
 
@@ -107,8 +115,9 @@ internal sealed class CalendarMonthView : ThemedControl
         var today = Today;
         var status = Status;
         // whose (Mine / Everyone), then the status on the days; the "No date" tray is always the open tasks
-        var tasks = _source.CalendarTasks(Everyone).Where(t => TaskLogic.CalendarShows(status, t.Task.Done, t.Due is not null)).ToList();
-        if (Tags.Count > 0 || Team is not null)
+        var fed = Feed is not null;
+        var tasks = fed ? Feed!().ToList() : _source.CalendarTasks(Everyone).Where(t => TaskLogic.CalendarShows(status, t.Task.Done, t.Due is not null)).ToList();
+        if (!fed && (Tags.Count > 0 || Team is not null))
         {
             // the tags and team of each task come from the full task list (asked once per workspace)
             if (_factsAskedFor != _source.CurrentWorkspaceId) { _factsAskedFor = _source.CurrentWorkspaceId; _source.LoadTaskTeams(); }
@@ -117,9 +126,10 @@ internal sealed class CalendarMonthView : ThemedControl
             tasks = tasks.Where(t => !facts.TryGetValue(t.Task.Id, out var f) || Left12Rules.CalendarPasses(f.TagIds, f.TeamId, Tags, Team, teams)).ToList();
         }
         var byDay = tasks.Where(t => t.Due is not null).GroupBy(t => t.Due!).ToDictionary(g => g.Key, g => g.ToList());
-        var undated = tasks.Where(t => t.Due is null).ToList();
+        // the tray holds the set's undated open tasks (design §4)
+        var undated = tasks.Where(t => t.Due is null && (!fed || !t.Task.Done)).ToList();
 
-        var root = new Grid { Padding = new Thickness(40, 26, 40, 24), ColumnSpacing = 16 };
+        var root = new Grid { Padding = fed ? new Thickness(0) : new Thickness(40, 26, 40, 24), ColumnSpacing = 16 };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -129,18 +139,22 @@ internal sealed class CalendarMonthView : ThemedControl
         var head = new Grid { Margin = new Thickness(0, 0, 0, 23), ColumnSpacing = 8 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var week = Week;
+        var week = IsWeek;
         var ws = TaskLogic.WeekStart(_cursor);
         var titleText = week
             ? ws.ToString("MMM d", CultureInfo.CurrentCulture) + " – " + ws.AddDays(6).ToString("MMM d, yyyy", CultureInfo.CurrentCulture)
             : _month.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
-        var title = Ui.Text(titleText, 24, B("Text"), 700, lineHeight: 32, tracking: -0.02);
+        var title = Ui.Text(titleText, fed ? 18 : 24, B("Text"), 700, lineHeight: fed ? 26 : 32, tracking: -0.02);
         AutomationProperties.SetAutomationId(title, "calendar-title");
         AutomationProperties.SetName(title, title.Text);
         head.Children.Add(title);
-        var statusSel = StatusSelect(status);
-        Grid.SetColumn(statusSel, 1);
-        head.Children.Add(statusSel);
+        if (!fed)
+        {
+            var statusSel = StatusSelect(status);
+            Grid.SetColumn(statusSel, 1);
+            head.Children.Add(statusSel);
+        }
+        else head.Margin = new Thickness(0, 0, 0, 14);
         // Today / previous / next are the ribbon's (tasks-calendar.png has no second set here)
         Grid.SetColumnSpan(head, 2);
         root.Children.Add(head);
@@ -151,6 +165,7 @@ internal sealed class CalendarMonthView : ThemedControl
         var tray = Tray(undated);
         Grid.SetRow(tray, 1); Grid.SetColumn(tray, 1); tray.Margin = new Thickness(0, -6, 0, 0);
         root.Children.Add(tray);
+        if (fed) return root;   // inside the Tasks view's own scroller
         return new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
@@ -298,7 +313,7 @@ internal sealed class CalendarMonthView : ThemedControl
         AutomationProperties.SetItemStatus(g, item.Done ? "done=1" : "done=0");
         g.Tapped += (_, _) => Host?.OpenTask(item.Id);
         g.DoubleTapped += (_, e) => e.Handled = true;           // a double-click on a task is not "add a task on this day"
-        if (CanEdit)
+        if (CanEdit && item.Editable)
         {
             g.CanDrag = true;
             g.DragStarting += (_, e) => { e.Data.SetText(DragPrefix + item.Id); e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move; };
@@ -310,7 +325,7 @@ internal sealed class CalendarMonthView : ThemedControl
     {
         var panel = new StackPanel { Spacing = 2, Padding = new Thickness(8, 16, 8, 8) };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(2, 0, 0, 7) };
-        head.Children.Add(Ui.Text("No date", 13.5, B("Text"), 650));
+        head.Children.Add(Ui.Text(Notivelo.Windows.Text.L10n.TasksCalendarUndated, 13.5, B("Text"), 650));
         if (undated.Count > 0) head.Children.Add(Ui.Text(undated.Count.ToString(), 12, B("TextMuted"), 500));
         panel.Children.Add(head);
         panel.Children.Add(Ui.HLine(B("Border")));
@@ -356,8 +371,8 @@ internal sealed class CalendarMonthView : ThemedControl
     /// <summary>Re-date a task from the calendar (a drop): nothing when it is already on that day.</summary>
     internal void MoveTask(string id, string? day)
     {
-        var current = _source.CalendarTasks(true).FirstOrDefault(t => t.Task.Id == id);
-        if (current is null || Notivelo.Windows.Text.Left11Rules.DropPatch(current.Due, day) is not { } patch) return;
+        var current = (Feed?.Invoke() ?? _source.CalendarTasks(true)).FirstOrDefault(t => t.Task.Id == id);
+        if (current is null || !current.Task.Editable || Notivelo.Windows.Text.Left11Rules.DropPatch(current.Due, day) is not { } patch) return;
         _source.UpdateTask(id, patch);
         Rebuild();
     }

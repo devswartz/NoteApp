@@ -6,8 +6,12 @@ namespace Notivelo.Windows.Data;
 // is the web's JSON ({"filters": {...}, "sort": "due", "group": "none"}, src/lib/taskViews.ts, as Apple's ViewQuery writes it). Filters the app has no control for
 // (assignedBy, notebook, section, "not" picks, tagsNone) are not read from a view made on the web and are written empty. The unit tests cover this file.
 
-/// <summary>A saved task view of the open workspace: <see cref="Shared"/> ones are seen by everyone (owners and admins make them).</summary>
-public sealed record SavedView(string Id, string Name, string QueryJson, bool Shared, string OwnerId, double Position);
+/// <summary>A saved task view (tasks across workspaces: the user's, above workspaces). <see cref="Shared"/> ones are seen by everyone in
+/// <see cref="SharedWorkspaceId"/> (owners and admins make them) and cover that workspace only. A personal view covers <see cref="WorkspaceIds"/> (null or
+/// empty: all the user's workspaces); <see cref="ScopeGone"/>: its picked workspaces were all deleted (kept, the user picks again). <see cref="Calendar"/>: it
+/// shows as a calendar (<see cref="CalendarMode"/> "week" or "month"). <see cref="CanEdit"/>: the server's answer (null: worked out on the device).</summary>
+public sealed record SavedView(string Id, string Name, string QueryJson, bool Shared, string OwnerId, double Position,
+    IReadOnlyList<string>? WorkspaceIds = null, string? SharedWorkspaceId = null, bool ScopeGone = false, bool Calendar = false, string? CalendarMode = null, bool? CanEdit = null);
 
 /// <summary>A page that links to the open page with a [[link]] (newest edit first).</summary>
 public sealed record BacklinkItem(string PageId, string Title, string? Icon, string Where, string Updated);
@@ -73,6 +77,21 @@ public static class SavedViewRules
             w.WriteEndObject();
         }
         return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    /// <summary>The query a view is saved with: <see cref="ToQueryJson"/> plus the base it opens on ("all": views open on All tasks) and, with a manual
+    /// sort, the <c>order</c> (task ids, at most <see cref="OrderMax"/>). Design §5: the Windows query no longer drops them.</summary>
+    public static string ToSaveJson(TaskViewState s, IReadOnlyList<string>? order = null, string baseKey = "all")
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(ToQueryJson(s))!.AsObject();
+        root["base"] = baseKey;
+        if (s.Sort == TaskSort.Manual && order is { Count: > 0 })
+        {
+            var arr = new System.Text.Json.Nodes.JsonArray();
+            foreach (var id in order.Distinct().Take(OrderMax)) arr.Add(id);
+            root["order"] = arr;
+        }
+        return root.ToJsonString();
     }
 
     /// <summary>The conditions a saved query holds; anything unreadable is left at the plain All tasks (no filters, sort by date, no groups).</summary>

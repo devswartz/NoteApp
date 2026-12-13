@@ -460,7 +460,7 @@ public class LookShots
         });
         Step("share-link", () => { Invoke("page-row-canvas"); Settle(700); Invoke("page-share"); Find("share-dialog"); Invoke("share-link-create"); Find("share-link-url"); Settle(700); Snap("share-link"); });
         Step("delete-account", () => { OpenSettings("password"); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
-        Step("calendar", () => { Find("rail-calendar")!.Click(); Settle(900); Snap("calendar"); });
+        Step("calendar", () => { Find("rail-tasks")!.Click(); Invoke("ribbon-my-tasks"); Invoke("tasks-show-calendar"); Settle(900); Snap("calendar"); Invoke("tasks-show-list"); });
         Step("settings", () => { OpenSettings(null); Snap("settings"); });
         Step("settings-password", () => { OpenSettings("password"); Snap("settings-password"); });
         Step("settings-notifications", () => { OpenSettings("notifications"); Snap("settings-notifications"); });

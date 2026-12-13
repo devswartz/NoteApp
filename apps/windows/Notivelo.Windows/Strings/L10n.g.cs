@@ -319,6 +319,10 @@ public static class L10n
     public static string TaskViewUnassigned => Get("taskView_unassigned", "Unassigned");
     public static string TasksAddTask => Get("tasks_addTask", "Add task");
     public static string TasksAssignee => Get("tasks_assignee", "Assignee");
+    public static string TasksBulkNotMember(object workspace) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_bulk_notMember", "Not in {0}"), workspace);
+    public static string TasksBulkSkippedViewOnly(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_bulk_skippedViewOnly", "{0} not changed: view only"), count);
+    public static string TasksBulkTeamMissing(object count, object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_bulk_teamMissing", "{0} skipped: no team named {1} in their workspace"), count, name);
+    public static string TasksCalendarUndated => Get("tasks_calendar_undated", "No date");
     public static string TasksCompleted => Get("tasks_completed", "Completed");
     public static string TasksCountOf(object count, object total) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_countOf", "{0} of {1}"), count, total);
     public static string TasksFoldGroup => Get("tasks_foldGroup", "Fold group");
@@ -328,6 +332,10 @@ public static class L10n
     public static string TasksModified => Get("tasks_modified", "modified");
     public static string TasksNothingCompleted => Get("tasks_nothingCompleted", "Nothing completed yet.");
     public static string TasksNothingScheduled => Get("tasks_nothingScheduled", "Nothing scheduled");
+    public static string TasksPresentationCalendar => Get("tasks_presentation_calendar", "Calendar");
+    public static string TasksPresentationList => Get("tasks_presentation_list", "List");
+    public static string TasksPresentationToggle => Get("tasks_presentation_toggle", "Show as");
+    public static string TasksQuickAddWorkspace => Get("tasks_quickAdd_workspace", "Add to");
     public static string TasksRemoveFilter(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_removeFilter", "Remove {0} filter"), name);
     public static string TasksReorder => Get("tasks_reorder", "Reorder");
     public static string TasksReorderGrip => Get("tasks_reorderGrip", "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)");
@@ -338,7 +346,13 @@ public static class L10n
     public static string TasksShowGroup => Get("tasks_showGroup", "Show group");
     public static string TasksUpcomingEmpty => Get("tasks_upcomingEmpty", "Your tasks due from tomorrow through the next two weeks show here.");
     public static string TasksViewSaved => Get("tasks_viewSaved", "View saved");
+    public static string TasksViewsMine => Get("tasks_views_mine", "My views");
+    public static string TasksViewsShareNarrows(object workspace) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_views_shareNarrows", "Sharing limits this view to {0}."), workspace);
+    public static string TasksViewsSharedIn(object workspace) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_views_sharedIn", "Shared in {0}"), workspace);
     public static string TasksWeekStrip(object days) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_weekStrip", "Tasks per day, the next {0} days"), days);
+    public static string TasksWorkspacesAll => Get("tasks_workspaces_all", "All workspaces");
+    public static string TasksWorkspacesLabel => Get("tasks_workspaces_label", "Show tasks from");
+    public static string TasksWorkspacesSome(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_workspaces_some", "{0} workspaces"), count);
     public static string TrashDayLeft => Get("trash_dayLeft", "1 day left");
     public static string TrashDaysLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_daysLeft", "{0} days left"), count);
     public static string TrashDescription => Get("trash_description", "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.");
@@ -356,4 +370,11 @@ public static class L10n
     public static string WelcomeStart => Get("welcome_start", "Get started");
     public static string WelcomeTitle => Get("welcome_title", "Welcome to the new Notivelo");
     public static string WelcomeWhatsNew => Get("welcome_whatsNew", "What’s new");
+    public static string WindowsTasksGoToToday => Get("windows_tasks_goToToday", "Go to today");
+    public static string WindowsTasksPickWorkspaces => Get("windows_tasks_pickWorkspaces", "Pick workspaces");
+    public static string WindowsTasksScopeGone => Get("windows_tasks_scopeGone", "This view’s workspaces are gone. Pick workspaces.");
+    public static string WindowsTasksShareIn(object workspace) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_shareIn", "Share in {0}"), workspace);
+    public static string WindowsTasksSkipped(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_skipped", "{0} not changed"), count);
+    public static string WindowsTasksTagMissing(object count, object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_tagMissing", "{0} skipped: no tag named {1} in their workspace"), count, name);
+    public static string WindowsTasksWorkspacesOfView(object names) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("windows_tasks_workspacesOfView", "Workspaces: {0}"), names);
 }

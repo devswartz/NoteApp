@@ -153,16 +153,20 @@ internal sealed class QuickAddDialog
         else
         {
             var src = _h.Source;
-            _wsId ??= UnifiedRules.TaskWorkspace(src.TaskWorkspaceFilter, src.DefaultWorkspaceId, src.Workspaces);
+            // tasks across workspaces (design §4): the single selected workspace, else a picker ("Add to") over the selected ones the user may add to (never a
+            // viewer's), starting on the last used, else the default workspace
+            var targets = src.QuickAddTargets();
+            if (_wsId is not null && targets.Workspaces.Count > 0 && targets.Workspaces.All(w => w.Id != _wsId)) _wsId = null;
+            _wsId ??= targets.DefaultWorkspaceId ?? UnifiedRules.TaskWorkspace(src.TaskWorkspaceFilter, src.DefaultWorkspaceId, src.Workspaces);
             var wsName = src.Workspaces.FirstOrDefault(w => w.Id == _wsId)?.Name;
-            if (src.Workspaces.Count > 1) Chip("quickadd-workspace", "building-complex", wsName ?? "Workspace", false, WorkspacePick);
+            if (targets.Asks) Chip("quickadd-workspace", "building-complex", Notivelo.Windows.Text.L10n.TasksQuickAddWorkspace + ": " + (wsName ?? "Workspace"), false, WorkspacePick);
             var who = _audience switch { TaskAudienceKind.Team => "Team: " + (_audienceTeamName ?? "?"), TaskAudienceKind.Workspace => "Everyone in " + (wsName ?? "the workspace"), _ => UnifiedRules.AudienceLabel(_audience) };
             Chip("quickadd-audience", _audience == TaskAudienceKind.Private ? "lock" : "users-round", who, _audience != TaskAudienceKind.Private, AudiencePick);
         }
     }
 
     private void WorkspacePick(Button anchor) =>
-        PopupMenu.Show(_o, _h.Source.Workspaces.Select(w => new MenuEntry(w.Name, Click: () =>
+        PopupMenu.Show(_o, _h.Source.QuickAddTargets().Workspaces.Select(w => new MenuEntry(w.Name, Click: () =>
         {
             if (w.Id != _wsId) { _wsId = w.Id; if (_audience == TaskAudienceKind.Team) { _audience = TaskAudienceKind.Private; _audienceTeamId = _audienceTeamName = null; } }
             Picked();

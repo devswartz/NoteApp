@@ -44,8 +44,9 @@ internal sealed partial class TasksView
         _source.LoadTaskTeams();
     }
 
-    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks),
-        _source.Workspaces.Select(w => (w.Id, w.Name)).ToList());
+    /// <summary>Tasks across workspaces: people, teams and tags of the selected workspaces (the facets; tags and teams match by name across them).</summary>
+    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.TaskMembers(), _source.TaskTeams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks),
+        _source.Workspaces.Select(w => (w.Id, w.Name)).ToList(), _source.TaskTags());
 
     // ---- the controls row: search, Mine/Everyone on Upcoming, the count and the conditions in words ----
 
@@ -67,7 +68,7 @@ internal sealed partial class TasksView
             Grid.SetColumn(me, 1);
             row.Children.Add(me);
         }
-        if (View != TaskViewKind.Team)
+        if (View != TaskViewKind.Team && !ShowsCalendar)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var sel = SelectButton();
@@ -135,11 +136,24 @@ internal sealed partial class TasksView
     /// <summary>How the view opens: a saved view as stored, a built-in view clean (<see cref="TaskViewState.Defaults"/>).</summary>
     public TaskViewState Opened => OpenView is { } v ? SavedViewRules.FromQueryJson(v.QueryJson) : TaskViewState.Defaults(View);
 
-    /// <summary>Anything differs from how the view opens (filters, search, group, sort, Completed): Reset is offered; on a saved view it reads "modified".</summary>
-    public bool Dirty => View != TaskViewKind.Team && !TaskViewState.SameSetup(State, Opened);
+    /// <summary>Anything differs from how the view opens (filters, search, group, sort, Completed): Reset is offered; on a saved view it reads "modified".
+    /// Tasks across workspaces: a saved view is also edited when list | calendar (or week | month) or the workspace filter differs from what it opens with.</summary>
+    public bool Dirty => View != TaskViewKind.Team && (!TaskViewState.SameSetup(State, Opened)
+        || OpenView is { } v && (TasksAcrossRules.PresentationDiffers(v, State.Calendar, State.CalendarWeek) || TasksAcrossRules.ScopeDiffers(v, _source.TaskWorkspaceFilter, _source.Workspaces)));
 
-    /// <summary>Back to how the view opens (the ribbon's Reset, the list's Reset, a saved view's Reset).</summary>
-    public void Reset() { FilterPopover.Close(); State.ResetTo(Opened); Apply(); }
+    /// <summary>Back to how the view opens (the ribbon's Reset, the list's Reset, a saved view's Reset): a saved view's filters, list | calendar and workspaces.</summary>
+    public void Reset()
+    {
+        FilterPopover.Close();
+        var view = OpenView;
+        State.ResetTo(Opened);
+        if (view is not null)
+        {
+            State.Calendar = view.Calendar; State.CalendarWeek = view.CalendarMode == "week";
+            if (TasksAcrossRules.FilterOf(view, _source.Workspaces) is { } ws && TasksAcrossRules.ScopeDiffers(view, _source.TaskWorkspaceFilter, _source.Workspaces)) SetWorkspaces(ws);
+        }
+        Apply();
+    }
 
     /// <summary>Leaving a saved view for a built-in one: All tasks opens clean again (the web drops what wasn't saved).</summary>
     public void LeaveSavedView()
@@ -148,17 +162,20 @@ internal sealed partial class TasksView
         _openedViewId = null;
         var all = StateOf(TaskViewKind.All);
         all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
+        all.Calendar = false; all.CalendarWeek = false;
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
     }
 
     /// <summary>May the signed-in user save over this view? Their own; a shared one only as owner or admin (the web's useCanSaveOver).</summary>
-    private bool CanSaveOver(SavedView v) => v.OwnerId == _source.UserId || (v.Shared && _source.WorkspaceRole is "owner" or "admin");
+    private bool CanSaveOver(SavedView v) => TasksAcrossRules.CanChange(v, _source.UserId, _source.RoleIn);
 
     /// <summary>Save the changes to the open saved view.</summary>
     private async void SaveOpenView(SavedView v)
     {
-        var json = SavedViewRules.ToQueryJson(State);
-        var err = await _source.UpdateSavedView(v.Id, queryJson: json);
+        // the query with its base and manual order, the workspaces on screen (a personal view's; a shared one stays in its workspace), list | calendar
+        var json = SavedViewRules.ToSaveJson(State, State.Sort == TaskSort.Manual ? CurrentOrder() : null);
+        var scope = v.SharedWorkspaceId is null ? TasksAcrossRules.ScopeOf(_source.TaskWorkspaceFilter, _source.Workspaces) : null;
+        var err = await _source.ChangeSavedView(v.Id, new SavedViewChange(QueryJson: json, WorkspaceIds: scope, Calendar: State.Calendar, CalendarMode: State.CalendarWeek ? "week" : "month"));
         if (err is not null) { Host?.Toast(err, true); return; }
         _openedViewId = v.Id;
         Host?.Toast(L10n.TasksViewSaved);
@@ -170,7 +187,7 @@ internal sealed partial class TasksView
     /// <summary>Fill the list under the controls (also while typing in the search box: only this part is drawn again).</summary>
     private void FillList()
     {
-        if (_list is null) return;
+        if (_list is null) { if (ShowsCalendar) _calendar?.Refresh(); return; }   // the calendar shows the same tasks: it is drawn again instead
         _renameBox = null;
         FillListCore();
         if (_renameBox is null) { _renameId = null; _renameText = ""; }   // the row being renamed is not shown any more
@@ -211,7 +228,7 @@ internal sealed partial class TasksView
         }
         if (_summary is not null)
         {
-            var ctx = Context(); var tags = _source.Tags();
+            var ctx = Context(); var tags = _source.TaskTags();
             var text = string.Join(" · ", s.ActiveKinds.Where(k => k != "status" || View == TaskViewKind.All).Select(k => s.Summary(k, ctx, tags)));
             _summary.Text = text;
             AutomationProperties.SetName(_summary, text);
@@ -340,6 +357,12 @@ internal sealed partial class TasksView
         return root;
     }
 
+    /// <summary>A tag or team name ticked on or off: every id with that name in the selected workspaces goes in or out (design §4).</summary>
+    private static void ToggleNamed(HashSet<string> set, IReadOnlyList<string> ids)
+    {
+        if (ids.Any(set.Contains)) set.ExceptWith(ids); else set.UnionWith(ids);
+    }
+
     // ---- the ribbon's menus ----
 
     public void ClearFilters() => Reset();
@@ -368,14 +391,15 @@ internal sealed partial class TasksView
                 foreach (var o in Enum.GetValues<TaskStatusFilter>()) items.Add(Pick(TaskViewState.StatusLabel(o), s.Status == o, () => s.Status = o, "menu-status-" + o.ToString().ToLowerInvariant()));
                 break;
             case "Tags":
-                var tags = _source.Tags();
+                var tags = TasksAcrossRules.MergeByName(_source.TaskTags().Select(x => (x.Id, x.Name, x.Color)));
                 if (tags.Count == 0) items.Add(new MenuEntry("No tags yet", Id: "menu-tags-none"));
-                foreach (var t in tags) items.Add(Pick(t.Name, s.Tags.Contains(t.Id), () => TaskViewState.Toggle(s.Tags, t.Id), "menu-tag-" + t.Id, "tag"));
+                foreach (var t in tags) items.Add(Pick(t.Name, t.Ids.Any(s.Tags.Contains), () => ToggleNamed(s.Tags, t.Ids), "menu-tag-" + t.Ids[0], "tag"));
                 break;
             case "Team":
                 EnsureTeams();
                 items.Add(Pick("No team", s.Teams.Contains("none"), () => TaskViewState.Toggle(s.Teams, "none"), "menu-team-none"));
-                foreach (var t in _source.Teams()) items.Add(Pick(t.Label, s.Teams.Contains(t.Id), () => TaskViewState.Toggle(s.Teams, t.Id), "menu-team-" + t.Id));
+                foreach (var t in TasksAcrossRules.MergeByName(_source.TaskTeams().Select(x => (x.Id, x.Label, x.Color))))
+                    items.Add(Pick(t.Name, t.Ids.Any(s.Teams.Contains), () => ToggleNamed(s.Teams, t.Ids), "menu-team-" + t.Ids[0]));
                 items.Add(MenuEntry.Sep());
                 items.Add(Pick("Include subteams", s.IncludeSubteams, () => s.IncludeSubteams = !s.IncludeSubteams, "menu-team-subteams"));
                 break;
