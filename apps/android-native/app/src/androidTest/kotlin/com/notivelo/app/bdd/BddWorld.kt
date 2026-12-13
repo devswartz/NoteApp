@@ -56,7 +56,26 @@ class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) 
 
     // Launch -------------------------------------------------------------------------------------------------------------
 
+    /** Waits until no MainActivity of an earlier scenario is still alive (it is singleTask). */
+    private fun waitForNoActivity() {
+        val end = SystemClock.uptimeMillis() + LAUNCH_MS
+        while (true) {
+            var alive = 0
+            inst.runOnMainSync {
+                val reg = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                for (stage in androidx.test.runner.lifecycle.Stage.values()) {
+                    if (stage == androidx.test.runner.lifecycle.Stage.DESTROYED) continue
+                    alive += reg.getActivitiesInStage(stage).count { it is MainActivity }
+                }
+            }
+            if (alive == 0) return
+            if (SystemClock.uptimeMillis() > end) throw BddTimeout("an earlier MainActivity is still alive after ${LAUNCH_MS / 1000} s")
+            Thread.sleep(50)
+        }
+    }
+
     fun launch() {
+        waitForNoActivity()
         val ctx = inst.context
         BddHooks.fixture = ctx.assets.open("sample-data.json").bufferedReader().use { it.readText() }
         BddHooks.fixtureFile = { name -> try { ctx.assets.open(name).use { it.readBytes() } } catch (e: Exception) { null } }
@@ -75,6 +94,7 @@ class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) 
 
     fun restart() {
         activity?.close()
+        waitForNoActivity()
         val intent = Intent(inst.targetContext, MainActivity::class.java).putExtra("source", "bdd").putExtra("bdd_session", session)
         activity = ActivityScenario.launch(intent)
     }
@@ -107,8 +127,23 @@ class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) 
 
     fun tagOf(n: SemanticsNode): String? = n.config.getOrNull(SemanticsProperties.TestTag)
 
-    fun nodes(matcher: SemanticsMatcher, unmerged: Boolean = false): List<SemanticsNode> =
+    private fun rawNodes(matcher: SemanticsMatcher, unmerged: Boolean): List<SemanticsNode> =
         compose.onAllNodes(matcher, useUnmergedTree = unmerged).fetchSemanticsNodes(atLeastOneRootRequired = false)
+
+    private fun topOf(n: SemanticsNode): Int {
+        var x = n
+        while (true) x = x.parent ?: return x.id
+    }
+
+    /** Nodes matching [matcher], leaving out the Compose roots of an earlier scenario's activity (its readout has another session). */
+    fun nodes(matcher: SemanticsMatcher, unmerged: Boolean = false): List<SemanticsNode> {
+        val found = rawNodes(matcher, unmerged)
+        if (found.isEmpty()) return found
+        val stale = rawNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "bdd-page-state"), false)
+            .filter { !it.config.getOrNull(SemanticsProperties.StateDescription).orEmpty().startsWith("session=$session;") }
+            .map(::topOf).toSet()
+        return if (stale.isEmpty()) found else found.filter { topOf(it) !in stale }
+    }
 
     fun tagged(tag: String, unmerged: Boolean = false): List<SemanticsNode> = nodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, tag), unmerged)
 
