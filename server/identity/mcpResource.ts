@@ -2,7 +2,8 @@
 // server for AI connectors). docs/design/core-auth-migration.md §2.
 //
 //   AUTH_MODE=local  only our own tokens (nvo_at_…, server/oauth/), exactly as before.
-//   AUTH_MODE=both   our tokens and core JWTs; metadata lists the core first, then our own AS (rollback path).
+//   AUTH_MODE=both   our tokens and core JWTs; metadata lists only our own AS (new connections must be able to
+//                    register), or the core first, then our own AS, with MCP_CORE_AS=1 (ADR-082, later).
 //   AUTH_MODE=oidc   new connections through the core only; connections made with our AS before the switch keep
 //                    working (refresh + revoke stay open) until unused for 30 days.
 //
@@ -36,12 +37,25 @@ export async function verifyMcpToken(token: string): Promise<McpAuth> {
   return { userId, scopes: parseScopes(c.scope), clientId, clientName: clientId };
 }
 
-/** RFC 9728 `authorization_servers` for /mcp in the current mode. */
+/** MCP_CORE_AS=1: list the core as an MCP authorization server (core-v1.12 / ADR-082 migration). Default off. */
+export const mcpCoreAsEnabled = (env: NodeJS.ProcessEnv = process.env) => env.MCP_CORE_AS === '1';
+
+/**
+ * RFC 9728 `authorization_servers` for /mcp in the current mode.
+ *
+ * Until the core is the MCP authorization server (core-v1.12, ADR-082), its AS metadata has no registration_endpoint
+ * and no client_id_metadata_document support, so a new Claude/ChatGPT connection that picks it cannot register.
+ * So whenever our own /oauth takes new authorizations (AUTH_MODE local or both) our AS is the ONLY entry, unless
+ * MCP_CORE_AS=1 (then both: core first, our own AS second, as the ADR-082 migration wants).
+ * AUTH_MODE=oidc lists the core alone either way (our /oauth refuses new connections there), which means new
+ * connector connections can't be made in that mode until the core supports them; prod doesn't run oidc.
+ */
 export function mcpAuthorizationServers(ownOrigin: string): string[] {
   const s = oidcSettings();
   const mode = authMode();
   if (mode === 'local' || !s) return [ownOrigin];
-  return mode === 'oidc' ? [s.mcpAuthorizationServer] : [s.mcpAuthorizationServer, ownOrigin];
+  if (mode === 'oidc') return [s.mcpAuthorizationServer];
+  return mcpCoreAsEnabled() ? [s.mcpAuthorizationServer, ownOrigin] : [ownOrigin];
 }
 
 /** The resource identifier /mcp advertises: MCP_RESOURCE with OIDC on, else <origin>/mcp. */
