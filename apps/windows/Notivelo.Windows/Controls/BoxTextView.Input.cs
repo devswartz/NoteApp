@@ -141,8 +141,7 @@ internal sealed partial class BoxTextView
                 try
                 {
                     var f = XamlRoot is { } xr ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xr) as DependencyObject : null;
-                    Trace("lost focus to " + (f?.GetType().Name ?? "null") + " id=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(f)) + " name=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(f)) + "
-" + lostAt);
+                    Trace("lost focus to " + (f?.GetType().Name ?? "null") + " id=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(f)) + " name=" + (f is null ? "" : Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(f)) + " | " + lostAt.Replace(Environment.NewLine, " | "));
                 }
                 catch (Exception e) { Trace("lost focus ? " + e.Message); }
             });

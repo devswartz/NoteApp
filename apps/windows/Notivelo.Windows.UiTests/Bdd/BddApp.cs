@@ -208,6 +208,31 @@ internal sealed class BddApp : IDisposable
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    // ---- real mouse moves (SendInput): the app gets a pointer move for each, also while a button is held (a drag) ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input { public uint Type; public MouseInput Mi; }   // 40 bytes on x64: the INPUT union's largest member is MOUSEINPUT
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint n, Input[] inputs, int size);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+    private const uint MoveFlag = 0x0001, AbsoluteFlag = 0x8000, VirtualDeskFlag = 0x4000;
+
+    /// <summary>Move the pointer to a screen point with a real mouse-move input (MOUSEEVENTF_MOVE | ABSOLUTE over the virtual desktop).</summary>
+    public static void MoveMouse(Point p)
+    {
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = Math.Max(1, GetSystemMetrics(78)), vh = Math.Max(1, GetSystemMetrics(79));
+        var input = new Input
+        {
+            Type = 0,
+            Mi = new MouseInput { Dx = (int)Math.Round((p.X - vx) * 65535.0 / (vw - 1)), Dy = (int)Math.Round((p.Y - vy) * 65535.0 / (vh - 1)), Flags = MoveFlag | AbsoluteFlag | VirtualDeskFlag },
+        };
+        SendInput(1, new[] { input }, Marshal.SizeOf<Input>());
+    }
+
     // ---- input ----
 
     public static Point Center(AutomationElement e)

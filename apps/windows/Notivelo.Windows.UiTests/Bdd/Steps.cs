@@ -390,7 +390,7 @@ public static class Steps
                     var x = start.X + (int)Math.Round(by * s * i / steps);
                     var nudge = 0;
                     // each check moves the pointer there again (a 1 px nudge, so the app sees a move), in case the last move came too early
-                    BddApp.Until(() => { nudge ^= 1; Mouse.MoveTo(new Point(x, start.Y + nudge)); return Math.Abs(Width(app, a[0]) - want) <= 1.5; },
+                    BddApp.Until(() => { nudge ^= 1; BddApp.MoveMouse(new Point(x, start.Y + nudge)); return Math.Abs(Width(app, a[0]) - want) <= 1.5; },
                         $"the {a[0]} to follow the drag to {want}", () => $"width {Width(app, a[0])}; scale {s}; start {start}; target x {x}; pointer {Mouse.Position}", 3000);
                 }
             }
@@ -432,7 +432,7 @@ public static class Steps
             var len = (int)(200 * s);
             Mouse.MoveTo(new Point(x0, y));
             Mouse.Down(MouseButton.Left);
-            try { for (var i = 1; i <= 40; i++) Mouse.MoveTo(new Point(x0 + len * i / 40, y + (int)(12 * s * Math.Sin(i / 6.0)))); }
+            try { for (var i = 1; i <= 40; i++) BddApp.MoveMouse(new Point(x0 + len * i / 40, y + (int)(12 * s * Math.Sin(i / 6.0)))); }
             finally { Mouse.Up(MouseButton.Left); }
             BddApp.Until(() => app.StateInt("ink") == before + 1, "the stroke on the page", () => app.PageState);
         },
