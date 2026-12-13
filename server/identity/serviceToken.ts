@@ -9,6 +9,10 @@
 //               CORE_ORGS_WRITE=1               adds core:orgs.write (opt-in at the core: asking for it unregistered
 //                                               is refused, invalid_scope)
 //   resource    the /v1 resource (CORE_API_URL, no trailing slash)
+//   switch      CORE_SERVICE_AUTH               unset/auto: the key in shadow/core, the legacy token in local (below);
+//                                               private_key_jwt: the key in every mode, local too, never the legacy
+//                                               token (a core that refuses client_credentials on the web client, e.g.
+//                                               core-v1.13 staging). A missing key then fails the /v1 call, no fallback.
 //
 // Assertion: iss = sub = client id, aud = the token endpoint, fresh jti, iat now, exp now + 60 s. The token is reused
 // until 30 s before its exp; concurrent callers share one request. When the key file is not readable the legacy
@@ -25,6 +29,15 @@ export const DEFAULT_SERVICE_KEY_FILE = '/etc/notivelo/notivelo-core.key';
 export const DEFAULT_SERVICE_KEY_ID = 'notivelo-core-2026-12';
 export const DEFAULT_SERVICE_CLIENT_ID = 'notivelo-core';
 export const DEFAULT_SERVICE_SCOPES = 'core:orgs.read core:members.read';
+
+export type CoreServiceAuth = 'auto' | 'private_key_jwt';
+
+/** CORE_SERVICE_AUTH: 'auto' (unset, empty or "auto") or 'private_key_jwt'; null for anything else. */
+export function coreServiceAuth(env: NodeJS.ProcessEnv = process.env): CoreServiceAuth | null {
+  const v = (env.CORE_SERVICE_AUTH ?? '').trim().toLowerCase();
+  if (!v || v === 'auto') return 'auto';
+  return v === 'private_key_jwt' ? 'private_key_jwt' : null;
+}
 
 export interface ServiceKeyConfig {
   clientId: string;
