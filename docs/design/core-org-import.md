@@ -16,6 +16,7 @@ developer PC, never against prod from CI.
 |---|---|---|
 | `export --out <plan>` `[--personal <ws>]… [--team <ws>]… [--app-roles legacy\|none]` | Notivelo DB **read-only** (SQLite or Postgres, same env as the server) | the **plan** (0600). It holds invitation **emails**: keep it on the server, never print, copy into chat or commit it |
 | `export-accounts --out <users.json>` | Notivelo DB **read-only** | the core's **account import file** (format `notivelo-account-import/1`, see "Account top-up"), 0600, never overwritten (no `--force`). It holds **emails and bcrypt hashes**. Prints counts only |
+| `accounts-receipt --receipt <core receipt>…` | Notivelo DB **read-only** + the core's account import receipt(s) (`notivelo-account-import-receipt/1`, no emails or hashes) | counts only: status/refusal with what to do, accounts created / exists_same / conflict / failed, conflicts by already linked / never linked, `password_drift`; exit 0 only when completed with 0 conflicts and 0 failed |
 | `summary --plan <plan> [--receipt <r>]…` | plan, receipts | what the owner reviews: workspace names, ids, member and invite **counts**, classification with the reason, receipt totals. No emails, no user names |
 | `import --plan <plan> --receipts <dir> --dry-run [--on-conflict keep_higher]` | core `PUT /v1/imports/*?dry_run=true` | `receipt-dry-run-<time>.json` (no emails) |
 | `import --plan <plan> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher]` | core `PUT /v1/imports/*` (real) | `receipt-real-<time>.json`. Refused unless the dry-run receipt is for this exact plan, made with the same `--on-conflict`, and clean, and no workspace is still ambiguous |
@@ -176,6 +177,44 @@ duplicate), `no_password` (not bcrypt cost 10). A **never-linked member** (`memb
 exported like everyone else, so the top-up creates their account with `sub = users.id`; if they are counted as
 skipped, their N1 memberships will show `unknown_account`: stop and ask.
 
+The last count line is the **sign-in risk** for the switch to Notivelo-ID-only sign-in (`AUTH_MODE=oidc`): `RISK …: n
+user(s) get no core account and cannot sign in (<reason> n, …)` counts the never-linked users that are skipped
+(unverified email, no bcrypt password, invalid or duplicate email, legacy id). Users with `external_sub` set already
+have a core account and are not counted. Report the line as it is; the owner decides (e.g. ask them to verify or
+reset before the switch, then top up again).
+
+### Re-running the top-up (before the switch to `AUTH_MODE=oidc`)
+
+Right before the sign-in switch the top-up runs again, so that accounts created since the last one exist at the core.
+What the core (Church Platform `core/service/src/import/notivelo.ts`, core-v1.10.1) does with `--allow-existing`:
+
+| Notivelo user | Core answer | Effect |
+|---|---|---|
+| not at the core yet (created since the last top-up, or never exported) | `created` | account, verified email identifier, bcrypt hash as it is now |
+| imported before, password changed in Notivelo since | `exists_same` | **untouched: the core keeps the OLD password.** The importer compares provenance and the email identifier only, never the hash |
+| imported before, password already rehashed to Argon2id at a core sign-in | `exists_same` | untouched (correct: the core's password is the newer one) |
+| imported before, display name changed | `exists_same` | untouched (a re-run never updates `display_name`) |
+| imported before, email at the core differs, or the email belongs to another core account | `conflict` (`import_conflict`) | never overwritten. Notivelo has no email change, so this only follows a change made at the core |
+
+There is no option to update a hash, so **password drift is invisible**: the receipt counts it as `exists_same`.
+Notivelo has no password-change timestamp either, so it cannot be counted here. `accounts-receipt` prints
+`password_drift` (account problems whose code names the password, for a core that compares hashes) with that caveat;
+the gap is a Church Platform question (an option to replace a still-bcrypt hash that differs, never an Argon2id one).
+Until then a user who changed their Notivelo password after their import signs in at the core with the old one, or
+resets it there.
+
+**Cohort.** The import records one owner attestation per `--cohort` id (default `notivelo-2026-12-08`) with a hash of
+the whole user list. A re-run whose list differs (new or removed users) under the same id is refused
+(`cohort_changed`): pass a new `--cohort` (e.g. `notivelo-topup-<date>`) with the owner's `--attested-on` and
+`--statement`.
+
+Check each core receipt (it holds ids and codes only, so it may be copied next to the plan's receipts):
+```bash
+N1 accounts-receipt --receipt /work/receipts/core-accounts-dry.json
+```
+Pass: `CLEAN: completed, 0 conflicts, 0 failed`, `created` ≤ the never-linked exported count, `input users` = the
+export's `exported`.
+
 ### 2. Export and review the classification
 
 ```bash
@@ -275,7 +314,9 @@ renamed and ambiguous workspaces (tie, creator unknown, solo not creator), overr
 real-run gates, `load-mapping` before/after 039 (and linking never-linked members only when the receipt confirms
 them), `restore-mapping`, `diff`, and the CLI's exit codes and output; dropped invites of existing members; the v1.1
 role mapping, membership conflicts in `summary` and `--on-conflict keep_higher`; `export-accounts` (the sample's key
-sets and the core's validation rules, skip reasons and counts, 0600, no overwrite, nothing personal on stdout).
+sets and the core's validation rules, skip reasons and counts, the sign-in risk line, 0600, no overwrite, nothing
+personal on stdout); `accounts-receipt` (clean, conflicts by kind, `password_drift`, refusals with the fix, another
+file, counts only).
 
 ## Follow-ups
 

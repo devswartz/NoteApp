@@ -3,6 +3,7 @@
 //
 //   node --import tsx scripts/core-import/cli.ts export       --out <plan.json> [--personal <ws>]… [--team <ws>]… [--app-roles legacy|none] [--force]
 //   node --import tsx scripts/core-import/cli.ts export-accounts --out <users.json>   (the core's account import file, 0600, never overwritten)
+//   node --import tsx scripts/core-import/cli.ts accounts-receipt --receipt <core account import receipt>…   (counts only; exit 1 unless clean)
 //   node --import tsx scripts/core-import/cli.ts summary      --plan <plan.json> [--receipt <receipt.json>]…
 //   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run [--on-conflict keep_higher]                       <core options>
 //   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher] [--allow-ambiguous] <core options>
@@ -22,6 +23,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { CoreClient, coreTarget, tokenFromFile, tokenFromKey, type TokenSource } from './core-client.ts';
+import { type AccountReceipt, checkAccountReceipt } from './account-receipt.ts';
 import { accountCountLines, buildAccounts } from './accounts.ts';
 import { type Db, openDb } from './db.ts';
 import { diffAll, diffLines } from './diff.ts';
@@ -141,6 +143,22 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         for (const l of accountCountLines(r.counts)) io.out(l);
         return 0;
       }
+      case 'accounts-receipt': {
+        const files = many.get('receipt') ?? [];
+        if (!files.length) throw new UsageError('--receipt is required (the core's account import receipt; repeatable)');
+        const h = open(true);
+        try {
+          let ok = true;
+          for (const f of files) {
+            const r = checkAccountReceipt(h.db, path.basename(f), readJson<AccountReceipt>(f));
+            for (const l of r.lines) io.out(l);
+            ok &&= r.ok;
+          }
+          return ok ? 0 : 1;
+        } finally {
+          h.close();
+        }
+      }
       case 'summary': {
         const plan = loadPlan(need(one, 'plan'));
         const receipts = (many.get('receipt') ?? []).map((f) => ({ file: path.basename(f), receipt: readJson<Receipt>(f) }));
@@ -215,7 +233,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         }
       }
       default:
-        throw new UsageError(`unknown command "${cmd}" (export, export-accounts, summary, import, load-mapping, diff, restore-mapping; see docs/design/core-org-import.md)`);
+        throw new UsageError(`unknown command "${cmd}" (export, export-accounts, accounts-receipt, summary, import, load-mapping, diff, restore-mapping; see docs/design/core-org-import.md)`);
     }
   } catch (err) {
     io.err(`core-import ${cmd}: ${(err as Error).message}`);

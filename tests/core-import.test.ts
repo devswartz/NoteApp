@@ -633,6 +633,16 @@ test('export-accounts: exactly the core format (sample keys, core validation rul
       duplicate_email: 2,
       no_password: 2,
     },
+    // Never linked and skipped: no core account, so no sign-in after the switch to Notivelo ID (AUTH_MODE=oidc).
+    no_core_account: {
+      deleted_user_placeholder: 0,
+      id_not_canonical_uuid: 1,
+      linked_to_other_sub: 0,
+      email_not_verified: 1,
+      invalid_email: 1,
+      duplicate_email: 2,
+      no_password: 2,
+    },
   });
   // The shared fixture DB (SQLite or Postgres job): ids are not UUIDs, so nothing is exported, nothing fails.
   const onMain = buildAccounts(db);
@@ -657,6 +667,7 @@ test('CLI export-accounts: 0600, never overwrites, prints counts only (no email,
   assert.match(all, /users 11: with password 8, without password 3/);
   assert.match(all, /exported 2 \(already linked with sub = id 1, never linked 1\), skipped 9: .*duplicate_email 2/);
   assert.match(all, /never linked \(external_sub empty\): exported 1, skipped 7/);
+  assert.match(all, /RISK after the switch to Notivelo ID sign-in: 7 user\(s\) get no core account and cannot sign in \(id_not_canonical_uuid 1, email_not_verified 1, invalid_email 1, duplicate_email 2, no_password 2\)/);
   assert.ok(!all.includes('@'), 'no email printed');
   assert.ok(!all.includes('$2'), 'no hash printed');
   assert.ok(!/Accountname/.test(all), 'no name printed');
@@ -703,4 +714,84 @@ test('CLI argument parsing: every subcommand reads its documented options (load-
   assert.ok(d === 0 || d === 1, `diff exit ${d}`);
   assert.ok(fs.existsSync(report));
   assert.ok(!lines.some((l) => /is required|needs a value|unexpected argument/.test(l) && !/--receipt|--backup/.test(l)), 'only the deliberate refusals appear');
+});
+
+// ───────────── accounts-receipt (the core's notivelo-account-import-receipt/1) ─────────────
+function coreReceipt(over: Record<string, unknown> = {}, accounts = { created: 1, exists_same: 1, conflict: 0, failed: 0 }, problems: { kind: string; id: string; code: string }[] = []) {
+  const t = () => ({ created: 0, exists_same: 0, conflict: 0, failed: 0 });
+  return {
+    format: 'notivelo-account-import-receipt/1',
+    source: 'notivelo',
+    dryRun: true,
+    status: problems.length ? 'completed_with_conflicts' : 'completed',
+    refusal: null,
+    inputSha256: '0'.repeat(64),
+    cohortId: 'notivelo-topup-2026-12-14',
+    cohortSha256: '1'.repeat(64),
+    attestation: 'created',
+    startedAt: '2026-12-14T00:00:00.000Z',
+    finishedAt: '2026-12-14T00:00:01.000Z',
+    input: { workspaces: 0, users: 2, memberships: 0 },
+    counts: { organizations: t(), accounts, memberships: t(), installations: t() },
+    problems,
+    validationErrors: [],
+    ...over,
+  };
+}
+
+test('accounts-receipt: clean top-up (new user created, imported one exists_same), conflicts, password_drift, refusals; counts only', async () => {
+  const adb = accountsDb();
+  const lines: string[] = [];
+  const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), openDb: () => ({ db: adb, driver: 'test', close: () => {} }), env: {} };
+  const dir = path.join(tmp, 'acc-receipts');
+  fs.mkdirSync(dir, { recursive: true });
+  const put = (name: string, r: unknown) => {
+    const f = path.join(dir, name);
+    fs.writeFileSync(f, JSON.stringify(r));
+    return f;
+  };
+
+  // Clean: the never-linked user is created, the v1.1 one is exists_same. The drift caveat is always shown.
+  assert.equal(await main(['accounts-receipt', '--receipt', put('clean.json', coreReceipt())], io), 0);
+  let all = lines.join('\n');
+  assert.match(all, /DRY RUN, status completed, cohort notivelo-topup-2026-12-14, attestation created/);
+  assert.match(all, /input users 2; this database exports 2 now\n/);
+  assert.match(all, /accounts: created 1, exists_same 1, conflict 0, failed 0/);
+  assert.match(all, /password_drift 0: .*does not compare hashes/);
+  assert.match(all, /CLEAN: completed, 0 conflicts, 0 failed/);
+
+  // An email conflict (never overwritten) and a hash conflict (a core that compares hashes): counted by kind.
+  lines.length = 0;
+  const conflicted = coreReceipt({}, { created: 0, exists_same: 0, conflict: 2, failed: 0 }, [
+    { kind: 'account', id: A.plain, code: 'import_conflict' },
+    { kind: 'account', id: A.linked, code: 'password_differs' },
+  ]);
+  assert.equal(await main(['accounts-receipt', '--receipt', put('conflict.json', conflicted)], io), 1);
+  all = lines.join('\n');
+  assert.match(all, /account conflicts 1 \(already linked 0, never linked 1, not in this export 0\)/);
+  assert.match(all, /password_drift 1 \(already linked 1, never linked 0, not in this export 0\)/);
+  assert.match(all, /NOT CLEAN/);
+
+  // Refusals with what to do.
+  lines.length = 0;
+  const refused = coreReceipt({ status: 'refused', refusal: 'cohort_changed', attestation: null }, { created: 0, exists_same: 0, conflict: 0, failed: 0 });
+  assert.equal(await main(['accounts-receipt', '--receipt', put('refused.json', refused)], io), 1);
+  assert.match(lines.join('\n'), /REFUSED: .*NEW --cohort id/);
+
+  // Another file: wrong format, or a different user count.
+  lines.length = 0;
+  assert.equal(await main(['accounts-receipt', '--receipt', put('other.json', { format: 'x' })], io), 1);
+  assert.equal(await main(['accounts-receipt', '--receipt', put('more.json', coreReceipt({ input: { workspaces: 0, users: 3, memberships: 0 } }))], io), 1);
+  all = lines.join('\n');
+  assert.match(all, /not a core account import receipt/);
+  assert.match(all, /DIFFERENT/);
+  assert.equal(await main(['accounts-receipt'], io), 2, '--receipt is required');
+
+  // Two receipts (dry run and real) in one call.
+  lines.length = 0;
+  assert.equal(await main(['accounts-receipt', '--receipt', path.join(dir, 'clean.json'), '--receipt', put('real.json', coreReceipt({ dryRun: false }))], io), 0);
+  assert.equal(lines.filter((l) => l.includes('CLEAN: completed')).length, 2);
+
+  all = lines.join('\n');
+  assert.ok(!all.includes('@') && !/Accountname/.test(all) && !Object.values(A).some((id) => all.includes(id)), 'no email, name or id printed');
 });

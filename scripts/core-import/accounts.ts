@@ -65,6 +65,11 @@ export interface AccountCounts {
   not_linked_exported: number;
   not_linked_skipped: number;
   skipped: Record<SkipReason, number>;
+  /**
+   * The never-linked skipped users by reason (= not_linked_skipped): they have no core account, so after the switch
+   * to Notivelo-ID-only sign-in (AUTH_MODE=oidc) they cannot sign in. A risk to report (counts only).
+   */
+  no_core_account: Record<SkipReason, number>;
 }
 
 /** The core's normalizeIdentifier (core/service/src/webauthn.ts), kept identical. */
@@ -90,8 +95,10 @@ export function buildAccounts(db: Db): { file: AccountFile; counts: AccountCount
   const rows = db
     .prepare('SELECT id, email, name, password_hash, email_verified_at, external_sub FROM users ORDER BY created_at, id')
     .all() as UserRow[];
-  const skipped = Object.fromEntries(SKIP_REASONS.map((r) => [r, 0])) as Record<SkipReason, number>;
-  const counts: AccountCounts = { total: rows.length, exported: 0, with_password: 0, without_password: 0, already_linked: 0, not_linked_exported: 0, not_linked_skipped: 0, skipped };
+  const zero = () => Object.fromEntries(SKIP_REASONS.map((r) => [r, 0])) as Record<SkipReason, number>;
+  const skipped = zero();
+  const noCore = zero();
+  const counts: AccountCounts = { total: rows.length, exported: 0, with_password: 0, without_password: 0, already_linked: 0, not_linked_exported: 0, not_linked_skipped: 0, skipped, no_core_account: noCore };
   const candidates: { row: AccountRow; linked: boolean; notLinked: boolean }[] = [];
   const byEmail = new Map<string, number>();
   for (const u of rows) {
@@ -108,7 +115,10 @@ export function buildAccounts(db: Db): { file: AccountFile; counts: AccountCount
     else if (!hash) why = 'no_password';
     if (why) {
       skipped[why]++;
-      if (!u.external_sub && why !== 'deleted_user_placeholder') counts.not_linked_skipped++;
+      if (!u.external_sub && why !== 'deleted_user_placeholder') {
+        counts.not_linked_skipped++;
+        noCore[why]++;
+      }
       continue;
     }
     byEmail.set(email!, (byEmail.get(email!) ?? 0) + 1);
@@ -130,7 +140,10 @@ export function buildAccounts(db: Db): { file: AccountFile; counts: AccountCount
   for (const c of candidates) {
     if ((byEmail.get(c.row.email) ?? 0) > 1) {
       skipped.duplicate_email++;
-      if (c.notLinked) counts.not_linked_skipped++;
+      if (c.notLinked) {
+        counts.not_linked_skipped++;
+        noCore.duplicate_email++;
+      }
       continue;
     }
     users.push(c.row);
@@ -149,5 +162,14 @@ export function accountCountLines(c: AccountCounts): string[] {
     `users ${c.total}: with password ${c.with_password}, without password ${c.without_password}`,
     `exported ${c.exported} (already linked with sub = id ${c.already_linked}, never linked ${c.not_linked_exported}), skipped ${nSkipped}${sk.length ? `: ${sk.join(', ')}` : ''}`,
     `never linked (external_sub empty): exported ${c.not_linked_exported}, skipped ${c.not_linked_skipped}`,
+    riskLine(c),
   ];
+}
+
+/** Users the top-up leaves without a core account: they cannot sign in once sign-in is Notivelo ID only. */
+function riskLine(c: AccountCounts): string {
+  const by = SKIP_REASONS.filter((r) => c.no_core_account[r]).map((r) => `${r} ${c.no_core_account[r]}`);
+  return by.length
+    ? `RISK after the switch to Notivelo ID sign-in: ${c.not_linked_skipped} user(s) get no core account and cannot sign in (${by.join(', ')})`
+    : 'RISK after the switch to Notivelo ID sign-in: none (every user without a core account is exported)';
 }
