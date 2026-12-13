@@ -557,7 +557,7 @@ struct AppShell: View {
             .overlay(alignment: .bottom) { ToastView() }
             .overlay(alignment: .topLeading) { BddReadout() }
             .modifier(ShellKeys(shell: shell))
-            .task { shell.checkStoreVersion() }
+            .task { if !ShotArgs.storeShots { shell.checkStoreVersion() } }
             .coordinateSpace(name: "shell")
         }
         .environment(shell)
@@ -579,8 +579,11 @@ struct AppShell: View {
                 if LookData.state == "inbox" || CatchUpModel.lookState { shell.inbox.seedLook() }
             } else {
                 shell.inbox.refresh(session, list: false)
-                MentionNotice.check(session, shell)
-                AppBadge.askOnce()
+                // Debug store screenshots (ShotArgs): no mention toast and no notification prompt over the shot.
+                if !ShotArgs.storeShots {
+                    MentionNotice.check(session, shell)
+                    AppBadge.askOnce()
+                }
                 session.registerPush()
                 ErrorReports.shared.flush(session)
             }
@@ -596,7 +599,7 @@ struct AppShell: View {
             guard phase == .active, !session.preview else { return }
             shell.inbox.refresh(session, list: shell.menu == .inbox)
             // Mentions since this device last showed them (the Mac has no push; at most once per 30 s).
-            MentionNotice.check(session, shell)
+            if !ShotArgs.storeShots { MentionNotice.check(session, shell) }
             AppBadge.set(dueToday)
         }
         #if os(iOS)

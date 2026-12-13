@@ -38,11 +38,11 @@ struct ShellRouting: ViewModifier {
             // A link into the app (notivelo://…, or the web address of a page): to its workspace, then the page or list.
             .onChange(of: session.pendingLink, initial: true) { _, link in
                 guard let link, session.phase == .signedIn else { return }
-                if shell.follow(link, session) { session.pendingLink = nil }
+                if shell.follow(link, session) { session.pendingLink = nil; ShotArgs.afterLink(shell, session) }
             }
             .onChange(of: session.tree?.pages.count) {
                 guard let link = session.pendingLink, session.phase == .signedIn else { return }
-                if shell.follow(link, session) { session.pendingLink = nil }
+                if shell.follow(link, session) { session.pendingLink = nil; ShotArgs.afterLink(shell, session) }
             }
             // An invite link opened in the app (NotiveloApp.onOpenURL), kept through sign-up and the email check: its workspace
             // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
