@@ -73,6 +73,8 @@ export interface MockCoreOptions {
   serviceClientId?: string;
   /** GET /v1/memberships?sub= for an unknown sub answers 200 with an empty list (contract §3.2) instead of 404. */
   unknownSubEmpty?: boolean;
+  /** A core without GET /v1/accounts/{sub} (before the v1.13.x patch): it answers 404 for every account. */
+  noAccountsEndpoint?: boolean;
   /**
    * False: the web client may not use client_credentials (core-v1.13, e.g. the staging core: service tokens need
    * private_key_jwt, so only `notivelo-core` gets one). Default true (the legacy service token).
@@ -364,8 +366,9 @@ export async function startMockCore(opts: MockCoreOptions) {
     const m = /^\/v1\/accounts\/([^/]+)$/.exec(url.pathname);
     if (m) {
       const a = accounts.get(decodeURIComponent(m[1]));
-      if (!a) return json(res, 404, { error: 'not_found' });
-      return json(res, 200, { sub: a.sub, status: a.status ?? 'active', email: a.email, email_verified: a.email_verified, verified_by: a.verified_by ?? (a.email_verified ? 'mailbox_proof' : 'imported_unproven'), name: a.name });
+      if (!a || opts.noAccountsEndpoint) return json(res, 404, { error: 'not_found' });
+      // {sub, display_name, status, email, email_verified}; no email when the account has none.
+      return json(res, 200, { sub: a.sub, display_name: a.name, status: a.status ?? 'active', ...(a.email ? { email: a.email } : {}), email_verified: a.email_verified });
     }
     return json(res, 404, { error: 'not_found' });
   }

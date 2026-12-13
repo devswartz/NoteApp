@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.84
+
+### Changed
+- AI connector: clearer message when a Notivelo account isn't set up yet; ready for the core's account lookup.
+
 ## v1.5.83
 
 ### Changed
