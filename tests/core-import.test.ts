@@ -662,3 +662,45 @@ test('CLI export-accounts: 0600, never overwrites, prints counts only (no email,
   assert.ok(!/Accountname/.test(all), 'no name printed');
   assert.ok(!Object.values(A).some((id) => all.includes(id)), 'no user id printed');
 });
+
+test('CLI argument parsing: every subcommand reads its documented options (load-mapping --plan/--receipt, summary with one and two --receipt, import --dry-run-receipt, restore-mapping --backup, diff --out)', async () => {
+  const lines: string[] = [];
+  const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), openDb: () => ({ db, driver: 'test', close: () => {} }), env: {} };
+  const dir = path.join(tmp, 'cli-args');
+  const planFile = path.join(dir, 'plan.json');
+  const receipts = path.join(dir, 'receipts');
+  const backupDir = path.join(dir, 'backups');
+  const tokenFile = path.join(tmp, 'args-token');
+  fs.writeFileSync(tokenFile, 'op-token\n');
+  freshCore();
+  assert.equal(await main(['export', '--out', planFile, ...resolved.team.flatMap((t) => ['--team', t])], io), 0);
+  assert.equal(await main(['import', '--plan', planFile, '--receipts', receipts, '--dry-run', '--core-url', api, '--token-file', tokenFile], io), 0);
+  const dryFile = path.join(receipts, fs.readdirSync(receipts).find((f) => f.startsWith('receipt-dry-run-'))!);
+  assert.equal(await main(['import', '--plan', planFile, '--receipts', receipts, '--dry-run-receipt', dryFile, '--core-url', api, '--token-file', tokenFile], io), 0);
+  const realFile = path.join(receipts, fs.readdirSync(receipts).find((f) => f.startsWith('receipt-real-'))!);
+
+  // summary: one --receipt, and two.
+  assert.equal(await main(['summary', '--plan', planFile, '--receipt', dryFile], io), 0);
+  assert.equal(await main(['summary', '--plan', planFile, '--receipt', dryFile, '--receipt', realFile], io), 0);
+  assert.ok(!lines.some((l) => /is required|needs a value|unexpected argument/.test(l)), lines.join('\n'));
+
+  // load-mapping: --plan, --receipt (a single file) and --backup-dir; the missing ones are still refused (exit 2).
+  const code = await main(['load-mapping', '--plan', planFile, '--receipt', realFile, '--backup-dir', backupDir], io);
+  assert.ok(code === 0 || code === 1, `load-mapping exit ${code}: ${lines.join('\n')}`);
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--backup-dir', backupDir], io), 2, '--receipt is required');
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', realFile], io), 2, '--backup-dir is required');
+
+  // restore-mapping --backup, then load-mapping again to leave the mapping as it was.
+  const backup = path.join(backupDir, fs.readdirSync(backupDir).find((f) => f.endsWith('.json'))!);
+  assert.equal(await main(['restore-mapping', '--backup', backup], io), 0);
+  assert.equal(await main(['restore-mapping'], io), 2, '--backup is required');
+  const again = await main(['load-mapping', '--plan', planFile, '--receipt', realFile, '--backup-dir', backupDir], io);
+  assert.ok(again === 0 || again === 1);
+
+  // diff --out writes the report.
+  const report = path.join(dir, 'diff.json');
+  const d = await main(['diff', '--out', report, '--core-url', api, '--token-file', tokenFile], io);
+  assert.ok(d === 0 || d === 1, `diff exit ${d}`);
+  assert.ok(fs.existsSync(report));
+  assert.ok(!lines.some((l) => /is required|needs a value|unexpected argument/.test(l) && !/--receipt|--backup/.test(l)), 'only the deliberate refusals appear');
+});
