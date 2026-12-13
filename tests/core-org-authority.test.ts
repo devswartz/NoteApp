@@ -212,7 +212,8 @@ test('cutover: snapshot, rebuild check (counts only), rebuild; then core mode li
   const list = await app.call('GET', `/workspaces/${W}/members`, alice.token);
   assert.equal(list.status, 200);
   const dana = list.data.members.find((m: { coreOnly?: boolean }) => m.coreOnly);
-  const { sub: danaSub, membershipVersion: danaVersion, ...danaRest } = dana;
+  const { sub: danaSub, membershipVersion: danaVersion, displayName: danaDisplay, ...danaRest } = dana;
+  assert.equal(danaDisplay, 'Dana D');
   assert.deepEqual(danaRest, { id: null, email: null, name: 'Dana D', color: '#9ca3af', role: 'member', coreOnly: true });
   assert.equal(danaSub, DANA, 'core-only members carry their sub (N3: member routes take sub:<sub>)');
   assert.equal(typeof danaVersion, 'number');
@@ -236,7 +237,7 @@ test('core: role changes, org rename, removal via webhooks; point lookup on a st
   // N3: membership writes go to the core with the web session's user token; a password/native token can't.
   const noSession = await app.call('PATCH', `/workspaces/${W}/members/${bob.user.id}`, carol.token, { role: 'member' });
   assert.equal(noSession.status, 409);
-  assert.equal(noSession.data.code, 'core_session_required');
+  assert.equal(noSession.data.code, 'manage_at_core', 'native/password sessions manage at the core (ADR-081)');
   // org.updated → GET /v1/orgs/{id} → the name becomes the workspace name.
   const o = core.directory.upsertOrg({ id: W, name: 'Beta' });
   assert.equal(await hook({ type: 'org.updated', subject: W, org: W, data: { org_version: o.version, fields: ['name'] } }), 202);

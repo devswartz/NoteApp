@@ -229,6 +229,8 @@ export interface CoreOnlyMember {
   color: string;
   role: Role;
   coreOnly: true;
+  /** The core's display name (null when the account has none; `name` then says "Member"). */
+  displayName?: string | null;
   /** The core account; member routes take `sub:<sub>` in place of a user id for these members. */
   sub?: string;
   membershipVersion?: number | null;

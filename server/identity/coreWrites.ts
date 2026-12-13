@@ -115,11 +115,12 @@ const hashOf = (w: CoreWrite) => crypto.createHash('sha256').update(`${w.method}
 /** A request without a web session (a native or password token) has no user-bound core token on the server. */
 export function requireWebSession(req: Request): string {
   const sid = req.identity?.kind === 'bff' ? req.identity.bffSessionId : undefined;
+  // Native apps (ADR-081) switch to the core directly on this code; older builds show the sentence.
   if (!sid)
     throw new HttpError(
       409,
-      'Membership changes for this workspace are made in the web app or in the latest version of the Notivelo app, which change them at your organisation directly.',
-      'core_session_required',
+      'Members and invitations of this workspace are now managed by your organisation’s sign-in service. Update the Notivelo app, or make this change in the web app.',
+      'manage_at_core',
     );
   return sid;
 }
@@ -138,7 +139,7 @@ export async function coreWrite(w: CoreWrite): Promise<CoreWriteResult> {
     if (w.token === 'service') r = await coreApiRequest(w.method, w.path, { body: w.body, headers });
     else {
       const sid = w.sessionId;
-      if (!sid) throw new HttpError(409, 'Membership changes need a web session.', 'core_session_required');
+      if (!sid) throw new HttpError(409, 'Members and invitations of this workspace are now managed by your organisation’s sign-in service. Update the Notivelo app, or make this change in the web app.', 'manage_at_core');
       const send = async () => coreApiRequestWithToken(w.method, w.path, await coreUserToken(sid), { body: w.body, headers });
       r = await send();
       if (r.status === 401) {

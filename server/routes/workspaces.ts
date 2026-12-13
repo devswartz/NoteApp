@@ -174,7 +174,7 @@ workspaceRoutes.get(
       // Core authority (Q13): core members who never signed in to Notivelo, by display name; id and email null.
       if (workspaceAuthority() === 'core' && map)
         for (const c of await authorityRepo.coreOnlyMembers(db, map.org_id))
-          (members as unknown as CoreOnlyMember[]).push({ id: null, email: null, name: c.display_name || 'Member', color: '#9ca3af', role: roleFromCore(c.org_role), coreOnly: true, sub: c.sub, membershipVersion: c.membership_version === null ? null : Number(c.membership_version) });
+          (members as unknown as CoreOnlyMember[]).push({ id: null, email: null, name: c.display_name || 'Member', displayName: c.display_name ?? null, color: '#9ca3af', role: roleFromCore(c.org_role), coreOnly: true, sub: c.sub, membershipVersion: c.membership_version === null ? null : Number(c.membership_version) });
       return { members, invites, role, map: map ? { orgId: map.org_id, kind: map.kind === 'personal' ? 'personal' : 'team' } : null };
     }).then(async ({ members, invites, role, map }) => {
       // Core-first writes: pending invitations live at the core (owners and admins; read through, not cached).

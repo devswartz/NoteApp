@@ -102,17 +102,23 @@ test('local: sign-in asks only for the app API; a session from now on has no cor
   // Early Bird signs in before core writes are on: this session later needs a re-authorisation.
   earlyB = await webLogin(early.email);
   const cfg = await app.call('GET', '/auth/config');
+  assert.equal(cfg.data.membershipAuthority, 'local');
   assert.equal(cfg.data.workspaceAuthority, 'local');
   assert.equal(cfg.data.coreApiUrl, null);
   assert.equal(cfg.data.coreWrites, false);
+  assert.equal(cfg.data.oidc.coreApi, core.coreApi, 'the /v1 resource for native apps');
 });
 let earlyB: Browser;
 
 test('core: capabilities, both resources at sign-in, and a new user gets the personal workspace with id = personal org id', async () => {
   assert.equal((await setMode('core')).status, 200);
   const cfg = await app.call('GET', '/auth/config');
+  assert.equal(cfg.data.membershipAuthority, 'core');
   assert.equal(cfg.data.workspaceAuthority, 'core');
   assert.equal(cfg.data.coreApiUrl, core.coreApi);
+  assert.equal(cfg.data.oidc.coreApi, core.coreApi);
+  const wk = await (await fetch(`${app.origin}/.well-known/notivelo-auth`)).json();
+  assert.equal(wk.membershipAuthority, 'core');
   assert.equal(cfg.data.coreWrites, true);
   const u = await authorizeUrl(browserFor());
   assert.deepEqual(u.searchParams.getAll('resource'), [core.audience, core.coreApi]);
@@ -297,13 +303,16 @@ test('a core-only member (no Notivelo account) is listed by display name and add
   const list = await cookieCall(miaB, 'GET', `/workspaces/${TEAM}/members`);
   const d = list.data.members.find((m: { sub?: string }) => m.sub === dana);
   assert.equal(d.name, 'Dana D');
+  assert.equal(d.displayName, 'Dana D');
+  assert.equal(d.coreOnly, true);
   assert.equal(d.id, null);
+  assert.equal(typeof d.membershipVersion, 'number');
   const r = await cookieCall(miaB, 'PATCH', `/workspaces/${TEAM}/members/sub:${dana}`, { role: 'viewer' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(dirMember(TEAM, dana)?.org_role, 'guest');
 });
 
-test('legacy invite links answer 410 "check your email"; a native token write answers 409 core_session_required', async () => {
+test('legacy invite links answer 410 "check your email"; native token writes answer 409 manage_at_core', async () => {
   const { upsertInvite } = await import('../server/workspaces.ts');
   const token = await upsertInvite(TEAM, `old-${crypto.randomUUID().slice(0, 6)}@example.com`, 'member', userOf(mia.sub)!);
   const info = await app.call('GET', `/invites/${token}`);
@@ -312,8 +321,13 @@ test('legacy invite links answer 410 "check your email"; a native token write an
   const native = core.accessToken(mia);
   const r = await app.call('PATCH', `/workspaces/${TEAM}`, native, { name: 'From native' });
   assert.equal(r.status, 409);
-  assert.equal(r.data.code, 'core_session_required');
-  assert.match(r.data.error, /web app|latest version/);
+  assert.equal(r.data.code, 'manage_at_core');
+  assert.match(r.data.error, /web app/);
+  const inv = await app.call('POST', `/workspaces/${TEAM}/members`, native, { email: 'x@example.com', role: 'member' });
+  assert.equal(inv.data.code, 'manage_at_core');
+  const role = await app.call('PATCH', `/workspaces/${TEAM}/members/${userOf(mia.sub)}`, native, { role: 'member' });
+  assert.equal(role.data.code, 'manage_at_core');
+  assert.equal(core.directory.orgs.get(TEAM)!.name !== 'From native', true);
 });
 
 test('a session from before core writes: invalid_target → 401 reauth_required → silent re-authorisation, then the write works', async () => {
@@ -413,4 +427,5 @@ test('rollback drill core → shadow → local: local tables are current; shadow
   assert.equal(core.directory.state.writes.length, n + 1);
   const cfg = await app.call('GET', '/auth/config');
   assert.equal(cfg.data.workspaceAuthority, 'local');
+  assert.equal(cfg.data.membershipAuthority, 'local');
 });

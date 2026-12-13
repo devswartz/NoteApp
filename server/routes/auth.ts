@@ -260,9 +260,9 @@ publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
-    // Workspace authority (docs/design/core-org-authority.md): workspaceAuthority, coreApiUrl, coreWrites. Absent on a
-    // local-only install (AUTH_MODE=local), which is always `local`.
-    ...(authMode() !== 'local' ? authorityCapabilities() : {}),
+    // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
+    // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.
+    ...(authMode() !== 'local' ? authorityCapabilities() : { membershipAuthority: 'local' as const }),
     /** Only with the core on (AUTH_MODE oidc/both): false = hide the password form, sign-up and reset. Absent in local mode. */
     ...(authMode() !== 'local' ? { localPasswords: localEnabled() } : {}),
     signupMode: signupMode(),

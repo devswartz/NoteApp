@@ -169,7 +169,8 @@ and their auto-accept at sign-up are off while writes go to the core; single-pag
   not revoked). Back on the page the members panel says "please make that change once more".
 - A `401 invalid_token` from `/v1` gets one fresh core token and one retry, then `reauth_required`.
 - Native and password tokens have no user-bound core token on the server: a membership write from them answers
-  `409 core_session_required` ("…made in the web app or the latest Notivelo app"). Native apps write at the core
+  `409 {"code":"manage_at_core","error":"<a full sentence>"}` (the native contract: the apps switch to the core directly
+  on this code, older builds show the sentence). Native apps write at the core
   themselves (ADR-081, Q8); there is **no** `manage_on_web`.
 
 ### Routes (`server/routes/workspacesCore.ts`; dispatched first thing in `server/routes/workspaces.ts`)
@@ -235,6 +236,10 @@ so it is never re-created.
 | `GET /workspaces` (each workspace, when mapped) | `orgId`, `orgVersion` (number or null), `kind` (`team`\|`personal`) | the core org behind the workspace; `orgVersion` for `If-Match` on a rename |
 | `GET /workspaces/:id/members` (each member) | `sub` (string or null), `membershipVersion` (number or null) | the core account and the membership version for `If-Match`; core-only members also carry them |
 | `GET /workspaces/:id/members` (top level, when mapped) | `orgId`, `kind`, `coreWrites`, `invitesUnavailable?` | |
+| `GET /api/auth/config` (always) and `GET /.well-known/notivelo-auth` (when OIDC is on) | **`membershipAuthority`** (`core` when `WORKSPACE_AUTHORITY=core`, or `shadow` with `CORE_WRITES=1`; else `local`) | the native contract (ADR-081): `core` = manage members, invitations and renames at the core with the app's own user token |
+| `GET /api/auth/config` → `oidc` | **`oidc.coreApi`** | the core /v1 resource URI (`CORE_API_URL`), the second `resource` of the native sign-in |
+| membership, invite and rename routes without a web (BFF) session in core-writes mode | `409 {"code":"manage_at_core","error":…}` | the app switches to the core; delete answers the same code with `url` |
+| core-only members in `GET /workspaces/:id/members` | `id: null`, `email: null`, `sub`, `name` (display name or "Member"), `displayName` (or null), `membershipVersion`, `coreOnly: true` | shown as "No Notivelo account yet" (web and native alike) |
 | `GET /api/auth/config` (when AUTH_MODE is not `local`) and `GET /.well-known/notivelo-auth` (when OIDC is on) | `workspaceAuthority` (`local`\|`shadow`\|`core`), `coreApiUrl` (the core `/v1` resource, null in `local`), `coreWrites` (bool) | the capability: with `core`, manage memberships at `coreApiUrl` with the app's own user token. Absent on a local-only install (= `local`) |
 
 A native write at the core reaches the server through the webhook inbox and the sweep like any other core change.
@@ -331,7 +336,7 @@ Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs
   user, every write route against the mock core (create with replayed Idempotency-Key, rename with If-Match, delete
   `manage_at_core`, invite/resend/revoke with `core_invite_grants`, accept-pending at the invitee's sign-in, role with
   Q7, 412 (reload / already done), 503 with `Retry-After` and nothing local, transfer, leave, remove, `last_owner`,
-  core-only members as `sub:<sub>`), legacy invite links `410`, native tokens `409 core_session_required`, a session from
+  core-only members as `sub:<sub>`), legacy invite links `410`, native tokens `409 manage_at_cored`, a session from
   before core writes (`invalid_target` → `reauth_required` → silent re-authorisation → the write works), single-flight
   refreshes (both tokens due at once, concurrent calls, the grant survives), the `org.closed` retention job, and the
   rollback drill core → shadow (+ `CORE_WRITES`) → local.

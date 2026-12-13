@@ -442,7 +442,14 @@ export function notiveloAuthWellKnown(req: Request, res: Response) {
 export function authorityCapabilities() {
   const mode = workspaceAuthority();
   const s = oidcSettings();
-  return { workspaceAuthority: mode, coreApiUrl: mode !== 'local' && s?.coreApiEnabled ? s.coreApi : null, coreWrites: coreWritesActive() };
+  const writes = coreWritesActive();
+  return {
+    /** The native contract (ADR-081): "core" = manage memberships at oidc.coreApi with the app's own user token. */
+    membershipAuthority: writes ? ('core' as const) : ('local' as const),
+    workspaceAuthority: mode,
+    coreApiUrl: mode !== 'local' && s?.coreApiEnabled ? s.coreApi : null,
+    coreWrites: writes,
+  };
 }
 
 /** What /api/auth/config adds: the sign-in button for the core, and whether passwords still work. */
@@ -461,6 +468,8 @@ export function oidcPublicConfig(req: Request) {
       clients: s.nativeClients,
       scopes: s.scopes,
       audience: s.audience,
+      /** The core /v1 resource (CORE_API_URL): native apps ask for it as a second `resource` (ADR-081). */
+      ...(s.coreApiEnabled && s.coreApi ? { coreApi: s.coreApi } : {}),
       origin: originFor(req),
     },
   };
