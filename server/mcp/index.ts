@@ -572,7 +572,8 @@ mcpRoutes.use(async (req, res, next) => {
   }
   if (isRefusal(result)) {
     // A valid core sign-in without a Notivelo account linked to it (core-v1.12 design §5 N1-pre).
-    const msg = `No ${APP_NAME} account is linked to the account you signed in with. Open ${APP_NAME} and sign in once with that account, then connect again.`;
+    // The core can't give us this account's email (no /v1/accounts answer, or no verified email): open the app once.
+    const msg = `Open ${APP_NAME} once at ${originFor(req)} and sign in with your ${APP_NAME} account to finish setting up, then connect again.`;
     res.setHeader('WWW-Authenticate', buildWwwAuthenticate(originFor(req), { error: 'invalid_token', description: msg }));
     return rpcError(res, 401, msg);
   }

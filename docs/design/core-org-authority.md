@@ -286,7 +286,7 @@ A native write at the core reaches the server through the webhook inbox and the 
 | Key id | `CORE_SERVICE_KEY_ID`, default `notivelo-core-2026-12` | the `kid` registered in the core's `appKeys` |
 | Client id | `CORE_SERVICE_KEY_CLIENT_ID`, default `notivelo-core` | |
 | Service auth switch | `CORE_SERVICE_AUTH`: unset/`auto` (key in shadow/core, legacy web-client token in local) or `private_key_jwt` (key in every mode) | with `private_key_jwt` and `CORE_API_URL` on, an unreadable key refuses start-up in production |
-| Scopes | `CORE_SERVICE_SCOPES` (default `core:orgs.read core:members.read`), `CORE_ORGS_WRITE=1` adds `core:orgs.write` | ask for write only once UPB granted it |
+| Scopes | `CORE_SERVICE_SCOPES` (default `core:orgs.read core:members.read`), `CORE_ORGS_WRITE=1` adds `core:orgs.write` | ask for write only once UPB granted it. For `GET /v1/accounts/{sub}` (core patch v1.13.x; returns `{sub, display_name, status, email, email_verified}`, email only with `core:members.email`; 404 without a membership or grant) **add `core:accounts.read` to `CORE_SERVICE_SCOPES` after UPB grants it**; not in the default, as an ungranted scope fails the whole token request with `invalid_scope` |
 | Webhook secret | `CORE_WEBHOOK_SECRET_FILE`, default `/etc/notivelo/core_webhook_secret`; also read: the same path + `.next` and + `_previous` | 64 lower-case hex characters, uid 1000, mode 0600; re-read within 5 s. `CORE_WEBHOOK_SECRET` (env) still accepted (legacy) |
 | Webhook URL (at the core) | `https://<app origin>/api/core/webhooks` | |
 | Tuning | `CORE_SWEEP_INTERVAL_MS` (15 min), `CORE_MEMBERSHIP_TTL_S` (60 s / 300 s) | optional |

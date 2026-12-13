@@ -487,7 +487,7 @@ export async function fetchMemberships(sub: string): Promise<{ asOf: string | nu
         org: r.org,
         org_kind: typeof r.org_kind === 'string' ? r.org_kind : 'team',
         org_name: typeof r.org_name === 'string' ? r.org_name : null,
-        status: typeof r.status === 'string' ? r.status : 'active',
+        status: typeof r.status === 'string' ? r.status : '',
         org_role: typeof r.org_role === 'string' ? r.org_role : 'member',
         roles: Array.isArray(r.roles) ? r.roles.filter((x): x is string => typeof x === 'string') : [],
         membership_version: Number.isFinite(Number(r.membership_version)) ? Number(r.membership_version) : 0,
@@ -525,7 +525,11 @@ export async function fetchEntitlements(orgs: string[]): Promise<CoreEntitlement
   return out;
 }
 
-/** GET /v1/accounts/{sub}: email and name for an unknown sub (access tokens carry neither). Null on 404. */
+/**
+ * GET /v1/accounts/{sub} (core patch v1.13.x; service scope core:accounts.read, email only with core:members.email):
+ * {sub, display_name, status, email, email_verified} for an unknown sub (access tokens carry neither). Null on 404:
+ * an older core without the endpoint, or an account with no membership in an installed org and no grant to the app.
+ */
 export interface CoreAccount {
   sub: string;
   status: string;
@@ -545,7 +549,7 @@ export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
       email: typeof r.email === 'string' ? r.email : null,
       email_verified: r.email_verified === true,
       verified_by: typeof r.verified_by === 'string' ? r.verified_by : null,
-      name: typeof r.name === 'string' ? r.name : null,
+      name: typeof r.display_name === 'string' ? r.display_name : typeof r.name === 'string' ? r.name : null,
     };
   } catch (err) {
     if (err instanceof CoreError && err.status === 404) return null;

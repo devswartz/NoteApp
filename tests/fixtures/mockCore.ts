@@ -73,6 +73,8 @@ export interface MockCoreOptions {
   serviceClientId?: string;
   /** GET /v1/memberships?sub= for an unknown sub answers 200 with an empty list (contract §3.2) instead of 404. */
   unknownSubEmpty?: boolean;
+  /** A core without GET /v1/accounts/{sub} (before the v1.13.x patch): it answers 404 for every account. */
+  noAccountsEndpoint?: boolean;
   /**
    * False: the web client may not use client_credentials (core-v1.13, e.g. the staging core: service tokens need
    * private_key_jwt, so only `notivelo-core` gets one). Default true (the legacy service token).

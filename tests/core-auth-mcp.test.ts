@@ -224,8 +224,8 @@ test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp 
   await app.signUp('Una', unverified.email);
   const notLinked = await mcp(core.mcpAccessToken(unverified), { jsonrpc: '2.0', id: 8, method: 'tools/list' });
   assert.equal(notLinked.status, 401);
-  assert.match((await notLinked.json()).error.message, /No .+ account is linked to the account you signed in with/, 'a clear error, not a bare invalid_token');
-  assert.match(notLinked.headers.get('www-authenticate') ?? '', /error="invalid_token", error_description="No /);
+  assert.match((await notLinked.json()).error.message, /^Open .+ once at http:\/\/localhost:5173 and sign in with your .+ account to finish setting up, then connect again\.$/, 'a clear error, not a bare invalid_token');
+  assert.match(notLinked.headers.get('www-authenticate') ?? '', /error="invalid_token", error_description="Open /);
 
   // In oidc mode the metadata lists only the core, and the core's tokens still work.
   process.env.AUTH_MODE = 'oidc';

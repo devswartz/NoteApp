@@ -67,7 +67,7 @@ test('local, default switch: the legacy web-client token is refused, so a core-o
   const calls = core.apiCalls.length;
   const r = await listTools(core.mcpAccessToken(acct));
   assert.equal(r.status, 401);
-  assert.match((await r.json()).error.message, /No .+ account is linked/);
+  assert.match((await r.json()).error.message, /^Open .+ once at .+ to finish setting up, then connect again\./);
   assert.equal(core.apiCalls.length, calls, 'no /v1 call got through: the token request was refused');
 });
 
