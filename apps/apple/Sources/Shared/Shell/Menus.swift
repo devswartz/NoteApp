@@ -464,12 +464,11 @@ struct MenuLayer: View {
                 if !collapsed {
                     ForEach(group.notebooks, id: \.id) { nb in
                         Button {
-                            shell.menu = nil
-                            if phone {
-                                shell.notebookId = nb.id
-                            } else {
-                                shell.openNotebook(nb.id, session, phone: false)
-                            }
+                            // Open it as the desktop does (its last or first page, else its own screen). Only setting
+                            // `notebookId` (the phone did) changed nothing while a page or section was open, as the
+                            // drawer's notebook follows the route, and since Notes reopens the last page (place memory) one
+                            // nearly always is: the pick didn't take (iPhone, 1.99.6xx).
+                            shell.openNotebook(nb.id, session, phone: phone)
                         } label: {
                             HStack(spacing: 10) {
                                 LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
