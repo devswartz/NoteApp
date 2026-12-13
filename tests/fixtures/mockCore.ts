@@ -24,6 +24,7 @@ import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
 import Provider from 'oidc-provider';
+import { createDirectory } from './mockCoreDirectory.ts';
 
 export interface MockMembership {
   org: string;
@@ -63,6 +64,15 @@ export interface MockCoreOptions {
   webClientId?: string;
   webClientSecret?: string;
   nativeClientId?: string;
+  /**
+   * The public JWK of Notivelo's `notivelo-core` service client (private_key_jwt, ES256; core-service-tokens contract).
+   * When given, the client is registered with client_credentials for the /v1 resource and the scopes
+   * core:orgs.read core:members.read core:orgs.write.
+   */
+  serviceJwk?: Record<string, unknown>;
+  serviceClientId?: string;
+  /** GET /v1/memberships?sub= for an unknown sub answers 200 with an empty list (contract §3.2) instead of 404. */
+  unknownSubEmpty?: boolean;
 }
 
 export const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
@@ -128,6 +138,20 @@ export async function startMockCore(opts: MockCoreOptions) {
         backchannel_logout_uri: `${opts.appOrigin}/api/auth/oidc/backchannel-logout`,
         backchannel_logout_session_required: true,
       },
+      ...(opts.serviceJwk
+        ? [
+            {
+              // The org directory's service client (contract v0.4.1 §1): private_key_jwt, client_credentials only.
+              client_id: opts.serviceClientId ?? 'notivelo-core',
+              token_endpoint_auth_method: 'private_key_jwt',
+              token_endpoint_auth_signing_alg: 'ES256',
+              jwks: { keys: [opts.serviceJwk] },
+              grant_types: ['client_credentials'],
+              response_types: [],
+              redirect_uris: [],
+            },
+          ]
+        : []),
       {
         // 9. The native public client.
         client_id: nativeClientId,
@@ -191,6 +215,8 @@ export async function startMockCore(opts: MockCoreOptions) {
           if (resource === mcpResource) return { scope: MCP_SCOPES.join(' '), audience: mcpResource, accessTokenTTL: ttl.mcp, ...jwtFormat };
           // The core's own app API, for our service client (client_credentials).
           if (resource === coreApi && client.clientId === webClientId) return { scope: 'apps:read', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
+          if (resource === coreApi && client.clientId === (opts.serviceClientId ?? 'notivelo-core'))
+            return { scope: 'core:orgs.read core:members.read core:orgs.write', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           throw new Provider.errors.InvalidTarget();
         },
       },
@@ -270,19 +296,37 @@ export async function startMockCore(opts: MockCoreOptions) {
 
   const json = (res: http.ServerResponse, status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 
+  /** The orgs/memberships API (contract v0.4.1; tests/fixtures/mockCoreDirectory.ts). */
+  const directory = createDirectory();
+  /** Answer the next N /v1 calls with 401 (tests of the one-refresh-then-fail-closed rule). */
+  const fail401 = { next: 0 };
+
   /** 2. The core's app API (contract §5), behind a client_credentials token for aud <issuer>/v1. */
-  function coreApiHandler(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+  async function coreApiHandler(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const auth = req.headers.authorization ?? '';
+    let claims: Record<string, unknown>;
     try {
-      jwt.verify(auth.slice(7), publicKey, { algorithms: ['ES256'], issuer, audience: coreApi });
+      claims = jwt.verify(auth.slice(7), publicKey, { algorithms: ['ES256'], issuer, audience: coreApi }) as Record<string, unknown>;
     } catch {
       return json(res, 401, { error: 'invalid_token' });
     }
-    apiCalls.push(`${url.pathname}${url.search}`);
+    if (fail401.next > 0) {
+      fail401.next--;
+      return json(res, 401, { error: 'invalid_token' });
+    }
+    apiCalls.push(`${req.method} ${url.pathname}${url.search}`.replace(/^GET /, ''));
+    const clientId = String(claims.client_id ?? '');
+    const sub = String(claims.sub ?? '');
+    const caller = { clientId, sub, scopes: String(claims.scope ?? '').split(/\s+/).filter(Boolean), user: !!sub && sub !== clientId && String(claims.scope ?? '').split(' ').includes('core:orgs.manage') };
+    if (await directory.handle(req, res, url, caller)) return;
     if (url.pathname === '/v1/memberships') {
-      const a = accounts.get(url.searchParams.get('sub') ?? '');
-      if (!a) return json(res, 404, { error: 'not_found' });
-      const memberships = (a.memberships ?? []).map((m) => ({
+      const subQ = url.searchParams.get('sub') ?? '';
+      const a = accounts.get(subQ);
+      if (!a) {
+        if (opts.unknownSubEmpty || directory.hasSub(subQ)) return json(res, 200, { sub: subQ, as_of: new Date().toISOString(), memberships: directory.membershipsOf(subQ) });
+        return json(res, 404, { error: 'not_found' });
+      }
+      const memberships = [...(a.memberships ?? []).map((m) => ({
           org: m.org,
           org_kind: m.org_kind ?? 'team',
           org_name: m.org_name ?? null,
@@ -291,7 +335,7 @@ export async function startMockCore(opts: MockCoreOptions) {
           roles: m.roles ?? ['notivelo.editor'],
           membership_version: m.membership_version ?? 1,
           app_installation: m.app_installation ?? 'enabled',
-        }));
+        })), ...directory.membershipsOf(a.sub)];
       return json(res, 200, { sub: a.sub, as_of: new Date().toISOString(), memberships });
     }
     if (url.pathname === '/v1/entitlements') {
@@ -315,7 +359,10 @@ export async function startMockCore(opts: MockCoreOptions) {
       autoInteraction(req, res).catch((e) => res.writeHead(500).end(String(e)));
       return;
     }
-    if (url.pathname.startsWith('/v1/')) return coreApiHandler(req, res, url);
+    if (url.pathname.startsWith('/v1/')) {
+      coreApiHandler(req, res, url).catch((e) => res.writeHead(500).end(String(e)));
+      return;
+    }
     if (url.pathname === '/token' && req.method === 'POST') tokenCalls.count++;
     handler(req, res);
   });
@@ -342,6 +389,11 @@ export async function startMockCore(opts: MockCoreOptions) {
     const version = e.version ?? (entitlements.get(org)?.version ?? 0) + 1;
     entitlements.set(org, { plan: e.plan, values: e.values, version });
     return version;
+  }
+
+  /** A user-bound /v1 token (ADR-080 option A: sub = the account, client_id = the web client, scope core:orgs.manage). */
+  function userCoreToken(sub: string) {
+    return sign({ sub, aud: coreApi, client_id: webClientId, scope: 'core:orgs.manage' }, { typ: 'at+jwt', expiresIn: 300 });
   }
 
   /** Sign a token as the core would (logout tokens, forged-claims tests). */
@@ -441,6 +493,9 @@ export async function startMockCore(opts: MockCoreOptions) {
     webhookEvent,
     sendWebhook,
     addCimdDocument,
+    directory,
+    fail401,
+    userCoreToken,
     close,
   };
 }
