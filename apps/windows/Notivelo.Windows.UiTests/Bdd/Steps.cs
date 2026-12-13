@@ -376,14 +376,22 @@ public static class Steps
             var before = Width(app, a[0]);
             var grip = app.Find(ResizerId(a[0]));
             var start = BddApp.Center(grip);
-            var dx = (int)Math.Round(by * app.Scale);
+            var s = app.Scale;
             Mouse.MoveTo(start);
             Mouse.Down(MouseButton.Left);
             try
             {
-                var steps = Math.Max(1, Math.Abs(dx) / 8);
-                for (var i = 1; i <= steps; i++) Mouse.MoveTo(new Point(start.X + dx * i / steps, start.Y));
-                BddApp.Until(() => Width(app, a[0]) != before, "the " + a[0] + " to follow the drag", ms: 3000);
+                // in steps of 10, each one waited for: the panel follows the pointer (a burst of moves straight after the press can arrive before the grip has the pointer)
+                var steps = Math.Max(1, Math.Abs(by) / 10);
+                for (var i = 1; i <= steps; i++)
+                {
+                    var want = before + (double)by * i / steps;
+                    var x = start.X + (int)Math.Round(by * s * i / steps);
+                    var nudge = 0;
+                    // each check moves the pointer there again (a 1 px nudge, so the app sees a move), in case the last move came too early
+                    BddApp.Until(() => { nudge ^= 1; Mouse.MoveTo(new Point(x, start.Y + nudge)); return Math.Abs(Width(app, a[0]) - want) <= 1.5; },
+                        $"the {a[0]} to follow the drag to {want}", () => "width " + Width(app, a[0]), 3000);
+                }
             }
             finally { Mouse.Up(MouseButton.Left); }
         },

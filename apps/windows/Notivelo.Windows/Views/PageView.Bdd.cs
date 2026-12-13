@@ -14,7 +14,7 @@ internal sealed partial class PageView
         if (page is null) return "title=;boxes=0;bullets=0;numbered=0;tables=0;images=0;tasks=0;printouts=0;ink=0;saved=1;scrollY=0;caret=none;caretTask=none;locked=0";
         int bullets = 0, numbered = 0, tables = 0, images = 0, tasks = 0;
         string caret = "none", caretTask = "none";
-        foreach (var (field, v) in _views)
+        foreach (var v in _views.Values)
         {
             foreach (var l in v.BddLines)
             {
@@ -26,10 +26,16 @@ internal sealed partial class PageView
                 }
             }
             tables += v.BddTables;
-            var boxId = field.StartsWith("box:") ? field[4..] : field;
-            if (v.BddCaret is { } c) caret = $"{boxId}:{c.Line + 1}:{c.Col}";
-            if (v.BddTitleCaret is { } tc) caretTask = $"{tc.TaskId}:{tc.Offset}";
         }
+        // the caret: the box with the keyboard (BoxTextView.Focused), or a task title being edited in place (the focused element is its field)
+        if (BoxTextView.Focused is { BoxId: { } fb } fv && fv.PageId == PageId && fv.BddCaret is { } c) caret = $"{fb}:{c.Line + 1}:{c.Col}";
+        try
+        {
+            if (XamlRoot is { } xr && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xr) is Microsoft.UI.Xaml.Controls.TextBox tb
+                && Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(tb) is { } tid && tid.StartsWith("task-line-title-"))
+                caretTask = $"{tid["task-line-title-".Length..]}:{tb.SelectionStart}";
+        }
+        catch (Exception) { }
         var printouts = _source.PrintoutsOf(page.Id).Select(p => p.Set).Distinct().Count();
         var ink = _source.InkOf(page.Id).Count;
         var saved = ShownSave == SaveState.Saved && _source.PendingChanges == 0 ? 1 : 0;
