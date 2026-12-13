@@ -20,6 +20,34 @@
   <data name="android_tasks_shareIn" xml:space="preserve"><value>Share in {0}</value></data>
   <data name="appearance_pagesPanel" xml:space="preserve"><value>Show pages in a separate panel</value></data>
   <data name="appearance_pagesPanelDetail" xml:space="preserve"><value>Lists a section’s pages in their own panel next to the sections, when the window is wide enough. Off: pages appear under each section.</value></data>
+  <data name="apple_tasks_bulk_notChanged" xml:space="preserve"><value>{0} not changed</value></data>
+  <data name="apple_tasks_bulk_tagMissing" xml:space="preserve"><value>{0} skipped: no tag named {1} in their workspace</value></data>
+  <data name="apple_tasks_calendar_dropHint" xml:space="preserve"><value>Drop a task here to clear its date.</value></data>
+  <data name="apple_tasks_calendar_goToday" xml:space="preserve"><value>Go to today</value></data>
+  <data name="apple_tasks_calendar_hintMonth" xml:space="preserve"><value>Tap a day to see its tasks.</value></data>
+  <data name="apple_tasks_calendar_hintPad" xml:space="preserve"><value>Drag tasks between days to reschedule. Double-tap a day to add a task.</value></data>
+  <data name="apple_tasks_calendar_hintPointer" xml:space="preserve"><value>Drag tasks between days to reschedule. Double-click a day to add a task.</value></data>
+  <data name="apple_tasks_calendar_hintTouch" xml:space="preserve"><value>Tap a day to add a task. Tap a task to change its date.</value></data>
+  <data name="apple_tasks_calendar_month" xml:space="preserve"><value>Month</value></data>
+  <data name="apple_tasks_calendar_navigate" xml:space="preserve"><value>Navigate</value></data>
+  <data name="apple_tasks_calendar_span" xml:space="preserve"><value>Week or month</value></data>
+  <data name="apple_tasks_calendar_today" xml:space="preserve"><value>Today</value></data>
+  <data name="apple_tasks_calendar_trayLabel" xml:space="preserve"><value>Tasks without a date</value></data>
+  <data name="apple_tasks_calendar_untitled" xml:space="preserve"><value>Untitled</value></data>
+  <data name="apple_tasks_calendar_week" xml:space="preserve"><value>Week</value></data>
+  <data name="apple_tasks_presentation_calendarHint" xml:space="preserve"><value>Show these tasks on a calendar (⇧⌘C)</value></data>
+  <data name="apple_tasks_presentation_command" xml:space="preserve"><value>Show Tasks as a Calendar or a List</value></data>
+  <data name="apple_tasks_presentation_showCalendar" xml:space="preserve"><value>Show as a calendar</value></data>
+  <data name="apple_tasks_presentation_showList" xml:space="preserve"><value>Show as a list</value></data>
+  <data name="apple_tasks_views_empty" xml:space="preserve"><value>No saved views yet. Filter any view, then Save.</value></data>
+  <data name="apple_tasks_views_onlyYou" xml:space="preserve"><value>Only you see this view</value></data>
+  <data name="apple_tasks_views_rename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="apple_tasks_views_scopeGone" xml:space="preserve"><value>This view’s workspaces are gone. Pick workspaces, then Save.</value></data>
+  <data name="apple_tasks_views_share" xml:space="preserve"><value>Share</value></data>
+  <data name="apple_tasks_views_shareIn" xml:space="preserve"><value>Share with everyone in {0}</value></data>
+  <data name="apple_tasks_views_shareTitle" xml:space="preserve"><value>Share this view?</value></data>
+  <data name="apple_tasks_views_sharedWith" xml:space="preserve"><value>Shared with everyone in {0}</value></data>
+  <data name="apple_tasks_workspaces_menu" xml:space="preserve"><value>Workspaces</value></data>
   <data name="ax_checklistItem" xml:space="preserve"><value>Checklist item</value></data>
   <data name="ax_due" xml:space="preserve"><value>due {0}</value></data>
   <data name="ax_file" xml:space="preserve"><value>File: {0}</value></data>

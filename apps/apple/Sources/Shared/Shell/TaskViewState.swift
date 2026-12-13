@@ -6,6 +6,12 @@ import SwiftUI
 /// for the ribbon (iPad, Mac) and the in-page controls (iPhone). Kept while the app runs; another workspace starts clean.
 /// Only the tasks the app already has are filtered here; "Completed" is the ones finished in the last 30 days the list carries.
 
+/// List or calendar (docs/rewrite/tasks-workspaces-calendar.md §5): Calendar is a way to show the Tasks view, not a view of its
+/// own. A saved view remembers it (and week or month).
+enum TaskPresentation: String, CaseIterable {
+    case list, calendar
+}
+
 enum TaskStatusFilter: String, CaseIterable {
     case open, done, any
     var label: String { self == .open ? "Open" : self == .done ? "Completed" : "All" }
@@ -152,6 +158,12 @@ final class TaskViewState {
     var savedWorkspaces: Set<String>?
     /// The person's own workspace chips from before a saved view set them (put back when it is left).
     var prevWorkspaces: Set<String>?
+    /// The open saved view's workspaces are all gone: the chips on screen are saved as its new scope (Pick workspaces).
+    var scopeGone = false
+    /// List or calendar; the calendar's month (else week) and the day it shows (YYYY-MM-DD).
+    var presentation: TaskPresentation = .list
+    var calMonth = true
+    var calCursor = SessionModel.todayString
     /// View ▸ Expand subtasks: every task's subtasks listed under it.
     var expandSubs = false
     /// Compact rows, one line per task (iPad and Mac; remembered on this device, the web's `noteapp.tasks.density`).
@@ -239,25 +251,31 @@ final class TaskViewState {
         assignee = on ? [] : ["me"]
     }
 
-    /// Open a view: a built-in one clean (its defaults), a saved one as stored (with its workspace chips when it keeps them).
-    /// The workspace chips are the person's scope and stay otherwise.
-    func open(_ base: Shell.TaskList, saved: ViewQuery? = nil) {
-        let q = saved ?? ViewQuery.defaults(base)
-        if let ws = saved?.workspaces {
+    /// Open a view: a built-in one clean (its defaults, shown as list or calendar as now), a saved one as stored with its
+    /// workspaces (`scope`: the view's, [] = all; nil keeps the chips: a view whose workspaces are gone). The workspace chips
+    /// are the person's own otherwise, and come back when a saved view is left.
+    func open(_ base: Shell.TaskList, saved: ViewQuery? = nil, workspaces scope: Set<String>? = nil) {
+        var q = saved ?? ViewQuery.defaults(base)
+        if saved == nil {
+            q.presentation = presentation
+            q.calMonth = calMonth
+        }
+        if saved != nil {
             if prevWorkspaces == nil { prevWorkspaces = workspaces }
-            workspaces = Set(ws)
-            savedWorkspaces = Set(ws)
+            if let scope { workspaces = scope }
+            savedWorkspaces = scope
         } else {
             if let prev = prevWorkspaces { workspaces = prev }
             prevWorkspaces = nil
             savedWorkspaces = nil
         }
+        scopeGone = false
         self.base = base
         q.apply(to: self)
         opened = ViewQuery(self)
     }
 
-    /// Back to how the view opened: its filters, search, group, sort and Completed; a saved view's own chips too.
+    /// Back to how the view opened: its filters, search, group, sort, Completed, list or calendar; a saved view's chips too.
     func resetView() {
         if let ws = savedWorkspaces { workspaces = ws }
         let keepOrder = order
@@ -265,11 +283,15 @@ final class TaskViewState {
         if order.isEmpty { order = keepOrder }
     }
 
-    /// The open view was saved: what is on screen is now what it opens with.
-    func savedNow(workspaces: [String]?) {
+    /// The open view was saved: what is on screen is now what it opens with (`workspaces`: its scope now).
+    func savedNow(workspaces: Set<String>?) {
         opened = ViewQuery(self)
-        savedWorkspaces = workspaces.map { Set($0) }
+        savedWorkspaces = workspaces
+        scopeGone = false
     }
+
+    /// The saved view's workspaces differ from the chips on screen, or are gone: Save stores the chips.
+    var chipsChanged: Bool { scopeGone || (savedWorkspaces.map { $0 != workspaces } ?? false) }
 
     /// Anything differs from how the view opened (filters, search, group, sort, Completed).
     var dirty: Bool { !ViewQuery(self).sameSetup(opened) }
@@ -290,14 +312,19 @@ final class TaskViewState {
         }
         let picked = workspaces
         let list = picked.isEmpty ? all : all.filter { picked.contains($0.workspaceId) }
+        // Tags and teams match by name across the selected workspaces (a stored id stands for its name; §4).
+        let tagsAny = TaskNames.sameNamed(tags, in: session.scopeTags(picked), all: session.allTags)
+        let tagsNone = TaskNames.sameNamed(noTags, in: session.scopeTags(picked), all: session.allTags)
+        let teamPool = session.scopeTeams(picked)
         let me = session.shownUser?.id
         let today = SessionModel.todayString
         let weekEnd = SessionModel.dayString(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())
         let query = includeSearch ? q.trimmingCharacters(in: .whitespaces).lowercased() : ""
         var scope: [String: Set<String>] = [:]
         for id in teams where id != "none" {
-            var ids: Set<String> = [id]
-            if includeSubteams { for t in session.teams where t.parentId == id { ids.insert(t.id) } }
+            var ids = TaskNames.sameNamedTeams([id], in: teamPool, all: session.shownTeams)
+            ids.insert(id)
+            if includeSubteams { for t in teamPool where t.parentId.map({ ids.contains($0) }) ?? false { ids.insert(t.id) } }
             scope[id] = ids
         }
         var pageNotebook: [String: String] = [:]
@@ -359,8 +386,8 @@ final class TaskViewState {
                 if hit == notSection { return false }
             }
             if !pages.isEmpty, !(t.pageId.map { pages.contains($0) } ?? false) { return false }
-            if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
-            if !noTags.isEmpty, t.tagIds.contains(where: { noTags.contains($0) }) { return false }
+            if !tags.isEmpty, !t.tagIds.contains(where: { tagsAny.contains($0) }) { return false }
+            if !noTags.isEmpty, t.tagIds.contains(where: { tagsNone.contains($0) }) { return false }
             if !teams.isEmpty {
                 let team = session.details[t.id]?.teamId
                 let hit = teams.contains { v in
@@ -418,7 +445,10 @@ final class TaskViewState {
             blocks[k]?.tasks.append(t)
         }
         let today = SessionModel.todayString
-        let teamOrder = orderedTeams(session.teams)
+        // Team groups are by merged name (one "Design" group for the Design teams of several workspaces).
+        let merged = TaskNames.mergedTeams(session.shownTeams)
+        let teamOrder = orderedTeams(merged)
+        let teamName = Dictionary(session.shownTeams.map { ($0.id, TaskNames.key($0.name)) }, uniquingKeysWith: { a, _ in a })
         for t in items {
             switch key {
             case .none:
@@ -430,12 +460,14 @@ final class TaskViewState {
                     add("~none", "No date", t, canAdd: true)
                 }
             case .assignee:
-                if let m = session.members.first(where: { $0.id == t.assigneeId }) { add("a" + m.name + m.id, m.name, t) } else { add("~", "Unassigned", t) }
+                // By user id (ids are global), whatever workspace the person is a member of.
+                if let m = session.member(t.assigneeId) { add("a" + m.name + m.id, m.name, t) } else { add("~", "Unassigned", t) }
             case .priority:
                 add(String(t.priority), t.priority == 4 ? "No priority" : "Priority \(t.priority)", t)
             case .team:
-                if let id = session.details[t.id]?.teamId, let i = teamOrder.firstIndex(where: { $0.team.id == id }) {
-                    add("t" + String(format: "%05d", i), teamLabel(teamOrder[i].team, session.teams), t)
+                if let id = session.details[t.id]?.teamId, let name = teamName[id],
+                   let i = teamOrder.firstIndex(where: { TaskNames.key($0.team.name) == name }) {
+                    add("t" + String(format: "%05d", i), teamLabel(teamOrder[i].team, merged), t)
                 } else {
                     add("~", "No team", t)
                 }
@@ -533,10 +565,11 @@ final class TaskViewState {
                 }
             }
         case .assignedBy: values = assignedBy.sorted().map { $0 == "me" ? "Me" : (session.member($0)?.name ?? "Someone") }
-        case .tags: values = tags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
-        case .noTags: values = noTags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
+        case .tags: values = TaskNames.unique(tags.compactMap { id in session.allTags.first { $0.id == id }?.name }).sorted()
+        case .noTags: values = TaskNames.unique(noTags.compactMap { id in session.allTags.first { $0.id == id }?.name }).sorted()
         case .team:
-            values = teams.map { id in id == "none" ? "No team" : (session.teams.first { $0.id == id }.map { teamLabel($0, session.teams) } ?? "Team") }.sorted()
+            let all = session.shownTeams
+            values = TaskNames.unique(teams.map { id in id == "none" ? "No team" : (all.first { $0.id == id }.map { teamLabel($0, all) } ?? "Team") }).sorted()
         case .priority: values = priority.sorted().map { $0 == 4 ? "No priority" : "Priority \($0)" }
         case .due: values = [due.label]
         case .source: values = source.sorted().map { $0 == "notes" ? "On pages" : "Standalone" }

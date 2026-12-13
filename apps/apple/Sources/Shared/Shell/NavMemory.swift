@@ -114,8 +114,6 @@ enum NavMemory {
             setByUser(notesByUserKey, user, entry)
         case .tasks:
             setByUser(areaByUserKey, user, "tasks")
-        case .calendar:
-            setByUser(areaByUserKey, user, "calendar")
         case .settings, .trashedPage:
             break
         }
@@ -209,7 +207,7 @@ extension Shell {
         route = .notes
     }
 
-    /// At launch: the main area last used (Notes reopens its last page or section; Tasks its view; Calendar).
+    /// At launch: the main area last used (Notes reopens its last page or section; Tasks its view, as a list or a calendar).
     func restoreLaunchRoute() {
         guard NavMemory.enabled else { return }
         let user = NavMemory.launchUser
@@ -221,7 +219,9 @@ extension Shell {
                 launchTasks = true
             }
         case "calendar":
-            route = .calendar
+            // The old Calendar area (before Calendar moved into Tasks): My Tasks shown as a calendar.
+            route = .tasks(.my)
+            tv.presentation = .calendar
         default:
             let last = NavMemory.lastNotes(user)
             switch last["kind"] {
@@ -305,7 +305,7 @@ enum TaskViewMemory {
         current.workspaces = shell.tv.workspaces.sorted()
         var opened = shell.tv.opened
         opened.workspaces = shell.tv.savedWorkspaces?.sorted()
-        var root: [String: Any] = ["user": user, "list": list.rawValue, "current": current.json, "opened": opened.json]
+        var root: [String: Any] = ["user": user, "list": list.rawValue, "current": current.deviceJson, "opened": opened.deviceJson]
         if let id = shell.views.openedId { root["view"] = id }
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
@@ -328,7 +328,7 @@ enum TaskViewMemory {
         let current = ViewQuery(json: root["current"] as? String ?? "{}")
         shell.bulk.end()
         if let id = root["view"] as? String {
-            shell.tv.open(list, saved: opened)
+            shell.tv.open(list, saved: opened, workspaces: opened.workspaces.map { Set($0) })
             shell.views.openedId = id
         } else {
             shell.openTaskView(list, session)

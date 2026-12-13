@@ -86,7 +86,7 @@ struct TaskViewModel {
                 return b
             }
         }
-        if tv.group == .assignee || tv.group == .team { out = out.map { Self.withNumbers($0, tv.group, session) } }
+        if tv.group == .assignee || tv.group == .team { out = out.map { Self.withNumbers($0, tv.group, session, scope: tv.workspaces) } }
         return out.filter { !$0.tasks.isEmpty }
     }
 
@@ -122,16 +122,18 @@ struct TaskViewModel {
     }
 
     /// "7 open · 2 overdue · 3 done this week" for a person's (or a team's) group.
-    static func withNumbers(_ b: TaskBlock, _ group: TaskGrouping, _ session: SessionModel) -> TaskBlock {
+    static func withNumbers(_ b: TaskBlock, _ group: TaskGrouping, _ session: SessionModel, scope: Set<String> = []) -> TaskBlock {
         guard let first = b.tasks.first else { return b }
-        let all = session.shownTasks.filter { !$0.locked }
+        // Over the selected workspaces, as the list (§4 counts); a team group counts every team of its name.
+        let all = session.scopedTasks(scope).filter { !$0.locked }
         let scoped: [CoreTask]
         if group == .assignee {
             let who = first.assigneeId
             scoped = all.filter { $0.assigneeId == who }
         } else {
-            let team = session.details[first.id]?.teamId
-            scoped = all.filter { session.details[$0.id]?.teamId == team }
+            let names = Dictionary(session.shownTeams.map { ($0.id, TaskNames.key($0.name)) }, uniquingKeysWith: { a, _ in a })
+            let team = session.details[first.id]?.teamId.flatMap { names[$0] }
+            scoped = all.filter { session.details[$0.id]?.teamId.flatMap { names[$0] } == team }
         }
         let weekAgo = Date().addingTimeInterval(-7 * 86400)
         let open = scoped.filter { !session.isDone($0) }
@@ -210,6 +212,8 @@ struct TaskViewHeader: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 if phone { phoneTitle(p, saved) } else { title(p, saved) }
+                // List | Calendar beside the title (the web's PresentationToggle); the phone has an icon in its tools.
+                if !phone { PresentationToggle(palette: p).padding(.leading, 4) }
                 if saved != nil && modified { modifiedActions(p, saved!) }
                 Spacer(minLength: 0)
                 if list == .today && !phone { ProductivityLine(palette: p) }
@@ -217,18 +221,25 @@ struct TaskViewHeader: View {
             }
             .frame(minHeight: phone ? 38 : 34)
             Text(subtitle(saved)).font(.web(14)).foregroundStyle(p.textMuted.color).lineLimit(2).padding(.top, 4)
+            // A view whose workspaces were all deleted is kept: it asks for new ones (the chips on screen, then Save).
+            if saved?.scopeGone == true {
+                Text(L10n.appleTasksViewsScopeGone).font(.web(13.5, 500)).foregroundStyle(p.warn.color).padding(.top, 6)
+            }
             if list == .today && phone { ProductivityLine(palette: p).padding(.top, 8) }
         }
     }
 
+    /// The open saved view differs from how it is stored: its setup, list or calendar, or its workspaces (a shared view's
+    /// workspace is its own).
     private var modified: Bool {
-        let chipsChanged = shell.tv.savedWorkspaces.map { $0 != shell.tv.workspaces } ?? false
-        return model.dirty || chipsChanged
+        let saved = shell.views.view(shell.views.openedId)
+        let chips = saved?.sharedWorkspaceId == nil && shell.tv.chipsChanged
+        return model.dirty || chips
     }
 
-    private func titleText(_ saved: TaskViewInfo?) -> String { saved?.name ?? list.title }
+    private func titleText(_ saved: SavedViewInfo?) -> String { saved?.name ?? list.title }
 
-    private func title(_ p: Palette, _ saved: TaskViewInfo?) -> some View {
+    private func title(_ p: Palette, _ saved: SavedViewInfo?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(titleText(saved)).font(.web(26, 700)).tracking(-0.52).foregroundStyle(p.text.color).lineLimit(1)
             if saved != nil && modified {
@@ -238,7 +249,7 @@ struct TaskViewHeader: View {
     }
 
     /// The phone: the view's name opens the list of views and saved views.
-    private func phoneTitle(_ p: Palette, _ saved: TaskViewInfo?) -> some View {
+    private func phoneTitle(_ p: Palette, _ saved: SavedViewInfo?) -> some View {
         Button { shell.menu = .taskViewsPicker } label: {
             HStack(spacing: 6) {
                 Text(titleText(saved)).font(.web(24, 700)).tracking(-0.48).foregroundStyle(p.text.color).lineLimit(1)
@@ -251,6 +262,7 @@ struct TaskViewHeader: View {
 
     private func phoneTools(_ p: Palette) -> some View {
         HStack(spacing: 2) {
+            PresentationIconButton(palette: p)
             Button { searchOpen.toggle() } label: { Icon("search", 19, p.text2.color).frame(width: 40, height: 40) }
                 .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
                 .accessibilityLabel("Search tasks")
@@ -262,7 +274,7 @@ struct TaskViewHeader: View {
     }
 
     @ViewBuilder
-    private func modifiedActions(_ p: Palette, _ saved: TaskViewInfo) -> some View {
+    private func modifiedActions(_ p: Palette, _ saved: SavedViewInfo) -> some View {
         let canSave = shell.views.canManage(saved, session)
         HStack(spacing: 6) {
             SmallButton(title: canSave ? "Save" : "Save as new", primary: true, palette: p) {
@@ -273,11 +285,12 @@ struct TaskViewHeader: View {
         .padding(.leading, 4)
     }
 
-    private func subtitle(_ saved: TaskViewInfo?) -> String {
+    private func subtitle(_ saved: SavedViewInfo?) -> String {
         let across = !session.preview && session.workspaces.count > 1 && shell.tv.workspaces.count != 1
         guard let saved else { return list.subtitle(across: across) }
         let q = ViewQuery(json: saved.queryJson)
-        let ws = (q.workspaces ?? []).compactMap { id in session.workspaces.first { $0.id == id }?.name }
+        let picked = saved.sharedWorkspaceId.map { [$0] } ?? saved.workspaceIds
+        let ws = picked.compactMap { id in session.shownWorkspaces.first { $0.id == id }?.name }
         let words = shell.tv.activeKinds.filter { !(list.lockedMe && $0 == .assignee) }.map { shell.tv.summary($0, session: session) }
         let search = q.q.isEmpty ? [] : ["\u{201C}\(q.q)\u{201D}"]
         return "Saved view \u{00B7} " + ([q.base.title] + ws + words + search).joined(separator: ", ")
@@ -356,8 +369,9 @@ struct TaskFilterStrip: View {
     var body: some View {
         let p = palette
         VStack(alignment: .leading, spacing: phone ? 10 : 10) {
+            // Show tasks from: All, or several workspaces (§4); the iPhone's menu button with more than three.
             if !session.preview && session.workspaces.count > 1 {
-                WorkspaceChips(selected: Bindable(shell.tv).workspaces, workspaces: session.workspaces)
+                WorkspaceChips(selected: Bindable(shell.tv).workspaces, workspaces: session.workspaces, menu: phone && session.workspaces.count > 3)
             }
             if phone {
                 if searchOpen { TaskSearchField(palette: p, autoFocus: true).frame(maxWidth: .infinity) }
@@ -714,8 +728,10 @@ struct TaskActionMenu: View {
                 MenuItem(palette: p, title: L10n.taskViewMe, icon: "user") { TaskActions.assign(targets, session.shownUser?.id, shell, session); close() }
                 MenuItem(palette: p, title: L10n.taskViewUnassigned, icon: "user-minus") { TaskActions.assign(targets, nil, shell, session); close() }
                 MenuSeparator(palette: p)
-                ForEach(session.shownMembers.filter { $0.id != session.shownUser?.id && $0.role != "viewer" }, id: \.id) { m in
-                    MenuItem(palette: p, title: m.name, dot: m.color) { TaskActions.assign(targets, m.id, shell, session); close() }
+                // Everyone in a workspace of the tasks; someone missing from one of them is shown, disabled ("Not in …").
+                ForEach(session.assignCandidates(targets).filter { $0.member.id != session.shownUser?.id }) { c in
+                    MenuItem(palette: p, title: c.member.name, hint: c.missing.map { L10n.tasksBulkNotMember(workspace: $0) }, dot: c.member.color,
+                             disabled: c.missing != nil) { TaskActions.assign(targets, c.member.id, shell, session); close() }
                 }
             }
         case .taskSetPriority:
@@ -726,13 +742,15 @@ struct TaskActionMenu: View {
             }
         case .taskSetTags:
             MenuCard(palette: p, width: 220, maxHeight: 380, scrolls: true) {
-                if session.tags.isEmpty {
+                // Existing tags only, by name: each task gets the tag of that name in its own workspace.
+                let list = targets
+                let names = session.bulkTagNames(list)
+                if names.isEmpty {
                     Text(L10n.taskViewNoTags).font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
-                let list = targets
-                ForEach(session.tags, id: \.id) { t in
-                    let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
-                    MenuItem(palette: p, title: t.name, dot: t.color, checked: on) { TaskActions.toggleTag(list, t.id, on: !on, shell, session) }
+                ForEach(names, id: \.id) { t in
+                    let on = session.allHaveTag(list, named: t.name)
+                    MenuItem(palette: p, title: t.name, dot: t.color, checked: on) { TaskActions.toggleTag(list, t.name, on: !on, shell, session) }
                 }
             }
         case .taskSaveMenu:
@@ -754,7 +772,7 @@ struct TaskActionMenu: View {
             if let saved {
                 let can = model.canManage(saved, session)
                 MenuItem(palette: p, title: can ? "Save \u{201C}\(saved.name)\u{201D}" : "Only the owner can save \u{201C}\(saved.name)\u{201D}", icon: "bookmark",
-                         disabled: !can || !shell.tv.dirty) {
+                         disabled: !can || (!shell.tv.dirty && !shell.tv.chipsChanged)) {
                     close()
                     model.saveOpen(saved, shell, session)
                 }
@@ -764,12 +782,7 @@ struct TaskActionMenu: View {
                 MenuSeparator(palette: p)
                 MenuLabel(palette: p, text: saved.name)
                 MenuItem(palette: p, title: "Rename\u{2026}", icon: "pencil") { close(); shell.sheet = .savedView(.rename(saved.id)) }
-                if session.isAdmin {
-                    MenuItem(palette: p, title: L10n.taskViewSharedWithWorkspace, icon: "users", checked: saved.shared) {
-                        close()
-                        model.setShared(saved, !saved.shared, shell, session)
-                    }
-                }
+                SavedViewShareItem(view: saved, palette: p)
                 MenuItem(palette: p, title: L10n.taskViewDeleteView, icon: "trash", danger: true) { close(); shell.sheet = .savedView(.delete(saved.id)) }
             }
         }
@@ -778,7 +791,7 @@ struct TaskActionMenu: View {
     /// The phone's list of views (built-in with counts, then saved views) and "Save this view".
     @ViewBuilder
     private func viewsPicker(_ p: Palette) -> some View {
-        let counts = TaskBuckets(tasks: session.shownTasks, session: session)
+        let counts = TaskBuckets(tasks: session.scopedTasks(shell.tv.workspaces), session: session)
         let current: Shell.TaskList? = {
             if case let .tasks(l) = shell.route { return l }
             return nil
@@ -794,12 +807,9 @@ struct TaskActionMenu: View {
                     if current == l { shell.openTaskView(l, session) }
                 }
             }
-            if !shell.views.views.isEmpty {
+            if !shell.views.listed(shell.tv, session).isEmpty {
                 MenuSeparator(palette: p)
-                MenuLabel(palette: p, text: "Views")
-                ForEach(shell.views.views, id: \.id) { v in
-                    MenuItem(palette: p, title: v.name, icon: v.shared ? "users" : "bookmark", checked: openedId == v.id) { shell.views.open(v, shell, session) }
-                }
+                SavedViewsList(palette: p)
             }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Save this view\u{2026}", icon: "bookmark-plus") { close(); shell.sheet = .savedView(.save) }
@@ -834,63 +844,65 @@ struct TaskActionMenu: View {
 
 // MARK: Actions on the targets
 
-/// What the ribbon, the bulk bar and the keys do to tasks, each with one Undo.
+/// What the ribbon, the bulk bar and the keys do to tasks, each with one Undo. Across workspaces (§4): each task changes in
+/// its own workspace; the tasks the person can't change there are left alone and counted ("3 not changed: view only").
 enum TaskActions {
     static func complete(_ list: [CoreTask], _ shell: Shell, _ session: SessionModel) {
         guard !list.isEmpty else { return }
         let allDone = list.allSatisfy { session.isDone($0) }
-        if NoteTasks.shared.supported {
-            session.bulkTasks(list.map(\.id), allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
-        } else {
-            let was = list.map { ($0, session.isDone($0)) }
-            for t in list { session.setDone(t, !allDone) }
-            shell.say("\(allDone ? "Reopened" : "Completed") \u{00B7} \(list.count) task\(list.count == 1 ? "" : "s")") { for (t, d) in was { session.setDone(t, d) } }
-        }
+        let ids = list.map(\.id)
+        session.bulkAcross(ids, allDone ? "Reopened" : "Completed", shell: shell) { try $0.bulkTasksAcross(taskIds: ids, action: allDone ? .reopen : .complete) }
+        shell.bulk.clear()
+    }
+
+    /// The same change on every task (due date, assignee, priority), in one request.
+    static func set(_ list: [CoreTask], _ changes: TaskChanges, _ text: String, _ shell: Shell, _ session: SessionModel) {
+        guard !list.isEmpty else { return }
+        let ids = list.map(\.id)
+        session.bulkAcross(ids, text, shell: shell) { try $0.bulkSetTasksAcross(taskIds: ids, changes: changes) }
         shell.bulk.clear()
     }
 
     static func due(_ list: [CoreTask], _ date: String?, _ text: String, _ shell: Shell, _ session: SessionModel) {
-        guard !list.isEmpty else { return }
-        let was = list.map { ($0.id, $0.dueDate, $0.dueTime) }
-        for t in list { session.update(t.id, TaskChanges(dueDate: date, clearDueDate: date == nil)) { shell.say($0) } }
-        shell.say(text) {
-            for (id, d, time) in was {
-                session.update(id, TaskChanges(dueDate: d, clearDueDate: d == nil, dueTime: time, clearDueTime: time == nil)) { shell.say($0) }
-            }
-        }
+        set(list, TaskChanges(dueDate: date, clearDueDate: date == nil), text, shell, session)
     }
 
     static func assign(_ list: [CoreTask], _ who: String?, _ shell: Shell, _ session: SessionModel) {
-        guard !list.isEmpty else { return }
-        let was = list.map { ($0.id, $0.assigneeId) }
-        for t in list { session.update(t.id, TaskChanges(assigneeId: who, clearAssignee: who == nil)) { shell.say($0) } }
-        shell.say("Reassigned") {
-            for (id, a) in was { session.update(id, TaskChanges(assigneeId: a, clearAssignee: a == nil)) { shell.say($0) } }
-        }
+        set(list, TaskChanges(assigneeId: who, clearAssignee: who == nil), "Reassigned", shell, session)
     }
 
     static func priority(_ list: [CoreTask], _ value: UInt8, _ shell: Shell, _ session: SessionModel) {
-        guard !list.isEmpty else { return }
-        let was = list.map { ($0.id, $0.priority) }
-        for t in list { session.update(t.id, TaskChanges(priority: value)) { shell.say($0) } }
-        shell.say("Priority set") { for (id, v) in was { session.update(id, TaskChanges(priority: v)) { shell.say($0) } } }
+        set(list, TaskChanges(priority: value), "Priority set", shell, session)
     }
 
-    /// A tag on (added to every task) or off (taken off every task).
-    static func toggleTag(_ list: [CoreTask], _ tag: String, on: Bool, _ shell: Shell, _ session: SessionModel) {
+    /// The tag named `name` on (added to every task: the tag of that name in its own workspace) or off. Existing tags only:
+    /// a task whose workspace has no such tag is left alone and counted.
+    static func toggleTag(_ list: [CoreTask], _ name: String, on: Bool, _ shell: Shell, _ session: SessionModel) {
         guard !list.isEmpty else { return }
-        let was = list.map { ($0.id, $0.tagIds) }
-        for t in list {
-            var ids = t.tagIds.filter { $0 != tag }
-            if on { ids.append(tag) }
-            session.update(t.id, TaskChanges(tagIds: ids)) { shell.say($0) }
-        }
-        shell.say(on ? "Tag added" : "Tag removed") { for (id, ids) in was { session.update(id, TaskChanges(tagIds: ids)) { shell.say($0) } } }
+        let ids = list.map(\.id)
+        session.bulkAcross(ids, on ? "Tag added" : "Tag removed", shell: shell, name: name) { try $0.bulkTagTasksAcross(taskIds: ids, tagName: name, add: on) }
     }
 
+    /// The team named `name` on every task (that team of its own workspace), or no team; workspaces without it are counted.
+    static func team(_ list: [CoreTask], _ name: String?, _ shell: Shell, _ session: SessionModel) {
+        guard !list.isEmpty else { return }
+        let ids = list.map(\.id)
+        session.bulkAcross(ids, "Team set", shell: shell, name: name ?? "") { try $0.bulkTeamTasksAcross(taskIds: ids, teamName: name) }
+        shell.bulk.clear()
+    }
+
+    /// To Trash with Undo; tasks the person can only view stay and are counted.
     static func delete(_ ids: [String], _ shell: Shell, _ session: SessionModel) {
         guard !ids.isEmpty else { return }
-        session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
+        let known = session.shownTasks.filter { ids.contains($0.id) }
+        let (editable, skipped) = TaskBulkSkips.viewOnly(known, session)
+        let extra = skipped > 0 ? L10n.tasksBulkSkippedViewOnly(count: skipped) : ""
+        let go = known.isEmpty ? ids : editable.map(\.id)
+        if go.isEmpty {
+            if !extra.isEmpty { shell.say(extra) }
+        } else {
+            session.deleteWithUndo(go) { text, undo in shell.say(extra.isEmpty ? text : text + " \u{00B7} " + extra, undo: undo) }
+        }
         shell.bulk.clear()
     }
 

@@ -320,15 +320,6 @@ struct MenuLayer: View {
                 let f = anchorFrame("rb-codeLang")
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, CodeLanguageMenu(palette: p, width: width))
             }
-        case .calTags:
-            let f = anchorFrame("rb-cal-tags")
-            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calTagsMenu(p))
-        case .calTeam:
-            let f = anchorFrame("rb-cal-team")
-            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calTeamMenu(p))
-        case .calPeople:
-            let f = anchorFrame("rb-cal-people")
-            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calPeopleMenu(p))
         case let .taskLine(id, page):
             // On the page's palette (Hybrid: light), as the web's line menu sits in the note.
             if phone {
@@ -746,62 +737,6 @@ struct MenuLayer: View {
         }
     }
 
-    // MARK: Calendar filters
-
-    /// The Calendar ribbon's Tags menu (`RibbonMenu` "Tags filter"): tasks with any of the ticked tags; it stays open while
-    /// ticking.
-    private func calTagsMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: 220, maxHeight: 380) {
-            if session.tags.isEmpty {
-                Text("No tags yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
-            }
-            ForEach(session.tags, id: \.id) { t in
-                MenuItem(palette: p, title: t.name, dot: t.color, checked: shell.calTags.contains(t.id)) {
-                    if shell.calTags.contains(t.id) { shell.calTags.remove(t.id) } else { shell.calTags.insert(t.id) }
-                }
-            }
-            if !shell.calTags.isEmpty {
-                MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "Remove Tags filter", icon: "filter-x") {
-                    shell.calTags = []
-                    shell.menu = nil
-                }
-            }
-        }
-    }
-
-    /// The Calendar ribbon's Team menu (`RibbonMenu` "Team filter"): a team and its subteams, or No team.
-    private func calTeamMenu(_ p: Palette) -> some View {
-        let teams = session.teams(in: session.workspaceId)
-        return MenuCard(palette: p, width: 240, maxHeight: 380) {
-            if teams.isEmpty {
-                Text(L10n.calendarNoTeams).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 8)
-            } else {
-                ForEach(orderedTeams(teams)) { entry in
-                    MenuItem(palette: p, title: entry.team.name, dot: entry.team.color, checked: shell.calTeam == entry.team.id,
-                             indent: CGFloat(entry.depth) * 12) {
-                        shell.calTeam = entry.team.id
-                        shell.menu = nil
-                        session.loadAllDetails()
-                    }
-                }
-                MenuItem(palette: p, title: L10n.quickAddNoTeam, checked: shell.calTeam == "none") {
-                    shell.calTeam = "none"
-                    shell.menu = nil
-                    session.loadAllDetails()
-                }
-            }
-            if shell.calTeam != nil {
-                MenuSeparator(palette: p)
-                MenuItem(palette: p, title: L10n.calendarRemoveTeamFilter, icon: "filter-x") {
-                    shell.calTeam = nil
-                    shell.menu = nil
-                }
-            }
-        }
-    }
-
     /// The Notes ribbon's Import menu (the web's NotesRibbon: From OneNote… opens the workspace settings, where the
     /// OneNote importer lives; native: in the browser, as the Microsoft sign-in ends there).
     private func notesImportMenu(_ p: Palette) -> some View {
@@ -809,30 +744,6 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "From OneNote…") { shell.importFromOneNote(session) }
             MenuItem(palette: p, title: "Markdown files…") {
                 shell.importMarkdownToNewPage(in: notesRibbonSection(session.shownTree, shell), session)
-            }
-        }
-    }
-
-    /// The Calendar's person filter: tasks nobody has, or one person's (the web's assignee select, in the ribbon here).
-    private func calPeopleMenu(_ p: Palette) -> some View {
-        let me = session.shownUser?.id
-        return MenuCard(palette: p, width: 220, maxHeight: 380) {
-            MenuItem(palette: p, title: "Unassigned", icon: "user-minus", checked: shell.calWho == .unassigned) {
-                shell.calWho = .unassigned
-                shell.menu = nil
-            }
-            ForEach(session.members.filter { $0.id != me }, id: \.id) { m in
-                MenuItem(palette: p, title: m.name, dot: m.color, checked: shell.calWho == .person(m.id)) {
-                    shell.calWho = .person(m.id)
-                    shell.menu = nil
-                }
-            }
-            if shell.calWho != .mine && shell.calWho != .everyone {
-                MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "Remove person filter", icon: "filter-x") {
-                    shell.calWho = .mine
-                    shell.menu = nil
-                }
             }
         }
     }

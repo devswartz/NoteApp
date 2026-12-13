@@ -48,8 +48,12 @@ struct ShellRouting: ViewModifier {
             // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
             .onChange(of: inviteWatch, initial: true) { session.followInvite(shell) }
             // The open workspace (where members, tags, templates, trash come from) follows what is open: no switcher, every
-            // workspace's notebooks and tasks show together. Saved views are per workspace.
-            .onChange(of: session.workspaceId) {
+            // workspace's notebooks and tasks show together. Saved views belong to the person, above workspaces: they are read
+            // again when the server says they changed (`SavedViewsHub`), and start over for another person.
+            .onChange(of: session.viewsVersion) {
+                if shell.views.loaded { shell.views.load(session, force: true) }
+            }
+            .onChange(of: session.user?.id) {
                 shell.views.reset()
                 if case .tasks = shell.route { shell.views.load(session) }
             }

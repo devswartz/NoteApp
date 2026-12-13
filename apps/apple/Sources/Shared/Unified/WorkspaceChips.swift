@@ -6,20 +6,62 @@ import SwiftUI
 struct WorkspaceChips: View {
     @Binding var selected: Set<String>
     let workspaces: [Workspace]
+    /// The iPhone with more than three workspaces: one "Workspaces" menu button instead of the chips (§5).
+    var menu = false
     @Environment(\.phoneLayout) private var phone
     let theme = Theme.shared
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                chip("All workspaces", on: selected.isEmpty) { selected = [] }
-                ForEach(workspaces, id: \.id) { ws in
-                    chip(ws.name, on: selected.contains(ws.id)) { toggle(ws.id) }
+        if menu {
+            menuButton
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip(L10n.tasksWorkspacesAll, on: selected.isEmpty) { selected = [] }
+                    ForEach(workspaces, id: \.id) { ws in
+                        chip(ws.name, on: selected.contains(ws.id)) { toggle(ws.id) }
+                    }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(L10n.tasksWorkspacesLabel)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Workspaces")
+    }
+
+    /// "All workspaces", the one picked, or "3 workspaces".
+    private var summary: String {
+        let picked = workspaces.filter { selected.contains($0.id) }
+        if picked.isEmpty { return L10n.tasksWorkspacesAll }
+        return picked.count == 1 ? picked[0].name : L10n.tasksWorkspacesSome(count: picked.count)
+    }
+
+    private var menuButton: some View {
+        let p = theme.chrome
+        let on = !selected.isEmpty
+        return Menu {
+            SwiftUI.Section(L10n.tasksWorkspacesLabel) {
+                Button { selected = [] } label: {
+                    if selected.isEmpty { Label(L10n.tasksWorkspacesAll, systemImage: "checkmark") } else { Text(L10n.tasksWorkspacesAll) }
+                }
+                ForEach(workspaces, id: \.id) { ws in
+                    Button { toggle(ws.id) } label: {
+                        if selected.contains(ws.id) { Label(ws.name, systemImage: "checkmark") } else { Text(ws.name) }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Icon("building-complex", 14, (on ? p.accent : p.text2).color)
+                Text(summary).font(.web(14, 500)).foregroundStyle((on ? p.accent : p.text).color).lineLimit(1)
+                Icon("chevron-down", 12, p.text2.color)
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .background((on ? p.accentSoft : p.bgSubtle).color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke((on ? p.accentSoft : p.border).color, lineWidth: 1))
+        }
+        .plainMenu()
+        .fixedSize()
+        .accessibilityLabel(L10n.appleTasksWorkspacesMenu)
     }
 
     private func toggle(_ id: String) {

@@ -16,7 +16,6 @@ extension Shell {
         case let .page(id), let .trashedPage(id, _): return "\(base)/p/\(id)"
         case .notes, .section: return "\(base)/notes"
         case let .tasks(list): return "\(base)/tasks/\(list.rawValue)"
-        case .calendar: return "\(base)/tasks/calendar"
         case .settings: return "\(base)/settings"
         }
     }

@@ -16,6 +16,16 @@ struct TaskFilterMenu: View {
         return nil
     }
 
+    // The pickers list the people, tags and teams of the selected workspaces (§4); tags and teams once per name.
+    private var people: [WorkspaceMember] { session.scopeMembers(shell.tv.workspaces) }
+    private var tagList: [TaskTag] { TaskNames.mergedTags(session.scopeTags(shell.tv.workspaces)) }
+    private var teamList: [TaskTeam] { TaskNames.mergedTeams(session.scopeTeams(shell.tv.workspaces)) }
+
+    private func toggleTag(_ t: TaskTag, _ set: inout Set<String>) { TaskNames.toggle(t, &set, all: session.allTags) }
+    private func tagOn(_ t: TaskTag, _ set: Set<String>) -> Bool { TaskNames.isPicked(t.name, set, all: session.allTags) }
+    private func toggleTeam(_ t: TaskTeam, _ set: inout Set<String>) { TaskNames.toggleTeam(t, &set, all: session.shownTeams) }
+    private func teamOn(_ t: TaskTeam, _ set: Set<String>) -> Bool { TaskNames.isPickedTeam(t.name, set, all: session.shownTeams) }
+
     private func toggle<T: Hashable>(_ set: inout Set<T>, _ v: T) {
         if set.contains(v) { set.remove(v) } else { set.insert(v) }
     }
@@ -82,7 +92,7 @@ struct TaskFilterMenu: View {
         case .taskAssignee:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
                 Group {
-                    let everyone = Set(["me", "others", "unassigned"] + session.members.map { $0.id })
+                    let everyone = Set(["me", "others", "unassigned"] + people.map { $0.id })
                     modeSwitch(p, .assignee)
                     if everyone.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
                     bulk(p, count: tv.assignee.count, not: tv.negated.contains(.assignee), allOn: everyone.isSubset(of: tv.assignee),
@@ -103,48 +113,48 @@ struct TaskFilterMenu: View {
             MenuCard(palette: p, width: 220, maxHeight: 380) {
                 modeSwitch(p, .assignedBy)
                 MenuItem(palette: p, title: "Me", checked: tv.assignedBy.contains("me")) { toggle(&tv.assignedBy, "me") }
-                ForEach(session.members, id: \.id) { m in
+                ForEach(people, id: \.id) { m in
                     MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignedBy.contains(m.id)) { toggle(&tv.assignedBy, m.id) }
                 }
                 remove(.assignedBy, p)
             }
         case .taskTags:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
-                if session.tags.isEmpty {
+                if tagList.isEmpty {
                     Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
-                if session.tags.count > 1 {
-                    let every = Set(session.tags.map { $0.id })
+                if tagList.count > 1 {
+                    let every = Set(tagList.map { $0.id })
                     if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
                     bulk(p, count: tv.tags.count, allOn: every.isSubset(of: tv.tags), all: { tv.tags = tv.tags.union(every) }, clear: { tv.tags = [] })
                 }
-                let tagQuery = searching(session.tags.count) ? query : ""
-                ForEach(session.tags.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
-                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.tags.contains(t.id)) { toggle(&tv.tags, t.id) }
+                let tagQuery = searching(tagList.count) ? query : ""
+                ForEach(tagList.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
+                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tagOn(t, tv.tags)) { toggleTag(t, &tv.tags) }
                 }
-                if !tagQuery.isEmpty, !session.tags.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
+                if !tagQuery.isEmpty, !tagList.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
                 remove(.tags, p)
             }
             .onDisappear { tv.filterQuery = "" }
         case .taskNoTags:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
-                if session.tags.isEmpty {
+                if tagList.isEmpty {
                     Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
-                let every = Set(session.tags.map { $0.id })
+                let every = Set(tagList.map { $0.id })
                 if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
                 if every.count > 1 { bulk(p, count: tv.noTags.count, allOn: every.isSubset(of: tv.noTags), all: { tv.noTags = tv.noTags.union(every) }, clear: { tv.noTags = [] }) }
                 let tagQuery = searching(every.count) ? query : ""
-                ForEach(session.tags.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
-                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.noTags.contains(t.id)) { toggle(&tv.noTags, t.id) }
+                ForEach(tagList.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
+                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tagOn(t, tv.noTags)) { toggleTag(t, &tv.noTags) }
                 }
-                if !tagQuery.isEmpty, !session.tags.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
+                if !tagQuery.isEmpty, !tagList.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
                 remove(.noTags, p)
             }
             .onDisappear { tv.filterQuery = "" }
         case .taskNotebook:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
-                let books = session.shownTree.map { TreeIndex($0).notebooks } ?? []
+                let books = (session.shownTree.map { TreeIndex($0).notebooks } ?? []).filter { session.notebookInScope($0.id, tv.workspaces) }
                 let every = Set(books.map { $0.id })
                 modeSwitch(p, .notebook)
                 if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
@@ -165,22 +175,22 @@ struct TaskFilterMenu: View {
             .onDisappear { tv.filterQuery = "" }
         case .taskTeam:
             MenuCard(palette: p, width: 240, maxHeight: 380) {
-                if session.teams.isEmpty {
+                if teamList.isEmpty {
                     Text("No teams yet. Owners and admins add them in Settings → Teams.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
                         .padding(.horizontal, 10).padding(.vertical, 8).frame(width: 216, alignment: .leading)
                 } else {
                     // "No team" is an option like the others, so the web's Select all ticks it too (FilterChips `pickable`).
-                    let every = Set(session.teams.map { $0.id } + ["none"])
+                    let every = Set(teamList.map { $0.id } + ["none"])
                     let teamQuery = searching(every.count) ? query : ""
                     modeSwitch(p, .team)
                     if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
                     bulk(p, count: tv.teams.count, not: tv.negated.contains(.team), allOn: every.isSubset(of: tv.teams),
                          all: { tv.teams = tv.teams.union(every); session.loadAllDetails() }, clear: { tv.teams = [] })
-                    let shownTeams = orderedTeams(session.teams).filter { teamQuery.isEmpty || teamLabel($0.team, session.teams).lowercased().contains(teamQuery) }
+                    let shownTeams = orderedTeams(teamList).filter { teamQuery.isEmpty || teamLabel($0.team, teamList).lowercased().contains(teamQuery) }
                     ForEach(shownTeams) { entry in
-                        MenuItem(palette: p, title: teamLabel(entry.team, session.teams), hint: entry.team.memberIds.isEmpty || !teamQuery.isEmpty ? nil : String(entry.team.memberIds.count),
-                                 dot: entry.team.color, checked: tv.teams.contains(entry.team.id)) {
-                            toggle(&tv.teams, entry.team.id)
+                        MenuItem(palette: p, title: teamLabel(entry.team, teamList), hint: entry.team.memberIds.isEmpty || !teamQuery.isEmpty ? nil : String(entry.team.memberIds.count),
+                                 dot: entry.team.color, checked: teamOn(entry.team, tv.teams)) {
+                            toggleTeam(entry.team, &tv.teams)
                             session.loadAllDetails()
                         }
                     }
@@ -194,7 +204,7 @@ struct TaskFilterMenu: View {
                     }
                 }
                 // The web shows this once a ticked team has subteams.
-                if session.teams.contains(where: { t in t.parentId.map { tv.teams.contains($0) } ?? false }) {
+                if teamList.contains(where: { t in t.parentId.map { tv.teams.contains($0) } ?? false }) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Include subteams", checked: tv.includeSubteams) { tv.includeSubteams.toggle() }
                 }
@@ -255,7 +265,7 @@ struct TaskFilterMenu: View {
                     + walk(nb, index.sections(in: s), level + 1, here)
             }
         }
-        return index.notebooks.compactMap { nb in
+        return index.notebooks.filter { session.notebookInScope($0.id, shell.tv.workspaces) }.compactMap { nb in
             let rows = walk(nb, index.sections(in: nb), 0, [])
             return rows.isEmpty ? nil : (nb, rows)
         }
@@ -290,7 +300,7 @@ struct TaskFilterMenu: View {
 
     private func openCounts() -> [String: Int] {
         var open: [String: Int] = [:]
-        for t in session.tasks where !t.done {
+        for t in session.scopedTasks(shell.tv.workspaces) where !t.done {
             if let who = t.assigneeId { open[who, default: 0] += 1 }
         }
         return open
@@ -301,10 +311,10 @@ struct TaskFilterMenu: View {
     /// Everyone under their team (a heading ticks or clears the team's people), those in no team last, as the web's filter.
     @ViewBuilder
     private func assigneeGroups(_ p: Palette, _ tv: TaskViewState) -> some View {
-        let byId = Dictionary(session.members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let byId = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // Open tasks per person (the web's hint on the right; a team heading counts its people's).
         let open = openCounts()
-        ForEach(AssigneeGroups.group(teams: session.teams, people: session.members)) { g in
+        ForEach(AssigneeGroups.group(teams: teamList, people: people)) { g in
             let headed = !g.name.isEmpty
             if headed {
                 let tick = AssigneeGroups.tick(g.all, tv.assignee)
@@ -342,16 +352,16 @@ struct TaskFilterMenu: View {
         let q = query
         let fixed = [("me", "Me"), ("others", "Someone else"), ("unassigned", "Unassigned")].filter { $0.1.lowercased().contains(q) }
         // A person's teams are matched too (searching a team lists its people, with the teams in muted text).
-        let teamsOf: (String) -> String = { id in session.teams.filter { $0.memberIds.contains(id) }.map { $0.name }.joined(separator: ", ") }
-        let people = session.members.filter { "\($0.name) \(teamsOf($0.id))".lowercased().contains(q) }
+        let teamsOf: (String) -> String = { id in teamList.filter { $0.memberIds.contains(id) }.map { $0.name }.joined(separator: ", ") }
+        let hits = people.filter { "\($0.name) \(teamsOf($0.id))".lowercased().contains(q) }
         ForEach(fixed, id: \.0) { f in
             MenuItem(palette: p, title: f.1, checked: tv.assignee.contains(f.0)) { toggle(&tv.assignee, f.0) }
         }
-        ForEach(people, id: \.id) { m in
+        ForEach(hits, id: \.id) { m in
             // Their teams in muted text, as the web's search shows them.
             MenuItem(palette: p, title: m.name, sub: teamsOf(m.id), dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
         }
-        if fixed.isEmpty, people.isEmpty { noMatch(p) }
+        if fixed.isEmpty, hits.isEmpty { noMatch(p) }
     }
 
     /// "N selected" with Select all and Clear on top of a many-valued filter list (the web's `fp-bulk`).
@@ -630,7 +640,7 @@ extension TaskBlocksView {
                     subtasks(of: t, p)
                 }
                 // Viewers can't add tasks: no "Add task" under a group for them (TaskRow.tsx).
-                if g.canAdd, session.preview || session.workspace?.role != "viewer" { addTask(g, p) }
+                if g.canAdd, session.preview || !session.quickAddTargets(shell.tv.workspaces).workspaces.isEmpty { addTask(g, p) }
             }
         }
     }

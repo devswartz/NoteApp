@@ -210,6 +210,7 @@ targets:
       - path: Sources/Shared/Editor/CaretFollow.swift
       - path: Sources/Shared/WelcomeGate.swift
       - path: Sources/Shared/LegacyIDB.swift
+      - path: Sources/Shared/Shell/TaskScopeRules.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
