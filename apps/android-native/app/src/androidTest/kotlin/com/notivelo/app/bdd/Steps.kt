@@ -292,7 +292,7 @@ object Steps {
 
     private fun menuItems(w: BddWorld, label: String): List<SemanticsNode> =
         w.nodes(SemanticsMatcher("menu item \"$label\"") { n ->
-            val t = n.config.getOrNull(SemanticsProperties.TestTag) ?: return@SemanticsMatcher false
+            val t = n.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
             (t.startsWith("page-option-") || t.startsWith("menu-") || t.startsWith("task-menu")) &&
                 n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
         })
@@ -317,7 +317,7 @@ object Steps {
     private fun pageTexts(w: BddWorld): List<String> {
         val out = ArrayList<String>()
         for (b in w.prefixed("box-", unmerged = true)) out += w.textsUnder(b)
-        w.editingText()?.let { t -> out += t.split('\n').map { it.replace(OBJ, "").trim() } }
+        w.editingText()?.let { t -> out += t.split('\n').map { it.replace(OBJ.toString(), "").trim() } }
         w.one("task-title-field", unmerged = true)?.let { out += w.textOf(it) }
         return out
     }
