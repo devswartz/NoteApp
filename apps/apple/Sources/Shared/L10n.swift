@@ -160,6 +160,9 @@ enum L10n {
     }
     static var lockTriesLeftOne: String { NSLocalizedString("lock.triesLeftOne", value: "1 try left before unlocking is paused for 15 minutes.", comment: "") }
     static var lockUnlock: String { NSLocalizedString("lock.unlock", value: "Unlock", comment: "") }
+    static var membersNoAccount: String { NSLocalizedString("members.noAccount", value: "No Notivelo account yet", comment: "") }
+    static var membersPersonalNote: String { NSLocalizedString("members.personalNote", value: "This is your personal workspace, so it has no other members. Create a team workspace to work with others.", comment: "") }
+    static var membersSignInAgain: String { NSLocalizedString("members.signInAgain", value: "Sign in again", comment: "") }
     static var menuChecklist: String { NSLocalizedString("menu.checklist", value: "Checklist", comment: "") }
     static var menuClearFormatting: String { NSLocalizedString("menu.clearFormatting", value: "Clear Formatting", comment: "") }
     static var menuFileAttachment: String { NSLocalizedString("menu.fileAttachment", value: "File Attachment…", comment: "") }
@@ -312,6 +315,10 @@ enum L10n {
     static var sidebarSortPages: String { NSLocalizedString("sidebar.sortPages", value: "Sort pages", comment: "") }
     static var sidebarSortTitle: String { NSLocalizedString("sidebar.sortTitle", value: "Title", comment: "") }
     static var sidebarSwitchNotebook: String { NSLocalizedString("sidebar.switchNotebook", value: "Switch notebook", comment: "") }
+    static var signInOrPassword: String { NSLocalizedString("signIn.orPassword", value: "or use your Notivelo password", comment: "") }
+    static func signInWithCore(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
+    }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
@@ -474,5 +481,11 @@ enum L10n {
     }
     static func windowsTasksWorkspacesOfView(names: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("windows.tasks.workspacesOfView", value: "Workspaces: %1$@", comment: ""), names.description)
+    }
+    static func workspaceRemovedNotice(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("workspace.removedNotice", value: "You no longer have access to “%1$@”.", comment: ""), name.description)
+    }
+    static func workspaceRemovedNoticeDropped(name: CustomStringConvertible, count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("workspace.removedNoticeDropped", value: "You no longer have access to “%1$@”. %2$@ unsent changes there were discarded.", comment: ""), name.description, count.description)
     }
 }

@@ -126,6 +126,9 @@
   <data name="lock_triesLeft" xml:space="preserve"><value>{0} tries left before unlocking is paused for 15 minutes.</value></data>
   <data name="lock_triesLeftOne" xml:space="preserve"><value>1 try left before unlocking is paused for 15 minutes.</value></data>
   <data name="lock_unlock" xml:space="preserve"><value>Unlock</value></data>
+  <data name="members_noAccount" xml:space="preserve"><value>No Notivelo account yet</value></data>
+  <data name="members_personalNote" xml:space="preserve"><value>This is your personal workspace, so it has no other members. Create a team workspace to work with others.</value></data>
+  <data name="members_signInAgain" xml:space="preserve"><value>Sign in again</value></data>
   <data name="menu_checklist" xml:space="preserve"><value>Checklist</value></data>
   <data name="menu_clearFormatting" xml:space="preserve"><value>Clear Formatting</value></data>
   <data name="menu_fileAttachment" xml:space="preserve"><value>File Attachment…</value></data>
@@ -272,6 +275,8 @@
   <data name="sidebar_sortPages" xml:space="preserve"><value>Sort pages</value></data>
   <data name="sidebar_sortTitle" xml:space="preserve"><value>Title</value></data>
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
+  <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
+  <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
@@ -389,4 +394,6 @@
   <data name="windows_tasks_skipped" xml:space="preserve"><value>{0} not changed</value></data>
   <data name="windows_tasks_tagMissing" xml:space="preserve"><value>{0} skipped: no tag named {1} in their workspace</value></data>
   <data name="windows_tasks_workspacesOfView" xml:space="preserve"><value>Workspaces: {0}</value></data>
+  <data name="workspace_removedNotice" xml:space="preserve"><value>You no longer have access to “{0}”.</value></data>
+  <data name="workspace_removedNoticeDropped" xml:space="preserve"><value>You no longer have access to “{0}”. {1} unsent changes there were discarded.</value></data>
 </root>

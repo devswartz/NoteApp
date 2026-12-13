@@ -42,6 +42,9 @@ fun WorkspaceGeneralSection(state: AppState, actions: ShellActions) {
     var name by rememberSaveable(ws.id, ws.name) { mutableStateOf(ws.name) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
+    // Whether Leave is offered here (the core's membership policy: not in a personal workspace, for instance).
+    LaunchedEffect(ws.id) { actions.loadMemberPolicy(ws.id) }
+    val canLeave = MemberRules.canLeave(state.memberPolicies[ws.id])
     // A call that went through closes its dialog.
     LaunchedEffect(admin.done) {
         leaving = false
@@ -63,8 +66,10 @@ fun WorkspaceGeneralSection(state: AppState, actions: ShellActions) {
         WText("Your role: ${MemberRules.label(ws.role)} — ${MemberRules.help(ws.role)}", 13f * k, p.textMuted, lineHeight = 1.45f, maxLines = 3)
     }
     BackupCard(state, actions)
-    SettingsCard(title = "Leave workspace", description = "You lose access to everything in it unless someone invites you again. The last owner can’t leave: make someone else an owner first.") {
-        SettingsButton("Leave workspace…", { leaving = true }, kind = ButtonKind.Danger, icon = Ic.logOut)
+    if (canLeave) {
+        SettingsCard(title = "Leave workspace", description = "You lose access to everything in it unless someone invites you again. The last owner can’t leave: make someone else an owner first.") {
+            SettingsButton("Leave workspace…", { leaving = true }, kind = ButtonKind.Danger, icon = Ic.logOut)
+        }
     }
     if (WorkspaceRules.canDelete(ws.role)) {
         SettingsCard(

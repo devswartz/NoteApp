@@ -319,6 +319,11 @@ public interface INotesSource
     Task<PageToolResult<bool>> RemoveMember(string userId) => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
     /// <summary>Leave the open workspace; the source then shows another one.</summary>
     Task<PageToolResult<bool>> LeaveWorkspace() => Task.FromResult(PageToolResult<bool>.Fail("Not available."));
+    /// <summary>What the members screen may offer for the workspace in question (core membership_policy; online). Without the core: worked out from your role.</summary>
+    Task<PageToolResult<MembershipPolicyInfo>> LoadMembershipPolicy() => Task.FromResult(new PageToolResult<MembershipPolicyInfo>(PeopleRules.LocalPolicy(WorkspaceRole)));
+    /// <summary>"Sign in again" with the identity core (the browser flow) when a change was refused with <see cref="PeopleRules.ReauthCode"/>; keeps the session's
+    /// user. Null when it worked, else one sentence (empty when there is nothing to say, e.g. cancelled in the browser).</summary>
+    Task<string?> SignInAgainWithCore() => Task.FromResult<string?>("Not available.");
     /// <summary>What an invite link (or its token) is for.</summary>
     Task<PageToolResult<InviteLinkInfo>> LookUpInvite(string token) => Task.FromResult(PageToolResult<InviteLinkInfo>.Fail("Not available."));
     /// <summary>Accept it as the signed-in user; a workspace invite makes that workspace the open one.</summary>

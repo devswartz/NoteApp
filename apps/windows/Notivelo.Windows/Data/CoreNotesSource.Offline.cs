@@ -95,7 +95,8 @@ internal sealed partial class CoreNotesSource
         ApplyRemaps(s.Remapped);
         if (forgotten.Count > 0)
         {
-            Notice?.Invoke(OfflineRules.ForgottenText);
+            if (!await ShowRemovedWorkspacesAsync()) Notice?.Invoke(OfflineRules.ForgottenText);   // the core's notice names the workspace (and any dropped changes)
+            if (_disposed) return;
             foreach (var gone in forgotten) { _trees.Remove(gone); _tasks = _tasks.Where(t => t.WorkspaceId != gone).ToArray(); }
             if (_wsId is { } cur && forgotten.Contains(cur)) { _notebooks = Array.Empty<Notebook>(); OpenPage(null); }
             Start();   // the workspace list again (another workspace is in hand when this one went)
@@ -115,6 +116,7 @@ internal sealed partial class CoreNotesSource
         if (!s.Offline && _wsId is { } ws) PrefetchInBackground(ws);
         if (!s.Offline && !_session.Unconfirmed) RescueTauriEdits();
         Raise();
+        if (!s.Offline) _ = ShowRemovedWorkspacesAsync();
     }
 
     /// <summary>The tree (and tasks) of the workspace in hand as the store has them now.</summary>

@@ -17,10 +17,26 @@ public sealed record InviteLinkInfo(string WorkspaceId, string WorkspaceName, st
 /// <summary>Where an accepted invite led: the shared page (single-page invite) or just the workspace.</summary>
 public sealed record JoinedInfo(string WorkspaceId, string? PageId);
 
+/// <summary>What the members screen may offer for a workspace (the core's membership_policy). <see cref="Authority"/> is "server" or "core";
+/// <see cref="AssignableRoles"/> is in menu order and empty when you can't change roles; <see cref="BlockedReason"/> is a sentence to show when membership
+/// changes can't be made from this sign-in (<see cref="BlockedCode"/> says why).</summary>
+public sealed record MembershipPolicyInfo(string Authority, string MyRole, bool Personal, bool CanInvite, IReadOnlyList<string> AssignableRoles, bool CanLeave,
+    bool CanRename, string? BlockedReason, string? BlockedCode);
+
 /// <summary>The pure rules of the people screens.</summary>
 public static class PeopleRules
 {
     public static readonly string[] AllRoles = { "owner", "admin", "member", "viewer" };
+
+    /// <summary>The error code of a change the identity core refused because this sign-in predates core member management: "Sign in again" fixes it.</summary>
+    public const string ReauthCode = "core_reauth_required";
+
+    /// <summary>The policy worked out here when the core can't be asked (our own server manages members): only managers invite and rename.</summary>
+    public static MembershipPolicyInfo LocalPolicy(string? myRole) =>
+        new("server", myRole ?? "member", false, CanManage(myRole), RolesFor(myRole), true, CanManage(myRole), null, null);
+
+    /// <summary>The roles to offer: the policy's (empty: none), else <see cref="RolesFor"/> when the policy couldn't be read.</summary>
+    public static IReadOnlyList<string> AssignableRoles(MembershipPolicyInfo? policy, string? myRole) => policy?.AssignableRoles ?? RolesFor(myRole);
 
     /// <summary>The sign-up form's problem as one sentence (Apple's SessionModel.register), or null when it can be sent.</summary>
     public static string? SignUpProblem(string name, string email, string password)
@@ -33,12 +49,16 @@ public static class PeopleRules
 
     public static bool CanManage(string? role) => role is "owner" or "admin";
 
-    /// <summary>The roles the signed-in person may give: only an owner makes an owner.</summary>
-    public static IReadOnlyList<string> RolesFor(string? myRole) =>
-        myRole == "owner" ? AllRoles : AllRoles.Where(r => r != "owner").ToArray();
+    /// <summary>The roles the signed-in person may give (Q7): an owner gives any role, an admin only member and viewer, anyone else none.</summary>
+    public static IReadOnlyList<string> RolesFor(string? myRole) => myRole switch
+    {
+        "owner" => AllRoles,
+        "admin" => new[] { "member", "viewer" },
+        _ => Array.Empty<string>(),
+    };
 
-    /// <summary>Whether a member's role can be changed or the member removed by the signed-in person: not yourself, and only an owner touches an owner.</summary>
-    public static bool CanEditMember(string? myRole, string memberRole, bool isMe) => CanManage(myRole) && !isMe && (memberRole != "owner" || myRole == "owner");
+    /// <summary>Whether a member's role can be changed or the member removed by the signed-in person (Q7): not yourself, and an admin only touches members and viewers.</summary>
+    public static bool CanEditMember(string? myRole, string memberRole, bool isMe) => CanManage(myRole) && !isMe && (myRole == "owner" || memberRole is "member" or "viewer");
 
     public static string RoleLabel(string role) => role.Length == 0 ? role : char.ToUpperInvariant(role[0]) + role[1..];
 

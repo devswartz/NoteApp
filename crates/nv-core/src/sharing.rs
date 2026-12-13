@@ -210,7 +210,7 @@ pub struct SharedPageEntry {
     pub shared_at: String,
 }
 
-fn invite(i: api::PendingInvite) -> PendingInvite {
+pub(crate) fn invite(i: api::PendingInvite) -> PendingInvite {
     PendingInvite {
         email: i.email,
         role: i.role,
@@ -268,9 +268,7 @@ impl Core {
     /// Fetch the workspace list again and store it (best effort): after leaving a workspace or
     /// accepting an invite. A workspace that is gone from the list is dropped from the store.
     fn refresh_workspaces(&self) {
-        if let (Some(store), Ok(ws)) = (&self.store, self.api.workspaces()) {
-            let _ = store.put_workspaces(&ws);
-        }
+        self.store_fresh_workspaces();
     }
 
     fn my_id(&self) -> Result<String, CoreError> {
@@ -284,22 +282,14 @@ impl Core {
 
     /// The workspace's members and (owners and admins only) its pending invites. `members()`
     /// returns the same members without the invites.
+    ///
+    /// When the identity core manages members (`membership_policy`), people it lists without a
+    /// Notivelo account have an empty `email`, the core's display name (or "Member") and their
+    /// core account id as `id`; the pending invites are the core's.
     pub fn workspace_people(&self, workspace_id: String) -> Result<WorkspacePeople, CoreError> {
-        let l = self.api.member_list(&workspace_id)?;
-        Ok(WorkspacePeople {
-            members: l
-                .members
-                .into_iter()
-                .map(|m| WorkspaceMember {
-                    id: m.id,
-                    name: m.name,
-                    email: m.email,
-                    color: m.color,
-                    role: m.role,
-                })
-                .collect(),
-            invites: l.invites.into_iter().map(invite).collect(),
-        })
+        let core = matches!(self.known_route(), Ok(crate::memberships::Route::Core));
+        let (members, invites) = self.people(&workspace_id, core)?;
+        Ok(WorkspacePeople { members, invites })
     }
 
     /// Invite someone by email, as owner or admin (only an owner may invite an owner). `role` is
@@ -315,11 +305,14 @@ impl Core {
         email: String,
         role: Option<String>,
     ) -> Result<InviteResult, CoreError> {
-        Ok(invite_result(self.api.invite_member(
-            &workspace_id,
-            &email,
-            role.as_deref(),
-        )?))
+        self.route_write(
+            || {
+                self.api
+                    .invite_member(&workspace_id, &email, role.as_deref())
+                    .map(invite_result)
+            },
+            || self.core_invite(&workspace_id, &email, role.as_deref()),
+        )
     }
 
     /// Send a pending invite again with a fresh link (the old link stops working). Owners and
@@ -329,14 +322,22 @@ impl Core {
         workspace_id: String,
         email: String,
     ) -> Result<InviteResult, CoreError> {
-        Ok(invite_result(
-            self.api.resend_invite(&workspace_id, &email)?,
-        ))
+        self.route_write(
+            || {
+                self.api
+                    .resend_invite(&workspace_id, &email)
+                    .map(invite_result)
+            },
+            || self.core_resend(&workspace_id, &email),
+        )
     }
 
     /// Take back a pending invite. Owners and admins.
     pub fn revoke_invite(&self, workspace_id: String, email: String) -> Result<(), CoreError> {
-        Ok(self.api.revoke_invite(&workspace_id, &email)?)
+        self.route_write(
+            || self.api.revoke_invite(&workspace_id, &email),
+            || self.core_revoke(&workspace_id, &email),
+        )
     }
 
     /// Change a member's role (owner, admin, member or viewer). Owners and admins; **only an
@@ -348,7 +349,10 @@ impl Core {
         user_id: String,
         role: String,
     ) -> Result<(), CoreError> {
-        self.api.set_member_role(&workspace_id, &user_id, &role)?;
+        self.route_write(
+            || self.api.set_member_role(&workspace_id, &user_id, &role),
+            || self.core_set_role(&workspace_id, &user_id, &role),
+        )?;
         if self.api.user().is_some_and(|u| u.id == user_id) {
             self.refresh_workspaces();
         }
@@ -358,8 +362,12 @@ impl Core {
     /// Remove a member (owners and admins; only an owner may remove an owner; the last owner
     /// cannot be removed). Their open tasks are unassigned and their shares in this workspace end.
     pub fn remove_member(&self, workspace_id: String, user_id: String) -> Result<(), CoreError> {
-        self.api.remove_member(&workspace_id, &user_id)?;
+        self.route_write(
+            || self.api.remove_member(&workspace_id, &user_id),
+            || self.core_remove(&workspace_id, &user_id),
+        )?;
         if self.api.user().is_some_and(|u| u.id == user_id) {
+            self.dismiss_removed(&workspace_id);
             self.refresh_workspaces();
         }
         Ok(())
@@ -370,7 +378,11 @@ impl Core {
     /// from the store. Close its open pages first (they end with `noAccess`).
     pub fn leave_workspace(&self, workspace_id: String) -> Result<(), CoreError> {
         let me = self.my_id()?;
-        self.api.remove_member(&workspace_id, &me)?;
+        self.route_write(
+            || self.api.remove_member(&workspace_id, &me),
+            || self.core_leave(&workspace_id),
+        )?;
+        self.dismiss_removed(&workspace_id);
         self.refresh_workspaces();
         Ok(())
     }

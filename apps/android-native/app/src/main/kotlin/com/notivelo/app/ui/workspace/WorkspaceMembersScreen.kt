@@ -35,12 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.notivelo.app.R
 import com.notivelo.app.data.AppState
+import com.notivelo.app.data.MemberPolicy
 import com.notivelo.app.data.MemberRules
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.asUser
@@ -52,6 +56,7 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.hairline
+import com.notivelo.app.ui.openWeb
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.ui.tasks.PickerButton
 import com.notivelo.app.ui.tasks.PickerDialog
@@ -71,6 +76,8 @@ private sealed interface Confirm {
 /**
  * The workspace's Members screen (the web's Settings > Members, reached from the workspace menu): the invite form
  * (owners and admins), the invite link just made, the members, and the pending invites with copy, resend and revoke.
+ * The core's membership policy ([AppState.memberPolicies], once read) narrows it: the roles you may give, no invites in a personal
+ * workspace, no Leave where you can't, and a blocked sentence (no changes) when this sign-in can't make them.
  * Phone: full screen under a top bar with back. Tablet: the content area under a heading with a close button.
  */
 @Composable
@@ -78,7 +85,10 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
     val p = pal()
     val m = state.membersScreen ?: return
     val ws = state.workspace
-    val canManage = MemberRules.canManage(ws?.role)
+    val policy: MemberPolicy? = ws?.let { state.memberPolicies[it.id] }
+    val canManage = MemberRules.canInvite(ws?.role, policy)
+    val blocked = policy?.blockedReason
+    val context = LocalContext.current
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     Column(modifier.fillMaxSize().background(p.bg)) {
         if (phone) {
@@ -102,10 +112,19 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
                     }
                 }
                 WText("People in “${ws?.name ?: ""}”." + if (canManage) " Invite someone by email, or change what a member can do." else "", if (phone) 14f else 13f, p.textMuted, lineHeight = 1.4f, maxLines = 3)
-                if (canManage) InviteForm(m.busy, m.sent, ws?.role, phone, actions)
+                if (policy?.personal == true) WText(stringResource(R.string.members_personalNote), 13f, p.textMuted, lineHeight = 1.4f, maxLines = 4)
+                else if (blocked != null) WText(blocked, 13f, p.textMuted, lineHeight = 1.4f, maxLines = 4)
+                if (canManage) InviteForm(m.busy, m.sent, MemberRules.inviteRoles(ws?.role, policy), phone, actions)
                 val link = m.linkFor?.let { e -> m.links[e]?.let { e to it } }
                 if (link != null) LinkBanner(link.first, link.second, phone)
                 if (m.error != null) WText(m.error, 13f, p.danger, lineHeight = 1.4f, maxLines = 4)
+                if (m.reauth) {
+                    // The core sign-in's own failure (state.error) shows here while signed in: the sign-in screen is not on show.
+                    state.error?.let { WText(it, 13f, p.danger, lineHeight = 1.4f, maxLines = 4) }
+                    PickerButton(stringResource(R.string.members_signInAgain), false, enabled = !state.signingIn) {
+                        actions.auth.startCoreSignIn(state.server) { url -> openWeb(context, url) }
+                    }
+                }
                 val people = m.people
                 if (people == null) {
                     if (m.error == null) WText("Loading…", 13.5f, p.textMuted)
@@ -113,10 +132,11 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
                     Column {
                         for (member in people.members) {
                             val me = member.id == state.user?.id
+                            val changeable = MemberRules.canChange(ws?.role, state.user?.id, member.id, member.role, policy)
                             MemberRow(
-                                me, member, phone, MemberRules.canChange(ws?.role, state.user?.id, member.id, member.role) && !m.busy, MemberRules.changeRoles(ws?.role),
+                                me, member, phone, changeable && !m.busy, MemberRules.changeRoles(ws?.role, policy),
                                 onRole = { actions.setMemberRole(member.id, it) },
-                                onRemove = if (me) ({ confirm = Confirm.Leave }) else if (MemberRules.canChange(ws?.role, state.user?.id, member.id, member.role)) ({ confirm = Confirm.Remove(member.id, member.name) }) else null,
+                                onRemove = if (me) (if (MemberRules.canLeave(policy)) ({ confirm = Confirm.Leave }) else null) else if (changeable) ({ confirm = Confirm.Remove(member.id, member.name) }) else null,
                             )
                         }
                     }
@@ -150,7 +170,7 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
 
 /** The email field, the role picker and Invite. The field clears each time an invite goes out ([sent] changes). */
 @Composable
-private fun InviteForm(busy: Boolean, sent: Int, myRole: String?, phone: Boolean, actions: ShellActions) {
+private fun InviteForm(busy: Boolean, sent: Int, roles: List<String>, phone: Boolean, actions: ShellActions) {
     val p = pal()
     var email by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("member") }
@@ -177,7 +197,7 @@ private fun InviteForm(busy: Boolean, sent: Int, myRole: String?, phone: Boolean
                     }
                 },
             )
-            RoleButton(role, MemberRules.rolesFor(myRole), true, { role = it })
+            RoleButton(role, roles, roles.isNotEmpty(), { role = it })
             Box(
                 Modifier.height(40.dp).background(if (ready) p.accentSolid else p.bgSubtle, RoundedCornerShape(8.dp)).then(if (ready) Modifier.tappable(send) else Modifier).padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
@@ -257,7 +277,8 @@ internal fun MemberRow(
                 WText(member.name, if (phone) 15f else 14f, p.text, Modifier.weight(1f, fill = false), weight = 500)
                 if (isMe) WText(" (you)", if (phone) 15f else 14f, p.textMuted)
             }
-            WText(member.email, if (phone) 13f else 12f, p.textMuted)
+            // Someone in the organisation without a Notivelo account yet: no address to show.
+            WText(if (member.email.isEmpty()) stringResource(R.string.members_noAccount) else member.email, if (phone) 13f else 12f, p.textMuted)
         }
         if (editable) RoleButton(member.role, roles, true, onRole, height = 32.dp) else RoleChip(member.role)
         if (onRemove != null) IconAction(if (isMe) Ic.logOut else Ic.userMinus, onRemove)

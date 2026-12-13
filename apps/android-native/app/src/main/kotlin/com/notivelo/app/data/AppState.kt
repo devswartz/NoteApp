@@ -128,6 +128,8 @@ data class AppState(
     val page: PageView? = null,
     /** A short message for the toast (a refused task tick). */
     val notice: String? = null,
+    /** Workspaces dropped from the device (the server no longer lists them): the toast says each in turn after [notice]. */
+    val removedWorkspaces: List<RemovedWorkspace> = emptyList(),
     /** A newer version of the app is out (row 66): the sticky toast offers it until closed. */
     val update: UpdateOffer? = null,
     /** The look scenes: stand-in data (a page is "edited by you"). */
@@ -153,6 +155,8 @@ data class AppState(
     val settings: SettingsState? = null,
     /** The workspace's Members screen (people, invites), when open. */
     val membersScreen: MembersState? = null,
+    /** What the member screens may offer per workspace id (the core's membership policy), as last read; absent: [MemberRules] alone. */
+    val memberPolicies: Map<String, MemberPolicy> = emptyMap(),
     /** Tasks shown as a calendar (the List | Calendar toggle in the Tasks top bar): month or week and the day shown in [calendar]. */
     val tasksCalendar: Boolean = false,
     val calendar: CalendarState = CalendarState(),
@@ -390,6 +394,8 @@ interface ShellActions {
     fun setMemberRole(userId: String, role: String) {}
     fun removeMember(userId: String) {}
     fun revokeInvite(email: String) {}
+    /** Read what the member screens may offer for [workspaceId] into [AppState.memberPolicies] (quiet when it fails). */
+    fun loadMemberPolicy(workspaceId: String) {}
 
     /** Try the server again now (the offline pill's Retry). */
     fun retryConnection() {}
