@@ -9,29 +9,21 @@
 //      attempt 2 fails -> the test fails with attempt 2's error;
 //   5. the failure names the step: step 4 "<text>" (<id>): <error>.
 //
-// The generated-sources srcDir (app/build.gradle.kts) is added by the Android driver (phase 2).
+// The generated-sources srcDir and the fixtures (androidTest assets) are added in app/build.gradle.kts. The world (BddWorld.kt)
+// launches the debug app with source=bdd and a fresh bdd_session per attempt.
 package com.notivelo.app.bdd
 
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import org.junit.Assume
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
 data class BddFeature(val key: String, val name: String)
 
 /** One scenario step: the vocabulary id, the step text (for messages) and its arguments. */
 data class BddStep(val id: String, val text: String, val args: List<String> = emptyList())
-
-/** Per-scenario state. Phase 2 adds the compose rule, the ActivityScenario and the bdd_session id. */
-class BddWorld(val feature: BddFeature, val scenario: String, val attempt: Int) {
-    /** Values noted by one step and checked by a later one (scroll position …). */
-    val noted: MutableMap<String, Any?> = mutableMapOf()
-
-    /** Set by the driver once it has an app; called on failure with the screenshot file. */
-    var screenshot: ((File) -> Unit)? = null
-
-    /** Set by the driver: closes the activity and removes the session's data. */
-    var close: (() -> Unit)? = null
-}
 
 class BddStepFailure(message: String, cause: Throwable? = null) : AssertionError(message, cause)
 
@@ -72,6 +64,7 @@ object BddRuntime {
         val first = attempt(feature, scenario, steps, 1) ?: return
         val second = attempt(feature, scenario, steps, 2)
         if (second == null) {
+            android.util.Log.w("BddRuntime", "flaky: ${feature.name} › $scenario; attempt 1: ${first.message}")
             append("flaky.txt", "$PLATFORM\t${feature.name} › $scenario")
             return
         }
@@ -81,6 +74,20 @@ object BddRuntime {
     /** Runs the steps once with a fresh world; null on success, else the failure. */
     private fun attempt(feature: BddFeature, scenario: String, steps: List<BddStep>, number: Int): BddStepFailure? {
         val world = BddWorld(feature, scenario, number)
+        // The generated tests have no rules: each attempt runs inside its own Compose test rule (createEmptyComposeRule), which
+        // finds the activity the first step launches.
+        val rule = createEmptyComposeRule()
+        world.compose = rule
+        var result: BddStepFailure? = null
+        rule.apply(object : Statement() {
+            override fun evaluate() {
+                result = runSteps(world, feature, scenario, steps, number)
+            }
+        }, Description.createTestDescription("bdd.${feature.key}", safe(scenario))).evaluate()
+        return result
+    }
+
+    private fun runSteps(world: BddWorld, feature: BddFeature, scenario: String, steps: List<BddStep>, number: Int): BddStepFailure? {
         try {
             steps.forEachIndexed { i, step ->
                 val body = Steps.registry[step.id]

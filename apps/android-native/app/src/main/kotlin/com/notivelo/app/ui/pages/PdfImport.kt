@@ -146,6 +146,15 @@ fun PdfImportHost(state: PagesState, pages: PagesActions) {
         }
     }
     LaunchedEffect(request) {
-        if (request != null) picker.launch(arrayOf("application/pdf"))
+        if (request == null) return@LaunchedEffect
+        // BDD (debug builds): the file the scenario queued, as if picked (data/BddHooks.kt).
+        val debuggable = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val queued = if (debuggable) com.notivelo.app.data.BddHooks.takePick() else null
+        if (queued != null) {
+            pages.clearPdfRequest()
+            pages.importPdfFile(request, com.notivelo.app.media.PickedFile(queued.first, queued.second), context.cacheDir)
+        } else {
+            picker.launch(arrayOf("application/pdf"))
+        }
     }
 }

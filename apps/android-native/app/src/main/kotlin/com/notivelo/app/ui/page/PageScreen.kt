@@ -1,5 +1,7 @@
 package com.notivelo.app.ui.page
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -321,7 +323,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             PresenceStack(people, 4, p, following = following, onFollow = actions::follow)
             SaveIndicator(save, p)
         }
-        IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
+        IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").semantics { stateDescription = "$taskCount" }.tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
         IconWithBadge(Ic.messageSquare, PageComments.openCount, p, Modifier.testTag("page-comments-button").tappable { PageComments.panel = if (PageComments.panel == "comments") null else "comments" })
         Row(
             Modifier.height(28.dp).background(p.bgElevated, RoundedCornerShape(8.dp)).border(1.dp, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp),
@@ -853,6 +855,7 @@ private fun PhoneCanvas(
         Modifier
             .fillMaxSize()
             .onSizeChanged { viewportPx = it.height }
+            .testTag("page-scroll")
             .verticalScroll(scroll)
             .pointerInput(Unit) { detectTapGestures { actions.stopEditing() } }
             .inkInput(inkSettings, liveInk, 0f, originY, actions::addInkStroke, actions::eraseInk)

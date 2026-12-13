@@ -331,7 +331,8 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Device: the existing AVD (API 34, x86_64, `pixel_6`, cached in `android-native.yml`). Phone layout: no ribbon and no side panels, so `ribbon.feature` and `layout.feature` aren't tagged `@android`. A tablet AVD can be added later if Devon wants Android tablet coverage. It would need a second cached AVD and its own scenarios tagged `@android-tablet`.
 - Press and release: `performTouchInput { down(center) }` … `up()`, so "ticks on release" runs on Android.
 - Pending/skip: `org.junit.Assume.assumeTrue("pending: …", false)`; the instrumentation runner reports it as skipped in its JUnit XML.
-- Run (inside the emulator runner action): `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.notivelo.app.bdd.gen`; results in `app/build/outputs/androidTest-results/connected/**/TEST-*.xml`.
+- Run (inside the emulator runner action): `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.notivelo.app.bdd.gen`; results in `app/build/outputs/androidTest-results/connected/**/TEST-*.xml`. In bdd.yml this is `apps/android-native/scripts/bdd-android.sh` (APKs left installed to pull `skips.tsv`, `flaky.txt` and `shots/` from the app's external files, then uninstalled).
+- As built (2026-12-13): the BDD source is `data/BddBackend.kt` (each box a real core `EditorSession` seeded with the sample blocks as editor JSON); `bdd_session` selects a per-process `BddHooks.Session` (backend + session store) instead of a SharedPreferences file, which is enough for a restart because the test runs in the app's process; the generated tests have no rules, so `BddRuntime` wraps each attempt in its own `createEmptyComposeRule()`; the readout carries `session=<id>` first so the driver ignores an earlier scenario's activity. Phone mapping: "sidebar" = the drawer, "page list" = the section's list (else the drawer's tree), the page menu = the page bar's right-hand ⋯ (the left one is the Tasks menu). Printouts are counted from `PageHandle.insertPrintout` calls (the phone has no printout layer).
 
 ## 9. Generated code and the runtime
 
@@ -518,7 +519,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 |---|---|---|---|---|---|---|---|
 | 1 | Smoke › The app opens signed in on the sample data | impl | impl | impl | impl | impl | BDD fixture loader on every platform |
 | 2 | Smoke › Open a notebook, a section and a page | impl | impl | impl | impl | impl | Android/Apple: add tree row ids |
-| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | impl | |
+| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | pending | Android bug: Enter in a new page's title leaves the page (driver, 2026-12-13) |
 | 4 | Smoke › Typed text stays after leaving and reopening the page | impl | impl | impl | impl | impl | |
 | 5 | Smoke › Rename a page from the page list | impl | impl | impl | impl | impl | |
 | 6 | Ribbon › The Task button makes the current line a task | impl | impl | impl | impl | n/a | phones: no ribbon (PARITY §2 ✗) |
@@ -531,7 +532,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 13 | Editor › Typing right after an image adds text after it | impl | impl | impl | impl | impl | |
 | 14 | Editor › Enter after an image starts a new line under it | impl | impl | impl | impl | impl | |
 | 15 | Editor › Backspace on a blank line removes the line | impl | impl | impl | impl | impl | PARITY §4 Backspace/Enter leave a block |
-| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | impl | fix/task-click-cursors |
+| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | pending | fix/task-click-cursors; Android bug: the first tap selects the task line (driver, 2026-12-13) |
 | 17 | Tasks › Ticking a task does not scroll the page | impl | impl | impl | impl | impl | needs `page-scroll` / `scrollY` |
 | 18 | Tasks › A task ticks when the click is released, not when the button goes down | impl | impl | pending | pending | impl | XCUITest can't hold and inspect; Apple unit test instead (08d6f83f) |
 | 19 | Tasks › The page Tasks badge counts only this page's open tasks | impl | impl | impl | impl | impl | fix ca18b7bb (Apple); Windows/Android: expose the count |
@@ -548,7 +549,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 
-Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl (first driver run 2026-12-13, run 49060864981: 18 pass; 11 fail on a driver focus problem with clicks into box text, 2 on app gaps (Clear read deletes read notifications; Picture needs a box in edit mode), see docs/rewrite/status/windows.md); Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a.
+Totals at first run (once drivers exist): web 30 impl / 1 pending; Windows 31 impl (first driver run 2026-12-13, run 49060864981: 18 pass; 11 fail on a driver focus problem with clicks into box text, 2 on app gaps (Clear read deletes read notifications; Picture needs a box in edit mode), see docs/rewrite/status/windows.md); Mac 30 impl / 1 pending; iPad 30 impl / 1 pending; Android 16 impl / 4 pending / 2 gap / 9 n/a; Android after its first driver run (2026-12-13): 14 passing / 6 pending (2 of them app bugs) / 2 gap / 9 n/a.
 
 Apple driver, first CI result (bdd.yml run 49055872016, 2026-12-13; details in docs/rewrite/status/apple.md): **iPad 22 passed / 6 failed / 3 pending, Mac 9 passed / 20 failed / 2 pending.** The failures are driver gaps (Mac: clicks into text boxes, buttons in the title-bar area, resizer values; iPad: menu item lookup, rename field, caret readout in task titles, PDF printout insert, scroll mark) and are now tagged `@pending-mac` / `@pending-ipad` with their reason in the scenario description; one is an app bug (row 22). The mac/ipad columns above are the plan; the feature files carry the current tags.
 
