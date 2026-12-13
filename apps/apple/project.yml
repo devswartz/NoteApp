@@ -290,4 +290,4 @@ schemes:
         NotiveloMac: all
     archive:
       config: Release
-# TestFlight trigger: tasks across workspaces, saved views above workspaces, Calendar inside Tasks (Apple, Windows, Android, core)
+# TestFlight trigger: iPhone notebook picker opens the picked notebook again
