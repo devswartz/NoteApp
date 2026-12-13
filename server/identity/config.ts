@@ -276,7 +276,7 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
   };
 }
 
-/** A page the core hosts (CORE_PASSWORD_RESET_URL, CORE_SIGNUP_URL): the setting, else `<CORE_ISSUER><path>`. `off`,
+/** A page the core hosts (CORE_PASSWORD_RESET_URL): the setting, else `<CORE_ISSUER><path>`. `off`,
  * `none`, `-` or empty: none. Anything that isn't an absolute https URI (http only for localhost) is ignored the same
  * way. Null without a core. */
 function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path: string): string | null {
@@ -292,12 +292,6 @@ function coreHostedUrl(env: NodeJS.ProcessEnv, setting: string | undefined, path
  * AUTH_MODE=oidc (docs/design/core-auth-migration.md §6, "oidc-only sign-in pages").
  */
 export const corePasswordResetUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_PASSWORD_RESET_URL, '/recover');
-
-/**
- * The core's hosted sign-up page (`<issuer>/signup`, core-v1.11), linked from the web's /login?mode=register and the
- * invite page in AUTH_MODE=oidc. The web adds `return_to` (to be confirmed with the core team).
- */
-export const coreSignupUrl = (env: NodeJS.ProcessEnv = process.env) => coreHostedUrl(env, env.CORE_SIGNUP_URL, '/signup');
 
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {

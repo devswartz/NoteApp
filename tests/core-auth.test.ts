@@ -547,20 +547,16 @@ test('cutover import: POST /admin/core-links links accounts (sub = our user id) 
   }
 });
 
-test("oidc-only sign-in pages: the core's sign-up and reset pages and the update sentence, only in AUTH_MODE=oidc", async () => {
-  const { corePasswordResetUrl, coreSignupUrl } = await import('../server/identity/config.ts');
-  // The core's hosted pages: <issuer>/signup and <issuer>/recover; a setting wins; off/garbage = none; no core = none.
+test("oidc-only sign-in pages: the core's reset page and the update sentence, only in AUTH_MODE=oidc", async () => {
+  const { corePasswordResetUrl } = await import('../server/identity/config.ts');
+  // The core's hosted reset page: <issuer>/recover; a setting wins; off/garbage = none; no core = none.
   const env = { CORE_ISSUER: 'https://id.example.com/' } as NodeJS.ProcessEnv;
   assert.equal(corePasswordResetUrl(env), 'https://id.example.com/recover');
-  assert.equal(coreSignupUrl(env), 'https://id.example.com/signup');
   assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: 'https://id.example.com/forgot' }), 'https://id.example.com/forgot');
-  assert.equal(coreSignupUrl({ ...env, CORE_SIGNUP_URL: 'https://id.example.com/join' }), 'https://id.example.com/join');
   for (const v of ['', 'off', 'none', '-', 'javascript:alert(1)', 'http://id.example.com/reset', 'not a url']) {
     assert.equal(corePasswordResetUrl({ ...env, CORE_PASSWORD_RESET_URL: v }), null, JSON.stringify(v));
-    assert.equal(coreSignupUrl({ ...env, CORE_SIGNUP_URL: v }), null, JSON.stringify(v));
   }
   assert.equal(corePasswordResetUrl({} as NodeJS.ProcessEnv), null);
-  assert.equal(coreSignupUrl({} as NodeJS.ProcessEnv), null);
 
   // AUTH_MODE=both (today): /auth/config has none of the new fields; a password sign-in works as before.
   const both = (await app.call('GET', '/auth/config')).data;
@@ -574,7 +570,7 @@ test("oidc-only sign-in pages: the core's sign-up and reset pages and the update
   try {
     const c = (await app.call('GET', '/auth/config')).data;
     assert.equal(c.localPasswords, false);
-    assert.equal(c.signupUrl, `${issuer}/signup`);
+    assert.ok(!('signupUrl' in c), 'no sign-up link: sign-up starts an authorization');
     assert.equal(c.passwordResetUrl, `${issuer}/recover`);
     // Old app builds posting a password: same code, a sentence that tells them what to do.
     const r = await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
@@ -582,12 +578,10 @@ test("oidc-only sign-in pages: the core's sign-up and reset pages and the update
     assert.equal(r.data.code, 'local_auth_disabled');
     assert.equal(r.data.error, `Update the ${APP_NAME} app, then sign in with your Church Platform.`);
     process.env.CORE_PASSWORD_RESET_URL = 'off';
-    process.env.CORE_SIGNUP_URL = 'none';
     const off = (await app.call('GET', '/auth/config')).data;
-    assert.ok(!('passwordResetUrl' in off) && !('signupUrl' in off), 'off: no links');
+    assert.ok(!('passwordResetUrl' in off), 'off: no link');
   } finally {
     delete process.env.CORE_PASSWORD_RESET_URL;
-    delete process.env.CORE_SIGNUP_URL;
     process.env.AUTH_MODE = 'both';
   }
 });

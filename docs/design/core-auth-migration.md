@@ -306,9 +306,8 @@ OIDC_PROVIDER_NAME="Notivelo account"
 # The core's app API; default <CORE_ISSUER>/v1:
 # CORE_API_URL=https://id-preprod.devswartz.com/v1
 CORE_WEBHOOK_SECRET=
-# AUTH_MODE=oidc only: the core's hosted pages the web links to (§6 "oidc-only sign-in pages").
-# Defaults <CORE_ISSUER>/signup (core-v1.11) and <CORE_ISSUER>/recover; off = no link.
-# CORE_SIGNUP_URL=https://id-preprod.devswartz.com/signup
+# AUTH_MODE=oidc only: the core's hosted reset page the web links to (§6 "oidc-only sign-in pages").
+# Default <CORE_ISSUER>/recover; off = no link.
 # CORE_PASSWORD_RESET_URL=https://id-preprod.devswartz.com/recover
 ```
 
@@ -491,24 +490,23 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
 #### oidc-only sign-in pages (AUTH_MODE=oidc; `local` and `both` are unchanged)
 
 With passwords off, the pages that used to hold a password form no longer end in a bare heading
-(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`). The core hosts sign-up
-and password reset itself (core team, 2026-12-13): `<issuer>/signup` (self sign-up, ships in core-v1.11; accounts are
-also created from invites, and every sign-in gets a personal org) and `<issuer>/recover` (exists now).
+(`src/pages/Login.tsx`, `src/pages/loginView.ts`, `src/components/sharing/InvitePage.tsx`). Core team answer
+(core-v1.11, 2026-12-13): the hosted `/signup` takes no `return_to` (only an OIDC `interaction` uid) and a bare
+`/signup` creates no SSO session, so the web never links it. Sign-up instead **starts the normal OIDC authorization**;
+the user picks "Create an account" on the core's login page and comes back signed in. No email is prefilled
+(`/signup` ignores `login_hint`/`email`; `login_hint` stays on the authorize request, where it is harmless).
+`/recover` has no return parameter: after a reset the user signs in again.
 
-* `/login?mode=register` explains that accounts are made with the core. Primary action: a link to the core's sign-up
-  page, `signupUrl` in `/auth/config` (from **`CORE_SIGNUP_URL`**, default `<CORE_ISSUER>/signup`), with
-  `return_to=<origin>/login`. Secondary: "Sign in with …" (`/api/auth/oidc/login`, the invitee's address as
-  `login_hint`, as before). No email is put on the sign-up link.
-* The invite page offers the same two actions instead of sending people to `/login?mode=register`: sign-up with
-  `return_to=<origin>/invite/<token>` (so they come back to the invite and sign in), and sign-in, which remembers the
-  invite and returns to `/`, where it is finished.
-* `/login?mode=forgot` explains that passwords are managed at the core and links to its reset page,
-  `passwordResetUrl` (from **`CORE_PASSWORD_RESET_URL`**, default `<CORE_ISSUER>/recover`), with "Sign in with …" as
-  the second action.
-* Either setting `off`, `none`, `-` or empty (or not an absolute https URI) drops that link; the page then offers
-  "Sign in with …" only. Both fields appear in `/auth/config` only in AUTH_MODE=oidc.
-* **To confirm with the core team:** that `/signup` honours `return_to` (the parameter name is assumed), and whether it
-  takes the email to prefill (`login_hint` or `email`); until then no email is sent to it.
+* `/login?mode=register`: one primary button, "Create your Notivelo account", which starts the same core sign-in as the
+  sign-in button (`/api/auth/oidc/login?return=/`, the invitee's address as `login_hint`), with one sentence saying that
+  on the next page they choose "Create an account".
+* The invite page does the same, with the invite remembered first (`return=/`, where `App.tsx` finishes it).
+* `/login?mode=forgot` explains that passwords are managed at the core and that after resetting they come back here and
+  sign in; it links to the reset page, `passwordResetUrl` in `/auth/config` (from **`CORE_PASSWORD_RESET_URL`**, default
+  `<CORE_ISSUER>/recover`), with "Sign in with …" as the second action.
+* `CORE_PASSWORD_RESET_URL` set to `off`, `none`, `-` or empty (or not an absolute https URI) drops the link; the page
+  then offers "Sign in with …" only. The field appears in `/auth/config` only in AUTH_MODE=oidc. There is no
+  `CORE_SIGNUP_URL` / `signupUrl` any more.
 * App shells whose page isn't served by the server (old Tauri apps and the `.dmg`, the Capacitor Android APK and
   old iOS app) can't use the core's cookie sign-in. They used to show an empty card; with a bundle from this
   change on they say "Sign-in has moved to your <name>. Update the Notivelo app to continue." and link to the

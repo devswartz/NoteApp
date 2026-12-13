@@ -26,7 +26,7 @@ import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
 import { clientKind, kindOfTag, logLegacyClient, sessionClient } from '../clientKind.ts';
 import { log } from '../log.ts';
-import { authMode, corePasswordResetUrl, coreSignupUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, corePasswordResetUrl, localEnabled, oidcEnabled, oidcSettings } from '../identity/config.ts';
 import { authorityCapabilities, oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
@@ -257,15 +257,15 @@ publicAuthRoutes.post(
 );
 
 /**
- * AUTH_MODE=oidc (the core is the only way in): the core's hosted pages the web's sign-up, invite and reset pages link
- * to instead of the password forms (CORE_SIGNUP_URL, CORE_PASSWORD_RESET_URL; server/identity/config.ts), each absent
- * when off. Nothing in local or both mode, so those answers stay as they were.
+ * AUTH_MODE=oidc (the core is the only way in): the core's hosted reset page the web's forgot-password page links to
+ * instead of the password form (CORE_PASSWORD_RESET_URL; server/identity/config.ts), absent when off. Nothing in local
+ * or both mode, so those answers stay as they were. Sign-up has no link: it starts an authorization, and the core's
+ * login page offers "Create an account".
  */
-function oidcOnlyPages(): { signupUrl?: string; passwordResetUrl?: string } {
+function oidcOnlyPages(): { passwordResetUrl?: string } {
   if (localEnabled() || !oidcEnabled()) return {};
-  const signup = coreSignupUrl();
   const reset = corePasswordResetUrl();
-  return { ...(signup ? { signupUrl: signup } : {}), ...(reset ? { passwordResetUrl: reset } : {}) };
+  return reset ? { passwordResetUrl: reset } : {};
 }
 
 // What the sign-in page should offer. `signupOpen` is true when anyone may
@@ -274,7 +274,7 @@ publicAuthRoutes.get(
   '/auth/config',
   h(async (req) => ({
     ...oidcPublicConfig(req),
-    // AUTH_MODE=oidc only: what the web's sign-up and reset pages offer instead of the password forms.
+    // AUTH_MODE=oidc only: what the web's reset page offers instead of the password forms.
     ...oidcOnlyPages(),
     // Workspace authority (docs/design/core-org-authority.md): membershipAuthority (always; the native contract),
     // and with the core on also workspaceAuthority, coreApiUrl, coreWrites. A local-only install is always `local`.

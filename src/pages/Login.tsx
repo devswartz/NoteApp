@@ -8,7 +8,7 @@ import { syncThemePref } from '../store/ui.ts';
 import { APP_NAME, DOWNLOADS_URL } from '../../shared/config.ts';
 import { platform } from '../platform/index.ts';
 import { t } from '../i18n/index.ts';
-import { coreLoginHref, coreSignupHref, loginKind, safeCoreUrl, type AuthConfigView } from './loginView.ts';
+import { coreLoginHref, loginKind, safeCoreUrl, type AuthConfigView } from './loginView.ts';
 import { Button } from '../components/ui.tsx';
 import { LegalLinks } from './Legal.tsx';
 
@@ -59,13 +59,13 @@ export function Login() {
   const [passwords, setPasswords] = useState(true);
   // AUTH_MODE=oidc only (src/pages/loginView.ts): 'core' turns sign-up and reset into the core's pages; 'update-app'
   // (an app shell whose page the server doesn't serve) asks for the new app. 'passwords' (local, both) is unchanged.
-  const [view, setView] = useState<{ kind: 'core' | 'update-app'; name: string; signupUrl: string | null; resetUrl: string | null } | null>(null);
+  const [view, setView] = useState<{ kind: 'core' | 'update-app'; name: string; resetUrl: string | null } | null>(null);
   const [coreError] = useState(() => CORE_ERRORS[params.get('error') ?? ''] ?? (params.get('error') ? CORE_ERRORS.login_failed : ''));
   useEffect(() => {
     get<AuthConfigView & { signupOpen: boolean }>('/auth/config')
       .then((c) => {
         const kind = loginKind(c, sameOriginApi());
-        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, signupUrl: safeCoreUrl(c.signupUrl), resetUrl: safeCoreUrl(c.passwordResetUrl) });
+        if (kind !== 'passwords') setView({ kind, name: c.oidc!.name, resetUrl: safeCoreUrl(c.passwordResetUrl) });
         if (c.oidc && sameOriginApi()) setCore({ name: c.oidc.name });
         if (c.localPasswords === false && c.oidc) setPasswords(false);
         if (hasPendingInvite()) return;
@@ -121,15 +121,10 @@ export function Login() {
         )}
         {view?.kind === 'core' && mode === 'register' && (
           <div data-testid="login-core-register">
-            <p className="muted">{t(view.signupUrl ? 'login.core.registerText' : 'login.core.registerTextNoSignup', { name: view.name, appName: APP_NAME })}</p>
-            {view.signupUrl && (
-              // Back to this sign-in page afterwards (a remembered invite is finished after signing in).
-              <a className="btn btn-primary btn-lg auth-core" href={coreSignupHref(view.signupUrl, `${window.location.origin}/login`)} rel="noopener noreferrer">
-                {t('login.core.registerButton', { name: view.name })}
-              </a>
-            )}
-            <Button variant={view.signupUrl ? 'secondary' : 'primary'} size="lg" className="auth-core" onClick={() => toCore()}>
-              {t('login.core.signInButton', { name: view.name })}
+            <p className="muted">{t('login.core.registerText', { name: view.name, appName: APP_NAME })}</p>
+            {/* The core has no sign-up link that comes back signed in: this starts the normal sign-in, whose page offers "Create an account". */}
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => toCore()}>
+              {t('login.core.registerButton', { name: view.name })}
             </Button>
             {backToSignIn}
           </div>

@@ -6,8 +6,6 @@ export interface AuthConfigView {
   signupOpen?: boolean;
   oidc?: { name: string };
   localPasswords?: boolean;
-  /** AUTH_MODE=oidc only: the core's hosted sign-up page (CORE_SIGNUP_URL, default <issuer>/signup), absent when off. */
-  signupUrl?: string;
   /** AUTH_MODE=oidc only: the core's hosted reset page (CORE_PASSWORD_RESET_URL, default <issuer>/recover), absent when off. */
   passwordResetUrl?: string;
 }
@@ -42,15 +40,4 @@ export function safeCoreUrl(v: unknown): string | null {
  */
 export function coreLoginHref(loginUrl: string, o: { back: string; hint?: string }): string {
   return `${loginUrl}?return=${encodeURIComponent(o.back)}${o.hint ? `&login_hint=${encodeURIComponent(o.hint)}` : ''}`;
-}
-
-/**
- * The core's hosted sign-up page with `return_to`: the absolute Notivelo page to come back to (the sign-in page or the
- * invite). `return_to` is what the core team expects; to be confirmed. No email is passed: the sign-up page isn't known
- * to take one.
- */
-export function coreSignupHref(signupUrl: string, returnTo: string): string {
-  const u = new URL(signupUrl);
-  u.searchParams.set('return_to', returnTo);
-  return u.toString();
 }
