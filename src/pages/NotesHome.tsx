@@ -4,7 +4,7 @@
 // Desktop: an empty section (?sec=) offers a first page; otherwise recently
 //   edited pages and every notebook at a glance.
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, FilePlus, FileText, Lock, Plus, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FilePlus, FileText, Lock, Plus, Star } from 'lucide-react';
 import { createPageIn } from '../editor/defaultTemplates.ts';
 import { errorToast, useStore } from '../store.ts';
 import { relativeTime } from '../lib/format.ts';
@@ -13,7 +13,7 @@ import type { Notebook, PageMeta, Section } from '../../shared/types.ts';
 import { childSections, parentOf, splitNotebooks } from '../components/shell/navState.ts';
 import { byPos } from '../components/shell/treePosition.ts';
 import { sortPages, subtreeHasPages } from '../components/shell/NotesPanel.tsx';
-import { sidebar, useSidebar, type PageSort } from '../components/shell/sidebarState.ts';
+import { useSidebar } from '../components/shell/sidebarState.ts';
 import { notebooksByWorkspace, useUnified, workspaceOfPage } from '../store/unified.ts';
 import { useWorkspaceOrder } from '../store/workspaceOrder.ts';
 import { SharedWithMe } from '../components/sharing/SharedWithMe.tsx';
@@ -179,6 +179,8 @@ function SectionScreen({ wsId, section }: { wsId: string; section: Section }) {
   const sort = useSidebar((s) => s.pageSort);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const createPage = useCreatePage(wsId);
+  // Subsections are listed once, as links that drill into them; their pages are on their own screens (as in the
+  // sidebar's section tree), not repeated under this section's pages.
   const subs = childSections(tree, section.notebookId, section.id);
   const pages = sortPages(tree.pages.filter((p) => p.sectionId === section.id), sort);
   const parent = parentOf(section);
@@ -207,44 +209,9 @@ function SectionScreen({ wsId, section }: { wsId: string; section: Section }) {
         {pages.map((p) => (
           <PageLink key={p.id} wsId={wsId} page={p} />
         ))}
-        {subs.filter((s) => subtreeHasPages(tree, s.id)).map((s) => (
-          <SubsectionPageLinks key={s.id} wsId={wsId} rootId={section.id} section={s} depth={0} sort={sort} />
-        ))}
-        {!pages.length && !subtreeHasPages(tree, section.id) && <p className="muted">No pages in this section yet.</p>}
+        {!pages.length && <p className="muted">No pages in this section yet.</p>}
       </section>
     </Screen>
-  );
-}
-
-/** A subsection's pages on its parent's screen (phones): a header (collapsible, the name opens it), then its pages. */
-function SubsectionPageLinks({ wsId, rootId, section, depth, sort }: { wsId: string; rootId: string; section: Section; depth: number; sort: PageSort }) {
-  const tree = useStore((s) => s.tree);
-  const key = `subpages:${rootId}:${section.id}`;
-  const closed = useSidebar((s) => !!s.collapsed[key]);
-  const pages = sortPages(tree.pages.filter((p) => p.sectionId === section.id), sort);
-  const subs = childSections(tree, section.notebookId, section.id).filter((s) => subtreeHasPages(tree, s.id));
-  return (
-    <div className="sub-pages" role="group" aria-label={section.name} data-subsection={section.id}>
-      <div className="sub-pages-head" style={{ paddingLeft: depth * 12 }}>
-        <button type="button" className="sub-pages-chev" aria-expanded={!closed} aria-label={closed ? `Show ${section.name}` : `Hide ${section.name}`} onClick={() => sidebar.toggleNode(key, !closed)}>
-          {closed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-        </button>
-        <span className="sec-tab" style={{ background: section.color }} />
-        <Link to={`/w/${wsId}/notes?nb=${section.notebookId}&sec=${section.id}`} className="sub-pages-name truncate">
-          {section.name}
-        </Link>
-      </div>
-      {!closed && (
-        <>
-          {pages.map((p) => (
-            <PageLink key={p.id} wsId={wsId} page={p} />
-          ))}
-          {subs.map((s) => (
-            <SubsectionPageLinks key={s.id} wsId={wsId} rootId={rootId} section={s} depth={depth + 1} sort={sort} />
-          ))}
-        </>
-      )}
-    </div>
   );
 }
 
@@ -256,7 +223,7 @@ function EmptySection({ wsId, section }: { wsId: string; section: Section }) {
     <div className="empty-section">
       <FileText size={28} className="muted" />
       <h1>{section.name}</h1>
-      <p className="muted">{subPages ? 'This section has no pages of its own. Its subsections’ pages are listed with it.' : 'This section has no pages yet.'}</p>
+      <p className="muted">{subPages ? 'This section has no pages of its own. Its subsections, in the sidebar under it, have pages.' : 'This section has no pages yet.'}</p>
       {canEdit && (
         <div className="empty-section-actions">
           <button className="btn btn-primary" onClick={() => createPage(section.id)}>
