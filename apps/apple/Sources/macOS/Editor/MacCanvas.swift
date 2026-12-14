@@ -581,6 +581,7 @@ final class MacCanvasView: NSView {
             boxViews.values.forEach { $0.removeFromSuperview() }
             boxViews = [:]
             editors = [:]
+            pictureIds = []
             shownID = page.id
             needsGeometry = true
             inkNeeded = true
@@ -663,6 +664,7 @@ final class MacCanvasView: NSView {
             editors[id] = nil
         }
         relayout()
+        refreshPictureBoxes()
         if inkNeeded {
             inkNeeded = false
             reloadInk()
@@ -678,6 +680,8 @@ final class MacCanvasView: NSView {
 
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
+        // A picture box is laid out wide enough for its picture and cut down to it (`pictureFrame`).
+        if !box.wide, pictureIds.contains(box.id) { return PictureMoves.layoutWidth }
         // Full width stretches only wide boxes (as on Windows): a box sized by hand keeps its width.
         guard box.wide else { return CGFloat(box.w) }
         let w = scroll.contentView.bounds.width
@@ -688,9 +692,13 @@ final class MacCanvasView: NSView {
     private func makeBoxView(_ id: String) -> MacBoxView {
         let view = MacBoxView(boxId: id)
         view.palette = palette
-        view.onHeightChange = { [weak self] _ in self?.relayout() }
+        view.onHeightChange = { [weak self] box in
+            self?.relayout()
+            self?.pictureBoxEmptied(box)
+        }
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
-        view.onContextMenu = { [weak self] box, _ in self?.contextMenu(for: box) }
+        view.onContextMenu = { [weak self] box, event in self?.contextMenu(for: box, event: event) }
+        view.onPictureMenu = { [weak self] box, m in self?.pictureMenuItems(box, m) ?? [] }
         view.onTabOut = { [weak self] box, back in self?.tabOut(of: box, back: back) }
         view.onMouseDown = { [weak self] box, event in self?.boxMouseDown(box, event) ?? false }
         view.onEscape = { [weak self] box in
@@ -730,6 +738,10 @@ final class MacCanvasView: NSView {
     private var followedCaret: CaretFollow.Mark?
     /// Each box's drawn y (page coordinates) from the last layout: its stored y, or lower when pushed (`PushDown`).
     private var drawnY: [String: CGFloat] = [:]
+    /// The page's picture boxes (core's `pictureBoxIds()`, read after each `show`): drawn without a frame, sized to the picture.
+    private var pictureIds: Set<String> = []
+    /// Counts the picture-box reads, so only the latest one is kept.
+    private var pictureReads = 0
 
     private func relayout() {
         guard !relaying else { return }
@@ -752,9 +764,15 @@ final class MacCanvasView: NSView {
             view.setWidth(w)
             view.zOrder = box.z
             view.raised = view === editing
-            let f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? storedY(box)), width: w, height: view.contentHeight)
+            var f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? storedY(box)), width: w, height: view.contentHeight)
             view.frame = CGRect(x: f.minX - MacBoxView.gutterLeft, y: f.minY - MacBoxView.gutterTop,
                                 width: f.width + MacBoxView.gutterLeft + MacBoxView.gutterRight, height: f.height + MacBoxView.gutterTop)
+            // A picture box: the picture's top-left at the box's place, the box as wide and tall as the picture.
+            view.resizable = writeHost != nil && !pictureIds.contains(box.id)
+            if !box.wide, let pf = pictureFrame(view, at: f.origin) {
+                view.frame = pf
+                f = view.boxFrame
+            }
             maxX = max(maxX, f.maxX)
             maxY = max(maxY, f.maxY)
         }
@@ -970,11 +988,17 @@ final class MacCanvasView: NSView {
     }
 
     /// Right-click on a box that is not being edited: Copy, Cut, Duplicate, Paste, Delete.
-    private func contextMenu(for box: MacBoxView) -> NSMenu? {
+    private func contextMenu(for box: MacBoxView, event: NSEvent? = nil) -> NSMenu? {
         guard host != nil, box !== editing else { return nil }
         select(box.boxId)
         let menu = NSMenu()
         menu.autoenablesItems = false
+        // A picture (docs/design/images.md phase B): Float on Page, or Put Back in Text for a picture box, first.
+        if canEdit, writeHost != nil, let event, let m = box.mediaItem(at: box.convert(event.locationInWindow, from: nil)) ?? pictureOf(box) {
+            let items = pictureMenuItems(box, m)
+            for item in items { menu.addItem(item) }
+            if !items.isEmpty { menu.addItem(.separator()) }
+        }
         func add(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
@@ -1140,6 +1164,8 @@ final class MacCanvasView: NSView {
             startDrag(hit)
             return true
         }
+        // A press on a picture: dragged, it moves (docs/design/images.md phase B); without a move it selects the picture.
+        if pictureDragged(box, event) { return true }
         if selected != nil { select(nil) }
         // Well right of a picture: a new box there, not the caret after the picture (docs/design/images.md phase A).
         if besideImageClicked(box, event) { return true }
@@ -1537,6 +1563,8 @@ final class MacCanvasView: NSView {
         for view in views {
             guard view.superview != nil, let b = boxes.first(where: { $0.id == view.boxId }) else { continue }
             let f = view.boxFrame
+            // A picture box has no move bar: the picture itself is dragged (`pictureDragged`).
+            if pictureIds.contains(b.id) { continue }
             if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
                 return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
             }
@@ -2426,6 +2454,293 @@ extension MacCanvasView {
             view.findMatches = []
             view.findCurrent = nil
         }
+    }
+}
+
+// MARK: Pictures (docs/design/images.md phase B)
+
+extension MacCanvasView {
+    /// Read the page's picture boxes (core's `pictureBoxIds()`) and lay the boxes out again when they changed. After each
+    /// `show` and each picture move; only the latest read counts.
+    private func refreshPictureBoxes() {
+        guard let live = host as? LivePageModel else {
+            if !pictureIds.isEmpty {
+                pictureIds = []
+                relayout()
+            }
+            return
+        }
+        pictureReads += 1
+        let read = pictureReads, page = shownID
+        live.readPictureBoxIds { [weak self] ids in
+            guard let self, self.pictureReads == read, self.shownID == page, ids != self.pictureIds else { return }
+            self.pictureIds = ids
+            self.relayout()
+        }
+    }
+
+    /// A picture box's frame (surface coordinates, gutters included): its picture's top-left at `origin` (the box's x, y),
+    /// as wide and tall as the picture (empty lines after it are not shown). Nil for any other box.
+    private func pictureFrame(_ view: MacBoxView, at origin: CGPoint) -> CGRect? {
+        guard pictureIds.contains(view.boxId), let pic = view.pictureRect else { return nil }
+        return CGRect(x: origin.x - pic.minX, y: origin.y - pic.minY,
+                      width: pic.maxX + MacBoxView.padX + MacBoxView.gutterRight, height: pic.maxY + MacBoxView.padY)
+    }
+
+    /// A picture box's picture (a right-click anywhere in it is on its picture).
+    private func pictureOf(_ box: MacBoxView) -> BoxMedia? {
+        guard pictureIds.contains(box.boxId), let r = box.pictureRect else { return nil }
+        return box.mediaItem(at: CGPoint(x: r.midX, y: r.midY))
+    }
+
+    /// The picture's menu items: "Float on Page" for a picture in a box's text, "Put Back in Text" for a picture box's.
+    private func pictureMenuItems(_ box: MacBoxView, _ m: BoxMedia) -> [NSMenuItem] {
+        guard writeHost != nil, ImageBeside.isTopLevelImage(m) else { return [] }
+        if pictureIds.contains(box.boxId) {
+            let item = SurfaceMenuItem("Put Back in Text") { [weak self, weak box] in
+                guard let self, let box else { return }
+                self.putBackPicture(box, m)
+            }
+            item.setAccessibilityIdentifier("image-put-back")
+            return [item]
+        }
+        let item = SurfaceMenuItem("Float on Page") { [weak self, weak box] in
+            guard let self, let box else { return }
+            self.floatPicture(box, m)
+        }
+        item.setAccessibilityIdentifier("image-float")
+        return [item]
+    }
+
+    /// "Float on Page": the picture leaves the text for a picture box of its own, where it is drawn now.
+    private func floatPicture(_ box: MacBoxView, _ m: BoxMedia) {
+        guard let r = box.mediaRect(m) else { return }
+        let picture = surface.convert(r, from: box)
+        let target = PictureMoves.canvasTarget(picture, origin: CGPoint(x: Self.originX, y: originYNow))
+        stopEditing(drop: false)
+        pictureIndex(box, m) { [weak self] index in
+            guard let self else { return }
+            guard let index else {
+                self.notify?("Couldn\u{2019}t move the picture")
+                return
+            }
+            self.runPictureMove(from: box.boxId, index: index, to: target)
+        }
+    }
+
+    /// "Put Back in Text": the picture goes into the topmost other box under its top-left (else the page's wide box, else
+    /// the nearest), before the first line below the picture's top; its picture box goes.
+    private func putBackPicture(_ box: MacBoxView, _ m: BoxMedia) {
+        guard let r = box.mediaRect(m) else { return }
+        let topLeft = surface.convert(r, from: box).origin
+        let candidates: [PictureMoves.Candidate] = boxes.compactMap { b in
+            guard b.id != box.boxId, let view = boxViews[b.id], view.superview != nil else { return nil }
+            return PictureMoves.Candidate(id: b.id, rect: view.boxFrame, z: b.z, wide: b.wide)
+        }
+        guard let id = PictureMoves.putBackTarget(topLeft, among: candidates), let target = boxViews[id] else {
+            notify?("There is no text to put the picture back in")
+            return
+        }
+        let boxId = box.boxId
+        stopEditing(drop: false)
+        pictureIndex(box, m) { [weak self] from in
+            guard let self else { return }
+            guard let from else {
+                self.notify?("Couldn\u{2019}t move the picture")
+                return
+            }
+            self.openForEdit(target) { [weak self] opened in
+                guard let self else { return }
+                guard let opened else {
+                    self.notify?("Couldn\u{2019}t move the picture")
+                    return
+                }
+                // The line at the picture's top: before it when the picture's top is above that line, else after it.
+                let p = self.surface.convert(topLeft, to: opened)
+                let y = min(max(p.y, MacBoxView.gutterTop + 1), max(opened.bounds.height - 1, 1))
+                let offset = opened.offset(at: CGPoint(x: max(p.x, MacBoxView.gutterLeft + 4), y: y))
+                let after = p.y >= opened.lineRect(at: offset).minY
+                guard let index = PictureMoves.blockIndex(opened.editor, offset: offset, after: after) else {
+                    self.notify?("Couldn\u{2019}t move the picture")
+                    return
+                }
+                self.runPictureMove(from: boxId, index: from, to: .inBox(boxId: id, index: index))
+            }
+        }
+    }
+
+    /// The top-level block index of picture `m` in `box` (opening the box's session when it has none).
+    private func pictureIndex(_ box: MacBoxView, _ m: BoxMedia, _ done: @escaping (UInt32?) -> Void) {
+        openForEdit(box) { opened in
+            done(opened.flatMap { PictureMoves.blockIndex($0.editor, offset: m.offset, after: false) })
+        }
+    }
+
+    /// Core's `moveImage` (one page-undo step), then the page as it is now: the open boxes' text, the picture boxes and the
+    /// undo buttons.
+    private func runPictureMove(from id: String, index: UInt32, to target: ImageTarget) {
+        guard let host = writeHost else { return }
+        PictureMoves.move(host, from: id, index: index, to: target) { [weak self] problem in
+            guard let self else { return }
+            if let problem { self.notify?(problem) }
+            self.remoteChanged()
+            self.refreshPictureBoxes()
+            PageHistory.shared.refresh()
+        }
+    }
+
+    /// A picture box whose picture was deleted (Delete on the selected picture) goes too: nothing is left in it.
+    private func pictureBoxEmptied(_ box: MacBoxView) {
+        guard pictureIds.contains(box.boxId), box === editing, box.editor != nil,
+              box.shownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        DispatchQueue.main.async { [weak self, weak box] in
+            guard let self, let box, box === self.editing,
+                  box.shownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            self.pictureIds.remove(box.boxId)
+            self.stopEditing()
+        }
+    }
+
+    /// A plain press on a top-level picture (its resize handles had their turn): past `PictureMoves.dragSlop` it is a drag.
+    /// A picture box moves with the pointer; a picture in a box's text follows it as a ghost, with the drop line over the
+    /// text under the pointer. Released over a box's text the picture goes in there (`.inBox`), on empty canvas it floats
+    /// there (`.canvas`; a picture box just stays where it was dropped). Esc cancels. Without a move the picture is selected.
+    /// True when it took the press.
+    private func pictureDragged(_ box: MacBoxView, _ event: NSEvent) -> Bool {
+        guard writeHost != nil, !InkTool.shared.inking, event.clickCount == 1,
+              event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+              !(MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false),
+              let window else { return false }
+        let local = box.convert(event.locationInWindow, from: nil)
+        guard let m = box.mediaItem(at: local), ImageBeside.isTopLevelImage(m), let picLocal = box.mediaRect(m) else { return false }
+        let start = surface.convert(event.locationInWindow, from: nil)
+        let picStart = surface.convert(picLocal, from: box)
+        let isBox = pictureIds.contains(box.boxId)
+        let stored = boxes.first { $0.id == box.boxId }
+        let fromX: Double = stored?.x ?? 0
+        let fromY: Double = Double(drawnY[box.boxId] ?? CGFloat(stored?.y ?? 0))
+        var moved = false
+        var cancelled = false
+        var ghost: NSImageView?
+        var target: (view: MacBoxView, offset: Int, after: Bool)?
+        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown]) {
+            if e.type == .keyDown {
+                if e.keyCode == 53 { // Esc
+                    cancelled = true
+                    break
+                }
+                continue
+            }
+            let p = surface.convert(e.locationInWindow, from: nil)
+            if e.type == .leftMouseUp { break }
+            if !moved {
+                guard hypot(p.x - start.x, p.y - start.y) > PictureMoves.dragSlop else { continue }
+                moved = true
+                dragging = true
+                hideToolbar()
+                if isBox {
+                    bringToFront(box.boxId)
+                } else {
+                    ghost = pictureGhost(box, picLocal, at: picStart)
+                }
+            }
+            let dx = p.x - start.x, dy = p.y - start.y
+            if isBox, stored != nil {
+                geometry.moveBox(box.boxId, x: max(fromX + Double(dx), 0), y: max(fromY + Double(dy), 0))
+                boxes = geometry.apply(to: pageBoxes)
+                relayout()
+            }
+            ghost?.frame = picStart.offsetBy(dx: dx, dy: dy)
+            // The text under the pointer (not a picture box, not the one being dragged): the drop line there.
+            let under = surface.subviews.reversed().compactMap { $0 as? MacBoxView }.first { ($0 !== box || !isBox) && $0.frame.contains(p) }
+            if let under, !pictureIds.contains(under.boxId) {
+                let t = blockTarget(under, surface.convert(p, to: under))
+                target = (under, t.offset, t.after)
+                let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: under).y
+                let r = surface.convert(under.boxRect, from: under)
+                dropLine.layer?.backgroundColor = palette.accent.cgColor
+                dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
+                dropLine.isHidden = false
+                surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+            } else {
+                target = nil
+                dropLine.isHidden = true
+            }
+        }
+        let ghostFrame = ghost?.frame ?? picStart
+        ghost?.removeFromSuperview()
+        dropLine.isHidden = true
+        guard moved else {
+            if cancelled { return true }
+            // A press without a move: the picture is selected (in its box, edited).
+            if selected != nil { select(nil) }
+            if box === editing {
+                box.selectMedia(m)
+            } else {
+                beginEditing(box, at: local) { [weak box] in box?.selectMedia(m) }
+            }
+            return true
+        }
+        dragging = false
+        // The picture box back where it was (cancelled, or its picture goes into text and core removes the box).
+        if isBox, let stored, cancelled || target != nil {
+            geometry.moveBox(box.boxId, x: stored.x, y: stored.y)
+            boxes = geometry.apply(to: pageBoxes)
+            relayout()
+        }
+        if cancelled { return true }
+        let boxId = box.boxId
+        if let target {
+            stopEditing(drop: false)
+            pictureIndex(box, m) { [weak self] index in
+                guard let self else { return }
+                guard let index else {
+                    self.notify?("Couldn\u{2019}t move the picture")
+                    return
+                }
+                self.openForEdit(target.view) { [weak self] opened in
+                    guard let self else { return }
+                    guard let opened, let at = PictureMoves.blockIndex(opened.editor, offset: target.offset, after: target.after) else {
+                        self.notify?("Couldn\u{2019}t move the picture")
+                        return
+                    }
+                    // Dropped just before or after itself: nothing moves.
+                    if opened.boxId == boxId, at == index || at == index + 1 { return }
+                    self.runPictureMove(from: boxId, index: index, to: .inBox(boxId: opened.boxId, index: at))
+                }
+            }
+            return true
+        }
+        if isBox {
+            // Empty canvas: the picture box stays where it was dropped.
+            geometry.commit(boxId)
+            return true
+        }
+        let to = PictureMoves.canvasTarget(ghostFrame, origin: CGPoint(x: Self.originX, y: originYNow))
+        stopEditing(drop: false)
+        pictureIndex(box, m) { [weak self] index in
+            guard let self else { return }
+            guard let index else {
+                self.notify?("Couldn\u{2019}t move the picture")
+                return
+            }
+            self.runPictureMove(from: boxId, index: index, to: to)
+        }
+        return true
+    }
+
+    /// The picture as it is drawn, half see-through, at `frame` (surface coordinates): what follows the pointer in a drag.
+    private func pictureGhost(_ box: MacBoxView, _ rect: CGRect, at frame: CGRect) -> NSImageView? {
+        guard let rep = box.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        box.cacheDisplay(in: rect, to: rep)
+        let image = NSImage(size: rect.size)
+        image.addRepresentation(rep)
+        let view = NSImageView(frame: frame)
+        view.image = image
+        view.imageScaling = .scaleAxesIndependently
+        view.alphaValue = 0.7
+        surface.addSubview(view, positioned: .above, relativeTo: nil)
+        return view
     }
 }
 

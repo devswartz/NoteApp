@@ -618,6 +618,27 @@ final class MacBoxView: NSTextView, EditorTarget {
         selectByPlatform(lo: m.offset, hi: m.offset + 1)
     }
 
+    /// The box's first picture, where it is drawn (this view's coordinates): a picture box is placed and sized by it
+    /// (docs/design/images.md phase B).
+    var pictureRect: CGRect? {
+        rendering.media.first { $0.kind == .image }.flatMap { mediaRect($0) }
+    }
+
+    /// The canvas's picture items ("Float on Page", "Put Back in Text") for the selected picture's menu.
+    var onPictureMenu: ((MacBoxView, BoxMedia) -> [NSMenuItem])?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard chrome, editor != nil, isEditable, let m = selectedMedia, m.kind == .image,
+              let items = onPictureMenu?(self, m), !items.isEmpty else { return }
+        // After the picture's Alt Text item (`menu(for:)`), else first.
+        var at = menu.items.firstIndex { $0.action == #selector(_nvEditAlt(_:)) }.map { $0 + 1 } ?? 0
+        for item in items {
+            menu.insertItem(item, at: at)
+            at += 1
+        }
+    }
+
     /// A picture arrived (or failed): draw again if this box shows it.
     /// The pictures in the box (their sources), for printing.
     var imageSources: [String] { rendering.media.filter { $0.kind == .image }.map(\.src) }

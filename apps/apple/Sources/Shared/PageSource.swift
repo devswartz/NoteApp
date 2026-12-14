@@ -545,13 +545,26 @@ private final class Listener: LivePageListener, @unchecked Sendable {
 
 extension LivePageModel {
     /// BDD mode's readout (`BddProbe`): the page as it is now, its ink strokes and printouts, read on the page's queue.
-    func bddRead(_ done: @escaping (PageInfo?, Int, Int) -> Void) {
-        guard let live, !isClosed else { return done(info, 0, 0) }
+    /// The last value is the number of picture boxes (core's `pictureBoxIds()`).
+    func bddRead(_ done: @escaping (PageInfo?, Int, Int, Int) -> Void) {
+        guard let live, !isClosed else { return done(info, 0, 0, 0) }
         editQueue.async {
             let info = live.info()
             let ink = live.inkStrokes().count
             let printouts = live.printouts().count
-            DispatchQueue.main.async { done(info, ink, printouts) }
+            let pictures = live.pictureBoxIds().count
+            DispatchQueue.main.async { done(info, ink, printouts, pictures) }
+        }
+    }
+
+    /// The page's picture boxes (core's `pictureBoxIds()`: non-wide boxes holding only one picture, drawn without a frame;
+    /// docs/design/images.md phase B), read on the page's queue in order with the edits before it. Unlike `boxCall` it doesn't
+    /// show the page again (the canvas reads this from `show`). Empty when the page isn't open. Main thread; `done` too.
+    func readPictureBoxIds(_ done: @escaping (Set<String>) -> Void) {
+        guard let live, !isClosed else { return done([]) }
+        editQueue.async {
+            let ids = Set(live.pictureBoxIds())
+            DispatchQueue.main.async { done(ids) }
         }
     }
 

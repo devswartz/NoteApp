@@ -84,6 +84,8 @@ final class BoxTextView: UIView, UITextInput {
     var onHeightChange: ((BoxTextView) -> Void)?
     /// Escape (a hardware keyboard) with no menu open: the canvas selects the box.
     var onEscape: ((BoxTextView) -> Void)?
+    /// The canvas's actions for the selected picture's edit menu ("Float on Page", "Put Back in Text"; images phase B).
+    var onPictureMenu: ((BoxTextView, BoxMedia) -> [UIMenuElement])?
     /// The caret moved or the text changed while editing (the canvas keeps the caret in view).
     var onCaretChange: ((BoxTextView) -> Void)?
     private(set) var contentHeight: CGFloat = 28
@@ -2055,7 +2057,19 @@ extension BoxTextView: UIEditMenuInteractionDelegate {
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         guard editor != nil, let m = selectedMedia, m.kind == .image else { return UIMenu(children: suggestedActions) }
         let alt = UIAction(title: L10n.imageAltMenu) { [weak self] _ in self?.editAlt(m) }
-        return UIMenu(children: [alt] + suggestedActions)
+        return UIMenu(children: [alt] + (onPictureMenu?(self, m) ?? []) + suggestedActions)
+    }
+
+    /// Select picture `m` and show its edit menu (Alt Text, Float on Page or Put Back in Text): a long press on it that didn't
+    /// become a drag (the canvas's `picturePressed`).
+    func selectPicture(_ m: BoxMedia) {
+        selectMedia(m)
+        showEditMenu()
+    }
+
+    /// The box's first picture, where it is drawn (this view's coordinates): a picture box is placed and sized by it.
+    var pictureRect: CGRect? {
+        rendering.media.first { $0.kind == .image }.flatMap { mediaRect($0) }
     }
 
     private func editAlt(_ m: BoxMedia) {
