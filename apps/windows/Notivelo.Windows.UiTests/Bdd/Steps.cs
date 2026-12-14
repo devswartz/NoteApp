@@ -173,8 +173,10 @@ public static class Steps
             var r = box.BoundingRectangle;
             var s = app.Scale;
             var (_, top, height) = bands[line];
-            // right of the image's bottom-right corner (the picture is 160 wide at the box's left), inside the box
-            var p = new Point(r.Left + (int)((10 + 160 + 40) * s), r.Top + (int)((top + height - 6) * s));
+            // just right of the image's bottom-right corner (the picture is 160 wide at the box's left), inside the box. Keep it close:
+            // more than 48 px past the picture is the space beside it, where a click starts a new box (docs/design/images.md phase A),
+            // and the box's text inset is not exactly the 10 px assumed here (40 landed past 48)
+            var p = new Point(r.Left + (int)((10 + 160 + 16) * s), r.Top + (int)((top + height - 6) * s));
             BddApp.ClickAt(p);
             BddApp.Until(() => Caret(app) is { } c && c != "none", "the caret in the image's box", () => CaretSeen(app));
         },

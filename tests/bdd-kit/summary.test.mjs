@@ -114,9 +114,9 @@ test('summary: everything pending is green (exit 0)', () => {
   const { exitCode, markdown, results } = summarize(out, { platforms: 'all', featuresDir: FEATURES });
   assert.equal(exitCode, 0, markdown);
   const mac = results.find((r) => r.platform === 'mac');
-  assert.deepEqual([mac.passed, mac.failed, mac.pending, mac.knownGap, mac.na], [0, 0, 31, 0, 0]);
+  assert.deepEqual([mac.passed, mac.failed, mac.pending, mac.knownGap, mac.na], [0, 0, 32, 0, 0]);
   const android = results.find((r) => r.platform === 'android');
-  assert.deepEqual([android.pending, android.knownGap, android.na], [20, 2, 9]);
+  assert.deepEqual([android.pending, android.knownGap, android.na], [20, 2, 10]);
   // A reason shared by many scenarios is one line with the count.
   // (scenarios tagged @pending-mac show their own reason, so the count of the shared one depends on the feature files)
   assert.match(markdown, /- mac · \d+ scenarios — pending: driver not wired yet/);

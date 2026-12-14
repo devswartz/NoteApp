@@ -141,5 +141,5 @@ test('the real features generate for every platform with the expected counts', (
   // docs/testing/bdd.md section 14: android has 9 n/a scenarios.
   assert.deepEqual(counts, { web: 34, windows: 34, mac: 34, ipad: 34, apple: 34, android: 22 });
   const smoke = generate({ platform: 'web', featuresDir: FEATURES, tags: '@smoke' }).count;
-  assert.equal(smoke, 30); // all seed scenarios but one are smoke
+  assert.equal(smoke, 31); // all seed scenarios but one are smoke, plus the images phase A scenario
 });
