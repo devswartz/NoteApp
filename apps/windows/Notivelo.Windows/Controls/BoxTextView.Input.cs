@@ -540,6 +540,8 @@ internal sealed partial class BoxTextView
         var pt = e.GetCurrentPoint(_root);
         var right = pt.Properties.IsRightButtonPressed;
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
+        // a plain click well right of a picture starts a new box there, not the caret after it (BoxTextView.Beside.cs)
+        if (!right && BesidePictureAt(pt)) { e.Handled = true; return; }
         // selection mode: a press on a task line is the line's pick (its row takes it); it never puts a caret or a selection there
         if (Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && _r is not null && (TaskLineAtPoint(pt.Position) || TaskLineAtOffset(HitOffset(pt.Position)))) { e.Handled = !right; return; }
         // a checklist item's box ticks before the box takes the keyboard: focusing the box made the page's scroll viewer bring it into

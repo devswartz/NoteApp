@@ -178,6 +178,21 @@ public static class Steps
             BddApp.ClickAt(p);
             BddApp.Until(() => Caret(app) is { } c && c != "none", "the caret in the image's box", () => CaretSeen(app));
         },
+        ["edit.click_beside_image"] = (w, _) =>
+        {
+            var app = w.RequireApp();
+            var (box, line) = BddApp.UntilValue(() => ImageLine(app), "a box with an image");
+            var imageBox = BddApp.Id(box)["box-box-".Length..];
+            var bands = Bands(box);
+            var r = box.BoundingRectangle;
+            var s = app.Scale;
+            var (_, top, height) = bands[line];
+            // 120 px right of the picture's right edge (it is 160 wide at the box's left), level with its middle: well past the 48 px
+            // that still put the caret after it (docs/design/images.md), so a new box starts there
+            var p = new Point(r.Left + (int)((10 + 160 + 120) * s), r.Top + (int)((top + height / 2) * s));
+            BddApp.ClickAt(p);
+            BddApp.Until(() => Caret(app) is { } c && c != "none" && !c.StartsWith(imageBox + ":"), "the caret in a new box beside the image", () => CaretSeen(app));
+        },
         ["edit.leave_boxes"] = (w, _) =>
         {
             var app = w.RequireApp();
