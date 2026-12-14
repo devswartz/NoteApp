@@ -1,12 +1,17 @@
+// Right-click on a link in a note: Open link and Edit link (./linkClicks.ts: a click opens it).
 // Right-click on a selection: a small menu with "Make link" (text in an editable box), "Print selection" and Copy. It only takes the right-click over
 // something selected: picked text, picked boxes, or a text selection of more than one word. Everywhere else the
 // browser's own menu stays, so spelling suggestions still work: a web page can't add to the browser's menu, so
 // right-clicking a single selected word (the usual way to correct it) is left alone too.
 import { useEffect, useRef } from 'react';
-import { Copy, Link2, Printer } from 'lucide-react';
+import { Copy, ExternalLink, Link2, Pencil, Printer } from 'lucide-react';
+import { TextSelection } from '@tiptap/pm/state';
+import type { Editor } from '@tiptap/core';
 import { MOD, MenuItem, keyLabel, useContextMenu } from '../components/ui.tsx';
 import { openLinkEditor } from './LinkEditor.tsx';
+import { linkAt, openLinkHref } from './linkClicks.ts';
 import { toast } from '../store.ts';
+import { t } from '../i18n/index.ts';
 import { printSelectionOnly } from './exportPage.ts';
 import { selectionEditor, useBoxSelection } from './boxSelection.ts';
 import { linePicks } from './linePicks.ts';
@@ -57,23 +62,63 @@ function linkable(pageId: string): boolean {
   return !!ed && !ed.isDestroyed && ed.isEditable && !ed.state.selection.empty;
 }
 
+/** The link that was right-clicked: its editor, address and text range. */
+type ClickedLink = { editor: Editor; href: string; from: number; to: number };
+
+function clickedLink(e: MouseEvent): ClickedLink | null {
+  const a = linkAt(e.target);
+  const editor = (a?.closest('.ProseMirror') as (HTMLElement & { editor?: Editor }) | null)?.editor;
+  if (!a || !editor || editor.isDestroyed) return null;
+  try {
+    const from = editor.view.posAtDOM(a, 0);
+    return { editor, href: a.getAttribute('href') ?? '', from, to: from + (a.textContent ?? '').length };
+  } catch {
+    return null;
+  }
+}
+
+/** Edit link: the link's text selected, then the link editor (the same as Ctrl/Cmd+K inside it). */
+function editLink({ editor, from, to }: ClickedLink) {
+  if (editor.isDestroyed || !editor.isEditable) return;
+  const max = editor.state.doc.content.size;
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, Math.min(from, max), Math.min(to, max))));
+  openLinkEditor(editor);
+}
+
 export function PrintSelectionMenu({ pageId }: { pageId: string }) {
+  // What the right-click was on: a link (Open/Edit link), and whether it was also on the selection (Print, Copy).
+  const link = useRef<ClickedLink | null>(null);
+  const onSel = useRef(true);
   const menu = useContextMenu(() => (
-    <div className="menu" role="menu" aria-label="Selection">
-      {linkable(pageId) && (
+    <div className="menu" role="menu" aria-label={link.current ? t('editor.link.menu') : t('editor.selection.menu')}>
+      {link.current && (
+        <MenuItem icon={<ExternalLink size={15} />} onSelect={() => link.current && openLinkHref(link.current.href)}>
+          {t('editor.link.open')}
+        </MenuItem>
+      )}
+      {link.current?.editor.isEditable && (
+        <MenuItem icon={<Pencil size={15} />} hint={keyLabel(MOD, 'K')} onSelect={() => link.current && editLink(link.current)}>
+          {t('editor.link.edit')}
+        </MenuItem>
+      )}
+      {!link.current && linkable(pageId) && (
         <MenuItem icon={<Link2 size={15} />} hint={keyLabel(MOD, 'K')} onSelect={() => openLinkEditor(selectionEditor(pageId)!, { insert: true })}>
           Make link
         </MenuItem>
       )}
-      <MenuItem icon={<Printer size={15} />} onSelect={() => printSelectionOnly()}>
-        Print selection
-      </MenuItem>
-      <MenuItem
-        icon={<Copy size={15} />}
-        onSelect={() => copySelection(pageId)}
-      >
-        Copy
-      </MenuItem>
+      {onSel.current && (
+        <>
+          <MenuItem icon={<Printer size={15} />} onSelect={() => printSelectionOnly()}>
+            Print selection
+          </MenuItem>
+          <MenuItem
+            icon={<Copy size={15} />}
+            onSelect={() => copySelection(pageId)}
+          >
+            Copy
+          </MenuItem>
+        </>
+      )}
     </div>
   ));
   const open = useRef(menu.openAt);
@@ -81,7 +126,12 @@ export function PrintSelectionMenu({ pageId }: { pageId: string }) {
   useEffect(() => {
     const onContext = (e: MouseEvent) => {
       // Another menu (a box's own options) already took it.
-      if (e.defaultPrevented || !onSelection(e, pageId)) return;
+      if (e.defaultPrevented) return;
+      const sel = onSelection(e, pageId);
+      const lk = clickedLink(e);
+      if (!sel && !lk) return;
+      link.current = lk;
+      onSel.current = sel;
       e.preventDefault();
       open.current(e.clientX, e.clientY);
     };
