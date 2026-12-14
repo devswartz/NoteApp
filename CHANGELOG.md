@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.88
+
+### Changed
+- First native store release: a new, faster Notivelo app, built natively for iPhone, iPad, Mac and Windows, with offline editing, sharing, templates and tasks inside notes.
+- Web editor: a click beside an image puts the caret after it.
+- Tests: the shared BDD scenario kit and web driver are on main, with release gates.
+
 ## v1.5.87
 
 ### Changed

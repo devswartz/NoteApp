@@ -14,6 +14,15 @@ Only a manual **Store submit** run (an older tag) falls back, when a section is 
 
 Newest version first.
 
+## v1.5.88
+
+A new, faster Notivelo app, built natively for iPhone, iPad, Mac and Windows.
+
+- Pages open quicker and writing feels smoother.
+- Works offline: pages and tasks you have opened stay editable without a connection and sync when you're back.
+- Everything you know is still here: notebooks, pages, tasks inside your notes, sharing and templates.
+- Updating keeps you signed in, and your notes stay in your account.
+
 ## v1.5.13
 
 - Undo and Redo on iPhone: the buttons are now in the top bar of every note you can edit.
