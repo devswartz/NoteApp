@@ -25,6 +25,7 @@ internal sealed partial class BoxTextView
     /// <summary>Show, move or close the bar after a render: only for a range selection in the focused box (not while dragging, composing, or a menu or the link editor is open).</summary>
     private void UpdateFloatingBar()
     {
+        UpdateImageBar();   // a selected picture's bar (BoxTextView.PictureDrag.cs)
         if (_r is not { } r || !_focused || _dragging || _composing || r.View.Marked is not null || r.Suggestion is not null || LinkEditorOpen || XamlRoot is null)
         { HideFloatingBar(); return; }
         var from = SelFrom(r.View); var to = SelTo(r.View);
