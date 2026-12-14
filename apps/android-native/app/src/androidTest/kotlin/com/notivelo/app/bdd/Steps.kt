@@ -403,26 +403,28 @@ object Steps {
             }
             return seen
         }
-        // Each round is judged on the caret its keys moved: the readout can lag the keys (run 49189093389's trace: End+Right
-        // put the caret on the blank line, 1:8 -> 2:0, but the next round still read 1:8 and moved on to 3:0).
-        fun changedFrom(before: String) {
-            try {
-                w.waitUntil("the caret to move from $before", timeoutMs = 2000) { w.state()["caret"].let { it != null && it != before } }
-            } catch (_: BddTimeout) {
-            }
-        }
-        for (round in 0 until 3 * line + 6) {
+        // One round of keys from a settled caret, then the target is waited for before any other round (run 49192735542: a
+        // round that had already put the caret on the blank line, 1:8 -> 2:0, was followed by another End+Right, 2:0 -> 3:0).
+        // The driver's reading and keys go into the app's trace (`trace=` in the readout) beside the app's own caret moves.
+        val target = ":$line:0"
+        fun there() = w.state()["caret"]?.endsWith(target) == true
+        for (round in 0 until line + 3) {
             val now = settled() ?: break
             val parts = now.split(':')
             val cur = parts.getOrNull(1)?.toIntOrNull() ?: break
             val col = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            if (cur == line && col == 0) break
+            com.notivelo.app.data.BddHooks.trace { "drv:$cur.$col" }
             when {
-                cur == line && col == 0 -> break
                 cur == line -> w.key(KeyEvent.KEYCODE_MOVE_HOME)
                 cur < line -> { w.key(KeyEvent.KEYCODE_MOVE_END); w.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
                 else -> { w.key(KeyEvent.KEYCODE_MOVE_HOME); w.key(KeyEvent.KEYCODE_DPAD_LEFT) }
             }
-            changedFrom(now)
+            try {
+                w.waitUntil("the caret at the start of line $line", timeoutMs = 3000) { there() }
+                break
+            } catch (_: BddTimeout) {
+            }
         }
         w.waitUntil("the caret at the start of line $line", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":$line:0") == true }
     }
