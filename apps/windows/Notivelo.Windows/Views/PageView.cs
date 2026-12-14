@@ -691,6 +691,7 @@ internal sealed partial class PageView : ThemedControl
         if (Environment.GetEnvironmentVariable("NOTIVELO_FOCUS") is not null && (Environment.GetEnvironmentVariable("NOTIVELO_SERVER") ?? "").Contains("127.0.0.1") && _views.Count > 0)
             _ = Task.Delay(6000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { var v = _views.Values.First(); var ok = v.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); if (SelectHook is { } sh2) v.SetSelection(sh2.A, sh2.H); if (Environment.GetEnvironmentVariable("NOTIVELO_LINKEDITOR") is not null) v.ShowLinkEditor(); BoxTextView.Trace("focus hook " + ok); }));
         ShowCarets();
+        RefreshPictureBoxes();
         foreach (var gone in _views.Keys.Where(k => !wanted.Contains(k)).ToList()) { if (gone == _selectedBox) _selectedBox = null; _views[gone].Release(); _views.Remove(gone); if (_frames.Remove(gone, out var fr) && fr.Parent is Panel gp) gp.Children.Remove(fr); }
     }
 
@@ -758,6 +759,7 @@ internal sealed partial class PageView : ThemedControl
             }
             if (frame.Parent is Panel old) old.Children.Remove(frame);
             frame.Box = box;
+            frame.SetPicture(box.Id is { } pid && _pictureBoxes.Contains(pid));
             view.OnPageChanged();
             if (SelectHook is { } sh && ReferenceEquals(box, _firstBox)) { view.ShowSelection = true; view.SetSelection(sh.A, sh.H); }
             frame.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), width);
@@ -988,7 +990,7 @@ internal sealed partial class PageView : ThemedControl
     /// <summary>A box on the canvas with its chrome (LOOK 4.5.2): the host border (idle transparent; hover --border; editing opaque --bg with
     /// --border-strong), the move bar (12 high from 9 above the box, --bg-pressed), the width handle (a 5 x 32 bar on the right edge, an
     /// 18 wide hit strip the box's full height) and the bottom-right corner grip (18 x 18, the diagonal pointer).</summary>
-    private sealed class BoxFrame : Grid
+    private sealed partial class BoxFrame : Grid
     {
         private readonly Func<string, Brush> _b;
         public readonly BoxTextView View;
@@ -1065,19 +1067,21 @@ internal sealed partial class PageView : ThemedControl
 
         public void SetGeometry(double x, double y, double w)
         {
+            w = PictureGeometryWidth(w);   // a picture box is as wide as its picture (PageView.PictureBoxes.cs)
             X = x; Y = y; BoxWidth = w;
             Canvas.SetLeft(this, x);
             Canvas.SetTop(this, y - 9);
             Width = w + Reach;
             View.Host.Width = w;
             Bar.Width = w;
-            View.SetWidth(Math.Max(40, w - 22));
+            View.SetWidth(Math.Max(40, Picture ? w - 2 : w - 22));
         }
 
         private void Apply()
         {
             var show = _hover || _editing || _selected;
             var host = View.Host;
+            if (Picture) { ApplyPicture(); return; }
             host.BorderBrush = _selected ? _b("Accent") : _editing ? _b("BorderStrong") : _hover ? _b("Border") : new SolidColorBrush(Colors.Transparent);
             host.Background = _editing ? _b("Bg") : new SolidColorBrush(Colors.Transparent);
             if (!CanDrag) return;

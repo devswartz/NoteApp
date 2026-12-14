@@ -4,14 +4,14 @@ using Notivelo.Windows.Data;
 namespace Notivelo.Windows.Views;
 
 /// <summary>The BDD readout of the page on screen (docs/testing/bdd.md section 6): counts, caret, scroll and save state, read from the model the page draws from.
-/// <c>title=…;boxes=N;bullets=N;numbered=N;tables=N;images=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=&lt;boxId&gt;:&lt;line&gt;:&lt;col&gt;|none;caretTask=&lt;taskId&gt;:&lt;offset&gt;|none</c>.
+/// <c>title=…;boxes=N;bullets=N;numbered=N;tables=N;images=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=&lt;boxId&gt;:&lt;line&gt;:&lt;col&gt;|none;caretTask=&lt;taskId&gt;:&lt;offset&gt;|none;locked=0|1;pictureBoxes=N</c>.
 /// Shown only in BDD mode, through <see cref="BddReadout"/>; text a user sees is checked on the real elements, never here.</summary>
 internal sealed partial class PageView
 {
     internal string BddState()
     {
         var page = PageId is null ? null : _source.GetPage(PageId);
-        if (page is null) return "title=;boxes=0;bullets=0;numbered=0;tables=0;images=0;tasks=0;printouts=0;ink=0;saved=1;scrollY=0;caret=none;caretTask=none;locked=0";
+        if (page is null) return "title=;boxes=0;bullets=0;numbered=0;tables=0;images=0;tasks=0;printouts=0;ink=0;saved=1;scrollY=0;caret=none;caretTask=none;locked=0;pictureBoxes=0";
         int bullets = 0, numbered = 0, tables = 0, images = 0, tasks = 0;
         string caret = "none", caretTask = "none";
         foreach (var v in _views.Values)
@@ -41,7 +41,7 @@ internal sealed partial class PageView
         var saved = ShownSave == SaveState.Saved && _source.PendingChanges == 0 ? 1 : 0;
         var scrollY = (int)Math.Round(_scroll?.VerticalOffset ?? 0);
         return $"title={page.Title.Replace(";", ",")};boxes={page.Boxes.Count};bullets={bullets};numbered={numbered};tables={tables};images={images};tasks={tasks};printouts={printouts};" +
-               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)}";
+               $"ink={ink};saved={saved};scrollY={scrollY};caret={caret};caretTask={caretTask};locked={(page.State == PageState.Locked ? 1 : 0)};pictureBoxes={PictureBoxCount}";
     }
 }
 

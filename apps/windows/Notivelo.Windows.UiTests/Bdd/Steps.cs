@@ -245,6 +245,45 @@ public static class Steps
         ["edit.count_numbered"] = (w, a) => WaitState(w.RequireApp(), "numbered", int.Parse(a[0]), "numbered items"),
         ["edit.count_tables"] = (w, a) => WaitState(w.RequireApp(), "tables", int.Parse(a[0]), "tables"),
         ["edit.count_images"] = (w, a) => WaitState(w.RequireApp(), "images", int.Parse(a[0]), "images"),
+        ["image.float"] = (w, _) =>
+        {
+            var app = w.RequireApp();
+            BddApp.ClickAt(ImageCenter(app));
+            BddApp.Click(BddApp.Until(() => app.TryFind("image-float"), "the image bar's Float on page"));
+        },
+        ["image.put_back"] = (w, _) =>
+        {
+            var app = w.RequireApp();
+            BddApp.ClickAt(ImageCenter(app));
+            BddApp.Click(BddApp.Until(() => app.TryFind("image-put-back"), "the image bar's Put back in text"));
+        },
+        ["image.drag_to_canvas"] = (w, _) =>
+        {
+            var app = w.RequireApp();
+            var s = app.Scale;
+            var start = ImageCenter(app);
+            // 200 px under the lowest box: empty canvas
+            var bottom = Boxes(app).Max(b => b.BoundingRectangle.Bottom);
+            var end = new Point(start.X, bottom + (int)(200 * s));
+            BddApp.PointAt(start);
+            Mouse.Down(MouseButton.Left);
+            try
+            {
+                // past the 4 px slop first, then on in steps so the app sees the pointer travel
+                BddApp.MoveMouse(new Point(start.X, start.Y + (int)(12 * s)));
+                const int steps = 8;
+                for (var i = 1; i <= steps; i++)
+                {
+                    BddApp.MoveMouse(new Point(start.X, start.Y + (end.Y - start.Y) * i / steps));
+                    System.Threading.Thread.Sleep(40);
+                }
+                BddApp.MoveMouse(new Point(end.X + 1, end.Y));
+                BddApp.MoveMouse(end);
+                System.Threading.Thread.Sleep(80);
+            }
+            finally { Mouse.Up(MouseButton.Left); }
+        },
+        ["page.picture_boxes"] = (w, a) => WaitState(w.RequireApp(), "pictureBoxes", int.Parse(a[0]), "picture boxes"),
 
         // ---- tasks ----
         ["task.shown"] = (w, a) =>
@@ -555,6 +594,17 @@ public static class Steps
             if (m.Success) list.Add((m.Groups[1].Value, double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), double.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)));
         }
         return list;
+    }
+
+    /// <summary>A screen point on the first image (its line's middle, 60 px in from the box's left: on the picture in a text box and in a picture box).</summary>
+    private static Point ImageCenter(BddApp app)
+    {
+        var (box, line) = BddApp.UntilValue(() => ImageLine(app), "a box with an image");
+        var bands = Bands(box);
+        var r = box.BoundingRectangle;
+        var s = app.Scale;
+        var (_, top, height) = bands[line];
+        return new Point(r.Left + (int)(60 * s), r.Top + (int)((top + height / 2) * s));
     }
 
     private static (AutomationElement Box, int Line)? ImageLine(BddApp app)
