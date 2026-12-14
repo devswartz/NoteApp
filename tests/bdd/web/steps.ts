@@ -270,6 +270,9 @@ export const steps: Record<string, StepFn> = {
   'page.printouts': async (w, n) => {
     await expect.poll(async () => (await serverCounts(w)).printouts, { timeout: 30_000 }).toBe(Number(n));
   },
+  'page.picture_boxes': async (w, n) => {
+    await expect(w.page.locator('.canvas-box.picture-box')).toHaveCount(Number(n));
+  },
 
   // ── Menus ──
   'menu.choose': async (w, label) => {
@@ -314,6 +317,71 @@ export const steps: Record<string, StepFn> = {
     await settle(w.page);
     await expect(w.page.locator('.canvas-box .ProseMirror:focus')).toHaveCount(1);
   },
+  'edit.click_beside_image': async (w) => {
+    const img = w.page.locator('.canvas-box .ProseMirror img').first();
+    await img.scrollIntoViewIfNeeded();
+    const r = (await img.boundingBox())!;
+    await w.page.mouse.click(r.x + r.width + 120, r.y + r.height / 2);
+    await settle(w.page);
+    // The caret is in a new box, not in the picture's.
+    await expect(w.page.locator('.canvas-box:not(:has(img)) .ProseMirror:focus')).toHaveCount(1);
+  },
+
+  // ── Pictures (images phase B: picture boxes) ──
+  'image.float': async (w) => {
+    const img = w.page.locator('.canvas-box .ProseMirror img').first();
+    await img.scrollIntoViewIfNeeded();
+    await img.click();
+    await settle(w.page);
+    const btn = w.page.getByTestId('image-float');
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await settle(w.page);
+  },
+  'image.put_back': async (w) => {
+    const img = w.page.locator('.canvas-box.picture-box .ProseMirror img').first();
+    await img.scrollIntoViewIfNeeded();
+    await img.click();
+    await settle(w.page);
+    const btn = w.page.getByTestId('image-put-back');
+    await expect(btn).toBeVisible();
+    await btn.click();
+    await settle(w.page);
+  },
+  'image.drag_to_canvas': async (w) => {
+    const img = w.page.locator('.canvas-box .ProseMirror img').first();
+    await img.scrollIntoViewIfNeeded();
+    const measure = async () => {
+      let low = 0;
+      for (const b of await w.page.locator('.canvas-box').all()) {
+        const bb = await b.boundingBox();
+        if (bb) low = Math.max(low, bb.y + bb.height);
+      }
+      return { r: (await img.boundingBox())!, lowest: low };
+    };
+    let { r, lowest } = await measure();
+    // Keep the drop point on screen (the drag reads what is under the pointer): scroll the page up under it if needed.
+    const viewH = w.page.viewportSize()?.height ?? 720;
+    const over = lowest + 200 + r.height - (viewH - 20);
+    if (over > 0) {
+      await w.page.evaluate((dy) => {
+        const s = document.querySelector('.page-scroll');
+        if (s) s.scrollBy(0, dy);
+        else window.scrollBy(0, dy);
+      }, over);
+      await settle(w.page);
+      ({ r, lowest } = await measure());
+    }
+    const from = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    // The picture's top ends up ~200 px below the lowest box (its centre moves by the same amount as the pointer).
+    const to = { x: from.x, y: lowest + 200 + r.height / 2 };
+    await w.page.mouse.move(from.x, from.y);
+    await w.page.mouse.down();
+    await w.page.mouse.move(from.x + 3, from.y + 3);
+    await w.page.mouse.move(to.x, to.y, { steps: 12 });
+    await w.page.mouse.up();
+    await settle(w.page);
+  },
   'edit.leave_boxes': async (w) => {
     await w.page.keyboard.press('Escape');
     await w.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
@@ -322,7 +390,8 @@ export const steps: Record<string, StepFn> = {
     await w.page.keyboard.type(text);
   },
   'edit.press': async (w, key) => {
-    await w.page.keyboard.press(key);
+    // Mod = Ctrl on web/Windows/Android, Cmd on Mac (features/vocabulary.json)
+    await w.page.keyboard.press(key.replace(/\bMod\+/g, 'ControlOrMeta+'));
     await settle(w.page);
   },
   'edit.page_contains': async (w, text) => {

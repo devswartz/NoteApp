@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.90
+
+### Changed
+- Pictures: drag a picture anywhere on the page; click beside a picture to start a new text box.
+
 ## v1.5.89
 
 ### Changed

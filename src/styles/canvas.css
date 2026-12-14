@@ -157,6 +157,34 @@
 }
 body.canvas-dragging, body.canvas-dragging * { user-select: none; }
 
+/* A picture box (pictureBox.ts, docs/design/images.md phase B): one picture and only empty lines. No frame unless the
+   box itself is selected (Escape) or picked, as wide as its picture, its empty lines not drawn. Dragging the picture
+   moves the box (pictureDrag.ts), so it has no width handle. */
+.canvas-wrap:not(.is-stacked) .canvas-box.picture-box { padding: 0; }
+.canvas-wrap:not(.is-stacked) .canvas-box.picture-box:not(:focus):not(.is-picked),
+.canvas-wrap:not(.is-stacked) .canvas-box.picture-box:not(:focus):not(.is-picked):hover {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.canvas-box.picture-box .ProseMirror { min-height: 0; }
+.canvas-box.picture-box .ProseMirror > p:not(:has(> :not(br))) { display: none; }
+.canvas-box.picture-box .ProseMirror img,
+.canvas-box.picture-box .ProseMirror [data-resize-container] { margin: 0; }
+.canvas-box.picture-box > .canvas-box-width { display: none; }
+/* Its image bar sits above the picture, so the box stays as wide as the picture. */
+.canvas-wrap:not(.is-stacked) .canvas-box.picture-box .image-bar {
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  margin: 0;
+  width: max-content;
+  height: auto;
+  z-index: 2;
+}
+.picture-drag-ghost { border-radius: 4px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); }
+
 /* Phones: boxes one under the other in reading order, full width, edited normally (no
    dragging); a hairline separates them, and "Add a text box" sits at the end. */
 .canvas-wrap.is-stacked .canvas-viewport { overflow: visible; margin: 0; padding: 0; }

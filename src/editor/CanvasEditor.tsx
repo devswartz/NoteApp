@@ -38,6 +38,10 @@ import { useCollab, usePresenceRole, type CollabSession, type PresenceUser, type
 import { EditorChrome, EditorMenus, usePageEditor, useSlashFilePickers } from './NoteEditor.tsx';
 import { clearActiveEditor, setActiveEditor } from './activeEditor.ts';
 import { useCommentBinding } from './collabComments.ts';
+import { BESIDE_IMAGE_GAP, pictureBeside } from './imageBeside.ts';
+import { indexBelow, isPictureBox, moveImage, pictureBoxIds, putBackBox, type ImageTarget } from './pictureBox.ts';
+import { PictureKeys, registerPictureActions } from './pictureActions.ts';
+import { pictureDown, type PictureDragHost } from './pictureDrag.ts';
 import { cloneTask, insertTaskAtEnd, RELAYOUT_EVENT } from './TaskRef.tsx';
 import { clipText, mapTaskRefs, placeBoxes, textBlocks, useBoxClipboard, type Clip, type ClipBox } from './boxClipboard.ts';
 import { htmlToBlocks, taskLine, writeBlocks } from './clipboardOut.ts';
@@ -167,7 +171,7 @@ const PageUndoKeys = Extension.create({
     return { 'Mod-z': run(false), 'Mod-y': run(true), 'Shift-Mod-z': run(true) };
   },
 });
-const BOX_EXTENSIONS = [LeaveBoxOnEscape, RuleGrid, PageUndoKeys, LinePicks];
+const BOX_EXTENSIONS = [LeaveBoxOnEscape, RuleGrid, PageUndoKeys, LinePicks, PictureKeys];
 const NO_IDS: string[] = [];
 /** Ctrl/Cmd+click (no other modifier): picks a box, unless it's on a link (which opens). */
 const isPickClick = (e: { button: number; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; target: EventTarget | null }) =>
@@ -190,6 +194,21 @@ function useBoxes(doc: Y.Doc): BoxGeom[] {
     return () => map.unobserveDeep(update);
   }, [doc, map]);
   return boxes;
+}
+
+/** The ids of the page's picture boxes (pictureBox.ts), live: drawn frameless and as wide as their picture. */
+function usePictureBoxes(doc: Y.Doc): ReadonlySet<string> {
+  const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set(pictureBoxIds(doc)));
+  useEffect(() => {
+    const update = () => {
+      const next = pictureBoxIds(doc);
+      setIds((cur) => (cur.size === next.length && next.every((id) => cur.has(id)) ? cur : new Set(next)));
+    };
+    update();
+    doc.on('afterTransaction', update);
+    return () => doc.off('afterTransaction', update);
+  }, [doc]);
+  return ids;
 }
 
 /** Write fields of one box's geometry (no-op if the box is gone). Undoable unless another origin is given. */
@@ -281,6 +300,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   }, [ruled]);
   const onGrid = <T extends { y: number }>(g: T): T => (ruledRef.current ? { ...g, y: snapY(g.y) } : g);
   const boxes = useBoxes(doc);
+  const pictureBoxes = usePictureBoxes(doc);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [mounted, setMounted] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState<Editor | null>(null);
@@ -601,6 +621,94 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     el?.focus({ preventScroll: true });
     el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
+
+  // ───── Pictures (docs/design/images.md, phase B): picture boxes, dragging a picture, the image bar's actions ─────
+  const isPictureBoxNow = (id: string) => {
+    const g = boxesRef.current.find((b) => b.id === id);
+    return !!g && isPictureBox(g, doc.getXmlFragment(boxField(id)));
+  };
+  /** Move a picture (pictureBox.ts moveImage, one undo step); a picture box made or moved on the canvas ends up selected. */
+  const placeImage = (fromBox: string, index: number, to: ImageTarget) => {
+    if (!canEdit) return;
+    const target: ImageTarget = 'canvas' in to ? { canvas: { ...to.canvas, ...onGrid(clampPos(to.canvas.x, to.canvas.y)) } } : to;
+    const id = moveImage(doc, fromBox, index, target, { undo });
+    if (!id || !('canvas' in target)) return;
+    // Draw it where it was dropped right away (the drag's transform is about to go; React catches up next render).
+    const g = boxGeoms(doc).find((b) => b.id === id);
+    const el = elements.current.get(id);
+    if (g && el) {
+      el.style.left = `${g.x}px`;
+      el.style.top = `${g.y}px`;
+    }
+    mount(id);
+    requestAnimationFrame(() => selectBox(id));
+  };
+  /** Where the picture that is top-level block `index` of box `boxId` is on screen, if its editor is mounted. */
+  const pictureRect = (boxId: string, index: number): DOMRect | null => {
+    const ed = editors.current.get(boxId);
+    if (!ed || ed.isDestroyed || index >= ed.state.doc.childCount) return null;
+    let pos = 0;
+    for (let i = 0; i < index; i++) pos += ed.state.doc.child(i).nodeSize;
+    const dom = ed.view.nodeDOM(pos);
+    if (!(dom instanceof Element)) return null;
+    return (dom instanceof HTMLImageElement ? dom : dom.querySelector('img') ?? dom).getBoundingClientRect();
+  };
+  const pictureActions = {
+    isPictureBox: isPictureBoxNow,
+    /** "Float on page": the picture becomes a picture box where it is now. */
+    float: (boxId: string, index: number) => {
+      const r = pictureRect(boxId, index);
+      const surface = surfaceRef.current;
+      if (!r || !surface) return;
+      const view = canvasView(surface.getBoundingClientRect());
+      const p = toPage(view, r.left, r.top);
+      placeImage(boxId, index, { canvas: { x: p.x, y: p.y, w: lengthToPage(view, r.width) } });
+    },
+    /** "Put back in text": into the box under the picture's top-left (else the wide box, else the nearest), before the first block below its top. */
+    putBack: (boxId: string, index: number) => {
+      const from = drawnRef.current.find((b) => b.id === boxId);
+      const surface = surfaceRef.current;
+      if (!from || !surface) return;
+      const view = canvasView(surface.getBoundingClientRect());
+      const r = pictureRect(boxId, index);
+      const corner = r ? toPage(view, r.left, r.top) : { x: from.x, y: from.y };
+      const placed = drawnRef.current.map((b) => ({ ...b, h: heightsRef.current[b.id] ?? UNMEASURED_H }));
+      const target = putBackBox(placed, boxId, corner.x, corner.y);
+      if (!target) {
+        toast('No text to put the picture back in');
+        return;
+      }
+      const ed = editors.current.get(target);
+      let at = doc.getXmlFragment(boxField(target)).length;
+      if (ed && !ed.isDestroyed) {
+        const tops: number[] = [];
+        ed.state.doc.forEach((_n, offset) => {
+          const d = ed.view.nodeDOM(offset);
+          tops.push(d instanceof Element ? toPage(view, 0, d.getBoundingClientRect().top).y : Infinity);
+        });
+        at = indexBelow(tops, corner.y);
+      }
+      placeImage(boxId, index, { box: target, index: at });
+    },
+    /** The picture of a picture box was deleted: the box goes (one undo step). */
+    remove: (boxId: string) => {
+      undo.stopCapturing();
+      removeBox(boxId, true, true);
+      undo.stopCapturing();
+    },
+  };
+  const pictureActionsRef = useRef(pictureActions);
+  pictureActionsRef.current = pictureActions;
+  useEffect(
+    () =>
+      registerPictureActions(doc, {
+        isPictureBox: (id) => pictureActionsRef.current.isPictureBox(id),
+        float: (id, i) => pictureActionsRef.current.float(id, i),
+        putBack: (id, i) => pictureActionsRef.current.putBack(id, i),
+        remove: (id) => pictureActionsRef.current.remove(id),
+      }),
+    [doc],
+  );
 
   // ───── Copy / Cut / Paste / Duplicate of whole boxes (boxClipboard.ts) ─────
   /** The boxes a clipboard action applies to: the picked ones, else the box that is itself selected. */
@@ -957,6 +1065,28 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   };
 
   /**
+   * A click in the blank space well right of a picture (./imageBeside.ts): a new box there, its
+   * first line level with the picture's top, instead of the caret after the picture. Runs before
+   * the box and its editor see the press. True when it made a box.
+   */
+  const onBesideImage = (e: React.MouseEvent<HTMLDivElement>): boolean => {
+    if (!canEdit || isMobile || canvasTool !== 'select' || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (!(e.target instanceof Element)) return false;
+    const hit = pictureBeside(e.target, e.clientX, e.clientY, lengthToScreen({ scale: CANVAS_SCALE }, BESIDE_IMAGE_GAP));
+    if (!hit) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const view = canvasView(e.currentTarget.getBoundingClientRect());
+    const at = toPage(view, e.clientX, e.clientY);
+    // Where the box's text starts inside it (its padding), so its first line sits level with the picture.
+    const text = hit.box.querySelector('.ProseMirror')?.getBoundingClientRect();
+    const inset = text ? lengthToPage({ scale: CANVAS_SCALE }, text.top - hit.box.getBoundingClientRect().top) : 0;
+    const top = toPage(view, e.clientX, hit.picture.top).y - inset;
+    createBox({ ...boxAtClick(boxesRef.current, at.x, at.y), ...clampPos(at.x, top) }, 'focus');
+    return true;
+  };
+
+  /**
    * Every pointer that goes down on the canvas passes here first (capture phase), so pen, touch
    * and mouse can be told apart in one place. With the select tool (the only one so far) it
    * goes on to the handlers above unchanged. The ink tool (docs/PLAN_INK.md) will claim pen
@@ -966,7 +1096,21 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const kind = pointerKind(e);
     // The pen's eraser end (buttons bit 32) erases whole strokes whatever tool is picked.
     const eraserEnd = inkOn && kind === 'pen' && (e.buttons & 32) !== 0;
-    if (!eraserEnd && routePointer(kind, { tool: canvasTool, canEdit, fingerDrawing }) === 'ui') return;
+    if (!eraserEnd && routePointer(kind, { tool: canvasTool, canEdit, fingerDrawing }) === 'ui') {
+      // A press on a picture may become a drag of it (pictureDrag.ts); a press without a move still selects it.
+      const surface = surfaceRef.current;
+      if (canEdit && !isMobile && surface) {
+        const host: PictureDragHost = {
+          surface,
+          editorOf: (id) => editors.current.get(id),
+          isPictureBox: isPictureBoxNow,
+          blockCount: (id) => doc.getXmlFragment(boxField(id)).length,
+          drop: placeImage,
+        };
+        pictureDown(e.nativeEvent, host);
+      }
+      return;
+    }
     // Not taken (the ink engine is still loading): still no box, caret or selection from a pen gesture.
     if (!inkRef.current?.pointerDown(e.nativeEvent, eraserEnd ? 'eraser' : inkTool)) e.preventDefault();
   };
@@ -1046,6 +1190,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               boxSelection.clear();
               linePicks.clear(pageId);
             }
+            onBesideImage(e);
           }}
           onDragOver={(e) => {
             if (canEdit && [...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();
@@ -1073,6 +1218,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               ready={ready}
               isActive={activeId === b.id}
               picked={picked.includes(b.id)}
+              picture={!stacked && pictureBoxes.has(b.id)}
               onPick={(id) => boxSelection.toggle(pageId, id)}
               holding={activeId === b.id && menuFocus}
               height={heights[b.id]}
@@ -1129,6 +1275,8 @@ interface BoxProps {
   isActive: boolean;
   /** Picked with Ctrl/Cmd+click (printed by "Print selection"). */
   picked: boolean;
+  /** A picture box (pictureBox.ts): frameless, as wide as its picture. */
+  picture: boolean;
   onPick: (id: string) => void;
   /** Focus is in this box's floating toolbar. */
   holding: boolean;
@@ -1146,7 +1294,7 @@ interface BoxProps {
   onHandleMenu: (id: string, e: React.MouseEvent) => void;
 }
 
-function CanvasBox({ box, session, pageId, workspaceId, user, canEdit, stacked, mounted, ready, isActive, picked, onPick, holding, height, registerEl, onEditor, onHeight, onFocusBox, onBlurBox, onKeyBox, onDrag, onPadDown, onHandleMenu }: BoxProps) {
+function CanvasBox({ box, session, pageId, workspaceId, user, canEdit, stacked, mounted, ready, isActive, picked, picture, onPick, holding, height, registerEl, onEditor, onHeight, onFocusBox, onBlurBox, onKeyBox, onDrag, onPadDown, onHandleMenu }: BoxProps) {
   const { id } = box;
   const ref = useRef<HTMLDivElement | null>(null);
   const setRef = useCallback(
@@ -1167,9 +1315,9 @@ function CanvasBox({ box, session, pageId, workspaceId, user, canEdit, stacked, 
   return (
     <div
       ref={setRef}
-      className={`canvas-box ${isActive ? 'is-active' : ''} ${box.wide ? 'is-wide' : ''} ${ready ? 'is-ready' : ''} ${holding ? 'is-holding' : ''} ${picked ? 'is-picked' : ''}`}
+      className={`canvas-box ${isActive ? 'is-active' : ''} ${box.wide ? 'is-wide' : ''} ${ready ? 'is-ready' : ''} ${holding ? 'is-holding' : ''} ${picked ? 'is-picked' : ''} ${picture ? 'picture-box' : ''}`}
       data-box-id={id}
-      style={place ? { left: box.x, top: box.y, width: box.w, zIndex: box.z } : undefined}
+      style={place ? { left: box.x, top: box.y, width: picture ? 'max-content' : box.w, zIndex: box.z } : undefined}
       tabIndex={-1}
       role="group"
       aria-label={picked ? 'Text box, selected' : 'Text box'}
