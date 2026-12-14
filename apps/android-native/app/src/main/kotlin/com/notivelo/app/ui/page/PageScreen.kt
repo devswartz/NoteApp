@@ -189,7 +189,9 @@ fun PageScreen(
                 PageChoice(pg.id, pg.title, listOfNotNull(nb?.name, sec?.name).joinToString(" / "))
             }
         }
-        val editCtx = remember(view?.editing, choices, state.members, info, view?.rev) { EditContext(view?.editing, choices, state.members, info) }
+        val editCtx = remember(view?.editing, choices, state.members, info, view?.rev, view?.pictures) {
+            EditContext(view?.editing, choices, state.members, info, view?.pictures.orEmpty(), info?.boxes.orEmpty())
+        }
         val ruled = BoxGeom.ruled(info?.settings?.rules)
         // People who can only view the page see no "Type '/' for commands…" in empty boxes (Mac audit #84).
         val notebookId = index.section(meta.sectionId)?.let { index.notebookOf(it) }?.id
@@ -462,6 +464,21 @@ private fun TabletCanvas(
         }
         val byId = remember(content) { content.associateBy { it.boxId ?: "default" } }
         val oy = PageLayout.ORIGIN_Y + PageLayout.iconShift(hasIcon, false)
+        // Picture boxes (images phase B) are as wide as their picture; the edited one keeps its picture where it was drawn.
+        val pictureIds = LocalEditContext.current.pictures
+        val placedById = laidOut.associateBy { it.id }
+        val shown = if (pictureIds.isEmpty()) placed else placed.map { b ->
+            if (b.id !in pictureIds) return@map b
+            val n = byId[b.id]?.nodes?.let { pictureNode(it) }?.second
+            val natural = n?.str("src")?.let { env.media?.peek(it) }?.naturalW?.toDouble()
+            val w = PictureBox.widthDp(n?.num("width"), natural, b.width.toDouble()).toFloat()
+            if (b.id == editingId) {
+                val (ex, ey, ew) = PictureBox.editedPlace(b.x, b.y, w, PageLayout.BOX_PAD_X, PageLayout.BOX_PAD_Y)
+                b.copy(x = ex, y = ey, width = ew)
+            } else {
+                b.copy(width = w)
+            }
+        }
         val scroll = rememberScrollState(scrollPx)
         val h = rememberScrollState()
         FollowScroll(scroll, with(density) { visibleH.roundToPx() }) { id -> placed.firstOrNull { it.id == id }?.let { with(density) { it.y.dp.roundToPx() } } }
@@ -477,7 +494,7 @@ private fun TabletCanvas(
         val selNow by rememberUpdatedState(selection)
         val canTypeHere = LocalCanType.current
         CanvasSurface(
-            placed = placed, squeezed = squeezed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
+            placed = shown, squeezed = squeezed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
                 .boxSelectionKeys(selection, actions, boxes, ruled)
                 .verticalScroll(scroll)
@@ -540,8 +557,10 @@ private fun TabletCanvas(
             },
             box = { b ->
                 val live = editingId == b.id
+                // The box's own place, not a drag preview (an edited picture box is drawn its inset up and left of it).
+                val at = placedById[b.id] ?: b
                 val hooks = if (live) BoxFrameHooks(
-                    x = (b.x - PageLayout.ORIGIN_X).toDouble(), y = (b.y - oy).toDouble(), w = b.width.toDouble(), ruled = ruled,
+                    x = (at.x - PageLayout.ORIGIN_X).toDouble(), y = (at.y - oy).toDouble(), w = at.width.toDouble(), ruled = ruled,
                     onPreview = { drag = it },
                     onCommit = { d ->
                         drag = d
@@ -557,7 +576,16 @@ private fun TabletCanvas(
                     actions.createBox(nx, ny)
                 }
                 val beside = if (canTypeHere && !inkSettings.open) makeBeside else null
-                BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks, beside)
+                // A picture dragged out of its box or a picture box dragged (PictureBoxUi.kt), from the box's own place.
+                val picture = if (canTypeHere && !inkSettings.open) PictureHooks(
+                    x = (at.x - PageLayout.ORIGIN_X).toDouble(), y = (at.y - oy).toDouble(), w = at.width.toDouble(), ruled = ruled,
+                    onPreview = { drag = it },
+                    onCommit = { d ->
+                        drag = d
+                        actions.moveBox(d.id, d.x, d.y)
+                    },
+                ) else null
+                BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks, beside, picture)
             },
         )
         // The page outline (3+ headings; hidden at 700 wide or less, as the web's container rule).
@@ -629,6 +657,7 @@ private fun CanvasSurface(
 private fun BoxView(
     boxId: String, content: BoxContent?, env: PageEnv, modifier: Modifier = Modifier, frame: BoxFrameHooks? = null,
     beside: ((Float, Float) -> Unit)? = null,
+    picture: PictureHooks? = null,
 ) {
     val p = env.palette
     val nodes = content?.nodes.orEmpty()
@@ -642,8 +671,16 @@ private fun BoxView(
         BlockDrag.boxes[boxId] = Rect(at, Size(c.size.width.toFloat(), c.size.height.toFloat()))
     }
     if (editing != null) {
-        if (frame == null) BoxEditor(editing, env, ec, placed)
-        else CompositionLocalProvider(LocalBesideImage provides beside) { FramedEditor(editing, env, ec, frame, placed) }
+        val pictureEdit = PictureEdit(boxId, boxId in ec.pictures, picture)
+        CompositionLocalProvider(LocalPictureEdit provides pictureEdit) {
+            if (frame == null) BoxEditor(editing, env, ec, placed)
+            else CompositionLocalProvider(LocalBesideImage provides beside) { FramedEditor(editing, env, ec, frame, placed) }
+        }
+        return
+    }
+    if (boxId in ec.pictures) {
+        // A picture box: just its picture (PictureBoxUi.kt).
+        PictureBoxView(boxId, nodes, env, placed, picture)
         return
     }
     val sel = LocalBoxSelection.current
