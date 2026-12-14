@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.91
+
+### Changed
+- Server: file storage can use S3-compatible object storage (R2) in addition to local disk (off unless STORAGE_PROVIDER is set); uploads are content-addressed and de-duplicated (migration 042). Local disk stays the default.
+
 ## v1.5.90
 
 ### Changed
