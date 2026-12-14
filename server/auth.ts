@@ -30,6 +30,7 @@ import { fileKeyExpiry, type FileKey } from '../shared/fileLinks.ts';
 import { runAsViewer } from './viewer.ts';
 import { HttpError } from './access.ts';
 import { authenticateRequest, type AuthInfo } from './identity/authenticate.ts';
+import { recordActivity } from './metrics/activity.ts';
 
 // ACCESS_TOKEN_TTL_S is a testing knob (e.g. short tokens to exercise refresh); not part of the deploy contract.
 // Invalid, zero or negative values mean the default; production clamps it to 1–60 minutes.
