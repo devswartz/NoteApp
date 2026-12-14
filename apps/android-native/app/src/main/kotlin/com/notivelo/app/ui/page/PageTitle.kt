@@ -100,15 +100,21 @@ object PageTitleRules {
 
 /**
  * The page title, editable on a live page (`.page-title` input: 36/700, phone 28, -0.025 em, "Untitled" in `--border-strong`):
- * Enter or leaving the field writes it ([onRename] with the new title).
+ * Enter or leaving the field writes it ([onRename] with the new title). Enter then goes into the page ([onEnter]: the web's
+ * `TitleInput` onEnter focuses the editor); with no [onEnter] the field just lets go of the keyboard.
  */
 @Composable
-fun PageTitleField(title: String, size: Float, p: Palette, onRename: (String) -> Unit, onFocus: (Boolean) -> Unit) {
+fun PageTitleField(title: String, size: Float, p: Palette, onRename: (String) -> Unit, onFocus: (Boolean) -> Unit, onEnter: (() -> Unit)? = null) {
     var value by remember(title) { mutableStateOf(TextFieldValue(title, TextRange(title.length))) }
     var focused by remember { mutableStateOf(false) }
+    // A hardware Enter pressed here: the key's release is ours too (see onPreviewKeyEvent).
+    val enterDown = remember { booleanArrayOf(false) }
     val focus = LocalFocusManager.current
     fun commit() {
         PageTitleRules.commit(title, value.text)?.let(onRename)
+    }
+    fun enter() {
+        if (onEnter != null) onEnter() else focus.clearFocus()
     }
     Box(Modifier.heightIn(min = (size * 1.2f).dp), contentAlignment = Alignment.CenterStart) {
         if (value.text.isEmpty()) {
@@ -120,22 +126,32 @@ fun PageTitleField(title: String, size: Float, p: Palette, onRename: (String) ->
             textStyle = WebType.style(size, 700, 1.2f, -0.025f).copy(color = p.text),
             cursorBrush = SolidColor(p.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { commit(); focus.clearFocus() }),
+            keyboardActions = KeyboardActions(onDone = { commit(); enter() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { s ->
                     if (focused && !s.isFocused) commit()
+                    if (!s.isFocused) enterDown[0] = false
                     focused = s.isFocused
                     onFocus(s.isFocused)
                 }
                 .onPreviewKeyEvent { e ->
-                    if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN && (e.key == Key.Enter || e.key == Key.NumPadEnter)) {
-                        commit()
-                        focus.clearFocus()
-                        true
-                    } else {
-                        false
+                    if (e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+                    // Enter: the title is written on the press, and the field lets go only on the release, which it keeps.
+                    // Letting go on the press sent the release to whatever took focus next: with a keyboard (not in touch
+                    // mode) clearing focus focuses the first control, the page's Back, and a click (Enter's release on a
+                    // focused clickable) closed the page.
+                    when (e.nativeKeyEvent.action) {
+                        android.view.KeyEvent.ACTION_DOWN -> if (e.nativeKeyEvent.repeatCount == 0) {
+                            commit()
+                            enterDown[0] = true
+                        }
+                        android.view.KeyEvent.ACTION_UP -> if (enterDown[0]) {
+                            enterDown[0] = false
+                            enter()
+                        }
                     }
+                    true
                 }
                 .testTag("page-title"),
         )

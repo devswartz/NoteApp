@@ -20,11 +20,8 @@ Feature: Smoke: open the app and work with pages
     Then the page "Task page" is open
     And the page shows a task "Review the launch checklist"
 
-  @smoke @pending-android
+  @smoke
   Scenario: Create a new page and give it a title
-    Bug (Android, found by the BDD driver 2026-12-13): pressing Enter (hardware keyboard) in a new page's title keeps the
-    title but closes the page and goes back to the section's page list, so "the page "Fresh page" is open" fails.
-    Pending until fixed (cause not tracked down yet: the shell's key shortcuts do not take Enter).
     Given I am signed in with sample data
     And I open the section "Work"
     When I create a new page
