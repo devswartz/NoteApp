@@ -77,6 +77,10 @@
     "org.rustls:rustls-platform-verifier": {
       "licence": "MIT OR Apache-2.0",
       "reason": "Its Maven POM declares no licence; it is the Android half of the rustls-platform-verifier crate (MIT OR Apache-2.0, same repository). Used only while the package declares none."
+    },
+    "com.google.guava:listenablefuture": {
+      "licence": "Apache-2.0",
+      "reason": "Guava's ListenableFuture split out (1.0); its POM declares no licence of its own and inherits guava-parent's Apache-2.0, which the check does not always resolve from the Gradle cache. Used only while the package declares none."
     }
   }
 }
