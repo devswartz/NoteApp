@@ -390,14 +390,21 @@ object Steps {
         // Moves in rounds, each judged on a caret that has stopped moving (300 ms the same): the emulator's editor sometimes
         // doesn't take Down onto an empty paragraph (run 49120045657: stuck at bx-blank:1:8) and sometimes moved one line too far
         // (run 49132335762: bx-blank:3:0). Down = End then Right, up = Home then Left, then Home on the right line.
+        // Only a caret in the box counts: a readout read that comes back empty (no `caret`) or `none` is not a settled caret.
+        // It used to be (seen = null with t0 = 0 counted as 300 ms still), and the round loop then stopped without a key
+        // (release run 49287764201: no `drv:` in the trace, caret left at bx-blank:1:8).
         fun settled(): String? {
             var seen: String? = null
             var t0 = 0L
             try {
                 w.waitUntil("the caret to stop moving", timeoutMs = 3000) {
-                    val c = w.state()["caret"]
+                    val c = w.state()["caret"]?.takeIf { it != "none" }
                     val now = android.os.SystemClock.uptimeMillis()
-                    if (c != seen) { seen = c; t0 = now; false } else now - t0 >= 300
+                    when {
+                        c == null -> { seen = null; false }
+                        c != seen -> { seen = c; t0 = now; false }
+                        else -> now - t0 >= 300
+                    }
                 }
             } catch (_: BddTimeout) {
             }
@@ -409,9 +416,14 @@ object Steps {
         val target = ":$line:0"
         fun there() = w.state()["caret"]?.endsWith(target) == true
         for (round in 0 until line + 3) {
-            val now = settled() ?: break
-            val parts = now.split(':')
-            val cur = parts.getOrNull(1)?.toIntOrNull() ?: break
+            val now = settled()
+            val parts = now?.split(':').orEmpty()
+            val cur = parts.getOrNull(1)?.toIntOrNull()
+            if (cur == null) {
+                // No caret read in this round: say so in the trace and read again in the next round (never a silent stop).
+                com.notivelo.app.data.BddHooks.trace { "drv:no-caret($now)" }
+                continue
+            }
             val col = parts.getOrNull(2)?.toIntOrNull() ?: 0
             if (cur == line && col == 0) break
             com.notivelo.app.data.BddHooks.trace { "drv:$cur.$col" }

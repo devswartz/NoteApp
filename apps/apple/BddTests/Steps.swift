@@ -111,11 +111,15 @@ enum Steps {
             }
         },
         "edit.click_after_image": { w, _ in
-            let state = try Driver.state(w)
-            guard let hit = Driver.lines(state).first(where: { $0.1.contains("[image]") }) else {
-                throw BddStepFailure(description: "no image on the page (\(state["lines"] ?? ""))")
+            // Waits for the image's line like any other step: the readout's title can show the opened page a moment before its
+            // lines do (release run 49287764201: read once right after the page opened, `lines` was still empty, the image
+            // was on screen).
+            var found: String?
+            try Driver.waitState(w, "an image on the page") { s in
+                found = Driver.lines(s).first(where: { $0.1.contains("[image]") })?.0
+                return found != nil
             }
-            let box = hit.0
+            let box = found!
             let app = try Driver.app(w)
             let el = Driver.element(app, "box:\(box)")
             try Driver.wait("the box with the image") { el.exists }
