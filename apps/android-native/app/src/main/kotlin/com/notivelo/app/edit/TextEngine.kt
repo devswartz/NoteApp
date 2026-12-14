@@ -84,6 +84,9 @@ interface TextEngine {
     /** Take the block holding [offset] out of this box (one undo step; `undo` puts it back). */
     fun takeBlock(offset: Int): BlockSlice? = null
 
+    /** The index among the box's top-level blocks of the block holding [offset] (plus one when [after]): `moveImage`'s index. */
+    fun blockIndexAt(offset: Int, after: Boolean): Int? = null
+
     /** Take the picked lines' blocks out of this box as one slice (one undo step). */
     fun takePicks(): BlockSlice? = null
 
@@ -201,6 +204,7 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     }
     override fun moveBlock(from: Int, to: Int, after: Boolean): Boolean = safe(false) { session.moveBlock(from.toUInt(), to.toUInt(), after) }
     override fun takeBlock(offset: Int): BlockSlice? = safe(null) { session.takeBlock(offset.toUInt()) }
+    override fun blockIndexAt(offset: Int, after: Boolean): Int? = safe(null) { session.blockIndexAt(offset.toUInt(), after)?.toInt() }
     override fun takePicks(): BlockSlice? = safe(null) { session.takePicks() }
     override fun insertBlockAt(offset: Int, slice: BlockSlice, after: Boolean): Boolean =
         safe(false) { session.insertBlockAt(offset.toUInt(), slice, after) }

@@ -52,6 +52,8 @@ data class PageView(
     /** The person whose caret the canvas keeps in view, and the last spot to scroll to. */
     val following: PagePerson? = null,
     val reveal: Reveal? = null,
+    /** The page's picture boxes (the core's `pictureBoxIds`, docs/design/images.md phase B), read with the page. */
+    val pictures: Set<String> = emptySet(),
 )
 
 /**
@@ -338,6 +340,13 @@ interface ShellActions {
     fun pasteBoxes(x: Double?, y: Double?) {}
     fun duplicateBoxes(ids: List<String>) {}
     fun deleteBoxes(ids: List<String>) {}
+
+    /**
+     * Images phase B (docs/design/images.md): move the picture that is top-level block [index] of box [fromBox] (`moveImage`, one
+     * undo step). [moveImageToBox]: into [targetBoxId]'s text, at the top-level block index [locate] works out in that box's engine.
+     */
+    fun moveImage(fromBox: String, index: Int, to: com.notivelo.core.ImageTarget) {}
+    fun moveImageToBox(fromBox: String, index: Int, targetBoxId: String, locate: (com.notivelo.app.edit.TextEngine) -> Int?) {}
 
     /** The page's undo and redo: one stack across text, ink and boxes. */
     fun undoPage() {}

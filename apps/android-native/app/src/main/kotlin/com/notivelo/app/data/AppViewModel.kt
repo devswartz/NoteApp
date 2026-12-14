@@ -17,6 +17,7 @@ import com.notivelo.app.media.MediaKind
 import com.notivelo.app.media.MediaSizing
 import com.notivelo.app.media.PickedFile
 import com.notivelo.core.PageInfo
+import com.notivelo.core.ImageTarget
 import com.notivelo.core.TaskChanges
 import java.time.LocalDate
 import com.notivelo.core.SignedIn
@@ -1986,6 +1987,68 @@ class AppViewModel(
         }
     }
 
+    // Images phase B (docs/design/images.md): a picture moved between boxes' text and the canvas, one `moveImage` (one undo step).
+
+    override fun moveImage(fromBox: String, index: Int, to: ImageTarget) {
+        if (viewOnly() || index < 0) return
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch { runMoveImage(pid, h, fromBox, index, to) }
+    }
+
+    override fun moveImageToBox(fromBox: String, index: Int, targetBoxId: String, locate: (TextEngine) -> Int?) {
+        if (viewOnly() || index < 0 || fromBox == targetBoxId) return
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ws = s.workspaceId ?: return
+        viewModelScope.launch {
+            // The drop's block index in the target's text: from the engine already open on it, or one opened for the question.
+            val edited = _state.value.page?.editing?.takeIf { it.boxId == targetBoxId }
+            val at: Int? = try {
+                if (edited != null) {
+                    locate(edited.engine)
+                } else {
+                    val tgt = blocking { h.openEditor(targetBoxId, ws) }
+                    try {
+                        locate(tgt)
+                    } finally {
+                        blocking { try { tgt.close() } catch (x: Exception) { } }
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            if (_state.value.pageId != pid || handle !== h) return@launch
+            if (at == null) {
+                // Nowhere to put it: the page as it is (a dragged picture box's preview goes back).
+                reloadPage(pid)
+                return@launch
+            }
+            runMoveImage(pid, h, fromBox, index, ImageTarget.InBox(targetBoxId, at.toUInt()))
+        }
+    }
+
+    /**
+     * The move itself. The core writes the boxes' text directly, so a session open on the source or the target would show what it
+     * had: the edited box stops being edited first (its view goes), then the page is read again (rev: the canvas drops its drag
+     * preview and the drawn boxes show the move). Undo is the page's: the move is one step.
+     */
+    private suspend fun runMoveImage(pid: String, h: PageHandle, fromBox: String, index: Int, to: ImageTarget) {
+        val e = _state.value.page?.editing
+        val target = (to as? ImageTarget.InBox)?.boxId
+        if (e != null && (e.boxId == fromBox || e.boxId == target)) {
+            editPage(pid) { it.copy(editing = null) }
+            blocking { try { e.engine.close() } catch (x: Exception) { } }
+        }
+        try {
+            blocking { h.moveImage(fromBox, index, to) }
+        } catch (x: Exception) {
+            _state.update { it.copy(notice = "Could not move the picture.") }
+        }
+        reloadPage(pid)
+    }
+
     override fun createLinkedPage(title: String, done: (String) -> Unit) {
         val s = _state.value
         val pid = s.pageId ?: return
@@ -2403,14 +2466,15 @@ class AppViewModel(
             val ink = if (info != null) try { h.ink() } catch (e: Exception) { null } else null
             val u = try { h.canUndo() } catch (e: Exception) { false }
             val r = try { h.canRedo() } catch (e: Exception) { false }
-            Reloaded(info, ink, u, r)
+            val pics = if (info != null) h.pictureBoxIds().toSet() else null
+            Reloaded(info, ink, u, r, pics)
         }
         // An older read finished after a newer one: its ink lacks the strokes drawn since (they would vanish until the next read).
         if (!freshRead(seq)) return
         var gone: EditingBox? = null
         editPage(pid) { pv ->
             var next = pv.copy(canUndo = snap.canUndo, canRedo = snap.canRedo, rev = pv.rev + 1)
-            if (snap.info != null) next = keepPick(next.copy(info = snap.info, ink = snap.ink ?: pv.ink))
+            if (snap.info != null) next = keepPick(next.copy(info = snap.info, ink = snap.ink ?: pv.ink, pictures = snap.pictures ?: pv.pictures))
             val e = pv.editing
             if (snap.info != null && e != null && e.boxId != "default" && snap.info.boxes.none { it.id == e.boxId }) {
                 gone = e
@@ -2421,7 +2485,7 @@ class AppViewModel(
         gone?.let { e -> blocking { try { e.engine.close() } catch (x: Exception) { } } }
     }
 
-    private class Reloaded(val info: PageInfo?, val ink: List<InkShape>?, val canUndo: Boolean, val canRedo: Boolean)
+    private class Reloaded(val info: PageInfo?, val ink: List<InkShape>?, val canUndo: Boolean, val canRedo: Boolean, val pictures: Set<String>?)
 
     private suspend fun loadMembers(workspaceId: String) {
         if (_state.value.membersBy.containsKey(workspaceId)) return
@@ -2432,7 +2496,8 @@ class AppViewModel(
         val h = handle ?: return
         val seq = ++pageReadSeq
         val (fresh, ink) = blocking { info to h.ink() }
-        if (freshRead(seq)) editPage(id) { keepPick(it.copy(info = fresh, ink = ink)) }
+        val pics = blocking { h.pictureBoxIds().toSet() }
+        if (freshRead(seq)) editPage(id) { keepPick(it.copy(info = fresh, ink = ink, pictures = pics)) }
         refreshFlags(id)
     }
 
