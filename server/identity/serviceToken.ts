@@ -7,7 +7,8 @@
 //   kid         CORE_SERVICE_KEY_ID             default notivelo-core-2026-12 (the kid registered in the core's appKeys)
 //   scopes      CORE_SERVICE_SCOPES             default "core:orgs.read core:members.read";
 //               CORE_ORGS_WRITE=1               adds core:orgs.write (opt-in at the core: asking for it unregistered
-//                                               is refused, invalid_scope)
+//                                               is refused, invalid_scope; then the request is retried once without
+//                                               it and the alert core_service_scope_dropped is raised)
 //   resource    the /v1 resource (CORE_API_URL, no trailing slash)
 //   switch      CORE_SERVICE_AUTH               unset/auto: the key in shadow/core, the legacy token in local (below);
 //                                               private_key_jwt: the key in every mode, local too, never the legacy
@@ -29,6 +30,8 @@ export const DEFAULT_SERVICE_KEY_FILE = '/etc/notivelo/notivelo-core.key';
 export const DEFAULT_SERVICE_KEY_ID = 'notivelo-core-2026-12';
 export const DEFAULT_SERVICE_CLIENT_ID = 'notivelo-core';
 export const DEFAULT_SERVICE_SCOPES = 'core:orgs.read core:members.read';
+
+const ORGS_WRITE_SCOPE = 'core:orgs.write';
 
 export type CoreServiceAuth = 'auto' | 'private_key_jwt';
 
@@ -132,24 +135,41 @@ export function serviceKeyToken(
   inFlight ??= (async () => {
     try {
       const endpoint = await tokenEndpoint();
-      const body = new URLSearchParams({
-        grant_type: 'client_credentials',
-        client_id: cfg.clientId,
-        client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-        client_assertion: clientAssertion(endpoint, cfg),
-        resource: s.coreApi,
-        scope: cfg.scopes,
-      });
-      const r = await post(endpoint, body);
-      const out = r.body as { access_token?: unknown; expires_in?: unknown; error?: unknown } | null;
-      if (r.status < 200 || r.status >= 300 || !out || typeof out.access_token !== 'string') {
-        const error = out && typeof out.error === 'string' ? out.error : null;
-        alert('core_service_token_refused', { status: r.status, error, clientId: cfg.clientId });
-        throw new CoreError(`core service token refused (${r.status}${error ? ` ${error}` : ''})`, r.status, out);
+      const request = (scope: string) =>
+        post(
+          endpoint,
+          new URLSearchParams({
+            grant_type: 'client_credentials',
+            client_id: cfg.clientId,
+            client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+            client_assertion: clientAssertion(endpoint, cfg),
+            resource: s.coreApi,
+            scope,
+          }),
+        );
+      const parse = (r: { status: number; body: unknown }) => {
+        const out = r.body as { access_token?: unknown; expires_in?: unknown; error?: unknown } | null;
+        const ok = r.status >= 200 && r.status < 300 && !!out && typeof out.access_token === 'string';
+        return { ok, out, error: out && typeof out.error === 'string' ? out.error : null };
+      };
+      let r = await request(cfg.scopes);
+      let p = parse(r);
+      // A core that no longer grants core:orgs.write to this client answers invalid_scope for the whole request. Retry
+      // once without it: reads keep working, org creates that need it fail with the core's own 403.
+      if (!p.ok && r.status === 400 && p.error === 'invalid_scope' && cfg.scopes.split(' ').includes(ORGS_WRITE_SCOPE)) {
+        const rest = cfg.scopes.split(' ').filter((x) => x !== ORGS_WRITE_SCOPE).join(' ');
+        alert('core_service_scope_dropped', { scope: ORGS_WRITE_SCOPE, clientId: cfg.clientId });
+        r = await request(rest);
+        p = parse(r);
+      }
+      const out = p.out;
+      if (!p.ok || !out) {
+        alert('core_service_token_refused', { status: r.status, error: p.error, clientId: cfg.clientId });
+        throw new CoreError(`core service token refused (${r.status}${p.error ? ` ${p.error}` : ''})`, r.status, out);
       }
       const ttl = Number(out.expires_in);
-      cachedToken = { key: cacheKey, token: out.access_token, exp: Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 300) * 1000 };
-      return out.access_token;
+      cachedToken = { key: cacheKey, token: out.access_token as string, exp: Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 300) * 1000 };
+      return out.access_token as string;
     } finally {
       inFlight = null;
     }
