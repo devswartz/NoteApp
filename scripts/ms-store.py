@@ -7,7 +7,9 @@ Actions:
   prepare-draft  creates a new submission by cloning the last published one (or, with REUSE_PENDING=true, updates the
                  pending PendingCommit draft): adds the MSIX packages found under PACKAGES_DIR (REMOVE_OLD_PACKAGES=true marks
                  the ones already there PendingDelete), sets "What's new" (releaseNotes) of every listing language from
-                 RELEASE_NOTES_FILE and, if LISTING_FILE is set, listing text from that file. Every new package version must
+                 RELEASE_NOTES_FILE and, if LISTING_FILE is set, listing text from that file. The desktop screenshots
+                 of every listing language are replaced with docs/store/screenshots/windows/*.png (sent in the same
+                 upload ZIP) unless SCREENSHOTS=0 or that folder is missing. Every new package version must
                  be higher than every package version already in the submission.
                  By default it does NOT commit: the draft waits for Devon's review and approval. Only COMMIT=true sends it
                  for certification; http() refuses any /commit URL otherwise.
@@ -350,6 +352,65 @@ def collect_packages(folder):
     return files, versions
 
 
+SCREENSHOT_ZIP_DIR = "screenshots"  # folder of the new screenshots inside the upload ZIP
+
+
+def png_size(data, name):
+    if len(data) < 33 or data[1:4] != b"PNG" or data[12:16] != b"IHDR":
+        fail(f"{name} is not a PNG")
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def collect_screenshots():
+    """Desktop screenshots for the listing: docs/store/screenshots/windows/*.png (SCREENSHOTS_DIR), file name order.
+    Partner Center takes up to 10, PNG, 1366x768 or larger (landscape or portrait, up to 3840x2160), at most 50 MB.
+    SCREENSHOTS=0 or a missing/empty folder: the listing's screenshots stay as they are."""
+    if os.environ.get("SCREENSHOTS", "1") == "0":
+        print("(SCREENSHOTS=0: listing screenshots left as they are)")
+        return []
+    rel = os.environ.get("SCREENSHOTS_DIR", "docs/store/screenshots/windows")
+    folder = REPO / rel
+    files = sorted(folder.glob("*.png")) if folder.is_dir() else []
+    if not files:
+        print(f"(no screenshots in {rel}: listing screenshots left as they are)")
+        return []
+    if len(files) > 10:
+        fail(f"{len(files)} Windows screenshots; the Store takes at most 10 desktop screenshots")
+    for f in files:
+        data = f.read_bytes()
+        w, h = png_size(data, f.name)
+        lo, hi = min(w, h), max(w, h)
+        if lo < 768 or hi < 1366 or hi > 3840 or lo > 2160:
+            fail(f"{f.name} is {w}x{h}; desktop screenshots must be 1366x768 or larger, up to 3840x2160 (either orientation)")
+        if len(data) > 50 * 1024 * 1024:
+            fail(f"{f.name} is larger than 50 MB")
+        print(f"  screenshot {f.name}: {w}x{h}, {len(data)} bytes")
+    return files
+
+
+def replace_screenshots(listings, shots):
+    """Every listing language: the desktop screenshots (imageType Screenshot) already there are marked PendingDelete and
+    the new ones added as PendingUpload, in file order. Other image types (logos, other device families) stay."""
+    new_names = {f"{SCREENSHOT_ZIP_DIR}/{f.name}" for f in shots}
+    for lang in sorted(listings):
+        base = (listings[lang] or {}).setdefault("baseListing", {})
+        images, old = [], 0
+        for i in base.get("images") or []:
+            if i.get("fileName") in new_names:
+                continue  # ours, from an earlier attempt on this draft: added again below
+            if i.get("imageType") == "Screenshot" and i.get("fileStatus") != "PendingDelete":
+                old += 1
+                if i.get("fileStatus") == "PendingUpload":
+                    continue  # never uploaded: just drop it
+                i["fileStatus"] = "PendingDelete"
+            images.append(i)
+        for f in shots:
+            images.append({"fileName": f"{SCREENSHOT_ZIP_DIR}/{f.name}", "fileStatus": "PendingUpload",
+                           "imageType": "Screenshot", "description": ""})
+        base["images"] = images
+        print(f"  listing {lang}: {old} desktop screenshot(s) replaced by {len(shots)}")
+
+
 LIST_FIELDS = {"features", "keywords"}
 TEXT_FIELDS = {"title", "description", "shortDescription", "releaseNotes", "copyrightAndTrademarkInfo", "websiteUrl",
                "supportContact", "privacyPolicy"}
@@ -445,6 +506,8 @@ def cmd_prepare_draft(token):
         else:
             print(f"(no {listing_env}: listing text is left as it is)")
     notes = None if flight_id else release_notes()
+    print("=== screenshots ===")
+    shots = [] if flight_id else collect_screenshots()
     if notes:
         print(f"=== What's new: {len(notes)} chars ===\n{notes}\n===")
 
@@ -525,6 +588,12 @@ def cmd_prepare_draft(token):
             (current[lang] or {}).setdefault("baseListing", {})["releaseNotes"] = notes
             print(f"  listing {lang}.releaseNotes (What's new) set ({len(notes)} chars)")
 
+    if shots:
+        if not current:
+            print("::warning::the submission has no listing languages; screenshots were not set")
+            shots = []
+        replace_screenshots(current, shots)
+
     body = {k: v for k, v in sub.items() if k not in ("id", "fileUploadUrl", "status", "statusDetails")}
     try:
         updated = http("PUT", API + f"{base}/submissions/{sub['id']}", token, body=body)
@@ -545,8 +614,11 @@ def cmd_prepare_draft(token):
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_STORED) as z:  # MSIX files are already compressed
             for f in files:
                 z.write(f, f.name)
+            for f in shots:
+                z.write(f, f"{SCREENSHOT_ZIP_DIR}/{f.name}")
         size = zpath.stat().st_size
-        print(f"Uploading {len(files)} package(s), {size / 1e6:.1f} MB, to the submission's blob (URL not printed)")
+        print(f"Uploading {len(files)} package(s){f' and {len(shots)} screenshot(s)' if shots else ''},"
+              f" {size / 1e6:.1f} MB, to the submission's blob (URL not printed)")
         try:
             http("PUT", upload_url, raw=zpath.read_bytes(),
                  headers={"x-ms-blob-type": "BlockBlob", "x-ms-version": "2021-08-06", "Content-Type": "application/zip"})
