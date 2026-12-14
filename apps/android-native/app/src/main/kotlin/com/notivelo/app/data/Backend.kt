@@ -282,6 +282,10 @@ interface Backend {
     fun unreadNotificationCount(): Int = 0
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
+    /** Removes one notification for good (the row's Dismiss), read or not. */
+    fun dismissNotification(id: String) {}
+    /** Removes every read notification for good ("Clear read"); unread ones stay. */
+    fun clearReadNotifications() {}
 
     /** Unread @mentions newer than [seenAfter] (this device's marker), for the catch-up notice; null when nothing is new. Online only. */
     fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = null
@@ -910,6 +914,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
     override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
     override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
+    override fun dismissNotification(id: String) = call { current().dismissNotification(id) }
+    override fun clearReadNotifications() = call { current().clearReadNotifications() }
     override fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = call { current().mentionCatchUp(seenAfter) }
     override fun catchUpFeed(cursor: String?, scope: String?): com.notivelo.core.CatchUpFeed = call { current().catchUpFeed(cursor, scope) }
     override fun catchUpCount(): com.notivelo.core.CatchUpTabCount = call { current().catchUpCount() }

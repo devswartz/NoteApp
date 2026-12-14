@@ -272,9 +272,9 @@ Drivers find elements by these. "✓ exists" = in the code today (checked 2026-1
 | Page Tasks button + badge | `page-tasks-button` | button "Tasks on this page" + `.panel-badge` text | ✓ `page-tasks-button`; add the count to its ItemStatus `open=N` (the badge Border has no id) | add `page-tasks-button`, value = count | ✓ `page-tasks-button`; add the count as `stateDescription` |
 | Notifications bell | `rail-bell` | button "Notifications" / "Notifications, N unread" | ✓ `rail-bell` (ItemStatus `unread=N`) | add `rail-bell`, value `unread=N` | add `rail-bell` (or the inbox tab) |
 | Inbox: Mark all read | `inbox-mark-all` | button "Mark all read" | ✓ `inbox-mark-all` | add | ✓ `inbox-mark-all` |
-| Inbox: Clear read | `inbox-clear-read` | button "Clear read" | ✓ `inbox-clear-read` | ✓ `inbox-clear-read` | — (not built) |
+| Inbox: Clear read | `inbox-clear-read` | button "Clear read" | ✓ `inbox-clear-read` | ✓ `inbox-clear-read` | ✓ `inbox-clear-read` |
 | Inbox: Show read (N) | `inbox-show-read` | button "Show read (N)" | ✓ `inbox-show-read` | ✓ `inbox-show-read` | ✓ `inbox-show-read` |
-| Inbox row / its Dismiss | `inbox-item-<id>` / `inbox-dismiss-<id>` | `listitem`; button "Dismiss" in it | ✓ `inbox-item-<id>`; add `inbox-dismiss-<id>` | add both | add (`inbox-row` today) |
+| Inbox row / its Dismiss | `inbox-item-<id>` / `inbox-dismiss-<id>` | `listitem`; button "Dismiss" in it | ✓ `inbox-item-<id>`; add `inbox-dismiss-<id>` | add both | ✓ `inbox-item-<id>` / `inbox-dismiss-<id>` |
 | Lock screen, password, Unlock | `lock-screen`, `lock-password`, `lock-unlock` | "Locked-notes password" field, button "Unlock" | add (check `Views/` lock screen) | add | add |
 | Sidebar resizer | `sidebar-resizer` | `separator` "Resize sidebar" (`aria-valuenow` = width) | add (grip in `ShellView.xaml.cs` has no id); value = width | add (`ResizableSidebar.swift` has label and value "N points") | ✓ `sidebar-resizer` (tablet only) |
 | Page list resizer | `pages-resizer` | `separator` "Resize pages panel" | add | add | n/a |
@@ -519,7 +519,7 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 |---|---|---|---|---|---|---|---|
 | 1 | Smoke › The app opens signed in on the sample data | impl | impl | impl | impl | impl | BDD fixture loader on every platform |
 | 2 | Smoke › Open a notebook, a section and a page | impl | impl | impl | impl | impl | Android/Apple: add tree row ids |
-| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | pending | Android bug: Enter in a new page's title leaves the page (driver, 2026-12-13) |
+| 3 | Smoke › Create a new page and give it a title | impl | impl | impl | impl | impl | Android fixed (fix/android-bdd-bugs): Enter's key release reached the phone top bar's Back after the title let go of focus |
 | 4 | Smoke › Typed text stays after leaving and reopening the page | impl | impl | impl | impl | impl | |
 | 5 | Smoke › Rename a page from the page list | impl | impl | impl | impl | impl | |
 | 6 | Ribbon › The Task button makes the current line a task | impl | impl | impl | impl | n/a | phones: no ribbon (PARITY §2 ✗) |
@@ -532,14 +532,14 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 13 | Editor › Typing right after an image adds text after it | impl | impl | impl | impl | impl | |
 | 14 | Editor › Enter after an image starts a new line under it | impl | impl | impl | impl | impl | |
 | 15 | Editor › Backspace on a blank line removes the line | impl | impl | impl | impl | impl | PARITY §4 Backspace/Enter leave a block |
-| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | pending | fix/task-click-cursors; Android bug: the first tap selects the task line (driver, 2026-12-13) |
+| 16 | Tasks › One click on a task's text puts the caret there | impl | impl | impl | impl | impl | fix/task-click-cursors; Android fixed (fix/android-bdd-bugs): the first tap on a drawn title focuses that title (TitlePress) |
 | 17 | Tasks › Ticking a task does not scroll the page | impl | impl | impl | impl | impl | needs `page-scroll` / `scrollY` |
 | 18 | Tasks › A task ticks when the click is released, not when the button goes down | impl | impl | pending | pending | impl | XCUITest can't hold and inspect; Apple unit test instead (08d6f83f) |
 | 19 | Tasks › The page Tasks badge counts only this page's open tasks | impl | impl | impl | impl | impl | fix ca18b7bb (Apple); Windows/Android: expose the count |
 | 20 | Tasks › Ticking a task lowers the page Tasks badge | impl | impl | impl | impl | impl | |
 | 21 | Notifications › Mark all read clears the unread count | impl | impl | impl | impl | impl | fixture notifications in each offline source |
-| 22 | Notifications › Clear read removes read notifications | impl | impl | impl | impl | pending | Rewritten 2026-12-13: every platform (web included: `POST /notifications/clear-read` deletes them) removes read notifications; Android has no Clear read control |
-| 23 | Notifications › Dismiss one notification | impl | impl | impl | impl | pending | Android: swipe only |
+| 22 | Notifications › Clear read removes read notifications | impl | impl | impl | impl | impl | Rewritten 2026-12-13: every platform (web included: `POST /notifications/clear-read` deletes them) removes read notifications; Android Clear read added (fix/android-bdd-bugs) |
+| 23 | Notifications › Dismiss one notification | impl | impl | impl | impl | impl | Android: the row's × (fix/android-bdd-bugs); a swipe only marks read |
 | 24 | Locked pages › A locked page opens on its lock screen | impl | impl | impl | impl | gap | PARITY §11: opening a locked page not built on Android |
 | 25 | Locked pages › The page menu of a locked page hides Duplicate and Save as template | impl | impl | impl | impl | gap | same |
 | 26 | Locked pages › An unlocked page's menu still has Duplicate and Save as template | impl | impl | impl | impl | impl | control case (not smoke) |

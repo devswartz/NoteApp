@@ -52,6 +52,10 @@ interface AccountActions {
     fun closeInbox() {}
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
+    /** A row's Dismiss: the notification is removed for good. */
+    fun dismissNotification(id: String) {}
+    /** "Clear read": the read notifications are removed for good; unread ones stay. */
+    fun clearReadNotifications() {}
     fun loadMoreNotifications() {}
     /** For you: list read notifications too, or hide them again (this session only). */
     fun showReadNotifications(on: Boolean) {}

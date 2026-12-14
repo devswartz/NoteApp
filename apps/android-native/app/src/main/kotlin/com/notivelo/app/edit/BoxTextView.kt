@@ -131,6 +131,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private var taskTitleSig: String? = null
     /** While a tap on a task title focuses it: the task and the tap's x (view px), where the title field's caret starts. */
     private var titleTap: Pair<String, Float>? = null
+    /** While the editor's first tap focuses a task title (TitlePress): the task and the caret's character offset in it. */
+    private var titleCaret: Pair<String, Int>? = null
 
     private var barShown: BarSpec? = null
     private var barSig = ""
@@ -1090,8 +1092,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return true
     }
 
-    /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`). */
-    private fun taskTapAt(x: Float, y: Float): Boolean {
+    /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`).
+     *  Also the editor's first tap (BoxEditor), so a tap on a task's title puts the caret there the first time too. */
+    fun taskTapAt(x: Float, y: Float): Boolean {
         val g = geo()
         val line = g.lineAt(g.offsetAt(x - padX, y - padY)) ?: return false
         if (line.line.kind != "taskRef") return false
@@ -1107,6 +1110,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
             }
         }
+        return true
+    }
+
+    /** The editor's first tap was on the drawn title of task [id] (TitlePress): that title takes the keyboard, the caret at
+     *  [caret] (a character offset in the title). False when the task is not a line of this box. */
+    fun focusTaskTitleAt(id: String, caret: Int): Boolean {
+        if (onTaskTitle == null) return false
+        if (geo().lines.none { it.line.kind == "taskRef" && it.line.taskId == id }) return false
+        titleCaret = id to caret
+        runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
         return true
     }
 
@@ -1194,11 +1207,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val left = padX + line.x + 36f * d
         val title = localTitles[id] ?: env.tasks[id]?.title ?: ""
         // A tap on the title: the character offset under it, measured as the title is drawn (16 sp body text from `left`).
-        val caret = titleTap?.takeIf { it.first == id }?.second?.let { tx ->
+        val caret = titleCaret?.takeIf { it.first == id }?.second?.coerceIn(0, title.length) ?: titleTap?.takeIf { it.first == id }?.second?.let { tx ->
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = env.body * d }
             paint.getOffsetForAdvance(title, 0, title.length, 0, title.length, false, (tx - left).coerceAtLeast(0f))
         } ?: -1
         if (titleTap?.first == id) titleTap = null
+        if (titleCaret?.first == id) titleCaret = null
         val req = TaskTitleRequest(
             id, title,
             left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(), caret,

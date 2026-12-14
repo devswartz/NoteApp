@@ -369,7 +369,7 @@ private fun IconWithBadge(icon: Int, badge: Int, p: Palette, modifier: Modifier 
 // Header -------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, modifier: Modifier = Modifier) {
+private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, modifier: Modifier = Modifier, firstBox: String? = null) {
     val icon = meta.icon?.takeIf { it.isNotEmpty() }
     val titleSize = if (phone) 28f else 36f
     // A live page (the box selection is offered only there) lets you rename it and change its icon (PageTitle.kt).
@@ -412,7 +412,12 @@ private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, 
         }
         Spacer(Modifier.height(4.dp))
         if (editable) {
-            PageTitleField(meta.title, titleSize, p, { t -> actions.renamePage(meta.id, t) }, { f -> titleFocused = f })
+            // Enter in the title goes into the page (the web's TitleInput onEnter: the editor takes the caret): the first box in
+            // reading order is edited; a page with no box keeps the page open with no field focused.
+            PageTitleField(
+                meta.title, titleSize, p, { t -> actions.renamePage(meta.id, t) }, { f -> titleFocused = f },
+                onEnter = firstBox?.let { id -> { actions.startEditing(id) } },
+            )
         } else {
             Text(
                 text = meta.title.ifEmpty { "Untitled" },
@@ -522,7 +527,10 @@ private fun TabletCanvas(
                 },
             header = {
                 Column {
-                    PageHeader(meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)))
+                    PageHeader(
+                        meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)),
+                        firstBox = boxes.sortedWith(compareBy<com.notivelo.core.PageBox>({ it.y }, { it.x })).firstOrNull()?.id,
+                    )
                     if (picker != null) {
                         Spacer(Modifier.height(28.dp))
                         picker()
@@ -873,7 +881,7 @@ private fun PhoneCanvas(
             },
     ) {
         Spacer(Modifier.height(12.dp))
-        PageHeader(meta, sub, p, true, Modifier.padding(horizontal = 20.dp))
+        PageHeader(meta, sub, p, true, Modifier.padding(horizontal = 20.dp), firstBox = stacked.firstOrNull()?.id)
         Spacer(Modifier.height((22f + 6f - PageLayout.BOX_PAD_Y + PageLayout.phoneTopGap(stacked.size)).dp))
         for (b in stacked) {
             BoxView(b.id, byId[b.id], env, Modifier.onGloballyPositioned { boxTops[b.id] = it.positionInParent().y.roundToInt() }.padding(horizontal = 9.dp).fillMaxWidth())

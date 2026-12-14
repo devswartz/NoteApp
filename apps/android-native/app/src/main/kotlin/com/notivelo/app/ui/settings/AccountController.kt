@@ -289,6 +289,8 @@ class AccountController(
     override fun closeInbox() = inboxCalls.close()
     override fun markNotificationRead(id: String) = inboxCalls.markRead(id)
     override fun markAllNotificationsRead() = inboxCalls.markAllRead()
+    override fun dismissNotification(id: String) = inboxCalls.dismiss(id)
+    override fun clearReadNotifications() = inboxCalls.clearRead()
     override fun loadMoreNotifications() = inboxCalls.loadMore()
     override fun showReadNotifications(on: Boolean) = inboxCalls.showRead(on)
     override fun catchUpMentions() = inboxCalls.catchUp()

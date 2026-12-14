@@ -27,6 +27,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.draw.alpha
@@ -84,6 +87,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextLayoutResult
 import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
+import com.notivelo.app.edit.TitlePress
 import com.notivelo.app.media.MediaSizing
 import com.notivelo.app.ui.tappable
 import com.notivelo.core.AttrValue
@@ -771,10 +775,19 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                 }
                 Spacer(Modifier.width(8.dp))
                 val found = findMarked(AnnotatedString(task.title))
+                // A press on the title notes the character under it (not consumed: the box still takes the tap), so the
+                // editor that tap opens puts the title's caret there on the first tap (TitlePress, BoxEditor).
+                val titleLayout = remember(id) { arrayOfNulls<TextLayoutResult>(1) }
                 Text(
                     text = found.text,
-                    modifier = Modifier.weight(1f).then(found.modifier).testTag("task-title:$id"),
-                    onTextLayout = found.onLayout,
+                    modifier = Modifier.weight(1f).then(found.modifier).testTag("task-title:$id")
+                        .pointerInput(id) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                titleLayout[0]?.let { l -> TitlePress.press(id, l.getOffsetForPosition(down.position)) }
+                            }
+                        },
+                    onTextLayout = { l -> titleLayout[0] = l; found.onLayout(l) },
                     color = if (done) p.textMuted else p.text,
                     style = WebType.style(env.body, 400, 1.7f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
                     maxLines = 1,
