@@ -26,6 +26,7 @@ import { startInboxWorker } from './identity/webhookInbox.ts';
 import { startClosedOrgRetention } from './identity/orgRetention.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
 import { pruneCatchUp } from './catchup.ts';
+import { fileStorage, startBlobSweeper } from './storage/files.ts';
 import type { AddressInfo } from 'node:net';
 
 // Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
@@ -96,6 +97,10 @@ const housekeeping = async () => {
 };
 void housekeeping();
 setInterval(() => void housekeeping(), 6 * 3600_000).unref();
+// Uploaded-file storage (STORAGE_PROVIDER; docs/design/file-storage.md): fail at start on a bad configuration, then
+// sweep unreferenced objects hourly.
+console.log(`file storage: ${fileStorage().provider} (${fileStorage().store.kind}, prefix ${fileStorage().prefix})`);
+startBlobSweeper();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();

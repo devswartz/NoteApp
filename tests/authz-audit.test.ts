@@ -401,6 +401,11 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'complete' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'delete' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/workspaces/:id/files', path: (f) => `/workspaces/${f.ws}/files?pageId=${f.page}`, raw: true, expect: shared(inPrivate(WRITE), 403, 200) },
+  // Direct uploads (docs/design/file-storage.md): presigning is an upload, with the same rules; the commit token names the
+  // user, workspace and page and is re-checked at commit (a made-up token is 400 for everyone); the store kind is public to users.
+  { method: 'POST', route: '/workspaces/:id/files/presign', path: (f) => `/workspaces/${f.ws}/files/presign`, body: (f) => ({ name: 'a.txt', size: 1, sha256: 'a'.repeat(64), pageId: f.page }), expect: shared(inPrivate(WRITE), 403, 200) },
+  { method: 'POST', route: '/files/commit', path: () => '/files/commit', body: () => ({ commitToken: 'not-a-token' }), expect: { stranger: 400, viewer: 400, member: 400 } },
+  { method: 'GET', route: '/files/storage', path: () => '/files/storage', expect: { stranger: 200, viewer: 200, member: 200 } },
   // ── Reminders & notification settings (#4). Reminders and settings are personal. ──
   { method: 'POST', route: '/reminders/snooze', path: () => '/reminders/snooze', body: () => ({ token: 'not-a-token', option: '1h' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // public: the token is the credential
   { method: 'GET', route: '/calendar/:file', plain: true, path: () => '/calendar/not-a-feed.ics', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // public: the token is the credential
@@ -695,14 +700,14 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   // OAuth server (register, authorize, token, revoke): only a code the user approved through /api yields a token
   // (tests/oauth.test.ts). /mcp takes only OAuth access tokens, refuses unverified users and checks every tool
   // through server/access.ts (tests/mcp.test.ts). /s/<token> serves only a page whose share link is live and whose
-  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts).
+  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts). serveLocalStorage takes only the disk store's own signed URLs (an HMAC per key, method, expiry and checksum), and only PUTs into the staging area (tests/object-store.test.ts, tests/file-storage.test.ts).
   const { createServer } = await import('../server/app.ts');
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
     // The third 'router' is /auth (GET /auth/callback only: the Universal Core's redirect after a web sign-in; 404 unless
     // AUTH_MODE enables OIDC; it creates a session only for a valid, browser-bound, single-use login state: tests/core-auth.test.ts).
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'serveLocalStorage', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }

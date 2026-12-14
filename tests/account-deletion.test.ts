@@ -2,9 +2,9 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { WebSocket } from 'ws';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { settled, storedPath } from './helpers/storage.ts';
 
 let app: TestApp;
 before(async () => {
@@ -22,17 +22,16 @@ const dbm = () => import('../server/db.ts');
 const closeCode = (ws: WebSocket) => new Promise<number>((r) => ws.once('close', (c) => r(c)));
 const firstMessage = (ws: WebSocket) => new Promise((r) => ws.once('message', r));
 
-async function upload(token: string, ws: string, pageId: string | null, body = 'hello') {
+let uploads = 0;
+// Distinct bytes per upload by default: identical files share one stored object, which stays while any row uses it.
+async function upload(token: string, ws: string, pageId: string | null, body = `hello ${++uploads}`) {
   const r = await fetch(`${app.origin}/api/workspaces/${ws}/files${pageId ? `?pageId=${pageId}` : ''}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'text/plain', 'x-filename': 'note.txt' },
     body,
   });
   const data = (await r.json()) as { id: string };
-  const { db } = await dbm();
-  const row = db.prepare('SELECT id, ext FROM files WHERE id = ?').get(data.id) as { id: string; ext: string };
-  const { FILES_DIR } = await import('../server/config.ts');
-  return { id: row.id, file: path.join(FILES_DIR, row.id + row.ext) };
+  return { id: data.id, file: await storedPath(data.id) };
 }
 
 async function notebook(token: string, ws: string, visibility: 'shared' | 'private', name = 'NB') {
@@ -162,6 +161,7 @@ test('deleting an account: workspaces, notebooks, files, sockets, integrity and 
   }
   assert.equal(r.status, 200);
   assert.equal(outbox.length, 0, 'deleting an account sends no email');
+  await settled(); // the sweep that deletes objects nobody references any more
 
   // Gone: user, sessions, push subscription, login.
   assert.equal(await count('SELECT COUNT(*) AS n FROM users WHERE id = ?', alice.user.id), 0);

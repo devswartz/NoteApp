@@ -19,6 +19,7 @@ import { closeRoom, closeUserCollab } from './collab.ts';
 import { closeUserEvents, publish } from './events.ts';
 import { coreWritesActive } from './identity/authority.ts';
 import type { AccountDeletionPreview } from '../shared/types.ts';
+import { sweepSoon } from './storage/files.ts';
 
 export { DELETED_USER_ID };
 
@@ -204,6 +205,7 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
       /* already gone */
     }
   }
+  void sweepSoon(); // stored objects only this account's files referenced (server/storage/files.ts)
   closeUserEvents(userId);
   closeUserCollab(userId);
   for (const id of pageIds) closeRoom(id);

@@ -8,6 +8,7 @@ here contains secrets.
 |---|---|---|
 | `compose.yaml` | `/opt/noteapp/<env>/compose.yaml` | One environment. Same file for staging and prod. |
 | `.env.example` | `/opt/noteapp/<env>/.env` (mode 600) | Every contract variable plus `NOTEAPP_ENV`, `NOTEAPP_TAG`, `HOST_PORT`. |
+| `compose.override.r2.example.yaml` | `/opt/noteapp/<env>/compose.override.yaml` | Optional: uploaded files in R2 (key files from `/opt/noteapp/<env>/secrets/`); see `docs/design/file-storage.md`. |
 | `systemd/noteapp-update@.service` | `/etc/systemd/system/` | `docker compose pull && docker compose up -d` for `/opt/noteapp/<env>`. |
 | `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every minute. |
 

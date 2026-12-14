@@ -185,7 +185,6 @@ test('connections and jobs belong to the user who signed in', async () => {
 
 test('import: hierarchy, to-dos → tasks, image + attachment → files, malicious HTML sanitised, 429 retried', async () => {
   const { db } = await import('../server/db.ts');
-  const { FILES_DIR } = await import('../server/config.ts');
   const conn = await connect();
   throttle.set('/me/onenote/pages/0-PG2!101/content', 2); // Graph throttles this page twice
   let release!: () => void;
@@ -280,7 +279,8 @@ test('import: hierarchy, to-dos → tasks, image + attachment → files, malicio
   // Image and attachment: downloaded through Graph, stored under fresh ids with allow-listed extensions.
   const files = db.prepare('SELECT * FROM files WHERE page_id = ? ORDER BY ext').all(weekly.id) as Record<string, string | number>[];
   assert.deepEqual(files.map((f) => [f.ext, f.mime, f.name]), [['.pdf', 'application/pdf', 'Q4 plan.pdf'], ['.png', 'image/png', 'image.png']]);
-  for (const f of files) assert.ok(fs.existsSync(path.join(FILES_DIR, `${f.id}${f.ext}`)));
+  const { storedPath } = await import('./helpers/storage.ts');
+  for (const f of files) assert.ok(fs.existsSync(await storedPath(String(f.id))));
   const png = files.find((f) => f.ext === '.png')!;
   assert.match(xml, new RegExp(`<image alt="Whiteboard photo" src="/uploads/${png.id}.png"`, 'i'));
   const pdf = files.find((f) => f.ext === '.pdf')!;

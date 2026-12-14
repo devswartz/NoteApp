@@ -31,4 +31,4 @@ export const insertPage = (exec: Db, v: { id: string; sectionId: string; title: 
   });
 
 export const insertFile = (exec: Db, v: unknown[]) =>
-  run(exec, 'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', v);
+  run(exec, 'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', v);

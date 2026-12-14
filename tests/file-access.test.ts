@@ -174,11 +174,21 @@ test('GET /api/files/key needs a session and returns a working key', async () =>
 
 test('deleting a workspace removes its uploaded files from disk, not just their rows', async () => {
   const fs = await import('node:fs');
-  const path = await import('node:path');
-  const { FILES_DIR } = await import('../server/config.ts');
-  const f = await fixture();
-  const onDisk = (u: { url: string }) => fs.existsSync(path.join(FILES_DIR, u.url.slice('/uploads/'.length)));
-  assert.ok(onDisk(f.pageFile) && onDisk(f.siblingFile) && onDisk(f.wsFile), 'uploaded');
-  assert.equal((await app.call('DELETE', `/workspaces/${f.ws}`, owner.token)).status, 200);
-  assert.ok(!onDisk(f.pageFile) && !onDisk(f.siblingFile) && !onDisk(f.wsFile), 'bytes are gone with the workspace');
+  const { settled, storedPath } = await import('./helpers/storage.ts');
+  const o = owner.token;
+  const ws = (await app.call('POST', '/workspaces', o, { name: `FA del ${++seq}` })).data.id as string;
+  // Bytes no other workspace has (identical files share one stored object, kept while any row uses it).
+  const mine = async (n: number) => {
+    const r = await fetch(`${app.origin}/api/workspaces/${ws}/files`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${o}`, 'content-type': 'application/octet-stream', 'x-filename': 'photo.png' },
+      body: new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...crypto.randomBytes(16), n]),
+    });
+    return storedPath(((await r.json()) as { id: string }).id);
+  };
+  const paths = [await mine(1), await mine(2), await mine(3)];
+  assert.ok(paths.every((p) => fs.existsSync(p)), 'uploaded');
+  assert.equal((await app.call('DELETE', `/workspaces/${ws}`, o)).status, 200);
+  await settled();
+  assert.ok(paths.every((p) => !fs.existsSync(p)), 'bytes are gone with the workspace');
 });

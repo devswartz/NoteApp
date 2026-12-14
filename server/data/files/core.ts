@@ -16,6 +16,8 @@ export interface FileMeta {
   mime: string;
   size: number;
   created_by: string;
+  /** Content hash: the bytes are in the object store (server/storage/files.ts); null for pre-042 files on disk. */
+  sha256?: string | null;
 }
 
 export interface NewFile {
@@ -28,12 +30,14 @@ export interface NewFile {
   size: number;
   createdBy: string;
   createdAt: string;
+  /** Content hash of the stored object (storeBlob / promoteStaged). */
+  sha256: string | null;
 }
 
 export function* insertFile(f: NewFile): Q<void> {
   yield* run(
-    'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [f.id, f.workspaceId, f.pageId, f.name, f.ext, f.mime, f.size, f.createdBy, f.createdAt],
+    'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [f.id, f.workspaceId, f.pageId, f.name, f.ext, f.mime, f.size, f.createdBy, f.createdAt, f.sha256],
   );
 }
 

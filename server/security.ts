@@ -7,7 +7,8 @@
 //   our own origin (the Vite build has no inline scripts). Styles allow
 //   'unsafe-inline' because the editor (ProseMirror/TipTap) and the comment
 //   highlighter inject <style> and style attributes. Connections: our origin
-//   plus its ws:/wss: equivalents (/api/events, /collab).
+//   plus its ws:/wss: equivalents (/api/events, /collab), and the file bucket
+//   when uploads go to it directly.
 // - /api: JSON only, so `default-src 'none'`.
 // - /uploads sets its own sandbox CSP (routes/files.ts) and is left alone.
 //
@@ -15,6 +16,7 @@
 // bundled files, not from this server, so this CSP doesn't apply to them; they
 // only call /api (CORS *, bearer tokens) and load /uploads images.
 import type { RequestHandler } from 'express';
+import { storageOrigin } from './storage/objectStore.ts';
 
 const IS_PROD = () => process.env.NODE_ENV === 'production';
 
@@ -36,7 +38,8 @@ export function appCsp(host: string | undefined): string {
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' ${socketOrigins(host)}`.trim(),
+    // Plus the file bucket when uploads go to it directly (STORAGE_PROVIDER r2/s3/b2: docs/design/file-storage.md).
+    `connect-src 'self' ${socketOrigins(host)} ${storageOrigin(process.env) ?? ''}`.replace(/\s+/g, ' ').trim(),
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",

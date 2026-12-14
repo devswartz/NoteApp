@@ -15,13 +15,12 @@
 // else (PAGE_VISIBLE, TASK_VISIBLE, pageAccess, canReadFile). Other people's private notebooks,
 // other workspaces and anyone else's settings never appear. Unlike the workspace export
 // (server/export.ts, owners and admins), this is not a restorable backup.
-import fs from 'node:fs';
-import path from 'node:path';
 import { now } from './db.ts';
 import { withAccountScope, type Db } from './data/db.ts';
 import { notebookAccess, pageAccess } from './data/access/repo.ts';
 import * as repo from './data/export/repo.ts';
-import { FILES_DIR, PUBLIC_URL, VERSION } from './config.ts';
+import { PUBLIC_URL, VERSION } from './config.ts';
+import { readFileBytes } from './storage/files.ts';
 import { pageMarkdown, safeName } from './export.ts';
 import { canReadFileAsync } from './routes/files.ts';
 import { currentViewer } from './viewer.ts';
@@ -80,16 +79,16 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
   const sid = viewer && viewer.userId === userId ? viewer.sid : null; // as canReadFile's default
   for (const f of uploaded) {
     if (!(await canReadFileAsync(db, f.id, userId, sid))) continue;
-    const disk = path.join(FILES_DIR, `${f.id}${f.ext}`);
-    if (!fs.existsSync(disk)) continue;
     const meta = { id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, path: `files/${f.id}${f.ext}` };
     if (bytes + f.size > MAX_EXPORT_FILE_BYTES) {
       skipped.push({ ...meta, path: undefined, reason: 'archive size limit' });
       continue;
     }
+    const data = await readFileBytes(f as { id: string; ext: string; sha256: string | null });
+    if (!data) continue;
     bytes += f.size;
     files.push(meta);
-    fileEntries.push({ name: meta.path, data: fs.readFileSync(disk) });
+    fileEntries.push({ name: meta.path, data });
   }
   const inArchive = new Set(files.map((f) => f.path.slice('files/'.length)));
 

@@ -48,6 +48,8 @@ COPY --chown=1000:1000 scripts/pg-cutover ./scripts/pg-cutover
 #   node scripts/core-key-gen.mjs <key path> [--print-public]   (the notivelo-core private_key_jwt key)
 COPY --chown=1000:1000 scripts/core-import ./scripts/core-import
 COPY --chown=1000:1000 scripts/core-key-gen.mjs ./scripts/core-key-gen.mjs
+# Legacy uploads → object store (docs/design/file-storage.md): node --import tsx scripts/storage-migrate.ts [--dry-run]
+COPY --chown=1000:1000 scripts/storage-migrate.ts ./scripts/storage-migrate.ts
 
 # The base image's `node` user is UID/GID 1000.
 RUN mkdir -p /data/files && chown -R 1000:1000 /data
