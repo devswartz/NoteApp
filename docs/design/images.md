@@ -58,3 +58,14 @@ Each move is **one undo step** across fragments. For keyboard and touch users, t
 | Not planned | Text wrap-around, in front of text | none |
 
 Known trade-off with A: if text above a picture in the main box grows, the picture moves down but the box beside it does not. OneNote behaves the same way. Phase B (floating the picture) is the real fix for layouts that need to stay put.
+
+## Phase B, as built (the same rules on every app)
+- **Picture box:** a box that is not `wide` whose top-level blocks are one `image` and otherwise only empty paragraphs. nv-core: `LivePage::picture_box_ids()` and `nv_core::picture_of(blocks)`; web: `pictureOf` in `src/editor/pictureBox.ts`.
+- **Drawing:** no frame, border, background or text inset while it is not selected; it is as wide as its picture (the stored `w` is only for older apps). A selected picture box shows the normal box selection. Empty lines in it are not drawn.
+- **Dragging the picture** (press on the picture, move more than 4 px; a press without a move still selects it, the resize handles still resize):
+  - picture in a picture box: the box moves with the pointer; released over another box's text, the picture joins that text at the drop line and the picture box goes;
+  - picture in a box's text: an insertion line follows the pointer between the lines of any box (`docs/design/drag-drop-rules.md` look); released there it moves there; released over empty canvas it becomes a picture box with its top-left at the picture's dragged top-left; released where it started, nothing changes.
+  - Every drop is `move_image` (web: `moveImage`): one undo step. Esc during the drag cancels it.
+- **Image bar:** "Float on page" on a picture in a box's text (a picture box at the picture's current place, so nothing jumps); "Put back in text" on a picture in a picture box: the picture goes into the topmost other box whose rectangle holds the picture's top-left (else the page's wide box, else the nearest box), before the first top-level block whose top is below the picture's top (else at the end).
+- **Keyboard:** Escape on a selected picture selects its box (in a picture box: the picture box, so arrows nudge it and Delete deletes it). Delete/Backspace on a selected picture removes it; a picture box left empty goes with it.
+- **Phones (stacked layout):** a picture box is just a picture in reading order; only the image-bar actions apply.
