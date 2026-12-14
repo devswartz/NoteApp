@@ -60,7 +60,7 @@ class BddBackend(fixtureJson: String, private val files: (String) -> ByteArray?)
             val ss = nb.getJSONArray("sections")
             for (j in 0 until ss.length()) {
                 val s = ss.getJSONObject(j)
-                sections += Section(id = s.getString("id"), notebookId = nb.getString("id"), parentId = null, name = s.getString("name"), color = SECTION_COLORS[j % SECTION_COLORS.size], position = j.toDouble())
+                sections += Section(id = s.getString("id"), notebookId = nb.getString("id"), parentId = s.optString("parent").takeIf { it.isNotEmpty() }, name = s.getString("name"), color = SECTION_COLORS[j % SECTION_COLORS.size], position = j.toDouble())
                 val ps = s.getJSONArray("pages")
                 for (k in 0 until ps.length()) {
                     val pg = ps.getJSONObject(k)

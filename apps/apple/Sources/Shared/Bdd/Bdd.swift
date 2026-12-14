@@ -139,7 +139,8 @@ final class BddStore {
             notebooks.append(Notebook(id: nbId, name: nb["name"] as? String ?? "", color: "#6366f1", visibility: "shared", position: Double(i + 1)))
             for (j, s) in (nb["sections"] as? [[String: Any]] ?? []).enumerated() {
                 let sId = s["id"] as? String ?? "s\(j)"
-                sections.append(CoreSection(id: sId, notebookId: nbId, parentId: nil, name: s["name"] as? String ?? "",
+                // A section with "parent" (an earlier section's id) is a subsection of it.
+                sections.append(CoreSection(id: sId, notebookId: nbId, parentId: s["parent"] as? String, name: s["name"] as? String ?? "",
                                             color: (s["private"] as? Bool ?? false) ? "#8b5cf6" : "#14b8a6", position: Double(j + 1)))
                 for (k, p) in (s["pages"] as? [[String: Any]] ?? []).enumerated() {
                     pages.append(PageMeta(id: p["id"] as? String ?? "p\(k)", sectionId: sId, title: p["title"] as? String ?? "", icon: nil,

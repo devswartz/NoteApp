@@ -737,8 +737,8 @@ internal sealed class SidebarView : ThemedControl
         {
             var recent = sort == "updated" ? _source.RecentPages(1000).Select(r => r.Page.Id).ToList() : new List<string>();
             foreach (var p in Left9Rules.SortPages(sec.Pages, sort, recent)) list.Children.Add(PageRow(p, -1, lead: 10, draggable: sort == "manual"));
-            foreach (var sub in sec.Children.Where(HasPages)) SubsectionPages(list, sec.Id, sub, 0, sort, recent);
-            if (sec.Pages.Count == 0 && !sec.Children.Any(HasPages))
+            // Only the section's own pages: its subsections are in the section tree, not repeated here (as in OneNote).
+            if (sec.Pages.Count == 0)
             {
                 var empty = new StackPanel { Spacing = 10, Padding = new Thickness(6, 8, 6, 0) };
                 empty.Children.Add(Ui.Text(L10n.SidebarNoPagesYet, 12.5, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
@@ -761,37 +761,6 @@ internal sealed class SidebarView : ThemedControl
         Grid.SetRow(sv, 1);
         root.Children.Add(sv);
         return root;
-    }
-
-    private static bool HasPages(Section s) => s.Pages.Count > 0 || s.Children.Any(HasPages);
-
-    /// <summary>A subsection's pages in the pages panel under its foldable header (the web's SubsectionPages); folded state is kept with the tree's.</summary>
-    private void SubsectionPages(Panel list, string rootId, Section s, int depth, string sort, IReadOnlyList<string> recent)
-    {
-        var key = "subpages:" + rootId + ":" + s.Id;
-        var closed = IsCollapsed(key);
-        var g = Cols(Px(16), Px(4), Star, Auto);
-        g.ColumnSpacing = 6;
-        g.Margin = new Thickness(4 + 12 * depth, 8, 0, 0);
-        var chev = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 16, Height = 24, Padding = new Thickness(0), Content = new Icon(closed ? "chevron-right" : "chevron-down", 13, B("TextMuted")) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(chev, "pages-sub-fold-" + s.Id);
-        var foldLabel = (closed ? "Show " : "Hide ") + s.Name;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chev, foldLabel);
-        ToolTipService.SetToolTip(chev, foldLabel);
-        chev.Click += (_, _) => { SetCollapsed(key, !closed); Rebuild(); };
-        g.Children.Add(chev);
-        var tab = new Border { Width = 4, Height = 12, CornerRadius = new CornerRadius(2), Background = Ui.Hex(s.ColorHex), VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(tab, 1); g.Children.Add(tab);
-        var name = new HyperlinkButton { Padding = new Thickness(0), Content = Ui.Text(s.Name, 12.5, B("Text2"), 600), Foreground = B("Text2") };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(name, "pages-sub-" + s.Id);
-        ToolTipService.SetToolTip(name, "Open " + s.Name);
-        name.Click += (_, _) => OpenSection(s);
-        Grid.SetColumn(name, 2); g.Children.Add(name);
-        if (closed && s.Pages.Count > 0) { var n = Ui.Text(s.Pages.Count.ToString(), 11, B("TextMuted")); n.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(n, 3); g.Children.Add(n); }
-        list.Children.Add(g);
-        if (closed) return;
-        foreach (var p in Left9Rules.SortPages(s.Pages, sort, recent)) list.Children.Add(PageRow(p, -1, lead: 10 + 12 * depth, draggable: sort == "manual"));
-        foreach (var sub in s.Children.Where(HasPages)) SubsectionPages(list, rootId, sub, depth + 1, sort, recent);
     }
 
     // ---- Tasks panel ------------------------------------------------------------------------------------------

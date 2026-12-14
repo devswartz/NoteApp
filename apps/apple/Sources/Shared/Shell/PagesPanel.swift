@@ -1,8 +1,8 @@
 import NotiveloCore
 import SwiftUI
 
-/// The Notes view's second panel (NotesPanel.tsx `PagesPanel`): the selected section's pages, with a sort menu and New page,
-/// then each subsection that has pages under a header of its own. Shown next to the sidebar from 1200 pt (Sidebar.tsx
+/// The Notes view's second panel (NotesPanel.tsx `PagesPanel`): the selected section's own pages, with a sort menu and New
+/// page. Subsections are only in the sidebar's section tree (as in OneNote), never repeated here. Shown next to the sidebar from 1200 pt (Sidebar.tsx
 /// `FOLD_QUERY`) while Settings ▸ Appearance ▸ "Show pages in a separate panel" is on (the default); otherwise, and on phones,
 /// the pages fold under their sections in the tree.
 struct PagesPanel: View {
@@ -82,14 +82,10 @@ struct PagesPanel: View {
                     if let tree, let section {
                         let index = TreeIndex(tree)
                         let pages = Self.sorted(index.pages(in: section), sort)
-                        let subs = index.sections(in: section).filter { index.subtreeHasPages($0) }
                         ForEach(pages, id: \.id) { page in
                             PageRowView(page: page, depth: 0, rowKey: "panel:", inPanel: true, draggable: sort == "manual")
                         }
-                        ForEach(subs, id: \.id) { sub in
-                            SubsectionPages(rootId: section.id, section: sub, index: index, depth: 0, sort: sort)
-                        }
-                        if pages.isEmpty && subs.isEmpty {
+                        if pages.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(L10n.sidebarNoPagesYet).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                                 if canEdit {
@@ -131,53 +127,5 @@ struct PagesPanel: View {
         }
         guard let nb = currentNotebook(tree, shell) else { return nil }
         return TreeIndex(tree).sections(in: nb).first
-    }
-}
-
-/// A subsection's pages in the pages panel, under a foldable header that opens the subsection (NotesPanel.tsx `SubsectionPages`).
-private struct SubsectionPages: View {
-    let rootId: String
-    let section: CoreSection
-    let index: TreeIndex
-    let depth: Int
-    let sort: String
-    @Environment(Shell.self) private var shell
-    @Environment(SessionModel.self) private var session
-    let theme = Theme.shared
-
-    var body: some View {
-        let p = theme.chrome
-        let key = "subpages:\(rootId):\(section.id)"
-        // Folded state shares the tree's set: listed in it means folded here (open by default, as on the web).
-        let closed = shell.expanded.contains(key)
-        let pages = PagesPanel.sorted(index.pages(in: section), sort)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Button {
-                    if closed { shell.expanded.remove(key) } else { shell.expanded.insert(key) }
-                } label: {
-                    Icon(closed ? "chevron-right" : "chevron-down", 13, p.textMuted.color).frame(width: 16, height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(closed ? "Show \(section.name)" : "Hide \(section.name)")
-                RoundedRectangle(cornerRadius: 2).fill(PlatformColor(css: section.color).color).frame(width: 4, height: 12)
-                Button { shell.openSection(section.id, session) } label: {
-                    Text(section.name).font(.web(12.5, 600)).foregroundStyle(p.text2.color).lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .help("Open \(section.name)")
-                Spacer(minLength: 0)
-                if closed, !pages.isEmpty { Text("\(pages.count)").font(.web(11)).foregroundStyle(p.textMuted.color) }
-            }
-            .padding(.leading, 4 + 12 * CGFloat(depth)).padding(.top, 8)
-            if !closed {
-                ForEach(pages, id: \.id) { page in
-                    PageRowView(page: page, depth: depth, rowKey: "panel:", inPanel: true, draggable: sort == "manual")
-                }
-                ForEach(index.sections(in: section).filter { index.subtreeHasPages($0) }, id: \.id) { sub in
-                    SubsectionPages(rootId: rootId, section: sub, index: index, depth: depth + 1, sort: sort)
-                }
-            }
-        }
     }
 }

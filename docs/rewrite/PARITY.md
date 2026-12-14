@@ -325,7 +325,7 @@ Checked 2026-12-09 in the code (Apple: `apps/apple/Sources`, one code base for i
 | Saved views reorder (drag, Move up/down) (v1.5.30) | ○ | ○ | **A** | `updateTaskView` position never set; order follows the server (reorder on the web shows everywhere) |
 | One link editor for web and page links (Cmd/Ctrl+K) (v1.5.29) | ◐ | ◐ | **A** | both: Text + Address only; page links through `[[` and "Link to page" |
 | Line drag drops where you point (v1.5.28) | ● | ● | — | row 125 |
-| A section lists its subsections' pages under headers (v1.5.27) | ◐ | ◐ | **A** | iPhone has it (`PhoneSubsectionPages`); iPad, Mac and Windows show subsections nested in the tree instead |
+| Subsections show once, in the section tree; the page list has only the section's own pages (reverses v1.5.27, Devon 2026-12-14) | ● | ● | — | branch `rewrite/sidebar-subsections-once`: the pages panel (iPad, Mac, Windows, Android tablet) and the phone section screens (iPhone, Android) no longer list subsections' pages; phones keep the subsection rows that drill in |
 | Deleted tasks go to Trash; Trash lists tasks, Restore (v1.5.26) | ◐ | ◐ | **B** both | delete goes to Trash (server) with Undo on both, but neither Trash lists tasks, so a task deleted earlier can't be restored in the app; Windows' task sheet still says "deleted for good" (`TaskSheet.cs`) |
 | Deleting a page with open tasks offers "keep them in your task list" (v1.5.26) | ○ | ○ | **A** | Apple says afterwards "Its N tasks stay" |
 | Unified workspaces: grouped notebook list, Share (person / Team / Everyone, View / Edit / Manage), take over, Settings → Workspaces, default workspace (v1.5.25) | ● | ● | — | rows 50–55 |
