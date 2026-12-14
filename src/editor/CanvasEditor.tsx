@@ -38,6 +38,7 @@ import { useCollab, usePresenceRole, type CollabSession, type PresenceUser, type
 import { EditorChrome, EditorMenus, usePageEditor, useSlashFilePickers } from './NoteEditor.tsx';
 import { clearActiveEditor, setActiveEditor } from './activeEditor.ts';
 import { useCommentBinding } from './collabComments.ts';
+import { BESIDE_IMAGE_GAP, pictureBeside } from './imageBeside.ts';
 import { cloneTask, insertTaskAtEnd, RELAYOUT_EVENT } from './TaskRef.tsx';
 import { clipText, mapTaskRefs, placeBoxes, textBlocks, useBoxClipboard, type Clip, type ClipBox } from './boxClipboard.ts';
 import { htmlToBlocks, taskLine, writeBlocks } from './clipboardOut.ts';
@@ -957,6 +958,28 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   };
 
   /**
+   * A click in the blank space well right of a picture (./imageBeside.ts): a new box there, its
+   * first line level with the picture's top, instead of the caret after the picture. Runs before
+   * the box and its editor see the press. True when it made a box.
+   */
+  const onBesideImage = (e: React.MouseEvent<HTMLDivElement>): boolean => {
+    if (!canEdit || isMobile || canvasTool !== 'select' || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (!(e.target instanceof Element)) return false;
+    const hit = pictureBeside(e.target, e.clientX, e.clientY, lengthToScreen({ scale: CANVAS_SCALE }, BESIDE_IMAGE_GAP));
+    if (!hit) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const view = canvasView(e.currentTarget.getBoundingClientRect());
+    const at = toPage(view, e.clientX, e.clientY);
+    // Where the box's text starts inside it (its padding), so its first line sits level with the picture.
+    const text = hit.box.querySelector('.ProseMirror')?.getBoundingClientRect();
+    const inset = text ? lengthToPage({ scale: CANVAS_SCALE }, text.top - hit.box.getBoundingClientRect().top) : 0;
+    const top = toPage(view, e.clientX, hit.picture.top).y - inset;
+    createBox({ ...boxAtClick(boxesRef.current, at.x, at.y), ...clampPos(at.x, top) }, 'focus');
+    return true;
+  };
+
+  /**
    * Every pointer that goes down on the canvas passes here first (capture phase), so pen, touch
    * and mouse can be told apart in one place. With the select tool (the only one so far) it
    * goes on to the handlers above unchanged. The ink tool (docs/PLAN_INK.md) will claim pen
@@ -1046,6 +1069,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               boxSelection.clear();
               linePicks.clear(pageId);
             }
+            onBesideImage(e);
           }}
           onDragOver={(e) => {
             if (canEdit && [...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();

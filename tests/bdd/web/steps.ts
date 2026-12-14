@@ -314,6 +314,15 @@ export const steps: Record<string, StepFn> = {
     await settle(w.page);
     await expect(w.page.locator('.canvas-box .ProseMirror:focus')).toHaveCount(1);
   },
+  'edit.click_beside_image': async (w) => {
+    const img = w.page.locator('.canvas-box .ProseMirror img').first();
+    await img.scrollIntoViewIfNeeded();
+    const r = (await img.boundingBox())!;
+    await w.page.mouse.click(r.x + r.width + 120, r.y + r.height / 2);
+    await settle(w.page);
+    // The caret is in a new box, not in the picture's.
+    await expect(w.page.locator('.canvas-box:not(:has(img)) .ProseMirror:focus')).toHaveCount(1);
+  },
   'edit.leave_boxes': async (w) => {
     await w.page.keyboard.press('Escape');
     await w.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
