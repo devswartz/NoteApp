@@ -15,6 +15,8 @@ Actions:
                  for certification; http() refuses any /commit URL otherwise.
   commit         commits the pending PendingCommit draft as it is (packages already uploaded by prepare-draft, nothing is
                  uploaded again) and follows its status. This is how an approved draft is submitted.
+  delete-draft   deletes the pending draft named by SUBMISSION_ID, only if it is the app's pending PendingCommit draft
+                 (never a published or committed submission). Needed when a draft's upload URL has expired.
 
 Why the API must commit: the uploaded ZIP is only read when the API commits the submission. Until then Partner Center still
 shows the OLD packages, and pressing Submit there would submit the draft without the new packages.
@@ -740,11 +742,46 @@ def cmd_commit(token):
     print("\nCOMMIT OK. The submission is in certification; follow it in Partner Center.")
 
 
+def cmd_delete_draft(token):
+    """Deletes the app's pending, never-committed draft, and only when SUBMISSION_ID names exactly that draft. Refuses a
+    submission that is not PendingCommit, is the last published one, or is not the pending one. App submissions only."""
+    aid = app_id()
+    sid = os.environ.get("SUBMISSION_ID", "").strip()
+    if not re.fullmatch(r"[0-9]+", sid):
+        fail("delete-draft needs SUBMISSION_ID: the numeric id of the pending draft to delete (see the status action)")
+    if os.environ.get("FLIGHT_ID", "").strip():
+        fail("delete-draft only deletes app submissions, not flight submissions")
+    app = read_app(token, aid)
+    pending, published = app.get("pendingApplicationSubmission"), app.get("lastPublishedApplicationSubmission")
+    if published and str(published.get("id")) == sid:
+        fail(f"submission {sid} is the last PUBLISHED submission; it is never deleted")
+    if not pending or str(pending.get("id")) != sid:
+        fail(f"submission {sid} is not the app's pending draft (pending: {pending.get('id') if pending else 'none'})")
+    sub = get(token, f"/applications/{aid}/submissions/{sid}")
+    summarize_submission(sub, "draft to delete")
+    if str(sub.get("id")) != sid:
+        fail(f"the API answered with submission {sub.get('id')}, not {sid}; nothing deleted")
+    if sub.get("status") != "PendingCommit":
+        fail(f"submission {sid} has status {sub.get('status')}; only a never-committed PendingCommit draft is deleted")
+    try:
+        http("DELETE", API + f"/applications/{aid}/submissions/{sid}", token)
+    except ApiError as e:
+        explain_api_error(e, f"deleting draft submission {sid}")
+        sys.exit(1)
+    after = read_app(token, aid).get("pendingApplicationSubmission")
+    print(f"\nDraft submission {sid} deleted. Pending submission now: {after.get('id') if after else '(none)'}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as s:
+            s.write(f"### Microsoft Store: draft submission {sid} deleted\n")
+    print("DELETE-DRAFT OK")
+
+
 def main():
     action = (sys.argv[1] if len(sys.argv) > 1 else "status").strip()
     sys.stdout.reconfigure(line_buffering=True)  # CI stdout is a pipe: without this the log's timestamps are wrong
     cmds = {"status": cmd_status, "list-flights": cmd_list_flights, "prepare-draft": cmd_prepare_draft,
-            "commit": cmd_commit}
+            "commit": cmd_commit, "delete-draft": cmd_delete_draft}
     if action not in cmds:
         fail(f"unknown action {action!r}; use one of {sorted(cmds)}")
     print(f"Microsoft Store API: action={action}")
