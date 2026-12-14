@@ -168,6 +168,10 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `edit.count_numbered` | `the page has {int} numbered item(s)` | |
 | `edit.count_tables` | `the page has {int} table(s)` | |
 | `edit.count_images` | `the page has {int} image(s)` | |
+| `image.float` | `I float the image on the page` | Select the picture, then the image bar's Float on page (docs/design/images.md phase B). |
+| `image.put_back` | `I put the image back in the text` | Select the picture in its picture box, then the image bar's Put back in text. |
+| `image.drag_to_canvas` | `I drag the image onto the empty canvas below the boxes` | Drag the picture (iPad: long-press, then drag) to empty canvas 200 px below the lowest box. |
+| `page.picture_boxes` | `the page has {int} picture box(es)` | Boxes holding only one picture, drawn without a frame. |
 
 **Tasks**
 
@@ -551,6 +555,8 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
 | 32 | Images › A click in the space beside an image starts a new text box there | impl | impl | pending | impl | n/a | docs/design/images.md phase A; Mac: driver clicks in boxes; phones stack boxes |
+| 33 | Images › Float an image on the page, then put it back in the text | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
+| 34 | Images › Dragging an image out onto the canvas floats it, and one undo puts it back | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
 
 **BDD app-bug round (2026-12-13, branch casa/47bdd5ca-fix-app-bugs-found-by-bd, merged into rewrite/native; web PR #319 on main):** web scenario 13 fixed (a click beside an image puts the caret after it; bdd.yml run 49189098125, web all green). Android: 3, 16, 22, 23 fixed and 15 un-pended (the app was right; the driver's caret-line step judged a lagging readout and pressed End+Right twice; the readout's `trace=` field, BDD mode only, shows caret keys, IME calls and caret moves); run 49195746252: Android 18 passed / 0 failed / 2 pending / 2 known gap / 9 n/a. Windows: 16 fixed (the in-place title field's GotFocus bubbled to its box, which took the text services back); run 49192731190: 30 passed / 1 failed, the failure being scenario 12 (Image button with no box being edited: no new box appears), which fails the same way on rewrite/native without these changes (run 49195751250), so it is not caused by this round and is still open.
 

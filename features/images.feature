@@ -18,3 +18,25 @@ Feature: Working around images on the page
     Then the page has 2 text boxes
     And the page has 1 image
     And the box containing "Beside the image" has 1 line
+
+  Scenario: Float an image on the page, then put it back in the text
+    Phase B (docs/design/images.md): a floating picture is a picture box, a box holding only the picture, drawn without a frame.
+    Given I open the page "Image page"
+    When I float the image on the page
+    Then the page has 1 picture box
+    And the page has 1 image
+    And the box containing "Before the image" has 1 line
+    When I put the image back in the text
+    Then the page has 0 picture boxes
+    And the page has 1 text box
+    And the page has 1 image
+
+  Scenario: Dragging an image out onto the canvas floats it, and one undo puts it back
+    Given I open the page "Image page"
+    When I drag the image onto the empty canvas below the boxes
+    Then the page has 1 picture box
+    And the page has 1 image
+    When I press "Mod+Z"
+    Then the page has 0 picture boxes
+    And the page has 1 text box
+    And the page has 1 image
