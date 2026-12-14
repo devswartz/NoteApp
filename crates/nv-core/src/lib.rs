@@ -27,6 +27,7 @@ mod editor_session;
 mod events;
 mod feed;
 mod files;
+mod images;
 mod inbox;
 pub mod ink;
 pub mod ink_model;
@@ -65,6 +66,7 @@ pub use editor_session::*;
 pub use events::SavedViewsListener;
 pub use feed::{IdRemap, PendingChanges, QueuedTreeChange, SyncListener, SyncSummary};
 pub use files::*;
+pub use images::{picture_of, ImageTarget};
 pub use inbox::*;
 pub use ink::{
     ink_outline_ops, ink_outline_svg, ink_outline_triangles, read_ink, InkBounds, InkEraseResult,

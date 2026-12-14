@@ -1341,6 +1341,25 @@ impl EditorSession {
         self.edit(|ed| ed.take_picks().map(slice_record))
     }
 
+    /// The index among the box's top-level blocks of the block holding view offset `offset`
+    /// (a line's `offset` in `text_for_view()`), for `LivePage::move_image`: the picture's own
+    /// block, or the block a drop line sits before (`after` false) or after (`after` true, the
+    /// index past it). None when the offset is in no block.
+    pub fn block_index_at(&self, offset: u32, after: bool) -> Option<u32> {
+        self.read(|i| {
+            let p = i.view().to_pos(offset as usize);
+            let mut start = 0usize;
+            for (k, n) in i.ed.doc.content.iter().enumerate() {
+                let end = start + n.node_size();
+                if p >= start && p < end.max(start + 1) {
+                    return Some((k + usize::from(after)) as u32);
+                }
+                start = end;
+            }
+            None
+        })
+    }
+
     /// Put blocks taken from this box or another before (`after` false) or after the block
     /// holding view offset `offset`, with the web's list-drop rules: an item dropped among
     /// list items joins that list; next to a list of its own type it joins that list (numbering

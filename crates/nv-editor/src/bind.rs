@@ -529,6 +529,21 @@ pub fn write_fragment_in(txn: &mut TransactionMut, field: &str, tree: &Node) {
     write_children(txn, &frag, &old, &tree.content);
 }
 
+/// The top-level blocks of fragment `field` as they are stored (not normalized), the `old` that
+/// `write_blocks_in` diffs against.
+pub fn fragment_blocks(doc: &Doc, field: &str) -> Vec<Node> {
+    read_children(doc, field)
+}
+
+/// Make fragment `field` (holding `old`, as `fragment_blocks` read it) hold `new`, by diff
+/// inside the caller's transaction: a block put in or taken out is one insert or delete, so the
+/// other blocks keep their identity (and concurrent edits in them).
+pub fn write_blocks_in(txn: &mut TransactionMut, field: &str, old: &[Node], new: &[Node]) {
+    use nv_model::yrs::WriteTxn;
+    let frag = txn.get_or_insert_xml_fragment(field);
+    write_children(txn, &frag, old, new);
+}
+
 fn read_children(doc: &Doc, field: &str) -> Vec<Node> {
     let page = nv_model::Page::read(doc);
     let nodes = page
