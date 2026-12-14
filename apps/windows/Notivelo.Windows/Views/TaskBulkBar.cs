@@ -15,9 +15,13 @@ namespace Notivelo.Windows.Views;
 /// <see cref="Page"/>: the page the picks are on (the task clipboard's source), null on the Tasks lists.</summary>
 internal sealed record TaskBulkSpec(string Prefix, IReadOnlyList<string> Ids, bool Sticky, int Selectable, Action SelectAll, Action After, Action End, string? Page, bool CanEdit = true);
 
+/// <summary>One action on picked tasks (<see cref="TaskBulkBar.Actions"/>): <see cref="Key"/> ends its AutomationIds and names it in the bar's fold levels;
+/// <see cref="Run"/> gets the element its picker opens at.</summary>
+internal sealed record TaskAction(string Key, string Icon, string Label, Action<FrameworkElement> Run, string? Hint = null, bool Danger = false);
+
 /// <summary>The one bulk bar for picked tasks (the web's NoteBulkBar.tsx), shared by a page's select mode and the Tasks lists: with nothing picked in "Select tasks"
 /// mode "Click tasks to select them" + Select all + Done; then "N tasks" + All, Complete/Reopen, Due, Assign, Priority, Tags, Move…, Cut, Copy, ⋯ (Copy link,
-/// Break free from page), Delete and Done. Each change is one request with one Undo where the source has one. The menus open above their buttons (the bar sits at
+/// Break free from page), Delete and Done (the actions are <see cref="Actions"/>, which a task line's menu on a page shares). Each change is one request with one Undo where the source has one. The menus open above their buttons (the bar sits at
 /// the bottom edge) and reuse the task pickers.</summary>
 internal static class TaskBulkBar
 {
@@ -81,14 +85,9 @@ internal static class TaskBulkBar
         var showAll = s.Sticky && s.Selectable > n;
         if (showAll && !fold.Contains("all")) row.Children.Add(icons ? Btn(B, "check-check", null, s.Prefix + "-all", _ => s.SelectAll(), name: L10n.TaskSelectAll) : Small(B, L10n.TaskSelectAll, s.Prefix + "-all", s.SelectAll));
 
-        var items = ids.Select(src.FindTask).Where(t => t is not null).Select(t => t!).ToList();
-        var allDone = BulkRules.AllDone(items);
         var on = NoteTasks.Supported;
         var o = host?.Overlay;
-
-        // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
-        // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
-        async void Patch(TaskPatch patch, string said) => Report(host, await src.BulkPatchAcross(ids, patch), said, s.After);
+        var acts = Actions(host, src, s, above: true);
 
         // a bar action: a button, or (folded) a row of the "⋯" menu that runs the same click anchored on that menu's button
         var inMore = new List<(string Label, string Icon, Action<Button> Click)>();
@@ -100,68 +99,95 @@ internal static class TaskBulkBar
             return btn;
         }
 
-        if (s.CanEdit)
+        // Complete … Copy as buttons; Copy link and Break free in "⋯"; Delete last (it never folds)
+        foreach (var a in acts.Where(x => x.Key is not ("copy-link" or "break-free" or "delete")))
         {
-            Act("complete", allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", _ =>
-            {
-                Done(!allDone);
-                async void Done(bool done) => Report(host, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
-            });
-            var due = Act("due", "calendar-days", "Due", b =>
-            {
-                if (o is not null) TaskPickers.DueMenu(o, b, null, day => Patch(day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day), "Rescheduled"), above: true);
-            });
-            if (due is not null) buttons("due", due);
-            var assign = Act("assign", "user-round", "Assign", b =>
-            {
-                if (o is not null) AssignMenu(o, src, b, ids, who => Patch(who is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: who), "Reassigned"));
-            });
-            if (assign is not null) buttons("assign", assign);
-            Act("priority", "flag", "Priority", b =>
-            {
-                if (o is not null) TaskPickers.PriorityMenu(o, b, 0, p => Patch(new TaskPatch(Priority: p), "Priority set"), above: true);
-            });
-            Act("tags", "tag", "Tags", b => { if (o is not null) TagsMenu(o, host, src, b, ids, s.After); });
-            if (on)
-            {
-                Act("move", "folder-input", "Move…", _ => TaskActions.MoveTo(host, src, ids, s.After));
-                Act("cut", "scissors", "Cut", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Cut, ids, s.Page); s.After(); });
-            }
+            var btn = Act(a.Key, a.Icon, a.Label, b => a.Run(b));
+            if (btn is not null && a.Key is ("due" or "assign")) buttons(a.Key, btn);
         }
-        if (on) Act("copy", "copy", "Copy", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Copy, ids, s.Page); s.After(); });
         var allFolded = showAll && fold.Contains("all");
         if (on || inMore.Count > 0 || allFolded)
         {
-            var onPage = items.Where(t => t.PageId is not null).Select(t => t.Id).ToList();
+            var extra = acts.Where(x => x.Key is "copy-link" or "break-free").ToList();
             var more = Btn(B, "ellipsis", null, s.Prefix + "-more", b =>
             {
                 if (o is null) return;
                 var menu = new List<MenuEntry>();
                 if (allFolded) menu.Add(new(L10n.TaskSelectAll, "check-check", s.SelectAll, Id: s.Prefix + "-all"));
                 foreach (var (label, icon, click) in inMore) menu.Add(new(label, icon, () => click(b), Id: s.Prefix + "-more-" + label.ToLowerInvariant().TrimEnd('…')));
-                if (on)
-                {
-                    if (menu.Count > 0) menu.Add(MenuEntry.Sep());
-                    menu.Add(new(n == 1 ? "Copy link" : "Copy links", "link-2", () =>
-                    {
-                        if (TaskClipboard.Clip(src, N.TaskClipOp.Link, ids, s.Page)) host?.Toast(n == 1 ? "Link copied: paste it into a note" : "Links copied: paste them into a note");
-                        s.After();
-                    }, Id: s.Prefix + "-copy-link"));
-                    if (s.CanEdit && onPage.Count > 0) menu.Add(new("Break free from page", "link-2-off", () => { TaskActions.Detach(host, src, onPage); s.After(); }, Id: s.Prefix + "-break-free"));
-                }
+                if (extra.Count > 0 && menu.Count > 0) menu.Add(MenuEntry.Sep());
+                foreach (var a in extra) menu.Add(new(a.Label, a.Icon, () => a.Run(b), Id: s.Prefix + "-" + a.Key));
                 PopupMenu.Show(o, menu, b, id: s.Prefix + "-more-menu", width: 230, above: true);
             }, name: "More");
             row.Children.Add(more);
         }
         // delete the picked tasks the user may change; view-only ones stay and the toast says so
-        if (s.CanEdit) row.Children.Add(Btn(B, "trash", icons ? null : "Delete", s.Prefix + "-delete", _ =>
-        {
-            var (ok, viewOnly) = TasksAcrossRules.Partition(ids, i => src.FindTask(i)?.Editable);
-            Delete(host, src, ok, s.After);
-            if (viewOnly > 0) host?.Toast(L10n.TasksBulkSkippedViewOnly(viewOnly), true);
-        }, danger: true, name: "Delete"));
+        if (acts.FirstOrDefault(x => x.Key == "delete") is { } del)
+            row.Children.Add(Btn(B, del.Icon, icons ? null : del.Label, s.Prefix + "-delete", b => del.Run(b), danger: true, name: del.Label));
         row.Children.Add(DoneButton(B, s));
         return row;
+    }
+
+    /// <summary>The actions on picked tasks, in the bar's order and with its labels: Complete/Reopen, Due, Assign, Priority, Tags, Move…, Cut (where the tasks may
+    /// be changed), Copy, Copy link(s), Break free from page, Delete. The bar shows them as its buttons and "⋯" rows; a task line's menu on a page lists the same
+    /// rows for its one task (Devon: the line menu and the note's bar lacked what the Tasks tab offers). <paramref name="above"/>: the pickers open above their
+    /// anchor (the bar sits at the bottom edge).</summary>
+    internal static List<TaskAction> Actions(ShellHost? host, INotesSource src, TaskBulkSpec s, bool above)
+    {
+        var ids = s.Ids.ToList();
+        var n = ids.Count;
+        var items = ids.Select(src.FindTask).Where(t => t is not null).Select(t => t!).ToList();
+        var allDone = BulkRules.AllDone(items);
+        var on = NoteTasks.Supported;
+        var o = host?.Overlay;
+        var list = new List<TaskAction>();
+
+        // one change on every picked task of any workspace (tasks across workspaces): the ones the user can't change are left alone and the toast says how many
+        // ("2 not changed: view only"); Undo takes back what changed; then the picks are let go (the mode stays)
+        async void Patch(TaskPatch patch, string said) => Report(host, await src.BulkPatchAcross(ids, patch), said, s.After);
+        async void Done(bool done) => Report(host, await src.BulkCompleteAcross(ids, done), done ? "Completed" : "Reopened", s.After);
+
+        if (s.CanEdit)
+        {
+            list.Add(new("complete", allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", _ => Done(!allDone)));
+            list.Add(new("due", "calendar-days", "Due", b =>
+            {
+                if (o is not null) TaskPickers.DueMenu(o, b, null, day => Patch(day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day), "Rescheduled"), above: above);
+            }));
+            list.Add(new("assign", "user-round", "Assign", b =>
+            {
+                if (o is not null) AssignMenu(o, src, b, ids, who => Patch(who is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: who), "Reassigned"), above);
+            }));
+            list.Add(new("priority", "flag", "Priority", b =>
+            {
+                if (o is not null) TaskPickers.PriorityMenu(o, b, 0, p => Patch(new TaskPatch(Priority: p), "Priority set"), above: above);
+            }));
+            list.Add(new("tags", "tag", "Tags", b => { if (o is not null) TagsMenu(o, host, src, b, ids, s.After, above); }));
+            if (on)
+            {
+                list.Add(new("move", "folder-input", "Move…", _ => TaskActions.MoveTo(host, src, ids, s.After)));
+                list.Add(new("cut", "scissors", "Cut", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Cut, ids, s.Page); s.After(); }, Hint: "Ctrl+X"));
+            }
+        }
+        if (on)
+        {
+            list.Add(new("copy", "copy", "Copy", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Copy, ids, s.Page); s.After(); }, Hint: "Ctrl+C"));
+            list.Add(new("copy-link", "link-2", n == 1 ? "Copy link" : "Copy links", _ =>
+            {
+                if (TaskClipboard.Clip(src, N.TaskClipOp.Link, ids, s.Page)) host?.Toast(n == 1 ? "Link copied: paste it into a note" : "Links copied: paste them into a note");
+                s.After();
+            }));
+            var onPage = items.Where(t => t.PageId is not null).Select(t => t.Id).ToList();
+            if (s.CanEdit && onPage.Count > 0) list.Add(new("break-free", "link-2-off", "Break free from page", _ => { TaskActions.Detach(host, src, onPage); s.After(); }));
+        }
+        if (s.CanEdit)
+            list.Add(new("delete", "trash", "Delete", _ =>
+            {
+                var (ok, viewOnly) = TasksAcrossRules.Partition(ids, i => src.FindTask(i)?.Editable);
+                Delete(host, src, ok, s.After);
+                if (viewOnly > 0) host?.Toast(L10n.TasksBulkSkippedViewOnly(viewOnly), true);
+            }, Danger: true));
+        return list;
     }
 
     /// <summary>The toast after a bulk change across workspaces: what changed, then what was left alone (view only; no tag or team of that name in the task's
@@ -180,7 +206,7 @@ internal static class TaskBulkBar
 
     /// <summary>Tags for every picked task, by name (tasks across workspaces, design §4): one row per tag name of the selected workspaces, ticked when every picked
     /// task has it. A click adds that name's tag to each task in its own workspace (existing tags only: a workspace without one is counted), or takes it off each.</summary>
-    private static void TagsMenu(OverlayHost o, ShellHost? host, INotesSource src, FrameworkElement anchor, List<string> ids, Action after)
+    private static void TagsMenu(OverlayHost o, ShellHost? host, INotesSource src, FrameworkElement anchor, List<string> ids, Action after, bool above = true)
     {
         var names = TasksAcrossRules.MergeByName(src.TaskTags().Select(x => (x.Id, x.Name, x.Color)));
         var own = ids.Select(id => (IReadOnlyList<string>)(src.GetTaskDetail(id)?.TagIds ?? Array.Empty<string>())).ToList();
@@ -192,17 +218,17 @@ internal static class TaskBulkBar
             items.Add(new MenuEntry(name, "tag", async () => Report(host, await src.BulkTagAcross(ids, name, add), add ? "Tagged" : "Tag removed", after, name), Check: all, TileColor: tag.Color,
                 Id: "pick-tag-" + tag.Ids[0]));
         }
-        PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: true);
+        PopupMenu.Show(o, items, anchor, id: "menu-bulk-tags", width: 240, above: above);
     }
 
     /// <summary>Bulk Assign across workspaces: everyone in the picked tasks' workspaces; a person who is not in all of them is shown disabled, "Not in X" (design §4).
     /// With one workspace it is the usual people picker.</summary>
-    private static async void AssignMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, List<string> ids, Action<string?> pick)
+    private static async void AssignMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, List<string> ids, Action<string?> pick, bool above = true)
     {
         var people = await src.AssignCandidates(ids);
         if (src.Workspaces.Count < 2 || people.All(p => p.MissingWorkspaceIds.Count == 0) && ids.Select(i => src.FindTask(i)?.WorkspaceName).Distinct().Count() <= 1)
         {
-            TaskPickers.AssigneeMenu(o, src, anchor, null, pick, above: true);
+            TaskPickers.AssigneeMenu(o, src, anchor, null, pick, above: above);
             return;
         }
         var items = new List<MenuEntry> { new("Unassigned", "user-minus", () => pick(null), Id: "pick-assignee-none") };
@@ -213,7 +239,7 @@ internal static class TaskBulkBar
             items.Add(new MenuEntry(p.Name.Length > 0 ? p.Name : p.Email, "user-round", notIn is null ? () => pick(id) : null, Id: "pick-assignee-" + id,
                 DisabledWhy: notIn is null ? null : L10n.TasksBulkNotMember(notIn)));
         }
-        PopupMenu.Show(o, items, anchor, id: "menu-bulk-assign", width: 260, above: true);
+        PopupMenu.Show(o, items, anchor, id: "menu-bulk-assign", width: 260, above: above);
     }
 
     /// <summary>To Trash with Undo (task-model servers); older servers ask first and delete for good.</summary>

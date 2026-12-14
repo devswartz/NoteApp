@@ -84,6 +84,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextLayoutResult
 import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
@@ -754,9 +755,23 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
             val dropSubtask = canSubtask && 34f + meta > lineW - 6f
             if (dropSubtask) meta -= 28f
             val compactChecklist = !env.phone && 34f + meta > lineW - 6f
+            // A press on the line (not the circle or the chips) notes the title's character under it, or its end when right of the
+            // text (not consumed: the box still takes the tap), so the editor that tap opens puts the title's caret there on the first
+            // tap (TitlePress, BoxEditor). Anywhere else, or in select mode, a pending press is dropped.
+            val titleLayout = remember(id) { arrayOfNulls<TextLayoutResult>(1) }
+            val titleX = remember(id) { floatArrayOf(-1f, Float.MAX_VALUE) } // the title's left, the chips' left (in the line)
             Row(
                 Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover).testTag("task:$id")
-                    .onSizeChanged { lineW = it.width / density },
+                    .onSizeChanged { lineW = it.width / density }
+                    .pointerInput(id, env.selecting) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val l = titleLayout[0]
+                            val x = down.position.x
+                            if (env.selecting || l == null || titleX[0] < 0f || x < titleX[0] - 8.dp.toPx() || x >= titleX[1]) TitlePress.clear()
+                            else TitlePress.press(id, l.getOffsetForPosition(Offset((x - titleX[0]).coerceAtLeast(0f), l.size.height / 2f)))
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
@@ -775,18 +790,9 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                 }
                 Spacer(Modifier.width(8.dp))
                 val found = findMarked(AnnotatedString(task.title))
-                // A press on the title notes the character under it (not consumed: the box still takes the tap), so the
-                // editor that tap opens puts the title's caret there on the first tap (TitlePress, BoxEditor).
-                val titleLayout = remember(id) { arrayOfNulls<TextLayoutResult>(1) }
                 Text(
                     text = found.text,
-                    modifier = Modifier.weight(1f).then(found.modifier).testTag("task-title:$id")
-                        .pointerInput(id) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                titleLayout[0]?.let { l -> TitlePress.press(id, l.getOffsetForPosition(down.position)) }
-                            }
-                        },
+                    modifier = Modifier.onGloballyPositioned { titleX[0] = it.positionInParent().x }.weight(1f).then(found.modifier).testTag("task-title:$id"),
                     onTextLayout = { l -> titleLayout[0] = l; found.onLayout(l) },
                     color = if (done) p.textMuted else p.text,
                     style = WebType.style(env.body, 400, 1.7f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
@@ -794,7 +800,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.onGloballyPositioned { titleX[1] = it.positionInParent().x }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val total = task.checklistTotal?.toInt() ?: 0
                     if (total > 0) {
                         val d = task.checklistDone?.toInt() ?: 0
@@ -857,7 +863,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                             Box(Modifier.size(24.dp, 22.dp).testTag("task-line-menu-$id").then(if (env.selecting) Modifier else Modifier.tappable { menu = true }), contentAlignment = Alignment.Center) {
                                 LIcon(Ic.ellipsis, 13.dp, p.text2)
                             }
-                            com.notivelo.app.ui.tablet.Menu(menu, { menu = false }) { TaskLineMenuItems(task, env, actions) { menu = false } }
+                            TaskLineMenu(task, env, actions, menu) { menu = false }
                         }
                     }
                 }

@@ -215,7 +215,7 @@ fun PageScreen(
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
-          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType, LocalPageFind provides findMarks) {
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None), LocalCanType provides canType, LocalPageFind provides findMarks, LocalTaskMenuState provides state) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -643,7 +643,8 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         // while lines are picked a tap on one picks or unpicks it.
         var line: String? = null
         detectTapGestures(
-            onPress = { line = TaskLinePress.take() },
+            // Not on a task line: a title press noted earlier (Blocks.kt TaskLine, TitlePress) is stale.
+            onPress = { line = TaskLinePress.take(); if (line == null) com.notivelo.app.edit.TitlePress.clear() },
             onLongPress = { o ->
                 val s = selNow
                 val page = envNow.pageId

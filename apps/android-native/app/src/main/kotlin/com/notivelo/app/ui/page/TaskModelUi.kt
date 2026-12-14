@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +44,12 @@ import com.notivelo.app.look.WebType
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.tablet.MenuRow
 import com.notivelo.app.ui.tappable
+import com.notivelo.app.ui.tasks.AssigneeMenuRows
+import com.notivelo.app.ui.tasks.DueMenuRows
+import com.notivelo.app.ui.tasks.DuePicker
 import com.notivelo.app.ui.tasks.PickerDialog
+import com.notivelo.app.ui.tasks.PriorityMenuRows
+import com.notivelo.app.ui.tasks.TaskBarOps
 import com.notivelo.app.ui.tasks.UNDO_WINDOW_MS
 import com.notivelo.app.ui.tasks.selectBarInsets
 import com.notivelo.core.Task
@@ -87,30 +93,71 @@ object TaskLinePress {
     }.onGloballyPositioned { places[taskId] = it.positionInRoot() }
 }
 
-/** The line's ⋯ menu: Cut, Copy, Copy link, Select, Break free, Promote, Make checklist item, Delete (the web's TaskRef menu). */
+/** The app state for a task line's ⋯ menu (Assign's people, Move's pages); the page provides it (PageScreen.kt). */
+val LocalTaskMenuState = compositionLocalOf<AppState?> { null }
+
+/**
+ * The line's ⋯ menu: the Tasks tab's select bar actions on this task, in its order (Complete or Reopen, Due, Assign, Priority, Move…,
+ * Cut, Copy, Copy link, Break free, Delete; TaskSelectBar.kt `TaskBarOps`), after Open, plus the line's own Select, Promote and Make
+ * checklist item (the web's TaskRef menu). Due, Assign and Priority open their rows in place; Pick a date… and Move… their dialogs.
+ */
 @Composable
-fun TaskLineMenuItems(task: Task, env: PageEnv, actions: ShellActions, close: () -> Unit) {
+fun TaskLineMenu(task: Task, env: PageEnv, actions: ShellActions, expanded: Boolean, close: () -> Unit) {
     val tm = actions.taskModel
     val on = env.taskModel
     val editable = !task.locked
     val sub = task.parentId != null
     val page = env.pageId
-    fun run(f: () -> Unit) {
+    val ops = TaskBarOps(actions, on, listOf(task.id), page)
+    var rows by remember(task.id) { mutableStateOf<String?>(null) } // "due", "assign", "priority": their rows in the menu
+    var dialog by remember(task.id) { mutableStateOf<String?>(null) } // "date", "move"
+    fun shut() {
+        rows = null
         close()
+    }
+    fun run(f: () -> Unit) {
+        shut()
         f()
     }
-    if (on) {
-        if (editable) MenuRow("Cut", false, icon = Ic.scissors) { run { tm.clip(TaskClipOp.CUT, listOf(task.id), page) } }
-        MenuRow("Copy", false, icon = Ic.copy) { run { tm.clip(TaskClipOp.COPY, listOf(task.id), page) } }
-        MenuRow("Copy link", false, icon = Ic.link2) { run { tm.clip(TaskClipOp.LINK, listOf(task.id), page) } }
+    com.notivelo.app.ui.tablet.Menu(expanded, { shut() }) {
+        val state = LocalTaskMenuState.current
+        when (rows) {
+            "due" -> DueMenuRows(task.dueDate, env.today, { d -> run { ops.due(d) } }, { shut(); dialog = "date" })
+            "assign" -> {
+                if (state != null) AssigneeMenuRows(state, task.assigneeId, task.workspaceId) { who -> run { ops.assign(who) } }
+            }
+            "priority" -> PriorityMenuRows(task.priority.toInt()) { n -> run { ops.priority(n) } }
+            else -> {
+                MenuRow("Open", false, icon = Ic.maximize2) { run { actions.openTask(task.id) } }
+                if (editable) {
+                    MenuRow(if (task.done) "Reopen" else "Complete", false, icon = if (task.done) Ic.rotateCcw else Ic.circleCheck) { run { ops.complete(task.done) } }
+                    MenuRow("Due", false, icon = Ic.calendarDays, hint = "›") { rows = "due" }
+                    if (state != null) MenuRow("Assign", false, icon = Ic.userRound, hint = "›") { rows = "assign" }
+                    MenuRow("Priority", false, icon = Ic.flag, hint = "›") { rows = "priority" }
+                    if (on && state != null) MenuRow("Move…", false, icon = Ic.folderInput) { shut(); dialog = "move" }
+                }
+                if (on) {
+                    if (editable) MenuRow("Cut", false, icon = Ic.scissors) { run { ops.clip(TaskClipOp.CUT) } }
+                    MenuRow("Copy", false, icon = Ic.copy) { run { ops.clip(TaskClipOp.COPY) } }
+                    MenuRow("Copy link", false, icon = Ic.link2) { run { ops.clip(TaskClipOp.LINK) } }
+                }
+                if (page != null) MenuRow("Select", false, icon = Ic.squareCheckBig) { run { tm.pick(task.id, page) } }
+                if (on && editable) MenuRow("Break free from page", false, icon = Ic.link2Off) { run { ops.detach() } }
+                if (on && editable && sub) MenuRow("Promote to a task", false, icon = Ic.arrowUpLeft) { run { tm.promote(listOf(task.id)) } }
+                if (editable && sub) MenuRow("Make checklist item", false, icon = Ic.listChecks) { run { tm.makeChecklistItem(task.id) } }
+                if (editable) {
+                    MenuRow("Delete", false, danger = true, icon = Ic.trash) {
+                        run { if (on) ops.trash() else actions.deleteTask(task.id) }
+                    }
+                }
+            }
+        }
     }
-    if (page != null) MenuRow("Select", false, icon = Ic.squareCheckBig) { run { tm.pick(task.id, page) } }
-    if (on && editable) MenuRow("Break free from page", false, icon = Ic.link2Off) { run { tm.detach(listOf(task.id)) } }
-    if (on && editable && sub) MenuRow("Promote to a task", false, icon = Ic.arrowUpLeft) { run { tm.promote(listOf(task.id)) } }
-    if (editable && sub) MenuRow("Make checklist item", false, icon = Ic.listChecks) { run { tm.makeChecklistItem(task.id) } }
-    if (editable) {
-        MenuRow("Delete", false, danger = true, icon = Ic.trash) {
-            run { if (on) tm.trash(listOf(task.id)) else actions.deleteTask(task.id) }
+    when (dialog) {
+        "date" -> DuePicker(task.dueDate, env.today, { d -> dialog = null; ops.due(d) }, { dialog = null })
+        "move" -> {
+            val state = LocalTaskMenuState.current
+            if (state != null) TaskMovePicker(state, page) { to -> dialog = null; if (to != null) ops.move(to) }
         }
     }
 }

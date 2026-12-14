@@ -760,16 +760,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        // A link (an address or a page pill) in a box that isn't being edited opens (iPhone 1.99.615: a tap did nothing): the
-        // browser, or here for a page pill or a link into the app; a long press has Open, Copy link, Edit link (the context
-        // menu). In the box being edited a tap shows those as a bubble. A tap beside it edits as usual.
+        // A tap on a link (an address or a page pill) opens it, in the box being edited too (Devon: links didn't open on the
+        // iPhone): the browser, or here for a page pill or a link into the app. A long press has Open, Copy link, Edit link
+        // (the context menu); a tap just before or after the link puts the caret there to edit its text.
         if !picking, let hit = box.linkTarget(at: tap.location(in: box)) {
-            if box === editing {
-                showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
-            } else {
-                Haptics.tap()
-                PageLinkActions.follow(hit.target)
-            }
+            Haptics.tap()
+            PageLinkActions.follow(hit.target)
             return
         }
         if picking {

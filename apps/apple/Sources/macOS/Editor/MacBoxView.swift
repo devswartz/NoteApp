@@ -57,9 +57,19 @@ final class MacBoxView: NSTextView, EditorTarget {
         // Right-click on a picture selects it, and the menu offers its description (alt text), as the web's image bar.
         let point = convert(event.locationInWindow, from: nil)
         if editor != nil, isEditable, let m = mediaItem(at: point), m.kind == .image, selectedMedia?.offset != m.offset { selectMedia(m) }
+        // Right-click on a link: the caret goes into it (so the menu's link item is Edit Link…), and Open link leads the menu.
+        let linkHere = editor != nil && isEditable ? linkTarget(at: point) : nil
+        if linkHere != nil, !hasSelection { placeCaret(at: point) }
         guard let menu = super.menu(for: event) else { return nil }
         stripAttributeItems(menu)
         if editor != nil, isEditable { routeLinkItems(menu) }
+        if let linkHere {
+            let open = NSMenuItem(title: L10n.linkOpen, action: #selector(_nvOpenLink(_:)), keyEquivalent: "")
+            open.target = self
+            open.representedObject = LinkBox(linkHere)
+            menu.insertItem(open, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         if editor != nil, isEditable, let m = selectedMedia, m.kind == .image {
             let item = NSMenuItem(title: L10n.imageAltMenu, action: #selector(_nvEditAlt(_:)), keyEquivalent: "")
             item.target = self
@@ -140,6 +150,17 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     @objc private func _nvLinkFromMenu(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
+
+    /// Right-click > Open link: the link under the click (kept on the item).
+    @objc private func _nvOpenLink(_ sender: NSMenuItem) {
+        if let box = sender.representedObject as? LinkBox { PageLinkActions.follow(box.target) }
+    }
+
+    /// A `LinkTarget` carried by a menu item.
+    private final class LinkBox: NSObject {
+        let target: LinkTarget
+        init(_ target: LinkTarget) { self.target = target }
+    }
 
     /// Edit ▸ Add Link (and anything else sending the link panel action): the app's link editor.
     override func orderFrontLinkPanel(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
@@ -396,12 +417,17 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     private var isFocused: Bool { window?.firstResponder === self }
 
+    /// A task's title field is being edited (it has the keyboard, not the box).
+    private var titleHasKeyboard: Bool { editor?.session.state().focusTaskId != nil && titleField?.currentEditor() != nil }
+
     /// An engine command from the ribbon or a menu, sent like any edit.
     @discardableResult
     func command(_ name: String, _ argsJSON: String) -> Bool {
         guard editor != nil else { return false }
         let done = engine { s in (try? s.command(name: name, argsJson: argsJSON)) ?? false } ?? false
-        refocus()
+        // A task title being edited keeps the keyboard: `focusTitle` (a click on a title) has just given it to the title field,
+        // and taking it back here ended that edit in the same click, so a second click was needed for the caret (Devon).
+        if !titleHasKeyboard { refocus() }
         return done
     }
 
@@ -453,6 +479,9 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     private func apply(_ r: BoxRendering) {
         rendering = r
+        // A box not open in the engine is hit-tested against this text (`closestOffset`, `linkTarget`): left empty, every tap
+        // read offset 0 and a link in it never opened (Devon: links don't open on iPhone, only with Cmd on the Mac).
+        if editor == nil { text = r.string.string as NSString }
         syncing = true
         textContentStorage?.performEditingTransaction {
             textContentStorage?.textStorage?.setAttributedString(r.string)
@@ -796,6 +825,21 @@ final class MacBoxView: NSTextView, EditorTarget {
         return nil
     }
 
+    /// Wait for the press `down` to end: true when the mouse came up without moving more than a few points (a click).
+    private func releasedWithoutDrag(from down: NSEvent) -> Bool {
+        guard let window else { return false }
+        let start = down.locationInWindow
+        while let e = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if e.type == .leftMouseUp { return true }
+            if hypot(e.locationInWindow.x - start.x, e.locationInWindow.y - start.y) > 3 {
+                // A drag: give the press back to the text view so it selects from where the press began.
+                window.postEvent(e, atStart: true)
+                return false
+            }
+        }
+        return false
+    }
+
     /// The window is dragged by its background (MacRoot): a press in a box is the box's, not the window's.
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -805,10 +849,14 @@ final class MacBoxView: NSTextView, EditorTarget {
         // A plain press drops the picked lines (Picks.swift).
         if flags.isEmpty { PagePicks.clearAll(self) }
         if let onMouseDown, onMouseDown(self, event) { return }
-        // Cmd-click on a link opens it while editing (as on the web); a plain click puts the caret in it to edit.
-        if flags == [.command], editor != nil, let target = linkTarget(at: convert(event.locationInWindow, from: nil)) {
-            PageLinkActions.follow(target)
-            return
+        // A click on a link opens it (Devon: a plain click, not only Cmd-click). A press that drags instead selects as usual; the
+        // link's text is edited from a click just before or after it, or right-click > Edit Link… (`routeLinkItems`).
+        if flags.isEmpty || flags == [.command], event.clickCount == 1, editor != nil,
+           let target = linkTarget(at: convert(event.locationInWindow, from: nil)) {
+            if flags == [.command] || releasedWithoutDrag(from: event) {
+                PageLinkActions.follow(target)
+                return
+            }
         }
         if picking, mediaItem(at: convert(event.locationInWindow, from: nil)) == nil, linkTarget(at: convert(event.locationInWindow, from: nil)) == nil {
             pickPress(event)
@@ -1041,6 +1089,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         if let h = resizeHandle(at: p) { return Self.cursor(for: h) }
         if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
         if taskCircle(at: p) != nil { return .pointingHand }
+        // A click on a link opens it (mouseDown): the pointing hand says so, as over a read-only box's link.
+        if editor != nil, isEditable, linkTarget(at: p) != nil { return .pointingHand }
         return overControl(p) ? .arrow : nil
     }
 

@@ -706,9 +706,10 @@ internal sealed partial class BoxTextView : UserControl
         if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title, "task-line-text-" + taskId);
         if (Notivelo.Windows.Data.BddHooks.On) BddTextWidth(title);
-        // a press on the title edits it in place, the caret where it was pressed (BoxTextView.TitleEdit.cs); the line isn't selected
+        // a press on the title's side of the line edits it in place, the caret where it was pressed (the box's press: TitlePressAt in
+        // BoxTextView.TitleEdit.cs); the line isn't selected
         var editTitle = t.Editable && !ReadOnly && !NoteTasks.SelectMode(PageId);
-        if (editTitle) HookTitleEdit(title, taskId, t.Title);
+        if (editTitle) HookTitleEdit(title, taskId);
         FrameworkElement titleEl = editTitle && _titleEditId == taskId ? TitleEditor(taskId, B("Text")) : title;
         Grid.SetColumn(titleEl, 1);
         g.Children.Add(titleEl);

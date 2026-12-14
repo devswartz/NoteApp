@@ -536,7 +536,9 @@ internal sealed partial class BoxTextView
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!Interactive) return;
+        // a press starts afresh (kept to the release, not to the capture's loss, which may come first)
+        _linkPress = null; _titlePressing = false;
+        if (!Interactive) { ReadOnlyPress(e); return; }
         var pt = e.GetCurrentPoint(_root);
         var right = pt.Properties.IsRightButtonPressed;
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
@@ -545,7 +547,8 @@ internal sealed partial class BoxTextView
         // a checklist item's box ticks before the box takes the keyboard: focusing the box made the page's scroll viewer bring it into
         // view, which scrolled the page on a tick (Devon, 1.99.615); the caret stays where it was
         if (!right && _r is not null && CheckboxAt(pt.Position) is >= 0 and var tick) { ToggleChecked(tick); e.Handled = true; return; }
-        var wasFocused = _focused;
+        // a plain press on a task line's text side opens its title with the caret there, before the box takes the keyboard (the field takes it)
+        if (!right && TitlePressAt(e, pt.Position)) return;
         Focus(FocusState.Pointer);
         try
         {
@@ -580,8 +583,14 @@ internal sealed partial class BoxTextView
                 e.Handled = true;
                 return;
             }
-            // a page link opens its page; a link opens with Ctrl, or when the box was not being edited
-            if (TryOpenAt(pt.Position, off, Down(VirtualKey.Control), wasFocused)) { e.Handled = true; return; }
+            // a page or task link opens on the press; a link opens with Ctrl+click at once, and with a plain click on the release when the pointer
+            // didn't drag (Devon: a click in a box being edited only put the caret in the link), so a drag from a link still selects
+            if (TryOpenAt(pt.Position, off)) { e.Handled = true; return; }
+            if (!Down(VirtualKey.Menu) && LinkUnder(pt.Position) is { } link)
+            {
+                if (Down(VirtualKey.Control) && !shift) { OpenAddress(link.Href); e.Handled = true; return; }
+                if (!shift && _clicks == 1) _linkPress = (link.Href, pt.Position);
+            }
             // Ctrl keeps the earlier selection as a pick; a plain click drops every pick of the page (Alt and Shift leave them alone)
             var pickGesture = Down(VirtualKey.Control) && !Down(VirtualKey.Menu) && !shift;
             if (!pickGesture && !shift && !Down(VirtualKey.Menu)) { _ctrlToggle = false; Notivelo.Windows.Views.PageView.Current?.ClearAllPicks(false); }
@@ -638,7 +647,7 @@ internal sealed partial class BoxTextView
     {
         if (_rz is not null) { MoveResize(e.GetCurrentPoint(_root).Position); return; }
         if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
-        if (!_dragging && Interactive && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
+        if (!_dragging && !_disposed && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
         if (!_dragging || !Interactive) return;
         try
         {
@@ -672,12 +681,29 @@ internal sealed partial class BoxTextView
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        // a press that opened a task title: its release stops here, so nothing takes the keyboard back from the title field
+        if (_titlePressing) { _titlePressing = false; _root.ReleasePointerCapture(e.Pointer); e.Handled = true; return; }
         if (_rz is not null) { EndResize(e); return; }
         if (_colDrag is not null) { EndColResize(e); return; }
-        if (!_dragging) return;
+        // a press on a link opens it when the release is where the press was
+        var link = TakeLinkPress(e);
+        if (!_dragging)
+        {
+            // a read-only box's press on a link
+            if (link is { } ro) { _root.ReleasePointerCapture(e.Pointer); e.Handled = true; OpenAddress(ro); }
+            return;
+        }
         _dragging = false;
         _root.ReleasePointerCapture(e.Pointer);
         e.Handled = true;   // the box took the press; its release goes no further (the window's scroll viewer took the keyboard on it in CI)
+        if (link is { } href)
+        {
+            // a click on a link opens it; a jitter that selected a character leaves the caret where it was pressed
+            try { if (_r is { } r && r.View.Selection.Anchor != r.View.Selection.Head) { _session.SetViewSelection((uint)_anchor, (uint)_anchor); Render(); } }
+            catch (Exception ex) { Log("link click", ex); }
+            OpenAddress(href);
+            return;
+        }
         UpdateFloatingBar();   // a drag-selection is done: the bar may show now
     }
 
@@ -999,6 +1025,7 @@ internal sealed partial class BoxTextView
     {
         var f = new MenuFlyout();
         AddSpellItems(f, at);
+        AddLinkItems(f, at);
         var has = _r is { } r && r.View.Selection.Anchor != r.View.Selection.Head;
         MenuFlyoutItem Item(string label, Action act, bool enabled, string keys)
         {
