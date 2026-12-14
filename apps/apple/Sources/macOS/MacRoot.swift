@@ -41,7 +41,7 @@ struct MacRoot: View {
 struct WindowChrome: NSViewRepresentable {
     let background: NSColor
 
-    final class Coordinator { var observing = false; var placed = false }
+    final class Coordinator { var observing = false; var placed = false; var shotArmed = false }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
@@ -78,6 +78,11 @@ struct WindowChrome: NSViewRepresentable {
             window.setContentSize(NSSize(width: size.width, height: size.height))
             let area = screen.visibleFrame
             window.setFrameOrigin(NSPoint(x: area.minX, y: area.maxY - window.frame.height))
+        }
+        // -NVSnapshot (Debug store screenshots): the window drawn at 2x into a PNG, whatever the screen's size.
+        if !coordinator.shotArmed, let path = ShotArgs.snapshotPath {
+            coordinator.shotArmed = true
+            MacShot.arm(window, path: path, after: ShotArgs.snapshotDelay)
         }
         // Corpus preview (CI screenshots): 1024 x 740 at the top left of the screen's usable area, so the whole window is in the shot.
         if !coordinator.placed, UserDefaults.standard.bool(forKey: "previewSignedIn"), let screen = window.screen ?? NSScreen.main {
@@ -138,4 +143,48 @@ struct WindowDragArea: NSViewRepresentable {
     }
 
     func updateNSView(_ view: DragView, context: Context) { view.onClick = onClick }
+}
+
+/// Debug store screenshots (`-NVSnapshot`, ShotArgs): the CI Mac's screen is 1024x768 at 1x, smaller than a Mac App Store
+/// screenshot (2880x1800). The window is set to -NVWindowSize (content, points) again just before the shot (a window larger
+/// than the screen may have been made to fit it) and its whole frame view is drawn at 2x into a bitmap, then the app quits.
+enum MacShot {
+    static func arm(_ window: NSWindow, path: String, after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if let size = ShotArgs.windowSize {
+                allowLargerThanScreen(window)
+                window.setFrame(NSRect(x: 0, y: 0, width: size.width, height: size.height), display: true)
+            }
+            // Let SwiftUI lay out the new size before drawing.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                write(window, to: path)
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    /// AppKit keeps a titled window inside the screen's visible frame (`constrainFrameRect`), which on the CI's 1024x768 screen
+    /// cut a 1440x900 window to 1440x677. For the shot only (the app quits right after it), the window's own class answers
+    /// `constrainFrameRect` with the frame unchanged. (A dynamic subclass, KVO-style, crashed in AppKit's frame code.)
+    private static func allowLargerThanScreen(_ window: NSWindow) {
+        guard let cls = object_getClass(window) else { return }
+        let sel = #selector(NSWindow.constrainFrameRect(_:to:))
+        guard let m = class_getInstanceMethod(cls, sel) else { return }
+        let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(keep), method_getTypeEncoding(m))
+    }
+
+    private static func write(_ window: NSWindow, to path: String) {
+        guard let view = window.contentView?.superview ?? window.contentView else { return }
+        let bounds = view.bounds
+        let scale: CGFloat = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * scale), pixelsHigh: Int(bounds.height * scale),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = bounds.size
+        view.cacheDisplay(in: bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: URL(fileURLWithPath: path))
+        FileHandle.standardError.write(Data("NVSnapshot: \(rep.pixelsWide)x\(rep.pixelsHigh) frame \(window.frame) -> \(path)\n".utf8))
+    }
 }

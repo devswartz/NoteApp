@@ -1,0 +1,214 @@
+name: Store screenshots
+# Store screenshots of the NATIVE apps (docs/store/README.md): iPhone 6.9" and 6.3", iPad 13" and Mac (App Store / Mac App Store),
+# and Windows (Microsoft Store). The real apps are signed in to the real server running on the runner itself (127.0.0.1:4417)
+# with the demo data of scripts/store-assets/native/seed.ts (the staging demo seed + the store extras: made-up people and content).
+# Light theme, clean status bar, the exact store pixel sizes. Only PNG artifacts are produced: nothing is committed, uploaded to a
+# store or submitted. No secrets are used; DEMO_PASSWORD below is a throwaway for the runner-local server.
+#   gh workflow run store-screenshots.yml --ref <branch> -f platforms=apple|windows|both
+# A push to rewrite/store-screenshots runs it only when the head commit message has [storeshots] (one Apple run at a time: check
+# `gh run list` for queued Apple runs first).
+# Artifacts: store-screenshots-apple (iphone-6.9/, iphone-6.3/, ipad-13/, mac/, sizes.txt), store-screenshots-windows.
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: apple, windows or both
+        type: choice
+        options: [both, apple, windows]
+        default: both
+      only:
+        description: 'Apple devices only (comma-separated: iphone-6.9, iphone-6.3, ipad-13, mac; empty = all)'
+        type: string
+        default: ''
+  push:
+    branches: ['rewrite/store-screenshots']
+    paths: ['.github/workflows/store-screenshots.yml', 'scripts/store-assets/native/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-screenshots-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / windows.yml
+  UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+  DEMO_PASSWORD: store-shots-local-demo # throwaway: the demo server only runs on the runner, for this job
+  PORT: '4417'
+
+jobs:
+  apple:
+    name: apple (iPhone 6.9/6.3, iPad 13, Mac)
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.platforms != 'windows') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[storeshots]')) }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-native
+
+      - name: Build the core
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      # Debug (the store hooks in ShotArgs.swift are Debug-only) with APP_STORE, as the store build: no preview wording, no updater.
+      - name: iPhone/iPad simulator build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) APP_STORE' \
+            build > "$RUNNER_TEMP/ios-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/ios-build.log"
+
+      - name: Mac build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) APP_STORE' \
+            build > "$RUNNER_TEMP/mac-build.log" 2>&1 \
+            || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/mac-build.log"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+
+      # The server runs in this step's background, so the shots are in the same step.
+      - name: Demo server and screenshots
+        timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          bash scripts/store-assets/native/serve-demo.sh "$RUNNER_TEMP/demo"
+          MAC_APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          bash scripts/store-assets/native/apple-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" \
+            "$MAC_APP" "$RUNNER_TEMP/demo/ids.env" "$RUNNER_TEMP/store-shots"
+          kill "$(cat "$RUNNER_TEMP/demo/server.pid")" 2>/dev/null || true
+          cp "$RUNNER_TEMP/demo/server.log" "$RUNNER_TEMP/store-shots/" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots-apple
+          path: ${{ runner.temp }}/store-shots/
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows:
+    name: windows (Microsoft Store, 1600x900)
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[storeshots]')) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      NV_TARGETS: x86_64-pc-windows-msvc
+      NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
+      UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
+      STORE_SHOTS: ${{ github.workspace }}\store-shots
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-uitest
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      - name: Restore
+        run: dotnet restore apps/windows/Notivelo.Windows.sln
+
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+
+      - name: Build the app (x64 Release, unpackaged)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
+          -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
+
+      - name: Raise the display resolution to 1920x1080
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution failed: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "desktop: $($b.Width)x$($b.Height)"
+          if ($b.Width -lt 1600 -or $b.Height -lt 960) { throw "the desktop is only $($b.Width)x$($b.Height)" }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # better-sqlite3 (the server's database) has to compile here when no prebuilt binary is found, and the node-gyp bundled
+      # with npm does not recognise this image's Visual Studio: install without scripts, then the prebuilt binary, else a
+      # current node-gyp.
+      - name: npm ci (server only)
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          cd node_modules/better-sqlite3
+          npx --yes prebuild-install --verbose || npx --yes node-gyp@latest rebuild --release
+          node -e "require('./')(':memory:').prepare('select 1').get(); console.log('better-sqlite3 ok')"
+
+      - name: Demo server and screenshots
+        timeout-minutes: 20
+        run: |
+          bash scripts/store-assets/native/serve-demo.sh "$RUNNER_TEMP/demo"
+          source "$RUNNER_TEMP/demo/ids.env"
+          export NV_STORE_SERVER="http://127.0.0.1:$PORT" NV_STORE_PASSWORD="$DEMO_PASSWORD" NV_STORE_PAGES="$P_BRIEF,$P_STRUCTURE,$P_CHECKLIST"
+          dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName~StoreShots" --logger "console;verbosity=normal" || true
+          cat "$STORE_SHOTS/store-log.txt" || true
+          kill "$(cat "$RUNNER_TEMP/demo/server.pid")" 2>/dev/null || true
+          cp "$RUNNER_TEMP/demo/server.log" "$STORE_SHOTS/" || true
+          ls "$STORE_SHOTS"/*.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots-windows
+          path: |
+            store-shots/
+            uitest-shots/
+          if-no-files-found: warn
+          retention-days: 14

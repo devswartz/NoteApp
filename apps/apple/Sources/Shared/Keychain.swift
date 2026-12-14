@@ -14,6 +14,7 @@ enum Keychain {
     }
 
     static func read(account: String) -> String? {
+        if ShotArgs.storeShots { return nil } // Debug store screenshots: the sign-in lasts this run only
         var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -23,6 +24,7 @@ enum Keychain {
     }
 
     static func write(_ value: String, account: String) {
+        if ShotArgs.storeShots { return }
         let data = Data(value.utf8)
         let update: [String: Any] = [kSecValueData as String: data]
         let status = SecItemUpdate(query(account) as CFDictionary, update as CFDictionary)
@@ -35,6 +37,7 @@ enum Keychain {
     }
 
     static func delete(account: String) {
+        if ShotArgs.storeShots { return }
         SecItemDelete(query(account) as CFDictionary)
     }
 }

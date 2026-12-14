@@ -125,7 +125,8 @@ final class SessionModel {
     init() {
         let defaults = UserDefaults.standard
         preview = defaults.bool(forKey: "previewSignedIn")
-        let url = defaults.bool(forKey: "useStaging") ? Self.staging : Self.production
+        // -NVServer (Debug store screenshots, ShotArgs): a loopback demo server; nil in Release.
+        let url = ShotArgs.server ?? (defaults.bool(forKey: "useStaging") ? Self.staging : Self.production)
         serverURL = url
         core = Bdd.on ? Bdd.makeCore() : preview ? Core(serverUrl: url) : Self.makeCore(url)
         if !preview {
@@ -138,6 +139,8 @@ final class SessionModel {
         } else {
             restore()
             if pendingInvite?.email == nil { lookUpInvite() }
+            // -NVEmail / -NVPassword (Debug store screenshots against a loopback server only): sign in once.
+            if let c = ShotArgs.credentials, phase != .signedIn { signIn(email: c.email, password: c.password) }
         }
     }
 
