@@ -576,6 +576,14 @@ final class MacBoxView: NSTextView, EditorTarget {
         return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
     }
 
+    /// The picture (view coordinates) of a top-level image whose blank band beside it holds `p` (`ImageBeside`), if any.
+    func pictureBeside(_ p: CGPoint) -> CGRect? {
+        for m in rendering.media where ImageBeside.isTopLevelImage(m) {
+            if let r = mediaRect(m), ImageBeside.inBand(picture: r, right: boxRect.maxX, point: p) { return r }
+        }
+        return nil
+    }
+
     /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
     /// column's width (the web's resizable table).
     func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {

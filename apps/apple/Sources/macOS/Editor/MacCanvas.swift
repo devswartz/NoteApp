@@ -1141,6 +1141,8 @@ final class MacCanvasView: NSView {
             return true
         }
         if selected != nil { select(nil) }
+        // Well right of a picture: a new box there, not the caret after the picture (docs/design/images.md phase A).
+        if besideImageClicked(box, event) { return true }
         if box !== editing {
             // A double click on a picture or file card opens it (the first click is already starting the edit).
             if event.clickCount == 2, let m = box.mediaItem(at: local) {
@@ -1161,6 +1163,23 @@ final class MacCanvasView: NSView {
         if let thread = box.commentThread(at: local) { CommentsModel.shared.focus(thread) }
         // A click on a task line's title edits the title.
         return box.beginTitleEdit(at: local)
+    }
+
+    /// A plain click in the blank band well right of a top-level picture (`ImageBeside`, docs/design/images.md phase A): a new
+    /// box at the click, its first line level with the picture's top, made as a click on empty canvas makes one (`createBox`:
+    /// in front, edited, gone again when left empty). Runs after the handles (`moveHit`, `barOrHandleHit`) had their turn.
+    /// True when it made a box.
+    private func besideImageClicked(_ box: MacBoxView, _ event: NSEvent) -> Bool {
+        guard writeHost != nil, !InkTool.shared.inking, event.clickCount == 1,
+              event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+              let picture = box.pictureBeside(box.convert(event.locationInWindow, from: nil)) else { return false }
+        let p = surface.convert(event.locationInWindow, from: nil)
+        guard p.y >= originYNow else { return false }
+        let top = surface.convert(picture, from: box).minY
+        // createBox puts the box's top 12 above the point given; its text starts `padY` below its top.
+        stopEditing()
+        createBox(at: CGPoint(x: p.x, y: top - MacBoxView.padY + 12))
+        return true
     }
 
     /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
