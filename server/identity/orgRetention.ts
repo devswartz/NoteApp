@@ -17,6 +17,7 @@ import { accessChanged } from '../access.ts';
 import { publish } from '../events.ts';
 import { log } from '../log.ts';
 import { coreAuthority } from './authority.ts';
+import { sweepSoon } from '../storage/files.ts';
 
 export const CLOSED_RETENTION_DAYS = 30;
 
@@ -39,6 +40,7 @@ export async function runClosedOrgRetention(at = Date.now()): Promise<string[]> 
       );
       await withSystemScope('core retention', (db) => repo.ignoreOrg(db, d.org_id, 'closed_content_deleted', now()));
       removeFiles(files);
+      void sweepSoon();
       accessChanged();
       if (members.length) publish({ type: 'workspaces' }, { userIds: members });
       done.push(d.workspace_id);

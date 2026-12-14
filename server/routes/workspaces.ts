@@ -51,6 +51,7 @@ import { coreWritesActive } from '../identity/authority.ts';
 import * as core from './workspacesCore.ts';
 import { isIconColor, isWorkspaceIcon } from '../../shared/workspaceIcons.ts';
 import type { CoreOnlyMember, InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
+import { sweepSoon } from '../storage/files.ts';
 
 export const workspaceRoutes = Router();
 /** Routes that work without a token (the invite landing page). */
@@ -152,6 +153,7 @@ workspaceRoutes.delete(
         return { members, files: [...templateFiles, ...uploads] };
       });
       removeFiles(files); // template attachment copies and uploads don't outlive their workspace
+      void sweepSoon(); // ...nor do stored objects nobody else references (server/storage/files.ts)
       accessChanged();
       publish({ type: 'workspaces' }, { userIds: members });
       return { ok: true };

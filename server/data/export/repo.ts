@@ -90,7 +90,7 @@ export const insertTemplate = (exec: Db, v: unknown[]) =>
 export const insertTemplateSection = (exec: Db, v: unknown[]) =>
   run(exec, 'INSERT INTO template_sections (template_id, section_id, include_subsections) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', v);
 export const insertFile = (exec: Db, v: unknown[]) =>
-  run(exec, `INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, v);
+  run(exec, `INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, v);
 
 // ── "Export my data" (server/userExport.ts) ──
 
@@ -110,7 +110,7 @@ export const sectionsOfNotebook = (exec: Db, notebookId: string) =>
   all<Row>(exec, 'SELECT id, parent_id, name FROM sections WHERE notebook_id = ? AND deleted_at IS NULL', [notebookId]);
 export const visibleTaskTitles = (exec: Db, userId: string) => all<Row>(exec, `SELECT t.id, t.title, t.status, t.due_date FROM tasks t WHERE ${TASK_VISIBLE}`, { userId });
 export const uploadedBy = (exec: Db, userId: string) =>
-  all<Row>(exec, 'SELECT id, name, ext, mime, size, workspace_id, page_id, created_at FROM files WHERE created_by = ? ORDER BY created_at, id', [userId]);
+  all<Row>(exec, 'SELECT id, name, ext, mime, size, sha256, workspace_id, page_id, created_at FROM files WHERE created_by = ? ORDER BY created_at, id', [userId]);
 export const myTasks = (exec: Db, userId: string) =>
   all<Row>(
     exec,

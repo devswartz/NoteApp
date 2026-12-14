@@ -28,6 +28,7 @@ import { HttpError, h, param, str } from '../http.ts';
 import { MAX_TEMPLATE_NAME, removeFiles, type TemplateRow } from '../templates.ts';
 import { fileVisible } from '../data/files/core.ts';
 import type { PendingTemplateUse, TemplateMeta } from '../../shared/types.ts';
+import { sweepSoon } from '../storage/files.ts';
 
 export const templateRoutes = Router();
 
@@ -126,6 +127,7 @@ templateRoutes.post(
         } catch (e) {
           removeFiles(await repo.templateFilePaths(db, [made.id]));
           await repo.deleteTemplate(db, made.id);
+          void sweepSoon();
           throw e;
         }
       }
@@ -165,6 +167,7 @@ templateRoutes.delete(
         return paths;
       });
       removeFiles(paths);
+      void sweepSoon(); // objects only its attachment copies referenced
       changed(r);
       return { ok: true };
     }),

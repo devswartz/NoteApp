@@ -15,7 +15,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { WebSocketServer } from 'ws';
 import { api } from './routes/index.ts';
-import { serveUploads } from './routes/files.ts';
+import { serveLocalStorage, serveUploads } from './routes/files.ts';
+import { LOCAL_STORAGE_PATH } from './storage/files.ts';
 import { wellKnownRoutes } from './wellKnown.ts';
 import { oauthRoutes } from './oauth/routes.ts';
 import { errorHandler } from './http.ts';
@@ -48,11 +49,12 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
     res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
     if (req.method !== 'OPTIONS') return next();
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Filename, X-Request-Id, Idempotency-Key');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Filename, X-Request-Id, Idempotency-Key, X-Amz-Checksum-Sha256');
     res.setHeader('Access-Control-Max-Age', '86400');
     res.status(204).end();
   });
   if (testHooksEnabled()) app.use('/api/__test', testHookRoutes); // e2e only; never in production (server/verification.ts)
+  app.use(LOCAL_STORAGE_PATH, serveLocalStorage); // the disk store's presigned URLs: the signature is the authority (server/storage/files.ts)
   app.use('/api', api);
   app.use('/.well-known', wellKnownRoutes()); // universal / app links for the mobile apps (docs/MOBILE.md), OAuth metadata
   app.use('/auth', oidcCallbackRoutes()); // GET /auth/callback: the core's redirect after a web sign-in (server/identity/routes.ts); 404 unless OIDC is on

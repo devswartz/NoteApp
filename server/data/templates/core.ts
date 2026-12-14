@@ -176,15 +176,17 @@ export interface FileRow {
   mime: string;
   size: number;
   created_by: string;
+  /** Set: the bytes are a shared object in the file store (server/storage/files.ts); null: a pre-042 file on disk. */
+  sha256?: string | null;
 }
 
 /** Copy a stored file's bytes and metadata. Returns the new row id and the path written (for cleanup). */
 function* copyFile(src: FileRow, dest: { workspaceId: string; pageId: string | null; templateId: string | null; userId: string }): Q<{ id: string; url: string; path: string }> {
   const id = crypto.randomBytes(16).toString('hex');
-  const from = path.join(FILES_DIR, src.id + src.ext);
-  const to = path.join(FILES_DIR, id + src.ext);
-  fs.copyFileSync(from, to);
-  yield* run('INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+  // A stored object is shared: the new row just references it too (the trigger counts it). Pre-042 files are copied on disk.
+  const to = src.sha256 ? '' : path.join(FILES_DIR, id + src.ext);
+  if (!src.sha256) fs.copyFileSync(path.join(FILES_DIR, src.id + src.ext), to);
+  yield* run('INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
     id,
     dest.workspaceId,
     dest.pageId,
@@ -195,6 +197,7 @@ function* copyFile(src: FileRow, dest: { workspaceId: string; pageId: string | n
     src.size,
     dest.userId,
     now(),
+    src.sha256 ?? null,
   ]);
   return { id, url: `/uploads/${id}${src.ext}`, path: to };
 }
@@ -297,7 +300,7 @@ export function* createTemplate(opts: {
     const m = UPLOAD_URL.exec(url)!;
     const row = yield* first<FileRow>('SELECT * FROM files WHERE id = ?', [m[1]]);
     if (!row || row.ext !== (m[2] ?? '') || row.workspace_id !== opts.workspaceId || !(yield* opts.canSeeFile(row))) continue;
-    if (!fs.existsSync(path.join(FILES_DIR, row.id + row.ext))) continue;
+    if (!row.sha256 && !fs.existsSync(path.join(FILES_DIR, row.id + row.ext))) continue;
     resolved.set(url, row);
     if (row.page_id && !(yield* pageInSharedNotebook(row.page_id))) visibility = 'private';
     bytes += row.size;
@@ -356,7 +359,7 @@ export function* createTemplate(opts: {
       );
       for (const [url, row] of resolved) {
         const c = yield* copyFile(row, { workspaceId: opts.workspaceId, pageId: null, templateId, userId: opts.userId });
-        written.push(c.path);
+        if (c.path) written.push(c.path);
         newUrl.set(url, c.url);
       }
       const out = yield* walkDoc(doc, { file: (u) => newUrl.get(u) ?? null, task: taskKey, resetChecks: true });
@@ -391,7 +394,7 @@ export function* useTemplate(t: TemplateRow, pageId: string, userId: string): Q<
     yield* tx(function* () {
       for (const f of files) {
         const c = yield* copyFile(f, { workspaceId: t.workspace_id, pageId, templateId: null, userId });
-        written.push(c.path);
+        if (c.path) written.push(c.path);
         urlMap.set(`/uploads/${f.id}${f.ext}`, c.url);
       }
       const make = function* (key: string): Q<string | null> {

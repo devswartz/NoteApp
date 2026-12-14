@@ -14,14 +14,14 @@
 // Tokens live only in memory, only for the connection (1 hour) and the job using it; they are never sent to
 // the client and never logged. Graph requests only ever go to https://graph.microsoft.com/v1.0/.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { newId, now, pickColor } from './db.ts';
 import { withOrgScope } from './data/db.ts';
 import { HttpError, requireRole } from './data/access/repo.ts';
 import * as repo from './data/onenote/repo.ts';
 import * as tasksRepo from './data/tasks/repo.ts';
-import { FILES_DIR, PUBLIC_URL } from './config.ts';
+import { PUBLIC_URL } from './config.ts';
+import { storeBlob } from './storage/files.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
 import { MAX_SECTION_DEPTH } from '../shared/sections.ts';
@@ -679,7 +679,7 @@ async function importPage(job: JobStatus & { userId: string }, conn: Connection,
   });
 }
 
-/** Download one Graph resource into FILES_DIR. Returns the node attributes to use, or null (skipped). */
+/** Download one Graph resource into the file store. Returns the node attributes to use, or null (skipped). */
 async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: number }, workspaceId: string, pageId: string, r: Resource): Promise<Record<string, unknown> | null> {
   if (!r.url.startsWith(`${GRAPH_BASE}/`)) {
     // Not a OneNote resource: an external image stays a link to it if it's a plain http(s) image; anything else is dropped.
@@ -709,9 +709,8 @@ async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: num
   const ext = imageExt ?? storedExt(name);
   const mime = (SAFE_TYPES[ext] ?? 'application/octet-stream').split(';')[0];
   const id = crypto.randomBytes(16).toString('hex');
-  fs.mkdirSync(FILES_DIR, { recursive: true });
-  fs.writeFileSync(path.join(FILES_DIR, id + ext), data, { flag: 'wx' });
-  await withOrgScope(workspaceId, (db) => repo.insertFile(db, [id, workspaceId, pageId, name, ext, mime, data.length, (job as JobStatus & { userId: string }).userId, now()]));
+  const { sha256 } = await storeBlob(data);
+  await withOrgScope(workspaceId, (db) => repo.insertFile(db, [id, workspaceId, pageId, name, ext, mime, data.length, (job as JobStatus & { userId: string }).userId, now(), sha256]));
   const url = `/uploads/${id}${ext}`;
   if (imageExt) {
     job.images++;
