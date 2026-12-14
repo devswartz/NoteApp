@@ -36,7 +36,8 @@ function blocks(list: Block[]): J[] {
         break;
       case 'image':
         // Corpus mode draws "look-sample" pictures without the network (MediaCache); BDD mode does the same.
-        outList.push({ type: 'image', attrs: { src: '/uploads/look-sample.png', alt: b.file ?? '', title: null } });
+        // The block's width too (sample-data's 160): the steps find the picture by it (Steps.swift `Driver.pictureRight`).
+        outList.push({ type: 'image', attrs: { src: '/uploads/look-sample.png', alt: b.file ?? '', title: null, ...(b.width ? { width: b.width } : {}) } });
         break;
       case 'repeat':
         for (let n = 1; n <= (b.count ?? 0); n++) {
