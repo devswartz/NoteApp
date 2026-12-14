@@ -1852,3 +1852,5 @@ Branched from `origin/rewrite/native` (contains cf8cee0, not merged).
 
 - **Core available (branch `rewrite/core-engine`, note `notes/core-engine-left.md`):** Markdown import (`LivePage.importMarkdownFile`, `EditorSession.insertMarkdown`, `splitMarkdownTitle`) and one-undo-step cross-box block moves (`LivePage.linkUndoSteps`, `mergeBlockSlices`). Merged into `rewrite/native`; Windows wired the calls in left19.
 
+
+- **2026-12-13 Tasks list-level Add task removed:** the extra `tasks-add-task` row under the groups is gone; only each group's inline Add task (`group-add-*`) shows, as on the web (no test or driver used the id).
