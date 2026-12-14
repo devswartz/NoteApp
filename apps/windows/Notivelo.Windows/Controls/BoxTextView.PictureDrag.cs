@@ -36,8 +36,10 @@ internal sealed partial class BoxTextView
     private void ArmPictureDrag(Deco? media, Point p)
     {
         _pd = null;
-        if (media is not { Kind: DecoKind.Image, Line: >= 0 } m || _r is not { } r || m.Line >= r.View.Lines.Length) return;
-        if (!Editable || _clicks != 1 || PageId is null || r.View.Lines[m.Line].Containers.Length != 0) return;
+        if (media is not { Kind: DecoKind.Image, Line: >= 0 } m || _r is not { } r || m.Line >= r.View.Lines.Length)
+        { if (media is not null) Trace($"picture drag not armed: media {media.Kind} line {media.Line}"); return; }
+        if (!Editable || _clicks != 1 || PageId is null || r.View.Lines[m.Line].Containers.Length != 0)
+        { Trace($"picture drag not armed: editable={Editable} clicks={_clicks} page={PageId is not null} containers={r.View.Lines[m.Line].Containers.Length}"); return; }
         if (Down(VirtualKey.Shift) || Down(VirtualKey.Control) || Down(VirtualKey.Menu)) return;
         if (Notivelo.Windows.Views.PageView.Current is null) return;
         if (!_pdHooked)
@@ -46,6 +48,7 @@ internal sealed partial class BoxTextView
             _root.PointerCaptureLost += (_, _) => CancelPictureDrag();
         }
         _pd = new PictureDrag { Line = m.Line, Start = p, Pic = m.Rect };
+        Trace("picture drag armed line " + m.Line);
     }
 
     /// <summary>A move while a press on a picture is held: true when it is the picture drag's (the text selection doesn't follow it).</summary>
@@ -58,7 +61,8 @@ internal sealed partial class BoxTextView
             if (Math.Abs(p.X - pd.Start.X) <= PictureDragSlop && Math.Abs(p.Y - pd.Start.Y) <= PictureDragSlop) return true;
             if (Notivelo.Windows.Views.PageView.Current is not { } page || BlockIndexOfLine(pd.Line, false) is not { } index
                 || !page.BeginPictureDrag(this, _root, pd.Pic, index, e))
-            { _pd = null; return true; }
+            { Trace("picture drag not begun"); _pd = null; return true; }
+            Trace("picture drag begun");
             pd.Moving = true;
             _dragging = false;
             HideFloatingBar();
@@ -160,11 +164,16 @@ internal sealed partial class BoxTextView
         if (_r is not { } r || !_focused || _dragging || _pd is { Moving: true } || _rz is not null || _composing || r.Suggestion is not null || !Editable || XamlRoot is null
             || SelectedMedia() is not { Kind: DecoKind.Image, Line: >= 0 } d || d.Line >= r.View.Lines.Length || r.View.Lines[d.Line].Containers.Length != 0
             || Notivelo.Windows.Views.PageView.Current is not { } page)
-        { HideImageBar(); return; }
+        {
+            if (_r is not null && _imageBar is not { IsOpen: true } && SelectedMedia() is { Kind: DecoKind.Image })
+                Trace($"image bar not shown: focused={_focused} dragging={_dragging} rz={_rz is not null} xamlRoot={XamlRoot is not null} page={Notivelo.Windows.Views.PageView.Current is not null}");
+            HideImageBar(); return;
+        }
         var putBack = page.IsPictureBox(this);
         var sig = $"{d.Line}|{d.Rect}|{putBack}|{ActualTheme}";
         if (sig == _imageBarSig && _imageBar is { IsOpen: true }) return;
         _imageBarSig = sig;
+        Trace("image bar shown");
         var line = d.Line;
         var label = putBack ? "Put back in text" : "Float on page";
         var b = new Button

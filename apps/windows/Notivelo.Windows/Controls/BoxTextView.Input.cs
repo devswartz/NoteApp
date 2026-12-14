@@ -131,6 +131,7 @@ internal sealed partial class BoxTextView
         try { _ctx?.NotifyFocusEnter(); } catch (Exception e) { Log("focus enter", e); }
         ResetBlink();
         UpdateMenu();
+        UpdateFloatingBar();   // the focus can land after the click's release (UI automation): a selected picture's image bar shows now
         _canvas.Invalidate();
         FocusedStateChanged?.Invoke();
     }
