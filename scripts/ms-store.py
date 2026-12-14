@@ -23,6 +23,7 @@ Environment (from GitHub secrets, never printed): MS_STORE_TENANT_ID, MS_STORE_C
 MS_STORE_APP_ID (Store ID, falls back to 9P4N50QX0D51).
 Docs: docs/store/windows-store-updates.md.
 """
+import calendar
 import io
 import json
 import os
@@ -486,6 +487,40 @@ def check_versions(new_versions, published, draft):
               f" {'.'.join(map(str, lowest_new))}; the new packages still replace it")
 
 
+def sas_expiry(url):
+    """The 'se' (signed expiry) of a blob SAS URL as a UTC timestamp, or None. Only the date is ever printed."""
+    se = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("se")
+    if not se:
+        return None
+    try:
+        return calendar.timegm(time.strptime(se[0][:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def pick_upload_url(token, base, sid, candidates):
+    """A draft reused days later can still carry the upload SAS URL it got when it was made, long expired (the blob store
+    then answers 403 'Signed expiry time ... must be after signed start time'). Use the first URL, of the update's answer,
+    a fresh read and the earlier read, that is still valid for 30 minutes."""
+    seen = []
+    for url in candidates + [None]:
+        if url is None:
+            url = get(token, f"{base}/submissions/{sid}").get("fileUploadUrl")
+        if not url or url in seen:
+            continue
+        seen.append(url)
+        mask(url)
+        exp = sas_expiry(url)
+        if exp is None or exp > time.time() + 1800:
+            return url
+        print(f"  upload URL #{len(seen)} expired at {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(exp))}; not used")
+    if not seen:
+        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
+    fail(f"every upload URL Partner Center gives for draft {sid} has expired. The draft itself is fine but cannot take"
+         " new files: delete it (Partner Center, or the API DELETE of the submission) and run prepare-draft again, which"
+         " clones the published submission into a new draft with a fresh upload URL")
+
+
 def cmd_prepare_draft(token):
     aid = app_id()
     flight_id = os.environ.get("FLIGHT_ID", "").strip()
@@ -612,12 +647,7 @@ def cmd_prepare_draft(token):
         explain_api_error(e, f"updating draft submission {sub['id']}")
         sys.exit(1)
     print(f"Draft submission {sub['id']} updated")
-    upload_url = upload_url or updated.get("fileUploadUrl")
-    if not upload_url:
-        upload_url = get(token, f"{base}/submissions/{sub['id']}").get("fileUploadUrl")
-    if not upload_url:
-        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
-    mask(upload_url)
+    upload_url = pick_upload_url(token, base, sub["id"], [updated.get("fileUploadUrl"), upload_url])
 
     with tempfile.TemporaryDirectory() as tmp:
         zpath = pathlib.Path(tmp) / "upload.zip"
