@@ -14,7 +14,7 @@ process.env.DB_FILE = ':memory:';
 process.env.DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), 'nv-auth-units-'));
 const { roleFromCore, coreRoleOf } = await import('../server/identity/coreDirectory.ts');
 const { verifyCoreSignature } = await import('../server/identity/routes.ts');
-const { clientAssertion, serviceKeyConfig, serviceKeyProblem, resetServiceKeyCache, DEFAULT_SERVICE_KEY_ID } = await import('../server/identity/serviceToken.ts');
+const { clientAssertion, serviceKeyToken, serviceKeyConfig, serviceKeyProblem, resetServiceKeyCache, DEFAULT_SERVICE_KEY_ID } = await import('../server/identity/serviceToken.ts');
 const authority = await import('../server/identity/authority.ts');
 const { mismatchKind } = await import('../server/identity/shadow.ts');
 const { webhookSecrets, resetWebhookSecrets } = await import('../server/identity/webhookSecrets.ts');
@@ -181,4 +181,65 @@ test('service-token guard: reads pass; the only write is POST /orgs with owner_s
   refused(() => assertServiceTokenRequest('POST', '/orgs', { kind: 'team', name: 'X', owner_sub: me }, null)); // actor unknown
   // The core client itself refuses before sending (no configuration needed to get there).
   await assert.rejects(coreApiRequest('PATCH', `/orgs/${other}/members/${me}`, { body: { org_role: 'owner' }, actorSub: me }), (e) => e instanceof ServiceWriteRefused);
+});
+
+test('service token: invalid_scope with core:orgs.write retries once without it (alert, cached); other refusals do not', async () => {
+  const { log } = await import('../server/log.ts');
+  const file = path.join(tmp, 'scope.key');
+  fs.writeFileSync(file, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'pem', type: 'pkcs8' }));
+  const saved = { f: process.env.CORE_SERVICE_KEY_FILE, w: process.env.CORE_ORGS_WRITE };
+  const alerts: string[] = [];
+  const realError = log.error;
+  log.error = ((msg: string, fields?: Record<string, unknown>) => {
+    if (fields?.type === 'alert') alerts.push(String(fields.code));
+  }) as typeof log.error;
+  const s = { issuer: 'https://id.example.test', coreApi: 'https://id.example.test/v1' } as never;
+  const endpoint = async () => 'https://id.example.test/token';
+  try {
+    process.env.CORE_SERVICE_KEY_FILE = file;
+    process.env.CORE_ORGS_WRITE = '1';
+    // (a) the core stopped granting orgs.write: one retry without it, then the token is cached.
+    resetServiceKeyCache();
+    const scopes: string[] = [];
+    const stale = async (_u: string, body: URLSearchParams) => {
+      scopes.push(body.get('scope')!);
+      return scopes.length === 1 || body.get('scope')!.includes('core:orgs.write')
+        ? { status: 400, body: { error: 'invalid_scope' } }
+        : { status: 200, body: { access_token: 'tok-reads', expires_in: 300 } };
+    };
+    assert.equal(await serviceKeyToken(s, endpoint, stale), 'tok-reads');
+    assert.deepEqual(scopes, ['core:orgs.read core:members.read core:orgs.write', 'core:orgs.read core:members.read']);
+    assert.deepEqual(alerts, ['core_service_scope_dropped']);
+    assert.equal(await serviceKeyToken(s, endpoint, stale), 'tok-reads');
+    assert.equal(scopes.length, 2, 'cached like a normal token');
+    // The retry fails too: the old behaviour (refused), no third request.
+    resetServiceKeyCache();
+    alerts.length = 0;
+    let n = 0;
+    const allRefused = async () => (n++, { status: 400, body: { error: 'invalid_scope' } });
+    await assert.rejects(serviceKeyToken(s, endpoint, allRefused), /core service token refused \(400 invalid_scope\)/);
+    assert.equal(n, 2);
+    assert.deepEqual(alerts, ['core_service_scope_dropped', 'core_service_token_refused']);
+    // Other errors: no retry.
+    resetServiceKeyCache();
+    alerts.length = 0;
+    n = 0;
+    const other = async () => (n++, { status: 401, body: { error: 'invalid_client' } });
+    await assert.rejects(serviceKeyToken(s, endpoint, other), /refused \(401 invalid_client\)/);
+    assert.equal(n, 1);
+    assert.deepEqual(alerts, ['core_service_token_refused']);
+    // (b) invalid_scope without orgs.write in the request: refused as before, no retry.
+    delete process.env.CORE_ORGS_WRITE;
+    resetServiceKeyCache();
+    alerts.length = 0;
+    n = 0;
+    await assert.rejects(serviceKeyToken(s, endpoint, allRefused), /refused \(400 invalid_scope\)/);
+    assert.equal(n, 1);
+    assert.deepEqual(alerts, ['core_service_token_refused']);
+  } finally {
+    log.error = realError;
+    if (saved.f === undefined) delete process.env.CORE_SERVICE_KEY_FILE; else process.env.CORE_SERVICE_KEY_FILE = saved.f;
+    if (saved.w === undefined) delete process.env.CORE_ORGS_WRITE; else process.env.CORE_ORGS_WRITE = saved.w;
+    resetServiceKeyCache();
+  }
 });

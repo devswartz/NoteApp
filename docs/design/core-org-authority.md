@@ -207,7 +207,24 @@ for `POST /v1/orgs` without `owner_sub`, and for an `owner_sub` that is not the 
 alert `core_service_write_refused`, no `core_write_log` row. Reads (`GET`) are unaffected. Tests:
 `tests/core-org-authority-units.test.ts` (the guard) and `tests/core-org-writes.test.ts` (refused role, removal, invite
 and foreign-owner creates reach neither the core nor the log; the route's create passes the actor). **Temporary:**
-removed when native creates move to the ADR-081 native user token (target 2026-12-19).
+kept for as long as native creates and the import use the service token (see the 2026-12-13 note below; the former
+target of 2026-12-19 for removing it is withdrawn).
+
+**Update 2026-12-13 (service token, 2026-12-19 core change).**
+
+1. The core removes the `notivelo-web` `client_credentials` grant on **2026-12-19**. `CORE_SERVICE_AUTH=private_key_jwt`
+   is therefore required on every environment (prod and staging have it; it must be in the persistent env file, not
+   just the shell). The legacy `serviceToken` path (web client secret) is dead after that day and can be removed later.
+2. `core:orgs.write` **stays** on `notivelo-core` (it was dropped from the 12-19 change): team-workspace create and the
+   import still use the service token, so `CORE_ORGS_WRITE=1` stays required in core mode.
+3. The core now also supports **user-token create**: `POST /v1/orgs` with the web user's token (aud `<issuer>/v1`, scope
+   `core:orgs.manage`, client `notivelo-web`; `owner_sub` omitted or equal to the user; the app is auto-installed; core
+   contract §14.3). Planned for later, after the store release and the flip: web creates move to the user token; native
+   creates and the import keep the service token for now.
+4. Fallback: if the core answers the token request with `invalid_scope` (400) and `core:orgs.write` was asked for,
+   `serviceKeyToken` retries **once** without it, raises the alert `core_service_scope_dropped` and caches that token like
+   any other. Reads keep working; creates that need `orgs.write` then fail with the core's 403. If the retry fails too, or
+   for any other error, nothing changes: alert `core_service_token_refused`.
 
 ### Idempotency, versions, errors (`server/identity/coreWrites.ts`)
 
