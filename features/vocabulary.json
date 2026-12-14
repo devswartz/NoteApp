@@ -37,6 +37,7 @@
     { "id": "edit.click_end_of_text", "pattern": "I click at the end of the text {string}", "params": ["text on one line"], "doc": "One click just right of the last character of the line that contains this text; the caret goes there." },
     { "id": "edit.caret_line_start", "pattern": "I place the caret at the start of line {int} of the box containing {string}", "params": ["line number, 1-based", "text anywhere in the box"], "doc": "Click into the box, then keys (Mod+Home / arrows) to the start of that line. Empty lines count." },
     { "id": "edit.click_after_image", "pattern": "I click just after the image", "params": [], "doc": "One click right of the image's bottom-right corner, inside its box (the page has one image)." },
+    { "id": "edit.click_beside_image", "pattern": "I click in the empty space beside the image", "params": [], "doc": "One click (iPad: one tap) 120 px right of the image's right edge, level with its middle, inside its box (the page has one image): well past the 48 px next to the picture that still put the caret after it." },
     { "id": "edit.leave_boxes", "pattern": "I take the caret out of the text boxes", "params": [], "doc": "Press Escape until no box is in edit mode (then check it); the page stays open." },
     { "id": "edit.type", "pattern": "I type {string}", "params": ["text"], "doc": "Real key input (keyboard events / IME path), not setting a value." },
     { "id": "edit.press", "pattern": "I press {string}", "params": ["key"], "doc": "Mod = Ctrl on web/Windows/Android, Cmd on Mac/iPad." },

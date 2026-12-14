@@ -1,0 +1,20 @@
+@web @windows @mac @ipad
+Feature: Working around images on the page
+  Devon (2026-12-14): "the entire space beside an image is unusable". A picture is a block in
+  its box's text, so the blank space to its right belonged to that box and a click there only
+  put the caret after the picture. Design: docs/design/images.md (phase A). Phones stack the
+  boxes and place nothing by position, so these scenarios are not tagged @android.
+
+  Background:
+    Given I am signed in with sample data
+
+  @smoke @pending-mac
+  Scenario: A click in the space beside an image starts a new text box there
+    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
+    Given I open the page "Image page"
+    Then the page has 1 text box
+    When I click in the empty space beside the image
+    And I type "Beside the image"
+    Then the page has 2 text boxes
+    And the page has 1 image
+    And the box containing "Beside the image" has 1 line
