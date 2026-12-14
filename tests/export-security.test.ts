@@ -117,7 +117,7 @@ function pageDoc(pageId: string) {
 test('import removes unsafe links, images and file cards, and rewrites file URLs to fresh copies', async () => {
   const u = await app.signUp('Mallory');
   const { FILES_DIR } = await import('../server/config.ts');
-  const before = new Set(fs.readdirSync(FILES_DIR, { recursive: true }) as string[]);
+  const before = new Set((fs.readdirSync(FILES_DIR, { recursive: true }) as string[]).map((f) => f.split(path.sep).join('/')));
   const r = await importZip(u.token, await manifestZip());
   assert.equal(r.status, 200, r.buf.toString());
   const { workspaceId } = JSON.parse(r.buf.toString());
@@ -134,8 +134,14 @@ test('import removes unsafe links, images and file cards, and rewrites file URLs
   assert.ok(pageFile, 'the listed attachment is imported');
   assert.notEqual(pageFile.id, FILE_ID, 'attachments get fresh ids');
   assert.equal(pageFile.mime, 'image/png', 'the type comes from the extension, not the archive');
-  const added = (fs.readdirSync(FILES_DIR, { recursive: true }) as string[]).filter((f) => !before.has(f));
-  assert.deepEqual(added.sort(), files.map((f) => `${f.id}${f.ext}`).sort(), 'only fresh-id files are written');
+  // Bytes go to the content-addressed store (server/storage/files.ts): nothing named after an id is written.
+  const added = (fs.readdirSync(FILES_DIR, { recursive: true, withFileTypes: true }) as fs.Dirent[])
+    .filter((d) => d.isFile())
+    .map((d) => path.relative(FILES_DIR, path.join(d.parentPath, d.name)).split(path.sep).join('/'))
+    .filter((f) => !before.has(f));
+  const hashed = files as unknown as { sha256: string | null }[];
+  assert.ok(hashed.every((f) => f.sha256), 'imported files are in the store');
+  assert.deepEqual(added.sort(), [...new Set(hashed.map((f) => `notivelo/sha256/${f.sha256!.slice(0, 2)}/${f.sha256}`))].sort(), 'only content-addressed objects are written');
   assert.ok(!fs.existsSync(path.join(FILES_DIR, `${FILE_ID}.png`)), 'the archive’s file id is not used on disk');
   assert.ok(!fs.existsSync('/tmp/evil.png') || fs.readFileSync('/tmp/evil.png', 'utf8') !== 'zip-slip', 'no zip-slip');
   assert.ok(!fs.existsSync(path.join(FILES_DIR, '..', 'escape.png')), 'no zip-slip');

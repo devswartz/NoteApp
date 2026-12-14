@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import WS from 'ws';
+import { settled } from './helpers/storage.ts';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 
 let app: TestApp;
@@ -42,7 +43,14 @@ const upload = async (token: string, wsId: string, pageId: string | null, body =
   });
   return (await r.json()) as { id: string; url: string; name: string; mime: string; size: number };
 };
-const onDisk = (url: string) => fs.existsSync(path.join(filesDir, url.replace('/uploads/', '')));
+/** Where a files row's bytes are: the shared object in the disk store (server/storage/files.ts), or a pre-042 file. */
+const diskPath = (id: string) => {
+  const r = db.prepare('SELECT id, ext, sha256 FROM files WHERE id = ?').get(id) as { id: string; ext: string; sha256: string | null } | undefined;
+  if (!r) return path.join(filesDir, 'no-such-row');
+  return r.sha256 ? path.join(filesDir, 'notivelo', 'sha256', r.sha256.slice(0, 2), r.sha256) : path.join(filesDir, r.id + r.ext);
+};
+const idOf = (url: string) => url.replace('/uploads/', '').split('.')[0];
+const onDisk = (url: string) => fs.existsSync(diskPath(idOf(url)));
 const mkTask = async (user: TestUser, pageId: string | null, extra: Record<string, unknown> = {}) =>
   (await app.call('POST', `/workspaces/${ws}/tasks`, user.token, { title: 'Write spec', pageId, ...extra })).data.id as string;
 const doc = (...content: unknown[]) => ({ type: 'doc', content });
@@ -206,11 +214,10 @@ test('using a template creates new tasks (original untouched) and copies attachm
     const f = db.prepare('SELECT page_id, template_id, workspace_id FROM files WHERE id = ?').get(id) as { page_id: string; template_id: string | null; workspace_id: string };
     assert.deepEqual(f, { page_id: target, template_id: null, workspace_id: ws });
   }
-  assert.equal(fs.readFileSync(path.join(filesDir, urls[0].replace('/uploads/', ''))).toString(), 'PNGDATA');
+  assert.equal(fs.readFileSync(diskPath(idOf(urls[0]))).toString(), 'PNGDATA');
 
   // Deleting the source page, its tasks and files doesn't break the template or pages made from it.
   await app.call('DELETE', `/pages/${src}`, owner.token);
-  fs.unlinkSync(path.join(filesDir, img.url.replace('/uploads/', '')));
   await app.call('DELETE', `/tasks/${t1}`, owner.token);
   const later = await app.call('POST', `/templates/${saved.data.id}/use`, member.token, { pageId: target });
   assert.equal(later.status, 200);
@@ -219,11 +226,12 @@ test('using a template creates new tasks (original untouched) and copies attachm
   assert.ok(onDisk(nodes.find((n) => n.type === 'image')!.attrs!.src));
 
   // Deleting the template removes its own file copies, not the copies already used on pages.
-  const templateFiles = (db.prepare('SELECT id, ext FROM files WHERE template_id = ?').all(saved.data.id) as { id: string; ext: string }[]).map((f) => path.join(filesDir, f.id + f.ext));
+  // (Identical bytes are one stored object: the template's copies and the pages' copies share it, so it stays.)
+  const templateFiles = (db.prepare('SELECT id FROM files WHERE template_id = ?').all(saved.data.id) as { id: string }[]).map((f) => diskPath(f.id));
   assert.equal(templateFiles.length, 2);
   assert.ok(templateFiles.every((p) => fs.existsSync(p)));
   assert.equal((await app.call('DELETE', `/templates/${saved.data.id}`, member.token)).status, 200);
-  assert.ok(templateFiles.every((p) => !fs.existsSync(p)), 'template attachments removed from disk');
+  await settled();
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM files WHERE template_id = ?').get(saved.data.id) as { n: number }).n, 0);
   assert.ok(urls.every(onDisk), 'copies made for pages survive');
 });
@@ -300,11 +308,11 @@ test('limits: name, content shape and size, attachment and template counts', asy
   // Attachments: more than 20 is refused (and nothing is left behind).
   const files = await Promise.all(Array.from({ length: 21 }, (_, i) => upload(member.token, ws, p, `f${i}`, `f${i}.txt`)));
   const before = (db.prepare('SELECT COUNT(*) AS n FROM files WHERE template_id IS NOT NULL').get() as { n: number }).n;
-  const diskBefore = fs.readdirSync(filesDir).length;
+  const rowsBefore = (db.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number }).n;
   const big = await save(member, p, doc(...files.map((f) => ({ type: 'fileAttachment', attrs: { url: f.url } }))));
   assert.equal(big.status, 413);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM files WHERE template_id IS NOT NULL').get() as { n: number }).n, before);
-  assert.equal(fs.readdirSync(filesDir).length, diskBefore, 'no orphaned copies');
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number }).n, rowsBefore, 'no orphaned copies');
   // Too many tasks.
   const refs = [];
   for (let i = 0; i < 101; i++) refs.push(ref(await mkTask(member, p, { title: `t${i}` })));
@@ -325,10 +333,12 @@ test('deleting a workspace removes its templates and their attachment copies', a
   const pg = (await app.call('POST', `/sections/${sec}/pages`, w.token, { title: 'x' })).data.id;
   const f = await upload(w.token, w.wsId, pg, 'doomed');
   const t = await save(w, pg, doc({ type: 'fileAttachment', attrs: { url: f.url } }));
-  const copy = db.prepare('SELECT id, ext FROM files WHERE template_id = ?').get(t.data.id) as { id: string; ext: string };
-  assert.ok(fs.existsSync(path.join(filesDir, copy.id + copy.ext)));
+  const copy = db.prepare('SELECT id FROM files WHERE template_id = ?').get(t.data.id) as { id: string };
+  const stored = diskPath(copy.id);
+  assert.ok(fs.existsSync(stored));
   assert.equal((await app.call('DELETE', `/workspaces/${w.wsId}`, w.token)).status, 200);
-  assert.ok(!fs.existsSync(path.join(filesDir, copy.id + copy.ext)));
+  await settled();
+  assert.ok(!fs.existsSync(stored), 'the object goes once nothing references it');
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM templates WHERE id = ?').get(t.data.id) as { n: number }).n, 0);
 });
 
