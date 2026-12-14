@@ -62,7 +62,7 @@ jobs:
     name: xcode cloud ${{ inputs.command || (github.event_name == 'push' && 'list') || 'run' }}
     # Waiting on Xcode Cloud is idle time: a Linux runner (self-hosted when NV_RUNNER_LINUX is set, never for a pull request).
     runs-on: ${{ fromJSON(github.event_name != 'pull_request' && vars.NV_RUNNER_LINUX || '"ubuntu-latest"') }}
-    timeout-minutes: ${{ inputs.timeout_min && inputs.timeout_min + 15 || 150 }}
+    timeout-minutes: 240 # the script stops waiting at timeout_min (default 120)
     steps:
       - uses: actions/checkout@v4
         with:
