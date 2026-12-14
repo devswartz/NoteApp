@@ -97,13 +97,9 @@ public class StoreShots
         Step("page-kickoff", () => Snap("page-kickoff"));
         Step("page-brief", () => { OpenPage(0); Snap("page-brief"); });
         Step("share", () => { OpenPage(0); Invoke("page-share"); Find("share-dialog"); Settle(1500); Snap("share"); });
-        Step("page-structure", () => { OpenPage(1); Snap("page-structure"); });
-        Step("page-checklist", () => { OpenPage(2); Snap("page-checklist"); });
         Step("tasks-today", () => { Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-today"); Settle(1500); Snap("tasks-today"); });
         Step("tasks-upcoming", () => { Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-upcoming"); Settle(1500); Snap("tasks-upcoming"); });
         Step("tasks-my", () => { Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-my-tasks"); Settle(1500); Snap("tasks-my"); });
         Step("calendar", () => { Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-my-tasks"); Invoke("tasks-show-calendar"); Settle(1500); Snap("calendar"); Invoke("tasks-show-list"); });
-        Step("inbox", () => { Find("rail-notes")?.Click(); Settle(500); Invoke("rail-bell"); Find("inbox-popover"); Settle(1200); Snap("inbox"); });
-        Step("catchup", () => { Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup"); Settle(1500); Snap("catchup"); });
     }
 }
