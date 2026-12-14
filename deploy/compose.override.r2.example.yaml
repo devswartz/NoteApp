@@ -1,0 +1,24 @@
+# Optional: uploaded files in Cloudflare R2 (or any S3-compatible store) instead of the data volume.
+# docs/design/file-storage.md. Copy to /opt/noteapp/<env>/compose.override.yaml (docker compose reads it next to
+# compose.yaml automatically) once the two key files exist, then set STORAGE_PROVIDER and S3_* in that env's .env.
+#
+#   sudo install -d -m 0750 -o 1000 -g 1000 /opt/noteapp/<env>/secrets
+#   sudo install -m 0400 -o 1000 -g 1000 /dev/stdin /opt/noteapp/<env>/secrets/r2_access_key_id      # paste, Ctrl-D
+#   sudo install -m 0400 -o 1000 -g 1000 /dev/stdin /opt/noteapp/<env>/secrets/r2_secret_access_key  # paste, Ctrl-D
+#
+# The files are bind-mounted as they are on the host, so they must be readable by UID 1000 (the app user).
+# Without this override (or with STORAGE_PROVIDER unset/local) nothing changes: files stay on the data volume.
+services:
+  app:
+    secrets:
+      - r2_access_key_id
+      - r2_secret_access_key
+    environment:
+      S3_ACCESS_KEY_ID_FILE: /run/secrets/r2_access_key_id
+      S3_SECRET_ACCESS_KEY_FILE: /run/secrets/r2_secret_access_key
+
+secrets:
+  r2_access_key_id:
+    file: ./secrets/r2_access_key_id
+  r2_secret_access_key:
+    file: ./secrets/r2_secret_access_key
