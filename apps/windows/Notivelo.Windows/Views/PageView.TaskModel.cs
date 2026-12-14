@@ -44,7 +44,9 @@ internal sealed partial class PageView
     /// <summary>Paste a task clipboard at a spot of this page (Ctrl+V in a box).</summary>
     internal void PasteTaskClip(N.TaskClip clip, N.TaskPlace to, Action<IReadOnlyList<string>> linked) => TaskActions.Paste(Host, _source, clip, to, linked);
 
-    /// <summary>The menu of a task line: Cut, Copy, Copy link, Select, Break free, Promote, Make checklist item, Add subtask, Delete.</summary>
+    /// <summary>The menu of a task line: the Tasks tab's actions for its task (TaskBulkBar.Actions: Complete/Reopen, Due, Assign, Priority, Tags, Move…, Cut,
+    /// Copy, Copy link, Break free), then the line's own (Select, Promote, Make checklist item, Add subtask), then Delete. Devon: the line menu had only the
+    /// clipboard rows, not what the Tasks tab offers.</summary>
     internal void ShowTaskLineMenu(BoxTextView view, string taskId, FrameworkElement anchor, Point? local)
     {
         if (Host is null || PageId is not { } page) return;
@@ -52,19 +54,13 @@ internal sealed partial class PageView
         var editable = t is not null && t.Editable && !view.ReadOnly;
         var on = NoteTasks.Supported;
         var sub = t?.ParentId is not null;
-        var ids = new[] { taskId };
         var items = new List<MenuEntry>();
-        if (on)
-        {
-            if (editable) items.Add(new("Cut", "scissors", () => TaskClipboard.Clip(_source, N.TaskClipOp.Cut, ids, page), Hint: "Ctrl+X", Id: "task-menu-cut"));
-            items.Add(new("Copy", "copy", () => TaskClipboard.Clip(_source, N.TaskClipOp.Copy, ids, page), Hint: "Ctrl+C", Id: "task-menu-copy"));
-            items.Add(new("Copy link", "link-2", () =>
-            {
-                if (TaskClipboard.Clip(_source, N.TaskClipOp.Link, ids, page)) Host?.Toast("Link copied: paste it into a note");
-            }, Id: "task-menu-copy-link"));
-        }
+        // the shared rows, each opening its picker at the line's ⋯ (or the row, on a right-click), under it
+        var shared = TaskBulkBar.Actions(Host, _source, new TaskBulkSpec("task-menu", new[] { taskId }, false, 1, () => { }, () => { }, () => { }, page, editable), above: false);
+        foreach (var a in shared.Where(x => x.Key != "delete"))
+            items.Add(new(a.Label, a.Icon, () => a.Run(anchor), Hint: a.Hint, Id: "task-menu-" + a.Key));
+        if (items.Count > 0) items.Add(MenuEntry.Sep());
         items.Add(new("Select", "square-check-big", () => NoteTasks.Toggle(taskId, page), Hint: "Ctrl+click", Id: "task-menu-select"));
-        if (on && editable && t?.PageId is not null) items.Add(new("Break free from page", "link-2-off", () => TaskActions.Detach(Host, _source, ids), Id: "task-menu-break-free"));
         if (on && editable && sub) items.Add(new("Promote to a task", "arrow-up-left", () => TaskActions.Promote(Host, _source, taskId), Id: "task-menu-promote"));
         if (editable && sub)
             items.Add(new("Make checklist item", "list-checks", () =>
@@ -73,10 +69,10 @@ internal sealed partial class PageView
                 (ViewOfTask(taskId) ?? view).TaskCall(s => s.TaskToChecklistItem(taskId, done));
             }, Id: "task-menu-make-checklist"));
         if (editable && !sub) items.Add(new("Add subtask", "list-tree", () => (ViewOfTask(taskId) ?? view).AddSubtaskLine(taskId), Id: "task-menu-add-subtask"));
-        if (editable)
+        if (shared.FirstOrDefault(x => x.Key == "delete") is { } del)
         {
             items.Add(MenuEntry.Sep());
-            items.Add(new("Delete", "trash", () => TaskActions.Delete(Host, _source, ids), Danger: true, Id: "task-menu-delete"));
+            items.Add(new(del.Label, del.Icon, () => del.Run(anchor), Danger: true, Id: "task-menu-delete"));
         }
         if (local is { } p)
         {
@@ -114,7 +110,9 @@ internal sealed partial class PageView
         if ((ids.Count == 0 && !sticky) || PageId is not { } page) { host.Child = null; host.Visibility = Visibility.Collapsed; return; }
         host.Visibility = Visibility.Visible;
         var all = PageTaskIds();
-        var editable = ids.Select(i => _source.FindTask(i)).All(t => t is null || t.Editable);
+        // the Tasks tab's rule (TasksView.UpdateBulkBar): the bar acts when any picked task can be changed, the others are skipped and counted; with "All"
+        // the note's bar hid Complete … Delete as soon as one view-only task was picked (Devon: the note's bar lacked the Tasks tab's items)
+        var editable = ids.Count == 0 ? all.Any(i => _source.FindTask(i) is not { } t0 || t0.Editable) : ids.Any(i => _source.FindTask(i) is not { } t || t.Editable);
         // after an action the lines are let go; the Task menu's selection mode stays on until Done or Esc
         host.Child = TaskBulkBar.Build(Host, _source, B, new TaskBulkSpec("note-bulk", ids, sticky, all.Count, () => NoteTasks.SelectAll(PageTaskIds(), page),
             NoteTasks.AfterAction, NoteTasks.ClearPicks, page, editable));

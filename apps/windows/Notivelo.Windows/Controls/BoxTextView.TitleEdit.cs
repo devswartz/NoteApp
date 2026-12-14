@@ -1,3 +1,5 @@
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -20,41 +22,75 @@ internal sealed partial class BoxTextView
     private int _titleEditCaret;
     private TextBox? _titleBox;
 
-    /// <summary>A plain left press on a task line's title edits it in place. With Ctrl/Shift, or while lines are picked, the press goes on to the box
-    /// and the row (picking the line, as before).</summary>
-    private void HookTitleEdit(TextBlock title, string taskId, string text)
+    /// <summary>A press that began a title edit (or moved the caret in the open field): its release is the box's, so nothing after it takes the keyboard
+    /// back from the field.</summary>
+    private bool _titlePressing;
+
+    /// <summary>While a title is open the title's own release and tap stop at it (the row's pick and the page don't see them).</summary>
+    private void HookTitleEdit(TextBlock title, string taskId)
     {
-        title.PointerPressed += (_, e) =>
-        {
-            var pt = e.GetCurrentPoint(title);
-            if (!pt.Properties.IsLeftButtonPressed || ReadOnly || !Interactive) return;
-            if (Down(VirtualKey.Control) || Down(VirtualKey.Shift) || Down(VirtualKey.Menu)) return;
-            if (PageId is { } page && NoteTasks.PicksOn(page).Count > 0) return;
-            e.Handled = true;
-            BeginTitleEdit(taskId, text, TitleCaretAt(text, pt.Position.X - title.Padding.Left));
-        };
         title.Tapped += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
         title.PointerReleased += (_, e) => { if (_titleEditId == taskId) e.Handled = true; };
     }
 
-    /// <summary>The caret offset in <paramref name="text"/> nearest <paramref name="x"/> DIPs from its left edge, as the title draws it (16 px, the UI
-    /// font): each prefix measured, a surrogate pair kept whole.</summary>
-    private static int TitleCaretAt(string text, double x)
+    /// <summary>A plain left press on a task line's text side (the title, the row's padding round it, the gap after the circle) edits the title in place,
+    /// the caret where it was pressed or at the end when right of the text. Only presses that missed the title's text block used to reach the box, which
+    /// selected the whole line, and the unhandled release then let the page take the keyboard back from the field (Devon: one click must open the
+    /// title). The circle, the chips, ⋯ and the grip keep their own presses. With Ctrl/Shift/Alt, picks on the page or select mode, the press goes on as
+    /// before. True when it took the press.</summary>
+    private bool TitlePressAt(PointerRoutedEventArgs e, global::Windows.Foundation.Point p)
     {
-        if (x <= 0 || text.Length == 0) return 0;
-        var probe = new TextBlock { FontSize = 16, FontFamily = Ui.Font, TextWrapping = TextWrapping.NoWrap };
-        var best = 0;
-        var bestGap = double.MaxValue;
-        for (var i = 0; i <= text.Length; i++)
+        if (!Interactive || _r is null) return false;
+        if (Down(VirtualKey.Control) || Down(VirtualKey.Shift) || Down(VirtualKey.Menu)) return false;
+        if (PageId is { } page && (NoteTasks.PicksOn(page).Count > 0 || NoteTasks.SelectMode(page))) return false;
+        var box = _boxes.FirstOrDefault(b => !b.Hidden && b.Line.Kind == "taskRef" && p.Y >= b.Y && p.Y < b.Y + b.H);
+        if (box?.Line.TaskId is not { } taskId || !_taskRowEls.TryGetValue(taskId, out var row)) return false;
+        if (_source.FindTask(taskId) is not { Editable: true } t) return false;
+        var titleEl = row.Children.OfType<FrameworkElement>().FirstOrDefault(c => Grid.GetColumn(c) == 1);
+        if (titleEl is null || titleEl.ActualWidth <= 0 || titleEl.XamlRoot is null) return false;
+        var at = e.GetCurrentPoint(titleEl).Position;
+        // left of the gap after the circle, or right of the title (the chips' side): not the title
+        if (at.X < -8 || at.X > titleEl.ActualWidth + 4) return false;
+        e.Handled = true;
+        _titlePressing = true;
+        _root.CapturePointer(e.Pointer);
+        if (titleEl is TextBox open && ReferenceEquals(open, _titleBox))
         {
-            if (i > 0 && i < text.Length && char.IsLowSurrogate(text[i])) continue;
-            probe.Text = text[..i];
-            probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            var gap = Math.Abs(probe.DesiredSize.Width - x);
-            if (gap < bestGap) { bestGap = gap; best = i; }
-            else if (probe.DesiredSize.Width > x) break;
+            // the field is open already and the press missed it (above or below its text): the caret goes to the pressed spot in it
+            var c = TitleCaretAt(open.Text, open.ActualWidth, at.X - open.Padding.Left, at.Y - open.Padding.Top);
+            _titleEditCaret = c;
+            open.Focus(FocusState.Pointer);
+            open.Select(Math.Clamp(c, 0, open.Text.Length), 0);
+            return true;
         }
-        return best;
+        var pad = titleEl is TextBlock tbk ? tbk.Padding : new Thickness(0);
+        BeginTitleEdit(taskId, t.Title, TitleCaretAt(t.Title, titleEl.ActualWidth - pad.Left - pad.Right, at.X - pad.Left, at.Y - pad.Top));
+        return true;
+    }
+
+    /// <summary>The caret offset in <paramref name="text"/> at (<paramref name="x"/>, <paramref name="y"/>) DIPs from its top left, as the title draws it
+    /// (16 px Segoe UI on 24 px lines, wrapped at <paramref name="width"/>): DirectWrite's hit test, so a wrapped title's second line hits too and a press
+    /// right of a line puts the caret at that line's end.</summary>
+    private int TitleCaretAt(string text, double width, double x, double y)
+    {
+        if (text.Length == 0) return 0;
+        try
+        {
+            using var fmt = new CanvasTextFormat
+            {
+                FontFamily = "Segoe UI", FontSize = 16, WordWrapping = width > 0 ? CanvasWordWrapping.Wrap : CanvasWordWrapping.NoWrap,
+                LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = 24, LineSpacingBaseline = (float)Baseline(24, 16, false),
+            };
+            using var l = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, fmt, width > 0 ? (float)width : 100000f, 100000f);
+            var b = l.LayoutBounds;
+            var cy = Math.Clamp(y, 0, Math.Max(0, b.Height - 1));
+            l.HitTest((float)x, (float)cy, out CanvasTextLayoutRegion reg, out bool trailing);
+            var c = Math.Clamp(reg.CharacterIndex + (trailing ? Math.Max(1, reg.CharacterCount) : 0), 0, text.Length);
+            // never inside a surrogate pair
+            if (c > 0 && c < text.Length && char.IsLowSurrogate(text[c]) && char.IsHighSurrogate(text[c - 1])) c--;
+            return c;
+        }
+        catch (Exception ex) { Log("title caret", ex); return x <= 0 ? 0 : text.Length; }
     }
 
     private void BeginTitleEdit(string taskId, string text, int caret)
@@ -74,9 +110,11 @@ internal sealed partial class BoxTextView
         {
             Text = _titleEditText,
             FontSize = 16, FontFamily = Ui.Font, Foreground = fg,
-            Padding = new Thickness(0, 2, 0, 2), Margin = new Thickness(0), BorderThickness = new Thickness(0), MinHeight = 0, MinWidth = 0,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), TextWrapping = TextWrapping.NoWrap,
-            VerticalAlignment = VerticalAlignment.Top, AcceptsReturn = false, IsSpellCheckEnabled = false,
+            // centred in the row as the title's text block is, one line as tall as its 24 px line plus padding (16 px Segoe UI is 21.28 px
+            // high: 1.36 above and below, then the block's 2 px), wrapping as it wraps: the text stays where the title was drawn
+            Padding = new Thickness(0, 3.36, 0, 3.36), Margin = new Thickness(0), BorderThickness = new Thickness(0), MinHeight = 0, MinWidth = 0,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center, AcceptsReturn = false, IsSpellCheckEnabled = false,
         };
         // the focused look keeps the same (no accent underline, no fill): the text stays where the title was drawn
         foreach (var key in new[] { "TextControlBackgroundFocused", "TextControlBackgroundPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" })
@@ -102,7 +140,7 @@ internal sealed partial class BoxTextView
             var tries = 0;
             void Take()
             {
-                if (_titleBox != tb || _titleEditId != taskId) { Trace($"TEMP title take stale {taskId}"); return; }
+                if (_titleBox != tb || _titleEditId != taskId) return;
                 if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb)
                 {
                     tb.Select(Math.Clamp(_titleEditCaret, 0, tb.Text.Length), 0);
