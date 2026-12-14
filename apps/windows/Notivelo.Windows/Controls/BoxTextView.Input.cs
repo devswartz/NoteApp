@@ -90,7 +90,11 @@ internal sealed partial class BoxTextView
         AllowFocusOnInteraction = true;
         _root.Background = new SolidColorBrush(Colors.Transparent);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.IBeam);
-        GotFocus += (_, _) => OnGotFocus();
+        // GotFocus is routed: the task title field inside the box (a title edited in place) taking the keyboard bubbles its GotFocus up
+        // here, and the box then took the text services back from the field (its caret drawn on its first line), so the typed title
+        // never reached the field (BDD scenario "One click on a task's text puts the caret there", run 49132335762). The title field's
+        // focus is its own.
+        GotFocus += (_, e) => { if (_titleBox is null || !ReferenceEquals(e.OriginalSource, _titleBox)) OnGotFocus(); };
         LostFocus += (_, _) => OnLostFocus();
         _root.PointerPressed += OnPointerPressed;
         _root.PointerMoved += OnPointerMoved;
