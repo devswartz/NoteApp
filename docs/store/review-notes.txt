@@ -1,0 +1,14 @@
+Notivelo is a notes and tasks app: notebooks, sections and pages, with tasks that live inside notes. This version is a rebuilt, native app; the account and data are the same as before.
+
+Sign-in: use the demo account above. Depending on the server setting, the app shows either email and password fields, or a "Sign in with Notivelo account" button. If you see the button, tap it: it opens Notivelo's own account page (id.notiveloapp.com, same company, not a third-party login). If iOS asks to allow "notiveloapp.com" to sign in, choose Continue. Use the same email and password. There is no second factor or emailed code.
+
+The account already has a "Projects" notebook with sample pages and tasks.
+- Notes: open Projects > Planning > Kickoff meeting or Project brief.
+- Tasks: open Tasks (bottom bar on iPhone, sidebar on iPad and Mac) for Today and Upcoming.
+- Sharing: open Project brief and choose Share at the top of the page.
+- Account deletion: Settings > Profile > Delete account. It permanently deletes the account and its data, so please don't complete it on this demo account.
+
+On Mac the same features are in the sidebar and the menu bar.
+
+Privacy policy: https://app.notiveloapp.com/privacy
+Support: https://app.notiveloapp.com/support

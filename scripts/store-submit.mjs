@@ -22,6 +22,7 @@
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+
 const env = process.env;
 const DRY = process.argv.includes('--dry-run') || env.DRY_RUN === '1';
 const BASE = env.ASC_API_BASE || 'https://api.appstoreconnect.apple.com';
@@ -81,7 +82,8 @@ class ApiError extends Error {
 async function api(method, path, body) {
   const write = method !== 'GET';
   if (write && DRY) {
-    console.log(`  [dry run] would ${method} ${path} ${body ? JSON.stringify(body) : ''}`);
+    // Review details hold the demo account and contact: never print their bodies.
+    console.log(`  [dry run] would ${method} ${path} ${body && !/ReviewDetail/i.test(path) ? JSON.stringify(body) : ''}`);
     return { data: body?.data ? { id: 'dry-run', ...body.data } : null };
   }
   for (let attempt = 1; ; attempt++) {
@@ -161,6 +163,17 @@ async function waitForBuild(app) {
     await sleep(wait);
     wait = Math.min(Math.round(wait * 1.5), POLL_MAX_MS);
   }
+}
+
+async function buildNow(app) {
+  const builds = await all(
+    `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${encodeURIComponent(VERSION)}` +
+      `&filter[preReleaseVersion.platform]=${PLATFORM}&filter[expired]=false&fields[builds]=version,processingState,usesNonExemptEncryption&limit=50`,
+  );
+  builds.sort((a, b) => cmpVersion(b.attributes.version, a.attributes.version));
+  const b = builds[0];
+  console.log(`[dry run] ${NAME} ${VERSION}: ${b ? `build ${b.attributes.version}: ${b.attributes.processingState}` : 'no build uploaded yet'}`);
+  return b ?? { id: 'dry-run', attributes: { version: '(none yet)', processingState: 'NONE', usesNonExemptEncryption: false } };
 }
 
 async function versions(app) {
@@ -261,21 +274,60 @@ async function setWhatsNew(versionId, text, hasLive) {
   }
 }
 
-/** App Review needs the sign-in of the review account (docs/store/app-store-listing.md "Review account"). Reads it, prints
- *  only whether it is there (never the password), and stops before submitting when it is missing. */
-async function checkReviewDetail(versionId) {
-  let d = null;
+async function reviewDetailOf(versionId) {
+  if (!versionId || versionId === 'dry-run') return null;
   try {
-    d = (await api('GET', `/v1/appStoreVersions/${versionId}/appStoreReviewDetail`)).data;
+    return (await api('GET', `/v1/appStoreVersions/${versionId}/appStoreReviewDetail`)).data ?? null;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 404) throw e;
+    return null;
   }
-  if (DRY && versionId === 'dry-run') return;
-  if (!d) fail(`${NAME} ${VERSION} has no App Review information (sign-in, contact, notes). Fill it in App Store Connect (docs/store/app-store-listing.md "Review account"), then run Store submit again.`);
-  const a = d.attributes;
-  const signIn = !a.demoAccountRequired || (a.demoAccountName && a.demoAccountPassword);
-  console.log(`App Review information: sign-in ${a.demoAccountRequired ? (signIn ? 'set' : 'MISSING') : 'not required'}, contact ${a.contactEmail ? 'set' : 'missing'}, notes ${a.notes ? `${a.notes.length} characters` : 'none'}.`);
-  if (!signIn) fail(`${NAME} ${VERSION}: App Review needs the review account's sign-in, and it is missing. Enter it in App Store Connect (App Review Information), then run Store submit again.`);
+}
+
+const COPY = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail', 'demoAccountRequired', 'demoAccountName', 'demoAccountPassword'];
+const has = (v) => v !== null && v !== undefined && v !== '';
+
+/** App Review information: sets the notes (docs/store/review-notes.txt) and fills anything empty (contact, demo account)
+ *  from the previous live version's detail; creates the detail when the version has none. Logs only whether things are
+ *  set, never the values (the repo and its logs are public). Stops before submitting when the sign-in is missing.
+ *  `versionId` is null in a dry run with no editable version: then it reports from the previous live version. */
+async function reviewInformation(versionId, prevLive, notes) {
+  const cur = await reviewDetailOf(versionId);
+  const prev = prevLive ? await reviewDetailOf(prevLive.id) : null;
+  const a = { ...(cur?.attributes ?? {}) };
+  const patch = {};
+  // Fields that are empty on this version but present on the previous one are copied (API to API, never printed).
+  for (const k of COPY) {
+    if (!has(a[k]) && has(prev?.attributes?.[k]) && !(k === 'demoAccountRequired' && cur)) patch[k] = prev.attributes[k];
+  }
+  const notesChanged = a.notes !== notes;
+  if (notesChanged) patch.notes = notes;
+  Object.assign(a, patch);
+  if (!DRY && versionId) {
+    if (cur && Object.keys(patch).length) {
+      await api('PATCH', `/v1/appStoreReviewDetails/${cur.id}`, { data: { type: 'appStoreReviewDetails', id: cur.id, attributes: patch } });
+    } else if (!cur) {
+      await api('POST', '/v1/appStoreReviewDetails', {
+        data: { type: 'appStoreReviewDetails', attributes: { ...patch, notes }, relationships: { appStoreVersion: { data: { type: 'appStoreVersions', id: versionId } } } },
+      });
+    }
+  } else if (DRY) {
+    const what = cur ? (Object.keys(patch).length ? 'update' : 'leave unchanged') : 'create';
+    console.log(`  [dry run] would ${what} the App Review information of ${NAME} ${VERSION} (${Object.keys(patch).join(', ') || 'no changes'})${!cur && !prev ? ' (no previous detail to copy from)' : ''}`);
+  }
+  const signInRequired = a.demoAccountRequired === true;
+  const nameOk = has(a.demoAccountName);
+  const pwOk = has(a.demoAccountPassword);
+  const source = cur ? '' : prev ? ' (from the previous live version)' : ' (none found)';
+  console.log(`${NAME} App Review information${source}:`);
+  console.log(`  sign-in required ${signInRequired ? 'on' : 'off'}`);
+  console.log(`  demo account ${nameOk ? 'set' : 'MISSING'}`);
+  console.log(`  demo password ${pwOk ? 'set' : 'MISSING'}`);
+  console.log(`  contact ${has(a.contactEmail) && has(a.contactPhone) && has(a.contactFirstName) && has(a.contactLastName) ? 'set' : 'missing'}`);
+  console.log(`  notes ${notes.length} chars (${notesChanged ? 'updated' : 'unchanged'})`);
+  if (signInRequired && !(nameOk && pwOk)) {
+    fail(`${NAME} ${VERSION}: App Review needs the review account's sign-in, and it is missing. Enter it in App Store Connect (App Review Information), then run Store submit again.`);
+  }
 }
 
 async function submit(app, versionId) {
@@ -311,6 +363,8 @@ async function main() {
   if (!env.WHATS_NEW_FILE) fail('WHATS_NEW_FILE is not set.');
   const whatsNew = readFileSync(env.WHATS_NEW_FILE, 'utf8').trim();
   if (!whatsNew || whatsNew.length > 4000) fail(`What's New must be 1 to 4000 characters, got ${whatsNew.length}.`);
+  const notes = readFileSync(new URL('../docs/store/review-notes.txt', import.meta.url), 'utf8').replace(/s+$/, '');
+  if (!notes || notes.length > 4000) fail(`App Review notes must be 1 to 4000 characters, got ${notes.length}.`);
   if (DRY) console.log('Dry run: reading only.');
 
   const app = await findApp();
@@ -334,7 +388,8 @@ async function main() {
     fail(`${NAME} ${pending.attributes.versionString} is ${stateOf(pending)} (approved, not yet released). Left untouched: release or reject it in App Store Connect, then run Store submit again for v${VERSION}.`);
   }
 
-  const build = await waitForBuild(app);
+  // A dry run doesn't wait for the build (the release may not have uploaded it yet): it looks once and goes on.
+  const build = DRY ? await buildNow(app) : await waitForBuild(app);
 
   // Re-read: the review state may have changed while waiting for the build.
   list = await versions(app);
@@ -364,8 +419,10 @@ async function main() {
     fail(`Could not attach build ${build.attributes.version} to ${NAME} ${VERSION}: ${e.message}`);
   }
 
-  await setWhatsNew(versionId, whatsNew, live.length > 0);
-  await checkReviewDetail(versionId);
+  const prevLive = live.sort((a, b) => cmpVersion(b.attributes.versionString, a.attributes.versionString))[0];
+  if (versionId === 'dry-run') console.log(`[dry run] ${NAME} ${VERSION} doesn't exist yet: would set What's New (${whatsNew.length} characters) after creating it.`);
+  else await setWhatsNew(versionId, whatsNew, live.length > 0);
+  await reviewInformation(versionId === 'dry-run' ? null : versionId, prevLive, notes);
   await submit(app, versionId);
 }
 
