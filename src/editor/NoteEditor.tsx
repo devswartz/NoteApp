@@ -51,6 +51,7 @@ import { UndoTasks } from './undoTasks.ts';
 import { SlashCommand, SlashMenuView, slashHooks } from './SlashMenu.tsx';
 import { Callout, CodeBlock, FileAttachment, Image, Toggle, ToggleContent, ToggleSummary } from './blocks.tsx';
 import { ImageClickCaret } from './imageClick.ts';
+import { selectedPicture } from './pictureActions.ts';
 import { LinkEditorView, openLinkEditor } from './LinkEditor.tsx';
 import { PageLink, PageLinkMenuView } from './PageLink.tsx';
 import { MentionNode } from './collabMentions.ts';
@@ -621,6 +622,14 @@ function ImageBar({ editor }: { editor: Editor }) {
       return sel instanceof NodeSelection && sel.node.type.name === 'image' ? { pos: sel.from, alt: String(sel.node.attrs.alt ?? '') } : null;
     },
   });
+  // On a canvas page (images phase B): float the picture onto the page, or put a picture box's picture back in the text.
+  const picture = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      const p = selectedPicture(e);
+      return p ? { boxId: p.boxId, index: p.index, inPictureBox: p.inPictureBox } : null;
+    },
+  });
   const [value, setValue] = useState('');
   useEffect(() => setValue(image?.alt ?? ''), [image?.pos, image?.alt]);
   if (!image) return null;
@@ -651,6 +660,24 @@ function ImageBar({ editor }: { editor: Editor }) {
           }}
         />
       </label>
+      {picture && (
+        <button
+          type="button"
+          className="bm-btn bm-text"
+          title={picture.inPictureBox ? 'Put back in text' : 'Float on page'}
+          aria-label={picture.inPictureBox ? 'Put back in text' : 'Float on page'}
+          data-testid={picture.inPictureBox ? 'image-put-back' : 'image-float'}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const p = selectedPicture(editor);
+            if (!p) return;
+            if (p.inPictureBox) p.actions.putBack(p.boxId, p.index);
+            else p.actions.float(p.boxId, p.index);
+          }}
+        >
+          {picture.inPictureBox ? 'Put back in text' : 'Float on page'}
+        </button>
+      )}
     </div>
   );
 }

@@ -178,7 +178,8 @@ export function dropLine(view: EditorView, t: LineTarget): boolean {
 // ── The indicator ──────────────────────────────────────────────────────────────────────────
 let indicator: HTMLDivElement | null = null;
 
-function showIndicator(t: LineTarget) {
+/** Show the indicator at a place (also used for dragging a picture between box lines, pictureDrag.ts). */
+export function showIndicator(t: Pick<LineTarget, 'x' | 'y' | 'right' | 'hint'>) {
   if (!indicator) {
     indicator = document.createElement('div');
     indicator.className = 'line-drop-indicator';
