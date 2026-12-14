@@ -6,12 +6,9 @@ Feature: Editing around images and blank lines
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac @pending-web
+  @smoke @pending-mac
   Scenario: Typing right after an image adds text after it
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
-    Bug (web, found by the BDD web driver, run 49174308683): a click just right of the image selects the image, and the
-    typed text replaces it (the box ends with "Before the image" / "After the image" and no image). Enter there keeps
-    the image (the next scenario passes). Pending until the web editor puts a caret after the image instead.
     Given I open the page "Image page"
     When I click just after the image
     And I type "After the image"

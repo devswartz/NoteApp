@@ -50,6 +50,7 @@ import { SmartLists } from './smartLists.ts';
 import { UndoTasks } from './undoTasks.ts';
 import { SlashCommand, SlashMenuView, slashHooks } from './SlashMenu.tsx';
 import { Callout, CodeBlock, FileAttachment, Image, Toggle, ToggleContent, ToggleSummary } from './blocks.tsx';
+import { ImageClickCaret } from './imageClick.ts';
 import { LinkEditorView, openLinkEditor } from './LinkEditor.tsx';
 import { PageLink, PageLinkMenuView } from './PageLink.tsx';
 import { MentionNode } from './collabMentions.ts';
@@ -120,6 +121,7 @@ export function documentExtensions(pageId: string): Extensions {
     PlainTaskItem,
     TableKit.configure({ table: { resizable: true } }),
     Image,
+    ImageClickCaret, // a click beside a picture puts the caret after it, not on the picture (./imageClick.ts)
     CodeBlock,
     Callout,
     FileAttachment,
