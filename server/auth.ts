@@ -399,6 +399,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   req.user = auth.user;
   req.sid = auth.sid;
   req.identity = auth;
+  recordActivity(auth.user.id); // DAU for /api/admin/metrics: at most one write per user per UTC day (server/metrics/activity.ts)
   // Everything this request does runs as this user and sign-in: locked pages open only if this sign-in unlocked them.
   runAsViewer({ userId: auth.user.id, sid: auth.sid }, next);
 }

@@ -142,6 +142,10 @@ export const LIMITS = {
   catchupSeen: { capacity: 60, perMinute: 60 },
   catchupRead: { capacity: 30, perMinute: 30 },
   catchupFollow: { capacity: 30, perMinute: 30 },
+  // GET /api/admin/metrics (server/routes/metrics.ts; see takeMetrics): one nightly server-to-server pull, so tight.
+  // Every request counts, refused ones too: per IP, and server-wide (the queries scan whole tables).
+  metricsIp: { capacity: 10, perMinute: 1 },
+  metricsGlobal: { capacity: 30, perMinute: 2 },
 } satisfies Record<string, BucketSpec>;
 
 let clock: () => number = Date.now;
@@ -442,6 +446,14 @@ export function lockCheckPassed(userId: string) {
 export function takeLockReset(userId: string): number {
   if (process.env.RATE_LIMIT === 'off') return 0;
   return limiters.lockResetUser.take(userId);
+}
+
+/** Rate limit for GET /admin/metrics, before the token is checked. 0 if allowed, else seconds to wait. */
+export function takeMetrics(req: Request): number {
+  if (process.env.RATE_LIMIT === 'off') return 0;
+  const ip = limiters.metricsIp.take(clientIp(req).ip);
+  if (ip) return ip;
+  return limiters.metricsGlobal.take('all');
 }
 
 export function refuse(res: Response, wait: number) {
