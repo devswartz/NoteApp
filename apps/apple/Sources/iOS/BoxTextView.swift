@@ -687,6 +687,8 @@ final class BoxTextView: UIView, UITextInput {
         // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
         // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }
+        // And the blank band well right of a picture: the canvas's tap starts a new box there (ImageBeside, images phase A).
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, pictureBeside(point) != nil { return nil }
         // An iPad pointer (trackpad, mouse) over a drawn control (task circle, fold arrow, chip, checklist box, picture or file
         // card) isn't over text: it passes to the canvas, which shows the system pointer, not the text interaction's I-beam.
         if event?.type == .hover, isUserInteractionEnabled, !isHidden, overControl(point) { return nil }
