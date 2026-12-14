@@ -1,0 +1,83 @@
+# TEMPLATE for the private repository devswartz/apple-artifacts (copy to .github/workflows/nv-core.yml there).
+# Not a workflow of NoteApp (it lives under docs/, so GitHub never runs it here). docs/ci/apple-core-prebuilt.md.
+#
+# NoteApp's apple-core.yml (repository variable NV_APPLE_CORE_VIA=apple-artifacts) sends repository_dispatch `nv-core-build`
+# with {sha, key, repo}; this job on buildmac2014 builds the NotiveloCore package for that commit, runs its Swift tests and
+# uploads it to NoteApp's release `apple-core-prebuilt`, where NoteApp's job waits for it.
+#
+# Secrets of apple-artifacts:
+#   NOTEAPP_RELEASE_TOKEN  fine-grained token, repository devswartz/NoteApp only, Contents: Read and write
+#                          (checkout of a private NoteApp + release upload).
+# The runner (buildmac2014, labels self-hosted, macOS, notivelo-rust) needs: rustup for the runner user, node (notices), Xcode.
+name: NoteApp core
+on:
+  repository_dispatch:
+    types: [nv-core-build]
+
+concurrency:
+  group: nv-core-${{ github.event.client_payload.key }}
+  cancel-in-progress: false
+
+jobs:
+  core:
+    runs-on: [self-hosted, macOS, notivelo-rust]
+    timeout-minutes: 90
+    env:
+      SHA: ${{ github.event.client_payload.sha }}
+      KEY: ${{ github.event.client_payload.key }}
+      NOTEAPP: devswartz/NoteApp
+      GH_TOKEN: ${{ secrets.NOTEAPP_RELEASE_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the request
+        run: |
+          # Only NoteApp, only a 40-hex commit, only a key of the documented shape: the payload is data, never code.
+          [ "${{ github.event.client_payload.repo }}" = "$NOTEAPP" ] || { echo "::error::unexpected repo"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad sha"; exit 1; }
+          [[ "$KEY" =~ ^nvcore1-[0-9a-f]{20}$ ]] || { echo "::error::bad key"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          repository: devswartz/NoteApp
+          ref: ${{ github.event.client_payload.sha }}
+          token: ${{ secrets.NOTEAPP_RELEASE_TOKEN }}
+          fetch-depth: 0
+      - name: The commit is on a NoteApp branch (no code from forks or dangling commits)
+        run: |
+          git branch -r --contains "$SHA" | grep -q . || { echo "::error::$SHA is on no branch of NoteApp"; exit 1; }
+          [ "$(bash scripts/ci/apple-core-key.sh)" = "$KEY" ] || { echo "::error::key mismatch"; exit 1; }
+      - name: Published already?
+        id: pub
+        run: |
+          set +e; bash scripts/ci/apple-core-fetch.sh --check; rc=$?; set -e
+          case $rc in 0) echo "have=true" >> "$GITHUB_OUTPUT" ;; 3) echo "have=false" >> "$GITHUB_OUTPUT" ;; *) exit $rc ;; esac
+      - name: Toolchain and target dir
+        if: steps.pub.outputs.have != 'true'
+        run: |
+          . scripts/ci/apple-core.env
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+            --target aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+          cache="$RUNNER_WORKSPACE/../_nv-cache/apple-core-target"
+          mkdir -p "$cache" && rm -rf target && ln -s "$cache" target
+          xcodebuild -version
+      - name: Build and test
+        if: steps.pub.outputs.have != 'true'
+        run: |
+          bash crates/nv-core/build-xcframework.sh
+          (cd target/apple/NotiveloCore && NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus" swift test)
+      - name: Upload to NoteApp
+        if: steps.pub.outputs.have != 'true'
+        run: |
+          [ "$(bash scripts/ci/apple-core-key.sh)" = "$KEY" ] || { echo "::error::key changed during the build"; exit 1; }
+          out="$RUNNER_TEMP/core"; mkdir -p "$out"
+          rm -rf target/apple/NotiveloCore/.build target/apple/NotiveloCore/.swiftpm
+          tar -czf "$out/NotiveloCore-$KEY.tar.gz" -C target/apple NotiveloCore
+          (cd "$out" && shasum -a 256 "NotiveloCore-$KEY.tar.gz" > "NotiveloCore-$KEY.sha256")
+          gh release view apple-core-prebuilt -R "$NOTEAPP" >/dev/null 2>&1 ||
+            gh release create apple-core-prebuilt -R "$NOTEAPP" --prerelease --latest=false --title "Prebuilt Apple core (CI)" \
+              --notes "Prebuilt NotiveloCore packages for CI and Xcode Cloud (scripts/ci/apple-core-key.sh). Not a release of the app."
+          gh release upload apple-core-prebuilt -R "$NOTEAPP" "$out/NotiveloCore-$KEY.tar.gz" --clobber
+          gh release upload apple-core-prebuilt -R "$NOTEAPP" "$out/NotiveloCore-$KEY.sha256" --clobber
+          echo "Published NotiveloCore-$KEY" >> "$GITHUB_STEP_SUMMARY"

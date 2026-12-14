@@ -3,7 +3,7 @@ name: Apple core
 # crates/nv-core/build-xcframework.sh), built ONCE per key and published, so app builds (apple-native.yml, apple-checks.yml,
 # bdd.yml, apple-release.yml, Xcode Cloud's apps/apple/ci_scripts/ci_post_clone.sh) download it instead of compiling Rust.
 #
-# Key: scripts/ci/apple-core-key.sh, a hash of crates/, Cargo.*, the toolchain (scripts/ci/apple-core.env) and the notices inputs.
+# Key: scripts/ci/apple-core-key.sh, a hash of crates/, tests/corpus, Cargo.*, the toolchain (scripts/ci/apple-core.env), notices inputs.
 # Published as two assets of the GitHub release `apple-core-prebuilt` (a prerelease, never "latest", so the updaters' feed
 # releases/latest/download/latest.json is untouched): NotiveloCore-<key>.tar.gz and NotiveloCore-<key>.sha256. Downloaded with a
 # token through the GitHub API (scripts/ci/apple-core-fetch.sh), so it works the same once the repository is private.
