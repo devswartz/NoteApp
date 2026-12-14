@@ -9,6 +9,7 @@ import {
   expandByName,
   expandFilters,
   mergeByName,
+  pageGrantEdits,
   quickAddTarget,
   selectedWorkspaces,
   splitEditable,
@@ -77,6 +78,33 @@ test('rights: per task, by the role in the task’s own workspace', () => {
   const r = splitEditable(tasks, (ws) => roles[ws]);
   assert.deepEqual(r.editable.map((x) => x.id), ['1']);
   assert.deepEqual(r.skipped.map((x) => x.id), ['2', '3']);
+});
+
+test('rights: an editing page share lets a non-member change the tasks on that page (the note task bar)', () => {
+  // Someone editing a page through a page share, not a member of its workspace: the note's task bar uses the Tasks
+  // tab's shared actions, which must not skip these tasks as "view only".
+  type T = { id: string; workspaceId: string; pageId: string | null; parentId: string | null };
+  const tasks: T[] = [
+    { id: 'onShared', workspaceId: 'other', pageId: 'pShared', parentId: null },
+    { id: 'sub', workspaceId: 'other', pageId: null, parentId: 'onShared' },
+    { id: 'onViewShare', workspaceId: 'other', pageId: 'pView', parentId: null },
+    { id: 'elsewhere', workspaceId: 'other', pageId: 'pNotShared', parentId: null },
+    { id: 'loose', workspaceId: 'other', pageId: null, parentId: null },
+  ];
+  const byId = new Map(tasks.map((x) => [x.id, x]));
+  const shares: Record<string, boolean> = { pShared: true, pView: false };
+  const granted = (x: T) => pageGrantEdits(x, (p) => shares[p] === true, (id) => byId.get(id));
+  const r = splitEditable(tasks, () => undefined, granted);
+  assert.deepEqual(r.editable.map((x) => x.id), ['onShared', 'sub'], 'the shared page’s task and its subtask');
+  assert.deepEqual(r.skipped.map((x) => x.id), ['onViewShare', 'elsewhere', 'loose'], 'a view-only share grants nothing');
+  // Without the grant (the workspace role alone) every one of them was skipped: the regression this guards.
+  assert.equal(splitEditable(tasks, () => undefined).editable.length, 0);
+  // A viewer in the workspace who also has an editing share of the page may edit its tasks.
+  assert.deepEqual(splitEditable(tasks, () => 'viewer', granted).editable.map((x) => x.id), ['onShared', 'sub']);
+  // A cycle in parents doesn't hang.
+  const a: T = { id: 'a', workspaceId: 'w', pageId: null, parentId: 'b' };
+  const b: T = { id: 'b', workspaceId: 'w', pageId: null, parentId: 'a' };
+  assert.equal(pageGrantEdits(a, () => true, (id) => (id === 'a' ? a : b)), false);
 });
 
 test('quick-add target: the one selected workspace, else a choice among the selected ones (last used, default)', () => {

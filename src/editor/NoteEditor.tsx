@@ -53,6 +53,7 @@ import { Callout, CodeBlock, FileAttachment, Image, Toggle, ToggleContent, Toggl
 import { ImageClickCaret } from './imageClick.ts';
 import { selectedPicture } from './pictureActions.ts';
 import { LinkEditorView, openLinkEditor } from './LinkEditor.tsx';
+import { LinkClicks } from './linkClicks.ts';
 import { PageLink, PageLinkMenuView } from './PageLink.tsx';
 import { MentionNode } from './collabMentions.ts';
 import { collabExtensions, useCollab, usePresenceRole, type CollabSession, type PresenceUser, type SaveState, type SyncStatus } from './collab.ts';
@@ -132,6 +133,7 @@ export function documentExtensions(pageId: string): Extensions {
     TaskRef.configure({ pageId }),
     TaskLink, // "Copy link" chips (./TaskLink.tsx)
     PageLink.configure({ pageId }),
+    LinkClicks, // a click on a link opens it; Ctrl/Cmd+K or right-click > Edit link edits it (./linkClicks.ts)
     ...colorExtensions, // text colour + highlight, stored as palette names (./colors.ts)
     MentionNode, // @mentions (./collabMentions.ts); the server notifies newly mentioned people on save
     Markdown, // editor.getMarkdown(), and insertContent(md, { contentType: 'markdown' })

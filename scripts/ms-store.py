@@ -15,6 +15,8 @@ Actions:
                  for certification; http() refuses any /commit URL otherwise.
   commit         commits the pending PendingCommit draft as it is (packages already uploaded by prepare-draft, nothing is
                  uploaded again) and follows its status. This is how an approved draft is submitted.
+  delete-draft   deletes the pending draft named by SUBMISSION_ID, only if it is the app's pending PendingCommit draft
+                 (never a published or committed submission). Needed when a draft's upload URL has expired.
 
 Why the API must commit: the uploaded ZIP is only read when the API commits the submission. Until then Partner Center still
 shows the OLD packages, and pressing Submit there would submit the draft without the new packages.
@@ -23,6 +25,7 @@ Environment (from GitHub secrets, never printed): MS_STORE_TENANT_ID, MS_STORE_C
 MS_STORE_APP_ID (Store ID, falls back to 9P4N50QX0D51).
 Docs: docs/store/windows-store-updates.md.
 """
+import calendar
 import io
 import json
 import os
@@ -486,6 +489,40 @@ def check_versions(new_versions, published, draft):
               f" {'.'.join(map(str, lowest_new))}; the new packages still replace it")
 
 
+def sas_expiry(url):
+    """The 'se' (signed expiry) of a blob SAS URL as a UTC timestamp, or None. Only the date is ever printed."""
+    se = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("se")
+    if not se:
+        return None
+    try:
+        return calendar.timegm(time.strptime(se[0][:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+
+
+def pick_upload_url(token, base, sid, candidates):
+    """A draft reused days later can still carry the upload SAS URL it got when it was made, long expired (the blob store
+    then answers 403 'Signed expiry time ... must be after signed start time'). Use the first URL, of the update's answer,
+    a fresh read and the earlier read, that is still valid for 30 minutes."""
+    seen = []
+    for url in candidates + [None]:
+        if url is None:
+            url = get(token, f"{base}/submissions/{sid}").get("fileUploadUrl")
+        if not url or url in seen:
+            continue
+        seen.append(url)
+        mask(url)
+        exp = sas_expiry(url)
+        if exp is None or exp > time.time() + 1800:
+            return url
+        print(f"  upload URL #{len(seen)} expired at {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(exp))}; not used")
+    if not seen:
+        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
+    fail(f"every upload URL Partner Center gives for draft {sid} has expired. The draft itself is fine but cannot take"
+         " new files: delete it (Partner Center, or the API DELETE of the submission) and run prepare-draft again, which"
+         " clones the published submission into a new draft with a fresh upload URL")
+
+
 def cmd_prepare_draft(token):
     aid = app_id()
     flight_id = os.environ.get("FLIGHT_ID", "").strip()
@@ -555,7 +592,17 @@ def cmd_prepare_draft(token):
     upload_url = sub.get("fileUploadUrl")  # a draft made in the website may not carry it; fetched below if so
 
     new_names = {f.name for f in files}
-    pkgs = [p for p in (sub.get(pkg_key) or []) if p.get("fileName") not in new_names]
+    pkgs = []
+    for p in sub.get(pkg_key) or []:
+        if p.get("fileName") in new_names:
+            continue  # ours, from an earlier attempt on this draft: added again below
+        if p.get("fileStatus") == "PendingUpload" or not p.get("id"):
+            # Left by an earlier prepare-draft that was never committed: the file was never processed, so the entry has
+            # no id. Partner Center refuses an existing package without its id ("Existing Package ... should contain
+            # Id"), even as PendingDelete, and the new upload ZIP does not hold its file: drop it.
+            print(f"  dropping never-uploaded package {p.get('fileName')} ({p.get('fileStatus')}) from the draft")
+            continue
+        pkgs.append(p)
     if remove_old:
         for p in pkgs:
             p["fileStatus"] = "PendingDelete"
@@ -602,12 +649,7 @@ def cmd_prepare_draft(token):
         explain_api_error(e, f"updating draft submission {sub['id']}")
         sys.exit(1)
     print(f"Draft submission {sub['id']} updated")
-    upload_url = upload_url or updated.get("fileUploadUrl")
-    if not upload_url:
-        upload_url = get(token, f"{base}/submissions/{sub['id']}").get("fileUploadUrl")
-    if not upload_url:
-        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
-    mask(upload_url)
+    upload_url = pick_upload_url(token, base, sub["id"], [updated.get("fileUploadUrl"), upload_url])
 
     with tempfile.TemporaryDirectory() as tmp:
         zpath = pathlib.Path(tmp) / "upload.zip"
@@ -700,11 +742,46 @@ def cmd_commit(token):
     print("\nCOMMIT OK. The submission is in certification; follow it in Partner Center.")
 
 
+def cmd_delete_draft(token):
+    """Deletes the app's pending, never-committed draft, and only when SUBMISSION_ID names exactly that draft. Refuses a
+    submission that is not PendingCommit, is the last published one, or is not the pending one. App submissions only."""
+    aid = app_id()
+    sid = os.environ.get("SUBMISSION_ID", "").strip()
+    if not re.fullmatch(r"[0-9]+", sid):
+        fail("delete-draft needs SUBMISSION_ID: the numeric id of the pending draft to delete (see the status action)")
+    if os.environ.get("FLIGHT_ID", "").strip():
+        fail("delete-draft only deletes app submissions, not flight submissions")
+    app = read_app(token, aid)
+    pending, published = app.get("pendingApplicationSubmission"), app.get("lastPublishedApplicationSubmission")
+    if published and str(published.get("id")) == sid:
+        fail(f"submission {sid} is the last PUBLISHED submission; it is never deleted")
+    if not pending or str(pending.get("id")) != sid:
+        fail(f"submission {sid} is not the app's pending draft (pending: {pending.get('id') if pending else 'none'})")
+    sub = get(token, f"/applications/{aid}/submissions/{sid}")
+    summarize_submission(sub, "draft to delete")
+    if str(sub.get("id")) != sid:
+        fail(f"the API answered with submission {sub.get('id')}, not {sid}; nothing deleted")
+    if sub.get("status") != "PendingCommit":
+        fail(f"submission {sid} has status {sub.get('status')}; only a never-committed PendingCommit draft is deleted")
+    try:
+        http("DELETE", API + f"/applications/{aid}/submissions/{sid}", token)
+    except ApiError as e:
+        explain_api_error(e, f"deleting draft submission {sid}")
+        sys.exit(1)
+    after = read_app(token, aid).get("pendingApplicationSubmission")
+    print(f"\nDraft submission {sid} deleted. Pending submission now: {after.get('id') if after else '(none)'}")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as s:
+            s.write(f"### Microsoft Store: draft submission {sid} deleted\n")
+    print("DELETE-DRAFT OK")
+
+
 def main():
     action = (sys.argv[1] if len(sys.argv) > 1 else "status").strip()
     sys.stdout.reconfigure(line_buffering=True)  # CI stdout is a pipe: without this the log's timestamps are wrong
     cmds = {"status": cmd_status, "list-flights": cmd_list_flights, "prepare-draft": cmd_prepare_draft,
-            "commit": cmd_commit}
+            "commit": cmd_commit, "delete-draft": cmd_delete_draft}
     if action not in cmds:
         fail(f"unknown action {action!r}; use one of {sorted(cmds)}")
     print(f"Microsoft Store API: action={action}")

@@ -2,6 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.89
+
+### Changed
+- Notes: one click puts the caret in a task's title; the task bar in a note offers the same actions as the Tasks tab's; a plain click opens a link.
+- Sidebar: subsections show once, in the section tree, not again in the section's page list.
+- Server: GET /api/admin/metrics, aggregate usage figures for the admin app (off unless METRICS_API=on).
+
+### Fixed
+- Someone editing a page shared with them, without being a member of its workspace, can use the task bar on that page's tasks.
+
 ## v1.5.88
 
 ### Changed

@@ -173,7 +173,12 @@ export const TaskRef = Node.create<TaskRefOptions>({
         const el = event.target as HTMLElement | null;
         if (!el || event.type === 'dragstart') return false;
         if (el.closest('.popover')) return true;
-        return !!el.closest('.task-ref-inner') && !!el.closest('input, textarea, button, a');
+        const row = el.closest('.task-ref-inner');
+        if (!row) return false;
+        // A plain press anywhere on the task's row (beside or under its title) is the row's own (TaskRefView puts the
+        // caret in the title): the editor must not make it a node selection. The grip still drags the line.
+        if (event.type === 'mousedown' && isPlainPress(event as MouseEvent) && !el.closest('.drag-handle') && row.querySelector(':scope > .task-ref-title')) return true;
+        return !!el.closest('input, textarea, button, a');
       },
     });
   },
@@ -309,6 +314,59 @@ const TaskChildrenKeys = Extension.create({
     };
   },
 });
+
+/** A left press without modifiers (a Ctrl/Cmd or Shift press on a task line keeps its own meaning). */
+const isPlainPress = (e: MouseEvent) => e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey;
+
+type CaretApi = {
+  caretPositionFromPoint?: (x: number, y: number) => { offsetNode: unknown; offset: number } | null;
+  caretRangeFromPoint?: (x: number, y: number) => Range | null;
+};
+
+/**
+ * The caret offset in a textarea's text for a press at (x, y), which may be outside the textarea: right of it is the
+ * end; otherwise the point is brought inside its text box and measured on a copy of the text laid out the same way.
+ */
+function caretOffsetAt(ta: HTMLTextAreaElement, x: number, y: number): number {
+  const len = ta.value.length;
+  const r = ta.getBoundingClientRect();
+  if (!len || x >= r.right) return len;
+  const cs = getComputedStyle(ta);
+  const px = (v: string) => parseFloat(v) || 0;
+  const left = r.left + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+  const right = r.right - px(cs.borderRightWidth) - px(cs.paddingRight);
+  const top = r.top + px(cs.borderTopWidth) + px(cs.paddingTop);
+  const bottom = r.bottom - px(cs.borderBottomWidth) - px(cs.paddingBottom);
+  const cx = Math.min(Math.max(x, left + 1), right - 1);
+  const cy = Math.min(Math.max(y, top + 1), bottom - 1);
+  const mirror = document.createElement('div');
+  const copied = [
+    'boxSizing', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'letterSpacing', 'wordSpacing', 'lineHeight',
+    'textTransform', 'textIndent', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
+  ] as const;
+  for (const k of copied) mirror.style[k] = cs[k];
+  Object.assign(mirror.style, {
+    position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+    margin: '0', borderStyle: 'solid', borderColor: 'transparent', overflow: 'hidden', opacity: '0', zIndex: '2147483647',
+  });
+  const text = document.createTextNode(ta.value);
+  mirror.appendChild(text);
+  document.body.appendChild(mirror);
+  let at: number | undefined;
+  try {
+    const d = document as unknown as CaretApi;
+    const p = d.caretPositionFromPoint?.(cx, cy);
+    if (p && p.offsetNode === text) at = p.offset;
+    else {
+      const rg = d.caretRangeFromPoint?.(cx, cy);
+      if (rg && rg.startContainer === text) at = rg.startOffset;
+    }
+  } finally {
+    mirror.remove();
+  }
+  return Math.min(at ?? (x <= left ? 0 : len), len);
+}
 
 function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   const id = node.attrs.taskId as string;
@@ -539,6 +597,18 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
         className="task-ref-inner"
         role="group"
         aria-label={`Task: ${task.title || 'untitled'}${done ? ', done' : ''}${cut ? ', cut' : ''}${picked ? ', selected' : ''}`}
+        onMouseDown={(e) => {
+          // A plain press on the row beside, above or under the title (its gutter, the gaps, the strip below a short
+          // title): the caret goes in the title at that point, in one click. Controls keep their own presses.
+          const el = e.target as HTMLElement;
+          const ta = inputRef.current;
+          if (!ta || !editable || selectMode || !isPlainPress(e.nativeEvent) || el === ta) return;
+          if (el.closest('.task-check, button, a, input, textarea, select, .drag-handle, .task-ref-meta, .popover, .task-ref-pick')) return;
+          e.preventDefault();
+          const at = caretOffsetAt(ta, e.clientX, e.clientY);
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(at, at);
+        }}
         onPointerDownCapture={(e) => {
           // Ctrl/Cmd or Shift on the tick box selects instead of completing; dragging from there selects the lines passed over.
           const el = e.target as HTMLElement;

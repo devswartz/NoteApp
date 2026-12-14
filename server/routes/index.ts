@@ -36,6 +36,7 @@ import { webhookRoutes } from './webhooks.ts';
 import { taskApiRoutes } from '../taskApi.ts';
 
 import { adminRoutes } from './admin.ts';
+import { metricsRoutes } from './metrics.ts';
 import { exportRoutes } from './export.ts';
 import { oneNoteGate, oneNoteRoutes, publicOneNoteRoutes } from './onenote.ts';
 
@@ -49,6 +50,7 @@ api.use((req, res, next) => (req.path === '/uploads' || req.path === '/workspace
 // No token needed.
 api.use(healthRoutes);
 api.use(clientErrorRoutes); // POST /client-errors: browser error reports, logged only
+api.use(metricsRoutes); // GET /admin/metrics: core service token only, never a user (server/routes/metrics.ts); before requireAuth and adminRoutes
 api.use(authRateLimit); // 429 + Retry-After on login/sign-up/refresh/invite endpoints
 api.use(publicAuthRoutes);
 api.use(oidcRoutes); // Universal Core sign-in (BFF), back-channel logout, native linking, core webhooks: 404 unless AUTH_MODE enables OIDC (server/identity/)

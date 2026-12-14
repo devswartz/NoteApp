@@ -6,6 +6,7 @@ import { PORT, VERSION, DATA_DIR, SEED_DEMO, IS_PROD, PUBLIC_URL } from './confi
 import { seedDemoIfEmpty } from './demo.ts';
 import { runDataMigrations } from './dataMigrations.ts';
 import { pruneRefreshTokens } from './auth.ts';
+import { pruneActivity } from './metrics/activity.ts';
 import { pruneOAuth } from './oauth/store.ts';
 import { pruneClients } from './oauth/clients.ts';
 import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification.ts';
@@ -81,6 +82,11 @@ const housekeeping = async () => {
     await pruneCatchUp();
   } catch (e) {
     console.error('catch up cleanup crashed', e);
+  }
+  try {
+    await pruneActivity();
+  } catch (e) {
+    console.error('activity days cleanup crashed', e);
   }
   try {
     await pruneUnverifiedAccounts();

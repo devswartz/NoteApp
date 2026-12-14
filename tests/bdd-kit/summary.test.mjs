@@ -94,7 +94,7 @@ test('summary: failed, flaky, pending and known gap per platform; failures make 
   // Android: the reporter dropped the messages; the tags say known gap for the first, pending for the second.
   assert.deepEqual([android.pending, android.knownGap, android.na], [1, 1, 9]);
   assert.equal(exitCode, 1);
-  assert.match(markdown, /^## BDD: 31 scenarios, release v9\.9\.9 \(web a1b2c3d, native e4f5a6b\)\n/);
+  assert.match(markdown, /^## BDD: 32 scenarios, release v9\.9\.9 \(web a1b2c3d, native e4f5a6b\)\n/);
   assert.match(markdown, /\| web \| 1 \| 1 \| 0 \| 2 \| 0 \| 0 \| 13s \|/);
   assert.match(markdown, /\| windows \| 0 \| 0 \| 1 \| 1 \| 1 \| 0 \| 1m 01s \|/);
   assert.match(markdown, /### Failed\n- web · Tasks on a page › Ticking a task does not scroll the page — tasks\.spec\.ts/);
@@ -114,9 +114,9 @@ test('summary: everything pending is green (exit 0)', () => {
   const { exitCode, markdown, results } = summarize(out, { platforms: 'all', featuresDir: FEATURES });
   assert.equal(exitCode, 0, markdown);
   const mac = results.find((r) => r.platform === 'mac');
-  assert.deepEqual([mac.passed, mac.failed, mac.pending, mac.knownGap, mac.na], [0, 0, 31, 0, 0]);
+  assert.deepEqual([mac.passed, mac.failed, mac.pending, mac.knownGap, mac.na], [0, 0, 32, 0, 0]);
   const android = results.find((r) => r.platform === 'android');
-  assert.deepEqual([android.pending, android.knownGap, android.na], [20, 2, 9]);
+  assert.deepEqual([android.pending, android.knownGap, android.na], [21, 2, 9]);
   // A reason shared by many scenarios is one line with the count.
   assert.match(markdown, /- mac · \d+ scenarios — pending: driver not wired yet/);
 });
