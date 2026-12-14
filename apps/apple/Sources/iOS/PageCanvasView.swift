@@ -1893,6 +1893,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if g === singleTap, let box = editing, box.checkbox(at: g.location(in: box)) != nil { return true }
         // So is a link in it (BoxTextView's hitTest passes them through too): the link bubble.
         if g === singleTap, !InkTool.shared.inking, let box = editing, box.linkTarget(at: g.location(in: box)) != nil { return true }
+        // So is the blank band well right of a picture in it (BoxTextView's hitTest passes it through too): a new box there.
+        if g === singleTap, !InkTool.shared.inking, let box = editing, box.pictureBeside(g.location(in: box)) != nil { return true }
         if g === singleTap || g === doubleTap, let box = editing, box.bounds.contains(g.location(in: box)) { return false }
         // A double tap on an image opens it (the box's own recognizer); it doesn't zoom the page.
         if g === doubleTap, let hit = box(at: g.location(in: surface)), hit.mediaItem(at: g.location(in: hit))?.kind == .image { return false }
