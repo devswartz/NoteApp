@@ -67,8 +67,27 @@ up to 20 minutes after each publish for the server to report the new build
 (`/api/health` → `version`) and fails the run if it doesn't. If it fails, check
 `systemctl list-timers 'noteapp-update@*'` and `journalctl -u noteapp-update@prod`.
 
-`docker compose up -d` only recreates the container when the pulled image is
-new, so an idle timer run does nothing.
+`docker compose up -d` recreates the container when the pulled image is new **or** the
+config changed (`compose.yaml`, the override file, or `.env`). An idle run with neither
+change does nothing.
+
+**Editing config on a box with the timer running.** Every timer run is a `docker compose up -d`,
+so saving `.env`, `compose.yaml` or `compose.override.yaml` recreates the container within
+about a minute, whether or not the image changed. Plan for that:
+
+- Write the file atomically: write the new content to a temp file in the same directory
+  (for example `.env.new`, keeping mode 600 for `.env`), then `mv` it over the old file.
+  `mv` within one directory is an atomic rename, so a run never reads a half-written file.
+  An in-place edit (for example `sudoedit` writing straight to `.env`) can be read half-written
+  by a run that starts during the save.
+- For multi-step changes, such as a storage migration, stop the timer first so no run
+  recreates the container between steps, then start it again when done:
+
+  ```sh
+  sudo systemctl stop noteapp-update@<env>.timer     # e.g. staging or prod
+  # ... edit .env / override files, run the migration steps ...
+  sudo systemctl start noteapp-update@<env>.timer
+  ```
 
 **Interval.** The timer runs every minute (since 2026-12-07; it was 5 minutes), so a release
 (`docs/RELEASING.md`) is live about a minute after the Release workflow moves `:prod`. An idle

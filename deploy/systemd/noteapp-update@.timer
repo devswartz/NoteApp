@@ -1,5 +1,7 @@
 # Runs noteapp-update@<env>.service every minute (was 5: a release reaches prod about 4 minutes sooner).
-# An idle run is one registry manifest check (`docker compose pull --quiet`); `up -d` only restarts on a new image.
+# An idle run is one registry manifest check (`docker compose pull --quiet`). `up -d` recreates the
+# container when the pulled image OR the config (compose/override files, .env) changed, so saving
+# one of those files is applied within about a minute. See deploy/README.md, Auto-update.
 #   systemctl enable --now noteapp-update@staging.timer
 [Unit]
 Description=Update NoteApp (%i) every minute

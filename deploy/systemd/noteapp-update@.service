@@ -10,7 +10,10 @@ Requires=docker.service
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/noteapp/%i
-# `up -d` only recreates the container when the pulled image changed.
+# Every run pulls, then `up -d` recreates the container if the pulled image OR
+# the resolved config changed (compose file, override file, or .env). So an edit
+# to any of those is applied within about a minute (the timer interval), not only
+# on a new release.
 ExecStart=/usr/bin/docker compose pull --quiet
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
 # Drop dangling (superseded) images older than a week.
