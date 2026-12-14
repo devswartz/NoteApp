@@ -1,20 +1,17 @@
 // The note's bulk bar (docs/design/task-model.md §5): what to do with the task lines picked in this page
-// (./noteTaskSelection.ts). Floats at the bottom centre on desktop, sits at the bottom edge on a phone. Every action is one
-// request with one Undo: Complete/Reopen, Due, Assign, Priority, Move to page…, Cut, Copy, Delete (to Trash), and in ⋯
-// Copy link and Break free from page. Keys while lines are picked: Esc clears, Delete/Backspace deletes, Ctrl/Cmd+X/C
+// (./noteTaskSelection.ts). Floats at the bottom centre on desktop, sits at the bottom edge on a phone. Its actions are the
+// Tasks list's bar's (src/pages/tasks/BulkActions.tsx: same items, order and labels). Keys while lines are picked: Esc clears, Delete/Backspace deletes, Ctrl/Cmd+X/C
 // cut and copy them, Ctrl/Cmd+Shift+A picks every task line in the box you're in (again: the whole page).
 // In selection mode from the Task menu's "Select tasks" the bar shows with nothing picked yet ("Tap tasks to select"),
 // and Done (or Esc) ends the mode.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, CheckCircle2, Copy, Flag, FolderInput, Link2, Link2Off, MoreHorizontal, RotateCcw, Scissors, Trash2, UserRound, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useStore } from '../store.ts';
-import { bulkDelete, bulkUpdate, lookupTask } from '../store/tasks.ts';
-import { copyTaskLinks, copyTasks, cutTasks } from '../store/taskClipboard.ts';
-import { detachTasks } from '../store/taskPlacement.ts';
-import { openPlaceDialog } from '../components/TaskPlaceDialog.tsx';
-import { AssigneeMenu, DueMenu, PriorityMenu } from '../components/TaskControls.tsx';
-import { Dropdown, MenuItem, MOD, keyLabel, useIsMobile } from '../components/ui.tsx';
+import { bulkDelete } from '../store/tasks.ts';
+import { copyTasks, cutTasks } from '../store/taskClipboard.ts';
+import { useIsMobile } from '../components/ui.tsx';
+import { BulkActions } from '../pages/tasks/BulkActions.tsx';
 import { noteSelection, useNoteSelection } from './noteTaskSelection.ts';
 import '../styles/tasks.css'; // .bulk-bar
 
@@ -90,11 +87,9 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
       </div>,
       document.body,
     );
-  const allDone = list.every((id) => lookupTask(id)?.status === 'done');
   const clear = () => noteSelection.clear();
   // After an action the lines are let go; "Select tasks" mode stays on for the next pick (Done or Esc ends it).
-  const after = (fn: () => void) => () => {
-    fn();
+  const after = () => {
     if (sticky) noteSelection.set(pageId, []);
     else clear();
   };
@@ -109,76 +104,7 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
           </button>
         )}
       </span>
-      {canEdit && (
-        <>
-          <button className="btn-ghost btn-sm" onClick={after(() => void bulkUpdate(list, { status: allDone ? 'open' : 'done' }, allDone ? 'Reopened' : 'Completed'))}>
-            {allDone ? <RotateCcw size={15} /> : <CheckCircle2 size={15} />} <span className="bulk-label">{allDone ? 'Reopen' : 'Complete'}</span>
-          </button>
-          <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><CalendarDays size={15} /> <span className="bulk-label">Due</span></>} title="Due date" placement="top-start">
-            <DueMenu value={null} onChange={(dueDate) => void bulkUpdate(list, { dueDate }, 'Rescheduled')} />
-          </Dropdown>
-          <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><UserRound size={15} /> <span className="bulk-label">Assign</span></>} title="Assign" placement="top-start">
-            <AssigneeMenu value={null} onChange={(assigneeId) => void bulkUpdate(list, { assigneeId }, 'Reassigned')} />
-          </Dropdown>
-          {!isMobile && (
-            <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><Flag size={15} /> <span className="bulk-label">Priority</span></>} title="Priority" placement="top-start">
-              <PriorityMenu value={4} onChange={(priority) => void bulkUpdate(list, { priority }, 'Priority set')} />
-            </Dropdown>
-          )}
-          <button className="btn-ghost btn-sm" title="Move to another page" onClick={after(() => openPlaceDialog(list, 'page'))}>
-            <FolderInput size={15} /> <span className="bulk-label">Move…</span>
-          </button>
-          {!isMobile && (
-            <button className="btn-ghost btn-sm" title={`Cut (${keyLabel(MOD, 'X')}): they stay faded until you paste`} onClick={after(() => cutTasks(list))}>
-              <Scissors size={15} /> <span className="bulk-label">Cut</span>
-            </button>
-          )}
-        </>
-      )}
-      {!isMobile && (
-        <button className="btn-ghost btn-sm" title={`Copy (${keyLabel(MOD, 'C')}): pasting makes copies`} onClick={after(() => copyTasks(list))}>
-          <Copy size={15} /> <span className="bulk-label">Copy</span>
-        </button>
-      )}
-      <Dropdown buttonClass={`btn-ghost btn-sm bulk-more ${isMobile ? '' : 'icon-btn'}`} trigger={<><MoreHorizontal size={16} />{isMobile && <span className="bulk-label">More</span>}</>} title="More" placement="top-start">
-        <div className="menu" role="menu" aria-label="More actions">
-          {isMobile &&
-            canEdit &&
-            ([1, 2, 3, 4] as const).map((pr) => (
-              <MenuItem key={pr} icon={<Flag size={15} />} onSelect={after(() => void bulkUpdate(list, { priority: pr }, 'Priority set'))}>
-                {pr === 4 ? 'No priority' : `Priority ${pr}`}
-              </MenuItem>
-            ))}
-          {isMobile && canEdit && (
-            <MenuItem icon={<Scissors size={15} />} onSelect={after(() => cutTasks(list))}>
-              Cut
-            </MenuItem>
-          )}
-          {isMobile && (
-            <MenuItem icon={<Copy size={15} />} onSelect={after(() => copyTasks(list))}>
-              Copy
-            </MenuItem>
-          )}
-          <MenuItem icon={<Link2 size={15} />} onSelect={after(() => copyTaskLinks(list))}>
-            Copy link{list.length === 1 ? '' : 's'}
-          </MenuItem>
-          {canEdit && (
-            <MenuItem icon={<Link2Off size={15} />} onSelect={after(() => void detachTasks(list))}>
-              Break free from page
-            </MenuItem>
-          )}
-          {isMobile && canEdit && (
-            <MenuItem icon={<Trash2 size={15} />} danger onSelect={after(() => void bulkDelete(list))}>
-              Delete
-            </MenuItem>
-          )}
-        </div>
-      </Dropdown>
-      {canEdit && !isMobile && (
-        <button className="btn-ghost btn-sm danger" title="Move to Trash (Delete)" onClick={after(() => void bulkDelete(list))}>
-          <Trash2 size={15} /> <span className="bulk-label">Delete</span>
-        </button>
-      )}
+      <BulkActions list={list} canEdit={canEdit} done={after} letGo={after} keyHints={false} />
       {sticky ? (
         <button type="button" className="btn btn-primary btn-sm note-bulk-done" title="End selecting (Esc)" onClick={clear}>
           Done

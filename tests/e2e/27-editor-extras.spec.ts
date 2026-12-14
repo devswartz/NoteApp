@@ -82,10 +82,14 @@ test('the link editor edits the link text: change it, edit only the text, insert
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(link).toHaveText('our site');
 
-  // Inside an existing link, change only the text.
+  // A click on a link opens it (a new tab; the system browser in the apps).
+  const opened = context.waitForEvent('page');
   await link.click();
-  await page.keyboard.press('ControlOrMeta+k');
-  await expect(address).toBeFocused();
+  await (await opened).close();
+  // Right-click > Edit link: change only the text.
+  await link.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Open link' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Edit link' }).click();
   await expect(address).toHaveValue('https://example.com');
   await expect(text).toHaveValue('our site');
   await text.fill('the site');

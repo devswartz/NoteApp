@@ -18,13 +18,17 @@ export function bulkSet(ids: string[], p: TaskPatch, label: string) {
   onEditable(ids, (ok) => void bulkUpdate(ok, p, label));
 }
 
+/** What an action that is done with the selection does by default: the Tasks list's selection is let go. A note's bulk
+ * bar passes its own (./NoteBulkBar: the picked lines). */
+const clearSelection = () => selection.clear();
+
 /** Complete (or reopen, when every one is done). One task keeps its check animation. */
-export function completeTasks(all: string[], allDone: boolean) {
+export function completeTasks(all: string[], allDone: boolean, after: () => void = clearSelection) {
   const { ids, skipped } = editableTargets(all);
   reportSkipped(skipped);
   if (ids.length === 1) toggleTask(ids[0]);
   else if (ids.length) void bulkUpdate(ids, { status: allDone ? 'open' : 'done' }, allDone ? 'Reopened' : 'Completed');
-  selection.clear();
+  after();
 }
 
 /** The tags every one of the tasks has. */
@@ -53,10 +57,10 @@ export function setTags(all: string[], before: string[], after: string[]) {
 }
 
 /** Delete to Trash: one request for many (POST /tasks/batch), one toast with Undo. */
-export function deleteTasks(ids: string[]) {
+export function deleteTasks(ids: string[], after: () => void = clearSelection) {
   if (!ids.length) return;
   onEditable(ids, (ok) => void bulkDelete(ok));
-  selection.clear();
+  after();
 }
 
 // ── Clipboard ──
@@ -100,11 +104,11 @@ export const anyPlaced = (ids: string[]) =>
 /** Are any of these subtasks (Promote)? */
 export const anySubtask = (ids: string[]) => ids.some((id) => !!lookupTask(id)?.parentId);
 
-export function detachSelected(ids: string[]) {
-  onEditable(ids, (ok) => void detachTasks(ok).then((done) => done && selection.clear()));
+export function detachSelected(ids: string[], after: () => void = clearSelection) {
+  onEditable(ids, (ok) => void detachTasks(ok).then((done) => done && after()));
 }
-export function promoteSelected(ids: string[]) {
-  onEditable(ids, (ok) => void promoteTasks(ok).then(() => selection.clear()));
+export function promoteSelected(ids: string[], after: () => void = clearSelection) {
+  onEditable(ids, (ok) => void promoteTasks(ok).then(() => after()));
 }
 export function moveSelectedToPage(ids: string[]) {
   if (ids.length) onEditable(ids, (ok) => openPlaceDialog(ok, 'page'));
@@ -112,8 +116,8 @@ export function moveSelectedToPage(ids: string[]) {
 export function makeSubtaskOf(ids: string[]) {
   if (ids.length) onEditable(ids, (ok) => openPlaceDialog(ok, 'parent'));
 }
-export function moveSelectedToWorkspace(ids: string[], workspaceId: string) {
-  onEditable(ids, (ok) => void moveToWorkspace(ok, workspaceId).then(() => selection.clear()));
+export function moveSelectedToWorkspace(ids: string[], workspaceId: string, after: () => void = clearSelection) {
+  onEditable(ids, (ok) => void moveToWorkspace(ok, workspaceId).then(() => after()));
 }
 
 /**
