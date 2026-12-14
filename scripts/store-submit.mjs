@@ -274,8 +274,10 @@ async function reviewInformation(versionId, prevLive, notes) {
  *  or with SCREENSHOTS=0. A failure stops before submitting. */
 async function screenshots(app, versionId) {
   if (env.SCREENSHOTS === '0') return console.log('Screenshots: skipped (SCREENSHOTS=0).');
-  if (!localSets(PLATFORM).length) return console.log(`Screenshots: none for ${NAME} in docs/store/screenshots/; left as they are.`);
-  if (versionId === 'dry-run') return console.log(`[dry run] would replace the ${NAME} screenshots after creating version ${VERSION}.`);
+  const sets = localSets(PLATFORM);
+  if (!sets.length) return console.log(`Screenshots: none for ${NAME} in docs/store/screenshots/; left as they are.`);
+  console.log(`Screenshots for ${NAME}: ${sets.map((x) => `${x.folder} -> ${x.type}: ${x.files.map((f) => `${f.name} (${f.width}x${f.height})`).join(', ')}`).join('; ')}`);
+  if (versionId === 'dry-run') return console.log(`[dry run] would replace the ${NAME} screenshots with these after creating version ${VERSION}.`);
   const version = (await api('GET', `/v1/appStoreVersions/${versionId}?fields[appStoreVersions]=versionString,appStoreState,appVersionState`)).data;
   try {
     const result = await replaceScreenshots({ api, all, dry: DRY, app, version, platform: PLATFORM, locale: env.LOCALE });
