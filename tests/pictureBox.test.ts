@@ -154,7 +154,7 @@ test('moveImage: a picture in text floated onto the canvas becomes a picture box
   const id = moveImage(doc, 'text', 1, { canvas: { x: 100, y: 200, w: 240 } }, { newId: () => 'new' });
   assert.equal(id, 'new');
   assert.deepEqual(names(doc, 'text'), ['paragraph', 'paragraph']);
-  assert.deepEqual(names(doc, 'new'), ['image']);
+  assert.deepEqual(names(doc, 'new'), ['image', 'paragraph']);
   const g = geom(doc, 'new');
   assert.equal(g?.x, 100);
   assert.equal(g?.y, 200);
@@ -175,7 +175,7 @@ test('moveImage: a box left with only empty lines goes; a wide box keeps a line'
   const id = moveImage(doc, 'w', 1, { canvas: { x: 10, y: 10, w: 100 } }, { newId: () => 'n' });
   assert.equal(id, 'n');
   assert.ok(geom(doc, 'w'));
-  assert.deepEqual(names(doc, 'w'), ['image']);
+  assert.deepEqual(names(doc, 'w'), ['image', 'paragraph']);
   const id2 = moveImage(doc, 'w', 0, { canvas: { x: 10, y: 300, w: 100 } }, { newId: () => 'm' });
   assert.equal(id2, 'm');
   assert.deepEqual(names(doc, 'w'), ['paragraph']);

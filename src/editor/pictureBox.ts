@@ -116,9 +116,11 @@ export function moveImage(doc: Y.Doc, fromBox: string, index: number, to: ImageT
     step(() => {
       const moved = image.clone();
       // The picture keeps the size it was shown at (a picture box is as wide as its picture).
-      if (moved.getAttribute('width') == null) moved.setAttribute('width', Math.round(w) as never);
+      // (read off the original: the clone isn't in the doc yet, and Yjs won't read a type that isn't)
+      if (image.getAttribute('width') == null) moved.setAttribute('width', Math.round(w) as never);
       boxes.set(id, newBoxMap({ ...p, w: clampWidth(w), z: topZ(geoms) + 1 }));
       frag.insert(0, [moved]);
+      endWithLine(frag);
       takeOut(boxes, fromBox, fromFrag, index, removeSource);
     });
     return id;
@@ -134,6 +136,7 @@ export function moveImage(doc: Y.Doc, fromBox: string, index: number, to: ImageT
       const moved = image.clone();
       fromFrag.delete(index, 1);
       fromFrag.insert(Math.min(at, fromFrag.length), [moved]);
+      endWithLine(fromFrag);
     });
     return fromBox;
   }
@@ -143,6 +146,7 @@ export function moveImage(doc: Y.Doc, fromBox: string, index: number, to: ImageT
   undo?.addToScope([fromFrag, toFrag]);
   step(() => {
     toFrag.insert(at, [image.clone()]);
+    endWithLine(toFrag);
     takeOut(boxes, fromBox, fromFrag, index, removeSource);
   });
   return target;
@@ -157,6 +161,17 @@ function takeOut(boxes: Y.Map<unknown>, id: string, frag: Y.XmlFragment, index: 
   }
   frag.delete(index, 1);
   if (!frag.length) frag.insert(0, [new Y.XmlElement('paragraph')]);
+  endWithLine(frag);
+}
+
+/**
+ * A box's text ends with a line, as the editor's TrailingNode would make it. Written here, in the move's own transaction:
+ * left to the editor, the line would be a text-undo step of its own, newer than the move, and the first Ctrl+Z would
+ * take back that invisible line instead of the move.
+ */
+function endWithLine(frag: Y.XmlFragment) {
+  const last = frag.length ? frag.get(frag.length - 1) : null;
+  if (last && !(last instanceof Y.XmlElement && last.nodeName === 'paragraph')) frag.insert(frag.length, [new Y.XmlElement('paragraph')]);
 }
 
 // ───────────── Pure placement rules (the DOM measures, these decide) ─────────────
