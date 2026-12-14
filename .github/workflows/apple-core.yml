@@ -86,7 +86,7 @@ jobs:
     name: build (${{ needs.key.outputs.key }})
     needs: key
     if: ${{ needs.key.outputs.via == 'hosted' && needs.key.outputs.published != 'true' }}
-    runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || vars.NV_APPLE_CORE_HOSTED || 'macos-15-intel' }}
+    runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || vars.NV_APPLE_CORE_HOSTED || 'macos-15' }}
     timeout-minutes: 75 # hosted macos-15 ~20 min cold; buildmac2014 ~40 min cold
     concurrency:
       group: apple-core-build-${{ needs.key.outputs.key }}
