@@ -18,9 +18,9 @@ test('phone section screen: subsections as rows, only its own pages', async ({ p
   await expect(subs.getByRole('link', { name: /Notivelo/ })).toBeVisible();
   await expect(pages.getByRole('link', { name: /Overview/ })).toBeVisible();
   await expect(pages.getByRole('link')).toHaveCount(1);
-  // Nothing on the visible screen repeats the subsection's page (the closed sidebar drawer is in the DOM, hidden).
-  await expect(pages.getByText('Roadmap')).toHaveCount(0);
-  await expect(page.getByText('Roadmap').filter({ visible: true })).toHaveCount(0);
+  // Nothing on the section screen repeats the subsection's page. (The closed sidebar drawer, slid off-screen, still
+  // holds the tree with its pages, so the check is scoped to the main area.)
+  await expect(page.getByRole('main').getByText('Roadmap')).toHaveCount(0);
 
   // The subsection's row opens its screen, with its pages.
   await subs.getByRole('link', { name: /Notivelo/ }).tap();
