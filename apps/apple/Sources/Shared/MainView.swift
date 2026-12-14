@@ -131,8 +131,8 @@ struct TreeIndex {
     func sections(in notebook: Notebook) -> [CoreSection] { sections["n:\(notebook.id)"] ?? [] }
     func sections(in section: CoreSection) -> [CoreSection] { sections["s:\(section.id)"] ?? [] }
     func pages(in section: CoreSection) -> [PageMeta] { pages[section.id] ?? [] }
-    /// Does this section, or any section under it, have pages? (web `subtreeHasPages`: a subsection is listed with its
-    /// parent's pages only when there is something under it.)
+    /// Does this section, or any section under it, have pages? (web `subtreeHasPages`: the empty-section screen says
+    /// when the pages are in its subsections.)
     func subtreeHasPages(_ section: CoreSection) -> Bool {
         !pages(in: section).isEmpty || sections(in: section).contains { subtreeHasPages($0) }
     }

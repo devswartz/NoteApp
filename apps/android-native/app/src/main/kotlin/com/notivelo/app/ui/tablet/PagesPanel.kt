@@ -40,7 +40,6 @@ import com.notivelo.app.look.parseHex
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.PageRow
 import com.notivelo.app.ui.TreeMetrics
-import com.notivelo.app.ui.pages.TreeRules
 import com.notivelo.app.ui.pages.canEditSection
 import com.notivelo.app.ui.palette.LocalShellUi
 import com.notivelo.app.ui.rightRule
@@ -80,10 +79,6 @@ object PagesPanelRules {
         val nb = index.resolveNotebook(state.notebookId) ?: return null
         return index.sections(nb).firstOrNull()
     }
-
-    /** [s] or one of its subsections has pages. */
-    fun hasPages(index: TreeIndex, s: Section, depth: Int = 0): Boolean =
-        index.pages(s).isNotEmpty() || (depth < 10 && index.sections(s).any { hasPages(index, it, depth + 1) })
 }
 
 @Composable
@@ -130,10 +125,9 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
             if (section != null) {
                 val pages = PagesPanelRules.sorted(index.pages(section), sort)
-                val subs = index.sections(section).filter { PagesPanelRules.hasPages(index, it) }
                 for (page in pages) PanelPage(state, page, actions)
-                for (sub in subs) SubsectionPages(state, index, actions, section.id, sub, 0, sort)
-                if (pages.isEmpty() && subs.isEmpty()) {
+                // Only the section's own pages: its subsections are in the section tree, not repeated here (as in OneNote).
+                if (pages.isEmpty()) {
                     WText(stringResource(R.string.sidebar_noPagesYet), 12.5f, p.textMuted, Modifier.padding(start = 6.dp, top = 8.dp), lineHeight = 1.4f, maxLines = 3)
                     if (canEdit) {
                         val shape = RoundedCornerShape(7.dp)
@@ -157,38 +151,4 @@ fun PagesPanel(state: AppState, index: TreeIndex, actions: ShellActions) {
 private fun PanelPage(state: AppState, page: PageMeta, actions: ShellActions) {
     // Long press: the page's menu (no dragging in the panel).
     PageRow(page, -1, page.id == state.pageId, state.taskCounts[page.id] ?: 0, TreeMetrics.Tablet, { actions.openPage(page.id) }, {})
-}
-
-/** A subsection's pages under a header that folds them (the chevron) or opens the subsection (its name); NotesPanel.tsx `SubsectionPages`. */
-@Composable
-private fun SubsectionPages(state: AppState, index: TreeIndex, actions: ShellActions, rootId: String, section: Section, depth: Int, sort: String) {
-    val p = pal()
-    val ui = LocalShellUi.current
-    // Folded ones are listed (open by default), shared with the page list's subsection headers.
-    val key = "subpages:$rootId:${section.id}"
-    val closed = key in ui.collapsedSubPages
-    val pages = PagesPanelRules.sorted(index.pages(section), sort)
-    Row(
-        Modifier.fillMaxWidth().height(32.dp).padding(start = (4 + 12 * depth).dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(width = 16.dp, height = 24.dp).tappable { ui.toggleSubPages(key) }, contentAlignment = Alignment.Center) {
-            LIcon(if (closed) Ic.chevronRight else Ic.chevronDown, 13.dp, p.textMuted)
-        }
-        Box(Modifier.size(width = 4.dp, height = 12.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
-        WText(
-            section.name, 12.5f, p.text2,
-            Modifier.weight(1f).tappable {
-                val target = TreeRules.sectionTarget(index, section, ui.lastPageInSection[section.id])
-                if (target != null) actions.openPage(target.id) else actions.openSection(section.id)
-            },
-            weight = 600,
-        )
-        if (closed && pages.isNotEmpty()) WText(pages.size.toString(), 11f, p.textMuted, lineHeight = 1f)
-    }
-    if (!closed) {
-        for (page in pages) PanelPage(state, page, actions)
-        for (sub in index.sections(section).filter { PagesPanelRules.hasPages(index, it) }) SubsectionPages(state, index, actions, rootId, sub, depth + 1, sort)
-    }
 }

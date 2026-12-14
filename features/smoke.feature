@@ -49,3 +49,14 @@ Feature: Smoke: open the app and work with pages
     When I rename the page "Other tasks" to "Renamed tasks" in the page list
     Then the page list has a page "Renamed tasks"
     And the page list does not have a page "Other tasks"
+
+  @pending-ipad
+  Scenario: A section's page list does not repeat its subsections' pages
+    Subsections show once, in the section tree, as in OneNote (Devon 2026-12-14, branch rewrite/sidebar-subsections-once):
+    v1.5.27 also listed each subsection's pages in the page list (and on the phone's section screen), which was redundant.
+    Pending on iPad: the simulator's 1180 pt landscape window is below the 1200 pt pages-panel width, so the pages fold
+    into the section tree, where the subsection and its pages belong.
+    Given I am signed in with sample data
+    When I open the section "Work"
+    Then the page list has a page "Welcome"
+    And the page list does not have a page "Meeting notes"

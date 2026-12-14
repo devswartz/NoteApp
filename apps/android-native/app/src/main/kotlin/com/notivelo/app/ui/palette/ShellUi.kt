@@ -22,15 +22,6 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
         prefs?.ribbonCollapsed = collapsed
     }
 
-    /** Subsection headers folded away in a section's page list ("subpages:<section>:<subsection>", as the web keys them); kept on this device. */
-    var collapsedSubPages by mutableStateOf(prefs?.collapsedSubPages ?: emptySet())
-        private set
-
-    fun toggleSubPages(key: String) {
-        collapsedSubPages = if (key in collapsedSubPages) collapsedSubPages - key else collapsedSubPages + key
-        prefs?.collapsedSubPages = collapsedSubPages
-    }
-
     /** Pages whose "Show completed tasks" is off (the note's Task menu): their completed task lines are hidden; kept on this device. */
     var hideDoneTasks by mutableStateOf(prefs?.hideDoneTasks ?: emptySet())
         private set
@@ -107,10 +98,6 @@ class ShellPrefs(private val context: android.content.Context) {
     var ribbonCollapsed: Boolean
         get() = try { prefs?.getBoolean("ribbonCollapsed", false) ?: false } catch (e: Throwable) { false }
         set(v) { try { prefs?.edit()?.putBoolean("ribbonCollapsed", v)?.apply() } catch (e: Throwable) { } }
-
-    var collapsedSubPages: Set<String>
-        get() = try { prefs?.getStringSet("collapsedSubPages", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }
-        set(v) { try { prefs?.edit()?.putStringSet("collapsedSubPages", v.toSet())?.apply() } catch (e: Throwable) { } }
 
     var hideDoneTasks: Set<String>
         get() = try { prefs?.getStringSet("hideDoneTasks", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }

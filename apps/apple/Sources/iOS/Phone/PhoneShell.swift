@@ -382,54 +382,8 @@ private struct PhonePageRow: View {
     }
 }
 
-/// A subsection's pages on its parent's phone screen (web NotesHome SubsectionPageLinks, .sub-pages in the phone drill): a header
-/// (chevron folds it, remembered per parent section on this device; colour bar; the name opens the subsection), then its pages,
-/// then its own subsections the same way, each level indented 12.
-private struct PhoneSubsectionPages: View {
-    let rootId: String
-    let section: CoreSection
-    let index: TreeIndex
-    let depth: Int
-    @Environment(Shell.self) private var shell
-    let theme = Theme.shared
-
-    var body: some View {
-        let p = theme.chrome
-        let key = "subpages:\(rootId):\(section.id)"
-        let closed = shell.collapsedSubPages.contains(key)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Button {
-                    if closed { shell.collapsedSubPages.remove(key) } else { shell.collapsedSubPages.insert(key) }
-                } label: {
-                    Icon(closed ? "chevron-right" : "chevron-down", 15, p.textMuted.color).frame(width: 32, height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(closed ? "Show \(section.name)" : "Hide \(section.name)")
-                RoundedRectangle(cornerRadius: 2).fill(UIColor(css: section.color).color).frame(width: 4, height: 14)
-                Button { shell.route = .section(section.id) } label: {
-                    Text(section.name).font(.web(13, 600)).foregroundStyle(p.text2.color).lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 12 * CGFloat(depth)).padding(.trailing, 8)
-            .frame(minHeight: 40)
-            if !closed {
-                ForEach(index.pages(in: section), id: \.id) { page in
-                    PhonePageRow(page: page)
-                }
-                ForEach(index.sections(in: section).filter { index.subtreeHasPages($0) }, id: \.id) { s in
-                    PhoneSubsectionPages(rootId: rootId, section: s, index: index, depth: depth + 1)
-                }
-            }
-        }
-        .padding(.top, 6)
-    }
-}
-
-/// A section on a phone: sub-sections and pages as rows, then each subsection's pages under a header; "No pages in this
-/// section yet." when nothing is under it.
+/// A section on a phone: its subsections as rows that drill into them, then its own pages ("No pages in this section yet."
+/// when it has none). A subsection's pages are on its own screen only, not repeated here (as in the sidebar's tree).
 struct PhoneSectionScreen: View {
     let sectionId: String
     @Environment(SessionModel.self) private var session
@@ -469,14 +423,7 @@ struct PhoneSectionScreen: View {
             ForEach(pages, id: \.id) { page in
                 PhonePageRow(page: page)
             }
-            // Web v1.5.27 (NotesHome SubsectionPageLinks): then each subsection with pages under it, as a collapsible header and
-            // its pages, so a section that only holds subsections isn't an empty screen.
-            if let index, let section {
-                ForEach(subs.filter { index.subtreeHasPages($0) }, id: \.id) { s in
-                    PhoneSubsectionPages(rootId: section.id, section: s, index: index, depth: 0)
-                }
-            }
-            if pages.isEmpty && !(section.flatMap { s in index?.subtreeHasPages(s) } ?? false) {
+            if pages.isEmpty {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)
             }
         }

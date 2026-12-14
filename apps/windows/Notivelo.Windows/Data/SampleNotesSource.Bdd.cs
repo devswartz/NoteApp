@@ -73,7 +73,8 @@ public sealed partial class SampleNotesSource
             var nbName = S(nb, "name");
             const string color = "#6366f1";
             if (_bddNotebookName.Length == 0) { _bddNotebookName = nbName; _bddNotebookColor = color; }
-            var sections = new List<Section>();
+            // A section with "parent" (an earlier section's id) is a subsection of it.
+            var flat = new List<(string Id, string? Parent, string Name, List<PageSummary> Pages)>();
             foreach (var sec in nb?["sections"] as JsonArray ?? new JsonArray())
             {
                 var secName = S(sec, "name");
@@ -97,8 +98,11 @@ public sealed partial class SampleNotesSource
                     pages.Add(new PageSummary(pid, S(pg, "title"), open, null, locked));
                     if (locked) _lockedPages.Add(pid);
                 }
-                sections.Add(new Section(S(sec, "id"), secName, color, pages, Array.Empty<Section>()));
+                flat.Add((S(sec, "id"), sec?["parent"]?.GetValue<string>(), secName, pages));
             }
+            Section Build((string Id, string? Parent, string Name, List<PageSummary> Pages) s) =>
+                new(s.Id, s.Name, color, s.Pages, flat.Where(c => c.Parent == s.Id).Select(Build).ToList());
+            var sections = flat.Where(s => s.Parent is null).Select(Build).ToList();
             notebooks.Add(new Notebook(S(nb, "id"), nbName, nbName.Length > 0 ? nbName[..1].ToUpperInvariant() : "N", color, false, sections));
         }
         Notebooks = notebooks;
