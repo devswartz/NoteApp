@@ -149,7 +149,9 @@ async function wait(id, o) {
 }
 
 async function list() {
-  for (const p of await products()) {
+  const ps = await products();
+  console.log(`App Store Connect API ok: ${ps.length} Xcode Cloud product(s)${ps.length ? '' : ' (none set up yet: docs/ci/apple-core-prebuilt.md, "Xcode Cloud")'}`);
+  for (const p of ps) {
     console.log(`product ${p.id}: ${p.attributes.name} (${p.attributes.productType})`);
     for (const w of await all(`/v1/ciProducts/${p.id}/workflows?limit=200`)) {
       console.log(`  workflow ${w.id}: ${w.attributes.name}${w.attributes.isEnabled ? '' : ' (disabled)'}`);

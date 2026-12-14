@@ -6,8 +6,14 @@ name: Android core
 # script to run by hand. A second job runs the Kotlin bindings on a plain JVM (JUnit 5, JNA) against the core
 # built for the host, on the page corpus: crates/nv-core/test-kotlin-jvm.sh. No emulator.
 on:
-  pull_request:
   push:
+    paths:
+      - 'crates/**'
+      - 'tests/corpus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/android-core.yml'
+  pull_request:
     paths:
       - 'crates/**'
       - 'tests/corpus/**'

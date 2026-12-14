@@ -14,9 +14,20 @@ name: Rust
 #             publishes it as the prebuilt core (reusable apple-core.yml, once per key). macOS minutes
 #             are dear, so on pull requests it runs only for the rewrite (branches rewrite/*).
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
-# Pull requests, and any push (a branch before it has a PR, main after a merge) that touches the Rust core or its build.
+# Pull requests and pushes that touch the Rust core or its build (hosted-minute budget: a web- or app-only PR skips it).
 on:
   pull_request:
+    paths:
+      - 'crates/**'
+      - 'tests/editor/**'
+      - 'tests/corpus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/ink/generated/**'
+      - 'scripts/build-ink-wasm.sh'
+      - 'scripts/ci/apple-core*'
+      - '.github/workflows/rust.yml'
+      - '.github/workflows/apple-core.yml'
   push:
     paths:
       - 'crates/**'
@@ -26,7 +37,9 @@ on:
       - 'Cargo.lock'
       - 'src/ink/generated/**'
       - 'scripts/build-ink-wasm.sh'
+      - 'scripts/ci/apple-core*'
       - '.github/workflows/rust.yml'
+      - '.github/workflows/apple-core.yml'
   workflow_dispatch:
 
 permissions:
@@ -47,7 +60,7 @@ env:
 jobs:
   rust:
     name: rust
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +77,7 @@ jobs:
     name: ink wasm
     # The rewrite doesn't touch the ink engine: skip it on rewrite feature branches (it still runs on PRs, main and rewrite/native).
     if: github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

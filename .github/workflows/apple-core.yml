@@ -30,9 +30,9 @@ on:
         type: string
         default: ''
       swift_tests:
-        description: Also run the package's Swift tests on the page corpus (rust.yml); downloads the published core if there is one
+        description: Run the package's Swift tests on the page corpus when this run builds the key (once per key; tests/corpus is part of the key)
         type: boolean
-        default: false
+        default: true
     secrets:
       APPLE_ARTIFACTS_DISPATCH_TOKEN:
         description: Only for NV_APPLE_CORE_VIA=apple-artifacts (a token that may send repository_dispatch to devswartz/apple-artifacts)
@@ -79,12 +79,12 @@ jobs:
           { echo "key=$key"; echo "published=$published"; echo "trusted=$trusted"; echo "via=$via"; } >> "$GITHUB_OUTPUT"
           echo "Apple core $key: published=$published trusted=$trusted via=$via" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Builds (or, with swift_tests and a published key, downloads) the core, runs the Swift tests if asked, and hands the package to
+  # Builds the core for a key that is not published yet, runs the Swift tests if asked (once per key: the corpus is in the key), and hands it to
   # `publish` as an artifact. One build per key at a time across all callers (concurrency group); a run that waited checks again.
   build:
     name: build (${{ needs.key.outputs.key }})
     needs: key
-    if: ${{ needs.key.outputs.via == 'hosted' && (needs.key.outputs.published != 'true' || inputs.swift_tests) }}
+    if: ${{ needs.key.outputs.via == 'hosted' && needs.key.outputs.published != 'true' }}
     runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || 'macos-15' }}
     timeout-minutes: 75 # hosted macos-15 ~20 min cold; buildmac2014 ~40 min cold
     concurrency:
@@ -103,7 +103,7 @@ jobs:
         run: |
           . scripts/ci/apple-core.env
           echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
-      # Published while this job waited for the concurrency group, or already published (swift_tests run): download, don't build.
+      # Published while this job waited for the concurrency group: nothing to do (it was built and tested by that run).
       - name: Published already?
         id: pub
         run: |
@@ -142,7 +142,7 @@ jobs:
           test -f target/apple/NotiveloCore/Package.swift
 
       - name: Swift tests (the bindings on the page corpus)
-        if: inputs.swift_tests
+        if: inputs.swift_tests && steps.pub.outputs.have != 'true'
         working-directory: target/apple/NotiveloCore
         run: NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus" swift test
 
@@ -166,7 +166,7 @@ jobs:
           retention-days: 3
       # For callers and people: the package as rust.yml's old `NotiveloCore` artifact.
       - uses: actions/upload-artifact@v4
-        if: inputs.swift_tests
+        if: inputs.swift_tests && steps.pub.outputs.have != 'true'
         with:
           name: NotiveloCore
           path: target/apple/NotiveloCore/

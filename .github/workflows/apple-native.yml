@@ -1,8 +1,9 @@
 name: Apple native
 # The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Test policy: docs/ci/test-policy.md.
-# Every push to a rewrite branch that touches them runs job `apple` only: the core, the iPad/iPhone simulator build and the Mac
-# build. No screenshot or UI test runs on an ordinary push. The built core (target/apple/NotiveloCore) is cached by a hash of
-# crates/, Cargo.* and the toolchain, so a Swift-only change skips the Rust build.
+# A push to rewrite/native that touches them, and a push to another rewrite branch whose head commit message has [apple] or
+# [testflight], runs job `apple` only: the iPad/iPhone simulator build and the Mac build (other feature-branch pushes build
+# nothing here: hosted macOS minutes). No screenshot or UI test runs on a push. The core comes prebuilt (job `core`, reusable
+# apple-core.yml, keyed by crates/, Cargo.*, the toolchain; docs/ci/apple-core-prebuilt.md), so only Swift is compiled here.
 # TestFlight is the fast dev-testing loop: a [testflight] push (or a manual run with testflight ticked) is the build gate + the
 # upload ONLY (unit tests: rust.yml and the other fast workflows). It never runs the slow suites and never waits for them.
 # The slow job `checks` (reusable apple-checks.yml: XCUITests incl. the scroll test; Mac screenshots, look side-by-sides, iPad typing
@@ -42,10 +43,11 @@ permissions:
   actions: read # gh run list, to read mobile.yml's build counter
 
 concurrency:
-  # Runs of one ref queue one after another; while one runs, a newer push replaces any run still waiting (GitHub keeps one pending
-  # run per group), so stale queued duplicates are dropped. A run that is already running is never cancelled.
-  group: apple-native-${{ github.ref }}
-  cancel-in-progress: false
+  # Plain pushes of one ref: a newer push cancels the older run, even one already building (hosted-minute budget). TestFlight
+  # pushes ([testflight]) and manual runs have their own groups, so a plain push never cancels an upload or a UI-test run; within
+  # those groups runs queue (a newer one replaces any run still waiting) and a running one is never cancelled.
+  group: apple-native-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || contains(github.event.head_commit.message, '[testflight]') && '-testflight' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, '[testflight]') }}
 
 defaults:
   run:
@@ -64,7 +66,9 @@ jobs:
     # BDD: no gate here either. A dispatch-only `bdd` job (uses: ./.github/workflows/bdd.yml, same `if:` as `checks`) can join the
     # ordering as `needs: [checks, bdd]`; the BDD release gates are release.yml (main) and apple-release.yml (store releases).
     needs: [core, checks]
-    if: ${{ !cancelled() }}
+    # A push to a feature branch builds only with [apple] or [testflight] in its head commit message (hosted-minute budget,
+    # docs/ci/apple-core-prebuilt.md); pushes to rewrite/native and manual runs always build.
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]')) }}
     runs-on: xcode-27
     timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
     env:
@@ -500,6 +504,7 @@ jobs:
   # already published; otherwise built once (hosted macos-15, or buildmac2014 when the repository variables say so) and published,
   # so the xcode-27 job below only downloads it. `apple` and `checks` run whatever its result (they fall back to building the core).
   core:
+    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]') }}
     permissions:
       contents: write # publish the prebuilt core (release apple-core-prebuilt)
     uses: ./.github/workflows/apple-core.yml

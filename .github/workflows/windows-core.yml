@@ -10,8 +10,16 @@ name: Windows core
 #   windows-package  GitHub-hosted: x64 + arm64 (workpc has no MSVC ARM64 tools) and the NuGet package layout (artifact NotiveloCoreWindows).
 # Runs on every branch push that touches the core (no rewrite/* skip), and on pull requests.
 on:
-  pull_request:
   push:
+    paths:
+      - 'crates/**'
+      - 'tests/corpus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/ci/self-hosted-env.sh'
+      - 'scripts/ci/self-hosted-bootstrap.ps1'
+      - '.github/workflows/windows-core.yml'
+  pull_request:
     paths:
       - 'crates/**'
       - 'tests/corpus/**'
@@ -97,6 +105,9 @@ jobs:
 
   windows-package:
     name: windows core (x64 + arm64, NuGet layout)
+    # Hosted minutes: the x64 + arm64 package layout only on main and rewrite/native, manual runs and PRs into main
+    # (a feature-branch push or PR gets the self-hosted x64 build + smoke test above, which is what catches breakage).
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rewrite/native' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:

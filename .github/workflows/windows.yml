@@ -64,20 +64,18 @@ jobs:
   # scripts/ci/self-hosted-env.sh (checks the installed tools, caches under the runner's work dir, installs nothing system-wide).
   # The installers, signing and the installer smoke test run in `windows-installer` (hosted): they need Inno Setup (choco, admin) and would
   # install/uninstall Notivelo in the runner user's profile, which on a self-hosted runner is Devon's own.
+  # Hosted-minute budget (docs/ci/apple-core-prebuilt.md, "Runner inventory"): an ordinary push or PR to a feature branch builds
+  # x64 only (self-hosted: free). The "packages" set (arm64 on windows-latest + `windows-installer`) runs only on a push to
+  # rewrite/native, a manual run, a push whose head commit message has [testflight] or [packages], and PRs into main.
+  # arm64 moves to notivelo-win too once both PCs have the MSVC ARM64 build tools: repository variable NV_WIN_ARM64_SELF_HOSTED=true.
   windows:
     name: windows ${{ matrix.arch }} (build${{ matrix.arch == 'x64' && ', unit tests' || '' }}, portable, MSIX)
     if: ${{ !inputs.store_package && !inputs.store_shots }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x64
-            platform: x64
-            target: x86_64-pc-windows-msvc
-          - arch: arm64
-            platform: ARM64
-            target: aarch64-pc-windows-msvc
-    runs-on: ${{ matrix.arch == 'x64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/rewrite/native' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[packages]'))) || (github.event_name == 'pull_request' && github.base_ref == 'main')) && '[{"arch":"x64","platform":"x64","target":"x86_64-pc-windows-msvc"},{"arch":"arm64","platform":"ARM64","target":"aarch64-pc-windows-msvc"}]' || '[{"arch":"x64","platform":"x64","target":"x86_64-pc-windows-msvc"}]') }}
+    runs-on: ${{ (matrix.arch == 'x64' || vars.NV_WIN_ARM64_SELF_HOSTED == 'true') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
     timeout-minutes: 45
     env:
       NV_TARGETS: ${{ matrix.target }}
@@ -209,7 +207,8 @@ jobs:
   windows-installer:
     name: windows installers + test-signed MSIX (x64 + arm64)
     needs: windows
-    if: ${{ !inputs.store_package && !inputs.store_shots }}
+    # The "packages" set only (same condition as the arm64 build in `windows` above).
+    if: ${{ !inputs.store_package && !inputs.store_shots && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/rewrite/native' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[packages]'))) || (github.event_name == 'pull_request' && github.base_ref == 'main')) }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
