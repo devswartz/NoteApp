@@ -1,5 +1,8 @@
 import CoreGraphics
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Launch arguments for taking screenshots of the real Mac app (docs/rewrite/mac-screenshots.md). Each one is read from
 /// UserDefaults' argument domain (`-Key value` on the command line) and does nothing unless it is passed explicitly.
@@ -87,6 +90,12 @@ enum ShotArgs {
             switch what {
             case "share":
                 if case let .page(id) = shell.route { shell.sheet = .sharePage(id) }
+                #if canImport(UIKit)
+                // The sheet focuses its name field: no software keyboard over the shot.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                #endif
             case "inbox":
                 shell.menu = .inbox
             case "drawer":
