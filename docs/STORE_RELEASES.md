@@ -23,9 +23,8 @@ approval is needed: the store submissions start by themselves. Details of the Re
 2. **App Store**: `apple-release.yml` builds the native iPhone/iPad and Mac apps from the release's native commit at the release
    version, uploads both to App Store Connect, then calls **Store submit** (`store-submit.yml`, `scripts/store-submit.mjs`)
    for iOS and macOS. Each submit job waits for its build to finish processing (state VALID; up to 90 minutes), reuses the
-   platform's editable version (renamed) or creates one, attaches the build, sets What's New, checks that the App Review sign-in
-   is filled in, sets **release automatically after approval**, and submits for review. Description, keywords, screenshots and
-   the review information stay as they are.
+   platform's editable version (renamed) or creates one, attaches the build, sets What's New, replaces the screenshots with `docs/store/screenshots/` (below), checks that the App Review sign-in
+   is filled in, sets **release automatically after approval**, and submits for review. Description and keywords stay as they are.
 3. **Microsoft Store**: `desktop.yml` builds the Store MSIX and `microsoft-store.yml` makes the submission with What's New and
    **commits** it, following it to PreProcessing (`docs/store/windows-store-updates.md`).
 4. **Recorded**: when a store's submission succeeded, the **Release results** run (`release-finish.yml`) creates `store-apple-vX.Y.Z` /
@@ -75,9 +74,25 @@ The first store release per store has no `store-*` tag yet: its text is that rel
 Don't pass `--store`. To stop a store submission that is still waiting for its build, cancel the Apple release run (or its
 App Store submit jobs) in Actions before it submits.
 
+## Screenshots
+
+`docs/store/screenshots/<device>/*.png`, in file name order, are the App Store screenshots (`scripts/store-screenshots.mjs`):
+`iphone-6.9` -> APP_IPHONE_67 (1320x2868), `iphone-6.3` -> APP_IPHONE_61 (1206x2622), `ipad-13` -> APP_IPAD_PRO_3GEN_129
+(2064x2752, either orientation), `mac` -> APP_DESKTOP (2880x1800). The API has no APP_IPHONE_69/63 types: 6.9" and 6.3" go in
+the 6.7"/6.1" slots. Store submit replaces them on the version before it submits (unchanged sets are left alone; a missing
+folder leaves that device as it is). Sizes are checked; nothing is resized.
+
+On their own, for a version that already exists: Actions -> **Store screenshots** (`store-screenshots.yml`), or
+`gh workflow run store-screenshots.yml -f version=1.5.88 -f platforms=both -f dry_run=false`. Apple only allows screenshot
+changes while the version is editable (Prepare for Submission, Rejected, Metadata Rejected, Developer Rejected, Invalid Binary;
+[app statuses](https://developer.apple.com/help/app-store-connect/reference/app-and-submission-statuses): screenshots can't be
+uploaded or edited while Waiting for Review). A version in review is refused with an error; the script never removes a version
+from review. To change them then: remove it from review in App Store Connect, run the workflow, resubmit (or run Store submit
+for the tag, which cancels the review, replaces the screenshots and resubmits).
+
 ## Still needs a person
 
-- **Screenshots** when the UI changes noticeably (`docs/store/app-store-listing.md`). The job doesn't touch them.
+- **Making new screenshots** when the UI changes noticeably: commit them to `docs/store/screenshots/` (below).
 - **Description, keywords, promotional text, privacy answers, age rating**: in App Store Connect / Partner Center.
 - **App Review**: questions in Resolution Center, rejections (fix, make a new store release), and the review account staying
   valid (Store submit checks that its sign-in is filled in, not that the password works).
