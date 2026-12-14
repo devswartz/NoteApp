@@ -75,9 +75,10 @@ test('POST /api/__test/bdd-fixture seeds the sample data into a fresh account', 
     const ws = await get<{ id: string; name: string }[]>('/workspaces');
     assert.deepEqual(ws.map((w) => w.name), ['Sample Team']);
 
-    const tree = await get<{ notebooks: { name: string }[]; sections: { name: string }[]; pages: { id: string; title: string; locked?: boolean }[] }>(`/workspaces/${fx.workspaceId}/tree`);
+    const tree = await get<{ notebooks: { name: string }[]; sections: { id: string; name: string; parentId?: string | null }[]; pages: { id: string; title: string; locked?: boolean }[] }>(`/workspaces/${fx.workspaceId}/tree`);
     assert.deepEqual(tree.notebooks.map((n) => n.name), ['Sample notebook']);
-    assert.deepEqual(tree.sections.map((x) => x.name).sort(), ['Private', 'Work']);
+    assert.deepEqual(tree.sections.map((x) => x.name).sort(), ['Private', 'Projects', 'Work']);
+    assert.equal(tree.sections.find((x) => x.name === 'Projects')?.parentId, fx.ids['s-work']);
     assert.ok(tree.pages.some((p) => p.title === 'Task page'));
     assert.equal(tree.pages.find((p) => p.title === 'Locked page')?.locked, true);
 

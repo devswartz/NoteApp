@@ -71,6 +71,14 @@
           ]
         },
         {
+          "id": "s-projects",
+          "name": "Projects",
+          "parent": "s-work",
+          "pages": [
+            { "id": "p-meeting", "title": "Meeting notes", "boxes": [{ "id": "bx-meeting", "x": 48, "y": 48, "width": 520, "blocks": [{ "type": "paragraph", "text": "Agenda" }] }] }
+          ]
+        },
+        {
           "id": "s-private",
           "name": "Private",
           "private": true,
