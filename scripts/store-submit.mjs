@@ -15,12 +15,15 @@
 //      - PENDING_DEVELOPER_RELEASE / PENDING_APPLE_RELEASE of another version: stop, never touched.
 //   3. Reuse the editable version (PREPARE_FOR_SUBMISSION, DEVELOPER_REJECTED, REJECTED, METADATA_REJECTED), renamed to
 //      VERSION, or create one. Release type AFTER_APPROVAL, build attached, What's New set on every localization.
-//      Description, keywords and screenshots are left as they are (a new version copies them from the live one).
+//      Description and keywords are left as they are (a new version copies them from the live one). Screenshots are
+//      replaced with docs/store/screenshots/<device>/ (scripts/store-screenshots.mjs) when that folder has PNGs for the
+//      platform, and left as they are otherwise (or with SCREENSHOTS=0).
 //   4. Submit: a review submission for the platform with this version as its item.
 //
 // --dry-run (or DRY_RUN=1) only reads, and logs what it would change. Nothing here logs the key.
-import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { ApiError, createAsc, sleep } from './asc-api.mjs';
+import { localSets, replaceScreenshots } from './store-screenshots.mjs';
 
 
 const env = process.env;
@@ -32,7 +35,6 @@ const VERSION = (env.VERSION || '').replace(/^v/, '');
 const BUILD_TIMEOUT_MS = Number(env.BUILD_TIMEOUT_MIN || 90) * 60_000;
 const POLL_FIRST_MS = Number(env.POLL_FIRST_SEC || 30) * 1000;
 const POLL_MAX_MS = Number(env.POLL_MAX_SEC || 300) * 1000;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NAME = { IOS: 'iOS', MAC_OS: 'macOS' }[PLATFORM];
 
 class Fatal extends Error {}
@@ -61,71 +63,9 @@ function cmpVersion(a, b) {
   return 0;
 }
 
-// ---- API ----
+// ---- API ---- (scripts/asc-api.mjs)
 
-function token() {
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const body = `${b64({ alg: 'ES256', kid: env.ASC_KEY_ID, typ: 'JWT' })}.${b64({ iss: env.ASC_ISSUER_ID, iat: now, exp: now + 900, aud: 'appstoreconnect-v1' })}`;
-  return `${body}.${createSign('SHA256').update(body).sign({ key: env.ASC_KEY_P8, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
-}
-
-class ApiError extends Error {
-  constructor(method, path, status, errors) {
-    super(`${method} ${path.split('?')[0]}: HTTP ${status} ${errors.map((e) => `${e.code ?? ''} ${e.title ?? ''}: ${e.detail ?? ''}`.trim()).join('; ')}`);
-    this.status = status;
-    this.errors = errors;
-  }
-}
-
-/** One request; retries rate limits, server errors and network failures with backoff. */
-async function api(method, path, body) {
-  const write = method !== 'GET';
-  if (write && DRY) {
-    // Review details hold the demo account and contact: never print their bodies.
-    console.log(`  [dry run] would ${method} ${path} ${body && !/ReviewDetail/i.test(path) ? JSON.stringify(body) : ''}`);
-    return { data: body?.data ? { id: 'dry-run', ...body.data } : null };
-  }
-  for (let attempt = 1; ; attempt++) {
-    let res;
-    try {
-      res = await fetch(path.startsWith('http') ? path : `${BASE}${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${token()}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-    } catch (e) {
-      if (attempt >= 5) throw new Error(`${method} ${path.split('?')[0]}: ${e.message}`);
-      await sleep(2000 * 2 ** attempt);
-      continue;
-    }
-    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
-      console.log(`  ${method} ${path.split('?')[0]}: HTTP ${res.status}, retrying`);
-      await sleep(2000 * 2 ** attempt);
-      continue;
-    }
-    if (res.status === 204) return {};
-    const text = await res.text();
-    let data = {};
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = { errors: [{ title: 'non-JSON response', detail: text.slice(0, 200) }] };
-    }
-    if (!res.ok) throw new ApiError(method, path, res.status, data.errors ?? []);
-    return data;
-  }
-}
-
-async function all(path) {
-  const out = [];
-  for (let next = path; next; ) {
-    const page = await api('GET', next);
-    out.push(...(page.data ?? []));
-    next = page.links?.next ?? null;
-  }
-  return out;
-}
+const { api, all } = createAsc({ env, dry: DRY, base: BASE });
 
 // ---- Steps ----
 
@@ -330,6 +270,23 @@ async function reviewInformation(versionId, prevLive, notes) {
   }
 }
 
+/** Screenshots from docs/store/screenshots/ (scripts/store-screenshots.mjs); skipped when there are none for the platform,
+ *  or with SCREENSHOTS=0. A failure stops before submitting. */
+async function screenshots(app, versionId) {
+  if (env.SCREENSHOTS === '0') return console.log('Screenshots: skipped (SCREENSHOTS=0).');
+  const sets = localSets(PLATFORM);
+  if (!sets.length) return console.log(`Screenshots: none for ${NAME} in docs/store/screenshots/; left as they are.`);
+  console.log(`Screenshots for ${NAME}: ${sets.map((x) => `${x.folder} -> ${x.type}: ${x.files.map((f) => `${f.name} (${f.width}x${f.height})`).join(', ')}`).join('; ')}`);
+  if (versionId === 'dry-run') return console.log(`[dry run] would replace the ${NAME} screenshots with these after creating version ${VERSION}.`);
+  const version = (await api('GET', `/v1/appStoreVersions/${versionId}?fields[appStoreVersions]=versionString,appStoreState,appVersionState`)).data;
+  try {
+    const result = await replaceScreenshots({ api, all, dry: DRY, app, version, platform: PLATFORM, locale: env.LOCALE });
+    console.log(`Screenshots: ${result}.`);
+  } catch (e) {
+    fail(`Could not replace the ${NAME} screenshots of ${VERSION}: ${e.message} Fix it, then run Store submit again (or SCREENSHOTS=0 to keep the current ones).`);
+  }
+}
+
 async function submit(app, versionId) {
   // Reuse a draft submission for this platform (App Store Connect allows one), else create one.
   const drafts = await all(`/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=${PLATFORM}&filter[state]=READY_FOR_REVIEW&limit=50`);
@@ -422,6 +379,7 @@ async function main() {
   const prevLive = live.sort((a, b) => cmpVersion(b.attributes.versionString, a.attributes.versionString))[0];
   if (versionId === 'dry-run') console.log(`[dry run] ${NAME} ${VERSION} doesn't exist yet: would set What's New (${whatsNew.length} characters) after creating it.`);
   else await setWhatsNew(versionId, whatsNew, live.length > 0);
+  await screenshots(app, versionId);
   await reviewInformation(versionId === 'dry-run' ? null : versionId, prevLive, notes);
   await submit(app, versionId);
 }

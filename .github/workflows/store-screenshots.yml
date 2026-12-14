@@ -1,0 +1,66 @@
+# Replaces the App Store screenshots of an existing App Store version with docs/store/screenshots/ (scripts/store-screenshots.mjs),
+# without submitting anything. Store submit (store-submit.mjs) does the same before it submits; this is for a metadata edit
+# on its own, e.g. after the screenshots changed.
+#
+# Apple only allows screenshot changes while the version is editable (Prepare for Submission, Developer Rejected, Rejected,
+# Metadata Rejected, Invalid Binary). A version Waiting for Review / In Review is refused with an error: this never removes a
+# version from review. Docs: docs/STORE_RELEASES.md.
+#
+#   gh workflow run store-screenshots.yml -f version=1.5.88 -f platforms=both -f dry_run=true
+name: Store screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App Store version (e.g. 1.5.88); it must already exist in App Store Connect
+        required: true
+      platforms:
+        description: Which App Store versions
+        type: choice
+        options: [both, ios, macos]
+        default: both
+      dry_run:
+        description: Only read App Store Connect and log what would change
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  screenshots:
+    name: Screenshots ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { key: ios, name: iOS, platform: IOS }
+          - { key: macos, name: macOS, platform: MAC_OS }
+    # Shares Store submit's group: never edits a version while a submission for that platform runs.
+    concurrency:
+      group: store-submit-${{ matrix.key }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Replace screenshots
+        if: inputs.platforms == 'both' || inputs.platforms == matrix.key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: node scripts/store-screenshots.mjs
