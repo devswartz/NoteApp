@@ -175,7 +175,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      # better-sqlite3 (the server's database) has to compile here when no prebuilt binary is found, and the node-gyp bundled
+      # with npm does not recognise this image's Visual Studio: install without scripts, then the prebuilt binary, else a
+      # current node-gyp.
+      - name: npm ci (server only)
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          cd node_modules/better-sqlite3
+          npx --yes prebuild-install --verbose || npx --yes node-gyp@latest rebuild --release
+          node -e "require('./')(':memory:').prepare('select 1').get(); console.log('better-sqlite3 ok')"
 
       - name: Demo server and screenshots
         timeout-minutes: 20
