@@ -10,6 +10,8 @@ name: Microsoft Store
 #                 docs/store/screenshots/windows/*.png (screenshots=false keeps them). NOT submitted unless commit=true.
 #   commit        commits the pending draft as prepared (no new upload) = submits it for certification. Run it after Devon
 #                 approves. Do NOT press Submit in Partner Center: the uploaded packages are only processed by the API commit.
+#   delete-draft  deletes the pending PendingCommit draft whose id is given in submission_id (nothing else); for a draft
+#                 whose upload URL has expired. Only with Devon's OK.
 #
 # Releases: desktop.yml calls this (workflow_call) after its windows-store job built the Store MSIX of the release
 # (version X.Y.Z -> X.Y.Z.0). Only STORE releases build it, and they pass commit=true: the submission is committed and
@@ -28,8 +30,11 @@ on:
       action:
         description: status and list-flights are read-only; prepare-draft makes a submission (not submitted unless commit); commit submits the pending draft
         type: choice
-        options: [status, list-flights, prepare-draft, commit]
+        options: [status, list-flights, prepare-draft, commit, delete-draft]
         default: status
+      submission_id:
+        description: 'delete-draft: id of the pending PendingCommit draft to delete (must match exactly)'
+        default: ''
       run_id:
         description: 'prepare-draft: id of a successful windows.yml (store_package) or desktop.yml run whose artifacts hold the Store MSIX'
         default: ''
@@ -164,6 +169,7 @@ jobs:
           MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
           MS_STORE_APP_ID: ${{ secrets.MS_STORE_APP_ID }}
           FLIGHT_ID: ${{ inputs.flight_id }}
+          SUBMISSION_ID: ${{ inputs.submission_id }}
           # A release replaces the packages; a manual run says so with its input.
           REMOVE_OLD_PACKAGES: ${{ inputs.artifact != '' || inputs.remove_old_packages }}
           REUSE_PENDING: ${{ inputs.reuse_pending }}
