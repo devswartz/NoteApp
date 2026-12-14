@@ -11,7 +11,8 @@ name: Apple core
 #
 # Reusable only (workflow_call): rust.yml calls it on Rust pushes and pull requests, apple-native.yml before its Apple job.
 # Where it builds (docs/ci/apple-core-prebuilt.md):
-#   - default: hosted macos-15 (a standard runner: no Xcode 27 needed to build static libraries and an XCFramework);
+#   - default: hosted macos-15 (a standard runner: no Xcode 27 needed to build static libraries and an XCFramework); repository
+#     variable NV_APPLE_CORE_HOSTED picks another hosted label (e.g. macos-15-intel when arm64 capacity is short);
 #   - repository variable NV_RUNNER_APPLE_CORE (JSON labels, e.g. ["self-hosted","macOS","notivelo-mac"]): a self-hosted Mac
 #     (buildmac2014) registered on this repository. Only for trusted events: never for a pull request from a fork (those always
 #     get macos-15). Set it only once the repository is private or the runner is fenced off (docs/ci/apple-core-prebuilt.md).
@@ -85,7 +86,7 @@ jobs:
     name: build (${{ needs.key.outputs.key }})
     needs: key
     if: ${{ needs.key.outputs.via == 'hosted' && needs.key.outputs.published != 'true' }}
-    runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || 'macos-15' }}
+    runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || vars.NV_APPLE_CORE_HOSTED || 'macos-15' }}
     timeout-minutes: 75 # hosted macos-15 ~20 min cold; buildmac2014 ~40 min cold
     concurrency:
       group: apple-core-build-${{ needs.key.outputs.key }}
