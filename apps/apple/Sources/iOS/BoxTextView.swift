@@ -311,6 +311,9 @@ final class BoxTextView: UIView, UITextInput {
 
     private func apply(_ r: BoxRendering) {
         rendering = r
+        // A box not open in the engine is hit-tested against this text (`closestOffset`, `linkTarget`): left empty, every tap
+        // read offset 0 and a link in it never opened (Devon: links don't open on iPhone, only with Cmd on the Mac).
+        if editor == nil { text = r.string.string as NSString }
         contentStorage.performEditingTransaction {
             contentStorage.textStorage?.setAttributedString(r.string)
         }
@@ -1308,6 +1311,14 @@ final class BoxTextView: UIView, UITextInput {
         }
     }
 
+    /// While a task's title field has the keyboard, a platform selection on that task's own line (its U+FFFC, or a caret
+    /// either side of it) belongs to the title: the text interaction's half of the tap on the title.
+    private func titleOwnsLine(_ r: BoxTextRange) -> Bool {
+        guard titleField?.isFirstResponder == true, let id = titleTask,
+              let t = rendering.taskTitles.first(where: { $0.id == id }) else { return false }
+        return r.lo >= t.offset && r.hi <= t.offset + 1
+    }
+
     /// One object line's U+FFFC (a task line, a rule, an image): selecting it selects the node.
     private func isObjectLine(_ o: Int) -> Bool {
         guard o < text.length, text.character(at: o) == 0xFFFC else { return false }
@@ -1395,6 +1406,10 @@ final class BoxTextView: UIView, UITextInput {
         get { BoxTextRange(sel.lo, sel.hi) }
         set {
             guard var r = newValue as? BoxTextRange else { return }
+            // A tap on a task's title is two taps at once: the title's own (`titleTapped`, which gives the title field the
+            // keyboard and the caret) and the text interaction's, which set a caret or node selection on the task's line and
+            // took the field away again: the line was left selected with no caret (Devon: a second tap was needed).
+            if titleOwnsLine(r) { return }
             var moved = false
             if r.isEmpty {
                 let o = tapCaret(r.lo)

@@ -439,88 +439,16 @@ struct TaskLineMenu: View {
 
 // MARK: The note's bulk bar (NoteBulkBar.tsx)
 
-/// The bar over a note while task lines are picked: Complete · Move… · Break free · Cut · Copy · Delete. In the Task menu's
-/// "Select tasks" mode it shows with nothing picked ("Click tasks to select them", Select all, Done); after an action the lines
-/// are let go but the mode stays on until Done or Esc.
+/// The bar over a note while task lines are picked: the Tasks tab's bar (`BulkBar`) on this note's picks, so it offers the
+/// same actions in the same order (Devon: the note's bar lacked Due, Assign, Priority, Tags, Make subtask of…, Promote,
+/// Copy link). In the Task menu's "Select tasks" mode it shows with nothing picked ("Click tasks to select them", Select
+/// all, Done); after an action the lines are let go but the mode stays on until Done or Esc.
 struct NoteBulkBar: View {
     let palette: Palette
     let pageId: String
-    @Environment(\.phoneLayout) private var phone
-    @Environment(Shell.self) private var shell
-    @Environment(SessionModel.self) private var session
-    @State private var moving = false
 
     var body: some View {
-        let p = palette
-        let nt = NoteTasks.shared
-        let ids = nt.picks(on: pageId)
-        // The same bar as the Tasks pane's (`BulkBar`, Mac 1.99.615): labels while they fit, then icons only.
-        ViewThatFits(in: .horizontal) {
-            ForEach([false, true], id: \.self) { icons in
-                barRow(p, ids, icons: icons).fixedSize(horizontal: true, vertical: false)
-            }
-        }
-        .selectBarChrome(p, phone: phone)
-        .sheet(isPresented: $moving) {
-            TaskMovePicker(palette: p, exclude: nil) { page in
-                moving = false
-                if let page {
-                    session.moveTasks(ids, toPage: page, shell: shell)
-                    nt.afterAction()
-                }
-            }
-        }
-    }
-
-    /// One width variant of the bar: with labels, or icons only (`icons`).
-    private func barRow(_ p: Palette, _ ids: [String], icons: Bool) -> some View {
-        let nt = NoteTasks.shared
-        let list = session.tasks.filter { ids.contains($0.id) }
-        let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
-        let on = nt.supported
-        let n = ids.count
-        let sticky = nt.sticky && nt.pickPage == pageId
-        return HStack(spacing: 4) {
-            if n == 0 {
-                if !icons { SelectBarParts.hint(p, phone: phone) }
-                SelectBarParts.button(p, "check-check", L10n.taskSelectSelectAll, icons: icons) {
-                    if let all = TaskLineHub.pageTaskIds?() { nt.selectAll(all, page: pageId) }
-                }
-            } else {
-                SelectBarParts.count(p, "\(n) selected")
-                if let all = TaskLineHub.pageTaskIds?(), all.count > n {
-                    SelectBarParts.button(p, "square-check-big", L10n.taskSelectAll, icons: icons) { nt.selectAll(all, page: pageId) }
-                }
-                SelectBarParts.button(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", icons: icons) {
-                    if on {
-                        session.bulkTasks(ids, allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
-                    } else {
-                        for t in list { session.setDone(t, !allDone) }
-                    }
-                    nt.afterAction()
-                }
-                if on {
-                    SelectBarParts.button(p, "folder-input", "Move…", icons: icons) { moving = true }
-                    SelectBarParts.button(p, "link-2-off", L10n.taskBulkBreakFree, icons: icons) {
-                        session.detachTasks(ids, shell: shell)
-                        nt.afterAction()
-                    }
-                    SelectBarParts.button(p, "scissors", "Cut", icons: icons) {
-                        session.clipTasks(.cut, ids, fromPage: pageId)
-                        nt.afterAction()
-                    }
-                    SelectBarParts.button(p, "copy", "Copy", icons: icons) {
-                        session.clipTasks(.copy, ids, fromPage: pageId)
-                        nt.afterAction()
-                    }
-                }
-                SelectBarParts.button(p, "trash", "Delete", danger: true, icons: icons) {
-                    session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
-                    nt.afterAction()
-                }
-            }
-            SelectBarParts.done(p, sticky: sticky, icons: icons) { nt.clearPicks() }
-        }
+        BulkBar(palette: palette, notePage: pageId)
     }
 }
 

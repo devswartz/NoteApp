@@ -92,19 +92,43 @@ extension TaskRowView {
     }
 }
 
-/// The bar over the bottom of a task list while tasks are selected.
+/// The bar over the bottom of a task list while tasks are selected. A note's task lines get the same bar (`notePage`, from
+/// `NoteBulkBar`): the same actions in the same order as the Tasks tab (Devon: the note's bar lacked Due, Assign, Priority…).
 struct BulkBar: View {
     let palette: Palette
+    /// The note whose picked task lines this bar acts on (NoteTasks); nil: the Tasks pane's selection (shell.bulk).
+    var notePage: String? = nil
     @Environment(\.phoneLayout) private var phone
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @State private var confirmDelete = false
     @State private var moving = false
+    /// A note's "Make subtask of…" picker (the Tasks pane's opens through `shell.taskPick`).
+    @State private var parentPick: [String]?
 
-    private var picked: [CoreTask] { session.shownTasks.filter { shell.bulk.ids.contains($0.id) } }
+    private var pickedIds: Set<String> { notePage.map { Set(NoteTasks.shared.picks(on: $0)) } ?? shell.bulk.ids }
+    private var picked: [CoreTask] { session.shownTasks.filter { pickedIds.contains($0.id) } }
 
-    /// The rows on screen that can be picked (Select all, All), in list order.
+    /// "Select tasks" mode (the bar shows with nothing picked).
+    private var sticky: Bool { notePage.map { NoteTasks.shared.sticky && NoteTasks.shared.pickPage == $0 } ?? shell.bulk.sticky }
+
+    private func selectAll() {
+        if let notePage { NoteTasks.shared.selectAll(selectable, page: notePage) } else { shell.bulk.ids = Set(selectable) }
+    }
+
+    /// After an action: the picks are let go (TaskActions clears the Tasks pane's; a note's lines go here), the mode stays.
+    private func after() {
+        if notePage != nil { NoteTasks.shared.afterAction() } else { shell.bulk.clear() }
+    }
+
+    /// Done / Esc: no picks, selection mode off.
+    private func end() {
+        if notePage != nil { NoteTasks.shared.clearPicks() } else { shell.bulk.end() }
+    }
+
+    /// The rows on screen that can be picked (Select all, All), in list order; in a note, its task lines.
     private var selectable: [String] {
+        if notePage != nil { return TaskLineHub.pageTaskIds?() ?? [] }
         let byId = Dictionary(session.shownTasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var seen: Set<String> = []
         return shell.printBlocks.flatMap { $0.tasks.map(\.id) }.filter { id in
@@ -141,7 +165,17 @@ struct BulkBar: View {
                 moving = false
                 if let page {
                     session.moveTasks(list.map(\.id), toPage: page, shell: shell)
-                    shell.bulk.clear()
+                    after()
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { parentPick != nil }, set: { if !$0 { parentPick = nil } })) {
+            let ids = parentPick ?? []
+            TaskParentPicker(palette: p, ids: ids) { parent in
+                parentPick = nil
+                if let parent {
+                    TaskActions.makeSubtasks(ids, of: parent, shell, session)
+                    after()
                 }
             }
         }
@@ -156,18 +190,18 @@ struct BulkBar: View {
     /// One width variant of the bar's contents.
     private func barRow(_ p: Palette, _ list: [CoreTask], _ lv: Int) -> some View {
         let n = list.count
-        let sticky = shell.bulk.sticky
+        let sticky = self.sticky
         let icons = lv >= 1
         let fold = folded(lv)
         return HStack(spacing: 4) {
             if n == 0 && sticky {
                 // "Select tasks" mode with nothing picked (as the page's bar): a hint, Select all, Done.
                 if !icons { SelectBarParts.hint(p, phone: phone) }
-                barButton(p, "check-check", L10n.taskSelectSelectAll, enabled: true, icons: icons) { shell.bulk.ids = Set(selectable) }
+                barButton(p, "check-check", L10n.taskSelectSelectAll, enabled: true, icons: icons) { selectAll() }
             } else {
                 SelectBarParts.count(p, n == 0 ? L10n.taskSelectSelectTasks : "\(n) selected")
                 if n > 0, selectable.count > n, !fold.contains("all") {
-                    barButton(p, "square-check-big", L10n.taskSelectAll, enabled: true, icons: icons) { shell.bulk.ids = Set(selectable) }
+                    barButton(p, "square-check-big", L10n.taskSelectAll, enabled: true, icons: icons) { selectAll() }
                 }
                 fieldActions(p, list, icons: icons, fold: fold)
                 placeActions(p, list, icons: icons, fold: fold)
@@ -178,7 +212,7 @@ struct BulkBar: View {
 
     /// Done: in "Select tasks" mode the web's primary button (ends the mode, as Esc does); else the plain one.
     private func doneButton(_ p: Palette, _ sticky: Bool, icons: Bool) -> some View {
-        SelectBarParts.done(p, sticky: sticky, icons: icons) { shell.bulk.end() }
+        SelectBarParts.done(p, sticky: sticky, icons: icons) { end() }
     }
 
     // The menus' items, shared by the bar's own menus and the "…" menu's submenus.
@@ -216,9 +250,9 @@ struct BulkBar: View {
     }
     /// Team by name (each task's own workspace's team of that name; workspaces without one are counted), or no team.
     @ViewBuilder private func teamItems(_ list: [CoreTask]) -> some View {
-        Button(L10n.quickAddNoTeam) { TaskActions.team(list, nil, shell, session) }
+        Button(L10n.quickAddNoTeam) { TaskActions.team(list, nil, shell, session); after() }
         ForEach(session.bulkTeamNames(list), id: \.id) { t in
-            Button(t.name) { TaskActions.team(list, t.name, shell, session) }
+            Button(t.name) { TaskActions.team(list, t.name, shell, session); after() }
         }
     }
 
@@ -272,14 +306,14 @@ struct BulkBar: View {
             }
             if !fold.contains("cut") {
                 barButton(p, "scissors", "Cut", enabled: n > 0, icons: icons) {
-                    session.clipTasks(.cut, ids, fromPage: nil)
-                    shell.bulk.clear()
+                    session.clipTasks(.cut, ids, fromPage: notePage)
+                    after()
                 }
             }
             if !fold.contains("copy") {
                 barButton(p, "copy", "Copy", enabled: n > 0, icons: icons) {
-                    session.clipTasks(.copy, ids, fromPage: nil)
-                    shell.bulk.clear()
+                    session.clipTasks(.copy, ids, fromPage: notePage)
+                    after()
                 }
             }
         }
@@ -289,7 +323,7 @@ struct BulkBar: View {
         }
         Menu {
             if fold.contains("all"), n > 0, selectable.count > n {
-                Button(L10n.taskSelectAll) { shell.bulk.ids = Set(selectable) }
+                Button(L10n.taskSelectAll) { selectAll() }
             }
             if fold.contains("complete") {
                 Button(allDone(list) ? "Reopen" : "Complete") { complete(list, !allDone(list)) }
@@ -302,10 +336,10 @@ struct BulkBar: View {
             if model {
                 if fold.contains("move") { Button(Self.name("Move…")) { moving = true } }
                 if fold.contains("cut") {
-                    Button(Self.name("Cut")) { session.clipTasks(.cut, ids, fromPage: nil); shell.bulk.clear() }
+                    Button(Self.name("Cut")) { session.clipTasks(.cut, ids, fromPage: notePage); after() }
                 }
                 if fold.contains("copy") {
-                    Button(Self.name("Copy")) { session.clipTasks(.copy, ids, fromPage: nil); shell.bulk.clear() }
+                    Button(Self.name("Copy")) { session.clipTasks(.copy, ids, fromPage: notePage); after() }
                 }
             }
             if !fold.isEmpty { Divider() }
@@ -313,16 +347,18 @@ struct BulkBar: View {
             if model {
                 Button(L10n.taskBulkBreakFree) {
                     session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
-                    shell.bulk.clear()
+                    after()
                 }
                 .disabled(!list.contains { $0.pageId != nil })
-                Button(L10n.taskBulkMakeSubtaskOf) { shell.taskPick = .parent(ids) }
+                Button(L10n.taskBulkMakeSubtaskOf) {
+                    if notePage != nil { parentPick = ids } else { shell.taskPick = .parent(ids) }
+                }
                 Button(L10n.taskBulkPromote) {
                     session.promoteTasks(ids, shell: shell)
-                    shell.bulk.clear()
+                    after()
                 }
                 .disabled(!list.contains { $0.parentId != nil })
-                Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session) }
+                Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session); if notePage != nil { after() } }
             }
         } label: { barLabel(p, "ellipsis", "More", icons: true) }
             .plainMenu().fixedSize()
@@ -348,15 +384,28 @@ struct BulkBar: View {
     private func complete(_ list: [CoreTask], _ done: Bool) {
         let targets = list.filter { session.isDone($0) != done }
         TaskActions.complete(targets.isEmpty ? list : targets, shell, session)
+        if notePage != nil { after() }
     }
 
-    private func reschedule(_ list: [CoreTask], _ date: String?, _ text: String) { TaskActions.due(list, date, text, shell, session) }
+    private func reschedule(_ list: [CoreTask], _ date: String?, _ text: String) {
+        TaskActions.due(list, date, text, shell, session)
+        if notePage != nil { after() }
+    }
 
-    private func assign(_ list: [CoreTask], _ who: String?) { TaskActions.assign(list, who, shell, session) }
+    private func assign(_ list: [CoreTask], _ who: String?) {
+        TaskActions.assign(list, who, shell, session)
+        if notePage != nil { after() }
+    }
 
-    private func setPriority(_ list: [CoreTask], _ value: UInt8) { TaskActions.priority(list, value, shell, session) }
+    private func setPriority(_ list: [CoreTask], _ value: UInt8) {
+        TaskActions.priority(list, value, shell, session)
+        if notePage != nil { after() }
+    }
 
-    private func delete(_ list: [CoreTask]) { TaskActions.delete(list.map(\.id), shell, session) }
+    private func delete(_ list: [CoreTask]) {
+        TaskActions.delete(list.map(\.id), shell, session)
+        if notePage != nil { after() }
+    }
 }
 
 /// The pieces both select bars are made of (the Tasks pane's `BulkBar` and a note's `NoteBulkBar`, TaskModel.swift), so the
