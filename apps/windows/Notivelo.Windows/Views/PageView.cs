@@ -27,7 +27,7 @@ internal sealed partial class PageView : ThemedControl
         _saveTimer.Tick += (_, _) => PollSave();
         KeyDown += OnPageKey;
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
-        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; BoxTextView.TabOut = TabOutOf; Current = this; ShowCarets(); HookNoteTasks(true); };
+        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; BoxTextView.TabOut = TabOutOf; Current = this; ShowCarets(); HookNoteTasks(true); UndoStateChanged?.Invoke(); };
         Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; if (ReferenceEquals(BoxTextView.TabOut?.Target, this)) BoxTextView.TabOut = null; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
     }
 
@@ -135,6 +135,9 @@ internal sealed partial class PageView : ThemedControl
         PageId = id;
         if (id is not null) _source.CheckTaskModel();   // the task model's calls (gates the line menu's server actions, the bars and the task clipboard)
         Rebuild();
+        // the ribbon reads Current and the open page (Picture/File with no box being edited, Undo/Redo): without this it kept the state of
+        // whatever last raised an event, and Picture stayed disabled on a page just opened (BDD ribbon "Image ... no box is being edited", run 49195751250)
+        UndoStateChanged?.Invoke();
     }
 
     /// <summary>Rebuild for new data, keeping the scroll position (live pages change under the reader).</summary>
