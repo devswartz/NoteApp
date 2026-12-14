@@ -120,8 +120,29 @@ enum Steps {
             let el = Driver.element(app, "box:\(box)")
             try Driver.wait("the box with the image") { el.exists }
             let f = el.frame
-            Driver.clickAt(el, dx: f.width - 14, dy: f.height - 10)
+            // About 12 px right of the picture, near its bottom: the box's far right is now the space beside the picture, where
+            // a click starts a new box (docs/design/images.md phase A; more than 48 px past the picture).
+            Driver.clickAt(el, dx: Driver.pictureRight + 12, dy: f.height - 10)
             try Driver.waitState(w, "the caret in the image's box") { $0["caret"] != "none" }
+        },
+        "edit.click_beside_image": { w, _ in
+            var found: String?
+            try Driver.waitState(w, "an image on the page") { s in
+                found = Driver.lines(s).first(where: { $0.1.contains("[image]") })?.0
+                return found != nil
+            }
+            let box = found!
+            let app = try Driver.app(w)
+            let el = Driver.element(app, "box:\(box)")
+            try Driver.wait("the box with the image") { el.exists }
+            let f = el.frame
+            // 120 px right of the picture, level with its middle (the picture is the box's last block, 90 tall), inside the box.
+            Driver.clickAt(el, dx: min(Driver.pictureRight + 120, f.width - 24), dy: f.height - Driver.pictureMidFromBottom)
+            // The caret in another box than the picture's: the new one (the readout's `caret` is the box's id).
+            try Driver.waitState(w, "the caret in a new box beside the image") { s in
+                guard let caret = s["caret"], caret != "none", caret != "box" else { return false }
+                return caret.split(separator: ":").first.map(String.init) != box
+            }
         },
         "edit.leave_boxes": { w, _ in
             let app = try Driver.app(w)
@@ -604,6 +625,19 @@ enum Driver {
         let y = pad + lineHeight * (CGFloat(line) + 0.5)
         clickAt(el, dx: atEnd ? f.width - 16 : 14, dy: y)
     }
+
+    /// Where the sample picture ("Image page": bx-image's second and last block, 160 x 90) is drawn in its box element: its
+    /// right edge from the element's left (the box's left padding, 11; the Mac's box view also has `MacBoxView.gutterLeft`, 20,
+    /// left of the box), and its vertical middle from the element's bottom (the box's bottom padding, 7, plus half of 90).
+    static var pictureRight: CGFloat {
+        #if os(macOS)
+        return 20 + 11 + 160
+        #else
+        return 11 + 160
+        #endif
+    }
+
+    static let pictureMidFromBottom: CGFloat = 7 + 45
 
     // MARK: Navigation
 

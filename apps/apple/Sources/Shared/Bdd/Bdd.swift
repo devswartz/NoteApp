@@ -260,6 +260,15 @@ final class BddProbe {
         }
     }
 
+    /// The id of the box view that has the caret (its `boxId`, as in `lines`).
+    private static func caretBoxId(_ target: EditorTarget?) -> String? {
+        #if os(macOS)
+        return (target as? MacBoxView)?.boxId
+        #else
+        return (target as? BoxTextView)?.boxId
+        #endif
+    }
+
     private static func clean(_ s: String) -> String {
         s.replacingOccurrences(of: ";", with: ",").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "|", with: "/")
     }
@@ -325,7 +334,8 @@ final class BddProbe {
         let focus = EditorFocus.shared
         // A task line's title has its own field: the caret there counts as in the box too.
         let taskWithCaret = focus.box?.currentTaskId()
-        let caret = focus.active || taskWithCaret != nil ? "box" : "none"
+        // The box with the caret by its id (docs/testing/bdd.md: `caret=<boxId>…`), "box" when the view isn't known.
+        let caret = focus.active || taskWithCaret != nil ? (caretBoxId(focus.box) ?? "box") : "none"
         let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
