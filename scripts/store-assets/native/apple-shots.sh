@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # App Store screenshots of the native app (Debug build, store hooks in apps/apple/Sources/Shared/ShotArgs.swift), signed in to
 # the local demo server that serve-demo.sh started. Light theme, clean status bar, the exact store pixel sizes:
-#   iPhone 6.9" 1320x2868, iPhone 6.3" 1206x2622, iPad 13" 2064x2752 (simulator screenshots), Mac 2880x1800 (the app draws
+#   iPhone 6.9" 1320x2868, iPhone 6.3" 1206x2622, iPad 13" 2752x2064 landscape (simulator screenshots), Mac 2880x1800 (the app draws
 #   its 1440x900 window at 2x, -NVSnapshot, since the CI screen is 1024x768 at 1x).
 #   bash scripts/store-assets/native/apple-shots.sh <Notivelo.app (iphonesimulator)> <Notivelo.app (macOS)> <ids.env> <out dir>
 # Writes <out>/<device>/<name>.png (every candidate) and <out>/sizes.txt. Never fails on a single shot (warns instead).
@@ -90,7 +90,18 @@ ios() {
   xcrun simctl ui "$udid" appearance light
   xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --operatorName "" --batteryState charged --batteryLevel 100 || true
-  xcrun simctl install "$udid" "$IOS_APP"
+  local app="$IOS_APP" land=0
+  if [ "$dir" = ipad-13 ]; then
+    # iPad: landscape (the app draws itself turned a quarter, -lookLandscape, status bar hidden; the shot is turned back), and
+    # full screen, not a resizable window (no resize grip in the corner, no app name in the status bar): a copy of the
+    # unsigned simulator build with UIRequiresFullScreen.
+    land=1
+    app="$RUNNER_TEMP/ipad-shot/Notivelo.app"
+    rm -rf "$RUNNER_TEMP/ipad-shot"; mkdir -p "$RUNNER_TEMP/ipad-shot"; cp -R "$IOS_APP" "$app"
+    /usr/libexec/PlistBuddy -c 'Add :UIRequiresFullScreen bool true' "$app/Info.plist" 2>/dev/null       || /usr/libexec/PlistBuddy -c 'Set :UIRequiresFullScreen true' "$app/Info.plist"
+    xcrun simctl spawn "$udid" defaults write com.apple.springboard SBChamoisWindowingEnabled -bool false 2>/dev/null || true
+  fi
+  xcrun simctl install "$udid" "$app"
   # Warm-up (the first launch after install is slow).
   xcrun simctl launch "$udid" "$BUNDLE" "${COMMON[@]}" > /dev/null 2>&1; sleep 20
   xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
@@ -100,11 +111,13 @@ ios() {
     IFS='|' read -r n link show <<< "$s"
     args=("${COMMON[@]}" -NVOpenURL "$link")
     [ -n "$show" ] && args+=(-NVShow "$show")
+    [ "$land" = 1 ] && args+=(-lookLandscape YES)
     xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
     if ! xcrun simctl launch "$udid" "$BUNDLE" "${args[@]}" > /dev/null; then echo "::warning::$dir/$n: launch failed"; continue; fi
     sleep 14
     xcrun simctl io "$udid" screenshot "$OUT/$dir/$n.png" > /dev/null 2>&1 || { echo "::warning::$dir/$n: screenshot failed"; continue; }
     if [ "$n" = _first ]; then rm -f "$OUT/$dir/$n.png"; continue; fi
+    [ "$land" = 1 ] && sips -r 270 "$OUT/$dir/$n.png" > /dev/null
     local got; got="$(size "$OUT/$dir/$n.png")"
     echo "$dir/$n.png $got" | tee -a "$OUT/sizes.txt"
     [ "$got" = "$want" ] || echo "::warning::$dir/$n.png is $got, the store wants $want"
@@ -144,6 +157,6 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true || t
 want() { [ -z "${ONLY:-}" ] || [[ ",$ONLY," == *",$1,"* ]]; }
 want iphone-6.9 && ios iphone-6.9 1320x2868 "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max"
 want iphone-6.3 && ios iphone-6.3 1206x2622 "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 17"
-want ipad-13 && ios ipad-13 2064x2752 "iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)"
+want ipad-13 && ios ipad-13 2752x2064 "iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)"
 want mac && mac
 ls -R "$OUT" | head -n 100
