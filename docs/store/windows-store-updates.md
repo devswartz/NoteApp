@@ -17,7 +17,10 @@ When a release rebuilds the Windows app (`release.yml` starts `desktop.yml` on t
    The version is the release version plus `.0`, so v1.5.31 becomes **1.5.31.0**. The Store only takes a version higher than the last
    submission (the first one was 1.0.1.0). Artifact: `desktop-windows-store-msix`.
 2. **Prepares a new Store submission** (job `microsoft-store`, which runs `microsoft-store.yml` and `scripts/ms-store.py`):
-   - clones the last published submission, so pricing, availability, listing text and screenshots stay as they are;
+   - clones the last published submission, so pricing, availability and listing text stay as they are;
+   - replaces the listing's **desktop screenshots** (every listing language) with `docs/store/screenshots/windows/*.png`, in file
+     name order: the old ones are marked PendingDelete, the new ones go in the same upload ZIP (`screenshots/<name>`). PNG,
+     1366x768 or larger, at most 10. No folder, or `screenshots=false` on a manual run: the screenshots stay as they are;
    - replaces the old packages with the two new ones;
    - sets **What's new** for every listing language from the release's CHANGELOG.md section. It is the same text as the App Store's
      (`scripts/store-whats-new.mjs`): a `## vX.Y.Z` section in `docs/store/whats-new.md` wins if there is one; otherwise the

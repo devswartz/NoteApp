@@ -6,7 +6,8 @@ name: Microsoft Store
 #   list-flights  read-only: package flights with their submissions.
 #   prepare-draft new submission cloned from the last published one (or, with reuse_pending, the pending draft updated):
 #                 the Store MSIX packages (x64 + arm64), the old packages removed (remove_old_packages), "What's new" from
-#                 the CHANGELOG section of notes_version. NOT submitted unless commit=true.
+#                 the CHANGELOG section of notes_version, the listing's desktop screenshots replaced with
+#                 docs/store/screenshots/windows/*.png (screenshots=false keeps them). NOT submitted unless commit=true.
 #   commit        commits the pending draft as prepared (no new upload) = submits it for certification. Run it after Devon
 #                 approves. Do NOT press Submit in Partner Center: the uploaded packages are only processed by the API commit.
 #
@@ -53,6 +54,10 @@ on:
         description: 'prepare-draft: ALSO submit for certification (default: leave the draft for review, then the commit action)'
         type: boolean
         default: false
+      screenshots:
+        description: 'prepare-draft: replace the listing''s desktop screenshots with docs/store/screenshots/windows/*.png'
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       artifact:
@@ -73,6 +78,9 @@ on:
       commit:
         type: boolean
         default: false
+      screenshots:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -161,6 +169,7 @@ jobs:
           REUSE_PENDING: ${{ inputs.reuse_pending }}
           COMMIT: ${{ inputs.commit }}
           PACKAGES_DIR: store-packages
+          SCREENSHOTS: ${{ inputs.screenshots == false && '0' || '1' }}
         run: python3 -I scripts/ms-store.py "$ACTION"
 
       - name: Report a failed submission
