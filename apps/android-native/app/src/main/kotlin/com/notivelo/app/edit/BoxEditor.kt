@@ -75,6 +75,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
+    // The tablet canvas's new box for a tap beside a picture (ImageBeside.kt); null on phones.
+    val beside = com.notivelo.app.ui.page.LocalBesideImage.current
     // The page's boxes now (Tab out of this box goes to the next one in reading order).
     val ecNow by rememberUpdatedState(ec)
     val editingNow by rememberUpdatedState(editing)
@@ -136,6 +138,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                 }
             },
             update = { v ->
+                v.onBesideImage = beside
                 v.env = env
                 v.floatingBar = env.phone
                 v.pages = ec.pages

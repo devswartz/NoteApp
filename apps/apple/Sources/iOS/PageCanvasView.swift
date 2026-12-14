@@ -752,6 +752,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let picking = (tap.modifierFlags.contains(.command) || PickMode.on) && !stacked && host != nil
         if !picking, let any = boxViews.values.first { PagePicks.clearAll(any) }
         if PickMode.on, picking, box(at: p) == nil { return }
+        // Well right of a picture: a new box there, not the caret after the picture (docs/design/images.md phase A).
+        if !picking, tap.modifierFlags.intersection([.shift, .command, .alternate, .control]).isEmpty,
+           !toolbar.covers(tap.location(in: self)), besideImageTapped(p) { return }
         guard let box = box(at: p) else {
             if editing != nil || stacked || writeHost == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
                 stopEditing()
@@ -932,6 +935,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             surface.bringSubviewToFront(view)
             EditorFocus.shared.set(nil)
         }
+    }
+
+    /// A tap in the blank band well right of a top-level picture (`ImageBeside`, docs/design/images.md phase A): a new box at
+    /// the tap, its first line level with the picture's top, made as a tap on empty canvas makes one (`createBox`: in front,
+    /// edited, gone again when left empty). Placed layout and an editable page only; not on a handle (`moveHit`: a selected
+    /// image's resize handles, the move bar, the width handle). True when it made a box.
+    private func besideImageTapped(_ p: CGPoint) -> Bool {
+        guard !stacked, writeHost != nil, !InkTool.shared.inking, p.y >= originYNow, let box = box(at: p), moveHit(p) == nil,
+              let picture = box.pictureBeside(box.convert(p, from: surface)) else { return false }
+        let top = box.convert(picture, to: surface).minY
+        // createBox puts the box's top 12 above the point given; its text starts `pad.top` below its top.
+        createBox(at: CGPoint(x: p.x, y: top - BoxTextView.pad.top + 12))
+        return true
     }
 
     /// The lasso's Paste Image on blank canvas: a box at the tap point, and the clipboard's picture uploaded into it.

@@ -39,6 +39,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import com.notivelo.app.ui.page.CommentQuote
+import com.notivelo.app.ui.page.ImageBeside
 
 /**
  * One text box of a live page, editable (EDITOR.md 10.5): the engine's frame (`view_render`) laid out with
@@ -118,6 +119,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** "Alt text…" on a selected picture (its position and current alt text): the host asks for the text, then runs `setImageAlt`. */
     var onImageAlt: ((pos: Int, alt: String) -> Unit)? = null
+
+    /** A tap in the blank band well right of a top-level picture (ui/page/ImageBeside.kt): the tablet canvas makes a new box there
+     *  (view px: the tap's x, the picture's top). Null where boxes stack (phones): such a tap puts the caret after the picture. */
+    var onBesideImage: ((x: Float, pictureTop: Float) -> Unit)? = null
 
     /** The task model (data/TaskModelOps.kt): Ctrl+X/C/V over task lines use the task clipboard; null or off: the text clipboard. */
     var taskModel: com.notivelo.app.data.TaskModelActions? = null
@@ -732,6 +737,24 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
     }
 
+    /** A tap at (x, y) (view px) in the blank band beside a top-level picture (ImageBeside): [onBesideImage] makes a box there. */
+    private fun besideImageAt(x: Float, y: Float): Boolean {
+        val make = onBesideImage ?: return false
+        if (env.selecting || resizing != null) return false
+        val lx = x - padX
+        val ly = y - padY
+        for (l in geo().lines) {
+            if (l.layout != null || l.line.kind != "image" || l.line.containers.isNotEmpty()) continue
+            val rect = imageRect(l)?.first ?: continue
+            // The band runs to the box's right edge (its padding included), as on the web.
+            if (ImageBeside.inBand(rect.top, rect.bottom, rect.right, width - padX, lx, ly, ImageBeside.GAP * d)) {
+                make(x, rect.top + padY)
+                return true
+            }
+        }
+        return false
+    }
+
     /** A touch on one of the selected picture's corner handles starts a resize. */
     private fun startImageResize(x: Float, y: Float): Boolean {
         val l = selectedImageLine() ?: return false
@@ -1044,6 +1067,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
+        // Well right of a picture: a new box there, not the caret after it (ImageBeside.kt).
+        if (besideImageAt(x, y)) return
         // A checklist item's box ticks or unticks it: no caret move, no keyboard.
         if (checkboxTapAt(x, y)) return
         if (!isFocused) requestFocus()
