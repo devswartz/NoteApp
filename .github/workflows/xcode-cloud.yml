@@ -1,0 +1,90 @@
+name: Xcode Cloud
+# Starts and waits for an Xcode Cloud build (scripts/ci/xcode-cloud.mjs, docs/ci/apple-core-prebuilt.md "Gate integration").
+# The Apple app builds and XCTest/BDD runs can be moved to Xcode Cloud (25 compute hours a month come with the developer
+# membership); a GitHub gate calls this and passes or fails with the Xcode Cloud result.
+#   gh workflow run xcode-cloud.yml --ref <branch> -f command=list
+#   gh workflow run xcode-cloud.yml --ref <branch> -f command=run -f workflow="BDD" -f ref=<branch or tag>
+# As a gate job (a reusable call; the ref must point at the commit the gate checked, e.g. a tag xc/<sha> it pushed):
+#   uses: ./.github/workflows/xcode-cloud.yml
+#   with: { workflow: BDD, ref: 'xc/${{ github.sha }}', sha: '${{ github.sha }}' }
+#   secrets: inherit
+# A push to a ci/** branch that changes the script or this file runs `list` only (read-only), to prove the API access.
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: list (products and workflows, read-only) or run (start a build and wait for it)
+        type: choice
+        options: [list, run]
+        default: list
+      workflow:
+        description: For run, the Xcode Cloud workflow name or id
+        type: string
+        default: ''
+      ref:
+        description: For run, the branch or tag Xcode Cloud builds
+        type: string
+        default: ''
+      sha:
+        description: For run, optional; the commit the build must be of
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      workflow:
+        type: string
+        required: true
+      ref:
+        type: string
+        required: true
+      sha:
+        type: string
+        default: ''
+      timeout_min:
+        type: number
+        default: 120
+    secrets:
+      ASC_KEY_P8:
+        required: true
+      ASC_KEY_ID:
+        required: true
+      ASC_ISSUER_ID:
+        required: true
+  push:
+    branches: ['ci/**']
+    paths: ['scripts/ci/xcode-cloud.mjs', '.github/workflows/xcode-cloud.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  xcode-cloud:
+    name: xcode cloud ${{ inputs.command || (github.event_name == 'push' && 'list') || 'run' }}
+    # Waiting on Xcode Cloud is idle time: a Linux runner (self-hosted when NV_RUNNER_LINUX is set, never for a pull request).
+    runs-on: ${{ fromJSON(github.event_name != 'pull_request' && vars.NV_RUNNER_LINUX || '"ubuntu-latest"') }}
+    timeout-minutes: ${{ inputs.timeout_min && inputs.timeout_min + 15 || 150 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Xcode Cloud
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          CMD: ${{ inputs.command || (github.event_name == 'push' && 'list') || 'run' }}
+          WF: ${{ inputs.workflow }}
+          REF: ${{ inputs.ref }}
+          SHA: ${{ inputs.sha }}
+          TIMEOUT_MIN: ${{ inputs.timeout_min || 120 }}
+        run: |
+          if [ "$CMD" = list ]; then
+            node scripts/ci/xcode-cloud.mjs list
+          else
+            set -- run --workflow "$WF" --ref "$REF" --timeout-min "$TIMEOUT_MIN"
+            [ -n "$SHA" ] && set -- "$@" --sha "$SHA"
+            node scripts/ci/xcode-cloud.mjs "$@"
+          fi

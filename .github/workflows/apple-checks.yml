@@ -53,16 +53,26 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
           xcodebuild -version
 
+      # The prebuilt core (apple-core.yml, docs/ci/apple-core-prebuilt.md) if it is published; otherwise built below as before.
+      - name: Prebuilt core
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
       - uses: dtolnay/rust-toolchain@master
+        if: steps.prebuilt.outputs.ok != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        if: steps.prebuilt.outputs.ok != 'true'
         with:
           key: apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
       - name: Build the core
+        if: steps.prebuilt.outputs.ok != 'true'
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen

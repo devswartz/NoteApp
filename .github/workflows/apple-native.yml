@@ -63,7 +63,7 @@ jobs:
     # so on pushes and TestFlight runs it is skipped and this job starts at once; after a manual `checks` it runs whatever the result.
     # BDD: no gate here either. A dispatch-only `bdd` job (uses: ./.github/workflows/bdd.yml, same `if:` as `checks`) can join the
     # ordering as `needs: [checks, bdd]`; the BDD release gates are release.yml (main) and apple-release.yml (store releases).
-    needs: checks
+    needs: [core, checks]
     if: ${{ !cancelled() }}
     runs-on: xcode-27
     timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
@@ -90,16 +90,27 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
           xcodebuild -version
 
+      # The prebuilt core (apple-core.yml, job `core` below; docs/ci/apple-core-prebuilt.md): a hit skips the cache, the toolchain
+      # and the whole Rust build. A miss (not published, or apple-core.yml failed) falls back to the cache and build below.
+      - name: Prebuilt core
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
       # Runners are throw-away VMs, so caches go through GitHub's cache (readable by the same branch and main only).
       # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
       # Rust build (5-16 min).
       - name: Core cache key
+        if: steps.prebuilt.outputs.ok != 'true'
         run: echo "CORE_KEY=core2-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
       # Restore and save are separate steps: with the combined actions/cache, the save ran in the post-job phase, after
       # Swatinem/rust-cache's post step had already cleaned target/, so a branch's first run saved an empty entry (935 B) and
       # every later run "hit" it and failed on a missing Package.swift.
       - name: Core cache
         id: corecache
+        if: steps.prebuilt.outputs.ok != 'true'
         uses: actions/cache/restore@v4
         with:
           path: target/apple/NotiveloCore
@@ -108,11 +119,14 @@ jobs:
       - name: Core cache check
         id: core
         run: |
-          if [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
+          if [ "${{ steps.prebuilt.outputs.ok }}" = "true" ]; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+            echo "Core: prebuilt $(cat target/apple/NotiveloCore/.prebuilt-key)" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
             echo "cache-hit=true" >> "$GITHUB_OUTPUT"
           else
             echo "cache-hit=false" >> "$GITHUB_OUTPUT"
-            echo "Core cache: miss or incomplete entry, building the core"
+            echo "Core cache: miss or incomplete entry, building the core" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
       # about 1.5 min, so there is none.)
@@ -475,8 +489,19 @@ jobs:
   # workflow_dispatch with run_ui_tests on (the default) and testflight OFF. Never on a push, never on a TestFlight run
   # (docs/ci/test-policy.md). For checks and an upload of the same commit, dispatch twice (the concurrency group queues them).
   checks:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests && !inputs.testflight }}
+    needs: core
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests && !inputs.testflight }}
     uses: ./.github/workflows/apple-checks.yml
     with:
       ref: ${{ github.sha }}
       looks: ${{ inputs.looks }}
+
+  # The prebuilt core for this commit (reusable apple-core.yml, docs/ci/apple-core-prebuilt.md): a few seconds on Linux when it is
+  # already published; otherwise built once (hosted macos-15, or buildmac2014 when the repository variables say so) and published,
+  # so the xcode-27 job below only downloads it. `apple` and `checks` run whatever its result (they fall back to building the core).
+  core:
+    permissions:
+      contents: write # publish the prebuilt core (release apple-core-prebuilt)
+    uses: ./.github/workflows/apple-core.yml
+    secrets:
+      APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}

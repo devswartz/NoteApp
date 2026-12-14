@@ -320,16 +320,25 @@ jobs:
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
 
-      # The core, as apple-native.yml / apple-checks.yml build it.
+      # The core: prebuilt (apple-core.yml, docs/ci/apple-core-prebuilt.md) if published, else built as apple-native.yml does.
+      - name: Prebuilt core
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
       - uses: dtolnay/rust-toolchain@master
+        if: steps.prebuilt.outputs.ok != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        if: steps.prebuilt.outputs.ok != 'true'
         with:
           key: apple-native
           cache-on-failure: true
       - name: Build the core
+        if: steps.prebuilt.outputs.ok != 'true'
         run: bash crates/nv-core/build-xcframework.sh
 
       # Generated before xcodegen, which lists the files: the scenarios (BddTests/Generated/) and the sample data with its page
