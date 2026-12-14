@@ -46,6 +46,28 @@ data class TaskTitleRequest(
     val caret: Int = -1,
 )
 
+/**
+ * A press on a task's drawn title in a box that is not being edited (ui/page/Blocks.kt TaskLine): the character under it.
+ * The editor's first tap (BoxEditor) puts the title field's caret there, as later taps do; the drawn line and the edited
+ * one are not laid out alike, so the tap's point alone, read in the editor, would not land on the same character.
+ */
+object TitlePress {
+    private class Press(val taskId: String, val caret: Int, val at: Long)
+
+    private var pending: Press? = null
+
+    fun press(taskId: String, caret: Int) {
+        pending = Press(taskId, caret, android.os.SystemClock.uptimeMillis())
+    }
+
+    /** The task and caret of a press made just now (then forgotten); null when there was none. */
+    fun take(): Pair<String, Int>? {
+        val p = pending ?: return null
+        pending = null
+        return if (android.os.SystemClock.uptimeMillis() - p.at <= 3000L) p.taskId to p.caret else null
+    }
+}
+
 /** Where a tap on a task line lands, and which title to draw. Pure, for the tests. */
 object TaskLines {
     enum class Hit { Circle, Title }

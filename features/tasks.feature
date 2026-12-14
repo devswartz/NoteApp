@@ -8,16 +8,13 @@ Feature: Tasks on a page
   Background:
     Given I am signed in with sample data
 
-  @smoke @pending-mac @pending-ipad @pending-android @pending-windows
+  @smoke @pending-mac @pending-ipad @pending-windows
   Scenario: One click on a task's text puts the caret there
     Pending on Windows (run 49132335762): one click now opens the title field with the caret at the end (fixed: the field
     never showed), but the keys typed next do not reach the field in CI (the box also draws a caret on its first line);
     who takes the keyboard after the click is not found yet.
     Pending on Mac (driver, run 49055872016): the readout does not see the caret in a task title yet.
     Pending on iPad (driver, run 49055872016): the readout does not see the caret in a task title yet.
-    Bug (Android, found by the BDD driver 2026-12-13): the first tap on a task's title in a box that is not being edited
-    selects the whole task line instead of putting the caret in the title (edit/BoxEditor.kt's first tap calls placeCaretAt,
-    not BoxTextView.taskTapAt as later taps do), so the caret needs a second tap. Pending until fixed.
     Given I open the page "Task page"
     When I click once at the end of the title of task "Review the launch checklist"
     Then the caret is at the end of the title of task "Review the launch checklist"

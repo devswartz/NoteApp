@@ -121,8 +121,14 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     if (!look) {
                         v.post {
                             v.requestFocus()
+                            // The tap was on a task's drawn title: the character under it in the drawn line (TitlePress).
+                            val titlePress = if (editing.tapX >= 0f) TitlePress.take() else null
                             // A tap on a checklist item's box ticks it: no caret there, no keyboard.
                             if (editing.tapX >= 0f && v.checkboxTapAt(editing.tapX, editing.tapY)) return@post
+                            // A tap on a task line goes where later taps go (`tapAt`): its title takes the keyboard with the
+                            // caret at the tapped character, not the whole task line selected (BDD tasks.feature).
+                            if (titlePress != null && v.focusTaskTitleAt(titlePress.first, titlePress.second)) return@post
+                            if (editing.tapX >= 0f && v.taskTapAt(editing.tapX, editing.tapY)) return@post
                             if (editing.tapX >= 0f) v.placeCaretAt(editing.tapX, editing.tapY)
                             v.showKeyboard()
                         }
