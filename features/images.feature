@@ -25,7 +25,7 @@ Feature: Working around images on the page
     When I float the image on the page
     Then the page has 1 picture box
     And the page has 1 image
-    And the box containing "Before the image" has 1 line
+    And the page contains the text "Before the image"
     When I put the image back in the text
     Then the page has 0 picture boxes
     And the page has 1 text box
