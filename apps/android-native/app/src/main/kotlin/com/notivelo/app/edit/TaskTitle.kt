@@ -66,6 +66,11 @@ object TitlePress {
         pending = null
         return if (android.os.SystemClock.uptimeMillis() - p.at <= 3000L) p.taskId to p.caret else null
     }
+
+    /** A press that was not on a task line: a pending one is stale. */
+    fun clear() {
+        pending = null
+    }
 }
 
 /** Where a tap on a task line lands, and which title to draw. Pure, for the tests. */

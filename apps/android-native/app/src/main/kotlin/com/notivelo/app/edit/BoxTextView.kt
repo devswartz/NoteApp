@@ -201,7 +201,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             }
 
             override fun onLongPress(e: MotionEvent) {
-                selectWordAt(e.x, e.y)
+                if (!selectLinkAt(e.x, e.y)) selectWordAt(e.x, e.y)
             }
         },
     )
@@ -1051,7 +1051,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (codeHeaderAt(x, y)) return
         if (calloutEmojiTapAt(x, y)) return
         if (taskTapAt(x, y)) return
-        placeCaretAt(x, y)
+        // A tap on a link's text opens it (NoteLinks.kt openNoteLink); just before or after it places the caret.
+        val link = linkAt(x, y)
+        val open = onOpenLink
+        if (link != null && open != null) {
+            open(link.second)
+            return
+        }
+        if (placeCaretAt(x, y)) return
         commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
         // A tapped picture is selected as a whole: its menu offers Alt text… (Mac audit 61).
         if (onImageAlt != null && selectedImageLine() != null) showActionMode()
@@ -1116,7 +1123,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The editor's first tap was on the drawn title of task [id] (TitlePress): that title takes the keyboard, the caret at
      *  [caret] (a character offset in the title). False when the task is not a line of this box. */
     fun focusTaskTitleAt(id: String, caret: Int): Boolean {
-        if (onTaskTitle == null) return false
+        if (onTaskTitle == null || env.selecting || env.tasks[id]?.locked == true) return false
         if (geo().lines.none { it.line.kind == "taskRef" && it.line.taskId == id }) return false
         titleCaret = id to caret
         runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
@@ -1268,11 +1275,21 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         onOpenMedia?.invoke(url, BoxLayoutBuilder.jsonField(json, "name") ?: "file", BoxLayoutBuilder.jsonField(json, "mime").orEmpty())
     }
 
-    /** Put the caret at a point of this view (px). */
-    fun placeCaretAt(x: Float, y: Float) {
+    /** Put the caret at a point of this view (px). True when a task line's title took the keyboard instead (then nothing else to do;
+     *  [titles] false, as a drop is: the line is selected). */
+    fun placeCaretAt(x: Float, y: Float, titles: Boolean = true): Boolean {
         val g = geo()
         val o = g.offsetAt(x - padX, y - padY)
         val line = g.lineAt(o)
+        // A task line (an editable task, not select mode): its title takes the keyboard, the caret under the tap (at the end right
+        // of the text; `updateTaskTitle`), not the whole line selected.
+        val taskId = line?.takeIf { it.line.kind == "taskRef" }?.line?.taskId
+        val task = taskId?.let { env.tasks[it] }
+        if (titles && taskId != null && task != null && !task.locked && !env.selecting && onTaskTitle != null) {
+            titleTap = taskId to x
+            runFormat("focusTitle", "{\"id\":\"${taskId.replace("\"", "")}\"}")
+            return true
+        }
         // Right of a picture: the caret goes beside it (typing makes a line after it, Enter a line below; the core's gap
         // caret), not on the picture, which typing would replace (Devon, 1.99.615).
         val pictureRight = line?.takeIf { it.layout == null && it.line.kind == "image" }?.let { imageRect(it)?.first?.right }
@@ -1283,6 +1300,50 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         } else {
             input.setSelection(o, o)
         }
+        return false
+    }
+
+    /** The link character under (x, y) (view px), hit on that character's own bounds: its view offset and address, or null. */
+    private fun linkAt(x: Float, y: Float): Pair<Int, String>? {
+        val g = geo()
+        val lx = x - padX
+        val ly = y - padY
+        val o = g.offsetAt(lx, ly)
+        val line = g.lineAt(o) ?: return null
+        val lay = line.layout ?: return null
+        val px = lx - line.x
+        val py = ly - line.top
+        // The offset nearest the point is either side of the character under it.
+        for (c in intArrayOf(o, o - 1)) {
+            val local = c - line.start
+            if (local < 0 || local >= lay.text.length || c >= line.end) continue
+            val href = LinkEdit.hrefAt(input.render, c) ?: continue
+            val row = lay.getLineForOffset(local)
+            val a = lay.getPrimaryHorizontal(local)
+            val b = if (local + 1 >= lay.getLineEnd(row)) lay.getLineRight(row) else lay.getPrimaryHorizontal(local + 1)
+            if (px >= min(a, b) && px <= max(a, b) && py >= lay.getLineTop(row) && py <= lay.getLineBottom(row)) return c to href
+        }
+        return null
+    }
+
+    /** A long-press on a link: the whole link selected, its menu offering Open link and Edit link. False off a link. */
+    private fun selectLinkAt(x: Float, y: Float): Boolean {
+        val (c, href) = linkAt(x, y) ?: return false
+        val span = LinkEdit.spanAt(input.render, c, href) ?: return false
+        if (!isFocused) requestFocus()
+        input.setSelection(span.first, span.second)
+        showKeyboard()
+        showActionMode()
+        return true
+    }
+
+    /** The link the selection is exactly on (the selection menu then offers Open link and Edit link), or null. */
+    private fun selectedLink(): String? {
+        val a = input.selStart
+        val b = input.selEnd
+        if (a >= b) return null
+        val href = LinkEdit.hrefAt(input.render, a) ?: return null
+        return href.takeIf { LinkEdit.spanAt(input.render, a, href) == (a to b) }
     }
 
     private fun selectWordAt(x: Float, y: Float) {
@@ -1330,6 +1391,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
                     if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
                     if (onImageAlt != null) menu.add(0, ALT_ITEM, 5, context.getString(com.notivelo.app.R.string.imageAlt_menu))
+                    if (onOpenLink != null) menu.add(0, LINK_OPEN_ITEM, 6, context.getString(com.notivelo.app.R.string.link_open))
+                    if (onLinkEditor != null) menu.add(0, LINK_EDIT_ITEM, 7, context.getString(com.notivelo.app.R.string.link_edit))
                     return true
                 }
 
@@ -1339,6 +1402,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.findItem(android.R.id.copy)?.isVisible = has
                     menu.findItem(COMMENT_ITEM)?.isVisible = has
                     menu.findItem(ALT_ITEM)?.isVisible = selectedImageLine() != null
+                    val onLink = selectedLink() != null
+                    menu.findItem(LINK_OPEN_ITEM)?.isVisible = onLink
+                    menu.findItem(LINK_EDIT_ITEM)?.isVisible = onLink
                     menu.removeGroup(SPELL_GROUP)
                     spellMenuIssue()?.suggestions?.forEachIndexed { i, w -> menu.add(SPELL_GROUP, SPELL_ITEM + i, 10 + i, w) }
                     return true
@@ -1438,7 +1504,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         // Content from another app needs its grant to be read.
         activityOf(context)?.let { a -> try { a.requestDragAndDropPermissions(event) } catch (e: Exception) { } }
         if (!isFocused) requestFocus()
-        placeCaretAt(event.x, event.y)
+        placeCaretAt(event.x, event.y, titles = false)
         val item = clip.getItemAt(0)
         val html = item.htmlText.orEmpty()
         var text = item.text?.toString().orEmpty()
@@ -1488,6 +1554,21 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             } else {
                 false
             }
+        }
+        LINK_OPEN_ITEM -> {
+            val href = selectedLink()
+            val cb = onOpenLink
+            if (href != null && cb != null) {
+                stopActionMode()
+                cb(href)
+                true
+            } else {
+                false
+            }
+        }
+        LINK_EDIT_ITEM -> {
+            stopActionMode()
+            openLinkEditor()
         }
         in SPELL_ITEM until SPELL_ITEM + 5 -> replaceMisspelt(id - SPELL_ITEM)
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
@@ -2125,6 +2206,10 @@ private val OBJECT_CHAR = Char(0xFFFC).toString()
 /** The selection menu's Comment item (tablets). */
 private const val COMMENT_ITEM = 0x4e0c01
 private const val ALT_ITEM = 0x4e0c02
+
+/** The selection menu's Open link and Edit link (the selection is a whole link). */
+private const val LINK_OPEN_ITEM = 0x4e0c03
+private const val LINK_EDIT_ITEM = 0x4e0c04
 
 /** The selection menu's spelling suggestions (up to 5). */
 private const val SPELL_GROUP = 0x4e0c10

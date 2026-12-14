@@ -66,8 +66,8 @@ fun TaskSelectBar(
     tag: String = "task-select-bar",
 ) {
     val p = pal()
-    val tm = actions.taskModel
     val on = state.taskModel.supported
+    val ops = TaskBarOps(actions, on, ids, pageId)
     val today = LocalToday.current
     var open by remember { mutableStateOf<String?>(null) }
     val close = { open = null }
@@ -96,26 +96,18 @@ fun TaskSelectBar(
         }
         WText("${ids.size} selected", 13.5f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, lineHeight = 1f)
         if (sticky && all.size > ids.size) SelectBarButton(Ic.squareCheckBig, "All", false, onClick = onPickAll)
-        SelectBarButton(if (allDone) Ic.rotateCcw else Ic.circleCheck, if (allDone) "Reopen" else "Complete", phone) {
-            run {
-                val label = if (allDone) "Reopened" else "Completed"
-                if (on) tm.bulk(ids, if (allDone) TaskBulkAction.REOPEN else TaskBulkAction.COMPLETE, label)
-                else actions.bulkUpdateIds(ids, TaskChanges(done = !allDone), label)
-            }
-        }
+        SelectBarButton(if (allDone) Ic.rotateCcw else Ic.circleCheck, if (allDone) "Reopen" else "Complete", phone) { run { ops.complete(allDone) } }
         Box {
             SelectBarButton(Ic.calendarDays, "Due", phone) { open = "due" }
             Menu(open == "due", close) {
-                DueMenuRows(null, today, { d ->
-                    run { actions.bulkUpdateIds(ids, if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString()), "Rescheduled") }
-                }, { open = "date" })
+                DueMenuRows(null, today, { d -> run { ops.due(d) } }, { open = "date" })
             }
         }
         Box {
             SelectBarButton(Ic.userRound, "Assign", phone) { open = "assign" }
             Menu(open == "assign", close) {
                 val ws = list.map { it.workspaceId }.distinct().singleOrNull()
-                val assign = { who: String? -> run { actions.bulkUpdateIds(ids, if (who == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = who), "Reassigned") } }
+                val assign = { who: String? -> run { ops.assign(who) } }
                 // Tasks of several workspaces: the people of those workspaces; someone not in all of them is shown disabled, "Not in X".
                 if (ws != null || state.membersBy.isEmpty()) AssigneeMenuRows(state, null, ws, assign) else BulkAssignRows(state, list, assign)
             }
@@ -124,14 +116,14 @@ fun TaskSelectBar(
             Box {
                 SelectBarButton(Ic.flag, "Priority", false) { open = "priority" }
                 Menu(open == "priority", close) {
-                    PriorityMenuRows(null) { n -> run { actions.bulkUpdateIds(ids, TaskChanges(priority = n.toUByte()), "Priority set") } }
+                    PriorityMenuRows(null) { n -> run { ops.priority(n) } }
                 }
             }
         }
         if (on) SelectBarButton(Ic.folderInput, "Move…", phone) { open = "move" }
         if (on && !phone) {
-            SelectBarButton(Ic.scissors, "Cut", false) { run { tm.clip(TaskClipOp.CUT, ids, pageId) } }
-            SelectBarButton(Ic.copy, "Copy", false) { run { tm.clip(TaskClipOp.COPY, ids, pageId) } }
+            SelectBarButton(Ic.scissors, "Cut", false) { run { ops.clip(TaskClipOp.CUT) } }
+            SelectBarButton(Ic.copy, "Copy", false) { run { ops.clip(TaskClipOp.COPY) } }
         }
         val more = phone || on
         if (more) {
@@ -139,29 +131,27 @@ fun TaskSelectBar(
                 SelectBarButton(Ic.ellipsis, "More", !phone) { open = "more" }
                 Menu(open == "more", close) {
                     if (phone) {
-                        PriorityMenuRows(null) { n -> run { actions.bulkUpdateIds(ids, TaskChanges(priority = n.toUByte()), "Priority set") } }
+                        PriorityMenuRows(null) { n -> run { ops.priority(n) } }
                         if (on) {
-                            MenuRow("Cut", false, icon = Ic.scissors) { run { tm.clip(TaskClipOp.CUT, ids, pageId) } }
-                            MenuRow("Copy", false, icon = Ic.copy) { run { tm.clip(TaskClipOp.COPY, ids, pageId) } }
+                            MenuRow("Cut", false, icon = Ic.scissors) { run { ops.clip(TaskClipOp.CUT) } }
+                            MenuRow("Copy", false, icon = Ic.copy) { run { ops.clip(TaskClipOp.COPY) } }
                         }
                     }
                     if (on) {
-                        MenuRow(if (ids.size == 1) "Copy link" else "Copy links", false, icon = Ic.link2) { run { tm.clip(TaskClipOp.LINK, ids, pageId) } }
-                        if (list.any { it.pageId != null }) MenuRow("Break free from page", false, icon = Ic.link2Off) { run { tm.detach(ids) } }
+                        MenuRow(if (ids.size == 1) "Copy link" else "Copy links", false, icon = Ic.link2) { run { ops.clip(TaskClipOp.LINK) } }
+                        if (list.any { it.pageId != null }) MenuRow("Break free from page", false, icon = Ic.link2Off) { run { ops.detach() } }
                     }
-                    if (phone) MenuRow("Delete", false, danger = true, icon = Ic.trash) { if (on) run { tm.trash(ids) } else open = "delete" }
+                    if (phone) MenuRow("Delete", false, danger = true, icon = Ic.trash) { if (on) run { ops.trash() } else open = "delete" }
                 }
             }
         }
-        if (!phone) SelectBarButton(Ic.trash, "Delete", false, danger = true) { if (on) run { tm.trash(ids) } else open = "delete" }
+        if (!phone) SelectBarButton(Ic.trash, "Delete", false, danger = true) { if (on) run { ops.trash() } else open = "delete" }
         if (sticky) SelectDoneButton(onEnd) else SelectBarButton(Ic.x, "Done", true, onClick = onEnd)
     }
     when (open) {
-        "date" -> DuePicker(null, today, { d ->
-            run { actions.bulkUpdateIds(ids, if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString()), "Rescheduled") }
-        }, close)
+        "date" -> DuePicker(null, today, { d -> run { ops.due(d) } }, close)
         "move" -> com.notivelo.app.ui.page.TaskMovePicker(state, pageId) { page ->
-            if (page != null) run { tm.moveToPage(ids, page) } else close()
+            if (page != null) run { ops.move(page) } else close()
         }
         "delete" -> PickerDialog("Delete ${BulkUndo.label("", ids.size).removePrefix(" · ")}?", close) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -174,6 +164,35 @@ fun TaskSelectBar(
             }
         }
     }
+}
+
+/**
+ * The select bar's actions on [ids], each one write with one Undo; a note's task line menu (ui/page/TaskModelUi.kt `TaskLineMenu`) runs
+ * the same ones on its task. [on]: the server has the task model; [pageId]: the page the tasks are picked on (the clipboard's source).
+ */
+class TaskBarOps(private val actions: ShellActions, private val on: Boolean, val ids: List<String>, private val pageId: String?) {
+    fun complete(allDone: Boolean) {
+        val label = if (allDone) "Reopened" else "Completed"
+        if (on) actions.taskModel.bulk(ids, if (allDone) TaskBulkAction.REOPEN else TaskBulkAction.COMPLETE, label)
+        else actions.bulkUpdateIds(ids, TaskChanges(done = !allDone), label)
+    }
+
+    fun due(d: java.time.LocalDate?) =
+        actions.bulkUpdateIds(ids, if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString()), "Rescheduled")
+
+    fun assign(who: String?) = actions.bulkUpdateIds(ids, if (who == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = who), "Reassigned")
+
+    fun priority(n: Int) = actions.bulkUpdateIds(ids, TaskChanges(priority = n.toUByte()), "Priority set")
+
+    fun move(page: String) = actions.taskModel.moveToPage(ids, page)
+
+    fun clip(op: TaskClipOp) {
+        actions.taskModel.clip(op, ids, pageId)
+    }
+
+    fun detach() = actions.taskModel.detach(ids)
+
+    fun trash() = actions.taskModel.trash(ids)
 }
 
 /** The bar's primary "Done" in selection mode (ends it, as Esc and back do). */

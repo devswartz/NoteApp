@@ -36,6 +36,8 @@ import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.core.WorkspaceMember
 import androidx.compose.runtime.LaunchedEffect
 import com.notivelo.app.ui.page.PageComments
+import com.notivelo.app.ui.page.LinkHit
+import com.notivelo.app.ui.page.openNoteLink
 
 /** What the page's boxes need to be edited: the box being edited and the names the menus offer. */
 @Immutable
@@ -96,7 +98,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onComment = { PageComments.startOnSelection() }
                     v.onOpenComment = { id -> PageComments.focus(id) }
                     v.onCreatePage = { title, done -> pageActions.createLinkedPage(title, done) }
-                    v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
+                    // As a drawn box's links open (NoteLinks.kt): the app's own links (pages) in the app, the rest in the browser.
+                    v.onOpenLink = { href -> openNoteLink(ctx, uriHandler, pageActions, LinkHit(href, null, 0)) }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
                     v.onSelection = { a, h -> pageActions.cursorMoved(editing.boxId, a, h) }
@@ -129,7 +132,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                             // caret at the tapped character, not the whole task line selected (BDD tasks.feature).
                             if (titlePress != null && v.focusTaskTitleAt(titlePress.first, titlePress.second)) return@post
                             if (editing.tapX >= 0f && v.taskTapAt(editing.tapX, editing.tapY)) return@post
-                            if (editing.tapX >= 0f) v.placeCaretAt(editing.tapX, editing.tapY)
+                            if (editing.tapX >= 0f && v.placeCaretAt(editing.tapX, editing.tapY)) return@post
                             v.showKeyboard()
                         }
                     }
