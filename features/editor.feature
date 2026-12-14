@@ -29,13 +29,10 @@ Feature: Editing around images and blank lines
     And the page has 1 image
     And the page contains the text "Before the image"
 
-  @smoke @pending-mac @pending-ipad @pending-android
+  @smoke @pending-mac @pending-ipad
   Scenario: Backspace on a blank line removes the line
     Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path).
     Pending on iPad (driver, run 49055872016): the caret placement (click at a line end, then Right) does not land on the blank line yet.
-    Pending on Android (runs 49120045657, 49132335762, 49140497770): the arrow keys never put the caret on the empty
-    paragraph: Down stays on line 1, End+Right jumps from 1:8 to 3:0 and Home+Left back to 1:8 (the iPad shows the same
-    skip, so it may be the shared core's caret movement rather than the driver). It passed now and then before.
     Given I open the page "Blank line page"
     Then the box containing "Line one" has 3 lines
     When I place the caret at the start of line 2 of the box containing "Line one"
