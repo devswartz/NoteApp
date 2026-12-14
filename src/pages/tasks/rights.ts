@@ -7,14 +7,21 @@ import { lookupTask } from '../../store/tasks.ts';
 import { toast } from '../../store/toasts.ts';
 import { t } from '../../i18n/index.ts';
 import type { Task } from '../../../shared/types.ts';
-import { roleCanEdit, splitEditable } from './scope.ts';
+import { sharedPage } from '../../components/sharing/sharedPages.ts';
+import { pageGrantEdits, roleCanEdit, splitEditable } from './scope.ts';
 import { useSelectedWorkspaces } from './scopeFacets.ts';
 
 /** The caller's role in a workspace (undefined: not a member). */
 export const roleIn = (wsId: string | null | undefined) => (wsId ? st().workspaces.find((w) => w.id === wsId)?.role : undefined);
 
-/** May the caller edit this task? (By its workspace's role; a page share may still allow it, see TaskRow.) */
-export const canEditTask = (task: Pick<Task, 'workspaceId'> | undefined) => !!task && roleCanEdit(roleIn(task.workspaceId));
+/** Does an editing page share (#98) let the caller change this task, without a role in its workspace? A note's task
+ * bar on a page shared with someone who isn't a workspace member uses these same actions. */
+export const sharedPageGrant = (task: Pick<Task, 'pageId' | 'parentId'>) =>
+  pageGrantEdits(task, (pageId) => !!sharedPage(pageId)?.canEdit, (id) => lookupTask(id));
+
+/** May the caller edit this task? By its workspace's role, or an editing share of its page. */
+export const canEditTask = (task: Pick<Task, 'workspaceId' | 'pageId' | 'parentId'> | undefined) =>
+  !!task && (roleCanEdit(roleIn(task.workspaceId)) || sharedPageGrant(task));
 
 /** Is any of these tasks (ids) one the caller may edit? Row keys and the select-all key use it. */
 export const anyEditable = (ids: readonly string[]) => ids.some((id) => canEditTask(lookupTask(id)));
@@ -22,7 +29,7 @@ export const anyEditable = (ids: readonly string[]) => ids.some((id) => canEditT
 /** The focused or selected tasks the caller may edit, and how many were left alone (view only). */
 export function editableTargets(ids: readonly string[]): { ids: string[]; skipped: number } {
   const tasks = ids.map((id) => lookupTask(id)).filter((x): x is Task => !!x);
-  const { editable, skipped } = splitEditable(tasks, (ws) => roleIn(ws));
+  const { editable, skipped } = splitEditable(tasks, (ws) => roleIn(ws), sharedPageGrant);
   return { ids: editable.map((x) => x.id), skipped: skipped.length };
 }
 

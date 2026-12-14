@@ -232,7 +232,12 @@ export function looksLikeCoreJwt(token: string): boolean {
  * (required), `aud` exactly the one resource (a string, or an array holding only it), exp present, a UUID `sub` that
  * isn't the `client_id` (a service token is refused), `client_id`, `jti` and `scope` present, no nonce.
  */
-export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' | 'mcp' }): VerifyResult {
+/**
+ * `typ: 'service'` is the strict check for client_credentials service tokens (GET /api/admin/metrics,
+ * server/identity/metricsAuth.ts): header typ at+jwt (required), `aud` exactly the one resource, exp present,
+ * `client_id` and `scope` present, `sub` equal to `client_id` (no user behind it), no `sid` and no nonce.
+ */
+export function verifyCoreJwtSync(token: string, opts: { audience: string | string[]; typ?: 'access' | 'id' | 'logout' | 'mcp' | 'service' }): VerifyResult {
   const s = oidcSettings();
   if (!s) return { ok: false, reason: 'not_core' };
   const d = jwt.decode(token, { complete: true });
@@ -270,6 +275,16 @@ export function verifyCoreJwtSync(token: string, opts: { audience: string | stri
       if (claims.nonce !== undefined || !UUID.test(claims.sub)) return { ok: false, reason: 'invalid' };
       for (const k of ['client_id', 'jti', 'scope'] as const) if (typeof claims[k] !== 'string' || !claims[k]) return { ok: false, reason: 'invalid' };
       if (claims.client_id === claims.sub) return { ok: false, reason: 'invalid' };
+    }
+    if (opts.typ === 'service') {
+      const typ = String(d.header.typ ?? '').toLowerCase();
+      if (typ !== 'at+jwt' && typ !== 'application/at+jwt') return { ok: false, reason: 'invalid' };
+      const want = Array.isArray(opts.audience) ? opts.audience : [opts.audience];
+      const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+      if (want.length !== 1 || aud.length !== 1 || aud[0] !== want[0]) return { ok: false, reason: 'invalid' };
+      if (typeof claims.exp !== 'number' || claims.nonce !== undefined || claims.sid !== undefined) return { ok: false, reason: 'invalid' };
+      for (const k of ['client_id', 'scope'] as const) if (typeof claims[k] !== 'string' || !claims[k]) return { ok: false, reason: 'invalid' };
+      if (claims.sub !== claims.client_id) return { ok: false, reason: 'invalid' };
     }
     return { ok: true, claims };
   } catch {

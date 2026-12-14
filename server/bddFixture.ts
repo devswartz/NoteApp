@@ -52,6 +52,8 @@ interface FxPage {
 interface FxSection {
   id: string;
   name: string;
+  /** Fixture id of an earlier section of the same notebook: this one is its subsection. */
+  parent?: string;
   private?: boolean;
   pages: FxPage[];
 }
@@ -167,8 +169,8 @@ export async function seedBddFixture(fx: Fixture = loadFixture(), dir = fixtures
         for (const [si, sec] of nb.sections.entries()) {
           const secId = newId();
           ids[sec.id] = secId;
-          await run(tx, 'INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
-            secId, nbId, sec.name, si ? '#0ea5e9' : '#6366f1', si + 1, ts,
+          await run(tx, 'INSERT INTO sections (id, notebook_id, parent_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+            secId, nbId, sec.parent ? ids[sec.parent] : null, sec.name, si ? '#0ea5e9' : '#6366f1', si + 1, ts,
           ]);
           for (const [pi, pg] of sec.pages.entries()) {
             const pageId = newId();

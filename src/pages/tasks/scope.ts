@@ -110,11 +110,37 @@ export type Role = 'owner' | 'admin' | 'member' | 'viewer' | string | undefined;
 /** A member who isn't a viewer may edit a task in that workspace (grants on shared pages are checked by the row). */
 export const roleCanEdit = (role: Role) => role !== undefined && role !== 'viewer';
 
-/** Split tasks into those the caller may change and those left alone (view only), keeping order. */
-export function splitEditable<T extends { workspaceId: string }>(tasks: readonly T[], roleOf: (wsId: string) => Role): { editable: T[]; skipped: T[] } {
+/**
+ * May a page share let the caller edit this task? Someone who edits a page through a page share (#98) without being a
+ * member of its workspace may change the tasks on it (the server allows it), so a task on such a page, or a subtask of
+ * one (its page is found through its parents), counts as editable. `pageCanEdit` says whether the caller has an editing
+ * share of a page; `parentOf` finds a task by id.
+ */
+export function pageGrantEdits<T extends { pageId?: string | null; parentId?: string | null }>(
+  task: T,
+  pageCanEdit: (pageId: string) => boolean,
+  parentOf: (id: string) => T | undefined,
+): boolean {
+  let t: T | undefined = task;
+  for (let depth = 0; t && depth < 20; depth++) {
+    if (t.pageId) return pageCanEdit(t.pageId);
+    t = t.parentId ? parentOf(t.parentId) : undefined;
+  }
+  return false;
+}
+
+/**
+ * Split tasks into those the caller may change and those left alone (view only), keeping order. `granted` (optional)
+ * makes a task editable without a role in its workspace: an editing page share (pageGrantEdits).
+ */
+export function splitEditable<T extends { workspaceId: string }>(
+  tasks: readonly T[],
+  roleOf: (wsId: string) => Role,
+  granted?: (task: T) => boolean,
+): { editable: T[]; skipped: T[] } {
   const editable: T[] = [];
   const skipped: T[] = [];
-  for (const t of tasks) (roleCanEdit(roleOf(t.workspaceId)) ? editable : skipped).push(t);
+  for (const t of tasks) (roleCanEdit(roleOf(t.workspaceId)) || granted?.(t) ? editable : skipped).push(t);
   return { editable, skipped };
 }
 

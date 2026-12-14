@@ -30,6 +30,7 @@ import { fileKeyExpiry, type FileKey } from '../shared/fileLinks.ts';
 import { runAsViewer } from './viewer.ts';
 import { HttpError } from './access.ts';
 import { authenticateRequest, type AuthInfo } from './identity/authenticate.ts';
+import { recordActivity } from './metrics/activity.ts';
 
 // ACCESS_TOKEN_TTL_S is a testing knob (e.g. short tokens to exercise refresh); not part of the deploy contract.
 // Invalid, zero or negative values mean the default; production clamps it to 1–60 minutes.
@@ -399,6 +400,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   req.user = auth.user;
   req.sid = auth.sid;
   req.identity = auth;
+  recordActivity(auth.user.id); // DAU for /api/admin/metrics: at most one write per user per UTC day (server/metrics/activity.ts)
   // Everything this request does runs as this user and sign-in: locked pages open only if this sign-in unlocked them.
   runAsViewer({ userId: auth.user.id, sid: auth.sid }, next);
 }
