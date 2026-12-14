@@ -555,7 +555,17 @@ def cmd_prepare_draft(token):
     upload_url = sub.get("fileUploadUrl")  # a draft made in the website may not carry it; fetched below if so
 
     new_names = {f.name for f in files}
-    pkgs = [p for p in (sub.get(pkg_key) or []) if p.get("fileName") not in new_names]
+    pkgs = []
+    for p in sub.get(pkg_key) or []:
+        if p.get("fileName") in new_names:
+            continue  # ours, from an earlier attempt on this draft: added again below
+        if p.get("fileStatus") == "PendingUpload" or not p.get("id"):
+            # Left by an earlier prepare-draft that was never committed: the file was never processed, so the entry has
+            # no id. Partner Center refuses an existing package without its id ("Existing Package ... should contain
+            # Id"), even as PendingDelete, and the new upload ZIP does not hold its file: drop it.
+            print(f"  dropping never-uploaded package {p.get('fileName')} ({p.get('fileStatus')}) from the draft")
+            continue
+        pkgs.append(p)
     if remove_old:
         for p in pkgs:
             p["fileStatus"] = "PendingDelete"
