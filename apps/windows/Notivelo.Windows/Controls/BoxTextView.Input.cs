@@ -640,8 +640,8 @@ internal sealed partial class BoxTextView
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { MoveResize(e.GetCurrentPoint(_root).Position); return; }
-        if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
         if (PictureDragMoved(e)) return;
+        if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
         if (!_dragging && Interactive && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
         if (!_dragging || !Interactive) return;
         try
@@ -677,8 +677,8 @@ internal sealed partial class BoxTextView
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { EndResize(e); return; }
-        if (_colDrag is not null) { EndColResize(e); return; }
         if (PictureDragReleased(e)) return;
+        if (_colDrag is not null) { EndColResize(e); return; }
         if (!_dragging) return;
         _dragging = false;
         _root.ReleasePointerCapture(e.Pointer);
