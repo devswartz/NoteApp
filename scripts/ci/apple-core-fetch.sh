@@ -32,14 +32,16 @@ OUT=target/apple/NotiveloCore
 KEY="$(bash scripts/ci/apple-core-key.sh)"
 TOKEN="${NV_CORE_TOKEN:-${GH_TOKEN:-${GITHUB_TOKEN:-}}}"
 API="https://api.github.com/repos/$REPO"
-HDR=(-H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+# No Accept header here: each call sets its own (two Accept headers make GitHub answer with the first, so an asset download
+# with the JSON one got the asset's metadata instead of the file).
+HDR=(-H "X-GitHub-Api-Version: 2022-11-28")
 [ -n "$TOKEN" ] && HDR+=(-H "Authorization: Bearer $TOKEN")
 echo "apple core: key $KEY ($REPO release $TAG)"
 
 # Prints "<tar asset id> <sha asset id>" when both assets exist, nothing otherwise.
 asset_ids() {
   local json
-  json="$(curl -fsS --retry 3 "${HDR[@]}" "$API/releases/tags/$TAG" 2>/dev/null)" || return 0
+  json="$(curl -fsS --retry 3 "${HDR[@]}" -H "Accept: application/vnd.github+json" "$API/releases/tags/$TAG" 2>/dev/null)" || return 0
   printf '%s' "$json" | python3 -c '
 import json, sys
 key = sys.argv[1]
