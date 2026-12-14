@@ -390,7 +390,8 @@ export const steps: Record<string, StepFn> = {
     await w.page.keyboard.type(text);
   },
   'edit.press': async (w, key) => {
-    await w.page.keyboard.press(key);
+    // Mod = Ctrl on web/Windows/Android, Cmd on Mac (features/vocabulary.json)
+    await w.page.keyboard.press(key.replace(/\bMod\+/g, 'ControlOrMeta+'));
     await settle(w.page);
   },
   'edit.page_contains': async (w, text) => {
