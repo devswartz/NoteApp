@@ -442,7 +442,7 @@ export async function serveUploads(req: Request, res: Response, next: NextFuncti
   const row = await withAccountScope(userId, (db) => repo.fileById(db, m[1]));
   if (!row || row.ext !== ext) return res.status(404).type('text/plain').send('Not found');
   const name = row.name || `file${ext}`;
-  const ascii = name.replace(/[^ -~]/g, '_').replace(/["\]/g, '_');
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
   const disposition = `${Object.hasOwn(INLINE_TYPES, ext) ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
   const contentType = SAFE_TYPES[ext] ?? 'application/octet-stream';
   // Private (never in a shared cache), and only while the link itself is valid.
