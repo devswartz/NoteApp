@@ -164,22 +164,14 @@ enum MacShot {
     }
 
     /// AppKit keeps a titled window inside the screen's visible frame (`constrainFrameRect`), which on the CI's 1024x768 screen
-    /// cut a 1440x900 window to 1440x677. For the shot only, the window's class gets a dynamic subclass whose
-    /// `constrainFrameRect` returns the frame unchanged (the way KVO subclasses an object; the window keeps all its behaviour).
+    /// cut a 1440x900 window to 1440x677. For the shot only (the app quits right after it), the window's own class answers
+    /// `constrainFrameRect` with the frame unchanged. (A dynamic subclass, KVO-style, crashed in AppKit's frame code.)
     private static func allowLargerThanScreen(_ window: NSWindow) {
-        guard let base = object_getClass(window) else { return }
-        let name = "NVShotWindow_" + NSStringFromClass(base)
-        var sub: AnyClass? = NSClassFromString(name)
-        if sub == nil, let made = objc_allocateClassPair(base, name, 0) {
-            let sel = #selector(NSWindow.constrainFrameRect(_:to:))
-            let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
-            if let m = class_getInstanceMethod(base, sel) {
-                class_addMethod(made, sel, imp_implementationWithBlock(keep), method_getTypeEncoding(m))
-            }
-            objc_registerClassPair(made)
-            sub = made
-        }
-        if let sub { object_setClass(window, sub) }
+        guard let cls = object_getClass(window) else { return }
+        let sel = #selector(NSWindow.constrainFrameRect(_:to:))
+        guard let m = class_getInstanceMethod(cls, sel) else { return }
+        let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(keep), method_getTypeEncoding(m))
     }
 
     private static func write(_ window: NSWindow, to path: String) {

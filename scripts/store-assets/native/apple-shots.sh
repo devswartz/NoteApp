@@ -140,8 +140,10 @@ mac() {
 
 # No software keyboard over the shots (the Share sheet focuses its field).
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true || true
-ios iphone-6.9 1320x2868 "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max"
-ios iphone-6.3 1206x2622 "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 17"
-ios ipad-13 2064x2752 "iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)"
-mac
+# ONLY=<folder,...> (e.g. ONLY=mac): just those devices.
+want() { [ -z "${ONLY:-}" ] || [[ ",$ONLY," == *",$1,"* ]]; }
+want iphone-6.9 && ios iphone-6.9 1320x2868 "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max"
+want iphone-6.3 && ios iphone-6.3 1206x2622 "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 17"
+want ipad-13 && ios ipad-13 2064x2752 "iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)"
+want mac && mac
 ls -R "$OUT" | head -n 100

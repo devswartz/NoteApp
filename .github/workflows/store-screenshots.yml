@@ -16,6 +16,10 @@ on:
         type: choice
         options: [both, apple, windows]
         default: both
+      only:
+        description: 'Apple devices only (comma-separated: iphone-6.9, iphone-6.3, ipad-13, mac; empty = all)'
+        type: string
+        default: ''
   push:
     branches: ['rewrite/store-screenshots']
     paths: ['.github/workflows/store-screenshots.yml', 'scripts/store-assets/native/**']
@@ -97,6 +101,8 @@ jobs:
       # The server runs in this step's background, so the shots are in the same step.
       - name: Demo server and screenshots
         timeout-minutes: 75
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           bash scripts/store-assets/native/serve-demo.sh "$RUNNER_TEMP/demo"
           MAC_APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
