@@ -15,9 +15,9 @@ mkdir -p "$OUT"
 COMMON=(-NVServer "$SERVER" -NVEmail demo@example.com -NVPassword "$DEMO_PASSWORD" -theme light -welcome.v2.dismissed YES)
 
 # name|link|show (show: '' or share / drawer / calendar). "_first" is thrown away: the first launch after install opened the
-# Notes home instead of its link.
+# Notes home instead of its link (and on the Mac the next launch did the same when it opened the same page).
 SHOTS=(
-  "_first|notivelo://w/$WS/p/$P_KICKOFF|"
+  "_first|notivelo://w/$WS/p/$P_BRIEF|"
   "page-kickoff|notivelo://w/$WS/p/$P_KICKOFF|"
   "page-brief|notivelo://w/$WS/p/$P_BRIEF|"
   "page-structure|notivelo://w/$WS/p/$P_STRUCTURE|"

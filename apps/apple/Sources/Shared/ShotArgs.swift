@@ -92,8 +92,11 @@ enum ShotArgs {
                 if case let .page(id) = shell.route { shell.sheet = .sharePage(id) }
                 #if canImport(UIKit)
                 // The sheet focuses its name field: no software keyboard over the shot.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                // (Several times: on the iPad the field took the focus later than on the iPhone.)
+                for t in [1.5, 3.0, 4.5, 6.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
                 }
                 #endif
             case "inbox":
