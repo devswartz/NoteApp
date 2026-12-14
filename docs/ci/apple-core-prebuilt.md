@@ -40,6 +40,12 @@ capacity that afternoon: the build job was cancelled after 15 min with "The job 
 after multiple attempts" (GitHub: "capacity constraints ... macOS arm64"). Another reason to build the core on buildmac2014;
 the app builds do not depend on it (they build the core themselves when it is missing).
 
+Then `macos-15-intel` (`NV_APPLE_CORE_HOSTED`) built, tested and published `nvcore1-f99cc4ae63f26b233125` in 39 min (run
+49351957901). On `rewrite/ci-apple-core-test`, apple-native run 49361583094 found it published and skipped the core build,
+but the download got the asset's JSON metadata (two `Accept` headers), so the checksum failed and the job built the core
+itself. After the fix (one `Accept` per call), run 49368452576 installed the prebuilt core, skipped the Rust build, and the
+iPad/iPhone simulator and Mac builds passed against it: the apple job took 7 min (run 49361583094, which built the core, took 31 min).
+
 ## 2. Fewer runs (trigger changes, on `rewrite/native` once merged)
 
 | Workflow | Before | Now |
