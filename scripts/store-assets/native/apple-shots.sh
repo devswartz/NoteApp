@@ -14,8 +14,10 @@ source "$IDS"
 mkdir -p "$OUT"
 COMMON=(-NVServer "$SERVER" -NVEmail demo@example.com -NVPassword "$DEMO_PASSWORD" -theme light -welcome.v2.dismissed YES)
 
-# name|link|show (show: '' or share / inbox / drawer)
+# name|link|show (show: '' or share / drawer / calendar). "_first" is thrown away: the first launch after install opened the
+# Notes home instead of its link.
 SHOTS=(
+  "_first|notivelo://w/$WS/p/$P_KICKOFF|"
   "page-kickoff|notivelo://w/$WS/p/$P_KICKOFF|"
   "page-brief|notivelo://w/$WS/p/$P_BRIEF|"
   "page-structure|notivelo://w/$WS/p/$P_STRUCTURE|"
@@ -23,11 +25,10 @@ SHOTS=(
   "tasks-today|notivelo://w/$WS/tasks/today|"
   "tasks-upcoming|notivelo://w/$WS/tasks/upcoming|"
   "tasks-my|notivelo://w/$WS/tasks/my|"
-  "calendar|notivelo://w/$WS/tasks/calendar|"
+  "calendar|notivelo://w/$WS/tasks/my|calendar"
   "notes|notivelo://w/$WS|"
   "drawer|notivelo://w/$WS/p/$P_KICKOFF|drawer"
   "share|notivelo://w/$WS/p/$P_BRIEF|share"
-  "inbox|notivelo://w/$WS/p/$P_KICKOFF|inbox"
 )
 
 size() { sips -g pixelWidth -g pixelHeight "$1" 2>/dev/null | awk '/pixelWidth/{w=$2}/pixelHeight/{h=$2}END{print w "x" h}'; }
@@ -47,11 +48,33 @@ pick() {
   return 1
 }
 
+# A device type to create when none of the named simulators exists (the 6.9" phones are the Pro Max ones). macOS bash 3.2: no maps.
+type_re() {
+  case "$1" in
+    iphone-6.9) echo '^iPhone [0-9]+ Pro Max$' ;;
+    iphone-6.3) echo '^iPhone [0-9]+ Pro$' ;;
+    ipad-13) echo '^iPad Pro 13-inch' ;;
+    *) echo '^$' ;;
+  esac
+}
+
+# by_type <regex>: an iPhone/iPad device type whose name matches (the newest listed), created on the newest runtime: "udid|name".
+by_type() {
+  local t rt u
+  t="$(xcrun simctl list devicetypes -j | jq -r --arg r "$1" '[.devicetypes[] | select(.name | test($r))] | last | .name // empty')"
+  [ -n "$t" ] || return 1
+  rt="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')"
+  u="$(xcrun simctl create "store $t" "$t" "$rt" 2>/dev/null)" || return 1
+  echo "$u|$t"
+}
+
 # ios <folder> <expected WxH> <device names...>
 ios() {
   local dir="$1" want="$2"; shift 2
   local dev udid name
-  if ! dev="$(pick "$@")"; then echo "::warning::$dir: none of these simulators: $*"; return 0; fi
+  if ! dev="$(pick "$@")" && ! dev="$(by_type "$(type_re "$dir")")"; then
+    echo "::warning::$dir: none of these simulators: $*"; xcrun simctl list devicetypes | grep -E "iPhone|iPad" | tail -n 30; return 0
+  fi
   udid="${dev%%|*}"; name="${dev#*|}"
   echo "== $dir: $name ($udid)"
   xcrun simctl shutdown all > /dev/null 2>&1 || true
@@ -81,6 +104,7 @@ ios() {
     if ! xcrun simctl launch "$udid" "$BUNDLE" "${args[@]}" > /dev/null; then echo "::warning::$dir/$n: launch failed"; continue; fi
     sleep 14
     xcrun simctl io "$udid" screenshot "$OUT/$dir/$n.png" > /dev/null 2>&1 || { echo "::warning::$dir/$n: screenshot failed"; continue; }
+    if [ "$n" = _first ]; then rm -f "$OUT/$dir/$n.png"; continue; fi
     local got; got="$(size "$OUT/$dir/$n.png")"
     echo "$dir/$n.png $got" | tee -a "$OUT/sizes.txt"
     [ "$got" = "$want" ] || echo "::warning::$dir/$n.png is $got, the store wants $want"
@@ -104,6 +128,7 @@ mac() {
     pid=$!
     for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     kill "$pid" 2>/dev/null || true
+    if [ "$n" = _first ]; then rm -f "$OUT/mac/$n.png"; continue; fi
     # Also the screen as it is (1x, for comparison only: not a store size).
     if [ -f "$OUT/mac/$n.png" ]; then
       echo "mac/$n.png $(size "$OUT/mac/$n.png")" | tee -a "$OUT/sizes.txt"
@@ -113,8 +138,10 @@ mac() {
   done
 }
 
-ios iphone-6.9 1320x2868 "iPhone 17 Pro Max" "iPhone 16 Pro Max"
-ios iphone-6.3 1206x2622 "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 17"
+# No software keyboard over the shots (the Share sheet focuses its field).
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true || true
+ios iphone-6.9 1320x2868 "iPhone 18 Pro Max" "iPhone 17 Pro Max" "iPhone 16 Pro Max"
+ios iphone-6.3 1206x2622 "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro" "iPhone 17"
 ios ipad-13 2064x2752 "iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)"
 mac
 ls -R "$OUT" | head -n 100

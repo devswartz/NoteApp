@@ -152,6 +152,7 @@ enum MacShot {
     static func arm(_ window: NSWindow, path: String, after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             if let size = ShotArgs.windowSize {
+                allowLargerThanScreen(window)
                 window.setFrame(NSRect(x: 0, y: 0, width: size.width, height: size.height), display: true)
             }
             // Let SwiftUI lay out the new size before drawing.
@@ -160,6 +161,25 @@ enum MacShot {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    /// AppKit keeps a titled window inside the screen's visible frame (`constrainFrameRect`), which on the CI's 1024x768 screen
+    /// cut a 1440x900 window to 1440x677. For the shot only, the window's class gets a dynamic subclass whose
+    /// `constrainFrameRect` returns the frame unchanged (the way KVO subclasses an object; the window keeps all its behaviour).
+    private static func allowLargerThanScreen(_ window: NSWindow) {
+        guard let base = object_getClass(window) else { return }
+        let name = "NVShotWindow_" + NSStringFromClass(base)
+        var sub: AnyClass? = NSClassFromString(name)
+        if sub == nil, let made = objc_allocateClassPair(base, name, 0) {
+            let sel = #selector(NSWindow.constrainFrameRect(_:to:))
+            let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, rect, _ in rect }
+            if let m = class_getInstanceMethod(base, sel) {
+                class_addMethod(made, sel, imp_implementationWithBlock(keep), method_getTypeEncoding(m))
+            }
+            objc_registerClassPair(made)
+            sub = made
+        }
+        if let sub { object_setClass(window, sub) }
     }
 
     private static func write(_ window: NSWindow, to path: String) {

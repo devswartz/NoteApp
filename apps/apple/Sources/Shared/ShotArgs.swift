@@ -13,7 +13,8 @@ import Foundation
 /// server, so TestFlight / App Store builds never have them and a real account is never typed by a script:
 ///   -NVServer http://127.0.0.1:4417   use this server instead of production (no keychain: the sign-in lasts this run only)
 ///   -NVEmail <email> -NVPassword <pw> sign in once with the password form's call when signed out
-///   -NVShow share|inbox|drawer        after the -NVOpenURL link is followed: the page's Share sheet, the bell, or the phone drawer
+///   -NVShow share|inbox|drawer|calendar   after the -NVOpenURL link is followed: the page's Share sheet, the bell, the phone
+///                                     drawer, or the task list shown as a calendar
 ///   -NVSnapshot <file.png>            Mac: write the window, drawn at 2x, to that PNG after -NVSnapshotDelay seconds (default 14),
 ///                                     then quit (the CI screen is smaller than a store window, and not Retina)
 enum ShotArgs {
@@ -90,6 +91,8 @@ enum ShotArgs {
                 shell.menu = .inbox
             case "drawer":
                 shell.drawerOpen = true
+            case "calendar":
+                shell.tv.presentation = .calendar
             default: break
             }
         }
