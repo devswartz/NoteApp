@@ -403,8 +403,17 @@ object Steps {
             }
             return seen
         }
+        // Each round is judged on the caret its keys moved: the readout can lag the keys (run 49189093389's trace: End+Right
+        // put the caret on the blank line, 1:8 -> 2:0, but the next round still read 1:8 and moved on to 3:0).
+        fun changedFrom(before: String) {
+            try {
+                w.waitUntil("the caret to move from $before", timeoutMs = 2000) { w.state()["caret"].let { it != null && it != before } }
+            } catch (_: BddTimeout) {
+            }
+        }
         for (round in 0 until 3 * line + 6) {
-            val parts = settled()?.split(':') ?: break
+            val now = settled() ?: break
+            val parts = now.split(':')
             val cur = parts.getOrNull(1)?.toIntOrNull() ?: break
             val col = parts.getOrNull(2)?.toIntOrNull() ?: 0
             when {
@@ -413,6 +422,7 @@ object Steps {
                 cur < line -> { w.key(KeyEvent.KEYCODE_MOVE_END); w.key(KeyEvent.KEYCODE_DPAD_RIGHT) }
                 else -> { w.key(KeyEvent.KEYCODE_MOVE_HOME); w.key(KeyEvent.KEYCODE_DPAD_LEFT) }
             }
+            changedFrom(now)
         }
         w.waitUntil("the caret at the start of line $line", detail = { w.stateText() }) { w.state()["caret"]?.endsWith(":$line:0") == true }
     }

@@ -1841,8 +1841,15 @@ fn the_caret_lands_on_an_empty_paragraph_between_lines() {
     for from in [8u32, 10] {
         s.set_view_selection(from, from);
         s.set_view_selection(9, 9);
-        assert_eq!(s.view_selection(), ViewRange { anchor: 9, head: 9 }, "from {from}");
-        assert_eq!(s.view_render().view.selection, ViewRange { anchor: 9, head: 9 });
+        assert_eq!(
+            s.view_selection(),
+            ViewRange { anchor: 9, head: 9 },
+            "from {from}"
+        );
+        assert_eq!(
+            s.view_render().view.selection,
+            ViewRange { anchor: 9, head: 9 }
+        );
     }
     assert!(s.key("Backspace".into()));
     assert_eq!(s.view_state().text, "Line one\nLine two");
