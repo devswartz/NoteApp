@@ -1,8 +1,8 @@
 # Fewer hosted CI minutes: prebuilt Apple core, Xcode Cloud, self-hosted runners
 
 Why (2026-12-14): NoteApp is to go private. Last month used about 108,700 billed minutes (audit: ubuntu 19,381; windows
-13,734 × 2; macos-15 6,185 × 10; plus 11,457 minutes on the `xcode-27` larger runner, which bills even while the repo is
-public). Free = 2,000, Pro = 3,000. This page is what changed on `rewrite/native` (test branch `ci/apple-core-test`), what still
+13,734 × 2; macos-15 6,185 × 10; plus 11,457 minutes on `xcode-27`, GitHub's standard Xcode 27 macOS image (not a larger runner: free while
+public, ×10 = ~114,600 more once private). Free = 2,000, Pro = 3,000. This page is what changed on `rewrite/native` (test branch `ci/apple-core-test`), what still
 needs Devon or the homelab, and where every job could run.
 
 ## 1. Prebuilt Apple core
@@ -128,13 +128,13 @@ enough to stay on hosted macOS.
 
 ## 4. Inventory: every workflow, where it runs, where it could run
 
-Measured last 30 days (average job minutes × runs). "Billed" = quota minutes (Windows ×2, macOS ×10; `xcode-27` is a paid
-larger runner outside the quota).
+Measured last 30 days (average job minutes × runs). "Billed" = quota minutes (Windows ×2, macOS ×10; `xcode-27` is a standard hosted macOS
+image, ×10 like `macos-15`; free while the repo is public).
 
 | Workflow (branch) | Runs on now | Runs/30 d, min/run | Cheapest place | Saving |
 |---|---|---|---|---|
-| `apple-native` (native) | `xcode-27` | 143 × 30.5 | buildmac2014 (`NV_RUNNER_*` after private) or hosted `macos-15` with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; buildmac2014 → 0. ~4,400 larger-runner min → ~1,300 or 0 |
-| `apple-checks` / `bdd` Apple / `store-screenshots` | `xcode-27` | ~95 runs, 10–115 | Xcode Cloud (gates, ~13 h) and buildmac2014 (screenshots) | ~1,800 larger-runner min → 0 |
+| `apple-native` (native) | `xcode-27` | 143 × 30.5 | buildmac2014 (`NV_RUNNER_*` after private) or hosted `macos-15` with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; buildmac2014 → 0. ~4,400 macOS min (×10 once private) → ~1,300 or 0 |
+| `apple-checks` / `bdd` Apple / `store-screenshots` | `xcode-27` | ~95 runs, 10–115 | Xcode Cloud (gates, ~13 h) and buildmac2014 (screenshots) | ~1,800 macOS min → 0 |
 | `apple-release` (main) | `xcode-27` | 16 × 36 | `xcode-27` for archive+upload only, core prebuilt | −17 min/run (~270 min) |
 | `rust` (native+main) | ubuntu + `macos-15` | 93 × (1.5 + 2.2) | homelab Linux; macOS once per key | ~2,000 billed (macOS) + ~140 Linux |
 | `windows` (native) | self-hosted x64 + hosted arm64/installers | 108 × 9.9 hosted | `notivelo-win` (homepc) for all, after ARM64 build tools | ~2,100 raw → ~600 (packages set) → 0 (`NV_WIN_ARM64_SELF_HOSTED`) = up to ~4,200 billed |
