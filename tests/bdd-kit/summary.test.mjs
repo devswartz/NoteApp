@@ -92,9 +92,9 @@ test('summary: failed, flaky, pending and known gap per platform; failures make 
   assert.deepEqual([web.passed, web.failed, web.flaky, web.pending, web.knownGap, web.na], [1, 1, 0, 2, 0, 0]);
   assert.deepEqual([windows.passed, windows.failed, windows.flaky, windows.pending, windows.knownGap], [0, 0, 1, 1, 1]);
   // Android: the reporter dropped the messages; the tags say known gap for the first, pending for the second.
-  assert.deepEqual([android.pending, android.knownGap, android.na], [1, 1, 9]);
+  assert.deepEqual([android.pending, android.knownGap, android.na], [1, 1, 10]);
   assert.equal(exitCode, 1);
-  assert.match(markdown, /^## BDD: 31 scenarios, release v9\.9\.9 \(web a1b2c3d, native e4f5a6b\)\n/);
+  assert.match(markdown, /^## BDD: 32 scenarios, release v9\.9\.9 \(web a1b2c3d, native e4f5a6b\)\n/);
   assert.match(markdown, /\| web \| 1 \| 1 \| 0 \| 2 \| 0 \| 0 \| 13s \|/);
   assert.match(markdown, /\| windows \| 0 \| 0 \| 1 \| 1 \| 1 \| 0 \| 1m 01s \|/);
   assert.match(markdown, /### Failed\n- web · Tasks on a page › Ticking a task does not scroll the page — tasks\.spec\.ts/);
