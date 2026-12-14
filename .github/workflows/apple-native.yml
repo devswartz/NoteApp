@@ -510,3 +510,4 @@ jobs:
     uses: ./.github/workflows/apple-core.yml
     secrets:
       APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}
+# test-branch marker (rewrite/ci-apple-core-test only)
