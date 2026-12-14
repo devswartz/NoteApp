@@ -19,8 +19,10 @@ Feature: Working around images on the page
     And the page has 1 image
     And the box containing "Beside the image" has 1 line
 
+  @pending-windows
   Scenario: Float an image on the page, then put it back in the text
     Phase B (docs/design/images.md): a floating picture is a picture box, a box holding only the picture, drawn without a frame.
+    Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
     Given I open the page "Image page"
     When I float the image on the page
     Then the page has 1 picture box
@@ -31,7 +33,9 @@ Feature: Working around images on the page
     And the page has 1 text box
     And the page has 1 image
 
+  @pending-windows
   Scenario: Dragging an image out onto the canvas floats it, and one undo puts it back
+    Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
     Given I open the page "Image page"
     When I drag the image onto the empty canvas below the boxes
     Then the page has 1 picture box

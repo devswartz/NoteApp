@@ -630,7 +630,7 @@ internal sealed partial class BoxTextView
             }
             _stickyX = -1;
             _dragging = true;
-            ArmPictureDrag(media, pt.Position);   // images phase B: moved past 4 px, the picture is dragged (BoxTextView.PictureDrag.cs)
+            ArmPictureDrag(media, pt.Position, e.GetCurrentPoint(null).Position);   // images phase B: moved past 4 px, the picture is dragged (BoxTextView.PictureDrag.cs)
             _root.CapturePointer(e.Pointer);
             e.Handled = true;
             Render();

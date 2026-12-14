@@ -24,6 +24,8 @@ internal sealed partial class BoxTextView
     {
         public int Line;
         public Point Start;
+        /// <summary>The press in window coordinates: the slop is measured there, since the box can shift under a still pointer as it takes the focus.</summary>
+        public Point WinStart;
         public Rect Pic;
         public bool Moving;
     }
@@ -33,7 +35,7 @@ internal sealed partial class BoxTextView
 
     /// <summary>After a plain left press that selected a picture (OnPointerPressed): ready for a drag. Only a picture of the box's own text (not in a
     /// list, a quote, a callout or a task's notes: MoveImage moves top-level blocks).</summary>
-    private void ArmPictureDrag(Deco? media, Point p)
+    private void ArmPictureDrag(Deco? media, Point p, Point win)
     {
         _pd = null;
         if (media is not { Kind: DecoKind.Image, Line: >= 0 } m || _r is not { } r || m.Line >= r.View.Lines.Length)
@@ -47,7 +49,7 @@ internal sealed partial class BoxTextView
             _pdHooked = true;
             _root.PointerCaptureLost += (_, _) => CancelPictureDrag();
         }
-        _pd = new PictureDrag { Line = m.Line, Start = p, Pic = m.Rect };
+        _pd = new PictureDrag { Line = m.Line, Start = p, WinStart = win, Pic = m.Rect };
         Trace("picture drag armed line " + m.Line);
     }
 
@@ -55,10 +57,10 @@ internal sealed partial class BoxTextView
     private bool PictureDragMoved(PointerRoutedEventArgs e)
     {
         if (_pd is not { } pd) return false;
-        var p = e.GetCurrentPoint(_root).Position;
         if (!pd.Moving)
         {
-            if (Math.Abs(p.X - pd.Start.X) <= PictureDragSlop && Math.Abs(p.Y - pd.Start.Y) <= PictureDragSlop) return true;
+            var w = e.GetCurrentPoint(null).Position;
+            if (Math.Abs(w.X - pd.WinStart.X) <= PictureDragSlop && Math.Abs(w.Y - pd.WinStart.Y) <= PictureDragSlop) return true;
             if (Notivelo.Windows.Views.PageView.Current is not { } page || BlockIndexOfLine(pd.Line, false) is not { } index
                 || !page.BeginPictureDrag(this, _root, pd.Pic, index, e))
             { Trace("picture drag not begun"); _pd = null; return true; }
