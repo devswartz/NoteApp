@@ -894,14 +894,21 @@ internal sealed partial class PageView : ThemedControl
         if (!ReferenceEquals(e.OriginalSource, sender) || PageId is null) return;
         var pt = e.GetCurrentPoint((UIElement)sender);
         if (!pt.Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        NewBoxFromClick(pt.Position);
+    }
+
+    /// <summary>What a click on empty canvas does at a canvas point (page px): the picks and the box being edited are let go (an empty box goes away),
+    /// then a new box opens there with the keyboard. A click well beside a picture comes here too (PageView.Beside.cs).</summary>
+    private void NewBoxFromClick(Point at)
+    {
         Select(null);
         ClearAllPicks(false);
-        e.Handled = true;
         BoxTextView.CloseLinkEditor();
         BoxTextView.Focused?.Unfocus();
         BoxTextView.LeaveEditing();
-        if (!_source.CanEditBoxes(PageId)) return;
-        NewBoxAt(pt.Position);
+        if (PageId is null || !_source.CanEditBoxes(PageId)) return;
+        NewBoxAt(at);
     }
 
     /// <summary>A box just made by a click takes the keyboard once it is on the page; <paramref name="then"/> runs after that (a paste into it).</summary>
