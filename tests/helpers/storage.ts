@@ -14,8 +14,15 @@ export async function storedPath(id: string): Promise<string> {
   return row.sha256 ? path.join(FILES_DIR, blobKey(row.sha256)) : legacyPath(row);
 }
 
-/** Waits for the object sweep a delete queued (or runs one). */
+/**
+ * Runs the object sweep as it would go once upload pins have expired. A blob is pinned for an hour from its upload
+ * (server/storage/files.ts PIN_MS), so in production a file deleted within that hour loses its object at the first
+ * sweep after the pin; tests delete files seconds after uploading them, so the pins of unreferenced blobs are expired here.
+ */
 export async function settled(): Promise<void> {
+  const { db } = await import('../../server/db.ts');
   const { sweepSoon } = await import('../../server/storage/files.ts');
+  await sweepSoon(); // the sweep a delete queued, if any
+  db.prepare('UPDATE file_blobs SET pinned_until = NULL WHERE refs <= 0').run();
   await sweepSoon();
 }
