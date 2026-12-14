@@ -123,7 +123,8 @@ jobs:
   # Apple app builds and Xcode Cloud download (docs/ci/apple-core-prebuilt.md); on a pull request it only builds and tests.
   apple:
     name: apple core
-    # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself on every apple push.
+    # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself when it builds ([apple]/[testflight] pushes
+    # there), and a key nobody needs is not worth macOS minutes.
     # It runs on rewrite/native (after a merge), on main, other branches and on PRs to or from rewrite/*.
     if: (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/')))
     permissions:

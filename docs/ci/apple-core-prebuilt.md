@@ -35,7 +35,10 @@ add the Xcode major version to `scripts/ci/apple-core.env` (it is part of the ke
 
 Proven on `ci/apple-core-test` (2026-12-14): `rust.yml` run 49341728718 computed the key, found it unpublished and queued the
 `macos-15` build (macOS queue was full with the v1.5.88 Apple release); `xcode-cloud.yml list` (run 49341918323) authenticated
-against App Store Connect with the existing `ASC_*` secrets and found 0 Xcode Cloud products. See the report for the final state.
+against App Store Connect with the existing `ASC_*` secrets and found 0 Xcode Cloud products. Hosted `macos-15` (arm64) had no
+capacity that afternoon: the build job was cancelled after 15 min with "The job was not acquired by Runner of type hosted even
+after multiple attempts" (GitHub: "capacity constraints ... macOS arm64"). Another reason to build the core on buildmac2014;
+the app builds do not depend on it (they build the core themselves when it is missing).
 
 ## 2. Fewer runs (trigger changes, on `rewrite/native` once merged)
 
