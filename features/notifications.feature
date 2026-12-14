@@ -13,9 +13,8 @@ Feature: Notifications inbox
     And I mark all notifications read
     Then the notifications bell shows no unread count
 
-  @smoke @pending-android
+  @smoke
   Scenario: Clear read removes read notifications
-    Android has the string but no Clear read control yet (no inbox-clear-read tag).
     Clear read deletes the read notifications for good, as the web does (POST /api/notifications/clear-read); unread ones stay.
     When I open the notifications
     And I show the read notifications
@@ -25,9 +24,8 @@ Feature: Notifications inbox
     And the notifications list shows "Ana Lima mentioned you on Task page"
     And the notifications bell shows 2 unread
 
-  @smoke @pending-android @pending-mac
+  @smoke @pending-mac
   Scenario: Dismiss one notification
-    Android rows swipe to mark read; a Dismiss button is not there yet.
     Pending on Mac (driver, run 49120045657): the hover-only Dismiss button is clicked before it shows, so the click opens the
     row instead (the popover closes and the other rows are gone); the driver needs to wait for the button after the hover.
     When I open the notifications

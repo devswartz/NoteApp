@@ -182,6 +182,16 @@ class BddBackend(fixtureJson: String, private val files: (String) -> ByteArray?)
         for (i in notifications.indices) if (!notifications[i].isRead) notifications[i] = notifications[i].copy(isRead = true, readAt = STAMP)
     }
 
+    @Synchronized
+    override fun dismissNotification(id: String) {
+        notifications.removeAll { it.id == id }
+    }
+
+    @Synchronized
+    override fun clearReadNotifications() {
+        notifications.removeAll { it.isRead }
+    }
+
     // Pages --------------------------------------------------------------------------------------------------------------
 
     @Synchronized

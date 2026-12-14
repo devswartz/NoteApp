@@ -89,6 +89,8 @@ object Steps {
         put("inbox.shows") { w, a -> w.waitUntil("the notification \"${a[0]}\"") { inboxRows(w).any { it.contains(a[0]) } } }
         put("inbox.lacks") { w, a -> w.waitUntil("no notification \"${a[0]}\"") { inboxRows(w).none { it.contains(a[0]) } } }
         put("inbox.show_read") { w, _ -> w.tap(w.need("inbox-show-read", "Show read")) }
+        put("inbox.clear_read") { w, _ -> w.tap(w.need("inbox-clear-read", "the Clear read button")) }
+        put("inbox.dismiss") { w, a -> dismissNotification(w, a[0]) }
     }
 
     // Setup ----------------------------------------------------------------------------------------------------------------
@@ -647,6 +649,17 @@ object Steps {
     }
 
     private fun inboxRows(w: BddWorld): List<String> = w.prefixed("inbox-item-").map { n -> (listOf(w.textOf(n)) + w.textsUnder(n)).joinToString(" ") }
+
+    /** The row's × (`inbox-dismiss-<id>`, beside the row `inbox-item-<id>`), not a swipe (a swipe only marks it read). */
+    private fun dismissNotification(w: BddWorld, text: String) {
+        var id: String? = null
+        w.waitUntil("the notification \"$text\"", detail = { inboxRows(w).joinToString(" | ") }) {
+            val row = w.prefixed("inbox-item-").firstOrNull { n -> (listOf(w.textOf(n)) + w.textsUnder(n)).joinToString(" ").contains(text) }
+            id = row?.let(w::tagOf)?.removePrefix("inbox-item-")
+            id != null
+        }
+        w.tap(w.need("inbox-dismiss-$id", "the Dismiss button of \"$text\""))
+    }
 
     private const val OBJ = '￼'
 }

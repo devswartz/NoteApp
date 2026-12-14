@@ -97,6 +97,36 @@ internal class InboxCalls(
         ) { }
     }
 
+    /** A row's Dismiss: gone from the list at once (an unread one off the badge), then removed on the server. */
+    fun dismiss(id: String) {
+        val before = c.state.value.account.inbox
+        val was = before.items.firstOrNull { it.id == id } ?: return
+        inbox { it.copy(items = InboxRules.dismiss(it.items, id), unread = if (was.isRead) it.unread else maxOf(0, it.unread - 1)) }
+        c.run(
+            "",
+            { c.backend.dismissNotification(id) },
+            onError = { e ->
+                inbox { it.copy(items = before.items, unread = before.unread) }
+                c.fail(e, "Could not dismiss it.")
+            },
+        ) { }
+    }
+
+    /** "Clear read": the read notifications leave the list at once (the unread count stays), then are removed on the server. */
+    fun clearRead() {
+        val before = c.state.value.account.inbox
+        if (before.items.none { it.isRead }) return
+        inbox { it.copy(items = InboxRules.clearRead(it.items)) }
+        c.run(
+            "",
+            { c.backend.clearReadNotifications() },
+            onError = { e ->
+                inbox { it.copy(items = before.items) }
+                c.fail(e, "Could not clear them.")
+            },
+        ) { }
+    }
+
     fun loadMore() {
         val cursor = c.state.value.account.inbox.nextBefore ?: return
         if (c.state.value.account.inbox.loadingMore) return

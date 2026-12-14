@@ -59,6 +59,12 @@ object InboxRules {
     fun markAll(items: List<AppNotification>, readAt: String): List<AppNotification> =
         items.map { if (it.isRead) it else it.copy(isRead = true, readAt = readAt) }
 
+    /** [items] without [id] (the row's Dismiss). */
+    fun dismiss(items: List<AppNotification>, id: String): List<AppNotification> = items.filter { it.id != id }
+
+    /** [items] without the read ones ("Clear read"). */
+    fun clearRead(items: List<AppNotification>): List<AppNotification> = items.filter { !it.isRead }
+
     /** What For you lists: the unread ones, or everything with [showRead] ("clear" is mark read; read ones are hidden). */
     fun visible(items: List<AppNotification>, showRead: Boolean): List<AppNotification> =
         if (showRead) items else items.filter { !it.isRead }

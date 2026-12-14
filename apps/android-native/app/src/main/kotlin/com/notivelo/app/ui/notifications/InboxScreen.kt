@@ -187,6 +187,17 @@ internal fun InboxCard(state: AppState, actions: ShellActions, modifier: Modifie
                     WText("Mark all read", 13f, p.text2, weight = 500, lineHeight = 1f)
                 }
             }
+            // "Clear read" (the web, Apple, Windows): removes the read notifications for good, on For you while any read one is loaded.
+            if (!onCatchUp && inbox.items.any { it.isRead }) {
+                WText(
+                    stringResource(R.string.inbox_clearRead), 13f, p.text2,
+                    Modifier
+                        .tappable { actions.account.clearReadNotifications() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("inbox-clear-read"),
+                    weight = 500, lineHeight = 1f,
+                )
+            }
         }
         if (tabs) {
             InboxTabs(inbox.tab, CatchUpRules.tabCount(cu.count)) { actions.account.showInboxTab(it) }
@@ -264,12 +275,13 @@ private fun InboxList(state: AppState, actions: ShellActions) {
                         InboxTarget.None -> {}
                     }
                 }
+                val dismiss: () -> Unit = { actions.account.dismissNotification(n.id) }
                 if (n.isRead) {
-                    InboxRow(n, state, now, open)
+                    InboxRow(n, state, now, open, dismiss)
                 } else {
                     // A swipe either way marks it read: with read ones hidden it leaves the list, else it springs back drawn read.
                     SwipeToRead(Modifier.testTag("inbox-row"), keep = inbox.showRead, onRead = { actions.account.markNotificationRead(n.id) }) {
-                        InboxRow(n, state, now, open)
+                        InboxRow(n, state, now, open, dismiss)
                     }
                 }
             }
@@ -344,29 +356,46 @@ internal fun SwipeToRead(modifier: Modifier = Modifier, keep: Boolean = false, o
     }
 }
 
+/** A For you row: avatar or kind icon, title, body, when, the unread dot; its × (Dismiss) at the top right, as Catch up's rows. */
 @Composable
-private fun InboxRow(n: AppNotification, state: AppState, now: Instant, onOpen: () -> Unit) {
+private fun InboxRow(n: AppNotification, state: AppState, now: Instant, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val p = pal()
     val actor = state.members.firstOrNull { it.id == n.actorId }
-    Row(
-        Modifier.fillMaxWidth().tappable(onOpen).testTag("inbox-item-${n.id}").padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (actor != null) {
-            val color = parseHex(actor.color)
-            Box(Modifier.size(28.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-                WText(initialsOf(actor.name), 11.7f, initialsColor(color), weight = 600, lineHeight = 1f)
+    val dismissLabel = stringResource(R.string.inbox_dismiss)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().tappable(onOpen).testTag("inbox-item-${n.id}").padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (actor != null) {
+                val color = parseHex(actor.color)
+                Box(Modifier.size(28.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                    WText(initialsOf(actor.name), 11.7f, initialsColor(color), weight = 600, lineHeight = 1f)
+                }
+            } else {
+                Box(Modifier.size(28.dp).background(p.bgHover, CircleShape), contentAlignment = Alignment.Center) {
+                    LIcon(iconFor(n.kind), 15.dp, p.text2)
+                }
             }
-        } else {
-            Box(Modifier.size(28.dp).background(p.bgHover, CircleShape), contentAlignment = Alignment.Center) {
-                LIcon(iconFor(n.kind), 15.dp, p.text2)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                WText(n.title, 13f, p.text, weight = if (n.isRead) 400 else 600, lineHeight = 1.3f, maxLines = 2)
+                if (n.body.isNotBlank()) WText(n.body, 12f, p.textMuted, lineHeight = 1.3f)
+                WText(relativeTime(n.createdAt, now), 12f, p.textMuted, lineHeight = 1.3f)
             }
+            if (!n.isRead) Box(Modifier.padding(top = 6.dp).size(8.dp).background(p.accent, CircleShape))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            WText(n.title, 13f, p.text, weight = if (n.isRead) 400 else 600, lineHeight = 1.3f, maxLines = 2)
-            if (n.body.isNotBlank()) WText(n.body, 12f, p.textMuted, lineHeight = 1.3f)
-            WText(relativeTime(n.createdAt, now), 12f, p.textMuted, lineHeight = 1.3f)
+        // Dismiss: the notification is removed for good (the web's ×); a swipe only marks it read.
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 4.dp, end = 2.dp)
+                .size(32.dp)
+                .tappable(onDismiss)
+                .semantics { contentDescription = dismissLabel }
+                .testTag("inbox-dismiss-${n.id}"),
+            contentAlignment = Alignment.Center,
+        ) {
+            LIcon(Ic.x, 14.dp, p.textMuted.copy(alpha = 0.7f))
         }
-        if (!n.isRead) Box(Modifier.padding(top = 6.dp).size(8.dp).background(p.accent, CircleShape))
     }
 }
