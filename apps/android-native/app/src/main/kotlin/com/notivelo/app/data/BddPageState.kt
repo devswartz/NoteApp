@@ -72,6 +72,7 @@ private fun describe(state: AppState, backend: BddBackend): String {
         "saved=${if (saved) 1 else 0}",
         "caret=$caret",
         "caretTask=$caretTask",
+        "trace=${BddHooks.traceText()}",
     ).joinToString(";")
 }
 

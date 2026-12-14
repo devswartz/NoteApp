@@ -1485,6 +1485,34 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handleKey(event) || super.onKeyDown(keyCode, event)
 
+    /** The down of a caret key taken before the input method (its up is swallowed too). */
+    private var preImeDown = -1
+
+    /**
+     * Arrow, Home and End keys from a hardware keyboard are the view's before the input method sees them: an input method that
+     * also moves the caret for them (its own idea of the text) made one key move the caret twice, so the arrows stepped over an
+     * empty paragraph (End+Right from the end of line 1 landed on line 3, Home+Left from line 3 back on line 1; BDD scenario
+     * "Backspace on a blank line removes the line"). While the IME composes, or a menu is open, they go the usual way.
+     */
+    override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val caretKey = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP ||
+            code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END
+        if (caretKey && isFocused) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (!input.composing && menuShown == null && !event.isAltPressed && handleKey(event)) {
+                    preImeDown = code
+                    return true
+                }
+                KeyEvent.ACTION_UP -> if (preImeDown == code) {
+                    preImeDown = -1
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEventPreIme(event)
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = super.onKeyUp(keyCode, event)
 
     /** A key down from the keyboard (hardware, or the IME's `sendKeyEvent`): clipboard chords, menu keys, caret keys, the engine's chords. */
@@ -1592,6 +1620,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             else -> g.lineAt(head)?.end ?: t.length
         }
         if (shift) input.setSelection(anchor, target) else input.setSelection(target, target)
+        com.notivelo.app.data.BddHooks.trace { "key${KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")}:$head>$target>${input.render.view.selection.head}" }
         return true
     }
 
@@ -1711,6 +1740,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             geometry = null
             val g = geo()
             if (old == null || old != g.height) requestLayout()
+        }
+        if (next.view.selection != prev.view.selection) {
+            com.notivelo.app.data.BddHooks.trace { "sel${if (fromIme) "" else "!"}:${prev.view.selection.head}>${next.view.selection.head}" }
         }
         if (next.view.selection != prev.view.selection || relayout) onSelection?.invoke(next.view.selection.anchor.toInt(), next.view.selection.head.toInt())
         caretOn = true

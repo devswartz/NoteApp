@@ -13,6 +13,9 @@ import android.view.inputmethod.ExtractedTextRequest
 class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(view, false) {
     private val input get() = view.inputState()
 
+    /** BDD mode: the IME's call and where the caret is now (`trace=` in the readout). */
+    private fun trace(call: String) = com.notivelo.app.data.BddHooks.trace { "ime:$call@${input.render.view.selection.head}" }
+
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence = input.textBefore(n)
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence = input.textAfter(n)
     override fun getSelectedText(flags: Int): CharSequence? = input.selectedText()
@@ -28,13 +31,25 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
     }
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean = input.setComposingText(text, newCursorPosition)
-    override fun setComposingRegion(start: Int, end: Int): Boolean = input.setComposingRegion(start, end)
-    override fun finishComposingText(): Boolean = input.finishComposingText()
-    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean = input.deleteSurrounding(beforeLength, afterLength)
+    override fun setComposingRegion(start: Int, end: Int): Boolean {
+        trace("setComposingRegion($start,$end)")
+        return input.setComposingRegion(start, end)
+    }
+    override fun finishComposingText(): Boolean {
+        trace("finishComposingText")
+        return input.finishComposingText()
+    }
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        trace("deleteSurroundingText($beforeLength,$afterLength)")
+        return input.deleteSurrounding(beforeLength, afterLength)
+    }
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
         input.deleteSurrounding(beforeLength, afterLength, inCodePoints = true)
 
-    override fun setSelection(start: Int, end: Int): Boolean = input.setSelection(start, end)
+    override fun setSelection(start: Int, end: Int): Boolean {
+        trace("setSelection($start,$end)")
+        return input.setSelection(start, end)
+    }
 
     override fun beginBatchEdit(): Boolean {
         input.beginBatch()
@@ -48,6 +63,7 @@ class BoxInputConnection(private val view: BoxTextView) : BaseInputConnection(vi
     }
 
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
+        if (event != null) trace("sendKeyEvent(${event.action},${KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")})")
         if (event != null && event.action == KeyEvent.ACTION_DOWN) view.handleKey(event)
         return true
     }

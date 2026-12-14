@@ -17,6 +17,22 @@ object BddHooks {
     /** A fixture file by name (sample.png, Quarterly report.pdf); null when there is none. */
     @Volatile var fixtureFile: (String) -> ByteArray? = { null }
 
+    /**
+     * BDD mode only (null otherwise): the newest editor input events (caret keys, the IME's calls and where the caret went), shown
+     * as `trace=` in the page readout so a failed caret step says who moved the caret.
+     */
+    @Volatile var trace: ArrayDeque<String>? = null
+
+    fun trace(entry: () -> String) {
+        val t = trace ?: return
+        synchronized(t) {
+            t.addLast(entry().replace(';', ',').replace('=', ':'))
+            while (t.size > 16) t.removeFirst()
+        }
+    }
+
+    fun traceText(): String = trace?.let { t -> synchronized(t) { t.joinToString("|") } } ?: ""
+
     /** File names (fixtures) the next open-file dialogs return, in order. */
     val nextPicks: ArrayDeque<String> = ArrayDeque()
 
@@ -29,6 +45,7 @@ object BddHooks {
 
     @Synchronized
     fun session(id: String): Session = sessions.getOrPut(id) {
+        if (trace == null) trace = ArrayDeque()
         val json = fixture ?: throw IllegalStateException("BDD mode needs BddHooks.fixture (the BDD driver sets it)")
         Session(BddBackend(json) { fixtureFile(it) }, MemorySessionStore(refreshToken = BddBackend.TOKEN, theme = "light"))
     }

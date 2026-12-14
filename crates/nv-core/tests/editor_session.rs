@@ -1823,3 +1823,27 @@ fn undo_and_redo_put_the_caret_where_the_change_was() {
     assert!(s.redo());
     assert_eq!(s.state().selection, deleted);
 }
+
+/// BDD "Backspace on a blank line removes the line": the caret goes onto an empty paragraph
+/// between two lines from either side (the view's offsets, as the apps' arrow keys set them),
+/// stays there, and Backspace there removes the blank line.
+#[test]
+fn the_caret_lands_on_an_empty_paragraph_between_lines() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.command("selectAll".into(), String::new()).unwrap();
+    s.key("Backspace".into());
+    s.insert_text("Line one".into());
+    s.key("Enter".into());
+    s.key("Enter".into());
+    s.insert_text("Line two".into());
+    assert_eq!(s.view_state().text, "Line one\n\nLine two");
+    // From the end of line 1, one to the right; from the start of line 3, one to the left.
+    for from in [8u32, 10] {
+        s.set_view_selection(from, from);
+        s.set_view_selection(9, 9);
+        assert_eq!(s.view_selection(), ViewRange { anchor: 9, head: 9 }, "from {from}");
+        assert_eq!(s.view_render().view.selection, ViewRange { anchor: 9, head: 9 });
+    }
+    assert!(s.key("Backspace".into()));
+    assert_eq!(s.view_state().text, "Line one\nLine two");
+}
