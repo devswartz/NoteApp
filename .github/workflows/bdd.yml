@@ -72,7 +72,9 @@ permissions:
 
 env:
   # Inputs are empty on any other event; these fall back to the defaults above.
-  PLATFORMS: ${{ inputs.platforms || 'all' }}
+  # The platforms the summary expects results from: `all` means web, apple and android (windows only when named: it needs
+  # the notivelo-win-ui runner, docs/ci/self-hosted-rewrite.md "Windows UI jobs: manual only").
+  PLATFORMS: ${{ (inputs.platforms || 'all') == 'all' && 'web,apple,android' || inputs.platforms }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
   WEB_REF: ${{ inputs.web_ref || 'main' }}
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
@@ -170,7 +172,8 @@ jobs:
     name: windows (FlaUI)
     # Manual only: notivelo-win-ui is homepc in Devon's logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
     # it only when the caller itself was dispatched; nothing automatic waits on it (summary runs with always()).
-    if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
+    # Only when `windows` is named: `all` (the default) leaves it out, so a default dispatch never queues on a missing runner.
+    if: ${{ github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
     # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
     # Modifier/hotkey input failed on workpc (Parsec/TeamViewer/Logi suspected): docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]

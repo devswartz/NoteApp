@@ -56,12 +56,15 @@ workflow sees the caller's `github.event_name`):
 
 | Workflow | Job | Guard |
 |---|---|---|
-| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` or `store_package` |
-| `windows.yml` | `windows-store-shots` | `github.event_name == 'workflow_dispatch'` and `store_shots` |
-| `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms includes windows (`apple-bdd.yml` push calls skip it) |
-| `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms not apple |
+| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` (default **off**) or `store_package` |
+| `windows.yml` | `windows-store-shots` | `github.event_name == 'workflow_dispatch'` and `store_shots` (default off) |
+| `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms **names** windows (`all`, the default, now means web + apple + android, also in the summary) |
+| `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms `windows` or `both` (default now **`apple`**) |
 
 They need homepc in a logged-in session with a runner labelled `notivelo-win-ui`; until then a manual run waits in the queue.
+So every dispatch input that routes a job there defaults to off (manager, 2026-12-15): a dispatch with default inputs never
+queues a job nobody picks up. `store_package=true` still runs `windows-uitest` and `bdd` windows (the Store release gate):
+only start it once the runner exists.
 Nothing automatic waits on them: `windows-store` (which needs `windows-uitest` and `bdd`) is itself a `store_package` dispatch,
 and the `bdd.yml` summary runs with `always()`. They do **not** block making the repository private.
 

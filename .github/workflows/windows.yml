@@ -32,9 +32,9 @@ on:
         type: boolean
         default: false
       run_ui_tests:
-        description: 'Run the slow FlaUI UI tests (windows-uitest). Always on with store_package (release gate)'
+        description: 'Run the slow FlaUI UI tests (windows-uitest, needs the notivelo-win-ui runner). Always on with store_package (release gate)'
         type: boolean
-        default: true
+        default: false # no notivelo-win-ui runner today: a default dispatch must not queue a job nobody picks up
   workflow_call:
 
 permissions:

@@ -15,10 +15,10 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: apple, windows or both
+        description: apple, windows or both (windows needs the notivelo-win-ui runner)
         type: choice
         options: [both, apple, windows]
-        default: both
+        default: apple
       only:
         description: 'Apple devices only (comma-separated: iphone-6.9, iphone-6.3, ipad-13, mac; empty = all)'
         type: string
