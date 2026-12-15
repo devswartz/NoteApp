@@ -1895,6 +1895,7 @@ final class MacCanvasView: NSView {
         blockHandle.frame = CGRect(x: c.x - 9, y: c.y - 14, width: 18, height: 28)
         surface.addSubview(blockHandle, positioned: .above, relativeTo: nil)
         blockHandle.isHidden = false
+        window?.invalidateCursorRects(for: blockHandle)
     }
 
     private func blockBegan() {
@@ -2417,7 +2418,27 @@ final class MacBlockHandle: NSView {
         image.draw(in: CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height))
     }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    /// The open hand (the web's `.block-handle-grip { cursor: grab }`), the closed hand while held (`grabbing`).
+    override func resetCursorRects() { addCursorRect(bounds, cursor: grabbedIn == nil ? .openHand : .closedHand) }
+
+    /// Its own tracking, as the boxes': the pointer gets the hand on every move over the handle and the moment it shows
+    /// under a still pointer (the box under it leaves the pointer to the handle, `MacBoxView.covered`). Leaving it, the
+    /// box's tracking puts the I-beam back.
+    private var tracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private var handCursor: NSCursor { grabbedIn == nil ? .openHand : .closedHand }
+    override func cursorUpdate(with event: NSEvent) { handCursor.set() }
+    override func mouseMoved(with event: NSEvent) { handCursor.set() }
+    override func mouseEntered(with event: NSEvent) { handCursor.set() }
 
     override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
         for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
