@@ -35,6 +35,10 @@ on:
         description: 'Installer smoke test on the runner (silent install/upgrade/uninstall of a CI-only variant: own AppId, folder and Start-menu group). Off by default: homepc is Devon''s own PC'
         type: boolean
         default: false
+      cleanup_ci_leftovers:
+        description: 'ONLY remove a Notivelo copy a CI smoke test left on homepc (CI-only folder + CI marker; never the release AppId). Runs no other job'
+        type: boolean
+        default: false
       run_ui_tests:
         description: 'Run the slow FlaUI UI tests (windows-uitest, needs the notivelo-win-ui runner). Always on with store_package (release gate)'
         type: boolean
@@ -46,7 +50,7 @@ permissions:
 
 concurrency:
   # The Store-submission run has its own group so it never cancels (or is cancelled by) the test builds of the same branch.
-  group: windows-native-${{ github.ref }}-${{ inputs.store_package && 'store' || inputs.store_shots && 'shots' || 'test' }}
+  group: windows-native-${{ github.ref }}-${{ inputs.cleanup_ci_leftovers && 'cleanup' || inputs.store_package && 'store' || inputs.store_shots && 'shots' || 'test' }}
   cancel-in-progress: true
 
 env:
@@ -63,7 +67,7 @@ jobs:
   # x64 and arm64 (cross-compiled on x64) on homepc. The installers, signing and the installer smoke test are in `windows-installer`.
   windows:
     name: windows ${{ matrix.arch }} (build${{ matrix.arch == 'x64' && ', unit tests' || '' }}, portable, MSIX)
-    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots }}
+    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots && !inputs.cleanup_ci_leftovers }}
     strategy:
       fail-fast: false
       max-parallel: 1 # one runner; the two builds share the cargo target dir cache
@@ -180,7 +184,7 @@ jobs:
   windows-installer:
     name: windows installers + test-signed MSIX (x64 + arm64)
     needs: windows
-    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots }}
+    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots && !inputs.cleanup_ci_leftovers }}
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 30
     steps:
@@ -605,7 +609,7 @@ jobs:
     # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default on) or for the
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
     if: >-
-      ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && (inputs.store_package || inputs.run_ui_tests) }}
+      ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
     # homepc, the runner in the logged-in session (notivelo-win-ui). On workpc (2026-12-11) 11 keyboard/clipboard/hotkey tests failed
     # (Shift-selection never applied, Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit
     # (docs/ci/local-runners.md): a risk on homepc too (docs/ci/self-hosted-rewrite.md).
@@ -827,3 +831,90 @@ jobs:
       - name: Keep the cargo target dir (self-hosted)
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save
+
+  # One-off, dispatch only (manager-approved 2026-12-15): remove a Notivelo copy a CI smoke test left on homepc (Devon's own PC).
+  #   gh workflow run windows.yml --ref <branch> -f cleanup_ci_leftovers=true      (no other job runs)
+  # 1. Logs every Notivelo uninstall entry: HKCU and HKLM, 64- and 32-bit views (key, DisplayName, DisplayVersion, InstallLocation,
+  #    UninstallString).
+  # 2. Selects ONLY an entry whose InstallLocation is a CI-only folder (%LOCALAPPDATA%\nv-ci\... or under RUNNER_TEMP) AND whose folder
+  #    holds the CI marker file. None or several: nothing changes, the job fails with the reason.
+  # 3. Never uninstalls an entry with the release AppId {8B4C2E1A-...} (an Inno uninstall of it could hit a real install's
+  #    entry or Start-menu shortcuts): that needs homelab by hand.
+  # 4. Otherwise runs that entry's uninstaller silently, lists again and checks every other entry is unchanged.
+  windows-ci-cleanup:
+    name: windows CI-leftover cleanup (homepc, dispatch only)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.cleanup_ci_leftovers }}
+    runs-on: [self-hosted, Windows, X64, notivelo-win]
+    timeout-minutes: 10
+    steps:
+      - name: Remove a CI-marked Notivelo leftover
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $releaseAppId = '8B4C2E1A-6D3F-4A57-9E0B-5C7D1F2A9B34'
+          $ciRoots = @((Join-Path $env:LOCALAPPDATA 'nv-ci'), $env:RUNNER_TEMP) | ForEach-Object { $_.TrimEnd('\') + '\' }
+          $markers = @('nv-ci-installer-smoke.marker')
+          function Get-NotiveloEntries {
+            $out = @()
+            foreach ($hive in 'CurrentUser', 'LocalMachine') {
+              foreach ($view in 'Registry64', 'Registry32') {
+                $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::$hive, [Microsoft.Win32.RegistryView]::$view)
+                $u = $base.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall')
+                if (-not $u) { continue }
+                foreach ($n in $u.GetSubKeyNames()) {
+                  $k = $u.OpenSubKey($n); if (-not $k) { continue }
+                  $name = "$($k.GetValue('DisplayName'))"
+                  if ($name -like '*Notivelo*') {
+                    $out += [pscustomobject]@{ Hive = $hive; View = $view; Key = $n; DisplayName = $name; DisplayVersion = "$($k.GetValue('DisplayVersion'))"
+                      InstallLocation = "$($k.GetValue('InstallLocation'))"; UninstallString = "$($k.GetValue('UninstallString'))"; QuietUninstallString = "$($k.GetValue('QuietUninstallString'))" }
+                  }
+                  $k.Close()
+                }
+                $u.Close(); $base.Close()
+              }
+            }
+            # HKCU 64/32 views are the same key on Windows: drop exact duplicates
+            $out | Sort-Object Hive, Key, InstallLocation -Unique
+          }
+          function Show-Entries($title, $list) {
+            "== $title ($(@($list).Count)) =="
+            foreach ($e in $list) { "  $($e.Hive)/$($e.View) | key $($e.Key) | $($e.DisplayName) | $($e.DisplayVersion) | location '$($e.InstallLocation)' | uninstall '$($e.UninstallString)'" }
+          }
+          function Format-Entry($e) { "$($e.Hive)|$($e.Key)|$($e.DisplayName)|$($e.DisplayVersion)|$($e.InstallLocation)|$($e.UninstallString)" }
+
+          $before = @(Get-NotiveloEntries)
+          Show-Entries 'Notivelo uninstall entries before' $before
+          $cands = @($before | Where-Object {
+            $loc = $_.InstallLocation.TrimEnd('\')
+            $loc -and ($ciRoots | Where-Object { ($loc + '\').StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }) -and
+              ($markers | Where-Object { Test-Path (Join-Path $loc $_) })
+          })
+          Show-Entries 'entries in a CI-only folder with the CI marker' $cands
+          if ($cands.Count -ne 1) {
+            "::error::expected exactly one CI-marked entry in a CI-only folder, found $($cands.Count): nothing changed"
+            $legacy = @($before | Where-Object { $_.Key -like "*$releaseAppId*" -and $_.DisplayVersion -like '0.0.1.*' })
+            foreach ($e in $legacy) { "::warning::an entry with the release AppId and a CI-style version exists ($($e.Key), $($e.DisplayVersion), '$($e.InstallLocation)'). It is not in a CI-only folder and has no marker, so CI must not remove it: homelab ask" }
+            exit 1
+          }
+          $c = $cands[0]
+          if ($c.Key -like "*$releaseAppId*") {
+            "::error::the CI-marked entry has the release AppId ($($c.Key)): an Inno uninstall could hit a real install's entry or shortcuts; not uninstalled (homelab ask)"
+            exit 1
+          }
+          $uninst = Join-Path $c.InstallLocation.TrimEnd('\') 'unins000.exe'
+          if (-not (Test-Path $uninst)) { "::error::no unins000.exe in $($c.InstallLocation): nothing changed"; exit 1 }
+          "uninstalling $($c.Key) $($c.DisplayVersion) from '$($c.InstallLocation)'"
+          $p = Start-Process $uninst -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          "uninstall exit code: $($p.ExitCode)"
+          Start-Sleep -Seconds 3
+          $after = @(Get-NotiveloEntries)
+          Show-Entries 'Notivelo uninstall entries after' $after
+          $gone = @($after | Where-Object { $_.Key -eq $c.Key -and $_.Hive -eq $c.Hive })
+          if ($gone.Count) { throw "the CI entry $($c.Key) is still there" }
+          $expected = @($before | Where-Object { -not ($_.Key -eq $c.Key -and $_.Hive -eq $c.Hive) } | ForEach-Object { Format-Entry $_ } | Sort-Object)
+          $actual = @($after | ForEach-Object { Format-Entry $_ } | Sort-Object)
+          if (($expected -join "`n") -ne ($actual -join "`n")) { throw 'another Notivelo entry changed during the cleanup (see the lists above)' }
+          "every other Notivelo entry is unchanged (key, name, version, location, uninstall string)"
+          Get-ChildItem $c.InstallLocation -Force -ErrorAction SilentlyContinue | Where-Object { $markers -contains $_.Name } | Remove-Item -Force
+          if ((Test-Path $c.InstallLocation) -and -not (Get-ChildItem $c.InstallLocation -Force)) { Remove-Item $c.InstallLocation -Force }
+          'cleanup done'
