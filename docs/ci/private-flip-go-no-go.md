@@ -48,7 +48,7 @@ Also: DOWNLOADS-doc step 7 asks for a **2 to 4 week soak** with the repo public 
 | 4 | Installed Tauri desktop v0.1.0 – v1.5.92 reads `github.com/devswartz/NoteApp/releases/latest/download/latest.json` | BREAKS→fix needed (bridge not yet published); soak PENDING-VERIFY | consumers §A1, §D; DOWNLOADS "The bridge release and going private". PR #334 **merged** (2026-12-15 15:16). v1.5.93 notes: "Downloads and app updates now come from our own host, downloads.notiveloapp.com ... (#334)", and `git merge-base --is-ancestor origin/downloads-host v1.5.93` is true, so v1.5.93 **is** the bridge in code. But release `v1.5.93` is a **draft** and R2 `latest/latest.json` = **1.5.88**; run 49581501255 failed at the downloads step (secrets missing). | **Remains:** (a) Devon sets secrets `DOWNLOADS_ACCESS_KEY_ID` and `DOWNLOADS_SECRET_ACCESS_KEY` (R2 token, Object Read & Write on `notivelo-downloads` only; do not paste into chat or the repo) at github.com/devswartz/NoteApp/settings/secrets/actions; (b) manager/CI re-runs "Release v1.5.93 results" so v1.5.93 is copied to R2 and published as GitHub Latest; (c) manager/CI checks `https://downloads.notiveloapp.com/latest/latest.json` reports 1.5.93; (d) soak: DOWNLOADS step 7 says keep the repo public 2 to 4 weeks after the bridge is Latest. Devon decides whether to shorten it. Anyone who never opens the app in the soak is stranded and must reinstall from notiveloapp.com/download. Do not re-run the workflow without the manager's go (this doc did not). | yes |
 | 5 | Native updaters unshipped: `SelfUpdater.swift`, `UpdateRules.cs`, `AppUpdate.kt` | OK (nothing installed uses them yet) | consumers §A2 to A4. On `origin/rewrite/native` all three now point at `https://downloads.notiveloapp.com/latest/latest.json` (`SelfUpdater.swift:178`, `UpdateRules.cs:22`, `AppUpdate.kt:16`), and the Mac host pin is `downloads.notiveloapp.com` (`SelfUpdater.swift:260`). DOWNLOADS lists `rewrite/downloads-host` as merged into `rewrite/native` (verified: it is an ancestor). Native Windows direct builds 1.5.37 – 1.5.88 (`native-windows-v*` tags) still carry the GitHub feed, same bridge rule as item 4. | Note only. Make sure the first native direct-download release is cut from a commit that contains the downloads-host merge. Owner: native workstream. | no |
 | 6 | Merge `ci/self-hosted` → main and `rewrite/ci-self-hosted` → `rewrite/native` | BREAKS→fix needed (both **not merged**, on hold) | consumers header ("not merged and have no PR"); `git merge-base --is-ancestor` on both is false (checked 2026-12-15). sh-main per-job table; sh-rewrite "per workflow: old → new". | Manager: give the go and merge both **before** the flip. After the merges, grep every workflow on both branches for `ubuntu-`, `macos-`, `windows-`, `xcode-27` in `runs-on`; expect none. Until then hosted jobs run, and after the flip they are blocked. Note the sh-main branch was only YAML-parsed, no real runs (sh-main "Not validated"). | yes |
-| 7 | Self-hosted verification status per workflow | see "Runner verification" below | — | Manager fills in. | yes |
+| 7 | Self-hosted verification status per workflow | PENDING (partly green; see "Runner verification" below) | Runner verification tables (2026-12-15) | Open: desktop windows-native and macOS on the new Rust config, Mac UI BDD on buildmac2014-ui, apple-native. | yes |
 | 8 | Claude plugin marketplace add of `devswartz/NoteApp` | BREAKS→fix needed | audit-A row 9; consumers B4. `plugins/notivelo/.claude-plugin/plugin.json:13`, `plugins/notivelo/README.md:21`, `docs/store/claude-directory/checklist.md`. Anonymous `claude plugin marketplace add devswartz/NoteApp` fails once private; Devon's own authenticated git keeps working. | Devon decides: (a) small separate public repo (e.g. `devswartz/notivelo-claude-plugin`) synced from `plugins/notivelo`, or (b) Anthropic directory only. Manager/CI then updates the README and checklist. Whether a directory submission already points at the repo: see item 14. | no (outsiders only) unless a live directory entry uses it |
 | 9a | `legal/support.md:23` | OK (already fixed on main) | `origin/main` line 23 now reads "download the latest version from notiveloapp.com/download". audit-A row 5 flagged the GitHub link; it is gone. Already-cached web bundles may keep the old text. | None. | no |
 | 9b | `legal/privacy.md:106` wording | BREAKS→fix needed (text becomes wrong) | `origin/main` line 106: "**GitHub**, only for the desktop app: it checks GitHub for updates and downloads them from there, so GitHub sees your IP address". audit-A row 6. After v1.5.93 the updater asks downloads.notiveloapp.com (Cloudflare R2). | Devon approves the policy wording (it is a policy change); manager/CI edits and ships it with a web release. Reword to name the downloads host, not GitHub. Do it after the bridge is Latest, since older installs still use GitHub until then. | no |
@@ -67,12 +67,12 @@ Also: DOWNLOADS-doc step 7 asks for a **2 to 4 week soak** with the repo public 
 | 18d | Dependabot, CodeQL | OK | audit-B §7: no `dependabot.yml`, no CodeQL workflow. Dependabot alerts stay free on private if wanted. | None. | no |
 | 18e | Environments, Actions settings | OK | audit-B §8: `environments.total_count = 0`; default token read-only; fork approval moot. Fork PRs: sh-main/sh-rewrite add a same-repo guard on every job with a `pull_request` trigger and no workflow uses `pull_request_target`. | None. The guards only exist after the item 6 merges. | no |
 | 18f | Repo secrets referenced but not set | UNKNOWN (pre-existing, not caused by the flip) | audit-B §8: `APPLE_ARTIFACTS_DISPATCH_TOKEN`, `WINDOWS_CERT_*`, `TRUSTED_SIGNING_*`, `AZURE_*`, `ANDROID_*`, `FIREBASE_GOOGLE_SERVICES_JSON`, `APPLE_ID`, `APPLE_PASSWORD` are used by workflows but not in the secret list. Release jobs that need them were failing or skipped before. | Manager/CI: confirm none is needed for the next release; otherwise Devon adds them. Not a flip blocker by itself. | no |
-| 19a | Mac TCC and automation mode | PENDING-VERIFY | Enabled by homelab on 2026-12-15. sh-main "Software each runner needs" (Accessibility/Automation for the runner, no sleep or lock). Mac UI BDD is being verified. | Manager: record the result in "Runner verification". | no for the flip; yes for a TestFlight/BDD gate that depends on UI tests |
+| 19a | Mac TCC and automation mode | PENDING-VERIFY | Enabled by homelab on 2026-12-15. sh-main "Software each runner needs" (Accessibility/Automation for the runner, no sleep or lock). BDD apple UI run 49582020613 still fails with "Timed out while enabling automation mode" on buildmac2014-ui; Homelab ask (automation mode / TCC, runner restart) open. | Manager: re-run after Homelab's fix and record the result in "Runner verification". | no for the flip; yes for a TestFlight/BDD gate that depends on UI tests |
 | 19b | Windows UI-test, store-screenshot, bdd-windows jobs: dispatch-only, no `notivelo-win-ui` runner | OK (manager decision, not a blocker) | sh-rewrite "Windows UI jobs: manual only (manager decision, 2026-12-15)"; sh-main bdd.yml windows row. Inputs that route there default to off. | None. | no |
 | 19c | Microsoft Store packaging gated on `windows-uitest` and bdd windows | BREAKS→fix needed (for Store releases only) | sh-rewrite: `windows-store` needs `windows-uitest` and `bdd`; `store_package=true` runs both, which need a `notivelo-win-ui` runner that does not exist. | Manager decides before the next Store release: either a manual run with a win-ui runner on homepc (Devon logged in, homelab adds the label), or a gate decision to waive FlaUI for that release. | no for the flip |
 | 19d | VM132 memory and Android emulator limits | OK (in place) | sh-rewrite "Rules every job follows": memory raised to 22 GB (8 GB swap first; applies after the homelab restart), one emulator job at a time via concurrency group `nv-android-emulator`, Gradle capped (`-Xmx2g`, workers 2, `--no-daemon`). Caveat: one pending job per group; the older pending job is cancelled and needs a re-dispatch. | Manager: confirm the 22 GB restart happened (PENDING-VERIFY). | no |
 | 19e | VM132 check suites ~5x slower than hosted | OK (known cost) | Manager-supplied figure; sh-main "e2e shards run one after another (about 4x longer)" with one runner. Apple: 143 runs/30 days at ~30 min on an Intel 2014 Mac (inventory §3.2) may exceed the 150-minute `apple-checks` timeout. | Manager/CI: raise timeouts or accept slower merges. The required-check discipline is gone anyway (item 16). | no |
-| 19f | homepc is Devon's desktop; installer smoke test left a CI copy (0.0.1.497) | PENDING-VERIFY | sh-rewrite "Other homepc rules": the smoke test is OFF by default and uses its own AppId `{5F0C9A7E-...}` and folder, never the real install. A previous test left CI copy 0.0.1.497; homelab is removing it. | Homelab removes it; Devon confirms Apps & features shows no `Notivelo CI smoke` or 0.0.1.497 entry. Windows jobs only run on a tag, a release or a dispatch and wait while the PC sleeps. | no |
+| 19f | homepc is Devon's desktop; installer smoke test left a CI copy (0.0.1.497) | PENDING-VERIFY | sh-rewrite "Other homepc rules": the smoke test is OFF by default and uses its own AppId `{5F0C9A7E-...}` and folder, never the real install. A previous test left CI copy 0.0.1.497; homelab is removing it (removal not yet confirmed). | Homelab removes it and confirms; the smoke test now uses CI-only AppIds (0a3f61ce, 83deeb93), see Runner verification incidents; Devon confirms Apps & features shows no `Notivelo CI smoke` or 0.0.1.497 entry. Windows jobs only run on a tag, a release or a dispatch and wait while the PC sleeps. | no |
 | 20 | Xcode 26.3 on Intel vs Xcode-27-assuming code | UNKNOWN (risk) | facts §A: Xcode 26.x is accepted today (iOS 26 SDK minimum since 2026-04-28); **iOS 27 SDK required from about April 2027** (probably ~2027-04-27/28, no exact date given; macOS is not on Apple's list). macOS 27 is Apple silicon only; buildmac2014 is Intel and tops out at Xcode 26.3 (inventory §5.1, R3). Code written against Xcode 27 (more than 10 `Commands`, long type-check expressions) will fail on 26.3. | Manager/CI: keep new code compiling on 26.3 (gate it with `#available` or split expressions), and have the first real self-hosted Apple runs prove it (sh-main: nothing has run there yet). Devon: plan store builds on his own Mac or Xcode Cloud before April 2027. | no for the flip; yes for April 2027 |
 | 21 | Extra: GitHub Releases still carry installer assets | OK | consumers §C; DOWNLOADS ("Releases are still made as the release record"). Publishers work on private. | None. | no |
 | 22 | Extra: site `/download/` mirror | PENDING-VERIFY | DOWNLOADS step 6: site download page and `/download/<file>` redirect move to the downloads host. Not confirmed deployed (v1.5.93 is on prod, but R2 holds only 1.5.88). | Manager/CI: after item 4, check `notiveloapp.com/download` and `/download/Notivelo-mac.dmg` redirect to the downloads host. | yes (visible download buttons) |
@@ -82,7 +82,58 @@ Also: DOWNLOADS-doc step 7 asks for a **2 to 4 week soak** with the repo public 
 
 ## Runner verification
 
-to be filled by the manager.
+Filled in 2026-12-15 from the manager's run list. Numbers are GitHub Actions run ids; "at `sha`" is the commit the run used.
+
+### `ci/self-hosted` (from main)
+
+| Workflow | Status | Run | Note |
+|---|---|---|---|
+| flow-ci | GREEN | — | |
+| rust | GREEN | 49545517683; 49600143195 at e54d1065 | Second run uses the per-runner Rust homes. |
+| ci.yml | GREEN | 49588780180 | |
+| e2e | GREEN | 49573139414 | |
+| bdd web | GREEN | 49550949928 | |
+| bdd android | GREEN | 49564155966 | |
+| mobile android + ios | GREEN | 49565293051 | |
+| desktop Windows x64 Tauri | GREEN | 49614498140 at c01e3bfb | On homepc with the per-runner CARGO_HOME/RUSTUP_HOME. |
+| desktop macOS signed build | GREEN (older config) | 49571691018 | Not yet proven on the new Rust config. |
+| desktop windows-native | PENDING | 49623736292 at cb9fd65d | Earlier failures fixed on the way: `rust-home.sh` not found (49d0eee1); setup-dotnet had no write access to Program Files (d2b22382); Inno Setup per-user lookup (cb9fd65d). |
+| desktop macOS on the new config | PENDING (not re-run) | — | Blocked on buildmac2014-ui runner time. |
+
+### `rewrite/ci-self-hosted` (from `rewrite/native`)
+
+| Workflow | Status | Run | Note |
+|---|---|---|---|
+| Licences | GREEN | — | |
+| Rewrite | GREEN | 49551050161 | |
+| rust | GREEN | 49552371319 | |
+| mac-runner smoke | GREEN | 49552571055 | |
+| xcode-cloud list | GREEN | — | |
+| windows-core x64 + arm64 | GREEN | 49565650841 | |
+| windows x64 + arm64 build, tests, MSIX | GREEN | 49576300558 | |
+| windows native x64, per-runner Rust homes | GREEN | 49600902935 | |
+| android core | GREEN | 49556409440 | |
+| android native incl. emulator UI tests | GREEN | 49575456997 | |
+| apple core build (buildmac2014-build) | GREEN | — | |
+| BDD apple UI | FAILED / BLOCKED | 49582020613 | "Timed out while enabling automation mode" on buildmac2014-ui; no iPad test case started within 5100 s. A Homelab ask (automation mode / TCC, runner restart) is open. |
+| apple-native | RUNNING | 49603546268 | |
+
+### Incidents
+
+1. **rustup deleted by CI.** `Swatinem/rust-cache` (`cache-bin: true`) ran with `CARGO_HOME` set to the real `~/.cargo`, and its "Cleaning cargo/bin" step removed the tools.
+   - Hit: homepc (run 49579203622); buildmac2014-ui, Devon's Mac account (run 49571691018); VM132 homelab-linux-1-d, shared `/home/runner/.cargo` (run 49564155966).
+   - Homelab repaired homepc and buildmac2014-ui, and verified VM132 intact.
+   - Fixed on `ci/self-hosted` (e54d1065 + c01e3bfb) and `rewrite/ci-self-hosted` (75563470 + 88284fa2).
+   - The fix: per-runner `CARGO_HOME`/`RUSTUP_HOME` under `_work/_nv-rust` via `scripts/ci/rust-home.sh`, `cache-bin: false` everywhere, and rustup never installed by CI.
+2. **CI installer smoke test left CI Notivelo 0.0.1.497 on homepc** under the release AppId. The smoke test is now opt-in and uses a CI-only AppId (0a3f61ce, 83deeb93). Homelab's manual removal, and the check that Devon's own install is intact, are still to be confirmed.
+3. **Mac UI tests need automation mode and TCC on buildmac2014-ui.** Still failing (see BDD apple UI above).
+
+### Open items from verification
+
+- Mac UI BDD on buildmac2014-ui: green, or accepted as not blocking the flip (Devon's call).
+- desktop windows-native (49623736292) and desktop macOS: green on the new Rust config.
+- apple-native (49603546268): finish.
+- Homelab confirms 0.0.1.497 is removed from homepc and Devon's own install is intact.
 
 ## Go/no-go
 
@@ -93,7 +144,10 @@ Ordered. Each line: owner, and whether it is done as of 2026-12-15. "Open" means
 3. **Devon (decision)**: accept the soak length. DOWNLOADS recommends 2 to 4 weeks public after step 2; the 2026-12-22 target leaves days. Anyone who skips the window must reinstall from notiveloapp.com/download. **Open.**
 4. **Manager/CI**: confirm the site download page and `/download/<file>` redirect use the downloads host. **Open / PENDING-VERIFY.**
 5. **Manager**: merge `ci/self-hosted` into main and `rewrite/ci-self-hosted` into `rewrite/native`; then grep all workflows for hosted `runs-on` labels (expect none). **Open** (on hold for the go).
-6. **Manager/CI + homelab**: fill in "Runner verification" above, with at least one real green run per workflow family on VM132, buildmac2014 and homepc. **Open.**
+6. **Manager/CI + homelab**: fill in "Runner verification" above, with at least one real green run per workflow family on VM132, buildmac2014 and homepc. **Partly done** (tables filled 2026-12-15; Mac UI BDD, desktop windows-native, desktop macOS and apple-native still open).
+   - 6a. **Devon (decision) / homelab**: Mac UI BDD green on buildmac2014-ui, or accepted as not blocking the flip (Devon's call). **Open.**
+   - 6b. **Manager/CI**: desktop windows-native + macOS green on the new Rust config. **Open** (windows-native 49623736292 pending; macOS not re-run).
+   - 6c. **Homelab**: confirms 0.0.1.497 removed from homepc (and Devon's own install intact). **Open.**
 7. **Devon (click)**: github.com/settings/billing: plan Free, no payment method (or $0 budgets with "stop usage" on Actions and Packages), no larger runners. **Open.**
 8. **Manager/CI**: delete the remaining artifacts and confirm total < 500 MB and the cache < 10 GB on flip day; confirm `retention-days` is on every upload on main and `rewrite/native` after the merges. **Partly done** (bulk cleanup done 2026-12-15; re-check needed).
 9. **Devon + manager**: Apple core path. Secrets from step 1, first R2 `core/<key>/` publish, commit the pin line to `scripts/ci/apple-core.pin`. **Open.**
