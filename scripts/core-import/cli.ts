@@ -71,6 +71,14 @@ function need(one: Map<string, string>, name: string): string {
   return v;
 }
 
+// `receipt` is in MULTI because `summary` takes it repeatedly; load-mapping wants exactly one.
+function singleReceipt(many: Map<string, string[]>): string {
+  const r = many.get('receipt') ?? [];
+  if (r.length === 0) throw new UsageError('--receipt is required');
+  if (r.length > 1) throw new UsageError('--receipt may be given only once for load-mapping');
+  return r[0];
+}
+
 function coreClient(one: Map<string, string>, env: NodeJS.ProcessEnv, defaults: { clientId: string; scope: string; keyFromEnv: boolean }): CoreClient {
   const target = coreTarget({ coreUrl: one.get('core-url'), internal: one.get('core-internal') }, env);
   let token: TokenSource;
@@ -181,7 +189,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
       }
       case 'load-mapping': {
         const plan = loadPlan(need(one, 'plan'));
-        const receipt = readJson<Receipt>(need(one, 'receipt'));
+        const receipt = readJson<Receipt>(singleReceipt(many));
         const h = open(false);
         try {
           const r = loadMapping(h.db, plan, receipt, { backupDir: need(one, 'backup-dir') });
