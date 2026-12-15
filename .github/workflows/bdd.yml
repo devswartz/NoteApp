@@ -234,9 +234,15 @@ jobs:
 
       # The app build, as windows.yml windows-uitest.
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
       - name: Per-runner Rust homes
         shell: bash
-        run: bash scripts/ci/rust-home.sh
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -383,9 +389,15 @@ jobs:
 
       # The core, as apple-native.yml / apple-checks.yml build it.
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
       - name: Per-runner Rust homes
         shell: bash
-        run: bash scripts/ci/rust-home.sh
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -572,9 +584,15 @@ jobs:
 
       # The core, the notices and the app, as android-native.yml ui-tests (x86_64 core only).
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
       - name: Per-runner Rust homes
         shell: bash
-        run: bash scripts/ci/rust-home.sh
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}

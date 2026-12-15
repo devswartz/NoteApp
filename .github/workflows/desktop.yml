@@ -328,9 +328,15 @@ jobs:
           echo "native Windows source: $REF @ $(git rev-parse HEAD), version $VER" | tee out/native-source.txt >> "$GITHUB_STEP_SUMMARY"
 
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
       - name: Per-runner Rust homes
         shell: bash
-        run: bash scripts/ci/rust-home.sh
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -560,9 +566,15 @@ jobs:
           echo "Store package: $REF @ $(git rev-parse HEAD), version $VER" | tee store/store-source.txt >> "$GITHUB_STEP_SUMMARY"
 
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
       - name: Per-runner Rust homes
         shell: bash
-        run: bash scripts/ci/rust-home.sh
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
