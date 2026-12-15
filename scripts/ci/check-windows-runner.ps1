@@ -40,6 +40,7 @@ function Miss([string]$m) { Write-Host "MISSING: $m" -ForegroundColor Red; $miss
 function Has([string]$c) { return [bool](Get-Command $c -ErrorAction SilentlyContinue) }
 $pf86 = ${env:ProgramFiles(x86)}
 $kits = Join-Path $pf86 'Windows Kits\10'
+try { $kr = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots' -ErrorAction Stop).KitsRoot10; if ($kr) { $kits = $kr.TrimEnd('\') } } catch {}
 
 Write-Host "Windows runner check on $env:COMPUTERNAME (needs: $($Need -join ', '))"
 
@@ -118,14 +119,19 @@ if (Want 'gh') { if (Has 'gh') { Ok (& gh --version | Select-Object -First 1) } 
 
 foreach ($tool in 'makeappx', 'signtool') {
   if (Want $tool) {
-    $f = Get-ChildItem (Join-Path $kits 'bin\*\x64') -Filter "$tool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
-    if ($f) { Ok $f.FullName } elseif (Has "$tool.exe") { Ok "$tool.exe on PATH" } else { Miss "$tool.exe (Windows 11 SDK, Windows Kits\10\bin\<version>\x64)" }
+    # Any \x64\ folder under Windows Kits\10\bin (versioned or not), newest first; its folder goes on PATH for the later steps.
+    $f = Get-ChildItem (Join-Path $kits 'bin') -Filter "$tool.exe" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($f) {
+      if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $f.DirectoryName -Encoding utf8 }
+      $env:PATH = "$($f.DirectoryName);$env:PATH"
+      Ok "$($f.FullName) (folder added to the job PATH)"
+    } elseif (Has "$tool.exe") { Ok "$tool.exe on PATH" } else { Miss "$tool.exe (Windows 11 SDK, an x64 folder under $kits\bin)" }
   }
 }
 
 if (Want 'inno') {
-  $iscc = Join-Path $pf86 'Inno Setup 6\ISCC.exe'
-  if (Test-Path $iscc) { Ok $iscc } elseif (Has 'ISCC.exe') { Ok 'ISCC.exe on PATH' } else { Miss 'Inno Setup 6 (winget install JRSoftware.InnoSetup)' }
+  $iscc = @((Join-Path $pf86 'Inno Setup 6\ISCC.exe'), (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'), (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($iscc) { Ok $iscc } elseif (Has 'ISCC.exe') { Ok 'ISCC.exe on PATH' } else { Miss 'Inno Setup 6 (winget install JRSoftware.InnoSetup)' }
 }
 
 if (Want 'sac') {
