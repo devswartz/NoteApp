@@ -196,14 +196,8 @@ jobs:
           fi
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/cert.p12"
-          # Self-hosted Macs may lack Apple's intermediates: add them to the temp keychain so the chain validates.
-          for ca in DeveloperIDG2CA AppleWWDRCAG3; do
-            if curl -fsSL --retry 3 -o "$RUNNER_TEMP/$ca.cer" "https://www.apple.com/certificateauthority/$ca.cer"; then
-              security import "$RUNNER_TEMP/$ca.cer" -k "$KEYCHAIN" -T /usr/bin/codesign || echo "::warning::could not import $ca"
-            else
-              echo "::warning::could not download $ca"
-            fi
-          done
+          # Self-hosted Macs may lack Apple intermediates; pinned import (scripts/ci/apple-intermediates.sh).
+          bash scripts/ci/apple-intermediates.sh "$KEYCHAIN" DeveloperIDG2CA
           IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)"/\1/' || true)"
           if [ -z "$IDENTITY" ]; then
             echo "::error::No valid 'Developer ID Application' identity in APPLE_CERTIFICATE"

@@ -325,6 +325,7 @@ jobs:
           fi
           rm -f "$RUNNER_TEMP/devcert.p12"
           echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          bash "$RUNNER_TEMP/release-scripts/ci/apple-intermediates.sh" "$KEYCHAIN" AppleWWDRCAG3
           IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
           if [ -z "$IDENTITY" ]; then echo "::error::No valid development identity in APPLE_DEV_CERTIFICATE (expired or revoked?)"; exit 1; fi
           SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
