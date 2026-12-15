@@ -4,10 +4,11 @@
 // Open it with openMoveNotebook(nb); <MoveNotebookHost /> is mounted once in the app shell. The picker looks like the
 // page and section "Move to…" dialog (MoveDialog.tsx).
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { create } from 'zustand';
 import { Check, Search } from 'lucide-react';
 import { ApiError, post } from '../../api.ts';
-import { errorToast, toast } from '../../store.ts';
+import { errorToast, toast, useStore } from '../../store.ts';
 import { loadUnifiedTree, useUnified } from '../../store/unified.ts';
 import { Button, Dialog, Input } from '../ui.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
@@ -52,12 +53,29 @@ function moveError(e: unknown): unknown {
   return e;
 }
 
+/**
+ * Where the open view goes once its notebook has moved: the same page, or the same section's page list, under the new
+ * workspace. Null when what is open isn't in the moved notebook. Read before the move, while the open tree still has it.
+ */
+function followMovedNotebook(nbId: string, from: string, to: string): string | null {
+  const { pathname, search } = window.location;
+  const prefix = `/w/${from}/`;
+  if (!pathname.startsWith(prefix)) return null;
+  const tree = useStore.getState().tree;
+  const inNotebook = (sectionId: string | null | undefined) => !!sectionId && tree.sections.find((x) => x.id === sectionId)?.notebookId === nbId;
+  const page = /^p\/([^/]+)/.exec(pathname.slice(prefix.length))?.[1];
+  const sec = new URLSearchParams(search).get('sec');
+  const ours = page ? inNotebook(tree.pages.find((x) => x.id === page)?.sectionId) : inNotebook(sec);
+  return ours ? `/w/${to}/${pathname.slice(prefix.length)}${search}` : null;
+}
+
 const people = (list: { name: string }[]) => list.map((p) => p.name).join(', ');
 
 export function MoveNotebookHost() {
   const { nb, step } = useMoveNotebook();
   const workspaces = useUnified((s) => s.tree?.workspaces);
   const [q, setQ] = useState('');
+  const navigate = useNavigate();
   if (!nb) return null;
   const from = workspaces?.find((w) => w.id === nb.workspaceId);
   const needle = q.trim().toLowerCase();
@@ -76,9 +94,12 @@ export function MoveNotebookHost() {
 
   const runMove = async (to: Workspace, plan: MoveNotebookResult) => {
     useMoveNotebook.setState({ step: { kind: 'moving', to, plan } });
+    const follow = followMovedNotebook(nb.id, nb.workspaceId, to.id);
     try {
       const r = await post<MoveNotebookResult>(`/notebooks/${nb.id}/move-workspace`, { workspaceId: to.id });
       close();
+      // What is open was in the notebook: it follows the notebook into the new workspace.
+      if (follow) navigate(follow, { replace: true });
       setQ('');
       void loadUnifiedTree();
       const lost = r.removedAccess.length;
