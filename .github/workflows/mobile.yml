@@ -101,7 +101,7 @@ jobs:
         with:
           name: noteapp-android-debug-${{ env.VERSION_NAME }}-${{ github.run_number }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
 
       # Signed release build: the .aab for Play internal testing and a .apk for direct download.
       # Without the keystore secrets (docs/ANDROID-SIGNING.md) this is skipped with a warning.
@@ -130,7 +130,7 @@ jobs:
           path: |
             apps/mobile/android/app/build/outputs/bundle/release/*.aab
             ${{ runner.temp }}/apk/Notivelo.apk
-          retention-days: 30
+          retention-days: 7
 
       # Attach the APK to the tag's GitHub release. The Desktop workflow makes a draft release for
       # the same tag at about the same time, so create it here if it isn't there yet and retry:

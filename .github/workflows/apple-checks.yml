@@ -140,7 +140,7 @@ jobs:
           name: mac-shots
           path: ${{ runner.temp }}/mac-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Checks (about 25 min): the look side-by-sides, the scroll XCUITest and the typing screenshots (by hand, or on a release run).
       # Every push gets the build gate in job `apple` (core, iPad/iPhone, Mac).
@@ -158,14 +158,14 @@ jobs:
           name: look-side-by-side
           path: ${{ runner.temp }}/look/side-by-side/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:
           name: look-native
           path: ${{ runner.temp }}/look/native/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
@@ -179,7 +179,7 @@ jobs:
           name: ui-test-logs
           path: ${{ runner.temp }}/dd-uitest-scroll-*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
@@ -187,7 +187,7 @@ jobs:
           name: ui-test-shots
           path: ${{ runner.temp }}/dd-uitest-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
@@ -229,7 +229,7 @@ jobs:
           name: ipad-screenshots
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Leave the Mac as it was: no simulator running, no per-run or script-made device left.
       - name: Simulators cleanup

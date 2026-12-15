@@ -164,7 +164,7 @@ jobs:
           name: bdd-web
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
   windows:
     name: windows (FlaUI)
@@ -207,6 +207,11 @@ jobs:
       - name: LF line endings in .bdd
         run: |
           cd .bdd && git config --local core.autocrlf false && git rm -r --cached -q . && git reset --hard -q
+      # Fails fast with the list of what homepc is missing (scripts/ci/homepc-tools.ps1 installs it). From NATIVE_REF: an older
+      # ref without the script skips it.
+      - name: Check the Windows runner
+        shell: cmd
+        run: if exist scripts\ci\check-windows-runner.ps1 (powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1) else (echo check-windows-runner.ps1 not in this ref, skipped)
       - name: Self-hosted toolchain (check the installed tools, no installs)
         run: bash scripts/ci/self-hosted-env.sh setup
       - id: ref
@@ -268,7 +273,7 @@ jobs:
           name: bdd-windows
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_SUITES == 'true' }}
         with:
@@ -461,7 +466,7 @@ jobs:
           name: bdd-apple
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       # The scenario steps above exit 0 on purpose (a failed scenario must not hide the others' results from the artifact and
       # the summary), so without this the job showed green with an iPad failure in it. Last step: a failed scenario on iPad
       # or Mac, a missing result or a setup failure fails this job too. Pending and known gaps never do. Same rule as the
@@ -625,7 +630,7 @@ jobs:
           name: bdd-android
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload the emulator reports and logcat
         if: always()
         uses: actions/upload-artifact@v4
@@ -635,7 +640,7 @@ jobs:
             apps/android-native/app/build/reports/androidTests
             apps/android-native/ui-test-out
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
   summary:
     name: summary
@@ -678,4 +683,4 @@ jobs:
           name: bdd-summary
           path: bdd-out/summary.md
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5

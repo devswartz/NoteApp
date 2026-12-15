@@ -103,7 +103,7 @@ jobs:
         with:
           name: NotiveloCoreAndroid
           path: target/android/NotiveloCore/
-          retention-days: 14
+          retention-days: 5
 
   jvm:
     name: kotlin smoke test (JVM)

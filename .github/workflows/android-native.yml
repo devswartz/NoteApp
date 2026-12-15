@@ -115,7 +115,7 @@ jobs:
         with:
           name: notivelo-android-debug
           path: apps/android-native/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
       - name: Upload the shots
         if: always()
         uses: actions/upload-artifact@v4
@@ -123,7 +123,7 @@ jobs:
           name: android-shots
           path: shots
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload the side-by-sides
         if: always()
         uses: actions/upload-artifact@v4
@@ -131,7 +131,7 @@ jobs:
           name: android-side-by-side
           path: side-by-side
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -249,7 +249,7 @@ jobs:
             apps/android-native/app/build/outputs/androidTest-results
             apps/android-native/ui-test-out
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Stop the emulator
         if: always()
         run: |

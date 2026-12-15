@@ -220,7 +220,7 @@ jobs:
           name: mac-look-shots
           path: ${{ runner.temp }}/mac-look-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # The unsigned Debug Mac app as a download (universal: Apple silicon and Intel; right-click > Open the first time, as it is
       # not signed or notarised). There is no Mac TestFlight for prototype builds (docs/rewrite/status/apple.md).
@@ -235,7 +235,7 @@ jobs:
         with:
           name: notivelo-mac
           path: ${{ runner.temp }}/notivelo-mac.zip
-          retention-days: 14
+          retention-days: 5
 
       # For screenshots of the real Mac app on the homelab Intel Mac (docs/rewrite/mac-screenshots.md): a Release build,
       # universal, ad-hoc signed (no team, no certificate), zipped with ditto. Same derived data as the Debug build (the packages and
@@ -271,7 +271,7 @@ jobs:
           name: notivelo-mac-release
           path: ${{ runner.temp }}/notivelo-mac-release.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5
 
       # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run
       # (docs/audit/certificate-creation.md). Optional secrets: APPLE_DEV_CERTIFICATE (base64 .p12 of an "Apple Development"
