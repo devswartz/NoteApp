@@ -39,6 +39,10 @@ on:
         description: Publish a newly built Rust core to the apple-core-prebuilt prerelease (off = build and use it, publish nothing)
         type: boolean
         default: true
+      force_core:
+        description: Build (and Swift-test) the Rust core on the build Mac even when its key is already published
+        type: boolean
+        default: false
       looks:
         description: With run_ui_tests, also the Mac/iPad screenshots and look side-by-sides (about 90 min; off = UI tests only, about 30 min)
         type: boolean
@@ -481,3 +485,4 @@ jobs:
     with:
       # A manual run with publish_core off builds the core without uploading it (no release asset).
       publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_core }}
+      force_build: ${{ github.event_name == 'workflow_dispatch' && inputs.force_core }}

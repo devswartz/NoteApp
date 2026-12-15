@@ -70,7 +70,10 @@ and the `bdd.yml` summary runs with `always()`. They do **not** block making the
 `apple-core.yml` has `publish` (default true for callers) and `force_build` (default false) inputs, and a `workflow_dispatch`
 trigger whose defaults are the safe ones: `force_build` on, `publish` off. A manual run therefore builds and tests the core on
 `notivelo-mac-build` and keeps it as a 1-day artifact, without touching the `apple-core-prebuilt` prerelease.
-`apple-native.yml` has a `publish_core` dispatch input (default on, as before); with it off, a manual run never publishes.
+`apple-native.yml` has `publish_core` (default on, as before; off = a manual run never publishes) and `force_core` (default off)
+dispatch inputs. `apple-core.yml` itself is not dispatchable until it is on the default branch (GitHub only registers a
+workflow it has seen on a push or on the default branch), so a forced core check goes through `apple-native.yml`:
+`testflight=false run_ui_tests=false publish_core=false force_core=true`.
 
 ## Rules every job follows
 
