@@ -184,10 +184,11 @@ test('pathological 1 MB pages convert in linear time (no quadratic parsing, nest
     'tables': (n) => fill('<table><tr><td>', n),
     'positioned outlines': (n) => '<body>' + fill('<div style="position:absolute;left:9px;top:9px;width:9px"><p>x</p></div>', n),
   };
-  // Fastest of two runs, to skip one-off GC pauses and JIT warm-up.
+  // Fastest of four runs, to skip one-off GC pauses, JIT warm-up and a busy shared CI machine (two runs gave
+  // 78 ms → 268 ms on one such runner, for a parser that is linear).
   const time = (html: string) =>
     Math.min(
-      ...[0, 1].map(() => {
+      ...[0, 1, 2, 3].map(() => {
         const t0 = performance.now();
         convertOneNotePage(html);
         return performance.now() - t0;
