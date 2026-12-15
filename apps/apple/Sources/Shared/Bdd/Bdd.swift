@@ -226,7 +226,28 @@ enum BddTrace {
         guard Bdd.on else { return }
         DispatchQueue.main.async { text = String((text.isEmpty ? s : text + "," + s).suffix(400)) }
     }
+
+    /// The class of the responder that has the keyboard now ("none": no one).
+    static var firstResponder: String {
+        #if os(iOS)
+        BddFirstResponder.found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.bddNoteFirst(_:)), to: nil, from: nil, for: nil)
+        return BddFirstResponder.found.map { String(describing: type(of: $0)) } ?? "none"
+        #else
+        return "n/a"
+        #endif
+    }
 }
+
+#if os(iOS)
+enum BddFirstResponder {
+    static weak var found: UIResponder?
+}
+
+extension UIResponder {
+    @objc func bddNoteFirst(_ sender: Any?) { BddFirstResponder.found = self }
+}
+#endif
 
 /// What the open page holds now, for the scenarios' counts, caret, scroll and save state. Read from the live page every
 /// quarter second while BDD mode is on.
@@ -349,7 +370,7 @@ final class BddProbe {
         let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

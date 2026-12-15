@@ -26,6 +26,21 @@ struct ShellKeys: ViewModifier {
                 shell.cycleRegion(back: press.modifiers.contains(.shift))
                 return .handled
             }
+            #if os(iOS)
+            // Cmd-Z / Shift-Cmd-Z while the shell has the keyboard (no box, no text field and not the canvas: the shell's focus
+            // takes it back after the canvas did, as after a picture dragged onto the canvas): the page's one undo, as the
+            // canvas's and the boxes' own Cmd-Z.
+            .onKeyPress(characters: CharacterSet(charactersIn: "zZ"), phases: .down) { press in
+                guard press.modifiers.contains(.command), press.modifiers.isDisjoint(with: [.control, .option]),
+                      !shell.hasOverlay else { return .ignored }
+                let redo = press.modifiers.contains(.shift)
+                BddTrace.note("shellKey")
+                let focus = EditorFocus.shared
+                guard redo ? focus.canRedo : focus.canUndo else { return .ignored }
+                if redo { focus.redo() } else { focus.undo() }
+                return .handled
+            }
+            #endif
             // Esc stops following a collaborator (the "Following X" chip's Stop does the same).
             .onKeyPress(.escape) {
                 // Esc cancels a pending task cut (nothing moves) and drops the note's task picks (TaskModel.swift).
