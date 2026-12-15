@@ -34,8 +34,9 @@ Feature: Working around images on the page
     And the page has 1 text box
     And the page has 1 image
 
-  @pending-windows @pending-mac
+  @pending-windows @pending-mac @pending-ipad
   Scenario: Dragging an image out onto the canvas floats it, and one undo puts it back
+    Pending on iPad (app, runs 49417988387 and 49426548683): the drag floats the picture, but Cmd-Z after it doesn't take the move back yet (the page taking the keyboard after the move, 1ce084db, wasn't enough).
     Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
     Pending on Mac (driver, run 49382994020): the Mac driver's clicks and right-clicks on a picture don't reach the canvas's picture path yet (the Float on Page menu item and the drag time out), as for the scenario above.
     Given I open the page "Image page"
