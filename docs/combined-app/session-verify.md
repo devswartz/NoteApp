@@ -78,7 +78,7 @@ These are always JSON with `Cache-Control: no-store`.
   "amr": ["pwd"],
   "expires_at": "2027-03-15T10:00:00.000Z",
   "workspaces": [
-    { "id": "org-uuid", "org_id": "org-uuid", "workspace_id": "notivelo-ws-id", "name": "St Mary's", "role": "admin" }
+    { "id": "org-uuid", "org_id": "org-uuid", "workspace_id": "notivelo-ws-id", "name": "St Mary's", "role": "admin", "kind": "team", "status": "active" }
   ],
   "default_org_id": "org-uuid",
   "csrf_valid": true,
@@ -98,6 +98,14 @@ These are always JSON with `Cache-Control: no-store`.
     doesn't mount modules in such workspaces either; it shows "not available in this workspace yet".
   - `workspace_id` is Notivelo's own id, for reference only.
   - `role` is one of `owner`, `admin`, `member` or `viewer`.
+  - `kind` is `"personal"` or `"team"`: the org kind the core reported, kept in Notivelo's org map. A personal org has
+    one member, so its data is the user's alone: erase it on `account.deleted`. A map with no stored kind (older
+    rows) counts as `"team"`, the same default Notivelo's own API uses, so unknown never leads to erasing.
+  - `status` is `"active"` or `"closing"`. `"closing"` means the org is closing or already closed: treat it as
+    read-only. It comes from the locally cached org status (kept current by core webhooks and sync), with no call to
+    the core. Other core states (suspended, uninstalled) are not exposed: the user has no access then and the
+    workspace is typically not listed. Treat an unknown extra value as `"active"`; ignore fields you don't know.
+  - Both fields were added later and are additive; a BFF talking to an older Notivelo may not see them.
 - `default_org_id`: the core org of the user's default Notivelo workspace (where new notebooks and tasks land). It is
   null when that workspace has no core org, and then it is never one of the excluded ids.
   - **Current workspace.** Notivelo keeps no server-side "current" or last-used workspace; the current one is the
