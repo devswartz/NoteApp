@@ -2,7 +2,7 @@ name: BDD
 
 # Shared BDD scenarios (features/*.feature) on web, Windows, Mac, iPad and Android: docs/testing/bdd.md, section 12.
 # On demand (Actions -> BDD -> Run workflow) or called by a release workflow (workflow_call). Never on push or pull request:
-# slow suites run only on demand or on releases (docs/ci/test-policy.md). All jobs are GitHub-hosted.
+# slow suites run only on demand or on releases (docs/ci/test-policy.md). All jobs are self-hosted (docs/ci/self-hosted-main.md).
 #
 # Each platform job checks out the app (web_ref / native_ref) and, into .bdd/, the scenarios and the BDD kit (features_ref),
 # generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
@@ -65,6 +65,8 @@ permissions:
   contents: read
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   # Inputs are empty on any other event; these fall back to the defaults above.
   PLATFORMS: ${{ inputs.platforms || 'all' }}
   BDD_TAGS: ${{ inputs.suite == 'smoke' && '@smoke' || '' }}
@@ -86,7 +88,7 @@ jobs:
   web:
     name: web (Playwright)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -115,6 +117,28 @@ jobs:
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
       - run: npm ci
 
+      # Persistent self-hosted runner: shards and other jobs share the host, so the test servers get free ports
+      # (a base port with the next three free too: playwright.config.ts uses PORT..PORT+3), never fixed ones.
+      - name: Free test ports
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import random, socket
+          def free(p):
+              try:
+                  with socket.socket() as s:
+                      s.bind(("127.0.0.1", p))
+                  return True
+              except OSError:
+                  return False
+          for _ in range(200):
+              base = random.randrange(20000, 60000, 4)
+              if all(free(base + i) for i in range(4)):
+                  print("BDD_PORT=%d" % base)
+                  break
+          else:
+              raise SystemExit("no free ports")
+          PY
+
       # main has its own driver (tests/bdd/web/steps.ts, runtime.ts) and playwright.bdd.config.ts; a web_ref without
       # them (an older main, rewrite/native's fork) gets the kit's minimal runtime and config (every scenario pending).
       - name: BDD runtime and Playwright config
@@ -131,8 +155,11 @@ jobs:
           fi
       - name: Generate the scenarios
         run: node .bdd/scripts/bdd/gen.mjs --platform web --out tests/bdd/web/.gen --features .bdd/features --tags "$BDD_TAGS"
+      # System libraries are installed once on the self-hosted Linux host (no sudo/apt per run).
       - name: Chromium
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install chromium
+          node -e 'require("@playwright/test").chromium.launch().then(b => b.close())'             || { echo "::error::Chromium does not launch: install its system packages once on the runner host (sudo npx playwright install-deps chromium)"; exit 1; }
       # main's playwright.bdd.config.ts starts the server (npx tsx server/index.ts) with NODE_ENV=test and
       # E2E_TEST_HOOKS=1 (the test-only fixture route, server/bddFixture.ts) and serves this build (E2E_NO_BUILD=1).
       - name: Build the web app
@@ -160,8 +187,9 @@ jobs:
   windows:
     name: windows (FlaUI)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
-    # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
-    runs-on: windows-latest
+    # Self-hosted with an interactive desktop (label notivelo-win-ui: runner started in a logged-in, unlocked session).
+    # Known risk: the earlier notivelo-win PCs failed FlaUI modifier/hotkey input (docs/ci/self-hosted-main.md).
+    runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 75
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -225,7 +253,7 @@ jobs:
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
           -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
 
-      # The hosted runner desktop is 1024x768; BDD windows are 1440x900. Never fails the job.
+      # BDD windows are 1440x900; the runner's desktop must be at least that. Never fails the job.
       - name: Raise the display resolution
         shell: pwsh
         continue-on-error: true
@@ -281,7 +309,7 @@ jobs:
   apple:
     name: apple (mac + ipad)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 100
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
     # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
@@ -310,10 +338,17 @@ jobs:
             package-lock.json
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Select the newest Xcode
+      # Persistent Mac runner: derived data outside the workspace is removed before and after the job.
+      - name: Clean derived data
+        run: rm -rf "$DD-ios" "$DD-mac"
+      - name: Select Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -342,7 +377,7 @@ jobs:
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
@@ -437,6 +472,11 @@ jobs:
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
           rm -f "$BDD_OUT/mac-build-failed"
+      - name: Clean up the simulators and derived data
+        if: always()
+        run: |
+          xcrun simctl shutdown all || true
+          rm -rf "$DD-ios" "$DD-mac"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -448,7 +488,7 @@ jobs:
   android:
     name: android (emulator)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -527,12 +567,14 @@ jobs:
           echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:assembleDebug :app:assembleDebugAndroidTest
 
-      # The cached AVD of android-native.yml (same key), KVM on the hosted runner.
-      - name: Enable KVM
+      # The cached AVD of android-native.yml (same key). The self-hosted runner (label kvm) has /dev/kvm
+      # readable and writable by the runner user (kvm group), set up once on the host, so no sudo here.
+      - name: Check KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not usable by $(id -un). On the runner host: add the user to the kvm group (or a udev rule), then restart the runner."
+            exit 1
+          fi
       - name: AVD cache
         uses: actions/cache@v4
         id: avd-cache
@@ -599,7 +641,7 @@ jobs:
     name: summary
     needs: [web, windows, apple, android]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     steps:
       - name: Scenarios and BDD kit (features_ref) into .bdd/
