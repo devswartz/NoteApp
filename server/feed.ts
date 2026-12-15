@@ -114,8 +114,13 @@ async function entries(exec: Db, rows: Row[], userId: string, mine: MyWorkspace[
 
   for (const r of rows) {
     if (r.src === 'a') {
-      if (r.kind === 'left') latest(left, r.ws, r.seq);
-      else if (mineIds.has(r.ws)) {
+      // A 'left' for a workspace the caller is in now was undone by a later 'joined' (rows are rewritten in place, one
+      // per user, kind and workspace): no remove. A client applying the remove forgets the workspace, and shipped
+      // native apps then lose its tree even though the 'joined' scope re-sends it (2026-12-15: the core-authority
+      // cutover rebuild deleted and re-inserted every membership). What the caller sees now comes from the scope.
+      if (r.kind === 'left') {
+        if (!mineIds.has(r.ws)) latest(left, r.ws, r.seq);
+      } else if (mineIds.has(r.ws)) {
         latest(workspaces, r.ws, r.seq);
         if (r.kind !== 'membership') scopes.push(r);
       }
@@ -147,8 +152,8 @@ async function entries(exec: Db, rows: Row[], userId: string, mine: MyWorkspace[
   const tasks = await visibleTasks(exec, userId, mine, of('task'));
 
   const out: FeedEntry[] = [];
-  // Left (or deleted): one remove, and the client forgets everything stored for it. Left and joined again since the
-  // cursor: the remove first, then the workspace and what the caller sees in it now (the 'joined' scope).
+  // Left (or deleted), and not back: one remove, and the client forgets everything stored for it. Left and joined
+  // again since the cursor: no remove, just the workspace and what the caller sees in it now (the 'joined' scope).
   for (const [id, seq] of left) out.push({ seq, workspaceId: id, kind: 'workspace', id, op: 'remove' });
   for (const [id, seq] of workspaces) {
     const w = mine.find((x) => x.id === id);
