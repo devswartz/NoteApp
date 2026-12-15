@@ -44,7 +44,7 @@ The OAuth server already handles Claude Code. It supports dynamic client registr
 1. **Licence: done.** plugin.json says `"license": "MIT"` (Devon, 16 Nov 2026). It covers the plugin's own files (config and text), not the app; the repo has no root LICENSE.
 2. **Sign in once.** `claude --plugin-dir plugins/notivelo`, then `/mcp` > notivelo > sign in, with your own account or the reviewer account. Check the consent page names the app sensibly and that Settings > Connected apps lists it.
 3. **Run the review cases** in [`../chatgpt-directory/review-cases.md`](../chatgpt-directory/review-cases.md) in Claude Code (5 positive, 3 negative). Activity should say "through Claude Code".
-4. **Merge and push** this branch, so `claude plugin marketplace add devswartz/NoteApp` works for others.
+4. **Publish the plugin repo.** Installs come from the public repo `devswartz/notivelo-plugin` (NoteApp is private): `claude plugin marketplace add devswartz/notivelo-plugin`. After any change under `plugins/notivelo/` or `.claude-plugin/marketplace.json` lands on `main`, sync it: clone notivelo-plugin, copy `plugins/notivelo/` and `.claude-plugin/marketplace.json` over it (keep its `LICENSE` and root `README.md`; in `plugin.json` and the plugin README keep the `devswartz/notivelo-plugin` links), commit and push.
 5. **Directory (optional).** Submitting needs a paid claude.ai plan: https://claude.ai/directory/manage. Run `claude plugin validate --strict --profile directory ./plugins/notivelo` first. The portal runs more checks than the CLI, including a safety scan and a policy review. You can also submit the MCP server on its own as a connector from the same portal.
 
 ## Keep in step
