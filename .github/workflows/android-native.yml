@@ -107,10 +107,11 @@ jobs:
       - name: Name the shots like the references, side-by-sides
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         run: |
-          pip install --quiet pillow
-          if [ -d apps/android-native/app/src/test/snapshots/images ]; then
-            python3 apps/android-native/scripts/collect-shots.py apps/android-native/app/src/test/snapshots/images shots
-            python3 docs/rewrite/look/side-by-side.py docs/rewrite/look/reference shots side-by-side
+          # No pip on the self-hosted runners and no system installs: scripts/ci/py-pillow.sh finds or makes a python with
+          # Pillow (per-runner venv); without one the shots and side-by-sides are skipped with a warning (a look aid, not a gate).
+          if [ -d apps/android-native/app/src/test/snapshots/images ] && PY="$(bash scripts/ci/py-pillow.sh)"; then
+            "$PY" apps/android-native/scripts/collect-shots.py apps/android-native/app/src/test/snapshots/images shots
+            "$PY" docs/rewrite/look/side-by-side.py docs/rewrite/look/reference shots side-by-side
           fi
 
       - name: Upload the debug APK
