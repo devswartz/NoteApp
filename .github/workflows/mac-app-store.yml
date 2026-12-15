@@ -75,6 +75,8 @@ jobs:
       - name: Rust (stable, per user)
         if: env.HAS_MAS == 'true'
         run: |
+          # Per-runner CARGO_HOME/RUSTUP_HOME: the user's ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+          eval "$(bash scripts/ci/rust-home.sh --export)"
           rustup toolchain install stable --profile minimal --no-self-update --target aarch64-apple-darwin,x86_64-apple-darwin
           echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
 

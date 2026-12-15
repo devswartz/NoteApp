@@ -170,6 +170,13 @@ hand when it matters.
   at 15:53Z (ci/self-hosted run 49579203622, a Tauri job with dtolnay/rust-toolchain and rust-cache on `C:\Users\devsw\.cargo`).
   This branch's Windows jobs don't use rust-cache, and its Linux jobs use a per-runner CARGO_HOME with symlinked proxies; the
   setting is a second guard. Tools a job needs in `bin` (cargo-ndk) are cached on their own.
+- **Rust on Windows and the Mac never writes the user's `~/.cargo` or `~/.rustup` (2026-12-15).** `scripts/ci/rust-home.sh`
+  (called by `self-hosted-env.sh` and `apple-rust.sh`, and by the macOS Rust steps of desktop.yml and mac-app-store.yml) sets
+  `CARGO_HOME` and `RUSTUP_HOME` to `_work/_nv-rust/{cargo,rustup}` of the runner. It runs only the user's `rustup` binary and
+  never installs rustup. Toolchain, targets (`rustup target add` in the build scripts), registry and `cargo install` output stay
+  per runner. On homepc that is Devon's own account. The first job per runner downloads the pinned toolchain once (about 0.5–1.5 GB
+  per runner; on the Mac, mind the 20 GB disk check). The Linux runners (one CI-only user on VM132) keep the shared `~/.rustup`
+  with a per-runner `CARGO_HOME` (`linux-cargo-home.sh`).
 - **The emulator's AVD stays on the host, not in the GitHub cache (2026-12-15).** On run 49568994039, `actions/cache`
   saved the 2.7 GB AVD snapshot at about 1.3 MB/s. The post step was still at 55 % after 18 minutes, and it held the
   `nv-android-emulator` group the whole time. Because the save never finished, every run would miss and upload again.
@@ -179,8 +186,8 @@ hand when it matters.
   - If either is missing, the step deletes `test.avd`, the snapshot is created once, and then the marker is written.
   - To force a new AVD, change `AVD_KEY` in both workflows.
 - **No sudo, no system installs.** Xcode is chosen through `DEVELOPER_DIR` (`scripts/ci/apple-xcode.sh`, `NV_XCODE_VERSION:
-  '26.3'`). Rust is per user through rustup and never changes the default toolchain (`scripts/ci/apple-rust.sh` on the Mac,
-  `scripts/ci/self-hosted-env.sh` on Windows). `dtolnay/rust-toolchain` is used only on the Linux runner.
+  '26.3'`). Rust goes into a per-runner `RUSTUP_HOME`/`CARGO_HOME` through the user's rustup (`scripts/ci/apple-rust.sh` on the Mac,
+  `scripts/ci/self-hosted-env.sh` on Windows, both via `scripts/ci/rust-home.sh`). `dtolnay/rust-toolchain` is used only on the Linux runner.
 - **Signing.** Signing uses a per-run keychain (`$RUNNER_TEMP/nv-*-<run>-<attempt>.keychain-db`) and a per-run App Store
   Connect key (`API_PRIVATE_KEYS_DIR` under `$RUNNER_TEMP`). An `always()` step deletes both and restores the user's keychain
   search list. Nothing is written to `~/.appstoreconnect`.
@@ -241,8 +248,7 @@ hand when it matters.
 | Windows SDK 10.0.22621.0 and 10.0.26100.0 (`Include\<v>\um\windows.h`) | always |
 | `makeappx.exe`, `signtool.exe` (x64, from the SDK) | `-Packaging` |
 | Inno Setup 6 `ISCC.exe` | `-Inno` |
-| rustup, Rust 1.99.1 (`RUST_TOOLCHAIN`) + `x86_64-pc-windows-msvc` | always |
-| Rust target `aarch64-pc-windows-msvc` | `-Arm64` |
+| rustup for the runner user (the toolchain and targets go into the per-runner `RUSTUP_HOME`; not required in the user's own) | always |
 | `uniffi-bindgen-cs` `v0.12.0+v0.32.0` (`UNIFFI_BINDGEN_CS_TAG`), on PATH or in `_nv-cache\uniffi-bindgen-cs\<tag>\bin` | always |
 | .NET 8 SDK and runtime, Node ≥ 22, `gh` | always |
 | **Smart App Control off**: `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` `VerifiedAndReputablePolicyState` = 0 (or absent) | always |

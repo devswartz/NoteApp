@@ -1,13 +1,14 @@
 #!/bin/bash
 # The pinned Rust toolchain with the Apple targets on a self-hosted Mac, for jobs that must build the core themselves
 # (the prebuilt core from apple-core.yml was not there). Replaces dtolnay/rust-toolchain + Swatinem/rust-cache:
-# installs per user (rustup must already be installed for the runner user), never changes the default toolchain, and
+# installs into this runner's own RUSTUP_HOME (rustup must already be installed for the runner user; its homes are untouched), and
 # keeps the cargo target dir outside the checkout so checkout's clean keeps the incremental build.
 # Usage: bash scripts/ci/apple-rust.sh <cache-name>      (RUST_TOOLCHAIN from the workflow env)
 # Size cap (the 2014 Mac's disk is small): a target dir bigger than NV_TARGET_CAP_GB (default 15) is deleted before the build
 # (the build is then cold), and so are this runner's other *-target dirs when all of them together exceed it twice.
 set -euo pipefail
-command -v rustup >/dev/null || { echo "::error::rustup is not installed for the runner user $(id -un)"; exit 1; }
+# Per-runner CARGO_HOME and RUSTUP_HOME (scripts/ci/rust-home.sh): the user's ~/.cargo and ~/.rustup are never written.
+eval "$(bash "$(dirname "$0")/rust-home.sh" --export)"
 tc="${RUST_TOOLCHAIN:?RUST_TOOLCHAIN not set}"
 rustup toolchain install "$tc" --profile minimal --no-self-update \
   --target aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin

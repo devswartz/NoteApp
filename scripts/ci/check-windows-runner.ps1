@@ -12,12 +12,12 @@
     - Git with core.longpaths=true (global or system)
     - Visual Studio 2022 Build Tools with the C++ x64 tools (vswhere)
     - Windows SDK 10.0.22621 and 10.0.26100
-    - Rust $RustToolchain (rustup) with the x86_64-pc-windows-msvc target
+    - rustup for the runner user (the jobs put Rust $RustToolchain and its targets in a per-runner RUSTUP_HOME, scripts/ci/rust-home.sh)
     - uniffi-bindgen-cs $BindgenTag (on PATH, or already built into the runner cache by self-hosted-env.sh)
     - .NET 8 SDK and the .NET 8 runtime, Node 22 or newer, gh
     - Smart App Control OFF (HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy VerifiedAndReputablePolicyState = 0): with it on,
       freshly built unsigned binaries (build scripts, test hosts) are blocked.
-  -Arm64      also the ARM64 C++ tools, clang and the aarch64-pc-windows-msvc Rust target (the ARM64 cross-compile on x64)
+  -Arm64      also the ARM64 C++ tools, clang (the ARM64 cross-compile on x64)
   -Packaging  also makeappx.exe and signtool.exe from the Windows SDK (MSIX)
   -Inno       also Inno Setup 6 (ISCC.exe: the installer)
 #>
@@ -99,15 +99,12 @@ if ($Inno) {
 }
 
 # ---- Rust ----
-if (Has rustup) {
-  $tcs = @(& rustup toolchain list 2>$null)
-  if ($tcs -match "^$([regex]::Escape($RustToolchain))-") {
-    Ok "Rust $RustToolchain"
-    $have = @(& rustup target list --toolchain $RustToolchain --installed 2>$null)
-    $targets = @('x86_64-pc-windows-msvc'); if ($Arm64) { $targets += 'aarch64-pc-windows-msvc' }
-    foreach ($t in $targets) { if ($have -contains $t) { Ok "Rust target $t" } else { Miss "Rust target $t (rustup target add $t --toolchain $RustToolchain)" } }
-  } else { Miss "Rust toolchain $RustToolchain (rustup toolchain install $RustToolchain --profile minimal)" }
-} else { Miss 'rustup (winget install Rustlang.Rustup, as the runner user)' }
+# Only rustup itself: the jobs install the pinned toolchain and targets into a per-runner RUSTUP_HOME (scripts/ci/rust-home.sh,
+# via self-hosted-env.sh), never into the user's own ~/.rustup.
+$ru = $null
+if (Has rustup) { $ru = (Get-Command rustup).Source }
+elseif (Test-Path (Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe')) { $ru = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe' }
+if ($ru) { Ok "rustup ($ru); Rust $RustToolchain goes into the runner's own RUSTUP_HOME" } else { Miss 'rustup (winget install Rustlang.Rustup, as the runner user)' }
 
 # ---- uniffi-bindgen-cs ----
 $bgVer = ($BindgenTag -replace '^v', '').Split('+')[0]
