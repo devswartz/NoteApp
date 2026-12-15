@@ -2,7 +2,7 @@ name: Apple native
 # The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Test policy: docs/ci/test-policy.md.
 # A push to rewrite/native that touches them, and a push to another rewrite branch whose head commit message has [apple] or
 # [testflight], runs job `apple` only: the iPad/iPhone simulator build and the Mac build (other feature-branch pushes build
-# nothing here: hosted macOS minutes). No screenshot or UI test runs on a push. The core comes prebuilt (job `core`, reusable
+# nothing here: the one self-hosted Mac). No screenshot or UI test runs on a push. The core comes prebuilt (job `core`, reusable
 # apple-core.yml, keyed by crates/, Cargo.*, the toolchain; docs/ci/apple-core-prebuilt.md), so only Swift is compiled here.
 # TestFlight is the fast dev-testing loop: a [testflight] push (or a manual run with testflight ticked) is the build gate + the
 # upload ONLY (unit tests: rust.yml and the other fast workflows). It never runs the slow suites and never waits for them.
@@ -19,6 +19,11 @@ name: Apple native
 # A head commit with [macrelease] also builds the ad-hoc universal Release artifact notivelo-mac-release (docs/rewrite/mac-screenshots.md);
 # that is an artifact for screenshots, not a release, and does not start `checks`.
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
+# Runners (docs/ci/self-hosted-rewrite.md): `apple` on the self-hosted GUI Mac [self-hosted, macOS, notivelo-mac, xcode-26]
+# (buildmac2014-ui, Intel, macOS 15, Xcode $NV_XCODE_VERSION, user devonswartzentruber who owns the App Store Connect key);
+# the core on [self-hosted, macOS, notivelo-mac-build] and Linux (apple-core.yml). No GitHub-hosted runner, no pull_request trigger.
+# Signing: a temporary keychain per job and the App Store Connect key in a temp file (scripts/ci/apple-signing.sh), both
+# removed in an always() step. The one Mac runs one job at a time; jobs of other workflows wait in GitHub's queue for it.
 on:
   workflow_dispatch:
     inputs:
@@ -43,7 +48,7 @@ permissions:
   actions: read # gh run list, to read mobile.yml's build counter
 
 concurrency:
-  # Plain pushes of one ref: a newer push cancels the older run, even one already building (hosted-minute budget). TestFlight
+  # Plain pushes of one ref: a newer push cancels the older run, even one already building (one slow Mac). TestFlight
   # pushes ([testflight]) and manual runs have their own groups, so a plain push never cancels an upload or a UI-test run; within
   # those groups runs queue (a newer one replaces any run still waiting) and a running one is never cancelled.
   group: apple-native-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && '-manual' || contains(github.event.head_commit.message, '[testflight]') && '-testflight' || '' }}
@@ -56,6 +61,7 @@ defaults:
 env:
   MARKETING_VERSION_BASE: '1.99'
   RUST_TOOLCHAIN: '1.99.1' # as rust.yml
+  NV_XCODE_VERSION: '26.3' # the Xcode on the self-hosted Mac (scripts/ci/apple-xcode.sh); the app targets iOS 17 / macOS 14
 
 jobs:
   apple:
@@ -66,16 +72,18 @@ jobs:
     # BDD: no gate here either. A dispatch-only `bdd` job (uses: ./.github/workflows/bdd.yml, same `if:` as `checks`) can join the
     # ordering as `needs: [checks, bdd]`; the BDD release gates are release.yml (main) and apple-release.yml (store releases).
     needs: [core, checks]
-    # A push to a feature branch builds only with [apple] or [testflight] in its head commit message (hosted-minute budget,
-    # docs/ci/apple-core-prebuilt.md); pushes to rewrite/native and manual runs always build.
+    # A push to a feature branch builds only with [apple] or [testflight] in its head commit message (opt-in: one slow Mac);
+    # pushes to rewrite/native and manual runs always build.
     if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]')) }}
-    runs-on: xcode-27
-    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 120 # Intel 2014 Mac: build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # Offline, no secrets: the certificate script parses, and without its inputs it does nothing (fail closed).
       - name: Certificate script check
@@ -90,9 +98,7 @@ jobs:
           done
 
       - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+        run: bash scripts/ci/apple-xcode.sh gh
 
       # The prebuilt core (apple-core.yml, job `core` below; docs/ci/apple-core-prebuilt.md): a hit skips the cache, the toolchain
       # and the whole Rust build. A miss (not published, or apple-core.yml failed) falls back to the cache and build below.
@@ -103,7 +109,6 @@ jobs:
         run: |
           if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
 
-      # Runners are throw-away VMs, so caches go through GitHub's cache (readable by the same branch and main only).
       # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
       # Rust build (5-16 min).
       - name: Core cache key
@@ -134,15 +139,9 @@ jobs:
           fi
       # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
       # about 1.5 min, so there is none.)
-      - uses: dtolnay/rust-toolchain@master
+      - name: Rust toolchain
         if: steps.core.outputs.cache-hit != 'true'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        if: steps.core.outputs.cache-hit != 'true'
-        with:
-          key: apple-native
+        run: bash scripts/ci/apple-rust.sh apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
       - name: Build the core
@@ -158,9 +157,7 @@ jobs:
           key: ${{ env.CORE_KEY }}
 
       - name: XcodeGen
-        run: |
-          brew install xcodegen
-          cd apps/apple && xcodegen generate
+        run: cd apps/apple && xcodegen generate
 
       # Version 1.99.<run> keeps prototypes apart from real releases (1.5.x, 1.6 …).
       # Build number "<mobile.yml's latest run>.<this run>": mobile.yml uploads github.run_number as the build number, so ours is
@@ -281,43 +278,16 @@ jobs:
       # certificate made by apple-dev-cert.yml or on a Mac) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them Xcode creates a
       # certificate, revoked afterwards only if it is provably this run's (see the revoke step). Xcode reuses a valid development certificate whose private key is
       # in the keychain, so the archives (iOS and Mac) then create none.
-      - name: Import the reusable development certificate
+      - name: Signing keychain and App Store Connect key (temporary)
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
         env:
           APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
           APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
-          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
-            echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (revoked afterwards only if it provably signs this run's archive). See docs/audit/certificate-creation.md."
-            exit 0
-          fi
-          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
-          KEYCHAIN_PASSWORD="$(uuidgen)"
-          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          rm -f "$RUNNER_TEMP/devcert.p12"
-          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
-          if [ -z "$IDENTITY" ]; then
-            echo "::warning::No valid development identity in APPLE_DEV_CERTIFICATE; not using it."
-            security delete-keychain "$KEYCHAIN" || true
-            exit 0
-          fi
-          # The revoke step only touches a certificate that is new on this run and signs its archive; it also never touches
-          # vars.APPLE_DEV_CERTIFICATE_SERIAL or DEV_CERT_SERIAL here, read from the imported certificate (belt and braces).
-          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
-          if [ -z "$SERIAL" ]; then
-            echo "::warning::Could not read the serial of the imported certificate, so the revoke step could not tell it apart. Not using it."
-            security delete-keychain "$KEYCHAIN" || true
-            exit 0
-          fi
-          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
-          echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
+          [ -n "$APPLE_DEV_CERTIFICATE" ] || echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (in the temporary keychain; revoked afterwards only if it provably signs this run's archive). See docs/audit/certificate-creation.md."
+          bash scripts/ci/apple-signing.sh setup
 
       # Same certificate housekeeping as mobile.yml (scripts/ios-revoke-ci-certs.mjs, docs/IOS-SIGNING.md). The Apple team and
       # its API key are shared with another project, so nothing is revoked by name: this records which certificates exist
@@ -339,8 +309,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          KEY="$ASC_KEY_PATH" # temp file from apple-signing.sh, removed by its cleanup
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
@@ -376,7 +345,6 @@ jobs:
           esac
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" "${AUTH[@]}" | tail -n 40
-          rm -f "$KEY"
           echo "::notice::Uploaded Notivelo $MARKETING_VERSION ($BUILD_NUMBER) to TestFlight (internal testing only)."
 
       # The Mac build to TestFlight (macOS), same record as iOS (com.devswartz.notivelo), same version and build number.
@@ -391,8 +359,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          KEY="$ASC_KEY_PATH" # temp file from apple-signing.sh, removed by its cleanup
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           # Archived unsigned, then signed ad hoc with the app's entitlements: with push, the automatic Development signing of an
           # archive needs a Mac App Development profile, which Apple makes only for a team with a registered Mac ("Your team has
@@ -448,7 +415,6 @@ jobs:
           esac
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac-upload.plist" -exportPath "$RUNNER_TEMP/upload-mac" "${AUTH[@]}" | tail -n 40
-          rm -f "$KEY"
           echo "::notice::Uploaded Notivelo Mac $MARKETING_VERSION ($BUILD_NUMBER) to TestFlight (internal testing only)."
 
       # Only a certificate that (a) did not exist before the archive and (b) is the one this run's archives are signed with
@@ -471,9 +437,9 @@ jobs:
           done
           node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
 
-      - name: Remove the development certificate keychain
-        if: always() && env.DEV_KEYCHAIN != ''
-        run: security delete-keychain "$DEV_KEYCHAIN" || true
+      - name: Remove the signing keychain and the App Store Connect key
+        if: always()
+        run: bash scripts/ci/apple-signing.sh cleanup
 
       # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).
       - name: Recent TestFlight builds
@@ -501,12 +467,10 @@ jobs:
       looks: ${{ inputs.looks }}
 
   # The prebuilt core for this commit (reusable apple-core.yml, docs/ci/apple-core-prebuilt.md): a few seconds on Linux when it is
-  # already published; otherwise built once (hosted macos-15, or buildmac2014 when the repository variables say so) and published,
-  # so the xcode-27 job below only downloads it. `apple` and `checks` run whatever its result (they fall back to building the core).
+  # already published; otherwise built once on buildmac2014 (notivelo-mac-build) and published,
+  # so the `apple` job below only downloads it. `apple` and `checks` run whatever its result (they fall back to building the core).
   core:
     if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]') }}
     permissions:
       contents: write # publish the prebuilt core (release apple-core-prebuilt)
     uses: ./.github/workflows/apple-core.yml
-    secrets:
-      APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}

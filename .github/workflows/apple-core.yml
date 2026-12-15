@@ -10,17 +10,11 @@ name: Apple core
 # A key that is already published is never built again (job `key` checks; `build` checks again after its concurrency wait).
 #
 # Reusable only (workflow_call): rust.yml calls it on Rust pushes and pull requests, apple-native.yml before its Apple job.
-# Where it builds (docs/ci/apple-core-prebuilt.md):
-#   - default: hosted macos-15 (a standard runner: no Xcode 27 needed to build static libraries and an XCFramework); repository
-#     variable NV_APPLE_CORE_HOSTED picks another hosted label (e.g. macos-15-intel when arm64 capacity is short);
-#   - repository variable NV_RUNNER_APPLE_CORE (JSON labels, e.g. ["self-hosted","macOS","notivelo-mac"]): a self-hosted Mac
-#     (buildmac2014) registered on this repository. Only for trusted events: never for a pull request from a fork (those always
-#     get macos-15). Set it only once the repository is private or the runner is fenced off (docs/ci/apple-core-prebuilt.md).
-#   - repository variable NV_APPLE_CORE_VIA = apple-artifacts: no build here; job `dispatch` asks the private repository
-#     devswartz/apple-artifacts (runner buildmac2014) to build and publish it (secret APPLE_ARTIFACTS_DISPATCH_TOKEN), then
-#     waits for the assets. Trusted events only; a fork pull request still builds on macos-15.
-# Linux helper jobs: hosted ubuntu-latest, or NV_RUNNER_LINUX (JSON labels, e.g. ["self-hosted","Linux","notivelo-linux"]) for
-# trusted events.
+# Where it runs (self-hosted only, no GitHub-hosted runner: docs/ci/self-hosted-rewrite.md):
+#   - key / publish: [self-hosted, Linux, X64, notivelo-linux] (homelab VM132);
+#   - build: [self-hosted, macOS, notivelo-mac-build] (buildmac2014, user ghrunner, LaunchDaemon; Xcode 26.3, x86_64 Rust host).
+# The old hosted macos-15 path and the apple-artifacts dispatch are gone. Never for a pull request from a fork (job `key` is
+# skipped, so nothing else runs).
 # Publishing needs contents: write from the caller; on a pull request (or a caller that grants read only) it builds and tests
 # but does not publish. Callers never depend on its success: on any failure they build the core themselves, as before.
 on:
@@ -34,10 +28,6 @@ on:
         description: Run the package's Swift tests on the page corpus when this run builds the key (once per key; tests/corpus is part of the key)
         type: boolean
         default: true
-    secrets:
-      APPLE_ARTIFACTS_DISPATCH_TOKEN:
-        description: Only for NV_APPLE_CORE_VIA=apple-artifacts (a token that may send repository_dispatch to devswartz/apple-artifacts)
-        required: false
     outputs:
       key:
         description: The prebuilt key
@@ -50,13 +40,14 @@ defaults:
 jobs:
   key:
     name: key
-    runs-on: ${{ (vars.NV_RUNNER_LINUX != '' && !startsWith(github.event_name, 'pull_request')) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    # Self-hosted: never for a pull request from a fork (a skipped `key` skips every other job).
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     outputs:
       key: ${{ steps.key.outputs.key }}
       published: ${{ steps.key.outputs.published }}
       trusted: ${{ steps.key.outputs.trusted }}
-      via: ${{ steps.key.outputs.via }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,27 +58,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          VIA: ${{ vars.NV_APPLE_CORE_VIA }}
         run: |
           key="$(bash scripts/ci/apple-core-key.sh)"
           set +e; bash scripts/ci/apple-core-fetch.sh --check; rc=$?; set -e
           case $rc in 0) published=true ;; 3) published=false ;; *) exit $rc ;; esac
-          # Trusted = not a pull request, in this repository: may publish and may use self-hosted runners / apple-artifacts.
+          # Trusted = not a pull request, in this repository: may publish.
           trusted=false
           if [[ "$EVENT" != pull_request* ]] && [ "$GITHUB_REPOSITORY" = devswartz/NoteApp ]; then trusted=true; fi
-          via=hosted
-          if [ "$trusted" = true ] && [ "$VIA" = apple-artifacts ]; then via=apple-artifacts; fi
-          { echo "key=$key"; echo "published=$published"; echo "trusted=$trusted"; echo "via=$via"; } >> "$GITHUB_OUTPUT"
-          echo "Apple core $key: published=$published trusted=$trusted via=$via" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "key=$key"; echo "published=$published"; echo "trusted=$trusted"; } >> "$GITHUB_OUTPUT"
+          echo "Apple core $key: published=$published trusted=$trusted" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Builds the core for a key that is not published yet, runs the Swift tests if asked (once per key: the corpus is in the key), and hands it to
   # `publish` as an artifact. One build per key at a time across all callers (concurrency group); a run that waited checks again.
   build:
     name: build (${{ needs.key.outputs.key }})
     needs: key
-    if: ${{ needs.key.outputs.via == 'hosted' && needs.key.outputs.published != 'true' }}
-    runs-on: ${{ (vars.NV_RUNNER_APPLE_CORE != '' && needs.key.outputs.trusted == 'true') && fromJSON(vars.NV_RUNNER_APPLE_CORE) || vars.NV_APPLE_CORE_HOSTED || 'macos-15' }}
-    timeout-minutes: 75 # hosted macos-15 ~20 min cold; buildmac2014 ~40 min cold
+    if: ${{ needs.key.outputs.published != 'true' }}
+    # buildmac2014 (ghrunner, LaunchDaemon): Rust prebuild only; the GUI Mac (notivelo-mac) does the app builds.
+    runs-on: [self-hosted, macOS, notivelo-mac-build]
+    timeout-minutes: 75 # buildmac2014 ~40 min cold, minutes when target/ is warm
     concurrency:
       group: apple-core-build-${{ needs.key.outputs.key }}
       cancel-in-progress: false
@@ -96,10 +85,12 @@ jobs:
     env:
       KEY: ${{ needs.key.outputs.key }}
       GH_TOKEN: ${{ github.token }}
+      NV_XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
       - name: Toolchain version
         run: |
           . scripts/ci/apple-core.env
@@ -111,30 +102,21 @@ jobs:
           set +e; bash scripts/ci/apple-core-fetch.sh; rc=$?; set -e
           case $rc in 0) echo "have=true" >> "$GITHUB_OUTPUT" ;; 3) echo "have=false" >> "$GITHUB_OUTPUT" ;; *) exit $rc ;; esac
 
-      - uses: dtolnay/rust-toolchain@master
-        if: steps.pub.outputs.have != 'true' && runner.environment != 'self-hosted'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        if: steps.pub.outputs.have != 'true' && runner.environment != 'self-hosted'
-        with:
-          key: apple
-      # Self-hosted Mac: rustup must be installed for the runner user (docs/ci/apple-core-prebuilt.md); the pinned toolchain and
+      # The Mac: rustup must be installed for the runner user (docs/ci/apple-core-prebuilt.md); the pinned toolchain and
       # targets are added per user, the default toolchain is never changed. target/ lives outside the checkout (a symlink), so
       # checkout's clean keeps the incremental build: a warm build is minutes, not the ~40 min cold one.
-      - name: Toolchain and target dir (self-hosted)
-        if: steps.pub.outputs.have != 'true' && runner.environment == 'self-hosted'
+      - name: Toolchain and target dir
+        if: steps.pub.outputs.have != 'true'
         run: |
-          command -v rustup >/dev/null || { echo "::error::rustup is not installed for the runner user"; exit 1; }
+          bash scripts/ci/apple-xcode.sh --core
+          export PATH="$HOME/.cargo/bin:/usr/local/bin:$PATH"
           command -v node >/dev/null || echo "::warning::node not found: the core has no third-party-notices.json"
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal \
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update \
             --target aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
           echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
           cache="$RUNNER_WORKSPACE/../_nv-cache/apple-core-target"
           mkdir -p "$cache"
           rm -rf target && ln -s "$cache" target
-          xcodebuild -version
 
       - name: Build the NotiveloCore Swift package
         if: steps.pub.outputs.have != 'true'
@@ -181,7 +163,7 @@ jobs:
     name: publish
     needs: [key, build]
     if: ${{ !cancelled() && needs.build.outputs.built == 'true' && needs.key.outputs.trusted == 'true' }}
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     env:
       KEY: ${{ needs.key.outputs.key }}
@@ -208,39 +190,3 @@ jobs:
         run: |
           gh api "repos/$GH_REPO/releases/tags/apple-core-prebuilt" --jq '.assets | sort_by(.created_at) | reverse | .[160:] | .[].id' |
             while read -r id; do gh api -X DELETE "repos/$GH_REPO/releases/assets/$id" && echo "deleted asset $id"; done
-
-  # NV_APPLE_CORE_VIA=apple-artifacts: buildmac2014 (runner of the private repo devswartz/apple-artifacts) builds and publishes;
-  # this job sends the request and waits for the assets (NV_APPLE_CORE_WAIT_MIN, default 75). On a timeout it fails and the
-  # callers build the core themselves. The apple-artifacts side: docs/ci/apple-artifacts-core.yml.
-  dispatch:
-    name: build on buildmac2014 (apple-artifacts)
-    needs: key
-    if: ${{ needs.key.outputs.via == 'apple-artifacts' && needs.key.outputs.published != 'true' }}
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
-    timeout-minutes: 90
-    concurrency:
-      group: apple-core-dispatch-${{ needs.key.outputs.key }}
-      cancel-in-progress: false
-    env:
-      KEY: ${{ needs.key.outputs.key }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-          sparse-checkout: scripts/ci
-      - name: Ask apple-artifacts to build ${{ env.KEY }}
-        env:
-          DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}
-        run: |
-          if bash scripts/ci/apple-core-fetch.sh --check; then exit 0; fi
-          [ -n "$DISPATCH_TOKEN" ] || { echo "::error::secret APPLE_ARTIFACTS_DISPATCH_TOKEN is not set"; exit 1; }
-          sha="$(git rev-parse HEAD)"
-          curl -fsS -X POST -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $DISPATCH_TOKEN" \
-            https://api.github.com/repos/devswartz/apple-artifacts/dispatches \
-            -d "{\"event_type\":\"nv-core-build\",\"client_payload\":{\"sha\":\"$sha\",\"key\":\"$KEY\",\"repo\":\"$GITHUB_REPOSITORY\"}}"
-          echo "Asked devswartz/apple-artifacts to build $KEY at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Wait for the assets
-        env:
-          WAIT_MIN: ${{ vars.NV_APPLE_CORE_WAIT_MIN || '75' }}
-        run: bash scripts/ci/apple-core-fetch.sh --check --wait $((WAIT_MIN * 60))

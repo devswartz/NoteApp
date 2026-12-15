@@ -11,10 +11,12 @@ name: Rust
 #   apple     builds the core for iOS and macOS as the NotiveloCore Swift package (an XCFramework plus
 #             the uniffi Swift bindings; crates/nv-core/build-xcframework.sh), runs its Swift tests
 #             against the page corpus, and uploads it as the `NotiveloCore` artifact; on a push it also
-#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). macOS minutes
-#             are dear, so on pull requests it runs only for the rewrite (branches rewrite/*).
+#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). The build Mac
+#             is one machine, so on pull requests it runs only for the rewrite (branches rewrite/*).
+# Runners: self-hosted only (docs/ci/self-hosted-rewrite.md): rust and ink wasm on notivelo-linux, the core
+# on notivelo-mac-build. No job runs for a pull request from a fork.
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
-# Pull requests and pushes that touch the Rust core or its build (hosted-minute budget: a web- or app-only PR skips it).
+# Pull requests and pushes that touch the Rust core or its build (a web- or app-only PR skips it).
 on:
   pull_request:
     paths:
@@ -60,7 +62,8 @@ env:
 jobs:
   rust:
     name: rust
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -76,8 +79,8 @@ jobs:
   ink-wasm:
     name: ink wasm
     # The rewrite doesn't touch the ink engine: skip it on rewrite feature branches (it still runs on PRs, main and rewrite/native).
-    if: github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native'
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native') }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -126,11 +129,10 @@ jobs:
     # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself when it builds ([apple]/[testflight] pushes
     # there), and a key nobody needs is not worth macOS minutes.
     # It runs on rewrite/native (after a merge), on main, other branches and on PRs to or from rewrite/*.
-    if: (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/')))
+    # Never for a pull request from a fork (apple-core.yml's `key` job checks too).
+    if: ${{ (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/'))) }}
     permissions:
       contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
     uses: ./.github/workflows/apple-core.yml
     with:
       swift_tests: true
-    secrets:
-      APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}

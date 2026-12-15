@@ -8,9 +8,12 @@ name: Apple checks
 #     push and never on a TestFlight run: TestFlight is the fast dev loop (build + unit tests + upload).
 #   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
 #     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
-# The ref input is the native commit to test ('' = the caller's commit). Runs on the hosted xcode-27 label only (never
-# self-hosted); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
-# `needs:` (the other Apple job of the run waits for this one) and their run-level concurrency group.
+# The ref input is the native commit to test ('' = the caller's commit). Runs on the self-hosted GUI Mac
+# [self-hosted, macOS, notivelo-mac, xcode-26] (buildmac2014-ui, Xcode $NV_XCODE_VERSION; docs/ci/self-hosted-rewrite.md); no
+# pull_request trigger in any caller, so fork code cannot reach it (the job also checks the event). One Apple job at a time:
+# the Mac runs one job at a time, callers serialise it with `needs:` and their run-level concurrency group.
+# Hygiene: derived data under $RUNNER_TEMP (per job), the typing-shots iPad is a per-run simulator (scripts/ci/apple-sim.sh),
+# every simulator is shut down and the per-run / script-made ones ("look *", "scroll *") are deleted at the end.
 # BDD hook: the Apple scenarios of .github/workflows/bdd.yml go next to this job in each caller (`needs: [checks, bdd]`), not in here.
 on:
   workflow_call:
@@ -33,12 +36,14 @@ defaults:
 
 env:
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / apple-release.yml / rust.yml
+  NV_XCODE_VERSION: '26.3' # the self-hosted Mac's Xcode (scripts/ci/apple-xcode.sh)
 
 jobs:
   checks:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
-    runs-on: xcode-27
-    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 300 # ~115 min on the hosted image; the Intel 2014 Mac is slower
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
@@ -47,11 +52,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+        run: bash scripts/ci/apple-xcode.sh
 
       # The prebuilt core (apple-core.yml, docs/ci/apple-core-prebuilt.md) if it is published; otherwise built below as before.
       - name: Prebuilt core
@@ -60,15 +64,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: dtolnay/rust-toolchain@master
+      - name: Rust toolchain
         if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          key: apple-native
+        run: bash scripts/ci/apple-rust.sh apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
       - name: Build the core
@@ -76,9 +74,7 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen
-        run: |
-          brew install xcodegen
-          cd apps/apple && xcodegen generate
+        run: cd apps/apple && xcodegen generate
 
       - name: iPad/iPhone simulator build
         working-directory: apps/apple
@@ -203,8 +199,12 @@ jobs:
           # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
           # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
           xcrun simctl shutdown all || true
-          UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
-          [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
+          # A per-run iPad (unique name nv-<run>-<attempt>-<n>), deleted in the last step.
+          UDID=""
+          for t in "iPad Pro 11-inch (M5)" "iPad Pro 11-inch (M4)" "iPad Pro 13-inch (M4)" "iPad Air 11-inch (M3)"; do
+            UDID="$(bash scripts/ci/apple-sim.sh create "$t" 2>/dev/null)" && break
+          done
+          [ -n "$UDID" ] || { echo "::warning::no iPad simulator could be created"; exit 0; }
           xcrun simctl boot "$UDID" || true
           state=""
           for _ in $(seq 1 60); do
@@ -230,3 +230,12 @@ jobs:
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
           retention-days: 14
+
+      # Leave the Mac as it was: no simulator running, no per-run or script-made device left.
+      - name: Simulators cleanup
+        if: always()
+        run: |
+          xcrun simctl shutdown all || true
+          bash scripts/ci/apple-sim.sh cleanup || true
+          xcrun simctl list devices -j | jq -r '.devices[][] | select(.name | test("^(look|scroll) ")) | .udid' |
+            while read -r u; do xcrun simctl delete "$u" || true; done
