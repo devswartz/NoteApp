@@ -81,8 +81,17 @@ export interface ActiveSession {
   acr: string | null;
   amr: string[];
   expires_at: string;
-  /** `id` = org_id ?? workspace_id: the id a suite module gets as ModuleProps.workspaceId (src/modules/contract.ts). */
-  workspaces: { id: string; workspace_id: string; org_id: string | null; name: string; role: string }[];
+  /**
+   * The user's workspaces that have a core org (Phase 1: core org ids only). `id` = `org_id`, always a core org UUID:
+   * the id a suite module gets as ModuleProps.workspaceId. Workspaces without a core org are left out.
+   */
+  workspaces: { id: string; org_id: string; workspace_id: string; name: string; role: string }[];
+  /**
+   * The org of the user's default workspace in Notivelo (where new notebooks and tasks land), when it has one; else
+   * null. Notivelo keeps no server-side "current" workspace (that is the /w/:wsId of the page): a BFF takes the
+   * workspace from the request (the module's ModuleProps.workspaceId) and uses this only as a fallback.
+   */
+  default_org_id: string | null;
   /** Present when the request carried `csrf`: whether it is this session's CSRF token (server/identity/csrf.ts). */
   csrf_valid?: boolean;
   cache_ttl_s: number;
@@ -99,13 +108,16 @@ export async function verifySession(session: unknown, csrf?: unknown): Promise<A
   const user = await getUser(s.user_id);
   if (!user) return { active: false };
   const c = sessionClaims(s);
-  const workspaces = await withSystemScope('session verify', async (db) => {
+  const { workspaces, defaultOrg } = await withSystemScope('session verify', async (db) => {
     const rows = await workspaceRepo.myWorkspaceRows(db, s.user_id);
+    const def = await workspaceRepo.defaultWorkspaceOf(db, s.user_id);
     const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, rows.map((w) => w.id))).map((m) => [m.workspace_id, m.org_id]));
-    return rows.map((w) => {
-      const org = maps.get(w.id) ?? null;
-      return { id: org ?? w.id, workspace_id: w.id, org_id: org, name: w.name, role: w.role };
-    });
+    const out: ActiveSession['workspaces'] = [];
+    for (const w of rows) {
+      const org = maps.get(w.id);
+      if (org) out.push({ id: org, org_id: org, workspace_id: w.id, name: w.name, role: w.role });
+    }
+    return { workspaces: out, defaultOrg: (def && maps.get(def)) || null };
   });
   return {
     active: true,
@@ -118,6 +130,7 @@ export async function verifySession(session: unknown, csrf?: unknown): Promise<A
     amr: Array.isArray(c.amr) ? c.amr : [],
     expires_at: s.expires_at,
     workspaces,
+    default_org_id: defaultOrg,
     ...(csrf !== undefined ? { csrf_valid: typeof csrf === 'string' && csrfTokenFor(csrf, s.id) } : {}),
     cache_ttl_s: SESSION_VERIFY_TTL_S,
   };

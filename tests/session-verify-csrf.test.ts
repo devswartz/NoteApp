@@ -94,10 +94,11 @@ test('verify: a live web session answers who it is (the BFF contract)', async ()
   assert.ok(Array.isArray(d.workspaces));
   for (const w of d.workspaces) {
     assert.equal(typeof w.workspace_id, 'string');
-    assert.ok(w.org_id === null || typeof w.org_id === 'string');
-    assert.equal(w.id, w.org_id ?? w.workspace_id, 'the id suite modules use');
+    assert.equal(typeof w.org_id, 'string', 'Phase 1: only workspaces with a core org');
+    assert.equal(w.id, w.org_id, 'the id suite modules use is the core org id');
     assert.ok(['owner', 'admin', 'member', 'viewer'].includes(w.role));
   }
+  assert.ok(d.default_org_id === null || typeof d.default_org_id === 'string');
   assert.equal(d.csrf_valid, true, "the browser's CSRF token belongs to this session");
   assert.equal(d.cache_ttl_s, 30);
   // The same user as the app's own /me.
@@ -106,6 +107,25 @@ test('verify: a live web session answers who it is (the BFF contract)', async ()
   // Without `csrf` the field is absent; a wrong one is false.
   assert.equal('csrf_valid' in (await verify({ session })).data, false);
   assert.equal((await verify({ session, csrf: 'abc.def' })).data.csrf_valid, false);
+});
+
+test('verify: workspaces carry core org ids only; unmapped workspaces are left out', async () => {
+  const owner = await app.signUp('Olga');
+  const unmapped = await app.signUp('Uma');
+  const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
+  const org = `org-${crypto.randomUUID()}`;
+  await mapOrgToWorkspace(org, owner.wsId, 'Grace Church');
+  const acct = core.addAccount({
+    email: `ws-${crypto.randomUUID().slice(0, 8)}@church.example`,
+    memberships: [{ org, org_name: 'Grace Church', org_role: 'admin', membership_version: 1 }],
+  });
+  const b = await webLogin(acct.email);
+  const d = (await verify({ session: b.cookies(PUBLIC).get('nv_session')! })).data;
+  assert.equal(d.active, true);
+  const grace = d.workspaces.find((w: { workspace_id: string }) => w.workspace_id === owner.wsId);
+  assert.deepEqual(grace && { id: grace.id, org_id: grace.org_id, role: grace.role }, { id: org, org_id: org, role: 'admin' });
+  assert.equal(d.workspaces.some((w: { workspace_id: string }) => w.workspace_id === unmapped.wsId), false);
+  for (const w of d.workspaces) assert.equal(w.id, w.org_id);
 });
 
 test('verify: unknown, forged or malformed session values are inactive', async () => {

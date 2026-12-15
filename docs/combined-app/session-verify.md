@@ -78,8 +78,9 @@ These are always JSON with `Cache-Control: no-store`.
   "amr": ["pwd"],
   "expires_at": "2027-03-15T10:00:00.000Z",
   "workspaces": [
-    { "id": "org-uuid", "workspace_id": "notivelo-ws-id", "org_id": "org-uuid", "name": "St Mary's", "role": "admin" }
+    { "id": "org-uuid", "org_id": "org-uuid", "workspace_id": "notivelo-ws-id", "name": "St Mary's", "role": "admin" }
   ],
+  "default_org_id": "org-uuid",
   "csrf_valid": true,
   "cache_ttl_s": 30
 }
@@ -90,10 +91,21 @@ These are always JSON with `Cache-Control: no-store`.
 - `auth_time`: seconds. It is the time of the last real authentication, which a token refresh does not move forward.
   Use it for step-up checks. `acr` and `amr` come from the sign-in.
 - `expires_at`: when the web session ends at the latest (sliding, 90 days). It can end earlier; see Logout.
-- `workspaces`: every workspace the user belongs to, oldest first.
-  - `id` is `org_id ?? workspace_id`. It is the value a module gets as `ModuleProps.workspaceId`
+- `workspaces`: the user's workspaces that have a core org, oldest first. Phase 1 exposes core org ids only.
+  - `id` always equals `org_id`, which is a core org UUID. It is the value a module gets as `ModuleProps.workspaceId`
     (`src/modules/contract.ts`), so key your data on it.
+  - Workspaces without a core org (e.g. on a server still in local mode) are left out. The Notivelo module host
+    doesn't mount modules in such workspaces either; it shows "not available in this workspace yet".
+  - `workspace_id` is Notivelo's own id, for reference only.
   - `role` is one of `owner`, `admin`, `member` or `viewer`.
+- `default_org_id`: the core org of the user's default Notivelo workspace (where new notebooks and tasks land). It is
+  null when that workspace has no core org, and then it is never one of the excluded ids.
+  - **Current workspace.** Notivelo keeps no server-side "current" or last-used workspace; the current one is the
+    `/w/:wsId` of the page. The module gets it as `ModuleProps.workspaceId` and must send it with each request to its
+    BFF (in the path, e.g. `/x/files/api/orgs/<org-id>/…`, or in a header).
+  - The BFF picks the workspace from the request and checks it against `workspaces[]`. Refuse with 403 or 404 when it
+    isn't listed.
+  - Use `default_org_id` only as a fallback for requests that name no workspace.
 - `csrf_valid`: present only when the request carried `csrf`.
 - `cache_ttl_s`: the longest time you may reuse this answer (30).
 
@@ -113,11 +125,15 @@ answer, not an error (RFC 7662 style).
 |---|---|---|
 | 401 + `WWW-Authenticate: Bearer error="invalid_token"` | `invalid_token` | No token, not a core JWT, bad signature, wrong `aud`/`iss`/`typ`, expired, or a user token |
 | 403 + `WWW-Authenticate: …insufficient_scope, scope="notivelo:session.verify"` | `insufficient_scope` | The scope is missing |
-| 403 | `client_not_allowed` | The `client_id` isn't in `SESSION_VERIFY_CLIENT_IDS` |
-| 404 | none | The route is off on this server |
+| 403 | `client_not_allowed` | The token is valid but its `client_id` isn't in `SESSION_VERIFY_CLIENT_IDS` |
+| 404 | none (`{"error":"Not found"}`) | The route is off on this server (`SESSION_VERIFY_CLIENT_IDS` empty). This is checked before the token, so every caller gets it |
 | 5xx | none | Notivelo is down. Fail closed: refuse the browser request (503) and don't serve from a stale cache |
 
 Error bodies look like `{ "error": "<text>", "code": "<code>" }`.
+
+The statuses are fixed: an unlisted client always gets 403 `client_not_allowed`, never 404. 404 means only "the route
+is off". A BFF must fail closed on every non-200 answer and on anything it can't parse: refuse the browser request
+(401/403 → 503, since it is a configuration error on our side) and never treat it as signed in.
 
 ## Caching
 
@@ -129,6 +145,15 @@ Error bodies look like `{ "error": "<text>", "code": "<code>" }`.
 - Never cache across different cookie values, and never put a verify answer in a shared HTTP cache.
 
 ## Logout propagation
+
+**There is no push revocation in Phase 1.** Notivelo doesn't call the BFFs when a session ends. A BFF learns about it
+only by asking verify again. This is why an active answer must not be reused for longer than `cache_ttl_s`. It is
+enough for Phase 1: worst case, a signed-out session keeps working in a module for 30 s.
+
+- A BFF that holds long-lived connections (sockets, sync) must re-verify them at least every `cache_ttl_s` and close
+  them on `active: false`.
+- If Phase 2 needs instant revocation, the options are a signed revocation webhook from Notivelo to each BFF, or the
+  core's back-channel logout to each BFF client.
 
 Each of these ends the Notivelo `bff_sessions` row:
 
@@ -158,11 +183,24 @@ DELETE that a BFF serves on the strength of the session cookie:
      pass. Only Notivelo can check that binding, which is why it goes through verify.
    - Read only the `__Host-` cookie name in production. Ignore a same-named cookie without the prefix.
    - Refuse with 403 `{"code":"csrf_token"}`.
-3. Don't issue or rotate `nv_csrf` yourself. Notivelo sets it at sign-in and re-issues it on its own API answers.
+3. **The browser side: how a module gets the token.** Don't issue or rotate `nv_csrf` yourself. Notivelo sets it at sign-in and re-issues it on its own API answers.
    The module front end should read `__Host-nv_csrf` from `document.cookie` (it isn't HttpOnly) and send it as
    `X-CSRF-Token` on writes to `/x/<app>/*`, the way `src/api.ts` does. When it gets 403 `csrf_token`, it should make
    one Notivelo API call (e.g. `GET /api/me`, which re-issues the cookie) and retry once.
 4. Reads (GET, HEAD, OPTIONS) need neither check, but they must never change state.
+   - The Notivelo module host doesn't pass an API client or CSRF helper to modules. `ModuleProps` stays a subset of
+     `@suite/contracts` S1, which has no such prop.
+   - Each module (or a shared suite package, e.g. `@suite/app-shell`) carries its own small fetch wrapper for
+     `apiBase`. The wrapper:
+     - sends `credentials: 'same-origin'`;
+     - on POST, PUT, PATCH and DELETE, reads `__Host-nv_csrf` (or `nv_csrf` on http dev) from `document.cookie` and
+       sets `X-CSRF-Token`;
+     - on 403 with `code: "csrf_token"`, calls `GET /api/me` once (Notivelo re-issues the cookie), re-reads the cookie,
+       and retries the write once;
+     - on 401, hands off to the host's sign-in (navigate to `/login`).
+   - Proposal for S1: add an optional `fetch?: (path: string, init?: RequestInit) => Promise<Response>` to
+     `ModuleProps`, a host-provided client bound to `apiBase` that does all of the above. Notivelo will pass it once S1
+     defines it.
 5. Bearer-token callers (native apps, MCP) never send cookies and are not affected. If a BFF also accepts bearer tokens,
    these checks apply only to its cookie path.
 

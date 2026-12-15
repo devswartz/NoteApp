@@ -263,5 +263,6 @@
   "login.updateApp.download": "Get the new {appName} app",
   "modules.loading": "Loading {title}…",
   "modules.filesTitle": "Files",
-  "modules.filesMissing": "The Files module is not installed in this build yet (workspace {workspaceId})."
+  "modules.filesMissing": "The Files module is not installed in this build yet (workspace {workspaceId}).",
+  "modules.noOrg": "{title} isn't available in this workspace yet."
 }

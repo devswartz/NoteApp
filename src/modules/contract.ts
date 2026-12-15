@@ -7,7 +7,7 @@ import type { User } from '../../shared/types.ts';
 export type ModuleId = 'files';
 
 export interface ModuleProps {
-  /** Core org id: `org_workspaces.org_id ?? ws.id` (plan A-N6). */
+  /** Core org id (`org_workspaces.org_id`); Phase 1 mounts modules only in workspaces that have one (plan A-N6). */
   workspaceId: string;
   user: User;
   navigate: (to: string) => void;
