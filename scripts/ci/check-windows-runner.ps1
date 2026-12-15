@@ -17,7 +17,7 @@
     - .NET 8 SDK and the .NET 8 runtime, Node 22 or newer, gh
     - Smart App Control OFF (HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy VerifiedAndReputablePolicyState = 0): with it on,
       freshly built unsigned binaries (build scripts, test hosts) are blocked.
-  -Arm64      also the ARM64 C++ tools and the aarch64-pc-windows-msvc Rust target (the ARM64 cross-compile on x64)
+  -Arm64      also the ARM64 C++ tools, clang and the aarch64-pc-windows-msvc Rust target (the ARM64 cross-compile on x64)
   -Packaging  also makeappx.exe and signtool.exe from the Windows SDK (MSIX)
   -Inno       also Inno Setup 6 (ISCC.exe: the installer)
 #>
@@ -57,6 +57,25 @@ if (Test-Path $vswhere) {
     if ($p) { Ok "VS component $c ($p)" } else { Miss "Visual Studio 2022 Build Tools component $c" }
   }
 } else { Miss 'Visual Studio 2022 Build Tools (vswhere.exe not found)' }
+
+# ---- clang (the ARM64 cross-compile: ring's C/asm for aarch64-pc-windows-msvc needs clang) ----
+if ($Arm64) {
+  if (Has clang) { Ok "clang ($((Get-Command clang).Source))" }
+  else {
+    $llvm = $null
+    if (Test-Path $vswhere) {
+      $p = & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath 2>$null | Select-Object -First 1
+      if ($p -and (Test-Path "$p\VC\Tools\Llvm\x64\bin\clang.exe")) { $llvm = "$p\VC\Tools\Llvm\x64\bin" }
+    }
+    if (-not $llvm -and (Test-Path "$env:ProgramFiles\LLVM\bin\clang.exe")) { $llvm = "$env:ProgramFiles\LLVM\bin" }
+    if ($llvm) {
+      # Found but not on PATH: put it on PATH for the job's later steps (no change to the host).
+      if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $llvm -Encoding utf8 }
+      $env:Path = "$llvm;$env:Path"
+      Ok "clang ($llvm\clang.exe, added to the job PATH)"
+    } else { Miss 'clang (VS component Microsoft.VisualStudio.Component.VC.Llvm.Clang "C++ Clang tools for Windows", or winget install LLVM.LLVM)' }
+  }
+}
 
 # ---- Windows SDKs ----
 $kits = $null

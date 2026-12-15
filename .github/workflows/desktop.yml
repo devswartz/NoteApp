@@ -106,7 +106,7 @@ jobs:
         env:
           TARGETS: ${{ matrix.rust_targets }}
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update --target ${TARGETS//,/ }
+          rustup toolchain install stable --profile minimal --no-self-update --target "$TARGETS"
           echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
 
       # --ignore-scripts: better-sqlite3 (server only) would compile from source and fail on runners whose
