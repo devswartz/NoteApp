@@ -19,9 +19,9 @@
     "tag": "sheets-web-v0.1.1",
     "sha256": "bf8c6ea00250acc135ebd074e914a1e6082222c4c14f2988fb8d2304d1741bb6"
   },
-  "suite-app-slides-web-0.1.1.tgz": {
+  "suite-app-slides-web-0.1.0.tgz": {
     "repo": "devswartz/suite-slides",
-    "tag": "slides-web-v0.1.1",
-    "sha256": "3f883beb4951932e38dfd0e6143c0a46d2bf973d01f1bc5f85cb5635ab8ec5bf"
+    "tag": "slides-web-v0.1.0",
+    "sha256": "469537eacf2587dffdbf183407e55e02f76bbd9532022680d28c5227f245da17"
   }
 }
