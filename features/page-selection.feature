@@ -12,6 +12,7 @@ Feature: Moving several pages at once
     And I add the page "Task page" to the selection
     Then 3 pages are selected in the page list
     When I drag the selected pages onto the section "Projects"
+    When I open the section "Work"
     Then the page list does not have a page "Welcome"
     And the page list does not have a page "Ribbon page"
     And the page list does not have a page "Task page"
