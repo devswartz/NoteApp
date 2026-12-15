@@ -395,7 +395,8 @@ jobs:
           # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
-          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS= 'EXCLUDED_ARCHS[sdk=iphonesimulator*]=')
+          # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
+          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS=)
           xcodebuild build-for-testing -project Notivelo.xcodeproj -scheme NotiveloBdd \
             ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
@@ -410,7 +411,8 @@ jobs:
           # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
-          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS= 'EXCLUDED_ARCHS[sdk=iphonesimulator*]=')
+          # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
+          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS=)
           TEST_RUNNER_BDD_OUT="$BDD_OUT" xcodebuild test-without-building -project Notivelo.xcodeproj -scheme NotiveloBdd \
             ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
