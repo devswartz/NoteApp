@@ -80,6 +80,36 @@ pub struct Trashed {
     pub tasks: u32,
 }
 
+/// What moving a notebook to another workspace changes (or, on a dry run, would change).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotebookWorkspaceMove {
+    pub dry_run: bool,
+    pub workspace_id: String,
+    /// Names of the people who can open it now and are not members of the target: they lose
+    /// access.
+    pub removed_access: Vec<String>,
+    /// Names of the old workspace's teams it was shared with (teams stay in their workspace).
+    pub teams_removed_from_sharing: Vec<String>,
+    /// Tasks whose assignee is not a member of the target: they are unassigned.
+    pub unassigned: Vec<UnassignedTask>,
+    /// Tag names the target has no tag for: taken off its tasks.
+    pub dropped_tags: Vec<String>,
+    /// Tasks whose team was taken off.
+    pub task_teams_removed: u32,
+    /// It was shared with its whole workspace: now with the target's members.
+    pub shared_with_workspace: bool,
+    /// Tasks that move with it.
+    pub moved_tasks: u32,
+}
+
+/// A task a notebook move unassigns: its title (may be empty) and the assignee's name.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct UnassignedTask {
+    pub task_id: String,
+    pub title: String,
+    pub name: String,
+}
+
 /// A page in the Trash, as the tree lists it (what a task on it shows as "<title> in Trash").
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TrashedPage {
@@ -256,6 +286,52 @@ impl Core {
         let position = self.api.move_notebook(&notebook_id, index)?;
         self.refresh_tree(ws);
         Ok(position)
+    }
+
+    /// Move a notebook to another of your workspaces (manage on the notebook, member or above in
+    /// the target), with its sections, pages, tasks, files and comments. `dry_run`: nothing
+    /// changes; the answer lists what the move would do (who loses access, tasks unassigned,
+    /// tags dropped), for a confirm step. A server from before this call answers
+    /// `CoreError::Server` with status 404 and no code. After a real move both workspaces' stored
+    /// trees are fetched again.
+    pub fn move_notebook_to_workspace(
+        &self,
+        notebook_id: String,
+        workspace_id: String,
+        dry_run: bool,
+    ) -> Result<NotebookWorkspaceMove, CoreError> {
+        let from = self.workspace_of("notebook", &notebook_id);
+        let m = self
+            .api
+            .move_notebook_to_workspace(&notebook_id, &workspace_id, dry_run)?;
+        if !dry_run {
+            self.refresh_tree(from);
+            self.refresh_tree(Some(workspace_id));
+        }
+        Ok(NotebookWorkspaceMove {
+            dry_run: m.dry_run,
+            workspace_id: m.workspace_id,
+            removed_access: m.removed_access.into_iter().map(|p| p.name).collect(),
+            teams_removed_from_sharing: m
+                .removed_grants
+                .into_iter()
+                .filter(|g| g.kind == "team")
+                .map(|g| g.name)
+                .collect(),
+            unassigned: m
+                .unassigned
+                .into_iter()
+                .map(|u| UnassignedTask {
+                    task_id: u.task_id,
+                    title: u.title,
+                    name: u.name,
+                })
+                .collect(),
+            dropped_tags: m.dropped_tags,
+            task_teams_removed: m.teams_removed,
+            shared_with_workspace: m.shared_with_workspace,
+            moved_tasks: m.moved_tasks,
+        })
     }
 
     /// Delete a notebook: it goes to the Trash for 60 days with its sections and pages (its

@@ -181,6 +181,69 @@ enum L10n {
     static var menuShowSidebar: String { NSLocalizedString("menu.showSidebar", value: "Show Sidebar", comment: "") }
     static var menuTeam: String { NSLocalizedString("menu.team", value: "Team", comment: "") }
     static var menuToggleRibbon: String { NSLocalizedString("menu.toggleRibbon", value: "Toggle Ribbon", comment: "") }
+    static func moveNotebookAndMore(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.andMore", value: ", and %1$@ more", comment: ""), count.description)
+    }
+    static var moveNotebookBack: String { NSLocalizedString("moveNotebook.back", value: "Back", comment: "") }
+    static var moveNotebookConfirm: String { NSLocalizedString("moveNotebook.confirm", value: "Move notebook", comment: "") }
+    static func moveNotebookConfirmTitle(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.confirmTitle", value: "Move “%1$@” to %2$@?", comment: ""), name.description, to.description)
+    }
+    static var moveNotebookFilter: String { NSLocalizedString("moveNotebook.filter", value: "Filter…", comment: "") }
+    static var moveNotebookFilterLabel: String { NSLocalizedString("moveNotebook.filterLabel", value: "Filter workspaces", comment: "") }
+    static var moveNotebookListLabel: String { NSLocalizedString("moveNotebook.listLabel", value: "Workspaces", comment: "") }
+    static var moveNotebookLosingAccess: String { NSLocalizedString("moveNotebook.losingAccess", value: "Losing access:", comment: "") }
+    static var moveNotebookMenu: String { NSLocalizedString("moveNotebook.menu", value: "Move to workspace…", comment: "") }
+    static var moveNotebookMoveTo: String { NSLocalizedString("moveNotebook.moveTo", value: "Move to", comment: "") }
+    static func moveNotebookMoved(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.moved", value: "Moved “%1$@” to %2$@", comment: ""), name.description, to.description)
+    }
+    static func moveNotebookMovedLost(name: CustomStringConvertible, to: CustomStringConvertible, count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.movedLost", value: "Moved “%1$@” to %2$@; %3$@ people no longer have access", comment: ""), name.description, to.description, count.description)
+    }
+    static func moveNotebookMovedLostOne(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.movedLostOne", value: "Moved “%1$@” to %2$@; 1 person no longer has access", comment: ""), name.description, to.description)
+    }
+    static var moveNotebookNoEffects: String { NSLocalizedString("moveNotebook.noEffects", value: "Everyone who can open it now still can.", comment: "") }
+    static var moveNotebookNoMatch: String { NSLocalizedString("moveNotebook.noMatch", value: "No workspace matches.", comment: "") }
+    static var moveNotebookNoTargets: String { NSLocalizedString("moveNotebook.noTargets", value: "You have no other workspace where you can add notebooks.", comment: "") }
+    static func moveNotebookNotIn(people: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.notIn", value: "%1$@ aren’t in %2$@.", comment: ""), people.description, to.description)
+    }
+    static func moveNotebookNotInOne(people: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.notInOne", value: "%1$@ isn’t in %2$@.", comment: ""), people.description, to.description)
+    }
+    static var moveNotebookNowIn: String { NSLocalizedString("moveNotebook.nowIn", value: "Now in", comment: "") }
+    static var moveNotebookOldServer: String { NSLocalizedString("moveNotebook.oldServer", value: "This server can’t move notebooks between workspaces yet.", comment: "") }
+    static var moveNotebookOldWorkspace: String { NSLocalizedString("moveNotebook.oldWorkspace", value: "the old workspace", comment: "") }
+    static func moveNotebookSharedWithWorkspace(to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.sharedWithWorkspace", value: "It’s shared with the whole workspace: everyone in %1$@ will be able to open it.", comment: ""), to.description)
+    }
+    static var moveNotebookTagsRemoved: String { NSLocalizedString("moveNotebook.tagsRemoved", value: "Tags removed from tasks", comment: "") }
+    static func moveNotebookTagsRemovedWhy(to: CustomStringConvertible, tags: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.tagsRemovedWhy", value: "(%1$@ has no tag of that name): %2$@", comment: ""), to.description, tags.description)
+    }
+    static func moveNotebookTaskTeam(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.taskTeam", value: "%1$@ tasks lose their team.", comment: ""), count.description)
+    }
+    static var moveNotebookTaskTeamOne: String { NSLocalizedString("moveNotebook.taskTeamOne", value: "1 task loses its team.", comment: "") }
+    static var moveNotebookTeamsRemoved: String { NSLocalizedString("moveNotebook.teamsRemoved", value: "Team access removed:", comment: "") }
+    static func moveNotebookTeamsStay(teams: CustomStringConvertible, from: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.teamsStay", value: "%1$@ (teams stay in %2$@).", comment: ""), teams.description, from.description)
+    }
+    static func moveNotebookTitle(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.title", value: "Move “%1$@” to workspace…", comment: ""), name.description)
+    }
+    static func moveNotebookUnassigned(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.unassigned", value: "%1$@ tasks unassigned:", comment: ""), count.description)
+    }
+    static var moveNotebookUnassignedOne: String { NSLocalizedString("moveNotebook.unassignedOne", value: "1 task unassigned:", comment: "") }
+    static var moveNotebookUntitled: String { NSLocalizedString("moveNotebook.untitled", value: "Untitled", comment: "") }
+    static var moveNotebookWhatMoves: String { NSLocalizedString("moveNotebook.whatMoves", value: "All its sections, pages and attachments move with it.", comment: "") }
+    static var moveNotebookWhatMovesOne: String { NSLocalizedString("moveNotebook.whatMovesOne", value: "All its sections, pages, attachments and its task move with it.", comment: "") }
+    static func moveNotebookWhatMovesTasks(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.whatMovesTasks", value: "All its sections, pages, attachments and its %1$@ tasks move with it.", comment: ""), count.description)
+    }
     static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
     static var openingDescription: String { NSLocalizedString("opening.description", value: "Where notebooks open on this device.", comment: "") }
     static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }

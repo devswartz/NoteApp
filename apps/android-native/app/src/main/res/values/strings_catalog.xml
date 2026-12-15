@@ -143,6 +143,41 @@
     <string name="menu_showSidebar" formatted="false">Show Sidebar</string>
     <string name="menu_team" formatted="false">Team</string>
     <string name="menu_toggleRibbon" formatted="false">Toggle Ribbon</string>
+    <string name="moveNotebook_andMore">, and %1$s more</string>
+    <string name="moveNotebook_back" formatted="false">Back</string>
+    <string name="moveNotebook_confirm" formatted="false">Move notebook</string>
+    <string name="moveNotebook_confirmTitle">Move “%1$s” to %2$s?</string>
+    <string name="moveNotebook_filter" formatted="false">Filter…</string>
+    <string name="moveNotebook_filterLabel" formatted="false">Filter workspaces</string>
+    <string name="moveNotebook_listLabel" formatted="false">Workspaces</string>
+    <string name="moveNotebook_losingAccess" formatted="false">Losing access:</string>
+    <string name="moveNotebook_menu" formatted="false">Move to workspace…</string>
+    <string name="moveNotebook_moveTo" formatted="false">Move to</string>
+    <string name="moveNotebook_moved">Moved “%1$s” to %2$s</string>
+    <string name="moveNotebook_movedLost">Moved “%1$s” to %2$s; %3$s people no longer have access</string>
+    <string name="moveNotebook_movedLostOne">Moved “%1$s” to %2$s; 1 person no longer has access</string>
+    <string name="moveNotebook_noEffects" formatted="false">Everyone who can open it now still can.</string>
+    <string name="moveNotebook_noMatch" formatted="false">No workspace matches.</string>
+    <string name="moveNotebook_noTargets" formatted="false">You have no other workspace where you can add notebooks.</string>
+    <string name="moveNotebook_notIn">%1$s aren’t in %2$s.</string>
+    <string name="moveNotebook_notInOne">%1$s isn’t in %2$s.</string>
+    <string name="moveNotebook_nowIn" formatted="false">Now in</string>
+    <string name="moveNotebook_oldServer" formatted="false">This server can’t move notebooks between workspaces yet.</string>
+    <string name="moveNotebook_oldWorkspace" formatted="false">the old workspace</string>
+    <string name="moveNotebook_sharedWithWorkspace">It’s shared with the whole workspace: everyone in %1$s will be able to open it.</string>
+    <string name="moveNotebook_tagsRemoved" formatted="false">Tags removed from tasks</string>
+    <string name="moveNotebook_tagsRemovedWhy">(%1$s has no tag of that name): %2$s</string>
+    <string name="moveNotebook_taskTeam">%1$s tasks lose their team.</string>
+    <string name="moveNotebook_taskTeamOne" formatted="false">1 task loses its team.</string>
+    <string name="moveNotebook_teamsRemoved" formatted="false">Team access removed:</string>
+    <string name="moveNotebook_teamsStay">%1$s (teams stay in %2$s).</string>
+    <string name="moveNotebook_title">Move “%1$s” to workspace…</string>
+    <string name="moveNotebook_unassigned">%1$s tasks unassigned:</string>
+    <string name="moveNotebook_unassignedOne" formatted="false">1 task unassigned:</string>
+    <string name="moveNotebook_untitled" formatted="false">Untitled</string>
+    <string name="moveNotebook_whatMoves" formatted="false">All its sections, pages and attachments move with it.</string>
+    <string name="moveNotebook_whatMovesOne" formatted="false">All its sections, pages, attachments and its task move with it.</string>
+    <string name="moveNotebook_whatMovesTasks">All its sections, pages, attachments and its %1$s tasks move with it.</string>
     <string name="opening_default" formatted="false">(default)</string>
     <string name="opening_description" formatted="false">Where notebooks open on this device.</string>
     <string name="opening_deviceNote" formatted="false">Kept on this device.</string>

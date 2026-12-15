@@ -123,6 +123,61 @@ pub struct Trashed {
     pub tasks: u32,
 }
 
+/// POST /notebooks/:id/move-workspace: what moving a notebook to another workspace changes (or,
+/// on a dry run, would change). `server/data/tree/moveWorkspace.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotebookWorkspaceMove {
+    #[serde(default)]
+    pub dry_run: bool,
+    pub workspace_id: String,
+    /// People who can open it now and are not members of the target: they lose access.
+    #[serde(default)]
+    pub removed_access: Vec<MovePerson>,
+    /// Its grants that are removed (people outside the target, and the old workspace's teams).
+    #[serde(default)]
+    pub removed_grants: Vec<MoveGrant>,
+    /// Task assignees who are not members of the target: unassigned.
+    #[serde(default)]
+    pub unassigned: Vec<MoveUnassigned>,
+    /// Tag names the target has no tag for: taken off its tasks.
+    #[serde(default)]
+    pub dropped_tags: Vec<String>,
+    /// Tasks whose team was taken off (teams belong to a workspace).
+    #[serde(default)]
+    pub teams_removed: u32,
+    /// It was shared with its whole workspace: now with the target's members.
+    #[serde(default)]
+    pub shared_with_workspace: bool,
+    /// Tasks that move with it (with their notes and subtasks).
+    #[serde(default)]
+    pub moved_tasks: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MovePerson {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MoveGrant {
+    /// `user` or `team`.
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveUnassigned {
+    pub task_id: String,
+    #[serde(default)]
+    pub title: String,
+    pub user_id: String,
+    pub name: String,
+}
+
 /// POST /pages/:id/move.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
