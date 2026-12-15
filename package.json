@@ -39,6 +39,7 @@
     "@capawesome/capacitor-badge": "^8.0.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
+    "@suite/contracts": "file:vendor/suite/suite-contracts-0.1.0.tgz",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
     "@tauri-apps/plugin-notification": "^2.8.0",

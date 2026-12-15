@@ -7,7 +7,8 @@
 // package.json names and that is missing, then checks it against the lockfile integrity, so `npm ci` installs
 // exactly the locked bytes.
 //
-// Where each tarball comes from: vendor/suite/sources.json, { "<asset>.tgz": { "repo": "owner/name", "tag": "…" } }.
+// Where each tarball comes from: vendor/suite/sources.json, { "<asset>.tgz": { "repo": "owner/name", "tag": "…", "sha256": "…" } }.
+// The sha256 is the one the suite publishes with the release; a tarball that doesn't match it is refused.
 //
 // The token (fine-grained, read-only "Contents" on those repos), first one found:
 //   SUITE_PACKAGES_TOKEN        env (CI: the repo secret of the same name)
@@ -92,6 +93,11 @@ async function download(file, tok) {
 }
 
 function verify({ name, file }) {
+  const bytes = fs.readFileSync(path.join(root, file));
+  // The sha256 the suite published with the release, pinned in sources.json: checked first, lockfile or not.
+  const pinned = readJson(`${VENDOR}sources.json`)[path.basename(file)]?.sha256;
+  if (!pinned) fail(`${path.basename(file)}: no sha256 pinned in ${VENDOR}sources.json`);
+  if (createHash('sha256').update(bytes).digest('hex') !== pinned.toLowerCase()) fail(`${file}: sha256 is not the pinned ${pinned} (wrong or replaced release asset)`);
   const want = lockedIntegrity(name, file);
   if (!want) {
     // Adding or bumping a package: the tarball is new, `npm install` will lock it. CI must never get here.
@@ -100,7 +106,7 @@ function verify({ name, file }) {
     return;
   }
   const [alg, b64] = want.split('-', 2);
-  const got = createHash(alg).update(fs.readFileSync(path.join(root, file))).digest('base64');
+  const got = createHash(alg).update(bytes).digest('base64');
   if (got !== b64) fail(`${file}: ${alg} does not match package-lock.json (wrong release asset, or the lockfile is stale)`);
 }
 
@@ -113,7 +119,12 @@ const missing = deps.filter((d) => !fs.existsSync(path.join(root, d.file)));
 if (missing.length) {
   if (checkOnly) fail(`missing: ${missing.map((d) => d.file).join(', ')}`);
   const tok = token();
-  if (!tok) fail(`missing ${missing.map((d) => d.file).join(', ')} and no token (SUITE_PACKAGES_TOKEN, SUITE_PACKAGES_TOKEN_FILE or the suite_packages_token build secret)`);
+  if (!tok) {
+    const list = missing.map((d) => path.basename(d.file)).join(', ');
+    // GitHub annotation on CI, so the run summary says what is wrong instead of a later npm ci error.
+    if (process.env.GITHUB_ACTIONS) console.log(`::error title=Suite packages::SUITE_PACKAGES_TOKEN is not set: cannot download ${list}. Add the repo secret (docs/combined-app/suite-packages.md).`);
+    fail(`cannot download ${list}: no token. Set SUITE_PACKAGES_TOKEN (CI: the repo secret; locally: SUITE_PACKAGES_TOKEN="$(gh auth token)"), SUITE_PACKAGES_TOKEN_FILE, or the suite_packages_token build secret. See docs/combined-app/suite-packages.md`);
+  }
   for (const d of missing) await download(d.file, tok);
 }
 for (const d of deps) verify(d);

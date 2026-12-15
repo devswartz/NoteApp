@@ -4,22 +4,28 @@ Combined-app plan, Phase 1 (step N3b). The suite's packages are private, but thi
 not on a registry and their tarballs are never committed. Each one is an `npm pack` tarball attached to a GitHub release
 of a private repo:
 
-| Package | Repo | Tag | Asset |
-|---|---|---|---|
-| `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` |
-| `@suite-app/files-web` 0.1.0 | devswartz/files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` |
+| Package | Repo | Tag | Asset | State |
+|---|---|---|---|---|
+| `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
+| `@suite-app/files-web` 0.1.0 | devswartz/files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Not released yet: the host uses `src/modules/stub/` |
 
 ## How it works
 
 - `package.json` depends on each package as `file:vendor/suite/<asset>.tgz`. `package-lock.json` records the sha512
   `integrity` of each tarball, so every install gets exactly the locked bytes.
-- `vendor/suite/sources.json` maps each asset name to its repo and tag.
+- `vendor/suite/sources.json` maps each asset name to its repo, tag and the **sha256** the suite published with the
+  release.
 - `vendor/suite/*.tgz` is git-ignored.
 - `scripts/fetch-suite-packages.mjs` runs before every `npm ci`:
   - For each `file:vendor/suite/*.tgz` dependency that is missing, it downloads the asset through the GitHub API
     (`GET /repos/{repo}/releases/tags/{tag}`, then the asset with `Accept: application/octet-stream`).
-  - It then checks every tarball against the lockfile integrity. A mismatch stops the build.
-  - It does nothing while `package.json` has no such dependency, which is the state today.
+  - It then checks every tarball against the pinned sha256 and against the lockfile integrity. Either mismatch stops
+    the build, and so does a tarball with no pinned sha256.
+  - **Missing token:** when a tarball has to be downloaded and no token is found, the step fails at once. It names the
+    asset and the secret, and on GitHub Actions it also adds an `::error` annotation. The failure never shows up later
+    as a confusing `npm ci` error. Until Devon adds the `SUITE_PACKAGES_TOKEN` secret, every CI job that installs
+    dependencies fails at this step.
+  - It does nothing while `package.json` has no such dependency.
   - `--check` verifies only and never downloads.
 
 ## The token
@@ -81,39 +87,36 @@ Any token that can read the two repos works, including your own `gh` login.
 
 ## Adding or bumping a package
 
-1. Add the asset to `vendor/suite/sources.json` (repo and tag).
+1. Add the asset to `vendor/suite/sources.json`: repo, tag and the published sha256.
 2. Set the dependency in `package.json`, e.g. `"@suite/contracts": "file:vendor/suite/suite-contracts-0.1.0.tgz"`.
 3. Run `node scripts/fetch-suite-packages.mjs`. It downloads the tarball and warns that it isn't locked yet.
 4. Run `npm install`, then commit `package.json`, `package-lock.json` and `sources.json`. Never commit the tarball. CI
    refuses a dependency that isn't locked.
 
-## The swap to the real packages (pending the releases)
+## The swap
 
-Until the releases exist, the host builds against the 0.1.0 types only:
+**`@suite/contracts`: done.**
 
-- `tsconfig.json` maps `@suite/contracts` to `vendor/suite/contracts-0.1.0.d.ts`, a verbatim copy of the 0.1.0
-  declarations from suite 3dd4771.
-- The host imports the contract with `import type` only, so nothing resolves it at run time. A test in
-  `tests/x-prefix.test.ts` enforces this.
+- It is a regular dependency (`file:vendor/suite/suite-contracts-0.1.0.tgz`). The package ships compiled `dist/` with
+  `.d.ts` files.
+- `src/modules/contract.ts` and the interim types copy are gone.
+- The host imports the contract with `import type` only. It needs none of the run-time helpers, so the contract adds
+  no bytes to the bundle. A test in `tests/x-prefix.test.ts` enforces this.
+- Its `@types/react` peer is 19.3.3, which matches N4.
 
-When the tarballs are published:
+**`@suite-app/files-web`: when its release exists.**
 
-1. **`@suite/contracts`**:
-   - add the dependency (steps above, as a regular dependency, since its helpers are run-time code);
-   - delete `vendor/suite/contracts-0.1.0.d.ts` and the `paths` entry in `tsconfig.json`.
-   - The package ships TypeScript source (`exports: ./src/index.ts`). Vite and `tsc` with `moduleResolution: bundler`
-     handle that. Its `@types/react` peer is already 19.3.3 here (N4).
-2. **`@suite-app/files-web`**:
-   - add the dependency;
-   - in `src/modules/registry.ts`, set `Routes: lazy(() => import('@suite-app/files-web'))` and delete
-     `src/modules/stub/`.
-   - Peer deps: react, react-dom and yjs are all here. `vite.config.ts` dedupes them, so the module shares Notivelo's
-     copies.
-   - Keep `id`, `title`, `icon` and `apiBase` as literals that match the package's `manifest`. A static
-     `import { manifest } from '@suite-app/files-web'` would pull the whole module into the shell's main chunk.
-     Alternatively, the package could add a tiny `./manifest` export.
-3. The Tauri and Capacitor builds bundle the lazy chunk too, even though the shells hide modules (plan A-N8). That
-   is why desktop, mobile and mac-app-store also fetch the packages.
+- Add the dependency, following the steps above.
+- In `src/modules/registry.ts`, set `Routes: lazy(() => import('@suite-app/files-web'))` and delete
+  `src/modules/stub/`.
+- Peer deps: react, react-dom and yjs are all here. `vite.config.ts` dedupes them, so the module shares Notivelo's
+  copies.
+- Keep `id`, `title`, `icon` and `apiBase` as literals that match the package's `manifest`. A static
+  `import { manifest } from '@suite-app/files-web'` would pull the whole module into the shell's main chunk.
+  Alternatively, the package could add a tiny `./manifest` export.
+
+The Tauri and Capacitor builds install the packages too, even though the shells hide modules (plan A-N8). That is why
+desktop, mobile and mac-app-store also fetch them.
 
 ## What the host passes a module (`ModuleProps`, `@suite/contracts` 0.1.0)
 

@@ -34,6 +34,22 @@ test('ModuleProps.path is the path below basePath', () => {
   assert.equal(modulePath('/w/1/filesX/doc', '/w/1/files'), '/');
 });
 
+test('every vendored suite package is pinned: a sha256 in sources.json and an integrity in the lockfile', () => {
+  const read = (p: string) => JSON.parse(fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'));
+  const pkg = read('package.json');
+  const sources = read('vendor/suite/sources.json');
+  const lock = read('package-lock.json');
+  const vendored = Object.entries({ ...pkg.dependencies, ...pkg.devDependencies } as Record<string, string>).filter(([, spec]) =>
+    spec.startsWith('file:vendor/suite/'),
+  );
+  assert.ok(vendored.some(([name]) => name === '@suite/contracts'), '@suite/contracts comes from vendor/suite');
+  for (const [name, spec] of vendored) {
+    const asset = spec.slice('file:vendor/suite/'.length);
+    assert.match(sources[asset]?.sha256 ?? '', /^[0-9a-f]{64}$/, `${asset}: sha256 pinned`);
+    assert.match(lock.packages[`node_modules/${name}`]?.integrity ?? '', /^sha512-/, `${name}: locked`);
+  }
+});
+
 test('the host takes the module contract from @suite/contracts, as types only (no local stub left)', () => {
   assert.equal(fs.existsSync(new URL('../src/modules/contract.ts', import.meta.url)), false);
   for (const f of ['registry.ts', 'ModuleHost.tsx', 'stub/FilesStub.tsx']) {
