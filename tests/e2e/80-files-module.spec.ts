@@ -112,7 +112,7 @@ test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts 
   expect(chunks.length).toBeGreaterThan(before);
 });
 
-test('on, signed in without a Files workspace (403 no_workspace): the module's own empty state, not a sign-out', async ({ page, context, request }) => {
+test('on, signed in without a Files workspace (403 no_workspace): the module’s own empty state, not a sign-out', async ({ page, context, request }) => {
   const u = await createUser(request, 'Files NoWs');
   await signInContext(context, u);
   await filesCapability(page);

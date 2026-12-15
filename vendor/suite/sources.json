@@ -8,5 +8,15 @@
     "repo": "devswartz/suite-files",
     "tag": "files-web-v0.1.1",
     "sha256": "8b92df108035fc9bf3f9e33676a0f43aacf63531f7af90b1fe43142a11f751b9"
+  },
+  "suite-app-docs-web-0.1.0.tgz": {
+    "repo": "devswartz/suite-docs",
+    "tag": "docs-web-v0.1.0",
+    "sha256": "10672e636b2aea41a5ce060f370909fba597118991d434bc4e788d5e9ccd2f52"
+  },
+  "suite-app-sheets-web-0.1.0.tgz": {
+    "repo": "devswartz/suite-sheets",
+    "tag": "sheets-web-v0.1.0",
+    "sha256": "c535382002e8c4dc63f845a84f16f8edd5f973bd46e576246a392df1d4a5315d"
   }
 }

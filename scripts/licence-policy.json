@@ -44,6 +44,20 @@
       "proposed": "none needed",
       "declared": "UNLICENSED"
     },
+    "@suite-app/docs-web": {
+      "licence": "UNLICENSED (first-party, private)",
+      "status": "first-party package: our own suite code, installed from a private release tarball (devswartz/suite-docs); not third-party, not open source",
+      "used_by": "Docs web module (src/modules/registry.ts)",
+      "proposed": "none needed",
+      "declared": "UNLICENSED"
+    },
+    "@suite-app/sheets-web": {
+      "licence": "UNLICENSED (first-party, private)",
+      "status": "first-party package: our own suite code, installed from a private release tarball (devswartz/suite-sheets); not third-party, not open source",
+      "used_by": "Sheets web module (src/modules/registry.ts)",
+      "proposed": "none needed",
+      "declared": "UNLICENSED"
+    },
     "elkjs": {
       "licence": "EPL-2.0",
       "status": "approved by Devon 2026-12-08: named exception, shipped unmodified with its notice (EPL-2.0 treated like MPL-2.0: weak copyleft, unmodified use only)",

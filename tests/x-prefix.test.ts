@@ -41,16 +41,25 @@ test('Files module: shown only where /api/health lists module:files, and only on
     assert.equal(moduleAvailable(shell, on, 'files'), false);
     assert.deepEqual(routedModules(shell), []);
   }
-  assert.deepEqual(routedModules('web').map((m) => m.id), ['files']);
+  assert.deepEqual(routedModules('web').map((m) => m.id), ['files', 'docs', 'sheets']);
 });
 
-test('Docs, Sheets and Slides are in the registry but stay off until their packages are pinned', () => {
+test('Files, Docs and Sheets are pinned; Slides is in the registry but stays off until its package is pinned', () => {
   assert.deepEqual(KNOWN_MODULE_IDS, ['files', 'docs', 'sheets', 'slides']);
   const all = ['module:files', 'module:docs', 'module:sheets', 'module:slides'];
-  // SUITE_MODULES=files,docs,sheets,slides today: only Files shows, and only Files has a route.
-  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files']);
-  assert.deepEqual(enabledModules('web', ['module:docs', 'module:sheets', 'module:slides']), []);
-  assert.deepEqual(ALL_MODULES.map((m) => m.id), ['files']);
+  // SUITE_MODULES=files,docs,sheets,slides: Slides neither shows nor has a route yet.
+  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files', 'docs', 'sheets']);
+  assert.deepEqual(enabledModules('web', ['module:docs']).map((m) => m.id), ['docs']);
+  assert.deepEqual(enabledModules('web', ['module:sheets']).map((m) => m.id), ['sheets']);
+  assert.deepEqual(enabledModules('web', ['module:slides']), []);
+  assert.deepEqual(ALL_MODULES.map((m) => m.id), ['files', 'docs', 'sheets']);
+  for (const [id, title] of [['docs', 'Docs'], ['sheets', 'Sheets']] as const) {
+    const m = ALL_MODULES.find((x) => x.id === id);
+    assert.ok(m);
+    assert.equal(m.title, title);
+    assert.equal(m.apiBase, `/x/${id}`, 'matches the package manifest');
+    assert.equal(m.Routes.$$typeof, Symbol.for('react.lazy'), 'lazy-loaded');
+  }
 });
 
 test('Files module: the registry entry matches the package manifest and mounts at same-origin /x/files', () => {
@@ -63,19 +72,19 @@ test('Files module: the registry entry matches the package manifest and mounts a
   assert.equal(files.Routes.$$typeof, Symbol.for('react.lazy'), 'lazy-loaded');
 });
 
-test('@suite-app/files-web is only ever imported dynamically, so it stays out of the main chunk', () => {
+test('the @suite-app/* packages are only ever imported dynamically, so they stay out of the main chunk', () => {
   const files = (dir: URL): URL[] =>
     fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? files(new URL(`${e.name}/`, dir)) : /\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts') ? [new URL(e.name, dir)] : [],
     );
-  let dynamic = 0;
+  const dynamic: Record<string, number> = {};
   for (const f of files(new URL('../src/', import.meta.url))) {
     const src = fs.readFileSync(f, 'utf8');
-    assert.doesNotMatch(src, /^\s*(import|export)\b[^;]*from\s*'@suite-app\/files-web'/m, `static import in ${f.pathname}`);
-    assert.doesNotMatch(src, /^\s*import\s*'@suite-app\/files-web'/m, `side-effect import in ${f.pathname}`);
-    dynamic += (src.match(/import\('@suite-app\/files-web'\)/g) ?? []).length;
+    assert.doesNotMatch(src, /^\s*(import|export)\b[^;]*from\s*'@suite-app\//m, `static import in ${f.pathname}`);
+    assert.doesNotMatch(src, /^\s*import\s*'@suite-app\//m, `side-effect import in ${f.pathname}`);
+    for (const [, pkg] of src.matchAll(/import\('@suite-app\/([\w-]+)'\)/g)) dynamic[pkg] = (dynamic[pkg] ?? 0) + 1;
   }
-  assert.equal(dynamic, 1, 'one dynamic import (src/modules/registry.ts)');
+  assert.deepEqual(dynamic, { 'files-web': 1, 'docs-web': 1, 'sheets-web': 1 }, 'one dynamic import each (src/modules/registry.ts)');
   assert.equal(fs.existsSync(new URL('../src/modules/stub', import.meta.url)), false, 'the stub is gone');
 });
 

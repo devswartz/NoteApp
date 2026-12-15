@@ -26,11 +26,11 @@ interface ModuleEntry {
 const ENTRIES: readonly ModuleEntry[] = [
   // id, title and apiBase match `@suite-app/files-web`'s `manifest` (its icon is 'folder'; the sidebar draws lucide's
   // FolderOpen). They are literals on purpose: `import { manifest } from '@suite-app/files-web'` would pull the whole
-  // module into the main chunk.
+  // module into the main chunk. The same for each module below.
   { id: 'files', title: 'Files', navIcon: FolderOpen, icon: 'folder-open', load: () => import('@suite-app/files-web') },
-  // Not published yet: add `load: () => import('@suite-app/<id>-web')` with the package pin.
-  { id: 'docs', title: 'Docs', navIcon: FileText, icon: 'file-text' },
-  { id: 'sheets', title: 'Sheets', navIcon: Sheet, icon: 'sheet' },
+  { id: 'docs', title: 'Docs', navIcon: FileText, icon: 'file-text', load: () => import('@suite-app/docs-web') },
+  { id: 'sheets', title: 'Sheets', navIcon: Sheet, icon: 'sheet', load: () => import('@suite-app/sheets-web') },
+  // Not published yet: add `load: () => import('@suite-app/slides-web')` with the package pin.
   { id: 'slides', title: 'Slides', navIcon: Presentation, icon: 'presentation' },
 ];
 

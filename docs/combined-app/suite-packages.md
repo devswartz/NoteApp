@@ -8,6 +8,8 @@ of a private repo:
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
 | `@suite-app/files-web` 0.1.1 | devswartz/suite-files | `files-web-v0.1.1` | `suite-app-files-web-0.1.1.tgz` | Installed (sha256 `8b92df10…f751b9` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
+| `@suite-app/docs-web` 0.1.0 | devswartz/suite-docs | `docs-web-v0.1.0` | `suite-app-docs-web-0.1.0.tgz` | Installed (sha256 `10672e63…2f52` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (not on staging yet) |
+| `@suite-app/sheets-web` 0.1.0 | devswartz/suite-sheets | `sheets-web-v0.1.0` | `suite-app-sheets-web-0.1.0.tgz` | Installed (sha256 `c5353820…315d` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
 
 ## How it works
 
@@ -134,16 +136,15 @@ Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 | Server | Setting | Result |
 |---|---|---|
 | Staging (`/x/files/*` routed to the Files BFF, core workspace authority) | `SUITE_MODULES=files` | Files in the sidebar |
-| Later, with each package pinned | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
+| Once each BFF is routed | `SUITE_MODULES=files,docs,sheets` | Files, Docs, Sheets, in that order (`slides` is ignored until its package is pinned) |
 | Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
 
 Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
 restart picks it up; browsers that are open pick it up on their next sign-in or reload.
 
-### Adding a module (Docs, Sheets, Slides)
+### Adding a module (Slides next)
 
-`src/modules/registry.ts` already has an entry for each, with its sidebar label and icon (Docs `FileText`, Sheets
-`Sheet`, Slides `Presentation`) and back end at same-origin `/x/<id>`. An entry without `load` is off: no sidebar row
+Docs and Sheets were added this way. `src/modules/registry.ts` already has an entry for Slides (`Presentation` icon) and back end at same-origin `/x/<id>`. An entry without `load` is off: no sidebar row
 and no route, whatever `SUITE_MODULES` says. When a package is released:
 
 1. Pin it like Files: the tarball's entry (repo, tag, sha256) in `vendor/suite/sources.json`, the `file:vendor/suite/…`
@@ -208,3 +209,10 @@ Open question for the Suite side: the contract says `SessionUser.id` is the core
 web client doesn't know the core `sub` today; only the server does (and the session-verify answer gives it to BFFs).
 For now `user.id` is Notivelo's id, so modules should key users on what their BFF gets from verify (`sub`), not on
 `user.id`. We can add the core sub to `/api/me` if modules need it in the browser.
+
+## Docs and Sheets 0.1.0 (first look)
+
+- Neither ships a `.d.ts`; `src/modules/suite-app-docs-web.d.ts` and `suite-app-sheets-web.d.ts` stand in.
+- Docs ships `web.css` but neither exports it nor imports it from `index.js` (which injects its own `<style>`), so the
+  host does not load it. If it is needed, export it and import it from `index.js`.
+- Sheets starts a worker with `new Worker(new URL(..., import.meta.url))`, which Vite bundles as its own chunk.
