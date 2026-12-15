@@ -164,6 +164,12 @@ hand when it matters.
   - There is deliberately no `gradle --stop` step. The runners share one `$HOME`, and so one Gradle user home, so that
     command would stop other jobs' daemons.
   - A new Gradle job on these runners needs the same `GRADLE_OPTS` and `--no-daemon`.
+- **`Swatinem/rust-cache` always runs with `cache-bin: false` (2026-12-15).** With the default (`true`), its post step
+  ("Cleaning cargo/bin") deletes every file in `CARGO_HOME/bin` except tools cargo-installed during the job. On a self-hosted
+  runner where CARGO_HOME is the user's real `~/.cargo`, that removes rustup and its proxies. homepc lost `rustup.exe` that way
+  at 15:53Z (ci/self-hosted run 49579203622, a Tauri job with dtolnay/rust-toolchain and rust-cache on `C:\Users\devsw\.cargo`).
+  This branch's Windows jobs don't use rust-cache, and its Linux jobs use a per-runner CARGO_HOME with symlinked proxies; the
+  setting is a second guard. Tools a job needs in `bin` (cargo-ndk) are cached on their own.
 - **The emulator's AVD stays on the host, not in the GitHub cache (2026-12-15).** On run 49568994039, `actions/cache`
   saved the 2.7 GB AVD snapshot at about 1.3 MB/s. The post step was still at 55 % after 18 minutes, and it held the
   `nv-android-emulator` group the whole time. Because the save never finished, every run would miss and upload again.
