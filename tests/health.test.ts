@@ -2,7 +2,6 @@ import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { startTestApp, type TestApp } from './helpers/app.ts';
-import { suiteModules } from '../server/routes/health.ts';
 
 let app: TestApp;
 before(async () => {
@@ -31,7 +30,9 @@ test('GET /api/health lists module:<id> only for the suite modules in SUITE_MODU
   assert.ok(!(await feats()).some((f) => f.startsWith('module:')));
 });
 
-test('suiteModules parses SUITE_MODULES strictly', () => {
+test('suiteModules parses SUITE_MODULES strictly', async () => {
+  // Imported here, not at the top: a static import would load server/config.ts (VERSION) before before() sets GIT_SHA.
+  const { suiteModules } = await import('../server/routes/health.ts');
   assert.deepEqual(suiteModules(undefined), []);
   assert.deepEqual(suiteModules(''), []);
   assert.deepEqual(suiteModules('files'), ['files']);
