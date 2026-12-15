@@ -176,6 +176,19 @@ publicAuthRoutes.post(
   }),
 );
 
+/**
+ * AUTH_MODE=oidc: a browser on our own site that still refreshes a local (pre-cutover) sign-in. It keeps working, but it
+ * has no web session cookie, so the suite modules' session-verify answers "inactive" for it. The refresh answer then
+ * carries `migrate: 'oidc'`, and the web client moves onto a web session (src/api.ts migrateToWebSession): a silent
+ * core sign-in at a safe moment, then it drops the local token. Native apps (User-Agent notivelo-core), the Capacitor
+ * and old Tauri shells (other origins, no cookies) never get it: tokens stay their way in.
+ * docs/combined-app/session-verify.md "Local sign-ins after the cutover".
+ */
+export const OIDC_MIGRATE = 'oidc';
+export function wantsWebMigration(req: Request): boolean {
+  return !localEnabled() && oidcEnabled() && clientKind(req.get('origin'), req.get('user-agent')) === 'web';
+}
+
 // Exchange a refresh token for a new access + refresh pair (the old refresh token is retired).
 publicAuthRoutes.post(
   '/auth/refresh',
@@ -184,7 +197,9 @@ publicAuthRoutes.post(
     if (!r) throw new HttpError(401, 'Session expired, please sign in again');
     const { userId, ...tokens } = r;
     logLegacyClient(req, 'refresh', userId);
-    return { ...tokens, user: (await getUser(userId))! } satisfies AuthSession;
+    const migrate = wantsWebMigration(req);
+    if (migrate) log.info('local web sign-in refreshed in oidc mode', { userId });
+    return { ...tokens, user: (await getUser(userId))!, ...(migrate ? { migrate: OIDC_MIGRATE } : {}) } satisfies AuthSession & { migrate?: string };
   }),
 );
 

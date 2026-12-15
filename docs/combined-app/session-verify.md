@@ -127,6 +127,24 @@ This answer means the cookie value is unknown, malformed, expired, signed out, r
 refused. Treat the browser as signed out: answer 401 and let the shell send the user to `/login`. This is a normal
 answer, not an error (RFC 7662 style).
 
+#### Local sign-ins after the cutover (AUTH_MODE=oidc)
+
+Browsers that signed in with a password before the cutover kept refreshing their local token and so had no session
+cookie: verify answered `active: false` for them, while Notivelo itself (bearer token) still worked. They are now moved
+onto the cookie session:
+
+- `POST /api/auth/refresh` from a browser (client kind `web`, server/clientKind.ts) in AUTH_MODE=oidc answers as before
+  plus `"migrate": "oidc"`. Native apps (`User-Agent: notivelo-core/…`), Capacitor and the old Tauri shells never get it.
+- The web app (`src/api.ts` `migrateToWebSession`) then goes to `/api/auth/oidc/login?silent=1&return=<this page>` at a
+  safe moment: app start, or when a module reports a 401 (`onSessionExpired`), after its writes have settled. The core is
+  asked with `prompt=none`; when it needs the user, the normal core sign-in follows for the same page. Back on the page, a
+  refresh finds the cookie session (`GET /api/me` with the cookie), switches to it and ends the local sign-in.
+- Guards against loops (`src/lib/authMigration.ts`): app start tries at most every 10 minutes and 3 times a day; a
+  module's 401 at most once a minute. If the core sign-in gives another account, the tab keeps its local sign-in.
+- The suites' own Sign in link, `/api/auth/oidc/login?return=/x/<app>/`, ends on that path with the session cookie.
+
+So a BFF keeps answering 401 on `active: false`; the shell does the rest.
+
 ### Errors (about the caller, never the browser)
 
 | Status | `code` | Meaning |

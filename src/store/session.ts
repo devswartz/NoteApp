@@ -1,5 +1,5 @@
 // Signing in and out.
-import { endSession, get, post, refreshSession, startSession, takeEndSessionUrl } from '../api.ts';
+import { endSession, get, migrateToWebSession, migrationPending, post, refreshSession, startSession, takeEndSessionUrl } from '../api.ts';
 import { emptyTree, set, useStore } from './state.ts';
 import { clearLocalUserData, isNetworkError, offlineCache } from '../lib/offlineCache.ts';
 import { LAST_USER_KEY } from './cache.ts';
@@ -25,6 +25,9 @@ export async function bootstrap(): Promise<boolean> {
       await clearLocalUserData();
       return false;
     }
+    // AUTH_MODE=oidc and still on a local sign-in from before the cutover: move onto the web session now, while
+    // nothing has been typed yet (src/api.ts migrateToWebSession). The page is leaving; give it time before going on.
+    if (migrationPending() && (await migrateToWebSession('boot'))) await new Promise((r) => setTimeout(r, 15_000));
     user = s.user;
     void offlineCache.set(LAST_USER_KEY, user);
   } catch (e) {

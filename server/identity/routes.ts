@@ -69,10 +69,12 @@ async function beginLogin(req: Request, res: Response) {
   const browser = crypto.randomBytes(24).toString('base64url');
   const ts = new Date();
   // Core-first writes (docs/design/core-org-authority.md): the sign-in also asks for the user-bound /v1 token's
-  // resource and scope (ADR-080 option A). `silent=1`: the re-authorisation of a session from before that (prompt=none);
+  // resource and scope (ADR-080 option A). `silent=1`: a re-authorisation without asking the user (prompt=none);
   // remembered in the login state as a "silent:" prefix of the return path.
   const writes = coreWritesActive() && !!s.coreApiEnabled && !!s.coreApi;
-  const silent = writes && req.query.silent === '1';
+  // Also used without core writes: moving a pre-cutover local web sign-in onto a web session (src/api.ts
+  // migrateToWebSession), so the suite modules' session-verify finds it. Falls back to the normal sign-in either way.
+  const silent = req.query.silent === '1';
   // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
   // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
   const reauth = !silent && req.query.reauth === '1';
