@@ -164,6 +164,14 @@ hand when it matters.
   - There is deliberately no `gradle --stop` step. The runners share one `$HOME`, and so one Gradle user home, so that
     command would stop other jobs' daemons.
   - A new Gradle job on these runners needs the same `GRADLE_OPTS` and `--no-daemon`.
+- **The emulator's AVD stays on the host, not in the GitHub cache (2026-12-15).** On run 49568994039, `actions/cache`
+  saved the 2.7 GB AVD snapshot at about 1.3 MB/s. The post step was still at 55 % after 18 minutes, and it held the
+  `nv-android-emulator` group the whole time. Because the save never finished, every run would miss and upload again.
+  The Linux runners share one user and `$HOME`, so `~/.android/avd` survives between jobs anyway. android-native.yml
+  `ui-tests` and bdd.yml `android` therefore check the local AVD with the step "AVD on this host":
+  - The marker `~/.android/avd/nv-avd-key` must hold the AVD key, and `test.avd/snapshots/default_boot` must exist.
+  - If either is missing, the step deletes `test.avd`, the snapshot is created once, and then the marker is written.
+  - To force a new AVD, change `AVD_KEY` in both workflows.
 - **No sudo, no system installs.** Xcode is chosen through `DEVELOPER_DIR` (`scripts/ci/apple-xcode.sh`, `NV_XCODE_VERSION:
   '26.3'`). Rust is per user through rustup and never changes the default toolchain (`scripts/ci/apple-rust.sh` on the Mac,
   `scripts/ci/self-hosted-env.sh` on Windows). `dtolnay/rust-toolchain` is used only on the Linux runner.
