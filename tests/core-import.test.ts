@@ -765,23 +765,17 @@ test('CLI args: load-mapping takes exactly one --receipt; summary takes several'
   // One --receipt is accepted: the failure is the unreadable file, not "--receipt is required".
   out.length = 0;
   assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--backup-dir', bk], io), 2);
-  assert.ok(!out.join('
-').includes('--receipt is required'), out.join('
-'));
+  assert.ok(!out.join(' | ').includes('--receipt is required'), out.join(' | '));
   // None, or two: usage errors.
   out.length = 0;
   assert.equal(await main(['load-mapping', '--plan', planFile, '--backup-dir', bk], io), 2);
-  assert.match(out.join('
-'), /--receipt is required/);
+  assert.match(out.join(' | '), /--receipt is required/);
   out.length = 0;
   assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--receipt', missing, '--backup-dir', bk], io), 2);
-  assert.match(out.join('
-'), /only once/);
+  assert.match(out.join(' | '), /only once/);
   // summary: zero, or repeated --receipt, both reach the receipt reader (repeats are not a usage error).
   assert.equal(await main(['summary', '--plan', planFile], io), 0);
   out.length = 0;
   assert.equal(await main(['summary', '--plan', planFile, '--receipt', missing, '--receipt', missing], io), 2);
-  assert.ok(!/only once|is required/.test(out.join('
-')), out.join('
-'));
+  assert.ok(!/only once|is required/.test(out.join(' | ')), out.join(' | '));
 });
