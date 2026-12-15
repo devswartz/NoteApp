@@ -18,7 +18,7 @@ Example prompts:
 ## Install (Claude Code)
 
 ```bash
-claude plugin marketplace add devswartz/NoteApp
+claude plugin marketplace add devswartz/notivelo-plugin
 claude plugin install notivelo@notivelo
 ```
 
