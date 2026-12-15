@@ -37,6 +37,7 @@ import { IconButton, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
+import { moveTargets, openMoveNotebook } from './MoveNotebookDialog.tsx';
 import { byPos, dragProps, dropClass, dropPages, dropProps, moveSection, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
@@ -49,6 +50,7 @@ import { childSections, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
 import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
+import { t } from '../../i18n/index.ts';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -133,6 +135,8 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
   const myRole = useUnified((s) => s.tree?.workspaces.find((w) => w.id === nb.workspaceId)?.notebooks.find((n) => n.id === nb.id)?.myRole);
   const canManage = unified ? myRole === 'manage' : isMine;
   const canDelete = unified ? myRole === 'manage' : isMine || isAdmin;
+  // Move to another workspace: Manage on it, and member or above in at least one other workspace.
+  const canMoveWorkspace = useUnified((s) => unified && myRole === 'manage' && moveTargets(s.tree?.workspaces, nb.workspaceId).length > 0);
   const newSection = async () => {
     const name = await promptDialog({ title: `New section in ${nb.name}`, label: 'Name', confirmLabel: 'Create' });
     if (name) post(`/notebooks/${nb.id}/sections`, { name }).then(() => sidebar.toggleNode(nb.id, false)).catch(errorToast);
@@ -157,6 +161,11 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
             {canManage && (
               <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
                 {unified ? 'Share…' : 'Share with people…'}
+              </MenuItem>
+            )}
+            {canMoveWorkspace && (
+              <MenuItem icon={<FolderInput size={15} />} onSelect={() => openMoveNotebook({ id: nb.id, name: nb.name, workspaceId: nb.workspaceId })}>
+                {t('moveNotebook.menu')}
               </MenuItem>
             )}
             {isMine && !unified && (

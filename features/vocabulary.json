@@ -3,7 +3,7 @@
   "version": 1,
   "values": {
     "ribbonButton": ["Task", "Task menu", "Bullets", "Numbering", "Table", "Image", "Draw"],
-    "menuItem": ["Make task", "Plain checkbox", "Duplicate", "Save as template…", "Import PDF…", "Lock now", "Remove lock…", "Rename", "Version history"],
+    "menuItem": ["Make task", "Plain checkbox", "Duplicate", "Save as template…", "Import PDF…", "Lock now", "Remove lock…", "Rename", "Version history", "Move to workspace…"],
     "key": ["Enter", "Backspace", "Delete", "Tab", "Shift+Tab", "Escape", "Mod+Z", "Mod+Shift+Z", "Mod+A"],
     "resizer": ["sidebar", "pages panel"],
     "fixtureFile": ["sample.png", "Quarterly report.pdf"],
@@ -79,6 +79,13 @@
     { "id": "inbox.dismiss", "pattern": "I dismiss the notification {string}", "params": ["notification text"], "doc": "The row's × (Dismiss) button; not a swipe." },
     { "id": "inbox.shows", "pattern": "the notifications list shows {string}", "params": ["notification text"] },
     { "id": "inbox.lacks", "pattern": "the notifications list does not show {string}", "params": ["notification text"] },
+
+    { "id": "ws.add", "pattern": "I also have the workspace {string}", "params": ["workspace name"], "doc": "Creates another workspace owned by the signed-in user (through the app's API, not the UI) and reloads the app so it shows." },
+    { "id": "nb.open_menu", "pattern": "I open the notebook menu", "params": [], "doc": "The open notebook's menu: right-click (iPad: long-press) its row at the top of the sidebar (the notebook picker)." },
+    { "id": "move.pick_workspace", "pattern": "I pick the workspace {string} to move to", "params": ["workspace name"], "doc": "In the open \"Move to workspace…\" dialog, choose the workspace; the confirm step shows what the move changes." },
+    { "id": "move.says", "pattern": "the move confirmation says {string}", "params": ["text"], "doc": "The confirm step of the move dialog contains this text." },
+    { "id": "move.confirm", "pattern": "I confirm the move", "params": [], "doc": "Presses \"Move notebook\" and waits until the dialog closes." },
+    { "id": "move.notebook_in", "pattern": "the notebook {string} is in the workspace {string}", "params": ["notebook name", "workspace name"], "doc": "The notebook picker lists the notebook under that workspace." },
 
     { "id": "lock.is_locked", "pattern": "the page is locked", "params": [], "doc": "The lock screen shows and none of the page's text is visible." },
     { "id": "lock.unlock", "pattern": "I unlock the page with the sample locked-notes password", "params": [], "doc": "Types lockedNotesPassword from the sample data into the lock screen and presses Unlock." },
