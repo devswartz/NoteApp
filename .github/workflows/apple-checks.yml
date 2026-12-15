@@ -8,8 +8,8 @@ name: Apple checks
 #     push and never on a TestFlight run: TestFlight is the fast dev loop (build + unit tests + upload).
 #   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
 #     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
-# The ref input is the native commit to test ('' = the caller's commit). Runs on the hosted xcode-27 label only (never
-# self-hosted); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
+# The ref input is the native commit to test ('' = the caller's commit). Runs on the self-hosted Mac (labels notivelo-mac,
+# xcode-26: buildmac2014-ui, Intel, Xcode 26.3, docs/ci/self-hosted-main.md); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
 # `needs:` (the other Apple job of the run waits for this one) and their run-level concurrency group.
 # BDD hook: the Apple scenarios of .github/workflows/bdd.yml go next to this job in each caller (`needs: [checks, bdd]`), not in here.
 on:
@@ -32,13 +32,15 @@ defaults:
     shell: bash
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / apple-release.yml / rust.yml
 
 jobs:
   checks:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
-    runs-on: xcode-27
-    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 150 # ~115 min on the hosted image; the 2014 Intel Mac may need more (watch the first runs)
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
@@ -50,8 +52,12 @@ jobs:
 
       - name: Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -67,7 +73,7 @@ jobs:
 
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       - name: iPad/iPhone simulator build
@@ -220,3 +226,7 @@ jobs:
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
           retention-days: 14
+      # Persistent Mac runner: no simulator stays booted after the job.
+      - name: Shut down the simulators
+        if: always()
+        run: xcrun simctl shutdown all || true

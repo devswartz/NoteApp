@@ -6,8 +6,8 @@ name: Mobile
 # that need a missing secret are skipped, never failed.
 #
 # iOS is RETIRED from releases (2026-12-08): the App Store now gets the native app (apps/apple on rewrite/native,
-# .github/workflows/apple-release.yml). The ios job here only compiles the old Capacitor shell for pull requests and
-# manual branch runs; it never archives, signs or uploads anything, so the old app can never reach TestFlight or the
+# .github/workflows/apple-release.yml). The ios job here only compiles the old Capacitor shell on manual runs
+# (workflow_dispatch only since the move to self-hosted runners, so pushes/PRs never queue on the Mac); it never archives, signs or uploads anything, so the old app can never reach TestFlight or the
 # App Store again (a Capacitor build with the release version would otherwise compete with the native build).
 on:
   workflow_dispatch:
@@ -44,6 +44,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   # Release builds are locked to https://app.notiveloapp.com (src/platform/serverUrl.ts); these two only
   # matter for an internal build with the hidden server switch.
   MOBILE_SERVER_URL: ${{ inputs.allow_server_switch && inputs.server_url || 'https://app.notiveloapp.com' }}
@@ -55,7 +57,9 @@ env:
 jobs:
   android:
     name: android (debug APK; signed release APK on tags)
-    runs-on: ubuntu-latest
+    # Self-hosted runner: never for pull requests from forks.
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     permissions:
       contents: write # attach Notivelo.apk to the tag's release
@@ -154,23 +158,28 @@ jobs:
   # Compile check of the retired Capacitor iOS shell (see the top). Never on tags: releases build Android only here.
   ios:
     name: ios (simulator build only; retired from releases)
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: macos-15
+    # Manual runs only: the one self-hosted Mac is kept for the native app (docs/ci/self-hosted-main.md).
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 45
     # The Capacitor iOS app is retired: no signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
     steps:
       - uses: actions/checkout@v4
 
+      # The runner's Xcode (XCODE_APP).
+      - name: Xcode
+        run: |
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      # Newest stable Xcode on the image (App Store uploads need the current SDK).
-      - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
 
       - run: npm ci --no-audit --no-fund
 

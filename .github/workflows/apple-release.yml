@@ -83,6 +83,8 @@ defaults:
     shell: bash
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / rust.yml on the native branch
   BUNDLE_ID: com.devswartz.notivelo
 
@@ -90,7 +92,7 @@ jobs:
   # The native source (rules in the header), resolved to ONE commit for `checks` and `build` alike.
   source:
     name: Native source
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
@@ -128,7 +130,7 @@ jobs:
           echo "native Apple source: $REF @ $sha" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The store-release gate: the slow Apple suites against that commit (docs/ci/test-policy.md). On a store release (submit) and on
-  # a manual run with run_ui_tests; skipped otherwise. Hosted xcode-27, no secrets.
+  # a manual run with run_ui_tests; skipped otherwise. Self-hosted Mac (xcode-26), no secrets.
   checks:
     needs: source
     if: inputs.submit || inputs.run_ui_tests
@@ -158,7 +160,7 @@ jobs:
       ${{ !cancelled() && needs.source.result == 'success' &&
           ((needs.checks.result == 'success' && needs.bdd.result == 'success') ||
            (needs.checks.result == 'skipped' && needs.bdd.result == 'skipped' && !inputs.submit && !inputs.run_ui_tests)) }}
-    runs-on: xcode-27
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 90
     outputs:
       version: ${{ steps.src.outputs.version }}
@@ -213,8 +215,17 @@ jobs:
 
       - name: Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
+
+      # The self-hosted Mac has no preinstalled node (the hosted image had one): the release scripts need it.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       # The built core package, keyed like apple-native.yml (a tag run can only read main's and its own caches).
       - name: Core cache key
@@ -237,7 +248,8 @@ jobs:
         if: steps.core.outputs.cache-hit != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-darwin
+          # x86_64 too: the runner is an Intel Mac, and the Mac app is universal (scripts/check-universal.sh).
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - name: Build the core
         if: steps.core.outputs.cache-hit != 'true'
         run: |
@@ -252,7 +264,7 @@ jobs:
 
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       - name: Build number
@@ -283,6 +295,8 @@ jobs:
           fi
           KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
           KEYCHAIN_PASSWORD="$(uuidgen)"
+          # Persistent self-hosted Mac (the GUI user's own keychains): remember the search list, put back by the cleanup step.
+          security list-keychains -d user | tr -d '" ' | grep -v '^$' > "$RUNNER_TEMP/keychains-before.txt"
           echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -360,7 +374,7 @@ jobs:
           trap 'rm -f "$KEY"' EXIT
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" -derivedDataPath "$RUNNER_TEMP/dd-ios" \
             "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE archive | tail -n 60
@@ -407,7 +421,7 @@ jobs:
           # provisioning profile", v1.5.71). The export below signs for real (cloud-managed Apple Distribution, Mac App Store
           # profile) and keeps these entitlements (aps-environment becomes production).
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
-            -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" -derivedDataPath "$RUNNER_TEMP/dd-mac" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE archive | tail -n 60
@@ -447,8 +461,12 @@ jobs:
       # This workflow never revokes or deletes certificates or profiles; it only reads the list (snapshot) and stops before
       # the archive when the reusable certificate is missing (above).
       - name: Remove the development certificate keychain
-        if: always() && env.DEV_KEYCHAIN != ''
-        run: security delete-keychain "$DEV_KEYCHAIN" || true
+        if: always()
+        run: |
+          # The user's keychain search list as before the job (the login keychain stays the default throughout).
+          if [ -s "$RUNNER_TEMP/keychains-before.txt" ]; then security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains-before.txt"); fi
+          if [ -n "${DEV_KEYCHAIN:-}" ]; then security delete-keychain "$DEV_KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/keychains-before.txt" "$RUNNER_TEMP/devcert.p12" "$RUNNER_TEMP"/AuthKey_*.p8
 
       - name: Recent App Store Connect builds
         if: always() && env.HAS_ASC == 'true'

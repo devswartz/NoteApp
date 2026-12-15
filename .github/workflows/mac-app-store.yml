@@ -27,6 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   # App version: the tag (tauri.mjs drops the "v"); manual runs keep package.json's.
   APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
   # CFBundleVersion: goes up with every run, like the iOS build number (mobile.yml).
@@ -36,7 +38,7 @@ env:
 jobs:
   mas:
     name: macOS App Store (universal .pkg)
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 60
     env:
       HAS_MAS: ${{ secrets.APPLE_MAS_APP_CERTIFICATE != '' && secrets.APPLE_MAS_INSTALLER_CERTIFICATE != '' && secrets.APPLE_MAS_PROVISION_PROFILE != '' && secrets.APPLE_TEAM_ID != '' }}
@@ -50,18 +52,22 @@ jobs:
       - uses: actions/checkout@v4
         if: env.HAS_MAS == 'true'
 
+      # The runner's Xcode (XCODE_APP, 26.3): App Store Connect requires a recent SDK.
+      - name: Xcode
+        if: env.HAS_MAS == 'true'
+        run: |
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
+
       - uses: actions/setup-node@v4
         if: env.HAS_MAS == 'true'
         with:
           node-version: 22
           cache: npm
-
-      # Newest stable Xcode on the image: App Store Connect requires a recent SDK.
-      - name: Xcode
-        if: env.HAS_MAS == 'true'
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
 
       - uses: dtolnay/rust-toolchain@stable
         if: env.HAS_MAS == 'true'
@@ -91,6 +97,8 @@ jobs:
         run: |
           KEYCHAIN="$RUNNER_TEMP/mas.keychain"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          # Persistent self-hosted Mac: remember the keychain search list; "Remove the keychain" puts it back.
+          security list-keychains -d user | tr -d '" ' | grep -v '^$' > "$RUNNER_TEMP/keychains-before.txt"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -194,12 +202,13 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          # altool looks for AuthKey_<id>.p8 in ~/.appstoreconnect/private_keys.
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          # altool reads AuthKey_<id>.p8 from API_PRIVATE_KEYS_DIR: a per-job folder, never the user's ~/.appstoreconnect.
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/asc-keys"
+          mkdir -p "$API_PRIVATE_KEYS_DIR"
+          KEY="$API_PRIVATE_KEYS_DIR/AuthKey_${ASC_KEY_ID}.p8"
+          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
           printf '%s' "$ASC_KEY_P8" > "$KEY"
           xcrun altool --upload-app -t macos -f "$PKG" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" --output-format normal
-          rm -f "$KEY"
 
       - name: Upload skipped
         if: env.HAS_MAS == 'true' && env.HAS_ASC != 'true' && env.UPLOAD == 'true'
@@ -207,4 +216,9 @@ jobs:
 
       - name: Remove the keychain
         if: always() && env.HAS_MAS == 'true'
-        run: security delete-keychain "$RUNNER_TEMP/mas.keychain" || true
+        run: |
+          if [ -s "$RUNNER_TEMP/keychains-before.txt" ]; then security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains-before.txt"); fi
+          security delete-keychain "$RUNNER_TEMP/mas.keychain" || true
+          # The profile copied into the user's Provisioning Profiles, and any key left behind.
+          rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/notivelo-mas.provisionprofile" "$RUNNER_TEMP/keychains-before.txt"
+          rm -rf "$RUNNER_TEMP/asc-keys" "$RUNNER_TEMP"/*.p12
