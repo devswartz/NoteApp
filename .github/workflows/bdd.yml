@@ -369,14 +369,16 @@ jobs:
           # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
           # that Xcode 26.3 has (as scripts/scroll-test.sh picks), else the next one.
           udid=""
-          for n in "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
+          # buildmac2014-ui (Xcode 26.3, iOS 26.3) has the iPad Air 11-inch (M4) but no (M3); the last entry is any iPad type.
+          for n in "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"                    "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPad")] | last | .name // empty')"; do
+            [ -n "$n" ] || continue
             udid="$(bash scripts/ci/apple-sim.sh create "$n" 2>/dev/null)" && { echo "iPad: $n"; break; }
           done
           [ -n "$udid" ] || { echo "::error::no iPad simulator could be created"; exit 1; }
           xcrun simctl shutdown all || true
-          xcrun simctl boot "$udid" || true          xcrun simctl shutdown all || true
           xcrun simctl boot "$udid" || true
-          for _ in $(seq 1 60); do
+          # A first boot on the Intel Mac takes about 26 min: wait up to 40.
+          for _ in $(seq 1 800); do
             state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
             [ "$state" = Booted ] && break
             sleep 3

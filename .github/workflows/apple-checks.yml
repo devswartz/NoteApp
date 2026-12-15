@@ -194,20 +194,21 @@ jobs:
       - name: iPad typing screenshots
         if: env.SHOTS == 'true'
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 45 # a first simulator boot on the Intel Mac takes about 26 min
         run: |
           # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
           # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
           xcrun simctl shutdown all || true
           # A per-run iPad (unique name nv-<run>-<attempt>-<n>), deleted in the last step.
           UDID=""
-          for t in "iPad Pro 11-inch (M5)" "iPad Pro 11-inch (M4)" "iPad Pro 13-inch (M4)" "iPad Air 11-inch (M3)"; do
+          for t in "iPad Pro 11-inch (M5)" "iPad Pro 11-inch (M4)" "iPad Pro 13-inch (M4)" "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)"                    "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPad")] | last | .name // empty')"; do
+            [ -n "$t" ] || continue
             UDID="$(bash scripts/ci/apple-sim.sh create "$t" 2>/dev/null)" && break
           done
           [ -n "$UDID" ] || { echo "::warning::no iPad simulator could be created"; exit 0; }
           xcrun simctl boot "$UDID" || true
           state=""
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 800); do
             state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
             [ "$state" = Booted ] && break
             sleep 3
