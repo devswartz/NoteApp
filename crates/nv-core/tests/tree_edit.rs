@@ -630,12 +630,12 @@ fn moving_a_notebook_to_another_workspace_dry_run_then_both_trees_follow() {
         .move_notebook_to_workspace("n1".into(), "w2".into(), true)
         .unwrap();
     assert_eq!(
-        s.take(),
-        [format!("POST {SERVER}/notebooks/n1/move-workspace")]
-    );
-    assert_eq!(
         s.last_body(),
         json!({ "workspaceId": "w2", "dryRun": true })
+    );
+    assert_eq!(
+        s.take(),
+        [format!("POST {SERVER}/notebooks/n1/move-workspace")]
     );
     assert!(plan.dry_run);
     assert_eq!(plan.removed_access, ["Bo"]);
