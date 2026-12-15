@@ -414,3 +414,67 @@ fn a_server_without_the_feed_gets_full_refetches() {
     }
     assert_eq!(task_titles(&core).len(), 2);
 }
+
+#[test]
+fn a_workspace_left_and_joined_again_keeps_its_tree() {
+    // The server rewrote a membership (2026-12-15, the core-authority cutover): the feed says
+    // the workspace was removed, then sends it and its content again. Its tree must stay
+    // readable (it vanished: forget_in drops the stored-tree mark, and the upserts don't set it),
+    // and there is nothing to tell.
+    let fake = Fake::new(true);
+    let dir = TempDir::new("rejoin");
+    let core = core(&fake, &dir);
+    core.sync_all().unwrap();
+    fake.take();
+    fake.entry("workspace", "w2", "w2", "remove", None);
+    fake.entry(
+        "workspace",
+        "w2",
+        "w2",
+        "upsert",
+        Some(ws("w2", "Work", "member", false)),
+    );
+    fake.entry(
+        "notebook",
+        "n2",
+        "w2",
+        "upsert",
+        Some(notebook("n2", "w2", "edit")),
+    );
+    fake.entry("section", "s2", "w2", "upsert", Some(section("s2", "n2")));
+    fake.entry("page", "p2", "w2", "upsert", Some(page("p2", "s2", "Two")));
+    fake.entry(
+        "task",
+        "t2",
+        "w2",
+        "upsert",
+        Some(task("t2", "w2", "Second")),
+    );
+    let s = core.sync_all().unwrap();
+    assert!(
+        s.forgotten_workspace_ids.is_empty(),
+        "{:?}",
+        s.forgotten_workspace_ids
+    );
+    assert_eq!(s.workspace_ids, ["w1", "w2"]);
+    assert!(core.take_removed_workspaces().is_empty());
+    assert!(
+        fake.take().contains(&"GET /tree".to_string()),
+        "one full fetch"
+    );
+    assert_eq!(
+        notebooks(&core),
+        [
+            ("n1".into(), GrantRole::Manage),
+            ("n2".into(), GrantRole::Edit)
+        ]
+    );
+    let tree = core.cached_account_tree().unwrap();
+    assert!(tree.pages.iter().any(|p| p.id == "p2"));
+    assert_eq!(task_titles(&core).len(), 2);
+
+    // Settled: the next sync only pulls the feed.
+    core.sync_all().unwrap();
+    let seen = fake.take();
+    assert!(!seen.contains(&"GET /tree".to_string()), "{seen:?}");
+}

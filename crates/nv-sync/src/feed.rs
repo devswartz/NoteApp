@@ -236,6 +236,7 @@ impl AccountReport {
 fn merge_account(into: &mut AccountApplied, a: AccountApplied) {
     merge(&mut into.applied, a.applied);
     into.workspaces_changed |= a.workspaces_changed;
+    into.needs_full_fetch |= a.needs_full_fetch;
     for w in a.forgotten {
         if !into.forgotten.contains(&w) {
             into.forgotten.push(w);
@@ -360,6 +361,33 @@ impl<S: FeedServer> FeedSync<S> {
                 }
                 Err(e) => return Err(e),
             }
+        }
+        if report.applied.needs_full_fetch {
+            // A workspace came (back) without a stored tree: fetch everything once. The cursor
+            // goes first, so a fetch that fails here is done again by the next pull.
+            self.store.reset_account_feed()?;
+            bootstrap(&mut report)?;
+            report.applied.needs_full_fetch = false;
+        }
+        // Left and joined again (a membership rewritten on the server): the workspace is still
+        // here, so it isn't forgotten and there is nothing to tell.
+        if !report.applied.forgotten.is_empty() {
+            let present: BTreeSet<String> = self
+                .store
+                .workspaces()?
+                .unwrap_or_default()
+                .into_iter()
+                .map(|w| w.id)
+                .collect();
+            let mut kept = Vec::new();
+            for w in std::mem::take(&mut report.applied.forgotten) {
+                if present.contains(&w) {
+                    self.store.dismiss_removed_workspace(&w)?;
+                } else {
+                    kept.push(w);
+                }
+            }
+            report.applied.forgotten = kept;
         }
         report.queued_pages = self.store.queued_pages()?;
         Ok(report)

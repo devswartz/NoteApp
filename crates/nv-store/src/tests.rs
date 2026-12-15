@@ -971,6 +971,7 @@ fn account_feed_applies_across_workspaces_and_keeps_queued_changes() {
         let a = s.apply_account_changes(&page).unwrap();
         assert_eq!(a.forgotten, ["w2"]);
         assert!(a.workspaces_changed);
+        assert!(a.needs_full_fetch, "w3 came with no stored tree");
         assert_eq!((a.applied.pending, a.applied.ignored), (1, 1));
         assert_eq!(
             s.task("t1").unwrap().map(|t| t.workspace_id),
