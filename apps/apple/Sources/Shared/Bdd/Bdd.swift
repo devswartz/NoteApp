@@ -370,7 +370,7 @@ final class BddProbe {
         let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));fr=\(clean(BddTrace.firstResponder));canUndo=\(PageHistory.shared.canUndo);"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

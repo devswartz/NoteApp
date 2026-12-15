@@ -1764,7 +1764,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// Cmd-Z and Shift-Cmd-Z on a hardware keyboard while the page (not a box) has the keyboard. They come before the
     /// system's own Undo and Redo (as the task title field's do), which would otherwise take the chord first.
+    private var notedCommands = false
     override var keyCommands: [UIKeyCommand]? {
+        if !notedCommands { notedCommands = true; BddTrace.note("pageCommands") }
         let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey))
         let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey))
         for c in [undo, redo] { c.wantsPriorityOverSystemBehavior = true }
@@ -1856,6 +1858,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             if let problem { self?.notify?(problem); return }
             if let last = ids.last { self?.selected = last; self?.applySelection() }
         }
+    }
+
+    /// Cmd-Z or Shift-Cmd-Z that no key command took (the page has the keyboard: after a picture moved with no box edited,
+    /// a tap on blank canvas): the page's one undo / redo all the same.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if let key = presses.first?.key, key.charactersIgnoringModifiers.lowercased() == "z",
+           key.modifierFlags.contains(.command), key.modifierFlags.isDisjoint(with: [.control, .alternate]) {
+            let redo = key.modifierFlags.contains(.shift)
+            BddTrace.note("pagePress:\(redo ? "redo" : "undo")")
+            if redo { EditorFocus.shared.redo() } else { EditorFocus.shared.undo() }
+            return
+        }
+        super.pressesBegan(presses, with: event)
     }
 
     @objc private func undoKey() {
