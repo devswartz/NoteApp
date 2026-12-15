@@ -59,6 +59,11 @@ export function summaryLines(plan: Plan, receipts: { file: string; receipt: Rece
       `Receipt ${file}: ${r.mode === 'dry_run' ? 'DRY RUN' : 'REAL'} ${r.finished_at}, plan ${r.plan_sha256.slice(0, 12)}${r.plan_sha256 === plan.plan_sha256 ? '' : ' (OTHER PLAN)'}` +
         `${r.on_conflict ? `, memberships on_conflict=${r.on_conflict}` : ''}`,
     );
+    if (r.filter) {
+      const names = new Map(plan.workspaces.map((w) => [w.id, w.name]));
+      out.push(`  FILTERED (--only/--exclude): ${r.filter.included.length} workspace(s) processed, ${r.filter.filtered_out.length} filtered out`);
+      for (const id of r.filter.filtered_out) out.push(`    filtered out: ${id} ${JSON.stringify(clean(names.get(id) ?? ''))}`);
+    }
     if (r.aborted) out.push(`  ABORTED: ${r.aborted}`);
     out.push(`  calls ${t.calls}, ok ${t.ok}, conflicts ${t.conflicts}, unknown_account ${t.unknown_account}, errors ${t.errors}, dry-run dependent ${t.dry_run_dependent}`);
     for (const [k, by] of Object.entries(t.per_kind)) out.push(`  ${k}: ${Object.entries(by).map(([o, n]) => `${o} ${n}`).join(', ')}`);
