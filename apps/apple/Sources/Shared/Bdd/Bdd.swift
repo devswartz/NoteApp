@@ -219,9 +219,6 @@ final class BddStore {
 
 // MARK: The model readout (`bdd-page-state`, docs/testing/bdd.md section 6)
 
-/// What the open page holds now, for the scenarios' counts, caret, scroll and save state. Read from the live page every
-/// quarter second while BDD mode is on.
-@Observable
 /// BDD only: what the page's undo path did lately (`trace=` in the page state a failed step prints).
 enum BddTrace {
     private(set) static var text = ""
@@ -231,6 +228,9 @@ enum BddTrace {
     }
 }
 
+/// What the open page holds now, for the scenarios' counts, caret, scroll and save state. Read from the live page every
+/// quarter second while BDD mode is on.
+@Observable
 final class BddProbe {
     static let shared = BddProbe()
     private(set) var value = "title=;boxes=0"
