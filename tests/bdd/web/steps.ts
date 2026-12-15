@@ -63,6 +63,11 @@ const inboxRow = (page: Page, text: string) => inbox(page).locator('.inbox-item'
 // Menus: role="menu" lists, and the Dropdown popovers (the page "⋯" menu: a .popover with menuitems, no menu role).
 const openMenu = (page: Page) => page.locator('[role="menu"]:visible, .popover:visible:has([role="menuitem"])').last();
 const menuItem = (page: Page, label: string) => openMenu(page).getByRole('menuitem', { name: new RegExp(`^\\s*${esc(label)}`) }).first();
+/** An entry of the main navigation by its label: the rail's views, the phone tab bar's tabs, or a suite module's row in the sidebar. */
+const navEntry = (page: Page, label: string) =>
+  page
+    .locator('.rail .rail-views .rail-btn:visible, .tabbar .tab:visible, .sidebar .sb-modules .sb-item:visible')
+    .filter({ has: page.locator('span', { hasText: exact(label) }) });
 const resizer = (page: Page, which: string) =>
   page.getByRole('separator', { name: which === 'sidebar' ? 'Resize sidebar' : which === 'pages panel' ? 'Resize pages panel' : which });
 
@@ -171,7 +176,50 @@ const RIBBON_NAMES: Record<string, RegExp> = {
   Image: /^Image$/,
 };
 
+
+// ── Tasks view ──
+const TASK_VIEWS: Record<string, string> = { 'My Tasks': 'my', Today: 'today', Upcoming: 'upcoming', 'All tasks': 'all', Team: 'team' };
+const TASK_GROUPS: Record<string, string> = { None: 'none', 'Due date': 'due', Assignee: 'assignee', Team: 'team', Page: 'note', 'Workspace & page': 'place', Priority: 'priority' };
+const taskGroup = (page: Page, title: string) => page.locator('section.task-group').filter({ has: page.locator('.group-title .group-label', { hasText: exact(title) }) }).first();
+const groupChevron = (page: Page, title: string) => taskGroup(page, title).locator('.group-title .group-chevron');
+
 export const steps: Record<string, StepFn> = {
+  // ── Tasks view ──
+  'tasks.open_grouped': async (w, view, group) => {
+    const v = TASK_VIEWS[view];
+    const g = TASK_GROUPS[group];
+    if (!v || !g) throw new Error(`unknown Tasks view "${view}" or group "${group}"`);
+    await w.page.goto(`/w/${state(w).fx.workspaceId}/tasks/${v}`);
+    await expect(w.page.locator('section.task-group').first()).toBeVisible({ timeout: 15_000 });
+    // Group by is a ribbon menu (it stays open while an option is picked).
+    await ribbon(w.page).getByRole('button', { name: 'Group by' }).click();
+    await w.page.getByRole('menuitem', { name: group, exact: true }).click();
+    await w.page.keyboard.press('Escape');
+    expect(g).toBeTruthy();
+  },
+  'tasks.click_group_heading': async (w, title) => {
+    await taskGroup(w.page, title).locator('.group-title .group-label').click();
+  },
+  'tasks.click_group_chevron': async (w, title) => {
+    await groupChevron(w.page, title).click();
+  },
+  'tasks.group_folded': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskGroup(w.page, title).locator('.task-row')).toHaveCount(0);
+  },
+  'tasks.group_open': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'true');
+  },
+  'tasks.group_shows': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toBeVisible();
+  },
+  'tasks.group_hides': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toHaveCount(0);
+  },
+  'tasks.group_count': async (w, title, n) => {
+    await expect(taskGroup(w.page, title).locator('.group-title .group-count')).toHaveText(String(n));
+  },
+
   // ── App ──
   'app.signed_in_sample': async (w) => {
     const { page, context } = w;
@@ -236,6 +284,16 @@ export const steps: Record<string, StepFn> = {
   },
   'nav.page_is_open': async (w, title) => {
     await expect(w.page.locator('.page-title')).toHaveValue(title, { timeout: 15_000 });
+  },
+  'nav.shows_entry': async (w, label) => {
+    await expect(navEntry(w.page, label).first()).toBeVisible({ timeout: 15_000 });
+  },
+  'nav.lacks_entry': async (w, label) => {
+    // Settled first: the navigation is up (its Notes entry), and the app has had /api/health's features (module entries
+    // appear only once they are known), so an entry that would come late can't pass this by not being there yet.
+    await expect(navEntry(w.page, 'Notes').first()).toBeVisible({ timeout: 15_000 });
+    await w.page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await expect(navEntry(w.page, label)).toHaveCount(0);
   },
 
   // ── Pages ──
@@ -613,6 +671,25 @@ export const steps: Record<string, StepFn> = {
   },
   'layout.width_as_noted': async (w, which) => {
     await expect.poll(() => resizerWidth(w.page, which)).toBe(w.noted[`width:${which}`] as number);
+  },
+
+  // ── Multi-page selection ──
+  'pages.select_add': async (w, title) => {
+    await pageRow(w.page, title).first().click({ modifiers: ['Control'] });
+  },
+  'pages.selected_count': async (w, n) => {
+    await expect(pagesPanel(w.page).locator('.page-row.is-multi')).toHaveCount(Number(n));
+  },
+  'pages.drag_selection': async (w, name) => {
+    const sel = pagesPanel(w.page).locator('.page-row.is-multi').first();
+    const from = (await sel.boundingBox())!;
+    await w.page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.page.mouse.down();
+    await w.page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+    // The sidebar grows a Favourites drop heading once a drag starts: measure the target only now.
+    const to = (await sectionRow(w.page, name).first().boundingBox())!;
+    await w.page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await w.page.mouse.up();
   },
 
   // ── Ink ──

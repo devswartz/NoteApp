@@ -9,7 +9,7 @@ import { TrashView } from './pages/TrashView.tsx';
 import { ActivityFeed } from './components/sharing/ActivityFeed.tsx';
 import { AccessRequestPage } from './pages/AccessRequestPage.tsx';
 import { ModuleHost } from './modules/ModuleHost.tsx';
-import { enabledModules } from './modules/registry.ts';
+import { routedModules } from './modules/registry.ts';
 import { detectPlatform } from './platform/index.ts';
 
 export interface AppRoute {
@@ -26,6 +26,7 @@ export const workspaceRoutes: AppRoute[] = [
   { path: 'trash', element: <TrashView /> }, // Editor & Notes
   { path: 'activity', element: <ActivityFeed /> }, // Collaboration
   { path: 'requests/:requestId', element: <AccessRequestPage /> }, // Collaboration: request access to a notebook
-  // Suite modules (flagged, web only): one lazy route each, e.g. files/* (src/modules).
-  ...enabledModules(detectPlatform()).map((m) => ({ path: `${m.id}/*`, element: <ModuleHost module={m} /> })),
+  // Suite modules (web only): one lazy route each, e.g. files/*. ModuleHost shows a module only where /api/health
+  // lists it (src/modules).
+  ...routedModules(detectPlatform()).map((m) => ({ path: `${m.id}/*`, element: <ModuleHost module={m} /> })),
 ];

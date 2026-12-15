@@ -1,0 +1,227 @@
+# Suite packages: how Notivelo installs `@suite/contracts` and the module packages
+
+Combined-app plan, Phase 1 (step N3b). The suite's packages are private, but this repo is public, so the packages are
+not on a registry and their tarballs are never committed. Each one is an `npm pack` tarball attached to a GitHub release
+of a private repo:
+
+| Package | Repo | Tag | Asset | State |
+|---|---|---|---|---|
+| `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
+| `@suite-app/files-web` 0.1.1 | devswartz/suite-files | `files-web-v0.1.1` | `suite-app-files-web-0.1.1.tgz` | Installed (sha256 `8b92df10…f751b9` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
+| `@suite-app/docs-web` 0.1.1 | devswartz/suite-docs | `docs-web-v0.1.1` | `suite-app-docs-web-0.1.1.tgz` | Installed (sha256 `0a4b07c2…3518` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
+| `@suite-app/sheets-web` 0.1.0 | devswartz/suite-sheets | `sheets-web-v0.1.0` | `suite-app-sheets-web-0.1.0.tgz` | Installed (sha256 `c5353820…315d` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
+| `@suite-app/slides-web` 0.1.0 | devswartz/suite-slides | `slides-web-v0.1.0` | `suite-app-slides-web-0.1.0.tgz` | Installed (sha256 `469537ea…da17` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+
+## How it works
+
+- `package.json` depends on each package as `file:vendor/suite/<asset>.tgz`. `package-lock.json` records the sha512
+  `integrity` of each tarball, so every install gets exactly the locked bytes.
+- `vendor/suite/sources.json` maps each asset name to its repo, tag and the **sha256** the suite published with the
+  release.
+- `vendor/suite/*.tgz` is git-ignored.
+- `scripts/fetch-suite-packages.mjs` runs before every `npm ci`:
+  - For each `file:vendor/suite/*.tgz` dependency that is missing, it downloads the asset through the GitHub API
+    (`GET /repos/{repo}/releases/tags/{tag}`, then the asset with `Accept: application/octet-stream`).
+  - It then checks every tarball against the pinned sha256 and against the lockfile integrity. Either mismatch stops
+    the build, and so does a tarball with no pinned sha256.
+  - **Missing token:** when a tarball has to be downloaded and no token is found, the step fails at once. It names the
+    asset and the secret, and on GitHub Actions it also adds an `::error` annotation. The failure never shows up later
+    as a confusing `npm ci` error. Until Devon adds the `SUITE_PACKAGES_TOKEN` secret, every CI job that installs
+    dependencies fails at this step.
+  - It does nothing while `package.json` has no such dependency.
+  - `--check` verifies only and never downloads.
+
+## The token
+
+Use a fine-grained personal access token with read-only access:
+
+- resource owner `devswartz`;
+- only the repositories `suite` and `files`;
+- permission **Contents: Read-only** (release assets need nothing more).
+
+Store it as the repo secret `SUITE_PACKAGES_TOKEN`. It expires: set a reminder to rotate it, because builds stop at
+the fetch step once it lapses.
+
+The script looks for the token in this order:
+
+1. the env var `SUITE_PACKAGES_TOKEN`;
+2. the file named by `SUITE_PACKAGES_TOKEN_FILE`;
+3. the BuildKit secret file `/run/secrets/suite_packages_token`.
+
+It never prints the token. When every tarball is already present it needs no token.
+
+## CI
+
+- Every job that runs `npm ci` first runs a "Suite packages" step with `SUITE_PACKAGES_TOKEN` from secrets.
+  - Workflows: ci, e2e, bdd (web and apple), desktop, mobile, mac-app-store, flow-ci and publish.
+  - The step is guarded by `[ -f scripts/fetch-suite-packages.mjs ]`, so a `web_ref` or `native_ref` that predates
+    the script still builds.
+- The reusable workflows (e2e, bdd, publish) declare the secret under `workflow_call`. Their callers (ci, release,
+  apple-release) pass it explicitly; `secrets: inherit` isn't used.
+- Docker (the `docker` job in ci.yml and publish.yml): the runner fetches the tarballs into the build context, and
+  the Dockerfile only verifies them. The image build gets no token at all.
+- Limits, once the dependency is added:
+  - pull requests from forks and Dependabot PRs don't get repo secrets, so their builds fail at the fetch step;
+  - Dependabot has its own secret store if that matters.
+
+## Docker builds outside CI
+
+The base stage of the Dockerfile copies `vendor/suite/` and the script and runs it with a BuildKit secret mount:
+
+```
+RUN --mount=type=secret,id=suite_packages_token,required=false node scripts/fetch-suite-packages.mjs
+```
+
+The secret exists only for that one step and is never written to a layer or the build cache. Only the tarballs are,
+and the image contains their code anyway. So either:
+
+- fetch first and build as usual (`node scripts/fetch-suite-packages.mjs`, then `docker build .`), or
+- let the build fetch: `SUITE_PACKAGES_TOKEN=… docker build --secret id=suite_packages_token,env=SUITE_PACKAGES_TOKEN .`
+
+Never pass the token as a `--build-arg`, because build args end up in the image history.
+
+## Local development
+
+```
+SUITE_PACKAGES_TOKEN="$(gh auth token)" node scripts/fetch-suite-packages.mjs && npm ci
+```
+
+Any token that can read the two repos works, including your own `gh` login.
+
+## Adding or bumping a package
+
+1. Add the asset to `vendor/suite/sources.json`: repo, tag and the published sha256.
+2. Set the dependency in `package.json`, e.g. `"@suite/contracts": "file:vendor/suite/suite-contracts-0.1.0.tgz"`.
+3. Run `node scripts/fetch-suite-packages.mjs`. It downloads the tarball and warns that it isn't locked yet.
+4. Run `npm install`, then commit `package.json`, `package-lock.json` and `sources.json`. Never commit the tarball. CI
+   refuses a dependency that isn't locked.
+
+## The swap
+
+**`@suite/contracts`: done.**
+
+- It is a regular dependency (`file:vendor/suite/suite-contracts-0.1.0.tgz`). The package ships compiled `dist/` with
+  `.d.ts` files.
+- `src/modules/contract.ts` and the interim types copy are gone.
+- The host imports the contract with `import type` only. It needs none of the run-time helpers, so the contract adds
+  no bytes to the bundle. A test in `tests/x-prefix.test.ts` enforces this.
+- Its `@types/react` peer is 19.3.3, which matches N4.
+
+**`@suite-app/files-web`: done (N3c).**
+
+- `src/modules/registry.ts` loads it with `load: () => import('@suite-app/files-web')` (wrapped in `lazy()`), the only
+  reference to it, so it is a chunk of its own that loads when Files opens. `src/modules/stub/` is gone. A test in
+  `tests/x-prefix.test.ts` refuses any static import of it.
+- The package ships no types, so `src/modules/suite-app-files-web.d.ts` declares them (default `Routes`, `manifest`).
+- Peer deps: react, react-dom and yjs are all here. `vite.config.ts` dedupes them, so the module shares Notivelo's
+  copies.
+- `id`, `title` and `apiBase` are literals that match the package's `manifest`. A static
+  `import { manifest } from '@suite-app/files-web'` would pull the whole module into the shell's main chunk.
+  Alternatively, the package could add a tiny `./manifest` export.
+
+## Turning a module on: `SUITE_MODULES`
+
+A module shows in the web app only where the server says its back end is there. The server lists `module:<id>` in
+`/api/health`'s `features` for each id in **`SUITE_MODULES`** (comma-separated; unset = none). The web app reads the
+features once per session (`src/store/unified.ts`) and then:
+
+- shows the module in the sidebar, under the view's panel, in every view (and in the phone drawer): one row each, the
+  sidebar's own nav row (`.sb-item`, 16px lucide icon, the same hover and selected states as Today / My Tasks;
+  `src/modules/ModuleNav.tsx`);
+- mounts it at `/w/:wsId/<id>/*` (`src/modules/ModuleHost.tsx`). Without the feature that route goes back to the
+  workspace, and nothing calls `/x/<id>/*`;
+- in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
+
+Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
+
+| Server | Setting | Result |
+|---|---|---|
+| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the sidebar |
+| Once each BFF is routed | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
+| Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
+
+Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
+restart picks it up; browsers that are open pick it up on their next sign-in or reload.
+
+### Adding a module
+
+Docs, Sheets and Slides were added this way. A new module needs a `src/modules/registry.ts` entry (sidebar label, lucide icon) and back end at same-origin `/x/<id>`. An entry without `load` is off: no sidebar row
+and no route, whatever `SUITE_MODULES` says. When a package is released:
+
+1. Pin it like Files: the tarball's entry (repo, tag, sha256) in `vendor/suite/sources.json`, the `file:vendor/suite/…`
+   dependency in `package.json`, its `package-lock.json` entry (sha512 integrity), its licence in
+   `scripts/licence-policy.json` if the check needs it, and a `.d.ts` beside `suite-app-files-web.d.ts` if it ships none.
+2. Give its registry entry `load: () => import('@suite-app/<id>-web')`.
+3. Add `<id>` to `SUITE_MODULES` on the server whose origin routes `/x/<id>/*` to its BFF.
+
+**Loading.** Each module is a lazy chunk (`import()` in the registry; a unit test fails on any static import), so the
+main bundle doesn't grow with them, and the service worker leaves their files out of its precache
+(`src/sw/precache.ts`): Slides alone is about 13 MB (10 MB of it fonts, its own chunk). A module downloads the first
+time it is opened, then comes from the HTTP cache (hashed names). So it doesn't open offline before it has been
+opened online once.
+
+The old per-device `files` flag (`VITE_FLAG_FILES`, `localStorage noteapp.flags.files`) is gone: the server decides.
+
+## `@suite-app/files-web` against the contract (N3c findings, 0.1.0; rechecked for 0.1.1)
+
+Things in the package that don't match `@suite/contracts` 0.1.0 or `session-verify.md`, for the Suite side:
+
+1. **No type declarations.** The tarball has `index.js` only; Notivelo declares the types itself. Please ship
+   `index.d.ts` (default export `ComponentType<ModuleProps>`, `manifest: ModuleManifest`).
+2. **CSRF token source.** The module doesn't read `__Host-nv_csrf` from `document.cookie` as
+   `session-verify.md` (CSRF, point 3) says. It calls `GET <apiBase>/auth/session` and sends its `csrfToken` as
+   `x-csrf-token` on writes. So the Files BFF must answer `/x/files/auth/session` with
+   `{ "csrfToken": <the __Host-nv_csrf value> }`, or every write fails the double-submit. It also doesn't retry once
+   after `GET /api/me` on 403 `csrf_token`. Check this on staging before turning Files on.
+3. **Routing ignores `basePath`, `path` and `navigate`.** The module keeps its place in the URL hash
+   (`/w/:wsId/files#/folder/<id>`) with `history.pushState`. It works under the host, but `ModuleProps.path` is always
+   `/` and copied links are `…/files#/folder/<id>`.
+4. **`notify` is used only as the fallback for a lost session;** the module shows its own toasts for everything else.
+5. **A server-side current workspace.** On mount it `POST`s `/api/session/workspace` when the BFF session's org isn't
+   `workspaceId`, besides sending `x-workspace-id` on each `/api/v1/` call. Two tabs on different workspaces may flip
+   that BFF state back and forth.
+6. **`manifest.icon` is `'folder'`;** the host draws lucide's `FolderOpen` like the other sidebar rows.
+7. **Its own `.suite-module[data-module="files"]` wrapper** inside the host's identical one, and a `<style>` it adds to
+   `<head>` on first mount and never removes. The rules are scoped to `.suite-module` and use `--ds-*` tokens that
+   Notivelo doesn't define (they fall back to the package's defaults), so Files won't follow Notivelo's theme yet.
+8. **PDF preview vs Notivelo's CSP.** The pdf.js worker is inlined as a `data:text/javascript` URL. Notivelo's CSP has
+   `worker-src 'self'` and `script-src 'self'`, which block it, so PDF previews in Files will probably fail on
+   Notivelo's origin. Either the package ships the worker as a separate file, or the CSP gets loosened (not done here).
+   **0.1.1:** the worker is now a separate chunk (`pdf.worker.min-*.js`, loaded by `import()`), which Vite serves from
+   Notivelo's own origin, so `'self'` should allow it. Still to confirm on staging with a PDF.
+
+**0.1.1, signed in but no workspace.** The BFF answers 403 `{ "code": "no_workspace", "user": {…} }` for a valid session
+that has no workspace; the module shows its own "No workspace yet" state. It treats only a 401 as signed out (then it
+calls the host's `onSessionExpired`); any other 403 or 404 is its "This workspace is not available in Files." The host
+never turns a module's 403 into a sign-out: the only path to Notivelo's sign-out is `onSessionExpired`, which asks
+`GET /api/me` first.
+
+The Tauri and Capacitor builds install the packages too, even though the shells hide modules (plan A-N8). That is why
+desktop, mobile and mac-app-store also fetch them.
+
+## What the host passes a module (`ModuleProps`, `@suite/contracts` 0.1.0)
+
+| Prop | Notivelo passes |
+|---|---|
+| `workspaceId` | The workspace's core org id. Workspaces without one show "not available in this workspace yet" and mount nothing |
+| `user` | `{ id, name, email }` of the signed-in user. `id` is Notivelo's user id; the core `sub` is in the verify answer (open question below) |
+| `navigate(to)` | The host router's navigate, for absolute in-app paths |
+| `notify(message, tone?)` | The host toast; `error` and `info` map onto it directly |
+| `apiBase` | `SuiteModule.apiBase` (`/x/files`) |
+| `basePath` | `/w/<wsId>/<id>` |
+| `path` | The path below `basePath` (`/`, `/doc/1`) |
+| `onSessionExpired()` | One `GET /api/me` (deduplicated). Our API client refreshes the session or runs the host's sign-out. A live session also gets a fresh CSRF cookie |
+
+Open question for the Suite side: the contract says `SessionUser.id` is the core subject in the combined app. The
+web client doesn't know the core `sub` today; only the server does (and the session-verify answer gives it to BFFs).
+For now `user.id` is Notivelo's id, so modules should key users on what their BFF gets from verify (`sub`), not on
+`user.id`. We can add the core sub to `/api/me` if modules need it in the browser.
+
+## Docs 0.1.1, Sheets and Slides 0.1.0 (first look)
+
+- None ships a `.d.ts`; `src/modules/suite-app-{docs,sheets,slides}-web.d.ts` stand in.
+- Docs and Slides ship `web.css` but neither export it nor import it from `index.js` (which injects its own `<style>`),
+  so the host does not load it. If it is needed, export it and import it from `index.js`.
+- Slides is 18 MB packed: `index.js` 2.3 MB, `fonts-*.js` 10 MB (loaded by `import()`), `fontkit` 0.8 MB, and the
+  source maps (17 MB, not served: the host build makes its own). Fine as a lazy chunk; a smaller font set would help.
+- Sheets starts a worker with `new Worker(new URL(..., import.meta.url))`, which Vite bundles as its own chunk.

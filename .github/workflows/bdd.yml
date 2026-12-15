@@ -41,6 +41,9 @@ on:
         default: ''
         description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
   workflow_call:
+    secrets:
+      SUITE_PACKAGES_TOKEN:
+        required: false # docs/combined-app/suite-packages.md
     inputs:
       platforms:
         type: string
@@ -113,6 +116,11 @@ jobs:
           cache: npm
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci
 
       # main has its own driver (tests/bdd/web/steps.ts, runtime.ts) and playwright.bdd.config.ts; a web_ref without
@@ -336,6 +344,11 @@ jobs:
       # documents (BDDFixtures/, apps/apple/scripts/bdd-fixtures.ts; only this job fills it, other builds bundle the empty folder).
       - name: Generate the scenarios (mac + ipad)
         run: node .bdd/scripts/bdd/gen.mjs --platform apple --out apps/apple/BddTests/Generated --features .bdd/features --tags "$BDD_TAGS"
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - name: Sample data for BDD mode
         run: |
           npm ci --ignore-scripts --no-audit --no-fund

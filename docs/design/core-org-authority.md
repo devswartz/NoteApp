@@ -127,7 +127,7 @@ Run in the app container (same env as the server):
 | `sweep` | one delta sweep now (shadow/core) |
 | `snapshot [--replace]` | copy `workspace_members` to `workspace_members_pre_core` (refuses to overwrite without `--replace`) |
 | `rebuild-check` | rebuild from the cache in a transaction, diff with the snapshot (counts: same, roleDiff, onlyInSnapshot, onlyInRebuild, unmappedWorkspaces, unlinkedUsers, differing workspace ids) |
-| `rebuild --apply` | truncate and rebuild `workspace_members` of every mapped workspace (a cache rebuild: grants, teams, shares untouched) |
+| `rebuild --apply` | bring `workspace_members` of every mapped workspace in line with the rebuild, as a diff (rows the same stay; only real joins, leaves and role changes reach the change feed; a cache rebuild: grants, teams, shares untouched). Before 2026-12-15 this deleted and re-inserted every row, which told each member's native apps they had left and joined again (see migration 043) |
 | `restore-snapshot --yes` | `workspace_members` := the snapshot (drill) |
 
 Order at N3: `shadow` running with 0 unexplained mismatches → `sweep` → `snapshot` → `rebuild-check` (expect only

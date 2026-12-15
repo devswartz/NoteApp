@@ -4,8 +4,8 @@
 // dropdown, workspaces are managed in Settings → Workspaces); the old workspace
 // switcher stays only for servers without them (unified !== true).
 // Each view button reopens the last place visited in that view (navState.ts).
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, FolderOpen, Building2, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Activity, BookOpen, Building2, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
 import { useUnified } from '../../store/unified.ts';
 import { post } from '../../api.ts';
 import { errorToast, loadWorkspaces, signOut, ui, useStore } from '../../store.ts';
@@ -15,8 +15,6 @@ import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, MOD } from '../ui
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { workspaceDialog } from './dialogs.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
-import { detectPlatform } from '../../platform/index.ts';
-import { enabledModules } from '../../modules/registry.ts';
 import { viewTarget } from './navState.ts';
 import type { RailView } from './sidebarState.ts';
 
@@ -25,13 +23,10 @@ const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
 ];
 
-const MODULES = enabledModules(detectPlatform());
-
 export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
   const navigate = useNavigate();
   const open = useStore((s) => s.sidebarOpen);
   const unified = useUnified((s) => s.unified);
-  const { pathname } = useLocation();
   return (
     <nav className="rail" aria-label="Views" onKeyDown={railKeys}>
       <div className="rail-views">
@@ -51,15 +46,6 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
             <span className="rail-label">{label}</span>
           </button>
         ))}
-        {MODULES.map((m) => {
-          const active = pathname.startsWith(`/w/${wsId}/${m.id}`);
-          return (
-            <button key={m.id} type="button" className={`rail-btn ${active ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} data-view={m.id} onClick={() => navigate(`/w/${wsId}/${m.id}`)}>
-              <FolderOpen size={20} />
-              <span className="rail-label">{m.title}</span>
-            </button>
-          );
-        })}
       </div>
       <div className="rail-foot">
         <button

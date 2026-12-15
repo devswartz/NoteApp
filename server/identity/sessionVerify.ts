@@ -85,7 +85,17 @@ export interface ActiveSession {
    * The user's workspaces that have a core org (Phase 1: core org ids only). `id` = `org_id`, always a core org UUID:
    * the id a suite module gets as ModuleProps.workspaceId. Workspaces without a core org are left out.
    */
-  workspaces: { id: string; org_id: string; workspace_id: string; name: string; role: string }[];
+  workspaces: {
+    id: string;
+    org_id: string;
+    workspace_id: string;
+    name: string;
+    role: string;
+    /** The org's kind as the core reported it (stored in org_workspaces.kind). 'team' when none is stored. */
+    kind: 'personal' | 'team';
+    /** 'closing' while the org is closing or closed (read-only for everyone); else 'active'. From the local org cache. */
+    status: 'active' | 'closing';
+  }[];
   /**
    * The org of the user's default workspace in Notivelo (where new notebooks and tasks land), when it has one; else
    * null. Notivelo keeps no server-side "current" workspace (that is the /w/:wsId of the page): a BFF takes the
@@ -111,13 +121,22 @@ export async function verifySession(session: unknown, csrf?: unknown): Promise<A
   const { workspaces, defaultOrg } = await withSystemScope('session verify', async (db) => {
     const rows = await workspaceRepo.myWorkspaceRows(db, s.user_id);
     const def = await workspaceRepo.defaultWorkspaceOf(db, s.user_id);
-    const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, rows.map((w) => w.id))).map((m) => [m.workspace_id, m.org_id]));
+    const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, rows.map((w) => w.id))).map((m) => [m.workspace_id, m]));
     const out: ActiveSession['workspaces'] = [];
     for (const w of rows) {
-      const org = maps.get(w.id);
-      if (org) out.push({ id: org, org_id: org, workspace_id: w.id, name: w.name, role: w.role });
+      const m = maps.get(w.id);
+      if (!m) continue;
+      out.push({
+        id: m.org_id,
+        org_id: m.org_id,
+        workspace_id: w.id,
+        name: w.name,
+        role: w.role,
+        kind: m.kind === 'personal' ? 'personal' : 'team',
+        status: m.org_status === 'closing' || m.org_status === 'closed' ? 'closing' : 'active',
+      });
     }
-    return { workspaces: out, defaultOrg: (def && maps.get(def)) || null };
+    return { workspaces: out, defaultOrg: (def && maps.get(def)?.org_id) || null };
   });
   return {
     active: true,

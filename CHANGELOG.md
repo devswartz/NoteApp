@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.95
+### Changed
+- Combined app: Files, Docs, Sheets and Slides can show in the sidebar as modules, only where the server enables them (SUITE_MODULES; off in production, so nothing changes there). The service worker no longer precaches their files (#341).
+
+## v1.5.94
+### Fixed
+- Native apps: notebooks vanished from every workspace (tasks stayed) after the server's switch to core membership authority on 2026-12-15. The switch rewrote each membership, and the change feed told the apps their members had left and joined again; the apps then dropped the workspace's notebooks. The feed no longer sends a "left" for a workspace you are still in, the rebuild only changes what differs, and every app fetches everything once after this update (migration 043), which brings the notebooks back (#342).
+
+### Changed
+- Combined app: session verify now says, for each workspace, whether it is personal or team and whether it is active or closing (#343).
+
 ## v1.5.93
 
 ### Changed

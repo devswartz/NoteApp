@@ -18,7 +18,7 @@ import { NotebookGroups } from './NotebookGroups.tsx';
 import { Dropdown, IconButton, MenuItem, MenuLabel, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta, Tree } from '../../../shared/types.ts';
 import { sidebar, useSidebar, type PageSort } from './sidebarState.ts';
-import { byPos, dragProps, dropClass, dropProps, moveNotebook, movePage, useDnd } from './treeDnd.ts';
+import { byPos, dragProps, dropClass, dropPages, dropProps, moveNotebook, useDnd } from './treeDnd.ts';
 import { promptDialog } from './dialogs.tsx';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { SharedWithMe } from '../sharing/SharedWithMe.tsx';
@@ -297,7 +297,7 @@ export function PagesPanel({ sectionId, ...p }: NodeProps & { sectionId: string 
         onKeyDown={treeKeys}
         {...(section && p.canEdit ? dropProps('section', `pages-${section.id}`, () => {
           const drag = useDnd.getState().drag;
-          if (drag?.kind === 'page' || drag?.kind === 'favorite') void movePage(drag.id, section.id, null, 'inside');
+          if (drag?.kind === 'page' || drag?.kind === 'favorite') void dropPages(drag, section.id, null, 'inside');
         }) : {})}
       >
         <div role="tree" aria-label="Pages">
