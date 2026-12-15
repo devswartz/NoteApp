@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- Switching back to a workspace reopens it where you were: its view (Notes or Tasks) and its page, falling back to the page's section, then its notebook, per user on this device. Spec in docs/design/remember-page-per-workspace.md.
+
 ## v1.5.97
 ### Fixed
 - Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).

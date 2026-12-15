@@ -5,6 +5,7 @@ import { useStore } from '../../store.ts';
 import { unifiedFlatTree, workspaceOfNotebook, workspaceOfPage, workspaceOfSection } from '../../store/unified.ts';
 import { useSidebar, type RailView } from './sidebarState.ts';
 import { byPos } from './treePosition.ts';
+import { resolveNotes, wsKey, type Existence } from './wsMemory.ts';
 import { childSections, resolveSelection, VIEW_HOME, type NotesSelection } from './navRules.ts';
 
 export * from './navRules.ts';
@@ -20,11 +21,20 @@ export function viewTarget(wsId: string, view: RailView): string {
   const mine = own && own.startsWith(`/w/${wsId}/`) ? own : undefined;
   const any = s.lastAny?.[view];
   const home = `/w/${wsId}/${VIEW_HOME[view]}`;
+  const mem = s.wsMem?.[wsKey(useStore.getState().user?.id, wsId)];
   if (view !== 'notes') {
+    // This workspace's own last Tasks view wins (switching away and back reopens it).
+    const ownTasks = mem?.tasks;
+    if (ownTasks && ownTasks.startsWith(`/w/${wsId}/tasks/`)) return ownTasks;
     // Task views list every workspace's tasks: the last view opens under this workspace.
     const last = mine ?? (any ? any.replace(/^\/w\/[^/]+\//, `/w/${wsId}/`) : undefined);
     return last && /^\/w\/[^/]+\/tasks\//.test(last) ? last : home;
   }
+  // This workspace's remembered place: the page, else its section, else its notebook (never an error).
+  const found = resolveNotes(mem, wsId, existence());
+  if (found?.kind === 'path' && !isOverview(found.path)) return found.path;
+  if (found?.kind === 'section') return sectionTarget(wsId, found.id);
+  if (found?.kind === 'notebook') return notebookTarget(wsId, found.id);
   const last = [mine, any].find((p) => !!p && notesPlaceExists(p));
   if (last && !isOverview(last)) return last;
   const page = lastPagePath(wsId);
@@ -48,6 +58,15 @@ function notesPlaceExists(path: string): boolean {
   const nb = q.get('nb');
   if (nb) return flat.some((t) => t.notebooks.some((x) => x.id === nb));
   return true;
+}
+
+function existence(): Existence {
+  const flat = [useStore.getState().tree, unifiedFlatTree()];
+  return {
+    page: (id) => flat.some((t) => t.pages.some((p) => p.id === id)),
+    section: (id) => flat.some((t) => t.sections.some((x) => x.id === id)),
+    notebook: (id) => flat.some((t) => t.notebooks.some((x) => x.id === id)),
+  };
 }
 
 /** The page most recently open on this device that's still there, as a path. */
