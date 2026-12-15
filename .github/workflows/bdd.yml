@@ -40,6 +40,11 @@ on:
         type: string
         default: ''
         description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
+      runner:
+        type: choice
+        options: [self, hosted]
+        default: self
+        description: "Where the Apple job runs: self = the dedicated test Mac (self-hosted, free), hosted = GitHub's xcode-27 (manual fallback, billed minutes)"
   workflow_call:
     inputs:
       platforms:
@@ -60,6 +65,9 @@ on:
       features_ref:
         type: string
         default: ''
+      runner:
+        type: string
+        default: hosted # releases keep the hosted runner; apple-bdd.yml passes 'self'
 
 permissions:
   contents: read
@@ -281,14 +289,17 @@ jobs:
   apple:
     name: apple (mac + ipad)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
-    runs-on: xcode-27
+    # runner=self: the dedicated test Mac (docs/ci/mac-runner.md); anything else: the hosted xcode-27 label.
+    runs-on: ${{ inputs.runner == 'self' && fromJSON('["self-hosted","macOS","notivelo-mac"]') || 'xcode-27' }}
     timeout-minutes: 100
+    # Self-hosted runs share ONE group (there is one Mac), so runs queue and never overlap (a newer waiting run replaces an
+    # older waiting one; the running one is never cancelled). Hosted runs: one per ref.
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
     # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
     # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
     # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
     concurrency:
-      group: apple-bdd-${{ inputs.native_ref || github.ref }}
+      group: ${{ inputs.runner == 'self' && 'apple-bdd-self-hosted-mac' || format('apple-bdd-{0}', inputs.native_ref || github.ref) }}
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -312,7 +323,10 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Select the newest Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          # Self-hosted: no sudo; the Mac's Xcode was selected once (docs/ci/mac-runner.md), here it is only reported.
+          if [ "${{ inputs.runner }}" != self ]; then
+            sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          fi
           xcodebuild -version
       - uses: actions/setup-node@v4
         with:
@@ -351,7 +365,7 @@ jobs:
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
@@ -446,6 +460,12 @@ jobs:
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
           rm -f "$BDD_OUT/mac-build-failed"
+      # A self-hosted Mac keeps its disk between runs: drop this run's DerivedData and stop the simulators.
+      - name: Clean up the Mac
+        if: ${{ always() && inputs.runner == 'self' }}
+        run: |
+          xcrun simctl shutdown all || true
+          rm -rf "$DD-ios" "$DD-mac"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
