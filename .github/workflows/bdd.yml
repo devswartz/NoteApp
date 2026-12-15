@@ -43,6 +43,11 @@ on:
         type: string
         default: ''
         description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
+      apple_targets:
+        type: choice
+        options: [both, mac, ipad]
+        default: both
+        description: 'With the apple platform: run both targets, or only the Mac or only the iPad (build and scenarios)'
   workflow_call:
     inputs:
       platforms:
@@ -80,6 +85,8 @@ env:
   NATIVE_REF: ${{ inputs.native_ref || github.sha }}
   FEATURES_REF: ${{ inputs.features_ref || inputs.native_ref || github.sha }}
   UI_SUITES: ${{ inputs.ui_suites && 'true' || 'false' }}
+  # Apple job only: both (default), mac or ipad. Empty on any other event (workflow_call has no such input) = both.
+  APPLE_TARGETS: ${{ inputs.apple_targets || 'both' }}
   BDD_OUT: ${{ github.workspace }}/bdd-out
   NV_XCODE_VERSION: '26.3'
   # The same toolchain and generators as windows.yml, android-native.yml and rust.yml.
@@ -374,6 +381,7 @@ jobs:
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
       - name: iPad simulator
+        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
         id: ipad
         run: |
           # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
@@ -397,6 +405,7 @@ jobs:
           xcrun simctl ui "$udid" appearance light || true
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: iPad build (app + BDD tests)
+        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
         working-directory: apps/apple
         run: |
           # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
@@ -414,6 +423,7 @@ jobs:
                  fi; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
       - name: iPad scenarios
+        if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
         timeout-minutes: 90
         working-directory: apps/apple
         run: |
@@ -434,7 +444,7 @@ jobs:
           [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
           node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/ipad.xcresult" --out "$BDD_OUT/ipad/junit.xml"
       - name: Note an iPad setup failure
-        if: failure()
+        if: ${{ failure() && env.APPLE_TARGETS != 'mac' }}
         run: |
           bash .bdd/scripts/bdd/ci-setup-failed.sh ipad || true
           xcrun simctl shutdown all || true
@@ -442,7 +452,7 @@ jobs:
       # Mac: the same scenarios against NotiveloMac. The test runner needs the runner's permission for UI automation; without
       # it xcodebuild says "not authorized for UI automation" and the Mac column reports setup failed (never app failures).
       - name: Mac build (app + BDD tests)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.APPLE_TARGETS != 'ipad' }}
         working-directory: apps/apple
         run: |
           xcrun simctl shutdown all || true
@@ -452,7 +462,7 @@ jobs:
                  echo "the Mac BDD build failed (see the apple job log)" > "$BDD_OUT/mac-build-failed"; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
       - name: Mac scenarios
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.APPLE_TARGETS != 'ipad' }}
         timeout-minutes: 90
         working-directory: apps/apple
         run: |
@@ -473,7 +483,7 @@ jobs:
           [ -d "$BDD_OUT/mac.xcresult" ] || { echo "::error::no Mac result bundle"; exit 1; }
           node "$GITHUB_WORKSPACE/.bdd/scripts/bdd/xcresult-junit.mjs" "$BDD_OUT/mac.xcresult" --out "$BDD_OUT/mac/junit.xml"
       - name: Note a Mac setup failure
-        if: failure()
+        if: ${{ failure() && env.APPLE_TARGETS != 'ipad' }}
         run: bash .bdd/scripts/bdd/ci-setup-failed.sh mac || true
       - name: Logs
         if: always()
