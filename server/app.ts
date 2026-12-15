@@ -33,6 +33,12 @@ import { mcpRoutes } from './mcp/index.ts';
 import { publicPageRoutes } from './publicPage.ts';
 import { oidcCallbackRoutes } from './identity/routes.ts';
 
+/**
+ * Page loads that get index.html. /x/<app>/* belongs to the per-app backends (the tunnel routes it by path;
+ * combined-app plan N1), so if one reaches this server it must 404, never come back as the SPA shell.
+ */
+export const SPA_FALLBACK = /^(?!\/api\/|\/uploads\/|\/collab\/|\/s\/|\/mcp(\/|$)|\/x(\/|$)).*/;
+
 export function createServer(opts: { serveWeb?: boolean } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -69,7 +75,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
     // Hashed assets can be cached forever; index.html and sw.js must revalidate.
     app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }));
     app.use(express.static(dist, { index: false, maxAge: 0 }));
-    app.get(/^(?!\/api\/|\/uploads\/|\/collab\/|\/s\/|\/mcp(\/|$)).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+    app.get(SPA_FALLBACK, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }
 
   const server = http.createServer(app);
