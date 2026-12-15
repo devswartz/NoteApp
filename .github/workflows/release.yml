@@ -56,7 +56,7 @@ jobs:
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.v.outputs.sha }}
@@ -168,7 +168,7 @@ jobs:
   promote:
     name: promote image
     needs: [plan, e2e, bdd]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 25
     permissions:
       contents: read
@@ -176,6 +176,12 @@ jobs:
       actions: read
     steps:
       # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
+      # Self-hosted runner: registry logins (setup-crane's own too) go to a per-job config wiped with RUNNER_TEMP, never ~/.docker.
+      - name: Per-job registry config
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
       - uses: imjasonh/setup-crane@v0.4
 
       - name: Log in to GHCR
@@ -222,7 +228,7 @@ jobs:
   tag:
     name: tag and release
     needs: [plan, promote]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     permissions:
       contents: write
@@ -273,7 +279,7 @@ jobs:
     name: start builds
     needs: [plan, tag]
     if: needs.plan.outputs.any_apps == 'true'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     permissions:
       actions: write
@@ -331,7 +337,7 @@ jobs:
   verify:
     name: verify prod
     needs: [plan, promote]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 25
     steps:
       - name: Wait for prod to run ${{ needs.plan.outputs.short }}
@@ -355,7 +361,7 @@ jobs:
     name: hand over to Release results
     needs: [plan, promote, tag, apps]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     permissions:
       actions: write

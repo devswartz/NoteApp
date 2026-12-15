@@ -27,7 +27,7 @@ jobs:
   # Four shards (two workers each) keep the slowest one near `check`'s length.
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shards finish: a failure in one shouldn't hide the others'
@@ -45,10 +45,30 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      # 'playwright install --with-deps' hung for 20 minutes several times on the Ubuntu apt
-      # mirror. GitHub's Ubuntu runners already ship Chrome and the libraries it needs, so only
-      # the browser is downloaded (from Playwright's CDN, cached per version). The system packages
-      # are installed only if Chromium then fails to launch, and every download is time-limited.
+      # Persistent self-hosted runner: shards and other jobs share the host, so the test servers get free ports
+      # (a base port with the next three free too: playwright.config.ts uses PORT..PORT+3), never fixed ones.
+      - name: Free test ports
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import random, socket
+          def free(p):
+              try:
+                  with socket.socket() as s:
+                      s.bind(("127.0.0.1", p))
+                  return True
+              except OSError:
+                  return False
+          for _ in range(200):
+              base = random.randrange(20000, 60000, 4)
+              if all(free(base + i) for i in range(4)):
+                  print("E2E_PORT=%d" % base)
+                  break
+          else:
+              raise SystemExit("no free ports")
+          PY
+
+      # Only the browser is downloaded (from Playwright's CDN, cached per version, time-limited);
+      # the system libraries it needs are on the self-hosted runner host already.
       - name: Playwright version
         id: pw
         run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -69,16 +89,14 @@ jobs:
           done
           exit 1
 
-      - name: Check Chromium launches (install system packages only if needed)
-        timeout-minutes: 12
+      # Self-hosted Linux runner: Chromium's system packages are installed once on the host
+      # (sudo npx playwright install-deps chromium), never per run (no sudo/apt in jobs).
+      - name: Check Chromium launches
+        timeout-minutes: 2
         run: |
           probe='require("@playwright/test").chromium.launch().then(b => b.close())'
           if node -e "$probe"; then exit 0; fi
-          echo "::warning::Chromium needs system packages on this runner; installing them"
-          for attempt in 1 2; do
-            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
-            echo "::warning::install-deps attempt $attempt failed or timed out"
-          done
+          echo "::error::Chromium does not launch on this runner: install its system packages once on the host (sudo npx playwright install-deps chromium; docs/ci/self-hosted-main.md)"
           exit 1
 
       # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
@@ -110,7 +128,7 @@ jobs:
     name: e2e
     needs: e2e-shards
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     steps:
       - name: All shards passed

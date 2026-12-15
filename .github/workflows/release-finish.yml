@@ -27,7 +27,7 @@ concurrency:
 jobs:
   finish:
     name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 320
     steps:
       - uses: actions/checkout@v4
