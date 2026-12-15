@@ -186,7 +186,8 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    # Manual BDD runs only (github.workflow is the caller's name inside workflow_call, so release.yml never starts it): no notivelo-win-ui runner exists yet, and it would queue forever.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'BDD' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
     # Self-hosted with an interactive desktop (label notivelo-win-ui: runner started in a logged-in, unlocked session).
     # Known risk: the earlier notivelo-win PCs failed FlaUI modifier/hotkey input (docs/ci/self-hosted-main.md).
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
@@ -405,7 +406,7 @@ jobs:
         run: |
           json="$(xcrun simctl list devices available -j)"
           udid=""
-          for n in "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
+          for n in "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
             udid="$(echo "$json" | jq -r --arg n "$n" '[.devices[][] | select(.name == $n)][0].udid // empty')"
             [ -n "$udid" ] && { echo "iPad: $n"; break; }
           done
@@ -413,7 +414,7 @@ jobs:
           [ -n "$udid" ] || { echo "::error::no iPad simulator"; exit 1; }
           xcrun simctl shutdown all || true
           xcrun simctl boot "$udid" || true
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 700); do # first boot on the slow Mac takes ~26 min
             state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
             [ "$state" = Booted ] && break
             sleep 3
