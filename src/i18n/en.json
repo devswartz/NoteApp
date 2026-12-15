@@ -260,5 +260,8 @@
   "login.core.signInButton": "Sign in with {name}",
   "login.core.backToSignIn": "Back to sign in",
   "login.updateApp.message": "Sign-in has moved to your {name}. Update the {appName} app to continue.",
-  "login.updateApp.download": "Get the new {appName} app"
+  "login.updateApp.download": "Get the new {appName} app",
+  "modules.loading": "Loading {title}…",
+  "modules.filesTitle": "Files",
+  "modules.filesMissing": "The Files module is not installed in this build yet (workspace {workspaceId})."
 }

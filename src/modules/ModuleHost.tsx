@@ -2,6 +2,7 @@
 // not reach into it), and behind its own error boundary so a module crash never takes down Notes.
 import { Suspense } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { t } from '../i18n/index.ts';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { toast, useStore } from '../store.ts';
 import type { SuiteModule } from './contract.ts';
