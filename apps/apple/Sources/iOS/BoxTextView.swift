@@ -1019,6 +1019,19 @@ final class BoxTextView: UIView, UITextInput {
     /// The line at a view offset (box coordinates).
     func lineRect(at offset: Int) -> CGRect { caretRect(for: BoxTextPosition(offset)) }
 
+    /// The right end of the drawn text near `p` (box coordinates): the furthest row end on the rows at `p.y` and 14 pt
+    /// above and below it. Nil when no row is there (above the text, between paragraphs, below the last line).
+    func textEndX(near p: CGPoint) -> CGFloat? {
+        let inset = self.inset
+        var end: CGFloat?
+        for dy: CGFloat in [-14, 0, 14] {
+            let q = CGPoint(x: p.x - inset.left, y: p.y + dy - inset.top)
+            guard q.y >= 0, let row = LineHit.row(at: q, layout: layoutManager, storage: contentStorage, text: text) else { continue }
+            end = max(end ?? 0, row.endX + inset.left)
+        }
+        return end
+    }
+
     /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
     /// (`LineDrop`). Nil: no drop here.
     func lineDropTarget(from: Int, at p: CGPoint) -> LineDropTarget? {

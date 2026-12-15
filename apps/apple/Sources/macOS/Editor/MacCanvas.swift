@@ -215,6 +215,11 @@ final class MacCanvasView: NSView {
     private let dropHint = NSTextField(labelWithString: "")
     /// The offset of the block being dragged by its handle (nil: no drag).
     private var blockFrom: Int?
+    /// The line the pointer is over in the box being edited (a view offset in it): the row handle shows beside it, as the
+    /// web's drag handle follows the hovered block. Nil: beside the caret's line.
+    private var blockHover: Int?
+    /// The caret the row handle last followed (a caret move puts the handle back beside it).
+    private var handleCaret: CaretFollow.Mark?
     private var inkNeeded = true
 
     // The row above the title: the page's icon, or "Add icon" on hover (src/pages/PageView.tsx `PageIcon`).
@@ -282,7 +287,7 @@ final class MacCanvasView: NSView {
         surface.editable = { [weak self] in self?.writeHost != nil }
         surface.handleCursors = { [weak self] in
             guard let self, self.writeHost != nil else { return [] }
-            return self.boxViews.values.filter { $0.resizable && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
+            return self.boxViews.values.filter { $0.resizable && !$0.pictureBox && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
                 let f = view.boxFrame
                 return [(CGRect(x: view.frame.maxX, y: f.minY, width: f.maxX + 8 - view.frame.maxX, height: max(f.height - 10, 0)), NSCursor.resizeLeftRight),
                         (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), NSCursor.resizeLeftRight),
@@ -701,6 +706,7 @@ final class MacCanvasView: NSView {
         view.onPictureMenu = { [weak self] box, m in self?.pictureMenuItems(box, m) ?? [] }
         view.onTabOut = { [weak self] box, back in self?.tabOut(of: box, back: back) }
         view.onMouseDown = { [weak self] box, event in self?.boxMouseDown(box, event) ?? false }
+        view.onHover = { [weak self] box, p in self?.blockHovered(box, p) }
         view.onEscape = { [weak self] box in
             guard let self, self.writeHost != nil else { return }
             self.select(box.boxId)
@@ -724,6 +730,9 @@ final class MacCanvasView: NSView {
             self.followedCaret = now
             EditorFocus.shared.refreshTable()
             if let s = box.viewSelectionNow { self.host?.setLocalCursor(boxId: box.boxId, anchor: s.anchor, head: s.head) }
+            // Typing or arrowing: the row handle goes back beside the caret's line until the mouse moves again.
+            if now != nil, now != self.handleCaret { self.blockHover = nil }
+            self.handleCaret = now
             self.updateToolbar()
         }
         boxViews[id] = view
@@ -768,7 +777,8 @@ final class MacCanvasView: NSView {
             view.frame = CGRect(x: f.minX - MacBoxView.gutterLeft, y: f.minY - MacBoxView.gutterTop,
                                 width: f.width + MacBoxView.gutterLeft + MacBoxView.gutterRight, height: f.height + MacBoxView.gutterTop)
             // A picture box: the picture's top-left at the box's place, the box as wide and tall as the picture.
-            view.resizable = writeHost != nil && !pictureIds.contains(box.id)
+            view.resizable = writeHost != nil
+            view.pictureBox = pictureIds.contains(box.id)
             if !box.wide, let pf = pictureFrame(view, at: f.origin) {
                 view.frame = pf
                 f = view.boxFrame
@@ -1164,6 +1174,20 @@ final class MacCanvasView: NSView {
             startDrag(hit)
             return true
         }
+        // A resize handle of a picture that shows it on hover (not selected, or its box not edited): the picture is selected,
+        // its box edited, and the drag resizes it.
+        if writeHost != nil, let h = box.imageHandle(at: local) {
+            if selected != nil { select(nil) }
+            let grab = { [weak self, weak box] in
+                guard let self, let box else { return }
+                box.selectMedia(h.media)
+                // Still pressed (opening the box can take a moment): the drag resizes the picture.
+                guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+                self.startDrag(.image(id: box.boxId, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth))
+            }
+            if box === editing { grab() } else { beginEditing(box, at: nil, then: grab) }
+            return true
+        }
         // A press on a picture: dragged, it moves (docs/design/images.md phase B); without a move it selects the picture.
         if pictureDragged(box, event) { return true }
         if selected != nil { select(nil) }
@@ -1192,19 +1216,17 @@ final class MacCanvasView: NSView {
     }
 
     /// A plain click in the blank band well right of a top-level picture (`ImageBeside`, docs/design/images.md phase A): a new
-    /// box at the click, its first line level with the picture's top, made as a click on empty canvas makes one (`createBox`:
-    /// in front, edited, gone again when left empty). Runs after the handles (`moveHit`, `barOrHandleHit`) had their turn.
-    /// True when it made a box.
+    /// box where the click was, made exactly as a click on empty canvas makes one (`createBox`: in front, edited, gone again
+    /// when left empty). It used to snap to the picture's top, so a box beside a picture could only start along the top of
+    /// the gap. Runs after the handles (`moveHit`, `barOrHandleHit`) had their turn. True when it made a box.
     private func besideImageClicked(_ box: MacBoxView, _ event: NSEvent) -> Bool {
         guard writeHost != nil, !InkTool.shared.inking, event.clickCount == 1,
               event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
-              let picture = box.pictureBeside(box.convert(event.locationInWindow, from: nil)) else { return false }
+              box.pictureBeside(box.convert(event.locationInWindow, from: nil)) != nil else { return false }
         let p = surface.convert(event.locationInWindow, from: nil)
         guard p.y >= originYNow else { return false }
-        let top = surface.convert(picture, from: box).minY
-        // createBox puts the box's top 12 above the point given; its text starts `padY` below its top.
         stopEditing()
-        createBox(at: CGPoint(x: p.x, y: top - MacBoxView.padY + 12))
+        createBox(at: p)
         return true
     }
 
@@ -1540,8 +1562,9 @@ final class MacCanvasView: NSView {
     /// The edited box's own handles: a selected image's resize handles and a table's column edges.
     private func moveHit(_ p: CGPoint) -> Drag? {
         guard let box = editing, box.superview != nil, let b = boxes.first(where: { $0.id == box.boxId }) else { return nil }
-        // A selected image's resize handles come first (they sit inside the box).
-        if let h = box.imageHandle(at: box.convert(p, from: surface)) {
+        // A selected image's resize handles come first (they sit inside the box). A hovered picture's are `boxMouseDown`'s:
+        // it selects the picture first (the resize acts on the selection).
+        if let h = box.imageHandle(at: box.convert(p, from: surface)), box.selectedMedia?.offset == h.media.offset {
             return .image(id: b.id, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth)
         }
         // A table's column edge (inside the box).
@@ -1563,8 +1586,8 @@ final class MacCanvasView: NSView {
         for view in views {
             guard view.superview != nil, let b = boxes.first(where: { $0.id == view.boxId }) else { continue }
             let f = view.boxFrame
-            // A picture box has no move bar: the picture itself is dragged (`pictureDragged`).
-            if pictureIds.contains(b.id) { continue }
+            // A picture box has its move bar too (its picture is also dragged by itself, `pictureDragged`): without it the
+            // picture's box had no handle to move it by (Mac 1.99.687).
             if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
                 return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
             }
@@ -1587,6 +1610,8 @@ final class MacCanvasView: NSView {
         var columnWidth: CGFloat = 0
         var moved = false
         let resizeCursor: NSCursor? = {
+            // A picture's handle keeps its resize pointer for the whole drag.
+            if case let .image(_, handle, _, _, _, _) = hit { return MacBoxView.cursor(for: handle) }
             guard case let .resize(id, start, _) = hit, let view = boxViews[id], let h = view.resizeHandle(at: view.convert(start, from: surface)) else { return nil }
             return MacBoxView.cursor(for: h)
         }()
@@ -1730,6 +1755,7 @@ final class MacCanvasView: NSView {
         guard let box = editing else { return }
         host?.clearLocalCursor()
         editing = nil
+        blockHover = nil
         blockHandle.isHidden = true
         hideToolbar()
         hideMenu()
@@ -1849,7 +1875,8 @@ final class MacCanvasView: NSView {
     /// The ⋮⋮ handle left of the block the caret is in, while a box is edited: drag it to move the block within the box
     /// (`EditorSession.moveBlock`); a line shows where it lands.
     private func updateBlockHandle() {
-        guard let box = editing, !dragging, writeHost?.savesBoxes ?? false, blockFrom == nil, let rect = box.caretLineRect else {
+        guard let box = editing, !dragging, writeHost?.savesBoxes ?? false, blockFrom == nil,
+              let rect = blockHover.map({ box.lineRect(at: $0) }) ?? box.caretLineRect else {
             if blockFrom == nil { blockHandle.isHidden = true }
             return
         }
@@ -1872,8 +1899,22 @@ final class MacCanvasView: NSView {
 
     private func blockBegan() {
         guard let box = editing else { return }
-        blockFrom = box.caretOffset
+        blockFrom = blockHover ?? box.caretOffset
         blockHandle.alphaValue = 0.6
+    }
+
+    /// The pointer moved over a box (`MacBoxView.onHover`, view coordinates): over the text of the box being edited, the
+    /// row handle moves beside the line there (it showed only beside the caret's line, so the rows looked handle-less).
+    private func blockHovered(_ box: MacBoxView, _ p: CGPoint) {
+        guard box === editing, !dragging, blockFrom == nil, box.editor != nil else { return }
+        let r = box.boxRect
+        // The handle's own column (left of the text) keeps the line it is beside.
+        guard p.y >= r.minY, p.y < r.maxY, p.x >= r.minX + 2 else { return }
+        let offset = box.offset(at: CGPoint(x: min(max(p.x, r.minX + MacBoxView.padX + 1), r.maxX - MacBoxView.padX), y: p.y))
+        let line = box.lineRect(at: offset)
+        if let h = blockHover, box.lineRect(at: h) == line { return }
+        blockHover = offset
+        updateBlockHandle()
     }
 
     /// The box under `p` (surface coordinates): a block can be dropped in another box too.
@@ -1905,6 +1946,11 @@ final class MacCanvasView: NSView {
         blockFrom = nil
         blockHandle.alphaValue = 1
         guard let box = editing, writeHost != nil else { return }
+        // The menu acts on the caret's line: the caret goes to the line the handle is beside.
+        if let h = blockHover {
+            box.placeCaret(offset: h)
+            blockHover = nil
+        }
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.addItem(SurfaceMenuItem("Turn into task") { [weak box] in _ = box?.sendKey("Mod+Enter") })
@@ -2601,6 +2647,14 @@ extension MacCanvasView {
         }
     }
 
+    /// Whether `p` (surface coordinates) is over the blank part of a text box: more than `ImageBeside.gap` right of the
+    /// drawn text on the rows at and around it. A picture let go there floats on the canvas instead of going into the text.
+    func overBlankOfText(_ view: MacBoxView, _ p: CGPoint) -> Bool {
+        let local = surface.convert(p, to: view)
+        guard let end = view.textEndX(near: local) else { return false }
+        return local.x > end + ImageBeside.gap
+    }
+
     /// A plain press on a top-level picture (its resize handles had their turn): past `PictureMoves.dragSlop` it is a drag.
     /// A picture box moves with the pointer; a picture in a box's text follows it as a ghost, with the drop line over the
     /// text under the pointer. Released over a box's text the picture goes in there (`.inBox`), on empty canvas it floats
@@ -2651,9 +2705,11 @@ extension MacCanvasView {
                 relayout()
             }
             ghost?.frame = picStart.offsetBy(dx: dx, dy: dy)
-            // The text under the pointer (not a picture box, not the one being dragged): the drop line there.
+            // The text under the pointer (not a picture box, not the one being dragged): the drop line there. The blank part of
+            // a text box (well right of its text, e.g. the page's wide box) is canvas: the picture floats there (it used to
+            // drop into the box's text at the left margin wherever it was let go).
             let under = surface.subviews.reversed().compactMap { $0 as? MacBoxView }.first { ($0 !== box || !isBox) && $0.frame.contains(p) }
-            if let under, !pictureIds.contains(under.boxId) {
+            if let under, !pictureIds.contains(under.boxId), !overBlankOfText(under, p) {
                 let t = blockTarget(under, surface.convert(p, to: under))
                 target = (under, t.offset, t.after)
                 let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: under).y

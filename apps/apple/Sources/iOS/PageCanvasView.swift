@@ -954,15 +954,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// A tap in the blank band well right of a top-level picture (`ImageBeside`, docs/design/images.md phase A): a new box at
-    /// the tap, its first line level with the picture's top, made as a tap on empty canvas makes one (`createBox`: in front,
+    /// the tap (not snapped to the picture's top), made as a tap on empty canvas makes one (`createBox`: in front,
     /// edited, gone again when left empty). Placed layout and an editable page only; not on a handle (`moveHit`: a selected
     /// image's resize handles, the move bar, the width handle). True when it made a box.
     private func besideImageTapped(_ p: CGPoint) -> Bool {
         guard !stacked, writeHost != nil, !InkTool.shared.inking, p.y >= originYNow, let box = box(at: p), moveHit(p) == nil,
-              let picture = box.pictureBeside(box.convert(p, from: surface)) else { return false }
-        let top = box.convert(picture, to: surface).minY
-        // createBox puts the box's top 12 above the point given; its text starts `pad.top` below its top.
-        createBox(at: CGPoint(x: p.x, y: top - BoxTextView.pad.top + 12))
+              box.pictureBeside(box.convert(p, from: surface)) != nil else { return false }
+        createBox(at: p)
         return true
     }
 
@@ -2623,6 +2621,14 @@ extension PageScrollView {
         }
     }
 
+    /// Whether `p` (surface coordinates) is over the blank part of a text box: more than `ImageBeside.gap` right of the
+    /// drawn text on the rows at and around it. A picture let go there floats on the canvas instead of going into the text.
+    private func overBlankOfText(_ view: BoxTextView, _ p: CGPoint) -> Bool {
+        let local = surface.convert(p, to: view)
+        guard let end = view.textEndX(near: local) else { return false }
+        return local.x > end + ImageBeside.gap
+    }
+
     /// A long press on a top-level picture. Released without a move: the picture is selected with its edit menu (Float on
     /// Page or Put Back in Text). Dragged past `PictureMoves.dragSlop`: a picture box moves with the finger; a picture in a
     /// box's text follows it as a ghost, with the drop line over the text under the finger. Released over a box's text the
@@ -2659,7 +2665,8 @@ extension PageScrollView {
             // The text under the finger (not a picture box, not the one being dragged): the drop line there.
             let dragged = d.box, isBox = d.isBox
             let under = surface.subviews.reversed().compactMap { $0 as? BoxTextView }.first { ($0 !== dragged || !isBox) && $0.frame.contains(p) }
-            if let under, !pictureIds.contains(under.boxId) {
+            // The blank part of a text box (well right of its text, e.g. the page's wide box) is canvas: the picture floats there.
+            if let under, !pictureIds.contains(under.boxId), !overBlankOfText(under, p) {
                 let t = blockTarget(under, surface.convert(p, to: under))
                 d.target = (under, t.offset, t.after)
                 lookDropLine(under, t)

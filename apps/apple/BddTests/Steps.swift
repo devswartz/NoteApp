@@ -142,10 +142,29 @@ enum Steps {
             let f = el.frame
             // 120 px right of the picture, level with its middle (the picture is the box's last block, 90 tall), inside the box.
             Driver.clickAt(el, dx: min(Driver.pictureRight + 120, f.width - 24), dy: f.height - Driver.pictureMidFromBottom)
+            // Where the click was (screen y), for "the box containing … starts where I clicked".
+            w.noted["clickY"] = f.minY + f.height - Driver.pictureMidFromBottom
             // The caret in another box than the picture's: the new one (the readout's `caret` is the box's id).
             try Driver.waitState(w, "the caret in a new box beside the image") { s in
                 guard let caret = s["caret"], caret != "none", caret != "box" else { return false }
                 return caret.split(separator: ":").first.map(String.init) != box
+            }
+        },
+        "edit.box_at_click": { w, a in
+            guard let clickY = w.noted["clickY"] as? CGFloat else { throw BddStepFailure(description: "no click noted") }
+            var found: String?
+            try Driver.waitState(w, "a box with \"\(a[0])\"") { s in
+                found = Driver.lines(s).first { $0.1.contains { $0.contains(a[0]) } }?.0
+                return found != nil
+            }
+            let app = try Driver.app(w)
+            let el = Driver.element(app, "box:\(found!)")
+            try Driver.wait("the box with \"\(a[0])\"") { el.exists }
+            // A new box's first line is centred on the click (the box starts 12 px above it; the Mac's box view also has
+            // `MacBoxView.gutterTop`, 10, above the box). Snapped to the picture's top it would start about 45 px higher.
+            let top = el.frame.minY
+            guard top <= clickY, top >= clickY - 34 else {
+                throw BddStepFailure(description: "the box with \"\(a[0])\" starts at y \(top), the click was at y \(clickY)")
             }
         },
         "edit.leave_boxes": { w, _ in
@@ -229,6 +248,17 @@ enum Steps {
             #else
             // iPad: a long-press (0.3 s) picks the picture up, then it follows the finger.
             from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: toY - pressY)))
+            #endif
+        },
+        "image.drag_beside_text": { w, _ in
+            let (el, at) = try Driver.picture(w, inPictureBox: false)
+            let from = el.coordinate(withNormalizedOffset: .zero).withOffset(at)
+            // 200 px right, level with where it pressed: inside the picture's box, well right of its text (the picture's row).
+            let dx = min(CGFloat(200), el.frame.width - at.dx - 24)
+            #if os(macOS)
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: dx, dy: 0)))
+            #else
+            from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: dx, dy: 0)))
             #endif
         },
 
