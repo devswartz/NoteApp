@@ -27,9 +27,26 @@ test('Files module: off by default, on with the flag, never in native shells', (
   assert.deepEqual(enabledModules('capacitor', () => true), []);
 });
 
-test('styles.css element resets and .ProseMirror rules do not reach into .suite-module (plan N2)', () => {
-  const css = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-  for (const bare of [/^button \{/m, /^a \{/m, /^code \{/m, /^mark \{/m, /^::placeholder/m, /^::selection/m, /^:focus-visible \{/m, /^input,$/m])
-    assert.equal(bare.test(css), false, String(bare));
-  assert.equal(/\.ProseMirror(?![-\w:])/.test(css.replace(/\.ProseMirror:where\(:not\(\.suite-module \.ProseMirror\)\)/g, '')), false, 'unscoped .ProseMirror');
+function cssFiles(dir: URL): URL[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? cssFiles(new URL(`${e.name}/`, dir)) : e.name.endsWith('.css') ? [new URL(e.name, dir)] : [],
+  );
+}
+const noComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+test('no CSS under src reaches into .suite-module through .ProseMirror or bare element selectors (plan N2)', () => {
+  const files = cssFiles(new URL('../src/', import.meta.url));
+  assert.ok(files.length >= 10, 'found the stylesheets');
+  for (const f of files) {
+    const css = noComments(fs.readFileSync(f, 'utf8'));
+    const unscoped = css.replace(/\.ProseMirror:where\(:not\(\.suite-module \.ProseMirror\)\)/g, '');
+    assert.equal(/\.ProseMirror(?![-\w])/.test(unscoped), false, `unscoped .ProseMirror in ${f.pathname}`);
+  }
+  const base = noComments(fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8'));
+  for (const bare of [/^button \{/m, /^a \{/m, /^code \{/m, /^mark \{/m, /^::placeholder/m, /^::selection/m, /^:focus-visible \{/m, /^input,$/m, /^select\.input \{/m, /^textarea\.feedback-text \{/m, /^ {2}h1, h2, h3 \{/m, /^ {2}\* \{/m])
+    assert.equal(bare.test(base), false, String(bare));
+  const tasks = noComments(fs.readFileSync(new URL('../src/styles/tasks.css', import.meta.url), 'utf8'));
+  assert.equal(/button\.cal-more \{|div\.qa-foot \{/.test(tasks), false, 'tasks.css element.class rules');
+  const canvas = noComments(fs.readFileSync(new URL('../src/styles/canvas.css', import.meta.url), 'utf8'));
+  assert.equal(/^\[data-page-color='\w+'\] \{/m.test(canvas), false, 'canvas.css bare attribute rules');
 });
