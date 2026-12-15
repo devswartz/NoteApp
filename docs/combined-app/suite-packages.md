@@ -10,7 +10,7 @@ of a private repo:
 | `@suite-app/files-web` 0.1.2 | devswartz/suite-files | `files-web-v0.1.2` | `suite-app-files-web-0.1.2.tgz` | Installed (sha256 `1c3a796a…c818` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 | `@suite-app/docs-web` 0.1.2 | devswartz/suite-docs | `docs-web-v0.1.2` | `suite-app-docs-web-0.1.2.tgz` | Installed (sha256 `2a42e00f…4f5f` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
 | `@suite-app/sheets-web` 0.1.1 | devswartz/suite-sheets | `sheets-web-v0.1.1` | `suite-app-sheets-web-0.1.1.tgz` | Installed (sha256 `bf8c6ea0…1bb6` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
-| `@suite-app/slides-web` 0.1.0 | devswartz/suite-slides | `slides-web-v0.1.0` | `suite-app-slides-web-0.1.0.tgz` | Installed (sha256 `469537ea…da17` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+| `@suite-app/slides-web` 0.1.1 | devswartz/suite-slides | `slides-web-v0.1.1` | `suite-app-slides-web-0.1.1.tgz` | Installed (sha256 `3f883beb…c5bf` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
 
