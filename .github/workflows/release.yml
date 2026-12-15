@@ -145,6 +145,8 @@ jobs:
     name: e2e
     needs: plan
     uses: ./.github/workflows/e2e.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
@@ -157,6 +159,8 @@ jobs:
     name: bdd
     needs: plan
     uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       platforms: web${{ needs.plan.outputs.windows == 'true' && ',windows' || '' }}${{ needs.plan.outputs.apple == 'true' && ',apple' || '' }}${{ needs.plan.outputs.android == 'true' && ',android' || '' }}
       ui_suites: false

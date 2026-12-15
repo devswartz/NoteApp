@@ -76,6 +76,11 @@ jobs:
           java-version: 21
           cache: gradle
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Version
@@ -172,6 +177,11 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
           xcodebuild -version
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Version

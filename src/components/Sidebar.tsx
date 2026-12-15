@@ -3,6 +3,8 @@
 //              panel with the selected section's pages (folded into the first
 //              on narrow windows and phones)
 //   Tasks    → shell/TasksPanel.tsx (with a small month calendar when Tasks shows as a calendar)
+// Under either, the suite modules the server has (modules/ModuleNav.tsx: Files, …); a module's page keeps the
+// panel of the last view, like Settings.
 // Settings and Activity keep the panel of the last view. On phones this is the
 // drawer behind the top bar's menu button, with the user menu (there is no rail
 // there; on servers without unified workspaces also the workspace switcher). Device-local state (widths, collapsed
@@ -20,6 +22,7 @@ import { TasksPanel } from './shell/TasksPanel.tsx';
 import { UserMenu, WorkspaceSwitcher } from './shell/Rail.tsx';
 import { unifiedNotebook, useUnified } from '../store/unified.ts';
 import { platform } from '../platform/index.ts';
+import { ModuleNav } from '../modules/ModuleNav.tsx';
 
 /** platform.kv: the workspace of the notebook last opened in Notes (the `/` home goes there; src/App.tsx). */
 export const LAST_NOTEBOOK_WS_KEY = 'noteapp.lastNbWs';
@@ -96,6 +99,8 @@ export function Sidebar() {
       <div className="sb-panel" data-panel={panel}>
         {panel === 'notes' && <NotesPanel sel={sel} folded={folded} isAdmin={isAdmin} {...nodeProps} />}
         {panel === 'tasks' && <TasksPanel wsId={wsId} canEdit={canEdit} />}
+        {/* Suite modules (Files, …) where the server has them: below the view's panel, in every view. */}
+        <ModuleNav wsId={wsId} />
         {!isMobile && <PanelResizer which="panel" />}
       </div>
       {twoPanels && (

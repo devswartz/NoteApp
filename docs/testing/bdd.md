@@ -129,6 +129,8 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `nav.page_list_has` | `the page list has a page {string}` | |
 | `nav.page_list_lacks` | `the page list does not have a page {string}` | |
 | `nav.page_is_open` | `the page {string} is open` | The open page's title reads exactly this. |
+| `nav.shows_entry` | `the navigation shows {string}` | Value: `Notes`, `Tasks` or `Files`. The main navigation (rail; phone: tab bar) has an entry with this label. |
+| `nav.lacks_entry` | `the navigation does not show {string}` | Same values. No such entry once the app has settled (signed in, `/api/health` features known). |
 | `page.create` | `I create a new page` | The page list's add button (not a shortcut); the new page opens. |
 | `page.set_title` | `I set the page title to {string}` | Click the title, select all, type, Enter. |
 | `page.rename_in_list` | `I rename the page {string} to {string} in the page list` | Row menu (right-click or the row's ⋯) › Rename, select all, type, Enter. |

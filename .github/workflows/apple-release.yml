@@ -143,6 +143,8 @@ jobs:
     needs: [source, checks]
     if: ${{ !cancelled() && needs.source.result == 'success' && (inputs.submit || inputs.run_ui_tests) }}
     uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       platforms: apple
       ui_suites: false

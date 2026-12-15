@@ -1,21 +1,84 @@
-// The suite modules this host can load. Each sits behind a flag (src/lib/flags.ts), off by default.
-import { lazy } from 'react';
-import { flag } from '../lib/flags.ts';
-import type { SuiteModule } from './contract.ts';
+// The suite modules this host knows. Each one shows only where the server says its back end is there: /api/health
+// lists `module:<id>` in `features` (server/routes/health.ts, env SUITE_MODULES=files,docs,…), and only in the web build.
+// Contract: `@suite/contracts` (SuiteModule, ModuleProps). Type imports only: the host needs none of its run-time helpers.
+//
+// Adding a module (docs/combined-app/suite-packages.md): (1) pin its package (vendor/suite/sources.json, package.json,
+// package-lock.json) and give its entry below a `load`; (2) set SUITE_MODULES on the server. Nothing else.
+import { lazy, type ComponentType } from 'react';
+import { FileText, FolderOpen, Presentation, Sheet, type LucideIcon } from 'lucide-react';
+import type { ModuleProps, SuiteModule } from '@suite/contracts';
 
-export const FILES_MODULE: SuiteModule = {
-  id: 'files',
-  title: 'Files',
-  apiBase: '/x/files',
-  // SWAP: import('@suite-app/files-web') once published (plan F1).
-  Routes: lazy(() => import('./stub/FilesStub.tsx')),
-};
+interface ModuleEntry {
+  /** Route segment (/w/:wsId/<id>), `module:<id>` in /api/health, and back end at same-origin /x/<id>. */
+  id: string;
+  /** Sidebar label (the package manifest's title). */
+  title: string;
+  /** Sidebar icon, a lucide icon like every other sidebar row; `icon` is its lucide name (SuiteModule.icon). */
+  navIcon: LucideIcon;
+  icon: string;
+  /**
+   * The package, as a dynamic import (its own chunk, never in the main bundle). Absent until the package is pinned:
+   * such a module never shows and gets no route, whatever SUITE_MODULES says.
+   */
+  load?: () => Promise<{ default: ComponentType<ModuleProps> }>;
+}
+
+const ENTRIES: readonly ModuleEntry[] = [
+  // id, title and apiBase match `@suite-app/files-web`'s `manifest` (its icon is 'folder'; the sidebar draws lucide's
+  // FolderOpen). They are literals on purpose: `import { manifest } from '@suite-app/files-web'` would pull the whole
+  // module into the main chunk. The same for each module below.
+  { id: 'files', title: 'Files', navIcon: FolderOpen, icon: 'folder-open', load: () => import('@suite-app/files-web') },
+  { id: 'docs', title: 'Docs', navIcon: FileText, icon: 'file-text', load: () => import('@suite-app/docs-web') },
+  { id: 'sheets', title: 'Sheets', navIcon: Sheet, icon: 'sheet', load: () => import('@suite-app/sheets-web') },
+  { id: 'slides', title: 'Slides', navIcon: Presentation, icon: 'presentation', load: () => import('@suite-app/slides-web') },
+];
+
+/** A module this build can mount: the contract's SuiteModule plus the host's sidebar icon. */
+export type HostModule = SuiteModule & { navIcon: LucideIcon };
+
+const toModule = (e: ModuleEntry & { load: NonNullable<ModuleEntry['load']> }): HostModule => ({
+  id: e.id,
+  title: e.title,
+  icon: e.icon,
+  apiBase: `/x/${e.id}`,
+  navIcon: e.navIcon,
+  Routes: lazy(e.load),
+});
+
+/** Every module id the host knows, pinned or not (in sidebar order). */
+export const KNOWN_MODULE_IDS: readonly string[] = ENTRIES.map((e) => e.id);
+
+/** Every module this build has a package for. A route is registered for each in the web build; ModuleHost gates it. */
+export const ALL_MODULES: readonly HostModule[] = ENTRIES.flatMap((e) => (e.load ? [toModule({ ...e, load: e.load })] : []));
+
+export type Shell = 'web' | 'tauri' | 'capacitor';
+
+/** The /api/health feature that says a module's back end (/x/<id>/*) is there on this server. */
+export const moduleFeature = (id: string) => `module:${id}`;
 
 /**
- * Modules shown in this build. Hidden in the Tauri/Capacitor shells: their bundle origin is not the web
- * origin, so same-origin `/x/<app>` and the parent-domain cookie do not work there (plan A-N8).
+ * Whether a module's back end is there, from /api/health's features: null while they are not known yet.
+ * Native shells never: their bundle origin is not the web origin, so same-origin `/x/<app>` and the host-only
+ * session cookie do not work there (plan A-N8).
  */
-export function enabledModules(shell: 'web' | 'tauri' | 'capacitor', on: (n: 'files') => boolean = flag): SuiteModule[] {
-  if (shell !== 'web') return [];
-  return on('files') ? [FILES_MODULE] : [];
+export function moduleAvailable(shell: Shell, features: readonly string[] | null, id: string): boolean | null {
+  if (shell !== 'web') return false;
+  if (features === null) return null;
+  return features.includes(moduleFeature(id));
+}
+
+/** Modules to show in the sidebar: pinned and available ones only (none while /api/health is not known). */
+export function enabledModules(shell: Shell, features: readonly string[] | null, all: readonly HostModule[] = ALL_MODULES): HostModule[] {
+  return all.filter((m) => moduleAvailable(shell, features, m.id) === true);
+}
+
+/** The modules this build registers routes for (web only); whether each shows is decided at run time. */
+export function routedModules(shell: Shell): readonly HostModule[] {
+  return shell === 'web' ? ALL_MODULES : [];
+}
+
+/** The path below `basePath` ('/', '/doc/1'), as ModuleProps.path wants it. */
+export function modulePath(pathname: string, basePath: string): string {
+  if (pathname === basePath) return '/';
+  return pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : '/';
 }

@@ -63,6 +63,11 @@ const inboxRow = (page: Page, text: string) => inbox(page).locator('.inbox-item'
 // Menus: role="menu" lists, and the Dropdown popovers (the page "⋯" menu: a .popover with menuitems, no menu role).
 const openMenu = (page: Page) => page.locator('[role="menu"]:visible, .popover:visible:has([role="menuitem"])').last();
 const menuItem = (page: Page, label: string) => openMenu(page).getByRole('menuitem', { name: new RegExp(`^\\s*${esc(label)}`) }).first();
+/** An entry of the main navigation by its label: the rail's views, the phone tab bar's tabs, or a suite module's row in the sidebar. */
+const navEntry = (page: Page, label: string) =>
+  page
+    .locator('.rail .rail-views .rail-btn:visible, .tabbar .tab:visible, .sidebar .sb-modules .sb-item:visible')
+    .filter({ has: page.locator('span', { hasText: exact(label) }) });
 const resizer = (page: Page, which: string) =>
   page.getByRole('separator', { name: which === 'sidebar' ? 'Resize sidebar' : which === 'pages panel' ? 'Resize pages panel' : which });
 
@@ -236,6 +241,16 @@ export const steps: Record<string, StepFn> = {
   },
   'nav.page_is_open': async (w, title) => {
     await expect(w.page.locator('.page-title')).toHaveValue(title, { timeout: 15_000 });
+  },
+  'nav.shows_entry': async (w, label) => {
+    await expect(navEntry(w.page, label).first()).toBeVisible({ timeout: 15_000 });
+  },
+  'nav.lacks_entry': async (w, label) => {
+    // Settled first: the navigation is up (its Notes entry), and the app has had /api/health's features (module entries
+    // appear only once they are known), so an entry that would come late can't pass this by not being there yet.
+    await expect(navEntry(w.page, 'Notes').first()).toBeVisible({ timeout: 15_000 });
+    await w.page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await expect(navEntry(w.page, label)).toHaveCount(0);
   },
 
   // ── Pages ──

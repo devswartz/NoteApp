@@ -74,6 +74,12 @@ jobs:
           workspaces: apps/desktop/src-tauri -> target
           key: mas
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        if: env.HAS_MAS == 'true'
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - if: env.HAS_MAS == 'true'
         run: npm ci --no-audit --no-fund --ignore-scripts
 

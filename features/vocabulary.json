@@ -6,7 +6,8 @@
     "menuItem": ["Make task", "Plain checkbox", "Duplicate", "Save as template…", "Import PDF…", "Lock now", "Remove lock…", "Rename", "Version history"],
     "key": ["Enter", "Backspace", "Delete", "Tab", "Shift+Tab", "Escape", "Mod+Z", "Mod+Shift+Z", "Mod+A"],
     "resizer": ["sidebar", "pages panel"],
-    "fixtureFile": ["sample.png", "Quarterly report.pdf"]
+    "fixtureFile": ["sample.png", "Quarterly report.pdf"],
+    "navEntry": ["Notes", "Tasks", "Files"]
   },
   "steps": [
     { "id": "app.signed_in_sample", "pattern": "I am signed in with sample data", "params": [], "doc": "Fresh app state for this scenario, signed in as Sample User, features/fixtures/sample-data.json loaded, the notes view showing Sample notebook > Work > Welcome. Wide layout (web 1440x900, Windows and Mac window 1440x900, iPad landscape)." },
@@ -20,6 +21,8 @@
     { "id": "nav.page_list_has", "pattern": "the page list has a page {string}", "params": ["page title"] },
     { "id": "nav.page_list_lacks", "pattern": "the page list does not have a page {string}", "params": ["page title"] },
     { "id": "nav.page_is_open", "pattern": "the page {string} is open", "params": ["page title"], "doc": "The open page's title reads exactly this." },
+    { "id": "nav.shows_entry", "pattern": "the navigation shows {string}", "params": ["navEntry"], "doc": "The app's main navigation (web and desktop: the left rail; phone: the tab bar) has an entry with this label." },
+    { "id": "nav.lacks_entry", "pattern": "the navigation does not show {string}", "params": ["navEntry"], "doc": "The main navigation has no entry with this label, once the app has settled (signed in, server features known)." },
 
     { "id": "page.create", "pattern": "I create a new page", "params": [], "doc": "New page in the current section through the page list's add button (not a keyboard shortcut); it opens." },
     { "id": "page.set_title", "pattern": "I set the page title to {string}", "params": ["title"], "doc": "Click the open page's title, select all, type, press Enter." },
