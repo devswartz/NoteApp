@@ -181,13 +181,19 @@ jobs:
           echo "BUILD_NUMBER=$MOBILE_RUN.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "Version $MARKETING_VERSION_BASE.$GITHUB_RUN_NUMBER, build $MOBILE_RUN.$GITHUB_RUN_NUMBER"
 
+      # Both Debug builds warn (never fail) about any expression that takes the type checker over 300 ms
+      # (-warn-long-expression-type-checking; scripts/ci/long-type-checks.sh lists them as annotations): Xcode 26 on the Intel
+      # build Mac gives up on long SwiftUI chains ("unable to type-check this expression in reasonable time"), and these are
+      # the next ones to split. The compiler's own limit is not raised.
       - name: iPad/iPhone simulator build
         working-directory: apps/apple
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-expression-type-checking=300' \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
           grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
+          bash ../../scripts/ci/long-type-checks.sh "$RUNNER_TEMP/ios-build.log"
           tail -n 5 "$RUNNER_TEMP/ios-build.log"
 
       # Universal (arm64 + x86_64): Intel Macs keep getting updates. ONLY_ACTIVE_ARCH=NO so the Debug build has both slices too.
@@ -196,7 +202,9 @@ jobs:
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
             -destination 'generic/platform=macOS' ONLY_ACTIVE_ARCH=NO \
+            'OTHER_SWIFT_FLAGS=$(inherited) -Xfrontend -warn-long-expression-type-checking=300' \
             -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          bash ../../scripts/ci/long-type-checks.sh "$RUNNER_TEMP/mac-build.log"
           tail -n 5 "$RUNNER_TEMP/mac-build.log"
           APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
           bash ../../scripts/check-universal.sh "$APP"
