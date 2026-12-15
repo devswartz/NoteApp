@@ -1819,6 +1819,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         case #selector(copy(_:)): return has
         case #selector(cut(_:)), #selector(delete(_:)), #selector(duplicateSelected), #selector(deleteSelected): return canWrite
         case #selector(paste(_:)): return canWrite && BoxClipboard.canPaste
+        case #selector(undo(_:)): return EditorFocus.shared.canUndo
+        case #selector(redo(_:)): return EditorFocus.shared.canRedo
         default: return super.canPerformAction(action, withSender: sender)
         }
     }
@@ -1872,6 +1874,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         super.pressesBegan(presses, with: event)
     }
+
+    /// The system's Edit > Undo and Redo (`undo:` / `redo:` down the responder chain): taken here, not by a SwiftUI host above
+    /// the page with its own, empty, undo manager.
+    @objc func undo(_ sender: Any?) {
+        BddTrace.note("pageUndoAction")
+        EditorFocus.shared.undo()
+    }
+    @objc func redo(_ sender: Any?) { EditorFocus.shared.redo() }
 
     @objc private func undoKey() {
         BddTrace.note("pageKey")
