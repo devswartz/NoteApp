@@ -140,7 +140,7 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 
 | Id | Phrase | Notes |
 |---|---|---|
-| `menu.choose` | `I choose {string} in the open menu` | Values: `Make task`, `Plain checkbox`, `Duplicate`, `Save as template…`, `Import PDF…`, `Lock now`, `Remove lock…`, `Rename`, `Version history`. |
+| `menu.choose` | `I choose {string} in the open menu` | Values: `Make task`, `Plain checkbox`, `Duplicate`, `Save as template…`, `Import PDF…`, `Lock now`, `Remove lock…`, `Rename`, `Version history`, `Move to workspace…`. |
 | `menu.has` | `the open menu has {string}` | Item visible (hidden or absent counts as not having it; disabled counts as having it). |
 | `menu.lacks` | `the open menu does not have {string}` | Waits until the menu is fully open, then checks. |
 | `ribbon.click` | `I click the {string} ribbon button` | Values: `Task`, `Task menu` (the arrow beside Task), `Bullets`, `Numbering`, `Table`, `Image`, `Draw`. One click (iPad: one tap); never moves the caret first. |
@@ -197,6 +197,17 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `inbox.show_read` | `I show the read notifications` | "Show read (N)". |
 | `inbox.dismiss` | `I dismiss the notification {string}` | The row's × (Dismiss) button, not a swipe. |
 | `inbox.shows` / `inbox.lacks` | `the notifications list shows {string}` / `the notifications list does not show {string}` | Row text contains the value. |
+
+**Workspaces, moving a notebook**
+
+| Id | Phrase | Notes |
+|---|---|---|
+| `ws.add` | `I also have the workspace {string}` | Made through the API as the signed-in user (owner), then the app reloads. |
+| `nb.open_menu` | `I open the notebook menu` | Right-click (iPad: long-press) the open notebook's row at the top of the sidebar. |
+| `move.pick_workspace` | `I pick the workspace {string} to move to` | An option in the "Move to workspace…" dialog's list. |
+| `move.says` | `the move confirmation says {string}` | The confirm step's text contains the value. |
+| `move.confirm` | `I confirm the move` | "Move notebook"; waits until the dialog closes. |
+| `move.notebook_in` | `the notebook {string} is in the workspace {string}` | The notebook picker lists it under that workspace's heading. |
 
 **Locked pages, layout, ink**
 

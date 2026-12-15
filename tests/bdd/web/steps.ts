@@ -274,6 +274,40 @@ export const steps: Record<string, StepFn> = {
     await expect(w.page.locator('.canvas-box.picture-box')).toHaveCount(Number(n));
   },
 
+  // ── Workspaces, moving a notebook ──
+  'ws.add': async (w, name) => {
+    const res = await w.page.request.post('/api/workspaces', { headers: { authorization: `Bearer ${state(w).fx.accessToken}` }, data: { name } });
+    if (!res.ok()) throw new Error(`POST /api/workspaces → ${res.status()} ${await res.text()}`);
+    await w.page.reload();
+    await expect(w.page.locator('.nb-picker-btn')).toBeVisible({ timeout: 15_000 });
+    if (currentPageId(w.page)) await pageReady(w.page);
+  },
+  'nb.open_menu': async (w) => {
+    await w.page.locator('.nb-picker').first().click({ button: 'right' });
+    await expect(openMenu(w.page)).toBeVisible();
+  },
+  'move.pick_workspace': async (w, name) => {
+    const dlg = w.page.getByRole('dialog');
+    await dlg.getByRole('listbox', { name: 'Workspaces' }).getByRole('option', { name: exact(name) }).click();
+    await expect(dlg.getByRole('button', { name: 'Move notebook' })).toBeVisible({ timeout: 15_000 });
+  },
+  'move.says': async (w, text) => {
+    await expect(w.page.getByRole('dialog')).toContainText(text);
+  },
+  'move.confirm': async (w) => {
+    await w.page.getByRole('dialog').getByRole('button', { name: 'Move notebook' }).click();
+    await expect(w.page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
+  },
+  'move.notebook_in': async (w, nb, ws) => {
+    const page = w.page;
+    await page.locator('.nb-picker-btn').click();
+    const group = page.locator('.nb-menu .nb-ws-group').filter({ has: page.locator('.nb-ws-name', { hasText: exact(ws) }) });
+    await expect(group).toHaveCount(1, { timeout: 15_000 });
+    if (await group.evaluate((e) => e.classList.contains('is-closed'))) await group.locator('.nb-ws-head').click();
+    await expect(group.locator('.nb-option').getByRole('menuitem', { name: new RegExp(`^\\s*${esc(nb)}`) }).first()).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press('Escape');
+  },
+
   // ── Menus ──
   'menu.choose': async (w, label) => {
     await menuItem(w.page, label).click();

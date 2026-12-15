@@ -364,6 +364,8 @@ const ROWS: Row[] = [
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──
   { method: 'PATCH', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
   { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
+  // Moving to another workspace needs Manage on the notebook (and member or above in the target: tests/move-notebook-workspace.test.ts).
+  { method: 'POST', route: '/notebooks/:id/move-workspace', path: (f) => `/notebooks/${f.nb}/move-workspace`, body: (f) => ({ workspaceId: f.ws, dryRun: true }), expect: inPrivate(MANAGE) },
   { method: 'POST', route: '/notebooks/:id/move', path: (f) => `/notebooks/${f.nb}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/notebooks/:id/sections', path: (f) => `/notebooks/${f.nb}/sections`, body: () => ({ name: 'S2' }), expect: inPrivate(WRITE) },
   { method: 'GET', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, expect: inPrivate(READ) },

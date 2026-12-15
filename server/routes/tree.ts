@@ -3,8 +3,8 @@ import { Router } from 'express';
 import { newId, now, pickColor } from '../db.ts';
 import { accessChanged } from '../access.ts';
 import { atLeast, mustAccess, notebookAccess, requireRole, roleIn, sectionAccess } from '../data/access/repo.ts';
-import { inTx } from '../platform/db/index.ts';
-import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
+import { inTx, value } from '../platform/db/index.ts';
+import { withAccountScope, withOrgScope, withSystemScope, withTwoOrgScope, type Db } from '../data/db.ts';
 import * as tree from '../data/tree/repo.ts';
 import { makePrivate, shareWithWorkspace } from '../data/grants/repo.ts';
 import { publish } from '../events.ts';
@@ -13,6 +13,11 @@ import { trashNotebook, trashSection } from '../data/trash/repo.ts';
 import { copyPage, validColor } from '../tree.ts';
 import * as locks from '../data/locks/repo.ts';
 import { HttpError, h, param, str } from '../http.ts';
+import { moveNotebookToWorkspace, type MoveWorkspaceResult } from '../data/tree/moveWorkspace.ts';
+import { recordActivity } from '../data/activity/repo.ts';
+import { getTask } from '../data/tasks/repo.ts';
+import * as coreAuthority from '../data/coreAuthority/repo.ts';
+import { ensureFreshMembership } from '../identity/orgSync.ts';
 
 export const treeRoutes = Router();
 
@@ -190,6 +195,73 @@ async function afterSectionMoved(workspaceId: string, notebookId: string) {
   accessChanged(); // collaborators may have lost access to its pages
   await withOrgScope(workspaceId, (db) => tree.refreshTasksForNotebook(db, notebookId));
 }
+
+/**
+ * POST /notebooks/:id/move-workspace { workspaceId, dryRun? } — move a notebook, with everything in it, to another of
+ * the caller's workspaces (server/data/tree/moveWorkspace.ts). Needs Manage on the notebook and member (or above) in
+ * the target. `dryRun: true` answers what the move would do (people losing access, grants removed, tasks unassigned,
+ * tags dropped) without doing it: the confirm step.
+ */
+treeRoutes.post(
+  '/notebooks/:id/move-workspace',
+  h(async (req): Promise<MoveWorkspaceResult & { ok: true; dryRun: boolean }> => {
+    const id = param(req, 'id');
+    const to = str(req.body?.workspaceId, 'workspaceId', 100).toLowerCase();
+    const dryRun = req.body?.dryRun === true;
+    // Every 404 here carries a code: clients read a 404 without one as a server from before this route.
+    const a = await withAccountScope(req.user.id, (db) => notebookAccess(db, id, req.user.id));
+    if (!a) throw new HttpError(404, 'Notebook not found', 'not_found');
+    if (!a.manage) throw new HttpError(403, 'Only people who can manage this notebook can move it to another workspace');
+    const from = a.workspaceId;
+    if (to === from) throw new HttpError(400, 'The notebook is already in that workspace', 'same_workspace');
+    // The target: core mode reads membership from the core (a point lookup, as for sensitive actions), and a
+    // suspended organisation takes nothing in.
+    await ensureFreshMembership(to, req.user.id, true);
+    const target = await withSystemScope('move notebook target', async (db) => ({
+      exists: !!(await value<string>(db, 'SELECT id FROM workspaces WHERE id = ?', [to])),
+      status: (await coreAuthority.orgMapOfWorkspace(db, to))?.org_status ?? null,
+    }));
+    if (!target.exists) throw new HttpError(404, 'Workspace not found', 'workspace_not_found');
+    if (target.status === 'suspended') throw new HttpError(403, 'This workspace is suspended.', 'org_suspended');
+    const role = await withOrgScope(to, (db) => roleIn(db, to, req.user.id));
+    if (!role) throw new HttpError(404, 'Workspace not found', 'workspace_not_found');
+    if (!atLeast(role, 'member')) throw new HttpError(403, 'You need to be an editor in that workspace to move a notebook into it', 'forbidden');
+
+    const r = await withTwoOrgScope(from, to, (db) => moveNotebookToWorkspace(db, id, from, to, req.user.id, dryRun));
+    const { taskIds, affected, ...result } = r;
+    if (dryRun) return { ok: true, dryRun, ...result };
+
+    // After the commit: both workspaces' trees, the grants of everyone whose access changed, open editors and
+    // sockets re-check (people outside the target lose the notebook), tasks leave the old workspace's lists and
+    // arrive in the target's.
+    accessChanged();
+    publish({ type: 'tree', workspaceId: from });
+    publish({ type: 'tree', workspaceId: to });
+    if (affected.length) {
+      publish({ type: 'grants', workspaceId: from, notebookId: id }, { userIds: affected });
+      publish({ type: 'grants', workspaceId: to, notebookId: id }, { userIds: affected });
+    }
+    await withOrgScope(to, async (db) => {
+      for (const t of taskIds) publish({ type: 'task-deleted', id: t, workspaceId: from });
+      for (const t of taskIds) {
+        const task = await getTask(db, t);
+        if (task) publish({ type: 'task', task });
+      }
+      const fromName = (await value<string>(db, 'SELECT name FROM workspaces WHERE id = ?', [from])) ?? 'another workspace';
+      await recordActivity(db, {
+        workspaceId: to,
+        notebookId: id,
+        private: true,
+        actorId: req.user.id,
+        verb: 'moved',
+        targetType: 'notebook',
+        targetId: id,
+        summary: `Moved this notebook here from ${fromName}`,
+      });
+    });
+    return { ok: true, dryRun, ...result };
+  }),
+);
 
 /** POST /notebooks/:id/move { index } — reorder notebooks in the sidebar. */
 treeRoutes.post(
