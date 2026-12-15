@@ -18,8 +18,8 @@ internal static class UpdateRules
     /// <summary>The Tauri updater public key (the repo variable TAURI_UPDATER_PUBKEY: base64 of the minisign .pub file). A public key; nothing secret is embedded.</summary>
     public const string PublicKey = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDMENBMjc0RkFGMjIwNDUKUldSRklQTDZkS0lNTE1pVFdVK05mdmRqM05LMHVXRmxoNU83ZU4vWXYwNEVEMjhkMndrWGZycXAK";
 
-    /// <summary>The feed the Tauri apps already read (the latest published, non-draft release's latest.json).</summary>
-    public const string FeedUrl = "https://github.com/devswartz/NoteApp/releases/latest/download/latest.json";
+    /// <summary>The feed the Tauri apps read (from v1.5.93): latest/latest.json on our download host, written when a release is published as Latest (docs/DOWNLOADS.md). The installer is verified against <see cref="PublicKey"/> whatever host it comes from.</summary>
+    public const string FeedUrl = "https://downloads.notiveloapp.com/latest/latest.json";
 
     public const int MaxDownloadBytes = 400 * 1024 * 1024;
 

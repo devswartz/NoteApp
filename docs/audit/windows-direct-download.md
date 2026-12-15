@@ -39,7 +39,7 @@ To ship the native installer the same way:
 
 ## `latest.json` and what the native updater expects (from `apps/windows/Notivelo.Windows/Data/UpdateRules.cs`)
 
-The app reads `https://github.com/devswartz/NoteApp/releases/latest/download/latest.json` (the Tauri updater format). `UpdateRules.Pick` takes the entry `platforms["windows-native-<arch>"]` (arch `x86_64` or `aarch64`) or `platforms["windows-<arch>"]` carrying `"app": "native"`. The Tauri app's `windows-x86_64` entry (its own NSIS installer) is ignored by the native app on purpose. Needed:
+The app reads `https://downloads.notiveloapp.com/latest/latest.json` (the Tauri updater format). `UpdateRules.Pick` takes the entry `platforms["windows-native-<arch>"]` (arch `x86_64` or `aarch64`) or `platforms["windows-<arch>"]` carrying `"app": "native"`. The Tauri app's `windows-x86_64` entry (its own NSIS installer) is ignored by the native app on purpose. Needed:
 
 ```json
 {
@@ -48,7 +48,7 @@ The app reads `https://github.com/devswartz/NoteApp/releases/latest/download/lat
   "pub_date": "2026-12-10T12:00:00Z",
   "platforms": {
     "windows-native-x86_64": {
-      "url": "https://github.com/devswartz/NoteApp/releases/download/v1.99.5/Notivelo-Setup-1.99.5-x64.exe",
+      "url": "https://downloads.notiveloapp.com/releases/v1.99.5/Notivelo-Setup-1.99.5-x64.exe",
       "signature": "<base64 of the .sig file text>"
     },
     "windows-native-aarch64": { "url": ".../Notivelo-Setup-1.99.5-arm64.exe", "signature": "..." }
