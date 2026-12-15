@@ -5,6 +5,8 @@ name: Android core
 # library module NotiveloCore with an .aar. crates/nv-core/build-android.sh makes the layout; it is the same
 # script to run by hand. A second job runs the Kotlin bindings on a plain JVM (JUnit 5, JNA) against the core
 # built for the host, on the page corpus: crates/nv-core/test-kotlin-jvm.sh. No emulator.
+# Runners: self-hosted only, notivelo-linux (Android SDK + NDK installed once, ANDROID_HOME / ANDROID_NDK_HOME set in the runner's
+# .env: docs/ci/self-hosted-rewrite.md). No job for a pull request from a fork.
 on:
   push:
     paths:
@@ -38,7 +40,8 @@ env:
 jobs:
   android:
     name: android core
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +107,8 @@ jobs:
 
   jvm:
     name: kotlin smoke test (JVM)
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

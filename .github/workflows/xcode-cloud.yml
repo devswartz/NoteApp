@@ -60,8 +60,10 @@ permissions:
 jobs:
   xcode-cloud:
     name: xcode cloud ${{ inputs.command || (github.event_name == 'push' && 'list') || 'run' }}
-    # Waiting on Xcode Cloud is idle time: a Linux runner (self-hosted when NV_RUNNER_LINUX is set, never for a pull request).
-    runs-on: ${{ fromJSON(github.event_name != 'pull_request' && vars.NV_RUNNER_LINUX || '"ubuntu-latest"') }}
+    # Waiting on Xcode Cloud is idle time: the self-hosted Linux runner (docs/ci/self-hosted-rewrite.md). Never for a pull request
+    # (no pull_request trigger; a caller's pull request from a fork is skipped).
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 240 # the script stops waiting at timeout_min (default 120)
     steps:
       - uses: actions/checkout@v4

@@ -9,6 +9,8 @@ name: Android native
 # default on). A [testflight] push does not run them (TestFlight is the fast dev loop), and the old [checks] tag no longer starts
 # them. There is no Android store release/upload job yet; when one is added it must run the slow suites and `needs: [android,
 # ui-tests]` (plus `bdd`, see the hook at the end of this file).
+# Runners: self-hosted only (docs/ci/self-hosted-rewrite.md): the build on notivelo-linux, the emulator UI tests on
+# notivelo-linux + kvm (the runner user opens /dev/kvm through group kvm; no sudo per run).
 on:
   push:
     branches: ['rewrite/**']
@@ -46,7 +48,7 @@ env:
 jobs:
   android:
     name: android app
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -145,7 +147,7 @@ jobs:
     name: emulator UI tests
     # On demand only (docs/ci/test-policy.md); a future store release job runs them as its gate.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 60
     env:
       NV_ABIS: 'x86_64'
@@ -186,12 +188,17 @@ jobs:
       - name: Third-party notices and the Gradle licence check
         run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
 
-      # Hardware acceleration for the emulator on the hosted Linux runner (the action's README).
-      - name: Enable KVM
+      # Hardware acceleration for the emulator: the runner user must already be able to open /dev/kvm (group kvm, set up once on
+      # the VM: docs/ci/self-hosted-rewrite.md). No sudo udevadm per run.
+      - name: Check KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "::error::/dev/kvm is not usable by $(id -un) on ${RUNNER_NAME:-?} (add the user to group kvm)"; ls -l /dev/kvm || true; exit 1; }
+          echo "KVM ok for $(id -un)"
+      # A stale emulator or adb server from an earlier run on this runner would take the port.
+      - name: Stop leftover emulators
+        run: |
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
 
       - name: AVD cache
         uses: actions/cache@v4
@@ -243,6 +250,12 @@ jobs:
             apps/android-native/ui-test-out
           if-no-files-found: ignore
           retention-days: 14
+      - name: Stop the emulator
+        if: always()
+        run: |
+          adb emu kill 2>/dev/null || true
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
 
   # Release hook (none yet): a future Android STORE release/upload job (Play Store; a release input or a call from release.yml,
   # never a [testflight] push) goes here with

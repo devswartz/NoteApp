@@ -22,13 +22,15 @@ concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Runners: self-hosted only, notivelo-linux (docs/ci/self-hosted-rewrite.md). Every job is skipped for a pull request from a
+# fork. The two e2e shards run one after the other when only one Linux runner is free.
 jobs:
   # Require this job ("check") in branch protection for `main`.
   # Skipped on tags: main already ran it for the same commit.
   check:
     name: check
-    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +53,8 @@ jobs:
   # Runs on every event, tags included: publish waits for it.
   docker:
     name: docker
-    runs-on: ubuntu-latest
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +72,13 @@ jobs:
             type=gha,scope=noteapp-ci
           cache-to: type=gha,mode=max,scope=noteapp-ci
 
+      # Self-hosted: the runner's Docker keeps nothing of this run (the buildx builder is removed by setup-buildx-action's post step).
+      - name: Docker cleanup
+        if: always()
+        run: |
+          docker image prune -f --filter "until=24h" || true
+          docker builder prune -f --filter "until=168h" || true
+
   # ---------------------------------------------------------------------------
   # E2E — the Playwright suite (tests/e2e/), pull requests only, in two shards that run in
   # parallel with `check` (it builds the app itself: playwright.config.ts' webServer runs
@@ -77,8 +87,8 @@ jobs:
   # ---------------------------------------------------------------------------
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shard finish: a failure in one shouldn't hide the other's
@@ -94,10 +104,8 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      # 'playwright install --with-deps' hung for 20 minutes several times on the Ubuntu apt
-      # mirror. GitHub's Ubuntu runners already ship Chrome and the libraries it needs, so only
-      # the browser is downloaded (from Playwright's CDN, cached per version). The system packages
-      # are installed only if Chromium then fails to launch, and every download is time-limited.
+      # Only the browser is downloaded (from Playwright's CDN, cached per version, time-limited);
+      # its system libraries are installed once on the runner.
       - name: Playwright version
         id: pw
         run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -118,17 +126,13 @@ jobs:
           done
           exit 1
 
-      - name: Check Chromium launches (install system packages only if needed)
-        timeout-minutes: 12
+      # Self-hosted: no sudo per run. Chromium's system packages are installed once on the runner
+      # (as root: npx playwright install-deps chromium; docs/ci/self-hosted-rewrite.md).
+      - name: Check Chromium launches
+        timeout-minutes: 2
         run: |
           probe='require("@playwright/test").chromium.launch().then(b => b.close())'
-          if node -e "$probe"; then exit 0; fi
-          echo "::warning::Chromium needs system packages on this runner; installing them"
-          for attempt in 1 2; do
-            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
-            echo "::warning::install-deps attempt $attempt failed or timed out"
-          done
-          exit 1
+          node -e "$probe" || { echo "::error::Chromium does not launch on ${RUNNER_NAME:-?}: its system packages are missing (install once as root: npx playwright install-deps chromium)"; exit 1; }
 
       - run: npx playwright test --shard=${{ matrix.shard }}
 
@@ -145,8 +149,8 @@ jobs:
   e2e:
     name: e2e
     needs: e2e-shards
-    if: always() && github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     steps:
       - name: All shards passed
@@ -181,7 +185,7 @@ jobs:
     # always(): on a tag `check` is skipped, and a skipped job anywhere upstream makes the implicit success() false,
     # which skipped this job too (v0.4.5). The explicit result test below is the real condition.
     if: ${{ always() && github.event_name == 'push' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 25
     steps:
       - name: Wait for the server to run this build

@@ -10,9 +10,8 @@ name: Licences
 # The web's npm packages are checked in ci.yml (npm run licences).
 #   bdd-lint     the shared BDD scenarios (features/, docs/testing/bdd.md): every step matches exactly one vocabulary phrase,
 #                the tag rules hold, and the BDD kit's own tests pass. Seconds, no app (the scenarios themselves run in bdd.yml).
-# Hosted-minute budget: a push to a feature branch (rewrite/* other than rewrite/native) runs these only when the free
-# self-hosted Linux runner is configured (repository variable NV_RUNNER_LINUX); otherwise the push to rewrite/native after the
-# merge and pull requests check it. Pull requests only when they touch the paths below.
+# Runners: self-hosted only, notivelo-linux (docs/ci/self-hosted-rewrite.md), on every push that touches the paths below and on
+# pull requests from branches of this repo (never from a fork). Pull requests only when they touch the paths below.
 on:
   push:
     branches: ['rewrite/**', 'main']
@@ -59,8 +58,8 @@ concurrency:
 jobs:
   cargo-deny:
     name: cargo-deny (licences)
-    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rewrite/native' || vars.NV_RUNNER_LINUX != '' }}
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -70,8 +69,8 @@ jobs:
 
   i18n-native:
     name: i18n (native catalog)
-    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rewrite/native' || vars.NV_RUNNER_LINUX != '' }}
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -82,8 +81,8 @@ jobs:
 
   bdd-lint:
     name: BDD lint (scenarios + kit tests)
-    if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rewrite/native' || vars.NV_RUNNER_LINUX != '' }}
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
