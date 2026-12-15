@@ -18,13 +18,54 @@ test('service worker lets /x/ requests through untouched', () => {
   assert.ok(guard < sw.indexOf("caches.match(req"), 'guard comes before shell caching');
 });
 
-import { enabledModules, modulePath } from '../src/modules/registry.ts';
+import { ALL_MODULES, enabledModules, moduleAvailable, moduleFeature, modulePath, routedModules } from '../src/modules/registry.ts';
 
-test('Files module: off by default, on with the flag, never in native shells', () => {
-  assert.deepEqual(enabledModules('web', () => false), []);
-  assert.deepEqual(enabledModules('web', (n) => n === 'files').map((m) => m.id), ['files']);
-  assert.deepEqual(enabledModules('tauri', () => true), []);
-  assert.deepEqual(enabledModules('capacitor', () => true), []);
+test('Files module: shown only where /api/health lists module:files, and only on the web', () => {
+  const on = ['unified', 'feed', 'module:files'];
+  assert.equal(moduleFeature('files'), 'module:files');
+  // Not known yet: nothing in the navigation, and the route waits (null) instead of deciding.
+  assert.deepEqual(enabledModules('web', null), []);
+  assert.equal(moduleAvailable('web', null, 'files'), null);
+  // Prod: the server lists no module (no SUITE_MODULES), or /api/health could not be read ([]).
+  assert.deepEqual(enabledModules('web', ['unified', 'tasks2', 'feed']), []);
+  assert.deepEqual(enabledModules('web', []), []);
+  assert.equal(moduleAvailable('web', ['unified'], 'files'), false);
+  // Near misses don't count.
+  assert.deepEqual(enabledModules('web', ['files', 'module:file', 'module:files-x', 'MODULE:FILES']), []);
+  // Staging: listed.
+  assert.deepEqual(enabledModules('web', on).map((m) => m.id), ['files']);
+  assert.equal(moduleAvailable('web', on, 'files'), true);
+  // Native shells: never, whatever the server says (plan A-N8); and no route is registered there.
+  for (const shell of ['tauri', 'capacitor'] as const) {
+    assert.deepEqual(enabledModules(shell, on), []);
+    assert.equal(moduleAvailable(shell, on, 'files'), false);
+    assert.deepEqual(routedModules(shell), []);
+  }
+  assert.deepEqual(routedModules('web').map((m) => m.id), ['files']);
+});
+
+test('Files module: the registry entry matches the package manifest and mounts at same-origin /x/files', () => {
+  const files = ALL_MODULES.find((m) => m.id === 'files');
+  assert.ok(files);
+  assert.equal(files.title, 'Files');
+  assert.equal(files.apiBase, '/x/files');
+  assert.equal(files.Routes.$$typeof, Symbol.for('react.lazy'), 'lazy-loaded');
+});
+
+test('@suite-app/files-web is only ever imported dynamically, so it stays out of the main chunk', () => {
+  const files = (dir: URL): URL[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? files(new URL(`${e.name}/`, dir)) : /\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts') ? [new URL(e.name, dir)] : [],
+    );
+  let dynamic = 0;
+  for (const f of files(new URL('../src/', import.meta.url))) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(src, /^\s*(import|export)\b[^;]*from\s*'@suite-app\/files-web'/m, `static import in ${f.pathname}`);
+    assert.doesNotMatch(src, /^\s*import\s*'@suite-app\/files-web'/m, `side-effect import in ${f.pathname}`);
+    dynamic += (src.match(/import\('@suite-app\/files-web'\)/g) ?? []).length;
+  }
+  assert.equal(dynamic, 1, 'one lazy import (src/modules/registry.ts)');
+  assert.equal(fs.existsSync(new URL('../src/modules/stub', import.meta.url)), false, 'the stub is gone');
 });
 
 test('ModuleProps.path is the path below basePath', () => {
@@ -52,7 +93,7 @@ test('every vendored suite package is pinned: a sha256 in sources.json and an in
 
 test('the host takes the module contract from @suite/contracts, as types only (no local stub left)', () => {
   assert.equal(fs.existsSync(new URL('../src/modules/contract.ts', import.meta.url)), false);
-  for (const f of ['registry.ts', 'ModuleHost.tsx', 'stub/FilesStub.tsx']) {
+  for (const f of ['registry.ts', 'ModuleHost.tsx', 'useModules.ts']) {
     const src = fs.readFileSync(new URL(`../src/modules/${f}`, import.meta.url), 'utf8');
     assert.match(src, /import type \{[^}]+\} from '@suite\/contracts'/, f);
     assert.doesNotMatch(src, /import \{[^}]*\} from '@suite\/contracts'/, `${f}: value import`);

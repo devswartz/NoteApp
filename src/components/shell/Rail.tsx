@@ -15,8 +15,7 @@ import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, MOD } from '../ui
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { workspaceDialog } from './dialogs.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
-import { detectPlatform } from '../../platform/index.ts';
-import { enabledModules } from '../../modules/registry.ts';
+import { useEnabledModules } from '../../modules/useModules.ts';
 import { viewTarget } from './navState.ts';
 import type { RailView } from './sidebarState.ts';
 
@@ -25,13 +24,13 @@ const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
 ];
 
-const MODULES = enabledModules(detectPlatform());
-
 export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
   const navigate = useNavigate();
   const open = useStore((s) => s.sidebarOpen);
   const unified = useUnified((s) => s.unified);
   const { pathname } = useLocation();
+  // Suite modules (Files) the server says are available here (/api/health `module:<id>`): after the views, alike.
+  const modules = useEnabledModules();
   return (
     <nav className="rail" aria-label="Views" onKeyDown={railKeys}>
       <div className="rail-views">
@@ -51,7 +50,7 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
             <span className="rail-label">{label}</span>
           </button>
         ))}
-        {MODULES.map((m) => {
+        {modules.map((m) => {
           const active = pathname.startsWith(`/w/${wsId}/${m.id}`);
           return (
             <button key={m.id} type="button" className={`rail-btn ${active ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} data-view={m.id} onClick={() => navigate(`/w/${wsId}/${m.id}`)}>

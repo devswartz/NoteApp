@@ -2,6 +2,7 @@ import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { startTestApp, type TestApp } from './helpers/app.ts';
+import { suiteModules } from '../server/routes/health.ts';
 
 let app: TestApp;
 before(async () => {
@@ -14,6 +15,28 @@ test('GET /api/health reports ok and the build version without auth', async () =
   const r = await app.call('GET', '/health');
   assert.equal(r.status, 200);
   assert.deepEqual(r.data, { ok: true, version: 'abc1234', features: ['unified', 'tasks2', 'access-requests', 'workspace-order', 'saved-views', 'feed'] });
+});
+
+test('GET /api/health lists module:<id> only for the suite modules in SUITE_MODULES (prod: none)', async () => {
+  const feats = async () => (await app.call('GET', '/health')).data.features as string[];
+  assert.ok(!(await feats()).some((f) => f.startsWith('module:')), 'none by default');
+  process.env.SUITE_MODULES = ' Files, ,files,../x,docs ';
+  try {
+    const f = await feats();
+    assert.deepEqual(f.filter((x) => x.startsWith('module:')), ['module:files', 'module:docs']);
+    assert.ok(f.includes('unified') && f.includes('feed'), 'the other features stay');
+  } finally {
+    delete process.env.SUITE_MODULES;
+  }
+  assert.ok(!(await feats()).some((f) => f.startsWith('module:')));
+});
+
+test('suiteModules parses SUITE_MODULES strictly', () => {
+  assert.deepEqual(suiteModules(undefined), []);
+  assert.deepEqual(suiteModules(''), []);
+  assert.deepEqual(suiteModules('files'), ['files']);
+  assert.deepEqual(suiteModules('files,FILES, docs'), ['files', 'docs']);
+  assert.deepEqual(suiteModules('module:files,/x/files,1files,a b'), []);
 });
 
 function nextMessage(ws: WebSocket): Promise<unknown> {

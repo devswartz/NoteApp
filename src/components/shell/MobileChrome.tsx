@@ -3,7 +3,7 @@
 // Rendered by AppShell only at phone widths (useIsMobile).
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BookOpen, ChevronLeft, ListChecks, Lock, Menu, Plus, Search } from 'lucide-react';
+import { BookOpen, ChevronLeft, FolderOpen, ListChecks, Lock, Menu, Plus, Search } from 'lucide-react';
 import { useLockedNotes } from '../../lib/lockedNotes.ts';
 import { ui, useStore } from '../../store.ts';
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
@@ -12,6 +12,7 @@ import type { RailView } from './sidebarState.ts';
 import { useOpenedView } from '../../pages/tasks/savedViews.ts';
 import { TasksTopBar } from '../../pages/tasks/TasksTopBar.tsx';
 import { useUnified } from '../../store/unified.ts';
+import { useEnabledModules } from '../../modules/useModules.ts';
 
 const VIEW_TITLES: Record<string, string> = {
   today: 'Today',
@@ -168,6 +169,8 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
   const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname);
   // The same views as the desktop rail (Notes · Tasks · Search; Calendar is inside Tasks); each reopens where you last were in it.
   const current = viewOf(pathname);
+  // Suite modules the server says are available here (/api/health `module:<id>`), as tabs like the views.
+  const modules = useEnabledModules();
   const tab = (view: RailView, icon: React.ReactNode, label: string) => (
     <Link
       to={view === 'notes' && current === 'notes' ? `/w/${wsId}/notes` : viewTarget(wsId, view)}
@@ -182,6 +185,15 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
     <nav className="tabbar" aria-label="Primary">
       {tab('notes', <BookOpen size={22} />, 'Notes')}
       {tab('tasks', <ListChecks size={22} />, 'Tasks')}
+      {modules.map((m) => {
+        const active = pathname.startsWith(`/w/${wsId}/${m.id}`) && !paletteOpen;
+        return (
+          <Link key={m.id} to={`/w/${wsId}/${m.id}`} className={`tab ${active ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} data-view={m.id}>
+            <FolderOpen size={22} />
+            <span>{m.title}</span>
+          </Link>
+        );
+      })}
       <button className={`tab ${paletteOpen ? 'is-active' : ''}`} onClick={ui.openPalette}>
         <Search size={22} />
         <span>Search</span>

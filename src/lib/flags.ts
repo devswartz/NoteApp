@@ -8,13 +8,11 @@
 //
 // Flags:
 //   ink    handwriting on canvas pages (docs/PLAN_INK.md, phase I1 onwards).
-//   files  the Files suite module in the sidebar, /w/:wsId/files/* (src/modules, combined-app plan).
 
-export type FlagName = 'ink' | 'files';
+export type FlagName = 'ink';
 
 const BUILD: Record<FlagName, string | undefined> = {
   ink: import.meta.env?.VITE_FLAG_INK, // ?.: undefined outside Vite (Node tests)
-  files: import.meta.env?.VITE_FLAG_FILES,
 };
 
 export const flagKey = (name: FlagName) => `noteapp.flags.${name}`;

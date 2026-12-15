@@ -2,13 +2,14 @@
 // not reach into it), and behind its own error boundary so a module crash never takes down Notes.
 // Props: `@suite/contracts` ModuleProps, all of them, so the module never has to read location or guess its mounts.
 import { Suspense, useCallback, useMemo } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { ModuleProps, SuiteModule } from '@suite/contracts';
 import { t } from '../i18n/index.ts';
 import { get } from '../api.ts';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { toast, useStore } from '../store.ts';
 import { modulePath } from './registry.ts';
+import { useModuleAvailable } from './useModules.ts';
 
 let checking: Promise<unknown> | null = null;
 /**
@@ -34,7 +35,11 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
   const navigate = useCallback((to: string) => routerNavigate(to), [routerNavigate]);
   const notify = useCallback<ModuleProps['notify']>((message, tone) => toast(message, tone ? { tone } : {}), []);
   const sessionUser = useMemo(() => (user ? { id: user.id, name: user.name, email: user.email } : null), [user]);
+  const available = useModuleAvailable(m.id);
   if (!sessionUser || !ws) return null;
+  // The server has no back end for this module (prod, local workspace authority): the route doesn't exist here.
+  if (available === false) return <Navigate to={`/w/${wsId}`} replace />;
+  if (available === null) return <div className="empty-page muted">{t('modules.loading', { title: m.title })}</div>;
   // Phase 1: modules key their data on the core org id (the same ids the session-verify answer lists,
   // docs/combined-app/session-verify.md). A workspace without a core org has no module data yet.
   if (!ws.orgId) return <div className="empty-page muted">{t('modules.noOrg', { title: m.title })}</div>;

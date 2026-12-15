@@ -7,7 +7,7 @@ of a private repo:
 | Package | Repo | Tag | Asset | State |
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
-| `@suite-app/files-web` 0.1.0 | devswartz/suite-files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Installed (sha256 `5c9deed9…a07996` pinned), not mounted yet: the host still uses `src/modules/stub/` |
+| `@suite-app/files-web` 0.1.0 | devswartz/suite-files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Installed (sha256 `5c9deed9…a07996` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 
 ## How it works
 
@@ -104,16 +104,67 @@ Any token that can read the two repos works, including your own `gh` login.
   no bytes to the bundle. A test in `tests/x-prefix.test.ts` enforces this.
 - Its `@types/react` peer is 19.3.3, which matches N4.
 
-**`@suite-app/files-web`: when its release exists.**
+**`@suite-app/files-web`: done (N3c).**
 
-- Add the dependency, following the steps above.
-- In `src/modules/registry.ts`, set `Routes: lazy(() => import('@suite-app/files-web'))` and delete
-  `src/modules/stub/`.
+- `src/modules/registry.ts` loads it with `Routes: lazy(() => import('@suite-app/files-web'))`, the only reference to
+  it, so it is a chunk of its own that loads when Files opens. `src/modules/stub/` is gone. A test in
+  `tests/x-prefix.test.ts` refuses any static import of it.
+- The package ships no types, so `src/modules/suite-app-files-web.d.ts` declares them (default `Routes`, `manifest`).
 - Peer deps: react, react-dom and yjs are all here. `vite.config.ts` dedupes them, so the module shares Notivelo's
   copies.
-- Keep `id`, `title`, `icon` and `apiBase` as literals that match the package's `manifest`. A static
+- `id`, `title` and `apiBase` are literals that match the package's `manifest`. A static
   `import { manifest } from '@suite-app/files-web'` would pull the whole module into the shell's main chunk.
   Alternatively, the package could add a tiny `./manifest` export.
+
+## Turning a module on: `SUITE_MODULES`
+
+A module shows in the web app only where the server says its back end is there. The server lists `module:<id>` in
+`/api/health`'s `features` for each id in **`SUITE_MODULES`** (comma-separated; unset = none). The web app reads the
+features once per session (`src/store/unified.ts`) and then:
+
+- shows the module in the navigation (the rail after Notes and Tasks; on phones, a tab), with the same look as the
+  views;
+- mounts it at `/w/:wsId/<id>/*` (`src/modules/ModuleHost.tsx`). Without the feature that route goes back to the
+  workspace, and nothing calls `/x/<id>/*`;
+- in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
+
+Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
+
+| Server | Setting | Result |
+|---|---|---|
+| Staging (`/x/files/*` routed to the Files BFF, core workspace authority) | `SUITE_MODULES=files` | Files in the navigation |
+| Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
+
+Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
+restart picks it up; browsers that are open pick it up on their next sign-in or reload.
+
+The old per-device `files` flag (`VITE_FLAG_FILES`, `localStorage noteapp.flags.files`) is gone: the server decides.
+
+## `@suite-app/files-web` 0.1.0 against the contract (N3c findings)
+
+Things in the package that don't match `@suite/contracts` 0.1.0 or `session-verify.md`, for the Suite side:
+
+1. **No type declarations.** The tarball has `index.js` only; Notivelo declares the types itself. Please ship
+   `index.d.ts` (default export `ComponentType<ModuleProps>`, `manifest: ModuleManifest`).
+2. **CSRF token source.** The module doesn't read `__Host-nv_csrf` from `document.cookie` as
+   `session-verify.md` (CSRF, point 3) says. It calls `GET <apiBase>/auth/session` and sends its `csrfToken` as
+   `x-csrf-token` on writes. So the Files BFF must answer `/x/files/auth/session` with
+   `{ "csrfToken": <the __Host-nv_csrf value> }`, or every write fails the double-submit. It also doesn't retry once
+   after `GET /api/me` on 403 `csrf_token`. Check this on staging before turning Files on.
+3. **Routing ignores `basePath`, `path` and `navigate`.** The module keeps its place in the URL hash
+   (`/w/:wsId/files#/folder/<id>`) with `history.pushState`. It works under the host, but `ModuleProps.path` is always
+   `/` and copied links are `…/files#/folder/<id>`.
+4. **`notify` is used only as the fallback for a lost session;** the module shows its own toasts for everything else.
+5. **A server-side current workspace.** On mount it `POST`s `/api/session/workspace` when the BFF session's org isn't
+   `workspaceId`, besides sending `x-workspace-id` on each `/api/v1/` call. Two tabs on different workspaces may flip
+   that BFF state back and forth.
+6. **`manifest.icon` is `'folder'`;** the host draws lucide's `FolderOpen` like the other rail items.
+7. **Its own `.suite-module[data-module="files"]` wrapper** inside the host's identical one, and a `<style>` it adds to
+   `<head>` on first mount and never removes. The rules are scoped to `.suite-module` and use `--ds-*` tokens that
+   Notivelo doesn't define (they fall back to the package's defaults), so Files won't follow Notivelo's theme yet.
+8. **PDF preview vs Notivelo's CSP.** The pdf.js worker is inlined as a `data:text/javascript` URL. Notivelo's CSP has
+   `worker-src 'self'` and `script-src 'self'`, which block it, so PDF previews in Files will probably fail on
+   Notivelo's origin. Either the package ships the worker as a separate file, or the CSP gets loosened (not done here).
 
 The Tauri and Capacitor builds install the packages too, even though the shells hide modules (plan A-N8). That is why
 desktop, mobile and mac-app-store also fetch them.
