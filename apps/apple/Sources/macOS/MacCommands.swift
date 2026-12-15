@@ -103,17 +103,20 @@ struct MacCommands: Commands {
         // Edit
         // Undo and Redo: the page's one undo (`PageHistory`, core's `LivePage.undo()`: text, ink and boxes). A text field that has
         // the keyboard (the sidebar's rename, search, Quick Add) keeps its own.
-        CommandGroup(replacing: .undoRedo) {
-            Button("Undo") { undoRedo(redo: false) }.keyboardShortcut("z", modifiers: .command)
-            Button("Redo") { undoRedo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
-        }
-        CommandGroup(after: .textEditing) {
-            // Find: in the open page (a find bar over its boxes, as the browser's find); elsewhere the search palette. ⇧⌘F and
-            // ⌘K are the search over every page.
-            Button(L10n.menuFindInPage) { if pageOpen { PageFind.shared.show() } else { bridge.search() } }
-                .keyboardShortcut("f", modifiers: .command).disabled(blocked)
-            Button(L10n.menuFindNext) { PageFind.shared.step(1) }.keyboardShortcut("g", modifiers: .command).disabled(blocked || !pageOpen)
-            Button(L10n.menuFindPrevious) { PageFind.shared.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(blocked || !pageOpen)
+        // In a Group: the body has more than the 10 items the Xcode 26 SDK's CommandsBuilder takes (Xcode 27 has no limit).
+        Group {
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { undoRedo(redo: false) }.keyboardShortcut("z", modifiers: .command)
+                Button("Redo") { undoRedo(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            CommandGroup(after: .textEditing) {
+                // Find: in the open page (a find bar over its boxes, as the browser's find); elsewhere the search palette. ⇧⌘F and
+                // ⌘K are the search over every page.
+                Button(L10n.menuFindInPage) { if pageOpen { PageFind.shared.show() } else { bridge.search() } }
+                    .keyboardShortcut("f", modifiers: .command).disabled(blocked)
+                Button(L10n.menuFindNext) { PageFind.shared.step(1) }.keyboardShortcut("g", modifiers: .command).disabled(blocked || !pageOpen)
+                Button(L10n.menuFindPrevious) { PageFind.shared.step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(blocked || !pageOpen)
+            }
         }
 
         // Format: the web's editor keys (crates/nv-editor keymap.rs, src/editor/Toolbar.tsx). While a box has the keyboard
@@ -176,25 +179,28 @@ struct MacCommands: Commands {
         // Not in the `.sidebar` placement: SwiftUI ties that group to the system's sidebar (NavigationSplitView and the
         // `toggleSidebar:` action), which this window has not got (its sidebar is the shell's own, `ResizableSidebar`), so the
         // items there did nothing. Our own group in the View menu runs them.
-        CommandGroup(replacing: .sidebar) {}
-        CommandGroup(before: .toolbar) {
-            // One sidebar item, ⌘\ (menu.rs "Toggle Sidebar"), named for what it will do.
-            Button(viewShell?.sidebarOpen == false ? L10n.menuShowSidebar : L10n.menuHideSidebar) { viewShell?.toggleSidebar() }
-                .keyboardShortcut("\\", modifiers: .command)
-            Button(viewShell?.ribbonCollapsed == true ? L10n.menuShowRibbon : L10n.menuHideRibbon) { viewShell?.ribbonCollapsed.toggle() }
-                .keyboardShortcut("r", modifiers: [.command, .option])
-            // Ctrl+F1 as well, as on the web and in Office.
-            Button(L10n.menuToggleRibbon) { viewShell?.ribbonCollapsed.toggle() }
-                .keyboardShortcut(Self.f1, modifiers: .control)
-            Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
-            Divider()
-            Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("=", modifiers: .command).disabled(!InkTool.shared.inking)
-            Button("Zoom Out") { bridge.zoom(by: 1 / 1.1) }.keyboardShortcut("-", modifiers: .command).disabled(!InkTool.shared.inking)
-            Button("Actual Size") { bridge.zoomActual() }.keyboardShortcut("0", modifiers: .command).disabled(!InkTool.shared.inking)
-            Divider()
-            Menu("Theme") {
-                ForEach(ThemeMode.allCases, id: \.self) { mode in
-                    Toggle(mode.label, isOn: Binding(get: { Theme.shared.mode == mode }, set: { if $0 { Theme.shared.mode = mode } }))
+        // In a Group (as Edit above): the body has more than the 10 items the Xcode 26 SDK's CommandsBuilder takes.
+        Group {
+            CommandGroup(replacing: .sidebar) {}
+            CommandGroup(before: .toolbar) {
+                // One sidebar item, ⌘\ (menu.rs "Toggle Sidebar"), named for what it will do.
+                Button(viewShell?.sidebarOpen == false ? L10n.menuShowSidebar : L10n.menuHideSidebar) { viewShell?.toggleSidebar() }
+                    .keyboardShortcut("\\", modifiers: .command)
+                Button(viewShell?.ribbonCollapsed == true ? L10n.menuShowRibbon : L10n.menuHideRibbon) { viewShell?.ribbonCollapsed.toggle() }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                // Ctrl+F1 as well, as on the web and in Office.
+                Button(L10n.menuToggleRibbon) { viewShell?.ribbonCollapsed.toggle() }
+                    .keyboardShortcut(Self.f1, modifiers: .control)
+                Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
+                Divider()
+                Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("=", modifiers: .command).disabled(!InkTool.shared.inking)
+                Button("Zoom Out") { bridge.zoom(by: 1 / 1.1) }.keyboardShortcut("-", modifiers: .command).disabled(!InkTool.shared.inking)
+                Button("Actual Size") { bridge.zoomActual() }.keyboardShortcut("0", modifiers: .command).disabled(!InkTool.shared.inking)
+                Divider()
+                Menu("Theme") {
+                    ForEach(ThemeMode.allCases, id: \.self) { mode in
+                        Toggle(mode.label, isOn: Binding(get: { Theme.shared.mode == mode }, set: { if $0 { Theme.shared.mode = mode } }))
+                    }
                 }
             }
         }

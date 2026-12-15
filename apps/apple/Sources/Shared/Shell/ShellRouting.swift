@@ -12,7 +12,17 @@ struct ShellRouting: ViewModifier {
         return [invite.token, invite.workspaceId ?? "", invite.pageId ?? "", session.loading ? "loading" : ""] + session.workspaces.map(\.id)
     }
 
+    /// Whether the page tree has not arrived yet (a named Bool keeps the `onChange` below cheap to type-check).
+    private var treeMissing: Bool { session.tree == nil }
+
+    // Two stages, each type-checked on its own: Xcode 26 on the Intel build Mac gave up on the single chain ("unable to
+    // type-check this expression in reasonable time"). Same modifiers, same order.
     func body(content: Content) -> some View {
+        routes(links(content))
+    }
+
+    /// Page-link actions, links into the app and invites.
+    private func links<V: View>(_ content: V) -> some View {
         content
             // Page-link pills in the canvases: Open goes to the page here; Copy link takes its web address.
             .onAppear {
@@ -47,6 +57,11 @@ struct ShellRouting: ViewModifier {
             // An invite link opened in the app (NotiveloApp.onOpenURL), kept through sign-up and the email check: its workspace
             // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
             .onChange(of: inviteWatch, initial: true) { session.followInvite(shell) }
+    }
+
+    /// The open workspace, saved views, where things reopen, the launch route and task views.
+    private func routes<V: View>(_ content: V) -> some View {
+        content
             // The open workspace (where members, tags, templates, trash come from) follows what is open: no switcher, every
             // workspace's notebooks and tasks show together. Saved views belong to the person, above workspaces: they are read
             // again when the server says they changed (`SavedViewsHub`), and start over for another person.
@@ -78,7 +93,7 @@ struct ShellRouting: ViewModifier {
                 if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
             }
             // Launched into last time's page or section: still there once the tree is known?
-            .onChange(of: session.tree == nil, initial: true) { shell.checkLaunchRoute(session) }
+            .onChange(of: treeMissing, initial: true) { shell.checkLaunchRoute(session) }
             // Each task view opens clean (its own defaults); a saved view opens as stored. Leaving a view drops its filters.
             .onChange(of: shell.route) { old, new in
                 shell.bulk.end()
