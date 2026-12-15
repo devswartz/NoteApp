@@ -1,0 +1,4 @@
+{
+  "suite-contracts-0.1.0.tgz": { "repo": "devswartz/suite", "tag": "contracts-v0.1.0" },
+  "suite-app-files-web-0.1.0.tgz": { "repo": "devswartz/files", "tag": "files-web-v0.1.0" }
+}

@@ -10,6 +10,9 @@ name: Publish image
 # (run it on main to refresh :staging).
 on:
   workflow_call:
+    secrets:
+      SUITE_PACKAGES_TOKEN:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -49,6 +52,12 @@ jobs:
             type=raw,value=sha-${{ steps.sha.outputs.short }},enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' }}
             type=raw,value=prod,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+
+      # Into the build context, so the image build needs no token (the Dockerfile only checks them against the lockfile).
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        run: node scripts/fetch-suite-packages.mjs
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
 
       - uses: docker/setup-buildx-action@v3
 

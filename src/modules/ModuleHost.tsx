@@ -1,18 +1,40 @@
 // Mounts one suite module at /w/:wsId/<id>/*: lazy-loaded, inside a `.suite-module` scope (styles.css does
 // not reach into it), and behind its own error boundary so a module crash never takes down Notes.
-import { Suspense } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+// Props: `@suite/contracts` ModuleProps, all of them, so the module never has to read location or guess its mounts.
+import { Suspense, useCallback, useMemo } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { ModuleProps, SuiteModule } from '@suite/contracts';
 import { t } from '../i18n/index.ts';
+import { get } from '../api.ts';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { toast, useStore } from '../store.ts';
-import type { SuiteModule } from './contract.ts';
+import { modulePath } from './registry.ts';
+
+let checking: Promise<unknown> | null = null;
+/**
+ * A module's back end answered 401. Ask our own API who is signed in: api() refreshes the session if it can and
+ * otherwise runs the host's sign-out (onUnauthorized), the same as a 401 anywhere in Notes. A live session also
+ * gets a fresh CSRF cookie this way. One check at a time, however many module requests failed together.
+ */
+export function sessionExpired(): void {
+  checking ??= get('/me')
+    .catch(() => {})
+    .finally(() => {
+      checking = null;
+    });
+}
 
 export function ModuleHost({ module: m }: { module: SuiteModule }) {
   const { wsId = '' } = useParams();
-  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const routerNavigate = useNavigate();
   const user = useStore((s) => s.user);
   const ws = useStore((s) => s.workspaces.find((w) => w.id === wsId));
-  if (!user || !ws) return null;
+  const basePath = `/w/${wsId}/${m.id}`;
+  const navigate = useCallback((to: string) => routerNavigate(to), [routerNavigate]);
+  const notify = useCallback<ModuleProps['notify']>((message, tone) => toast(message, tone ? { tone } : {}), []);
+  const sessionUser = useMemo(() => (user ? { id: user.id, name: user.name, email: user.email } : null), [user]);
+  if (!sessionUser || !ws) return null;
   // Phase 1: modules key their data on the core org id (the same ids the session-verify answer lists,
   // docs/combined-app/session-verify.md). A workspace without a core org has no module data yet.
   if (!ws.orgId) return <div className="empty-page muted">{t('modules.noOrg', { title: m.title })}</div>;
@@ -23,9 +45,13 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
         <Suspense fallback={<div className="empty-page muted">{t('modules.loading', { title: m.title })}</div>}>
           <Routes
             workspaceId={ws.orgId}
-            user={user}
-            navigate={(to) => navigate(to)}
-            notify={(message, tone) => toast(message, tone ? { tone } : {})}
+            user={sessionUser}
+            navigate={navigate}
+            notify={notify}
+            apiBase={m.apiBase}
+            basePath={basePath}
+            path={modulePath(pathname, basePath)}
+            onSessionExpired={sessionExpired}
           />
         </Suspense>
       </ErrorBoundary>

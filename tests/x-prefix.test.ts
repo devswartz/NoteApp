@@ -18,13 +18,29 @@ test('service worker lets /x/ requests through untouched', () => {
   assert.ok(guard < sw.indexOf("caches.match(req"), 'guard comes before shell caching');
 });
 
-import { enabledModules } from '../src/modules/registry.ts';
+import { enabledModules, modulePath } from '../src/modules/registry.ts';
 
 test('Files module: off by default, on with the flag, never in native shells', () => {
   assert.deepEqual(enabledModules('web', () => false), []);
   assert.deepEqual(enabledModules('web', (n) => n === 'files').map((m) => m.id), ['files']);
   assert.deepEqual(enabledModules('tauri', () => true), []);
   assert.deepEqual(enabledModules('capacitor', () => true), []);
+});
+
+test('ModuleProps.path is the path below basePath', () => {
+  assert.equal(modulePath('/w/1/files', '/w/1/files'), '/');
+  assert.equal(modulePath('/w/1/files/', '/w/1/files'), '/');
+  assert.equal(modulePath('/w/1/files/doc/2', '/w/1/files'), '/doc/2');
+  assert.equal(modulePath('/w/1/filesX/doc', '/w/1/files'), '/');
+});
+
+test('the host takes the module contract from @suite/contracts, as types only (no local stub left)', () => {
+  assert.equal(fs.existsSync(new URL('../src/modules/contract.ts', import.meta.url)), false);
+  for (const f of ['registry.ts', 'ModuleHost.tsx', 'stub/FilesStub.tsx']) {
+    const src = fs.readFileSync(new URL(`../src/modules/${f}`, import.meta.url), 'utf8');
+    assert.match(src, /import type \{[^}]+\} from '@suite\/contracts'/, f);
+    assert.doesNotMatch(src, /import \{[^}]*\} from '@suite\/contracts'/, `${f}: value import`);
+  }
 });
 
 function cssFiles(dir: URL): URL[] {

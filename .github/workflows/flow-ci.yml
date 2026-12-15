@@ -29,6 +29,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - run: npm run typecheck
@@ -56,6 +61,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Playwright version

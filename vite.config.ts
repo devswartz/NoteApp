@@ -76,8 +76,8 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(process.env.GIT_SHA || pkgVersion) },
   plugins: [react(), appIdentity(), serviceWorker()],
   // Combined-app plan N4: the suite modules (src/modules/, @suite/* packages) bring their own React peer ranges; one
-  // copy of React, ReactDOM and the icon set in the bundle, or hooks break across the module boundary.
-  resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },
+  // copy of React, ReactDOM, the icon set and Yjs (a peer of the modules: two copies break its type checks) in the bundle.
+  resolve: { dedupe: ['react', 'react-dom', 'lucide-react', 'yjs'] },
   server: {
     port: 5173,
     host: true,

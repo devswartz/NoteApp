@@ -12,3 +12,7 @@ playwright-report
 
 # Generated at build time (scripts/licences.mjs notices)
 public/third-party-notices.json
+
+# Private suite package tarballs (scripts/fetch-suite-packages.mjs): never commit them, this repo is public.
+vendor/suite/*.tgz
+vendor/suite/*.part

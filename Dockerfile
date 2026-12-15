@@ -11,6 +11,14 @@ ARG NODE_VERSION=22
 FROM node:${NODE_VERSION}-bookworm AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
+# Private suite packages (docs/combined-app/suite-packages.md): file:vendor/suite/*.tgz dependencies. Tarballs already in
+# the build context (CI fetches them on the runner) are only checked against the lockfile; missing ones are downloaded
+# with the token from a BuildKit secret, which is mounted for this one step and never written to a layer:
+#   docker build --secret id=suite_packages_token,env=SUITE_PACKAGES_TOKEN .
+# A no-op while package.json has no such dependency.
+COPY vendor/suite ./vendor/suite
+COPY scripts/fetch-suite-packages.mjs ./scripts/fetch-suite-packages.mjs
+RUN --mount=type=secret,id=suite_packages_token,required=false node scripts/fetch-suite-packages.mjs
 
 # ---- build: full install, build the web app into dist/ -----------------------
 FROM base AS build
