@@ -171,6 +171,11 @@ export function PageView() {
       .then((r) => {
         platform.kv.set(key, r.canEdit ? '1' : '0');
         if (cancelled) return;
+        // Its notebook moved to another of your workspaces ("Move to workspace…"): an old link follows it there.
+        if (!r.viaPageShare && r.workspaceId && r.workspaceId !== wsId && useStore.getState().workspaces.some((w) => w.id === r.workspaceId)) {
+          navigate(`/w/${r.workspaceId}/p/${pageId}${window.location.search}`, { replace: true });
+          return;
+        }
         // Whoever may edit the page may add tasks to it, through a page share too (#98 follow-up).
         setTasksAllowed(pageId, r.canEdit);
         setCanEdit(r.canEdit, pageId);
@@ -188,7 +193,7 @@ export function PageView() {
     return () => {
       cancelled = true;
     };
-  }, [pageId, wsId, role, shareKey, reload]);
+  }, [pageId, wsId, role, shareKey, reload, navigate]);
 
   // Deep link to a comment thread (?thread=id, from a mention push or the bell): open Comments on it once loaded.
   const threadParam = params.get('thread');
