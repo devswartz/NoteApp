@@ -580,6 +580,11 @@ struct MenuLayer: View {
                 MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }
             }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.page, id, session) }
+            if session.preview || session.canEditTree {
+                MenuItem(palette: p, title: shell.selectingPages ? "Stop selecting pages" : "Select pages", icon: "list-checks") {
+                    shell.togglePageSelectMode(starting: id)
+                }
+            }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { shell.delete(.page, id, session) }
         }

@@ -365,6 +365,41 @@ enum Steps {
             try Driver.wait("the page to unlock") { !app.secureTextFields.firstMatch.exists }
         },
 
+        // Several pages at once (Mac only: the iPad drives select mode and a long-press drag, which XCUITest can't do reliably)
+        "pages.select_add": { w, a in
+            #if os(macOS)
+            let app = try Driver.app(w)
+            let row = Driver.pageRow(app, a[0])
+            try Driver.wait("the page \"(a[0])\" in the page list") { row.exists && Driver.hittable(row) }
+            XCUIElement.perform(withKeyModifiers: .command) { row.click() }
+            #else
+            throw BddStepFailure(description: "pending: select mode is not driven on iPad")
+            #endif
+        },
+        "pages.selected_count": { w, a in
+            let app = try Driver.app(w)
+            guard let n = Int(a[0]) else { throw BddStepFailure(description: "bad count (a[0])") }
+            let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-' OR identifier BEGINSWITH 'sidebar-page:'")
+            try Driver.wait("(n) pages to be selected") {
+                app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.filter { $0.isSelected }.count == n
+            }
+        },
+        "pages.drag_selection": { w, a in
+            #if os(macOS)
+            let app = try Driver.app(w)
+            guard let id = Fixture.shared.sections[a[0]] else { throw BddStepFailure(description: "no sample section \"(a[0])\"") }
+            let section = Driver.element(app, "section-row-(id)")
+            try Driver.wait("the section \"(a[0])\" on screen") { section.exists && Driver.hittable(section) }
+            let rows = NSPredicate(format: "identifier BEGINSWITH 'page-row-'")
+            guard let from = app.descendants(matching: .any).matching(rows).allElementsBoundByIndex.first(where: { $0.isSelected }) else {
+                throw BddStepFailure(description: "no selected page row to drag")
+            }
+            from.click(forDuration: 0.3, thenDragTo: section)
+            #else
+            throw BddStepFailure(description: "pending: multi-page drag is not driven on iPad")
+            #endif
+        },
+
         // Layout
         "layout.drag_resizer": { w, a in
             let app = try Driver.app(w)

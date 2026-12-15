@@ -54,6 +54,14 @@ struct PagesPanel: View {
                 }
                 Text(section?.name ?? "Pages").font(.web(14, 650)).foregroundStyle(p.text.color).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
+                #if os(iOS)
+                if section != nil, canEdit {
+                    Button { shell.togglePageSelectMode() } label: {
+                        Text(shell.selectingPages ? "Done" : "Select").font(.web(13, 500)).foregroundStyle(p.accent.color).padding(.horizontal, 6).frame(height: 24)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("pages-select")
+                }
+                #endif
                 if let section {
                     Menu {
                         ForEach(Self.sorts, id: \.0) { s in
