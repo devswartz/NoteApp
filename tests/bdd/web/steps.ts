@@ -581,6 +581,18 @@ export const steps: Record<string, StepFn> = {
     await expect.poll(() => resizerWidth(w.page, which)).toBe(w.noted[`width:${which}`] as number);
   },
 
+  // ── Multi-page selection ──
+  'pages.select_add': async (w, title) => {
+    await pageRow(w.page, title).first().click({ modifiers: ['Control'] });
+  },
+  'pages.selected_count': async (w, n) => {
+    await expect(pagesPanel(w.page).locator('.page-row.is-multi')).toHaveCount(Number(n));
+  },
+  'pages.drag_selection': async (w, name) => {
+    const sel = pagesPanel(w.page).locator('.page-row.is-multi').first();
+    await sel.dragTo(sectionRow(w.page, name).first());
+  },
+
   // ── Ink ──
   'ink.start': async (w) => {
     await w.page.getByTestId('ink-toolbar').getByRole('button', { name: 'Pen', exact: true }).click();

@@ -20,13 +20,60 @@ export type DragKind = 'page' | 'section' | 'notebook' | 'favorite' | 'view';
 export type Where = 'before' | 'after' | 'inside';
 
 interface DndState {
-  drag: { kind: DragKind; id: string } | null;
+  /** `ids`: the whole multi-page selection, in display order, when a selected page is dragged. */
+  drag: { kind: DragKind; id: string; ids?: string[] } | null;
   drop: { kind: DragKind | 'favorites'; id: string; where: Where } | null;
 }
 
 export const useDnd = create<DndState>(() => ({ drag: null, drop: null }));
 
 const MIME = 'application/x-noteapp-tree';
+
+// ───────────── Multi-page selection (Ctrl/Cmd-click, Shift-click) ─────────────
+
+/** The selected pages of the page list. Empty = just the open page (a plain click resets to that). */
+export const usePageSel = create<{ ids: string[]; anchor: string | null }>(() => ({ ids: [], anchor: null }));
+export const clearPageSel = () => {
+  if (usePageSel.getState().ids.length) usePageSel.setState({ ids: [], anchor: null });
+};
+const openPageId = () => /\/p\/([^/?#]+)/.exec(window.location.pathname)?.[1] ?? null;
+/** Page ids of the rows on screen, top to bottom, in the list `from` sits in. */
+function visiblePageIds(from: HTMLElement): string[] {
+  const scope = from.closest('[role=tree]') ?? document;
+  return [...scope.querySelectorAll<HTMLElement>('[data-page-id]')].map((r) => r.dataset.pageId!);
+}
+/** Ctrl/Cmd-click toggles a page; Shift-click selects the range from the anchor. Returns true if it handled the click. */
+export function selectPageClick(e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; currentTarget: EventTarget }, id: string): boolean {
+  const toggle = e.ctrlKey || e.metaKey;
+  if (!toggle && !e.shiftKey) return clearPageSel(), false;
+  const cur = usePageSel.getState();
+  const anchor = cur.anchor ?? openPageId() ?? id;
+  if (e.shiftKey) {
+    const order = visiblePageIds(e.currentTarget as HTMLElement);
+    const a = order.indexOf(anchor);
+    const b = order.indexOf(id);
+    const range = a < 0 || b < 0 ? [id] : order.slice(Math.min(a, b), Math.max(a, b) + 1);
+    usePageSel.setState({ ids: range, anchor });
+  } else {
+    const base = cur.ids.length ? cur.ids : openPageId() && openPageId() !== id ? [openPageId()!] : [];
+    usePageSel.setState({ ids: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], anchor: id });
+  }
+  return true;
+}
+if (typeof window !== 'undefined')
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && usePageSel.getState().ids.length) clearPageSel();
+  });
+
+/** The "3 pages" badge shown under the pointer while a multi-selection is dragged. */
+function setBadgeImage(e: DragEvent, count: number) {
+  const el = document.createElement('div');
+  el.className = 'drag-badge';
+  el.textContent = `${count} pages`;
+  document.body.appendChild(el);
+  e.dataTransfer.setDragImage(el, 12, 12);
+  setTimeout(() => el.remove(), 0);
+}
 
 export function dragProps(kind: DragKind, id: string, enabled: boolean) {
   if (!enabled) return {};
@@ -37,7 +84,16 @@ export function dragProps(kind: DragKind, id: string, enabled: boolean) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData(MIME, `${kind}:${id}`);
       if (kind === 'page' || kind === 'favorite') e.dataTransfer.setData('application/x-page', id);
-      useDnd.setState({ drag: { kind, id } });
+      let ids: string[] | undefined;
+      if (kind === 'page') {
+        const sel = usePageSel.getState().ids;
+        if (sel.length > 1 && sel.includes(id)) {
+          const order = visiblePageIds(e.currentTarget as HTMLElement);
+          ids = [...sel].sort((x, y) => (order.indexOf(x) < 0 ? 1e9 : order.indexOf(x)) - (order.indexOf(y) < 0 ? 1e9 : order.indexOf(y)));
+          setBadgeImage(e, ids.length);
+        }
+      }
+      useDnd.setState({ drag: { kind, id, ids } });
     },
     onDragEnd: () => useDnd.setState({ drag: null, drop: null }),
   };
@@ -57,7 +113,7 @@ export function dropProps(kind: DragKind | 'favorites', id: string, onDrop: (whe
   return {
     onDragOver: (e: DragEvent) => {
       const drag = useDnd.getState().drag;
-      if (!drag || drag.id === id) return;
+      if (!drag || drag.id === id || drag.ids?.includes(id)) return;
       const ok = accepts(kind, drag.kind);
       if (!ok.length) return;
       e.preventDefault();
@@ -125,6 +181,34 @@ export function movePage(pageId: string, sectionId: string, targetId: string | n
   patchTree((t) => ({ ...t, pages: t.pages.map((p) => (p.id === pageId ? { ...p, sectionId, position } : p)) }));
   sidebar.toggleNode(sectionId, false);
   return send(`/pages/${pageId}/move`, { sectionId, index });
+}
+
+/**
+ * Move several pages (in the order given) into `sectionId`, before/after `targetId` or at the end, in one request.
+ * The server does it all or nothing.
+ */
+export function movePages(pageIds: string[], sectionId: string, targetId: string | null, where: Where) {
+  if (pageIds.length < 2) return movePage(pageIds[0], sectionId, targetId, where);
+  const { tree } = useStore.getState();
+  const moving = new Set(pageIds);
+  const sibs = tree.pages.filter((p) => p.sectionId === sectionId && !moving.has(p.id)).sort(byPos);
+  const index = targetId && where !== 'inside' ? indexFor(sibs, targetId, where) : sibs.length;
+  const placed = [...sibs];
+  const pos = new Map<string, number>();
+  pageIds.forEach((id, k) => {
+    const position = positionAt(placed, index + k);
+    pos.set(id, position);
+    placed.splice(index + k, 0, { id, position } as (typeof placed)[number]);
+  });
+  patchTree((t) => ({ ...t, pages: t.pages.map((p) => (pos.has(p.id) ? { ...p, sectionId, position: pos.get(p.id)! } : p)) }));
+  sidebar.toggleNode(sectionId, false);
+  clearPageSel();
+  return send('/pages/move', { pageIds, sectionId, index });
+}
+
+/** Drop of a dragged page (or the whole selection it belongs to) in `sectionId`. */
+export function dropPages(drag: { id: string; ids?: string[] }, sectionId: string, targetId: string | null, where: Where) {
+  return drag.ids && drag.ids.length > 1 ? movePages(drag.ids, sectionId, targetId, where) : movePage(drag.id, sectionId, targetId, where);
 }
 
 /**
