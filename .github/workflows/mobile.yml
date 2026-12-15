@@ -66,6 +66,8 @@ jobs:
     env:
       HAS_FIREBASE: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # Bounded Gradle/Kotlin memory: VM132 is shared by four runners (OOM with parallel Gradle + emulator).
+      GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
     steps:
       - uses: actions/checkout@v4
 
