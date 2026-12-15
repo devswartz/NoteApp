@@ -1,6 +1,6 @@
 # Second half of a release (docs/RELEASING.md), started by release.yml's last job with the plan as JSON (input state). It
-# follows the builds the release started, publishes the GitHub release once its installers are in (the website's downloads
-# follow the Latest release), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z), and
+# follows the builds the release started, publishes the GitHub release once its installers are in (its downloads are
+# copied to https://downloads.notiveloapp.com first), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z), and
 # writes the results: one row per target (scripts/release-finish.sh). Its run summary is the release's result.
 #
 # By hand (e.g. after re-running a failed build): copy the state JSON from the Release run's "hand over" step log, or write it:
@@ -38,6 +38,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           STATE: ${{ inputs.state }}
+          # The downloads host (docs/DOWNLOADS.md): an R2 token for the bucket notivelo-downloads. Without them the release
+          # is not published as Latest (its latest.json names files there).
+          DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
+          DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+          DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
         run: |
           get() { jq -r --arg k "$1" '.[$k] // ""' <<<"$STATE"; }
           export TAG=$(get tag) NATIVE_SHA=$(get native_sha) PLAN_WINDOWS=$(get windows) PLAN_APPLE=$(get apple) \

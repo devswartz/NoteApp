@@ -96,8 +96,8 @@ by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`
 6. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
 7. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
    run ids, so this run ends in minutes and the next release isn't held up. That run (`scripts/release-finish.sh`) follows the
-   builds for up to 5 hours; once the installers are in, **publishes the release as
-   Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
+   builds for up to 5 hours; once the installers are in, copies its downloads to
+   **https://downloads.notiveloapp.com** and then **publishes the release as Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
    Latest release first, so downloads and the updater always see a full set); records the `native-*`/`store-*` tags; and adds
    a **results table** to the summary: web, Windows installer + portable, desktop auto-update, Microsoft Store, TestFlight iOS
    and Mac, App Store iOS and Mac, Android, GitHub release + downloads. It fails if a planned target failed.
@@ -121,18 +121,21 @@ From the merge; the targets run in parallel after the ~5 minutes of plan + promo
 | Apple TestFlight (iOS + Mac) | ~30–55 min (xcode-27 runner queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08 |
 | App Store (store releases) | + Apple's build processing (10–30 min), then submitted; review usually within 1–2 days, released on approval | store-submit.yml |
 | Android | ~10 min | mobile.yml |
-| Website downloads | the homelab's sync after the release is published as Latest (= when Windows/Android finished) | — |
+| Downloads host + website | ~1–3 min after Windows/Android finished (copy to R2, then published as Latest) | — |
 
 A web-only release is done in ~6–8 minutes; a release with Windows ~20 minutes; with Apple ~35–60 minutes to TestFlight.
 
 ### Website downloads
 
-The site's download mirror (homelab `sync-downloads.sh`, hourly) copies the installers of the **Latest** GitHub release.
-**Release results** publishes the release as Latest as soon as the Windows (or Android) build is in; its log then says
-`RELEASE PUBLISHED: vX.Y.Z is Latest` and GitHub sends the repository's `release` webhook with action `published` at that
-moment (a release published with `GITHUB_TOKEN` still fires webhooks; it only starts no workflows). That is the hook for an
-immediate sync: a webhook (or a poll of `releases/latest`) on the homelab can run `sync-downloads.sh` right away instead of
-waiting for the hour. Releases without installers are never Latest, so they don't change the downloads.
+Installers and the updater feed live on our own download host, **https://downloads.notiveloapp.com** (Cloudflare R2
+bucket `notivelo-downloads`; layout, credentials and the move away from GitHub Releases in `docs/DOWNLOADS.md`).
+**Release results** copies a release there (`scripts/publish-downloads.sh`: every file under `releases/vX.Y.Z/`, the
+newest installers under stable names in `latest/`, `latest/version.json`, and `latest/latest.json` last), checks that the
+public `latest/latest.json` answers the new version, and only then publishes the GitHub release as Latest; its log says
+`RELEASE PUBLISHED: vX.Y.Z is Latest`. If the copy fails (or `DOWNLOADS_*` isn't set), the release stays a draft and the
+results row says `NOT published: downloads host ...`: fix it and re-run Release results. The website's download page links
+to `latest/` directly, and `notiveloapp.com/download/<file>` redirects there, so the homelab's `sync-downloads.sh` mirror
+is no longer needed. Releases without installers are never Latest, so they don't change the downloads.
 
 Re-running: the workflow can be run again for the same commit (an existing tag on that commit is fine; the image is
 re-promoted). A release whose `promote` failed left nothing behind.

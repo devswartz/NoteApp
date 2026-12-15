@@ -5,7 +5,7 @@ import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
 import { hasPendingOAuth, pendingOAuthPath } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
-import { APP_NAME, DOWNLOADS_URL } from '../../shared/config.ts';
+import { APP_NAME, DOWNLOAD_PAGE_URL } from '../../shared/config.ts';
 import { platform } from '../platform/index.ts';
 import { t } from '../i18n/index.ts';
 import { coreLoginHref, coreSignupInviteOnly, loginKind, safeCoreUrl, type AuthConfigView } from './loginView.ts';
@@ -115,7 +115,7 @@ export function Login() {
         {view?.kind === 'update-app' && (
           <div className="auth-moved" data-testid="login-update-app">
             <p>{t('login.updateApp.message', { name: view.name, appName: APP_NAME })}</p>
-            <Button variant="primary" size="lg" className="auth-core" onClick={() => void platform.openExternal(DOWNLOADS_URL)}>
+            <Button variant="primary" size="lg" className="auth-core" onClick={() => void platform.openExternal(DOWNLOAD_PAGE_URL)}>
               {t('login.updateApp.download', { appName: APP_NAME })}
             </Button>
           </div>

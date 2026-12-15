@@ -1216,7 +1216,7 @@ DOWNLOAD = f"""
         <div class="ico">{I_APPLE}</div>
         <h3>Mac</h3>
         <p>A signed universal build for Apple silicon and Intel.</p>
-        <p><a class="btn btn-primary" href="/download/Notivelo-mac.dmg"
+        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-mac.dmg"
               data-size="Notivelo-mac.dmg">Download for Mac</a></p>
         <p class="muted-note">Disk image (.dmg). Open it and drag Notivelo to Applications.</p>
       </div>
@@ -1226,10 +1226,10 @@ DOWNLOAD = f"""
         <h3>Windows</h3>
         <p>A standard installer for Windows 11 and 10. It installs just for you, with no admin
            password.</p>
-        <p><a class="btn btn-primary" href="/download/Notivelo-Setup-x64.exe"
+        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-x64.exe"
               data-size="Notivelo-Setup-x64.exe">Download for Windows</a></p>
         <p class="muted-note">On an ARM PC (Surface Pro X, Copilot+ PC)?
-           <a href="/download/Notivelo-Setup-arm64.exe" data-size="Notivelo-Setup-arm64.exe">Get the
+           <a href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-arm64.exe" data-size="Notivelo-Setup-arm64.exe">Get the
            ARM installer</a>.</p>
         <p class="muted-note"><strong>Windows may warn you the first time.</strong> The installer
            isn't signed yet, so you may see &ldquo;Windows protected your PC&rdquo;. Click
