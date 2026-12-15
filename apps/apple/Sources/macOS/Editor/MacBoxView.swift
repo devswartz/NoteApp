@@ -1217,9 +1217,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         cursor.set()
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
-            let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if self.visibleRect.contains(p), self.pointerCursor(at: p) === cursor { cursor.set() }
+            let w = window.mouseLocationOutsideOfEventStream
+            let p = self.convert(w, from: nil)
+            if self.visibleRect.contains(p), !self.covered(at: w), self.pointerCursor(at: p) === cursor { cursor.set() }
         }
+    }
+
+    /// Whether a view over the box takes the mouse at window point `w` (the canvas's row handle beside the line, which sits
+    /// in the box's left gutter; another box in front; a drop hint): that view's cursor rects and tracking set the pointer
+    /// there, never the box's. Without this every move over the row handle put the box's I-beam back (Mac 1.99.692).
+    private func covered(at w: CGPoint) -> Bool {
+        guard let s = superview, let i = s.subviews.firstIndex(of: self), i + 1 < s.subviews.count else { return false }
+        // `hitTest` takes a point in the view's superview's coordinates: the canvas surface's, for all of them.
+        let p = s.convert(w, from: nil)
+        for v in s.subviews[(i + 1)...].reversed() where !v.isHidden && v.alphaValue > 0.01 {
+            if v.hitTest(p) != nil { return true }
+        }
+        return false
     }
 
     /// Under a menu, sheet or popup over the page (`CanvasCover`) the box's tracking still sees the pointer: that view's
@@ -1244,6 +1258,11 @@ final class MacBoxView: NSTextView, EditorTarget {
             return
         }
         hovering = true
+        // Over the row handle (or another view in front): its pointer, not the box's.
+        if covered(at: event.locationInWindow) {
+            hoveredImage = nil
+            return
+        }
         hoveredImage = imageForHandles(at: p)
         hold(pointerCursor(at: p))
         onHover?(self, p)
@@ -1251,6 +1270,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func cursorUpdate(with event: NSEvent) {
         followCovers()
+        guard !covered(at: event.locationInWindow) else { return }
         hold(pointerCursor(at: convert(event.locationInWindow, from: nil)))
     }
 
