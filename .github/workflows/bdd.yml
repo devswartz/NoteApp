@@ -2,7 +2,10 @@ name: BDD
 
 # Shared BDD scenarios (features/*.feature) on web, Windows, Mac, iPad and Android: docs/testing/bdd.md, section 12.
 # On demand (Actions -> BDD -> Run workflow) or called by a release workflow (workflow_call). Never on push or pull request:
-# slow suites run only on demand or on releases (docs/ci/test-policy.md). All jobs are GitHub-hosted.
+# slow suites run only on demand or on releases (docs/ci/test-policy.md); apple-bdd.yml calls it for the Apple job.
+# All jobs are self-hosted (docs/ci/self-hosted-rewrite.md): web and summary on notivelo-linux, android on notivelo-linux + kvm,
+# windows on notivelo-win-ui (an interactive desktop for FlaUI), apple on the test Mac (notivelo-mac, xcode-26). No GitHub-hosted
+# runner and no job for a pull request from a fork (this workflow has no pull_request trigger).
 #
 # Each platform job checks out the app (web_ref / native_ref) and, into .bdd/, the scenarios and the BDD kit (features_ref),
 # generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
@@ -40,11 +43,6 @@ on:
         type: string
         default: ''
         description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
-      runner:
-        type: choice
-        options: [self, hosted]
-        default: self
-        description: "Where the Apple job runs: self = the dedicated test Mac (self-hosted, free), hosted = GitHub's xcode-27 (manual fallback, billed minutes)"
   workflow_call:
     inputs:
       platforms:
@@ -67,7 +65,7 @@ on:
         default: ''
       runner:
         type: string
-        default: hosted # releases keep the hosted runner; apple-bdd.yml passes 'self'
+        default: self # ignored: the Apple job always runs on the self-hosted test Mac (kept so callers that pass it still work)
 
 permissions:
   contents: read
@@ -81,6 +79,7 @@ env:
   FEATURES_REF: ${{ inputs.features_ref || inputs.native_ref || github.sha }}
   UI_SUITES: ${{ inputs.ui_suites && 'true' || 'false' }}
   BDD_OUT: ${{ github.workspace }}/bdd-out
+  NV_XCODE_VERSION: '26.3'
   # The same toolchain and generators as windows.yml, android-native.yml and rust.yml.
   RUST_TOOLCHAIN: '1.99.1'
   UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
@@ -94,7 +93,7 @@ jobs:
   web:
     name: web (Playwright)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -139,8 +138,10 @@ jobs:
           fi
       - name: Generate the scenarios
         run: node .bdd/scripts/bdd/gen.mjs --platform web --out tests/bdd/web/.gen --features .bdd/features --tags "$BDD_TAGS"
+      # Self-hosted: browsers only, per user (no sudo); Chromium's OS libraries are installed once on the runner
+      # (docs/ci/self-hosted-rewrite.md: `npx playwright install-deps chromium` as root).
       - name: Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       # main's playwright.bdd.config.ts starts the server (npx tsx server/index.ts) with NODE_ENV=test and
       # E2E_TEST_HOOKS=1 (the test-only fixture route, server/bddFixture.ts) and serves this build (E2E_NO_BUILD=1).
       - name: Build the web app
@@ -168,8 +169,9 @@ jobs:
   windows:
     name: windows (FlaUI)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
-    # GitHub-hosted: FlaUI needs an interactive desktop, and the self-hosted notivelo-win PCs fail modifier/hotkey input.
-    runs-on: windows-latest
+    # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
+    # Modifier/hotkey input failed on workpc (Parsec/TeamViewer/Logi suspected): docs/ci/self-hosted-rewrite.md.
+    runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 75
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -184,44 +186,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.NATIVE_REF }}
+          persist-credentials: false
       - name: Scenarios and BDD kit (features_ref) into .bdd/
         uses: actions/checkout@v4
         with:
           ref: ${{ env.FEATURES_REF }}
+          persist-credentials: false
           path: .bdd
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             features/
             scripts/bdd/
             package-lock.json
+      # Self-hosted Windows: the tools are installed once on the PC (no setup-* actions); the bootstrap checks them and puts
+      # them on PATH, self-hosted-env.sh sets the per-user toolchain and the cargo target dir outside the checkout.
+      - name: Self-hosted bootstrap
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
+      # The bootstrap fixes the app checkout's line endings; the .bdd checkout (its own repo) the same way.
+      - name: LF line endings in .bdd
+        run: |
+          cd .bdd && git config --local core.autocrlf false && git rm -r --cached -q . && git reset --hard -q
+      - name: Self-hosted toolchain (check the installed tools, no installs)
+        run: bash scripts/ci/self-hosted-env.sh setup
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
 
       # The app build, as windows.yml windows-uitest.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-uitest
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: Cache uniffi-bindgen-cs
-        id: bindgen-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
-          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
-      - name: Install uniffi-bindgen-cs
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
       - name: Build nv_core.dll (x64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
       - name: Restore
@@ -233,12 +226,12 @@ jobs:
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
           -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
 
-      # The hosted runner desktop is 1024x768; BDD windows are 1440x900. Never fails the job.
-      - name: Raise the display resolution
-        shell: pwsh
+      # BDD windows are 1440x900; the desktop must be at least that. Never fails the job (and never changes the PC's resolution:
+      # it only reports the screens; Set-DisplayResolution exists only on Windows Server images).
+      - name: Check the display resolution
+        shell: powershell
         continue-on-error: true
         run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution failed: $_" }
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds)" }
 
@@ -285,28 +278,30 @@ jobs:
             look-shots/
           if-no-files-found: ignore
           retention-days: 7
+      - name: Keep the cargo target dir (self-hosted)
+        if: always()
+        run: bash scripts/ci/self-hosted-env.sh save
 
   apple:
     name: apple (mac + ipad)
-    # A self-hosted run only for this repo and never for a pull request (the Mac reaches personal data; the repo is public).
-    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.runner != 'self' || (github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) }}
-    # runner=self: the dedicated test Mac (docs/ci/mac-runner.md); anything else: the hosted xcode-27 label.
-    runs-on: ${{ inputs.runner == 'self' && fromJSON('["self-hosted","macOS","notivelo-mac","xcode-26"]') || 'xcode-27' }}
-    timeout-minutes: ${{ inputs.runner == 'self' && 300 || 100 }}
-    # Self-hosted runs share ONE group (there is one Mac), so runs queue and never overlap (a newer waiting run replaces an
-    # older waiting one; the running one is never cancelled). Hosted runs: one per ref.
+    # Only for this repo and never for a pull request (the Mac reaches personal data).
+    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
+    # Always the dedicated test Mac (docs/ci/mac-runner.md); the hosted xcode-27 fallback is gone (inputs.runner is ignored).
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 300
+    # All runs share ONE group (there is one Mac), so runs queue and never overlap (a newer waiting run replaces an
+    # older waiting one; the running one is never cancelled).
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
     # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
     # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
     # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
     concurrency:
-      group: ${{ inputs.runner == 'self' && 'apple-bdd-self-hosted-mac' || format('apple-bdd-{0}', inputs.native_ref || github.ref) }}
+      group: apple-bdd-self-hosted-mac
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
-      DD: ${{ github.workspace }}/../dd-bdd
-      BDD_LIMIT: ${{ inputs.runner == 'self' && 5100 || 1380 }}
+      BDD_LIMIT: 5100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -325,16 +320,12 @@ jobs:
             package-lock.json
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Select the newest Xcode
+      # Xcode $NV_XCODE_VERSION through DEVELOPER_DIR (no sudo), the tools checked. DerivedData per run under the job's temp
+      # dir (emptied by the runner after the job): no state shared between runs.
+      - name: Xcode and tools
         run: |
-          # Self-hosted: no sudo; the Mac's Xcode was selected once (docs/ci/mac-runner.md), here it is only reported.
-          if [ "${{ inputs.runner }}" != self ]; then
-            sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          fi
-          xcodebuild -version
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+          bash scripts/ci/apple-xcode.sh
+          echo "DD=$RUNNER_TEMP/dd-bdd" >> "$GITHUB_ENV"
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
 
@@ -345,16 +336,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: dtolnay/rust-toolchain@master
+      - name: Rust toolchain (per user) and target dir
         if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          key: apple-native
-          cache-on-failure: true
+        run: bash scripts/ci/apple-rust.sh apple-bdd
       - name: Build the core
         if: steps.prebuilt.outputs.ok != 'true'
         run: bash crates/nv-core/build-xcframework.sh
@@ -369,22 +353,21 @@ jobs:
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
         run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
       - name: iPad simulator
         id: ipad
         run: |
-          json="$(xcrun simctl list devices available -j)"
+          # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
+          # that Xcode 26.3 has (as scripts/scroll-test.sh picks), else the next one.
           udid=""
           for n in "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"; do
-            udid="$(echo "$json" | jq -r --arg n "$n" '[.devices[][] | select(.name == $n)][0].udid // empty')"
-            [ -n "$udid" ] && { echo "iPad: $n"; break; }
+            udid="$(bash scripts/ci/apple-sim.sh create "$n" 2>/dev/null)" && { echo "iPad: $n"; break; }
           done
-          [ -n "$udid" ] || udid="$(echo "$json" | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))][0].udid // empty')"
-          [ -n "$udid" ] || { echo "::error::no iPad simulator"; exit 1; }
+          [ -n "$udid" ] || { echo "::error::no iPad simulator could be created"; exit 1; }
           xcrun simctl shutdown all || true
+          xcrun simctl boot "$udid" || true          xcrun simctl shutdown all || true
           xcrun simctl boot "$udid" || true
           for _ in $(seq 1 60); do
             state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
@@ -403,7 +386,7 @@ jobs:
             || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
       - name: iPad scenarios
-        timeout-minutes: ${{ inputs.runner == 'self' && 90 || 25 }}
+        timeout-minutes: 90
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/ipad"
@@ -436,7 +419,7 @@ jobs:
           tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
       - name: Mac scenarios
         if: ${{ !cancelled() }}
-        timeout-minutes: ${{ inputs.runner == 'self' && 90 || 25 }}
+        timeout-minutes: 90
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/mac"
@@ -464,12 +447,14 @@ jobs:
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
           rm -f "$BDD_OUT/mac-build-failed"
-      # A self-hosted Mac keeps its disk between runs: stop the simulators; DerivedData (dd-bdd-*) stays for incremental builds on the
-      # slow 2014 Mac (mac-runner.yml cleans it weekly).
+      # The Mac keeps its disk between runs: stop the simulators and delete this run's (and leftover nv-*) devices. DerivedData
+      # is under the job's temp dir, which the runner empties.
       - name: Clean up the Mac
-        if: ${{ always() && inputs.runner == 'self' }}
+        if: always()
         run: |
           xcrun simctl shutdown all || true
+          bash scripts/ci/apple-sim.sh cleanup || true
+          rm -rf "${DD:-/nonexistent}-ios" "${DD:-/nonexistent}-mac" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -486,14 +471,15 @@ jobs:
         run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms apple --features .bdd/features --tags "$BDD_TAGS" --check=1
       # Self-hosted: leave nothing of this run behind in the workspace (checkouts, results, generated files). Last, whatever happened.
       - name: Clean the workspace
-        if: ${{ always() && inputs.runner == 'self' }}
+        if: always()
         run: |
           cd "$GITHUB_WORKSPACE" && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
 
   android:
     name: android (emulator)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
-    runs-on: ubuntu-latest
+    # The Linux runner with /dev/kvm usable by the runner user (kvm group, set up once; no sudo here).
+    runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -572,12 +558,17 @@ jobs:
           echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:assembleDebug :app:assembleDebugAndroidTest
 
-      # The cached AVD of android-native.yml (same key), KVM on the hosted runner.
-      - name: Enable KVM
+      # The cached AVD of android-native.yml (same key). KVM: the runner user must already be able to open /dev/kvm (member of
+      # group kvm, set up once on the VM: docs/ci/self-hosted-rewrite.md); no sudo udevadm per run.
+      - name: Check KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "::error::/dev/kvm is not usable by $(id -un) on ${RUNNER_NAME:-?} (add the user to group kvm)"; ls -l /dev/kvm || true; exit 1; }
+          echo "KVM ok for $(id -un)"
+      # A stale emulator or adb server from an earlier run on this runner would take the port.
+      - name: Stop leftover emulators
+        run: |
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
       - name: AVD cache
         uses: actions/cache@v4
         id: avd-cache
@@ -622,6 +613,12 @@ jobs:
       - name: Note a setup failure
         if: failure()
         run: bash .bdd/scripts/bdd/ci-setup-failed.sh android || true
+      - name: Stop the emulator
+        if: always()
+        run: |
+          adb emu kill 2>/dev/null || true
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -644,7 +641,7 @@ jobs:
     name: summary
     needs: [web, windows, apple, android]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     steps:
       - name: Scenarios and BDD kit (features_ref) into .bdd/

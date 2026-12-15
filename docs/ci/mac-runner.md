@@ -5,22 +5,28 @@ The test Mac **buildmac2014** (a 2014 Mac running macOS 15 Sequoia through OpenC
 
 ```
 push to rewrite/native
- ├─ apple-native.yml  → build + TestFlight on xcode-27 (fast, no tests; the shipping artifact)
- └─ apple-bdd.yml     → bdd.yml (apple) on [self-hosted, macOS, notivelo-mac]; runs queue one at a time
+ ├─ apple-native.yml  → build + TestFlight on [self-hosted, macOS, notivelo-mac, xcode-26] (no tests; the shipping artifact)
+ └─ apple-bdd.yml     → bdd.yml (apple) on [self-hosted, macOS, notivelo-mac, xcode-26]; jobs queue one at a time on the runner
 ```
 
-**Xcode versions.** This Mac can run at most **Xcode 26.3** (iOS 26 simulators, macOS 15). Xcode 27 builds the TestFlight app; the
+> **Since the move to self-hosted only (docs/ci/self-hosted-rewrite.md, 2026-12-15)** there is no GitHub-hosted runner any more:
+> every Apple job (TestFlight, checks, BDD, store screenshots, the Mac App Store build, the dev certificate) runs on this Mac with
+> Xcode 26.3 (`NV_XCODE_VERSION`), and the Rust core prebuild on `[self-hosted, macOS, notivelo-mac-build]`. Signing jobs use a
+> temporary per-job keychain and a temporary App Store Connect key file (scripts/ci/apple-signing.sh). Where this page still says
+> "hosted" or "xcode-27", that is history.
+
+**Xcode versions.** This Mac can run at most **Xcode 26.3** (iOS 26 simulators, macOS 15). It now also builds the TestFlight app; the
 BDD job builds **its own copy of the app and the UI-test bundles on this Mac with 26.3** (`xcodegen generate`,
 `build-for-testing`, then `test-without-building` in the one job, as `bdd.yml` always did). Nothing built by Xcode 27 is used in
 a test: an XCUITest runner (and its `.xctestrun`) from a newer Xcode is not supported by an older `xcodebuild`. The app's
 deployment targets are iOS 17 / macOS 14, it uses no iOS 27 or macOS 27 API (only `#available` for iOS 17/18/26, macOS 15), and
-it is Swift 5 language mode, so it compiles with 26.3 unchanged. The first build on this Mac is slow; later runs reuse
-`../dd-bdd-ios` and `../dd-bdd-mac` (the BDD job's step timeouts are 90 min on `runner=self`).
+it is Swift 5 language mode, so it compiles with 26.3 unchanged. DerivedData is per run (`$RUNNER_TEMP/dd-bdd-ios`, `-mac`), so
+every BDD build is a cold build (the step timeouts are 90 min).
 
 - A failed scenario, a missing result or a setup failure turns the job red. The job summary lists each failure as
   `ipad · <scenario> — <message>` or `mac · <scenario> — <message>`, plus the pending and known-gap scenarios.
-- Manual: Actions → **BDD** → Run workflow, `platforms=apple`, `runner=self` (this Mac, free) or `runner=hosted` (GitHub's
-  `xcode-27`, billed minutes; the fallback if the Mac is off or broken). Release workflows that call `bdd.yml` keep `hosted`.
+- Manual: Actions → **BDD** → Run workflow, `platforms=apple` (always this Mac; the `runner` input is gone, and the
+  `runner:` that callers pass is ignored). There is no hosted fallback: if the Mac is off, Apple jobs wait in the queue.
 - Check the Mac: Actions → **Mac runner** → Run workflow → `smoke` (prints `xcodebuild -version`, the simulators, the GUI
   session, sleep settings and disk). `cleanup` frees disk; it also runs every Sunday.
 - The same runner also runs other jobs (the Rust core prebuild, Stavro Graphics). The BDD job and the Mac cleanup share the
@@ -46,7 +52,7 @@ public, so only the **rewrite/native** push and manual runs reach it (never fork
 
 ## 2. Simulators (iOS 26)
 
-The suite uses an **iPad Air 11-inch (M3)** (falls back to M2, iPad (A16), then any iPad) on the installed iOS runtime, plus the Mac app.
+The suite creates a new **iPad Air 11-inch (M3)** simulator per run (falls back to the M2, iPad (A16), iPad Air (5th generation) device types; scripts/ci/apple-sim.sh, named `nv-<run>-<attempt>-<n>`, deleted at the end) on the newest installed iOS runtime, plus the Mac app.
 
 1. Xcode → Settings → **Components** → download the **iOS 26** simulator runtime, or `xcodebuild -downloadPlatform iOS`.
 2. Check: `xcrun simctl list devices available | grep iPad`. Simulators belong to the user, so do this **as `devonswartzentruber`**
@@ -97,13 +103,13 @@ Anything that runs on `notivelo-mac` is code from this repo running as Devon in 
 
 1. **Triggers: only `push` (to `rewrite/native`, `main`) and `workflow_dispatch`** (and `schedule` for the cleanup). Never
    `pull_request` or `pull_request_target`, in the workflow itself or in a workflow that calls `bdd.yml` with `runner: self`.
-2. **Job guard:** `if: github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request'` (the BDD job carries it as
-   `inputs.runner != 'self' || (...)`, so the hosted fallback is not affected). A fork or a PR event skips the job.
+2. **Job guard:** `if: github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request'`. A fork or a PR event skips the job.
 3. **No untrusted refs.** Only check out refs of this repo (`native_ref`, `features_ref` are branch/tag/SHA names of this repo;
    a dispatch needs write access). Never check out a PR head or a fork.
-4. **No secrets.** `permissions: contents read`, no `secrets:` or `secrets: inherit` into `bdd.yml`, no App Store Connect key,
-   Apple ID, signing or push tokens in these jobs (the BDD apps build with `CODE_SIGNING_ALLOWED=NO` and need none). Checkouts
-   use `persist-credentials: false`. TestFlight/signing jobs stay on the hosted runner / Xcode Cloud.
+4. **Secrets only where needed.** BDD: `permissions: contents read`, no `secrets:` into `bdd.yml` (the BDD apps build with
+   `CODE_SIGNING_ALLOWED=NO`). The signing jobs (apple-native, mac-app-store, apple-dev-cert, store-screenshots upload) get the
+   certificate and the App Store Connect key only through scripts/ci/apple-signing.sh: a temporary keychain and key file under
+   `$RUNNER_TEMP`, deleted in an `if: always()` step. Checkouts use `persist-credentials: false`.
 5. **Clean the workspace after each run:** the last step of the apple job (`Clean the workspace`, `if: always()`) empties
    `$GITHUB_WORKSPACE`; the simulators are shut down and the scheduled `cleanup` removes the DerivedData folders. Results leave
    only as the `bdd-apple` artifact.
@@ -179,8 +185,8 @@ A Mac OS major update or an Xcode update can reset these; if the Mac column turn
 
 1. GitHub → Settings → Actions → Runners: **notivelo-mac** shows **Idle**.
 2. Actions → **Mac runner** → Run workflow → `smoke`. Expect green, `xcodebuild -version` equal to the hosted one, an iPad Air
-   11-inch in the simulator list and "console user" equal to devonswartzentruber.
-3. Actions → **BDD** → Run workflow → `platforms=apple`, `suite=smoke`, `runner=self`.
+   11-inch device type in the simulator list and "console user" equal to devonswartzentruber.
+3. Actions → **BDD** → Run workflow → `platforms=apple`, `suite=smoke`.
 4. Push to `rewrite/native`: TestFlight (`apple-native.yml`) and **Apple BDD (test Mac)** start side by side.
 
 ## Troubleshooting
@@ -192,4 +198,4 @@ A Mac OS major update or an Xcode update can reset these; if the Mac column turn
 | UI tests hang at start | The screen is locked or asleep: section 5; or a dialog covers the screen (take a screenshot with Screen Sharing) |
 | "no iPad simulator" | Section 2: install the iOS runtime, create the iPad |
 | Disk full | Section 7 `cleanup` |
-| Mac off for a while | Run BDD with `runner=hosted` |
+| Mac off for a while | Apple jobs wait in the queue (no hosted fallback); Xcode Cloud can still build TestFlight |

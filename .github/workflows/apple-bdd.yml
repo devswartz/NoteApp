@@ -4,7 +4,7 @@ name: Apple BDD (test Mac)
 # inside) the TestFlight build of apple-native.yml: TestFlight is not gated on this and does not wait for it.
 # Runs queue on the one Mac (group apple-bdd-self-hosted-mac in bdd.yml); a failed scenario, a missing result or a setup failure
 # turns the job red, and the job summary lists each failure with its device (ipad / mac).
-# By hand: Actions -> BDD -> Run workflow, platforms=apple, runner=self (this Mac) or hosted (GitHub's xcode-27, billed).
+# By hand: Actions -> BDD -> Run workflow, platforms=apple (always this Mac; there is no hosted fallback).
 on:
   push:
     branches: [rewrite/native]
