@@ -590,7 +590,13 @@ export const steps: Record<string, StepFn> = {
   },
   'pages.drag_selection': async (w, name) => {
     const sel = pagesPanel(w.page).locator('.page-row.is-multi').first();
-    await sel.dragTo(sectionRow(w.page, name).first());
+    const from = (await sel.boundingBox())!;
+    const to = (await sectionRow(w.page, name).first().boundingBox())!;
+    await w.page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.page.mouse.down();
+    await w.page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+    await w.page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await w.page.mouse.up();
   },
 
   // ── Ink ──

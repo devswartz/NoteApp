@@ -71,7 +71,11 @@ function setBadgeImage(e: DragEvent, count: number) {
   el.className = 'drag-badge';
   el.textContent = `${count} pages`;
   document.body.appendChild(el);
-  e.dataTransfer.setDragImage(el, 12, 12);
+  try {
+    e.dataTransfer.setDragImage(el, 12, 12);
+  } catch {
+    /* the pointer still drags the rows; only the badge is lost */
+  }
   setTimeout(() => el.remove(), 0);
 }
 
