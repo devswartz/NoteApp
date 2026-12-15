@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.92
+### Changed
+- Pictures: web images A+B. Pictures float as their own boxes and a click beside one starts a new text box.
+- Web: groundwork for the combined app (module host under /x/, scoped module styles, a Files module behind a flag that is off by default).
+- Deploy: corrected the comment in the noteapp-update timer unit.
+
 ## v1.5.91
 
 ### Changed

@@ -49,4 +49,4 @@
 
 /* A page with a printout never shows the "Type '/' for commands…" hint: an empty box over (or above) a
    form would read as part of it. Typing still works as usual. */
-.canvas-wrap.has-printouts .ProseMirror :is(p, h1, h2, h3).is-empty::before { content: none; }
+.canvas-wrap.has-printouts .ProseMirror:where(:not(.suite-module .ProseMirror)) :is(p, h1, h2, h3).is-empty::before { content: none; }

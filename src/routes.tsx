@@ -8,6 +8,9 @@ import { NotesHome } from './pages/NotesHome.tsx';
 import { TrashView } from './pages/TrashView.tsx';
 import { ActivityFeed } from './components/sharing/ActivityFeed.tsx';
 import { AccessRequestPage } from './pages/AccessRequestPage.tsx';
+import { ModuleHost } from './modules/ModuleHost.tsx';
+import { enabledModules } from './modules/registry.ts';
+import { detectPlatform } from './platform/index.ts';
 
 export interface AppRoute {
   /** Path relative to /w/:wsId. */
@@ -23,4 +26,6 @@ export const workspaceRoutes: AppRoute[] = [
   { path: 'trash', element: <TrashView /> }, // Editor & Notes
   { path: 'activity', element: <ActivityFeed /> }, // Collaboration
   { path: 'requests/:requestId', element: <AccessRequestPage /> }, // Collaboration: request access to a notebook
+  // Suite modules (flagged, web only): one lazy route each, e.g. files/* (src/modules).
+  ...enabledModules(detectPlatform()).map((m) => ({ path: `${m.id}/*`, element: <ModuleHost module={m} /> })),
 ];

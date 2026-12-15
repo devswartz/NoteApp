@@ -4,7 +4,10 @@
    Theme: <html data-theme="light|dark|hybrid"> is always set by src/store/ui.ts
    (resolved from the user's light / dark / hybrid / system preference). Hybrid uses the
    dark colours for the app and the light ones on the note page (see "Hybrid" below).
-   Accent colour: <html data-accent>, see src/styles/accents.css. */
+   Accent colour: <html data-accent>, see src/styles/accents.css.
+   Suite modules (src/modules) render inside `.suite-module`: the bare element rules and the global
+   ProseMirror editor rules below are scoped with :where(:not(.suite-module …)) (zero specificity, so Notivelo's
+   own look is unchanged) and do not reach into it. The :root tokens are inherited on purpose. */
 :root {
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
@@ -228,9 +231,9 @@
 }
 
 /* ───────────────────────── Base ───────────────────────── */
-*,
-*::before,
-*::after {
+*:where(:not(.suite-module, .suite-module *)),
+*:where(:not(.suite-module, .suite-module *))::before,
+*:where(:not(.suite-module, .suite-module *))::after {
   box-sizing: border-box;
 }
 html,
@@ -249,7 +252,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
-button {
+button:where(:not(.suite-module, .suite-module *)) {
   font: inherit;
   color: inherit;
   background: none;
@@ -257,39 +260,39 @@ button {
   padding: 0;
   cursor: pointer;
 }
-button:disabled {
+button:where(:not(.suite-module, .suite-module *)):disabled {
   cursor: default;
   opacity: 0.5;
 }
-a {
+a:where(:not(.suite-module, .suite-module *)) {
   color: inherit;
   text-decoration: none;
 }
-input,
-select,
-textarea {
+input:where(:not(.suite-module, .suite-module *)),
+select:where(:not(.suite-module, .suite-module *)),
+textarea:where(:not(.suite-module, .suite-module *)) {
   font: inherit;
   color: inherit;
 }
-code {
+code:where(:not(.suite-module, .suite-module *)) {
   font-family: var(--mono);
   font-size: 0.88em;
   background: var(--bg-hover);
   padding: 1px 5px;
   border-radius: 4px;
 }
-mark {
+mark:where(:not(.suite-module, .suite-module *)) {
   background: rgba(250, 204, 21, 0.35);
   color: inherit;
   border-radius: 2px;
 }
-:focus-visible {
+:focus-visible:where(:not(.suite-module, .suite-module *)) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-:focus:not(:focus-visible) { outline: none; }
-::placeholder { color: var(--text-placeholder); }
-::selection { background: var(--accent-soft); }
+:focus:not(:focus-visible):where(:not(.suite-module, .suite-module *)) { outline: none; }
+:where(:not(.suite-module, .suite-module *))::placeholder { color: var(--text-placeholder); }
+:where(:not(.suite-module, .suite-module *))::selection { background: var(--accent-soft); }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -463,8 +466,8 @@ mark {
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input-sm { height: 28px; font-size: 13px; padding: 0 8px; }
-select.input { padding-right: 4px; }
-textarea.feedback-text { height: auto; min-height: 120px; padding: 8px 10px; resize: vertical; width: 100%; line-height: 1.45; }
+select.input:where(:not(.suite-module, .suite-module *)) { padding-right: 4px; }
+textarea.feedback-text:where(:not(.suite-module, .suite-module *)) { height: auto; min-height: 120px; padding: 8px 10px; resize: vertical; width: 100%; line-height: 1.45; }
 .feedback-count { text-align: right; }
 
 .kbd {
@@ -1087,7 +1090,7 @@ body.is-resizing .sidebar { transition: none; }
 .page-title::placeholder { color: var(--border-strong); }
 .page-sub { margin: 6px 0 22px; }
 .editor-wrap { position: relative; }
-.editor-wrap.is-loading .ProseMirror { opacity: 0.4; }
+.editor-wrap.is-loading .ProseMirror:where(:not(.suite-module .ProseMirror)) { opacity: 0.4; }
 .add-task-end {
   display: inline-flex;
   align-items: center;
@@ -1100,14 +1103,14 @@ body.is-resizing .sidebar { transition: none; }
 }
 .add-task-end:hover { color: var(--accent); }
 
-.ProseMirror { outline: none; font-size: 16px; line-height: 1.7; min-height: 200px; word-wrap: break-word; }
-.ProseMirror > * + * { margin-top: 0.4em; }
-.ProseMirror p { margin: 0; }
-.ProseMirror h1 { font-size: 1.75em; line-height: 1.3; margin: 1.2em 0 0.3em; letter-spacing: -0.02em; }
-.ProseMirror h2 { font-size: 1.35em; line-height: 1.35; margin: 1.1em 0 0.25em; letter-spacing: -0.01em; }
-.ProseMirror h3 { font-size: 1.12em; margin: 1em 0 0.2em; }
-.ProseMirror ul, .ProseMirror ol { padding-left: 1.6em; margin: 0.3em 0; }
-.ProseMirror li > p { margin: 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) { outline: none; font-size: 16px; line-height: 1.7; min-height: 200px; word-wrap: break-word; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) > * + * { margin-top: 0.4em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) p { margin: 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h1 { font-size: 1.75em; line-height: 1.3; margin: 1.2em 0 0.3em; letter-spacing: -0.02em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h2 { font-size: 1.35em; line-height: 1.35; margin: 1.1em 0 0.25em; letter-spacing: -0.01em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h3 { font-size: 1.12em; margin: 1em 0 0.2em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul, .ProseMirror:where(:not(.suite-module .ProseMirror)) ol { padding-left: 1.6em; margin: 0.3em 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) li > p { margin: 0; }
 /* Outlines (src/editor/smartLists.ts): markers come from the nesting depth, as in Word's default
    multilevel list, 1. → a. → i. → 1) → a) → i) and round again; bullets • ◦ ▪. Nothing is stored
    in the doc, so renumbering after an add, delete, move or Tab is free. A list typed as "a. " or
@@ -1118,40 +1121,40 @@ body.is-resizing .sidebar { transition: none; }
 @counter-style outline-upper-alpha-paren { system: extends upper-alpha; suffix: ') '; }
 @counter-style outline-upper-roman-paren { system: extends upper-roman; suffix: ') '; }
 /* Typed as "1) " / "a) " / "I) ": that list's markers end in ")" (data-marker is case-sensitive, unlike type; doubled to outrank the depth rules). */
-.ProseMirror ol[data-marker][data-marker='paren-1'] { list-style-type: outline-decimal-paren; }
-.ProseMirror ol[data-marker][data-marker='paren-a'] { list-style-type: outline-alpha-paren; }
-.ProseMirror ol[data-marker][data-marker='paren-A'] { list-style-type: outline-upper-alpha-paren; }
-.ProseMirror ol[data-marker][data-marker='paren-i'] { list-style-type: outline-roman-paren; }
-.ProseMirror ol[data-marker][data-marker='paren-I'] { list-style-type: outline-upper-roman-paren; }
-.ProseMirror ol:not([type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: decimal; }
-.ProseMirror :is(ol, ul) ol:not([type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: lower-alpha; }
-.ProseMirror :is(ol, ul) :is(ol, ul) ol:not([type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: lower-roman; }
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-decimal-paren; }
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-alpha-paren; }
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-roman-paren; }
-.ProseMirror ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: disc; }
-.ProseMirror :is(ol, ul) ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: circle; }
-.ProseMirror :is(ol, ul) :is(ol, ul) ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
-.ProseMirror :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: square; }
-.ProseMirror blockquote { border-left: 3px solid var(--border-strong); margin: 0.6em 0; padding-left: 1em; color: var(--text-2); }
-.ProseMirror pre { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-family: var(--mono); font-size: 13.5px; overflow-x: auto; }
-.ProseMirror pre code { background: none; padding: 0; }
-.ProseMirror hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
-.ProseMirror a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ProseMirror img { max-width: 100%; border-radius: var(--radius); display: block; margin: 0.6em 0; }
-.ProseMirror img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
-.ProseMirror p.is-empty::before,
-.ProseMirror h1.is-empty::before,
-.ProseMirror h2.is-empty::before,
-.ProseMirror h3.is-empty::before {
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol[data-marker][data-marker='paren-1'] { list-style-type: outline-decimal-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol[data-marker][data-marker='paren-a'] { list-style-type: outline-alpha-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol[data-marker][data-marker='paren-A'] { list-style-type: outline-upper-alpha-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol[data-marker][data-marker='paren-i'] { list-style-type: outline-roman-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol[data-marker][data-marker='paren-I'] { list-style-type: outline-upper-roman-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ol:not([type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: decimal; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) ol:not([type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: lower-alpha; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) ol:not([type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: lower-roman; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-decimal-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-alpha-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol:not([type]) { list-style-type: outline-roman-paren; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: disc; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: circle; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]),
+.ProseMirror:where(:not(.suite-module .ProseMirror)) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ul:not([data-type]) { list-style-type: square; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) blockquote { border-left: 3px solid var(--border-strong); margin: 0.6em 0; padding-left: 1em; color: var(--text-2); }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) pre { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; font-family: var(--mono); font-size: 13.5px; overflow-x: auto; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) pre code { background: none; padding: 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) img { max-width: 100%; border-radius: var(--radius); display: block; margin: 0.6em 0; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) p.is-empty::before,
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h1.is-empty::before,
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h2.is-empty::before,
+.ProseMirror:where(:not(.suite-module .ProseMirror)) h3.is-empty::before {
   content: attr(data-placeholder);
   color: var(--text-muted);
   opacity: 0.7;
@@ -1159,20 +1162,20 @@ body.is-resizing .sidebar { transition: none; }
   height: 0;
   pointer-events: none;
 }
-.ProseMirror:not(.ProseMirror-focused) p.is-empty:not(:only-child)::before { content: none; }
-.ProseMirror ul[data-type='taskList'] { list-style: none; padding-left: 0.2em; }
-.ProseMirror ul[data-type='taskList'] li { display: flex; gap: 8px; align-items: flex-start; }
-.ProseMirror ul[data-type='taskList'] li > label { margin-top: 0.2em; }
-.ProseMirror ul[data-type='taskList'] li > div { flex: 1; }
-.ProseMirror ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--text-muted); text-decoration: line-through; }
-.ProseMirror input[type='checkbox'] { accent-color: var(--accent); width: 15px; height: 15px; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)):not(.ProseMirror-focused) p.is-empty:not(:only-child)::before { content: none; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] { list-style: none; padding-left: 0.2em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] li { display: flex; gap: 8px; align-items: flex-start; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] li > label { margin-top: 0.2em; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] li > div { flex: 1; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--text-muted); text-decoration: line-through; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) input[type='checkbox'] { accent-color: var(--accent); width: 15px; height: 15px; }
 
-.ProseMirror table { border-collapse: collapse; width: 100%; margin: 0.8em 0; table-layout: fixed; overflow: hidden; }
-.ProseMirror td, .ProseMirror th { border: 1px solid var(--border); padding: 6px 10px; vertical-align: top; position: relative; min-width: 60px; }
-.ProseMirror th { background: var(--bg-subtle); font-weight: 600; text-align: left; }
-.ProseMirror .selectedCell::after { content: ''; position: absolute; inset: 0; background: var(--accent-soft); pointer-events: none; }
-.ProseMirror .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
-.ProseMirror.resize-cursor { cursor: col-resize; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) table { border-collapse: collapse; width: 100%; margin: 0.8em 0; table-layout: fixed; overflow: hidden; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) td, .ProseMirror:where(:not(.suite-module .ProseMirror)) th { border: 1px solid var(--border); padding: 6px 10px; vertical-align: top; position: relative; min-width: 60px; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) th { background: var(--bg-subtle); font-weight: 600; text-align: left; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) .selectedCell::after { content: ''; position: absolute; inset: 0; background: var(--accent-soft); pointer-events: none; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)) .column-resize-handle { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--accent); pointer-events: none; }
+.ProseMirror:where(:not(.suite-module .ProseMirror)).resize-cursor { cursor: col-resize; }
 .tableWrapper { overflow-x: auto; }
 .table-bar {
   position: sticky;
@@ -1910,7 +1913,7 @@ body:has(.new-app-banner) .offline-banner { bottom: calc(60px + var(--safe-botto
   .phone-history .icon-btn:disabled { opacity: 0.35; }
   .page-article { padding: 12px 20px 40vh; }
   .page-title { font-size: 28px; }
-  .ProseMirror { font-size: 16.5px; }
+  .ProseMirror:where(:not(.suite-module .ProseMirror)) { font-size: 16.5px; }
   .task-ref-inner { margin-left: 0; padding-left: 4px; flex-wrap: wrap; }
   .task-ref-children { margin-left: 14px; padding-left: 8px; }
   /* Phones: the line keeps the due date and the counts; priority, assignee and the rest are in the task panel. */
@@ -2004,12 +2007,12 @@ body:has(.new-app-banner) .offline-banner { bottom: calc(60px + var(--safe-botto
   .page-scroll { overflow: visible !important; }
   .page-article { max-width: none; padding: 0; }
   .page-title { font-size: 24pt; }
-  .ProseMirror { font-size: 11.5pt; line-height: 1.55; }
-  .ProseMirror a { color: inherit; text-decoration: underline; }
-  .ProseMirror a[href^='http']::after { content: ' (' attr(href) ')'; font-size: 0.85em; color: #555; }
-  .ProseMirror pre, .ProseMirror img, .ProseMirror table, .task-ref, li { break-inside: avoid; }
-  h1, h2, h3 { break-after: avoid; }
-  * { animation: none !important; transition: none !important; box-shadow: none !important; }
+  .ProseMirror:where(:not(.suite-module .ProseMirror)) { font-size: 11.5pt; line-height: 1.55; }
+  .ProseMirror:where(:not(.suite-module .ProseMirror)) a { color: inherit; text-decoration: underline; }
+  .ProseMirror:where(:not(.suite-module .ProseMirror)) a[href^='http']::after { content: ' (' attr(href) ')'; font-size: 0.85em; color: #555; }
+  .ProseMirror:where(:not(.suite-module .ProseMirror)) pre, .ProseMirror:where(:not(.suite-module .ProseMirror)) img, .ProseMirror:where(:not(.suite-module .ProseMirror)) table, .task-ref, li:where(:not(.suite-module, .suite-module *)) { break-inside: avoid; }
+  h1:where(:not(.suite-module, .suite-module *)), h2:where(:not(.suite-module, .suite-module *)), h3:where(:not(.suite-module, .suite-module *)) { break-after: avoid; }
+  *:where(:not(.suite-module, .suite-module *)) { animation: none !important; transition: none !important; box-shadow: none !important; }
 }
 
 /* Legal pages (/privacy, /terms): rendered from legal/*.md */
