@@ -311,8 +311,18 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          rc=0
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > "$RUNNER_TEMP/partition.log" 2>&1 || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::set-key-partition-list failed (exit $rc) on $KEYCHAIN"
+            echo "user keychain search list:"; security list-keychains -d user
+            echo "default keychain:"; security default-keychain -d user
+            echo "keychain info:"; security show-keychain-info "$KEYCHAIN" 2>&1 || true
+            echo "whoami: $(id -un), session: $(launchctl managername 2>&1 || true)"
+            grep -i -E "error|denied|interaction|SecKey|status" "$RUNNER_TEMP/partition.log" | head -5 || true
+            exit 1
+          fi
           rm -f "$RUNNER_TEMP/devcert.p12"
           echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
           IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
