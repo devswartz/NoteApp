@@ -72,7 +72,7 @@ jobs:
         id: ndk-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-ndk
+          path: ${{ env.CARGO_HOME || '~/.cargo' }}/bin/cargo-ndk
           key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
       - name: Install cargo-ndk
         if: steps.ndk-cache.outputs.cache-hit != 'true'
@@ -176,7 +176,7 @@ jobs:
         id: ndk-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-ndk
+          path: ${{ env.CARGO_HOME || '~/.cargo' }}/bin/cargo-ndk
           key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
       - name: Install cargo-ndk
         if: steps.ndk-cache.outputs.cache-hit != 'true'
