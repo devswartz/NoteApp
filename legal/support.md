@@ -20,7 +20,7 @@ You can also send feedback from inside the app: press **?** (or search the comma
 
 **How do I delete my account?** Go to Settings → Profile → **Delete account**. Your account and personal data are removed straight away. Backups age out within about three months, as explained in the [Privacy Policy](/privacy).
 
-**The desktop app didn't update.** It checks for updates every time it opens. You can also download the latest version from [github.com/devswartz/NoteApp/releases/latest](https://github.com/devswartz/NoteApp/releases/latest).
+**The desktop app didn't update.** It checks for updates every time it opens. You can also download the latest version from [notiveloapp.com/download](https://notiveloapp.com/download).
 
 ## Privacy and terms
 

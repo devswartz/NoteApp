@@ -1216,7 +1216,7 @@ DOWNLOAD = f"""
         <div class="ico">{I_APPLE}</div>
         <h3>Mac</h3>
         <p>A signed universal build for Apple silicon and Intel.</p>
-        <p><a class="btn btn-primary" href="/download/Notivelo-mac.dmg"
+        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-mac.dmg"
               data-size="Notivelo-mac.dmg">Download for Mac</a></p>
         <p class="muted-note">Disk image (.dmg). Open it and drag Notivelo to Applications.</p>
       </div>
@@ -1225,10 +1225,10 @@ DOWNLOAD = f"""
         <div class="ico">{I_WINDOWS}</div>
         <h3>Windows</h3>
         <p>A standard installer for 64-bit Windows.</p>
-        <p><a class="btn btn-primary" href="/download/Notivelo-windows-setup.exe"
+        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-windows-setup.exe"
               data-size="Notivelo-windows-setup.exe">Download for Windows</a></p>
         <p class="muted-note">Prefer an MSI for deployment?
-           <a href="/download/Notivelo-windows.msi" data-size="Notivelo-windows.msi">Get the
+           <a href="https://downloads.notiveloapp.com/latest/Notivelo-windows.msi" data-size="Notivelo-windows.msi">Get the
            .msi instead</a>.</p>
       </div>
 

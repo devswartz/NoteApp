@@ -126,7 +126,7 @@ test('tauri.mjs: app name from shared/config.ts, updater only with signing secre
   const signed = computedConfig({ TAURI_SIGNING_PRIVATE_KEY: 'k', TAURI_UPDATER_PUBKEY: 'pub', GITHUB_REPOSITORY: 'o/r', APP_VERSION: 'v1.2.3' });
   assert.equal(signed.version, '1.2.3');
   assert.equal(signed.bundle.createUpdaterArtifacts, true);
-  assert.deepEqual(signed.plugins.updater, { pubkey: 'pub', endpoints: ['https://github.com/o/r/releases/latest/download/latest.json'] });
+  assert.deepEqual(signed.plugins.updater, { pubkey: 'pub', endpoints: ['https://downloads.notiveloapp.com/latest/latest.json'] });
 });
 
 test('latest-json.mjs: lists signed bundles only', async () => {
@@ -144,9 +144,9 @@ test('latest-json.mjs: lists signed bundles only', async () => {
   writeFileSync(`${exe}.sig`, 'SIGWIN');
   const m = manifest([mac, `${mac}.sig`, exe, `${exe}.sig`, msi], 'o/r', 'v1.2.3', new Date('2026-01-01T00:00:00Z'));
   assert.equal(m.version, '1.2.3');
-  assert.deepEqual(m.platforms['darwin-aarch64'], { signature: 'SIGMAC', url: 'https://github.com/o/r/releases/download/v1.2.3/Notivelo.app.tar.gz' });
+  assert.deepEqual(m.platforms['darwin-aarch64'], { signature: 'SIGMAC', url: 'https://downloads.notiveloapp.com/releases/v1.2.3/Notivelo.app.tar.gz' });
   assert.equal(m.platforms['darwin-x86_64'].url, m.platforms['darwin-aarch64'].url);
-  assert.deepEqual(m.platforms['windows-x86_64'], { signature: 'SIGWIN', url: 'https://github.com/o/r/releases/download/v1.2.3/Notivelo_1.2.3_x64-setup.exe' });
+  assert.deepEqual(m.platforms['windows-x86_64'], { signature: 'SIGWIN', url: 'https://downloads.notiveloapp.com/releases/v1.2.3/Notivelo_1.2.3_x64-setup.exe' });
   assert.deepEqual(manifest([mac, exe], 'o/r', 'v1.2.3').platforms, {}, 'unsigned bundles are not offered as updates');
 });
 
