@@ -96,6 +96,7 @@ if (Want 'rust') {
     if ($cb) {
       if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $cb -Encoding utf8 }
       $env:PATH = "$cb;$env:PATH"
+      Ok "rustup OK: $cb\rustup.exe (folder added to the job PATH)"
     }
   }
   if (-not (Has 'rustup')) { Miss 'rustup (winget install Rustlang.Rustup)' }
