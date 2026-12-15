@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.96
+### Added
+- Tasks: grouped task lists can be folded and opened from the group heading on the web, as on the Mac app; the state is kept per view and grouping (#336).
+- Select several pages (Ctrl/Cmd/Shift-click) and move them together in one all-or-nothing move (#337).
+- A notebook can be moved to another workspace, with its sections, pages, files, comments and tasks (#339).
+
+### Fixed
+- Core account.deleted now erases the account's data and then confirms; this includes the personal organisation's workspace when the core closed it before the deletion arrived (#346, #349).
+- Files, Docs, Sheets and Slides modules: switching workspace before the CSRF token loaded no longer fails with "workspace not available" (#347).
+- core-import: load-mapping --receipt works again (#348).
+
 ## v1.5.95
 ### Changed
 - Combined app: Files, Docs, Sheets and Slides can show in the sidebar as modules, only where the server enables them (SUITE_MODULES; off in production, so nothing changes there). The service worker no longer precaches their files (#341).
