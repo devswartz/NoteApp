@@ -520,6 +520,10 @@ jobs:
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
+    # One emulator at a time on VM132 (shared slot with rewrite/ci-self-hosted: keep this exact group name).
+    concurrency:
+      group: nv-android-emulator
+      cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:

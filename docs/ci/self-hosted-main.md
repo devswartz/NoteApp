@@ -72,6 +72,7 @@ the Windows host is awake.
   - Playwright's system libraries are installed once on the host. Jobs only download the browser (`npx playwright install chromium`).
   - If Chromium will not launch, the job fails and tells you to install the libraries once.
   - BDD android checks that `/dev/kvm` is usable and no longer rewrites udev rules with sudo.
+  - **One emulator at a time**: the BDD android job (the only one that boots an emulator on main) has job-level `concurrency: { group: nv-android-emulator, cancel-in-progress: false }`; rewrite/ci-self-hosted uses the same group name, so both branches share one slot on VM132. Caveat: GitHub keeps only ONE pending job per group, so when a newer job queues behind a running one, the older pending job is cancelled (replaced). Re-dispatch the cancelled one after the running emulator job ends.
   - Inno Setup is installed with choco only when ISCC.exe is missing.
 - **Apple**:
   - Xcode:
