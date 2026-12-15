@@ -719,6 +719,9 @@ pub struct AccountApplied {
     pub workspaces_changed: bool,
     /// Workspaces the account left (or that were deleted): everything stored for them is gone.
     pub forgotten: Vec<String>,
+    /// A workspace arrived that has no stored tree (joined, or left and joined again): the feed
+    /// sends its content, but its tree only reads as stored (`Store::tree`) after a full fetch.
+    pub needs_full_fetch: bool,
 }
 
 /// The workspace header an account-feed workspace entry carries.
@@ -844,6 +847,15 @@ impl Store {
                                 |r| r.get(0),
                             )?,
                         };
+                        let has_tree = tx
+                            .query_row(
+                                "SELECT 1 FROM stored WHERE scope = 'tree' AND workspace_id = ?1",
+                                [&w.id],
+                                |_| Ok(()),
+                            )
+                            .optional()?
+                            .is_some();
+                        out.needs_full_fetch |= !has_tree;
                         let plain = nv_api::Workspace {
                             id: w.id.clone(),
                             name: w.name,
