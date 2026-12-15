@@ -82,9 +82,10 @@ jobs:
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
+      # -Arm64 (ARM64 MSVC tools, clang, the aarch64 target) only for the arm64 leg: the x64 leg needs none of it.
       - name: Check the Windows runner
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1 -Arm64 -Packaging
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1 -Packaging ${{ matrix.arch == 'arm64' && '-Arm64' || '' }}
       - name: Toolchain (check the installed tools, no installs)
         run: bash scripts/ci/self-hosted-env.sh setup
 
