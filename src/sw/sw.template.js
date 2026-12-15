@@ -2,7 +2,7 @@
 // `serviceWorker` plugin in vite.config.ts, which fills in VERSION and PRECACHE.
 // - App shell + hashed assets are precached, so the app opens offline.
 // - /uploads/* (immutable, random names) are cached on first view, keyed without their signature.
-// - API and WebSocket traffic is never cached; note content is cached by the
+// - API, /x/<app>/* and WebSocket traffic is never cached; note content is cached by the
 //   editor in IndexedDB (y-indexeddb), and read-only data by src/lib/offlineCache.ts.
 // - A new version waits until the page asks it to take over ("Reload" prompt).
 const VERSION = '__VERSION__';
@@ -57,6 +57,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   const p = url.pathname;
   if (p.startsWith('/api/') || p.startsWith('/collab/')) return;
+  // /x/<app>/* is a separate backend (Files etc., routed by path at the tunnel): never cached, never the shell.
+  if (p === '/x' || p.startsWith('/x/')) return;
   // OAuth for AI connectors: server redirects and JSON, never the cached shell (the consent page itself is an app page).
   if ((p.startsWith('/oauth/') && p !== '/oauth/consent') || p.startsWith('/.well-known/') || p === '/mcp') return;
   if (p.startsWith('/uploads/')) return e.respondWith(uploadFirst(req, url));
