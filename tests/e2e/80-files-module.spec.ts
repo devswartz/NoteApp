@@ -7,6 +7,9 @@ import { createUser, signInContext } from './helpers.ts';
 
 const ORG = '0b7d6c1e-4f6a-4c55-9a51-2f0f3b1c9e01';
 const railEntry = (page: Page, label: string) => page.locator('.rail .rail-views .rail-btn').filter({ has: page.locator('.rail-label', { hasText: new RegExp(`^${label}$`) }) });
+/** A row of the sidebar's nav rows (.sb-item): a suite module's (in .sb-modules), or a Tasks view's. */
+const sbItem = (page: Page, label: string, scope = '.sidebar') => page.locator(`${scope} .sb-item`).filter({ has: page.locator('span', { hasText: new RegExp(`^${label}$`) }) });
+const filesRow = (page: Page) => sbItem(page, 'Files', '.sidebar .sb-modules');
 
 /** /api/health as the server answers it, plus `module:files`. */
 async function filesCapability(page: Page) {
@@ -35,6 +38,7 @@ test('off (production): no Files entry, and /files leads back into the workspace
   await expect(railEntry(page, 'Notes')).toBeVisible();
   expect(((await (await health).json()) as { features: string[] }).features).not.toContain('module:files');
   await expect(railEntry(page, 'Tasks')).toBeVisible();
+  await expect(page.locator('.sidebar .sb-modules')).toHaveCount(0);
   await expect(railEntry(page, 'Files')).toHaveCount(0);
 
   let bff = 0;
@@ -45,28 +49,35 @@ test('off (production): no Files entry, and /files leads back into the workspace
   expect(bff).toBe(0);
 });
 
-test('on, workspace without a core org: the entry shows, alike the others, and says "not available yet"', async ({ page, context, request }) => {
+test('on, workspace without a core org: a sidebar row like the others, and "not available yet"', async ({ page, context, request }) => {
   const u = await createUser(request, 'Files NoOrg');
   await signInContext(context, u);
   await filesCapability(page);
-  await page.goto(`/w/${u.wsId}/notes`);
-  const files = railEntry(page, 'Files');
+  // In the Tasks view, so the Files row sits beside the panel's own nav rows (Today, My Tasks, …) to compare with.
+  await page.goto(`/w/${u.wsId}/tasks/today`);
+  const files = filesRow(page);
   await expect(files).toBeVisible();
+  await expect(railEntry(page, 'Files')).toHaveCount(0);
 
-  // The same look as Tasks: same element, classes, size and type; an icon and a label.
-  const look = (sel: ReturnType<typeof railEntry>) =>
+  // The same look as "My Tasks" (not selected) and, once open, as "Today" (selected): element, classes, size, font,
+  // colours and icon size.
+  const look = (sel: ReturnType<typeof sbItem>) =>
     sel.evaluate((el) => {
       const cs = getComputedStyle(el);
-      const label = getComputedStyle(el.querySelector('.rail-label')!);
-      return { tag: el.tagName, cls: el.className.replace('is-active', '').trim(), w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height, font: label.font, color: cs.color, svg: !!el.querySelector('svg') };
+      const svg = el.querySelector('svg')!.getBoundingClientRect();
+      return { tag: el.tagName, cls: el.className.trim(), w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height, font: cs.font, color: cs.color, bg: cs.backgroundColor, radius: cs.borderRadius, pad: cs.padding, icon: [svg.width, svg.height] };
     });
-  expect(await look(files)).toEqual(await look(railEntry(page, 'Tasks')));
+  expect(await look(files)).toEqual(await look(sbItem(page, 'My Tasks')));
+  const selectedLook = await look(sbItem(page, 'Today'));
 
   await files.click();
   await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/files$`));
   await expect(files).toHaveAttribute('aria-current', 'page');
+  await page.mouse.move(0, 0);
+  expect(await look(files)).toEqual({ ...selectedLook, w: (await look(files)).w });
   await expect(page.getByText("Files isn't available in this workspace yet.")).toBeVisible();
   await expect(page.locator('.suite-module')).toHaveCount(0);
+  await page.locator('.sidebar').screenshot({ path: test.info().outputPath('sidebar-with-files.png') });
 });
 
 test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts it on same-origin /x/files', async ({ page, context, request }) => {
@@ -87,9 +98,9 @@ test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts 
   page.on('request', (r) => r.resourceType() === 'script' && chunks.push(new URL(r.url()).pathname));
 
   await page.goto(`/w/${u.wsId}/notes`);
-  await expect(railEntry(page, 'Files')).toBeVisible();
+  await expect(filesRow(page)).toBeVisible();
   const before = chunks.length;
-  await railEntry(page, 'Files').click();
+  await filesRow(page).click();
 
   const host = page.locator('.suite-module[data-module="files"]').first();
   await expect(host).toBeVisible();
@@ -99,4 +110,23 @@ test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts 
   expect(calls.every((c) => / \/x\/files\//.test(c))).toBe(true);
   // A chunk was fetched on opening Files (the module is not in the main bundle).
   expect(chunks.length).toBeGreaterThan(before);
+});
+
+test('on, signed in without a Files workspace (403 no_workspace): the module's own empty state, not a sign-out', async ({ page, context, request }) => {
+  const u = await createUser(request, 'Files NoWs');
+  await signInContext(context, u);
+  await filesCapability(page);
+  await coreOrg(page);
+  await page.route('**/x/files/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/x/files/auth/session') return route.fulfill({ json: { csrfToken: 'csrf-from-bff' } });
+    return route.fulfill({ status: 403, json: { error: 'no_workspace', code: 'no_workspace', user: { id: u.id, name: 'Files NoWs', email: u.email } } });
+  });
+  await page.goto(`/w/${u.wsId}/files`);
+  const host = page.locator('.suite-module[data-module="files"]').first();
+  await expect(host.getByTestId('no-workspace')).toBeVisible();
+  await expect(host.getByText('No workspace yet')).toBeVisible();
+  // Still signed in to Notivelo, still on Files.
+  await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/files$`));
+  await expect(filesRow(page)).toHaveAttribute('aria-current', 'page');
 });

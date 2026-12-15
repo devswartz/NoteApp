@@ -1,22 +1,56 @@
-// The suite modules this host can load. Each one shows only where the server says it is available: /api/health
-// lists `module:<id>` in `features` (server/routes/health.ts, env SUITE_MODULES), and only in the web build.
+// The suite modules this host knows. Each one shows only where the server says its back end is there: /api/health
+// lists `module:<id>` in `features` (server/routes/health.ts, env SUITE_MODULES=files,docs,…), and only in the web build.
 // Contract: `@suite/contracts` (SuiteModule, ModuleProps). Type imports only: the host needs none of its run-time helpers.
-import { lazy } from 'react';
-import type { SuiteModule } from '@suite/contracts';
+//
+// Adding a module (docs/combined-app/suite-packages.md): (1) pin its package (vendor/suite/sources.json, package.json,
+// package-lock.json) and give its entry below a `load`; (2) set SUITE_MODULES on the server. Nothing else.
+import { lazy, type ComponentType } from 'react';
+import { FileText, FolderOpen, Presentation, Sheet, type LucideIcon } from 'lucide-react';
+import type { ModuleProps, SuiteModule } from '@suite/contracts';
 
-export const FILES_MODULE: SuiteModule = {
-  // id, title and apiBase match `@suite-app/files-web`'s `manifest` (its icon is 'folder'; the rail draws lucide's
+interface ModuleEntry {
+  /** Route segment (/w/:wsId/<id>), `module:<id>` in /api/health, and back end at same-origin /x/<id>. */
+  id: string;
+  /** Sidebar label (the package manifest's title). */
+  title: string;
+  /** Sidebar icon, a lucide icon like every other sidebar row; `icon` is its lucide name (SuiteModule.icon). */
+  navIcon: LucideIcon;
+  icon: string;
+  /**
+   * The package, as a dynamic import (its own chunk, never in the main bundle). Absent until the package is pinned:
+   * such a module never shows and gets no route, whatever SUITE_MODULES says.
+   */
+  load?: () => Promise<{ default: ComponentType<ModuleProps> }>;
+}
+
+const ENTRIES: readonly ModuleEntry[] = [
+  // id, title and apiBase match `@suite-app/files-web`'s `manifest` (its icon is 'folder'; the sidebar draws lucide's
   // FolderOpen). They are literals on purpose: `import { manifest } from '@suite-app/files-web'` would pull the whole
-  // module into the main chunk. The dynamic import below is the only reference, so the module is its own chunk.
-  id: 'files',
-  title: 'Files',
-  icon: 'folder-open',
-  apiBase: '/x/files',
-  Routes: lazy(() => import('@suite-app/files-web')),
-};
+  // module into the main chunk.
+  { id: 'files', title: 'Files', navIcon: FolderOpen, icon: 'folder-open', load: () => import('@suite-app/files-web') },
+  // Not published yet: add `load: () => import('@suite-app/<id>-web')` with the package pin.
+  { id: 'docs', title: 'Docs', navIcon: FileText, icon: 'file-text' },
+  { id: 'sheets', title: 'Sheets', navIcon: Sheet, icon: 'sheet' },
+  { id: 'slides', title: 'Slides', navIcon: Presentation, icon: 'presentation' },
+];
 
-/** Every module this build knows. A route is registered for each in the web build; ModuleHost gates it. */
-export const ALL_MODULES: readonly SuiteModule[] = [FILES_MODULE];
+/** A module this build can mount: the contract's SuiteModule plus the host's sidebar icon. */
+export type HostModule = SuiteModule & { navIcon: LucideIcon };
+
+const toModule = (e: ModuleEntry & { load: NonNullable<ModuleEntry['load']> }): HostModule => ({
+  id: e.id,
+  title: e.title,
+  icon: e.icon,
+  apiBase: `/x/${e.id}`,
+  navIcon: e.navIcon,
+  Routes: lazy(e.load),
+});
+
+/** Every module id the host knows, pinned or not (in sidebar order). */
+export const KNOWN_MODULE_IDS: readonly string[] = ENTRIES.map((e) => e.id);
+
+/** Every module this build has a package for. A route is registered for each in the web build; ModuleHost gates it. */
+export const ALL_MODULES: readonly HostModule[] = ENTRIES.flatMap((e) => (e.load ? [toModule({ ...e, load: e.load })] : []));
 
 export type Shell = 'web' | 'tauri' | 'capacitor';
 
@@ -34,13 +68,13 @@ export function moduleAvailable(shell: Shell, features: readonly string[] | null
   return features.includes(moduleFeature(id));
 }
 
-/** Modules to show in the navigation: available ones only (none while /api/health is not known). */
-export function enabledModules(shell: Shell, features: readonly string[] | null, all: readonly SuiteModule[] = ALL_MODULES): SuiteModule[] {
+/** Modules to show in the sidebar: pinned and available ones only (none while /api/health is not known). */
+export function enabledModules(shell: Shell, features: readonly string[] | null, all: readonly HostModule[] = ALL_MODULES): HostModule[] {
   return all.filter((m) => moduleAvailable(shell, features, m.id) === true);
 }
 
 /** The modules this build registers routes for (web only); whether each shows is decided at run time. */
-export function routedModules(shell: Shell): readonly SuiteModule[] {
+export function routedModules(shell: Shell): readonly HostModule[] {
   return shell === 'web' ? ALL_MODULES : [];
 }
 

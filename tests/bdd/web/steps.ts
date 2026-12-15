@@ -63,9 +63,11 @@ const inboxRow = (page: Page, text: string) => inbox(page).locator('.inbox-item'
 // Menus: role="menu" lists, and the Dropdown popovers (the page "⋯" menu: a .popover with menuitems, no menu role).
 const openMenu = (page: Page) => page.locator('[role="menu"]:visible, .popover:visible:has([role="menuitem"])').last();
 const menuItem = (page: Page, label: string) => openMenu(page).getByRole('menuitem', { name: new RegExp(`^\\s*${esc(label)}`) }).first();
-/** An entry of the main navigation by its label: the rail's views and modules, or the phone tab bar's tabs. */
+/** An entry of the main navigation by its label: the rail's views, the phone tab bar's tabs, or a suite module's row in the sidebar. */
 const navEntry = (page: Page, label: string) =>
-  page.locator('.rail .rail-views .rail-btn:visible, .tabbar .tab:visible').filter({ has: page.locator('span', { hasText: exact(label) }) });
+  page
+    .locator('.rail .rail-views .rail-btn:visible, .tabbar .tab:visible, .sidebar .sb-modules .sb-item:visible')
+    .filter({ has: page.locator('span', { hasText: exact(label) }) });
 const resizer = (page: Page, which: string) =>
   page.getByRole('separator', { name: which === 'sidebar' ? 'Resize sidebar' : which === 'pages panel' ? 'Resize pages panel' : which });
 

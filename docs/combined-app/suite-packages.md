@@ -7,7 +7,7 @@ of a private repo:
 | Package | Repo | Tag | Asset | State |
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
-| `@suite-app/files-web` 0.1.0 | devswartz/suite-files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Installed (sha256 `5c9deed9…a07996` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
+| `@suite-app/files-web` 0.1.1 | devswartz/suite-files | `files-web-v0.1.1` | `suite-app-files-web-0.1.1.tgz` | Installed (sha256 `8b92df10…f751b9` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 
 ## How it works
 
@@ -106,8 +106,8 @@ Any token that can read the two repos works, including your own `gh` login.
 
 **`@suite-app/files-web`: done (N3c).**
 
-- `src/modules/registry.ts` loads it with `Routes: lazy(() => import('@suite-app/files-web'))`, the only reference to
-  it, so it is a chunk of its own that loads when Files opens. `src/modules/stub/` is gone. A test in
+- `src/modules/registry.ts` loads it with `load: () => import('@suite-app/files-web')` (wrapped in `lazy()`), the only
+  reference to it, so it is a chunk of its own that loads when Files opens. `src/modules/stub/` is gone. A test in
   `tests/x-prefix.test.ts` refuses any static import of it.
 - The package ships no types, so `src/modules/suite-app-files-web.d.ts` declares them (default `Routes`, `manifest`).
 - Peer deps: react, react-dom and yjs are all here. `vite.config.ts` dedupes them, so the module shares Notivelo's
@@ -122,8 +122,9 @@ A module shows in the web app only where the server says its back end is there. 
 `/api/health`'s `features` for each id in **`SUITE_MODULES`** (comma-separated; unset = none). The web app reads the
 features once per session (`src/store/unified.ts`) and then:
 
-- shows the module in the navigation (the rail after Notes and Tasks; on phones, a tab), with the same look as the
-  views;
+- shows the module in the sidebar, under the view's panel, in every view (and in the phone drawer): one row each, the
+  sidebar's own nav row (`.sb-item`, 16px lucide icon, the same hover and selected states as Today / My Tasks;
+  `src/modules/ModuleNav.tsx`);
 - mounts it at `/w/:wsId/<id>/*` (`src/modules/ModuleHost.tsx`). Without the feature that route goes back to the
   workspace, and nothing calls `/x/<id>/*`;
 - in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
@@ -132,15 +133,28 @@ Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 
 | Server | Setting | Result |
 |---|---|---|
-| Staging (`/x/files/*` routed to the Files BFF, core workspace authority) | `SUITE_MODULES=files` | Files in the navigation |
+| Staging (`/x/files/*` routed to the Files BFF, core workspace authority) | `SUITE_MODULES=files` | Files in the sidebar |
+| Later, with each package pinned | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
 | Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
 
 Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
 restart picks it up; browsers that are open pick it up on their next sign-in or reload.
 
+### Adding a module (Docs, Sheets, Slides)
+
+`src/modules/registry.ts` already has an entry for each, with its sidebar label and icon (Docs `FileText`, Sheets
+`Sheet`, Slides `Presentation`) and back end at same-origin `/x/<id>`. An entry without `load` is off: no sidebar row
+and no route, whatever `SUITE_MODULES` says. When a package is released:
+
+1. Pin it like Files: the tarball's entry (repo, tag, sha256) in `vendor/suite/sources.json`, the `file:vendor/suite/…`
+   dependency in `package.json`, its `package-lock.json` entry (sha512 integrity), its licence in
+   `scripts/licence-policy.json` if the check needs it, and a `.d.ts` beside `suite-app-files-web.d.ts` if it ships none.
+2. Give its registry entry `load: () => import('@suite-app/<id>-web')`.
+3. Add `<id>` to `SUITE_MODULES` on the server whose origin routes `/x/<id>/*` to its BFF.
+
 The old per-device `files` flag (`VITE_FLAG_FILES`, `localStorage noteapp.flags.files`) is gone: the server decides.
 
-## `@suite-app/files-web` 0.1.0 against the contract (N3c findings)
+## `@suite-app/files-web` against the contract (N3c findings, 0.1.0; rechecked for 0.1.1)
 
 Things in the package that don't match `@suite/contracts` 0.1.0 or `session-verify.md`, for the Suite side:
 
@@ -158,13 +172,21 @@ Things in the package that don't match `@suite/contracts` 0.1.0 or `session-veri
 5. **A server-side current workspace.** On mount it `POST`s `/api/session/workspace` when the BFF session's org isn't
    `workspaceId`, besides sending `x-workspace-id` on each `/api/v1/` call. Two tabs on different workspaces may flip
    that BFF state back and forth.
-6. **`manifest.icon` is `'folder'`;** the host draws lucide's `FolderOpen` like the other rail items.
+6. **`manifest.icon` is `'folder'`;** the host draws lucide's `FolderOpen` like the other sidebar rows.
 7. **Its own `.suite-module[data-module="files"]` wrapper** inside the host's identical one, and a `<style>` it adds to
    `<head>` on first mount and never removes. The rules are scoped to `.suite-module` and use `--ds-*` tokens that
    Notivelo doesn't define (they fall back to the package's defaults), so Files won't follow Notivelo's theme yet.
 8. **PDF preview vs Notivelo's CSP.** The pdf.js worker is inlined as a `data:text/javascript` URL. Notivelo's CSP has
    `worker-src 'self'` and `script-src 'self'`, which block it, so PDF previews in Files will probably fail on
    Notivelo's origin. Either the package ships the worker as a separate file, or the CSP gets loosened (not done here).
+   **0.1.1:** the worker is now a separate chunk (`pdf.worker.min-*.js`, loaded by `import()`), which Vite serves from
+   Notivelo's own origin, so `'self'` should allow it. Still to confirm on staging with a PDF.
+
+**0.1.1, signed in but no workspace.** The BFF answers 403 `{ "code": "no_workspace", "user": {…} }` for a valid session
+that has no workspace; the module shows its own "No workspace yet" state. It treats only a 401 as signed out (then it
+calls the host's `onSessionExpired`); any other 403 or 404 is its "This workspace is not available in Files." The host
+never turns a module's 403 into a sign-out: the only path to Notivelo's sign-out is `onSessionExpired`, which asks
+`GET /api/me` first.
 
 The Tauri and Capacitor builds install the packages too, even though the shells hide modules (plan A-N8). That is why
 desktop, mobile and mac-app-store also fetch them.

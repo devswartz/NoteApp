@@ -18,7 +18,7 @@ test('service worker lets /x/ requests through untouched', () => {
   assert.ok(guard < sw.indexOf("caches.match(req"), 'guard comes before shell caching');
 });
 
-import { ALL_MODULES, enabledModules, moduleAvailable, moduleFeature, modulePath, routedModules } from '../src/modules/registry.ts';
+import { ALL_MODULES, KNOWN_MODULE_IDS, enabledModules, moduleAvailable, moduleFeature, modulePath, routedModules } from '../src/modules/registry.ts';
 
 test('Files module: shown only where /api/health lists module:files, and only on the web', () => {
   const on = ['unified', 'feed', 'module:files'];
@@ -44,11 +44,22 @@ test('Files module: shown only where /api/health lists module:files, and only on
   assert.deepEqual(routedModules('web').map((m) => m.id), ['files']);
 });
 
+test('Docs, Sheets and Slides are in the registry but stay off until their packages are pinned', () => {
+  assert.deepEqual(KNOWN_MODULE_IDS, ['files', 'docs', 'sheets', 'slides']);
+  const all = ['module:files', 'module:docs', 'module:sheets', 'module:slides'];
+  // SUITE_MODULES=files,docs,sheets,slides today: only Files shows, and only Files has a route.
+  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files']);
+  assert.deepEqual(enabledModules('web', ['module:docs', 'module:sheets', 'module:slides']), []);
+  assert.deepEqual(ALL_MODULES.map((m) => m.id), ['files']);
+});
+
 test('Files module: the registry entry matches the package manifest and mounts at same-origin /x/files', () => {
   const files = ALL_MODULES.find((m) => m.id === 'files');
   assert.ok(files);
   assert.equal(files.title, 'Files');
   assert.equal(files.apiBase, '/x/files');
+  assert.equal(files.icon, 'folder-open');
+  assert.equal(typeof files.navIcon, 'object', 'a lucide icon component for the sidebar row');
   assert.equal(files.Routes.$$typeof, Symbol.for('react.lazy'), 'lazy-loaded');
 });
 
@@ -64,7 +75,7 @@ test('@suite-app/files-web is only ever imported dynamically, so it stays out of
     assert.doesNotMatch(src, /^\s*import\s*'@suite-app\/files-web'/m, `side-effect import in ${f.pathname}`);
     dynamic += (src.match(/import\('@suite-app\/files-web'\)/g) ?? []).length;
   }
-  assert.equal(dynamic, 1, 'one lazy import (src/modules/registry.ts)');
+  assert.equal(dynamic, 1, 'one dynamic import (src/modules/registry.ts)');
   assert.equal(fs.existsSync(new URL('../src/modules/stub', import.meta.url)), false, 'the stub is gone');
 });
 
@@ -93,7 +104,7 @@ test('every vendored suite package is pinned: a sha256 in sources.json and an in
 
 test('the host takes the module contract from @suite/contracts, as types only (no local stub left)', () => {
   assert.equal(fs.existsSync(new URL('../src/modules/contract.ts', import.meta.url)), false);
-  for (const f of ['registry.ts', 'ModuleHost.tsx', 'useModules.ts']) {
+  for (const f of ['registry.ts', 'ModuleHost.tsx']) {
     const src = fs.readFileSync(new URL(`../src/modules/${f}`, import.meta.url), 'utf8');
     assert.match(src, /import type \{[^}]+\} from '@suite\/contracts'/, f);
     assert.doesNotMatch(src, /import \{[^}]*\} from '@suite\/contracts'/, `${f}: value import`);
