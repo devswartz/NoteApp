@@ -34,8 +34,9 @@ Feature: Working around images on the page
     And the page has 1 text box
     And the page has 1 image
 
-  @pending-windows @pending-mac
+  @pending-windows @pending-mac @pending-ipad
   Scenario: Dragging an image out onto the canvas floats it, and one undo puts it back
+    Pending on iPad (driver, runs 49459338228, 49464233861, 49469013887, 49474552626): after the drag the page has the keyboard (fr=PageScrollView) and canUndo is true, but XCUITest's synthesized Cmd-Z reaches none of the app's handlers (the page's key command, pressesBegan, its undo manager, undo:, the shell's onKeyPress), so the simulator doesn't deliver it to a responder that isn't a text field.
     Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
     Pending on Mac (driver, run 49382994020): the Mac driver's clicks and right-clicks on a picture don't reach the canvas's picture path yet (the Float on Page menu item and the drag time out), as for the scenario above.
     Given I open the page "Image page"
