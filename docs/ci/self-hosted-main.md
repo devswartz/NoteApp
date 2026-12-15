@@ -104,6 +104,13 @@ the Windows host is awake.
 - So the Windows runner check (`check-windows-runner.ps1 -RustToolchain none`) needs only rustup, not the
   user's toolchains or targets.
 - Per runner, the first job downloads the pinned toolchain and its targets once (about 0.5–1.5 GB per runner).
+- Jobs whose root checkout is another ref (the native source, `NATIVE_REF`, `inputs.ref`) first check out
+  `scripts/ci` of the run's own commit into `.nv-ci` and run `.nv-ci/scripts/ci/rust-home.sh`. The other ref may not
+  have the script, and a later root checkout cleans `ci-check`.
+- No installs into system folders from a job. The self-hosted Windows jobs have no `actions/setup-dotnet`: it tried to
+  install .NET 8.0.x into `C:\Program Files\dotnet` and failed on homepc. They use the installed .NET 8 SDK
+  (`check-windows-runner.ps1 -Need dotnet`). Inno Setup is found machine-wide or per user
+  (`%LOCALAPPDATA%\Programs\Inno Setup 6`, as on homepc) and never installed with choco.
 
 ## Software each runner needs (installed once, by hand)
 
