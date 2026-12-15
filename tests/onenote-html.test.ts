@@ -195,8 +195,14 @@ test('pathological 1 MB pages convert in linear time (no quadratic parsing, nest
       }),
     );
   for (const [name, make] of Object.entries(cases)) {
-    const half = time(make(MB / 2));
-    const full = time(make(MB));
+    // A sustained load spike can hit one measurement pair (80 ms → 341 ms on a shared VM); a quadratic parser
+    // fails every attempt, so only fail when three pairs in a row break the growth bound.
+    let half = 0, full = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      half = time(make(MB / 2));
+      full = time(make(MB));
+      if (half <= 50 || full < 3 * half) break;
+    }
     // A fixed budget alone is flaky on slow or busy CI machines (one case takes
     // ~0.3 s locally and ~1 s on a GitHub runner), so the main check is growth:
     // doubling the input about doubles the time when parsing is linear and

@@ -47,26 +47,6 @@ jobs:
 
       # Persistent self-hosted runner: shards and other jobs share the host, so the test servers get free ports
       # (a base port with the next three free too: playwright.config.ts uses PORT..PORT+3), never fixed ones.
-      - name: Free test ports
-        run: |
-          python3 - >> "$GITHUB_ENV" <<'PY'
-          import random, socket
-          def free(p):
-              try:
-                  with socket.socket() as s:
-                      s.bind(("127.0.0.1", p))
-                  return True
-              except OSError:
-                  return False
-          for _ in range(200):
-              base = random.randrange(20000, 60000, 4)
-              if all(free(base + i) for i in range(4)):
-                  print("E2E_PORT=%d" % base)
-                  break
-          else:
-              raise SystemExit("no free ports")
-          PY
-
       # Only the browser is downloaded (from Playwright's CDN, cached per version, time-limited);
       # the system libraries it needs are on the self-hosted runner host already.
       - name: Playwright version
@@ -98,6 +78,27 @@ jobs:
           if node -e "$probe"; then exit 0; fi
           echo "::error::Chromium does not launch on this runner: install its system packages once on the host (sudo npx playwright install-deps chromium; docs/ci/self-hosted-main.md)"
           exit 1
+
+      # Picked right before the run (not before the slow browser download), so two shards on one host cannot pick the same ports.
+      - name: Free test ports
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PY'
+          import random, socket
+          def free(p):
+              try:
+                  with socket.socket() as s:
+                      s.bind(("127.0.0.1", p))
+                  return True
+              except OSError:
+                  return False
+          for _ in range(200):
+              base = random.randrange(20000, 60000, 4)
+              if all(free(base + i) for i in range(4)):
+                  print("E2E_PORT=%d" % base)
+                  break
+          else:
+              raise SystemExit("no free ports")
+          PY
 
       # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
       - id: e2e
