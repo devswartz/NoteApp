@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.93
+
+### Changed
+- Downloads and app updates now come from our own host, downloads.notiveloapp.com; the desktop app checks it for updates (#334).
+- Security: the server checks the Origin of cookie-authenticated write requests (CSRF); native apps and token-based API calls are unaffected (#335).
+- Web: groundwork for the combined app (#335).
+
 ## v1.5.92
 ### Changed
 - Pictures: web images A+B. Pictures float as their own boxes and a click beside one starts a new text box.
