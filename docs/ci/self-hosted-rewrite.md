@@ -109,14 +109,22 @@ How (b) works:
    per key, newest last; or `bash scripts/ci/apple-core-pin.sh [<key>]`, which reads the published `.sha256` with `gh`).
    The pin file is not an input of the key, so committing the line does not change the key. The key itself is not bumped by
    hand anywhere: it is a hash of the core's inputs, so a new pin line is needed after every core change.
-3. `scripts/ci/apple-core-fetch.sh` without a token (Xcode Cloud, `apps/apple/ci_scripts/ci_post_clone.sh`): looks up the
-   key in the pin file (not pinned: exit 4, clear message, nothing downloaded), downloads from the downloads host and fails
-   hard on a checksum mismatch. It never uses the anonymous GitHub API. With a token it uses the GitHub release (also checked
+3. `scripts/ci/apple-core-fetch.sh` without a token (Xcode Cloud, `apps/apple/ci_scripts/ci_post_clone.sh`): downloads from
+   the downloads host and checks it against the pinned SHA-256 (mismatch: fails hard). A key **not pinned yet** is checked
+   against the `.sha256` stored next to it on the host instead, with a warning in the log. That fallback is **weaker**: it
+   catches a broken or partial download, not a replaced file (anyone who can write the bucket can write both files); the
+   pin is what ties the binary to a reviewed commit. `NV_CORE_REQUIRE_PIN=1` (Xcode Cloud environment variable) turns the
+   fallback off: an unpinned key then fails with exit 4. It never uses the anonymous GitHub API. With a token it uses the GitHub release (also checked
    against the pin when there is one) and falls back to the downloads host only for a pinned key.
    `NV_CORE_TOKEN` stays as an optional override (then it reads GitHub), but it is no longer the recommended setup.
 
-Consequence for Xcode Cloud: a build of a commit whose core key is not pinned yet fails with "not pinned". After a core
-change: push, let `rust.yml`/`apple-native.yml` publish, commit the pin line, then start Xcode Cloud on that later commit.
+How the pin file stays current (decision, 2026-12-15): **by hand, from the publish summary**, with the R2 `.sha256` fallback
+above covering the gap. Not chosen: `apple-core.yml` committing the pin line back to `rewrite/native` itself with
+`github.token` (`contents: write`, `[skip ci]`). Reasons: it needs a CI bot pushing to the main development branch (branch
+protection bypass, races with merges, a policy decision for Devon), and it would not help the commit being built anyway (the
+line lands on a later commit). If Devon OKs bot pushes to `rewrite/native`, that step can be added to the `publish` job and
+`NV_CORE_REQUIRE_PIN=1` set in Xcode Cloud. Until then: after a core change, commit the summary's pin line with the next
+change (or `bash scripts/ci/apple-core-pin.sh`); Xcode Cloud builds in between use the fallback and say so in the log.
 Old keys on R2 are not pruned (the GitHub prerelease keeps the newest 80 keys); a core is ~tens of MB, so prune `core/` by
 hand when it matters.
 

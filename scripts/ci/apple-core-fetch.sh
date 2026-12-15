@@ -9,7 +9,7 @@
 #     --wait N   keep looking for N seconds (every 30 s) while apple-core.yml may still be building it
 #     --check    only say whether it is published (exit 0/3), download nothing
 # Exit 0 = installed (or published, with --check), 3 = not published (the caller builds the core itself),
-# 4 = no token and the key is not pinned (nothing can be checked), other = error.
+# 4 = no token, NV_CORE_REQUIRE_PIN=1 and the key is not pinned, other = error.
 #
 # Two sources, both checked against a SHA-256 before anything is installed:
 #   - With a token (NV_CORE_TOKEN, GH_TOKEN or GITHUB_TOKEN; in Actions the job's github.token with contents: read): the
@@ -18,8 +18,10 @@
 #     published there but pinned: falls back to the downloads host below.
 #   - Without a token (Xcode Cloud): the public downloads host, $NV_CORE_BASE_URL/core/<key>/NotiveloCore-<key>.tar.gz
 #     (default https://downloads.notiveloapp.com, uploaded by apple-core.yml via scripts/ci/apple-core-r2-upload.sh),
-#     checked against the SHA-256 pinned for the key in scripts/ci/apple-core.pin. A key that is not pinned, or a mismatch,
-#     fails hard (exit 4 / 1); the anonymous GitHub API is never used (it answers 404 once the repository is private).
+#     checked against the SHA-256 pinned for the key in scripts/ci/apple-core.pin (a mismatch fails hard, exit 1). A key
+#     that is not pinned yet is checked against the .sha256 next to it on the host instead, with a warning: that catches a
+#     broken or partial download but not a replaced file (whoever can write the bucket can write both). NV_CORE_REQUIRE_PIN=1
+#     refuses an unpinned key (exit 4). The anonymous GitHub API is never used (it answers 404 once the repo is private).
 # Repository: NV_CORE_REPO (default devswartz/NoteApp). Needs curl and python3 (both on GitHub's and Xcode Cloud's macOS).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -48,8 +50,8 @@ HDR=(-H "X-GitHub-Api-Version: 2022-11-28")
 if [ -n "$TOKEN" ]; then SRC=github; else SRC=downloads; fi
 echo "apple core: key $KEY (source: $SRC; pinned: ${PIN:-no})"
 
-if [ "$SRC" = downloads ] && [ -z "$PIN" ]; then
-  echo "apple core: no GitHub token and $KEY is not pinned in scripts/ci/apple-core.pin, so a download from $BASE cannot be checked." >&2
+if [ "$SRC" = downloads ] && [ -z "$PIN" ] && [ "${NV_CORE_REQUIRE_PIN:-0}" = 1 ]; then
+  echo "apple core: no GitHub token, NV_CORE_REQUIRE_PIN=1 and $KEY is not pinned in scripts/ci/apple-core.pin." >&2
   echo "apple core: add its line (bash scripts/ci/apple-core-pin.sh, or the line in apple-core.yml's publish summary) and commit it, or set NV_CORE_TOKEN." >&2
   exit 4
 fi
@@ -111,7 +113,12 @@ if [ "$SRC" = github ]; then
   fi
 else
   curl -fsSL --retry 3 "$BASE/core/$KEY/NotiveloCore-$KEY.tar.gz" -o "$tmp/core.tar.gz"
-  want="$PIN"
+  if [ -n "$PIN" ]; then want="$PIN"
+  else
+    curl -fsSL --retry 3 "$BASE/core/$KEY/NotiveloCore-$KEY.sha256" -o "$tmp/core.sha256"
+    want="$(awk '{print $1}' "$tmp/core.sha256")"
+    echo "warning: apple core $KEY is not pinned in scripts/ci/apple-core.pin: checked only against the .sha256 on $BASE (integrity, not authenticity). Commit its pin line." >&2
+  fi
 fi
 if command -v shasum >/dev/null; then got="$(shasum -a 256 "$tmp/core.tar.gz" | awk '{print $1}')"; else got="$(sha256sum "$tmp/core.tar.gz" | awk '{print $1}')"; fi
 [ -n "$want" ] && [ "$want" = "$got" ] || { echo "apple core: checksum mismatch for $KEY from $SRC (want $want, got $got)" >&2; exit 1; }

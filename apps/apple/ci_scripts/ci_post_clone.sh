@@ -21,7 +21,7 @@ export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 
 # Xcode Cloud clones shallow: apple-core-key.sh only needs HEAD's tree, so that is enough.
 # The prebuilt core comes from the public downloads host (https://downloads.notiveloapp.com/core/<key>/), checked against the
-# SHA-256 pinned in scripts/ci/apple-core.pin (docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch").
+# SHA-256 pinned in scripts/ci/apple-core.pin (unpinned key: the host's .sha256, with a warning; NV_CORE_REQUIRE_PIN=1 refuses) (docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch").
 # NV_CORE_TOKEN (optional secret environment variable, a read-only GitHub token) switches to the GitHub release instead.
 if [ -n "${NV_CORE_TOKEN:-}" ]; then export NV_CORE_TOKEN; fi
 bash scripts/ci/apple-core-fetch.sh --wait "${NV_CORE_WAIT:-0}" || {
