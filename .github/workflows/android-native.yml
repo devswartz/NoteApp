@@ -152,6 +152,12 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 60
+    # One Android emulator at a time on the Linux host (all notivelo-linux runners share VM132): every job that boots an
+    # emulator, in every workflow and on every branch, uses this exact group, so they queue behind each other. A group holds
+    # ONE pending job: a newer pending one replaces (cancels) an older pending one (docs/ci/self-hosted-rewrite.md).
+    concurrency:
+      group: nv-android-emulator
+      cancel-in-progress: false
     env:
       NV_ABIS: 'x86_64'
     steps:

@@ -493,6 +493,12 @@ jobs:
     # The Linux runner with /dev/kvm usable by the runner user (kvm group, set up once; no sudo here).
     runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
+    # One Android emulator at a time on the Linux host (all notivelo-linux runners share VM132): every job that boots an
+    # emulator, in every workflow and on every branch, uses this exact group, so they queue behind each other. A group holds
+    # ONE pending job: a newer pending one replaces (cancels) an older pending one (docs/ci/self-hosted-rewrite.md).
+    concurrency:
+      group: nv-android-emulator
+      cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:

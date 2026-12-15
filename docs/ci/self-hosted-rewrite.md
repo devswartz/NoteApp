@@ -138,6 +138,16 @@ hand when it matters.
   workflow_call.
 - **Concurrency.** Every workflow has a concurrency group. Apple BDD jobs share `apple-bdd-self-hosted-mac` and the Rust core
   builds share `apple-core-build-<key>`.
+- **One Android emulator at a time (manager order, 2026-12-15).** All `notivelo-linux` runners (`homelab-linux-1-a` to `-d`)
+  share one host, VM132. On 2026-12-15 an emulator next to a Gradle build stalled ("detected a hanging thread 'QEMU2 main
+  loop'") and the runner went offline. So every job that boots an emulator has the job-level
+  `concurrency: { group: nv-android-emulator, cancel-in-progress: false }`. These jobs are android-native.yml `ui-tests` and
+  bdd.yml `android`. main's `ci/self-hosted` uses the same group name, so emulator jobs from both branches queue behind each
+  other. A new emulator job must use exactly this group. No new runner label is used, because that would need runner
+  changes on the host.
+  GitHub caveat: a concurrency group holds one running job and only **one pending** job. A newer pending job replaces, and
+  so cancels, the older pending one. The running job is never cancelled. If three emulator jobs start together, the middle
+  one is cancelled ("Canceling since a higher priority waiting request ... exists") and has to be re-run.
 - **No sudo, no system installs.** Xcode is chosen through `DEVELOPER_DIR` (`scripts/ci/apple-xcode.sh`, `NV_XCODE_VERSION:
   '26.3'`). Rust is per user through rustup and never changes the default toolchain (`scripts/ci/apple-rust.sh` on the Mac,
   `scripts/ci/self-hosted-env.sh` on Windows). `dtolnay/rust-toolchain` is used only on the Linux runner.
