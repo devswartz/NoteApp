@@ -219,8 +219,7 @@ immutable at the core: nothing real happens without the owner's explicit OK on t
 
 By default `import` covers **every** workspace of the plan, so one workspace whose user has no core account
 (`unknown_account`) blocks the real run for all. `--only <ws>[,<ws>…]` processes just those workspaces and
-`--exclude <ws>[,<ws>…]` skips those (ids comma-separated and/or the option repeated; both can be combined: only
-minus exclude). They go on the dry run **and** the real run, which must use the same filter (the real run refuses a
+`--exclude <ws>[,<ws>…]` skips those (ids comma-separated and/or the option repeated; both can be combined, with different ids). They go on the dry run **and** the real run, which must use the same filter (the real run refuses a
 dry-run receipt made with another one, or without any).
 
 - An id that is not a workspace of the plan is an error (in `--only` and in `--exclude`, so a typo cannot silently

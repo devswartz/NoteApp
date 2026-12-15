@@ -677,8 +677,8 @@ test('--only / --exclude: filterPlan keeps the included calls untouched; unknown
   assert.equal(ex.plan.workspaces.length, p.workspaces.length - 1);
   assert.deepEqual(ex.filter!.filtered_out, [W.d1]);
   assert.ok(ex.plan.ops.every((o) => o.workspace_id !== W.d1));
-  // --only and --exclude together: only minus exclude.
-  assert.deepEqual(filterPlan(p, { only: [W.shared, W.b1], exclude: [W.b1] }).filter!.included, [W.shared]);
+  // --only and --exclude together: only minus exclude (different ids).
+  assert.deepEqual(filterPlan(p, { only: [W.shared, W.b1], exclude: [W.a1] }).filter!.included, [W.b1, W.shared].sort());
   assert.throws(() => filterPlan(p, { only: [W.b1, 'nope'] }), /--only: not a workspace of this plan: nope/);
   assert.throws(() => filterPlan(p, { exclude: ['nope'] }), /--exclude: not a workspace/);
   assert.throws(() => filterPlan(p, { only: [W.b1], exclude: [W.b1] }), /in both --only and --exclude/);
@@ -750,6 +750,6 @@ test('CLI: import --only / --exclude (comma lists and repeats), errors exit 2, o
   assert.equal(await main([...base, '--dry-run-receipt', dryFile, ...core], io), 2, 'the real run needs the same filter');
   assert.equal(await main([...base, '--dry-run-receipt', dryFile, '--only', `${W.shared},${W.b1},${W.a1}`, ...core], io), 0);
   assert.equal(await main([...base, '--dry-run', '--only', 'nope', ...core], io), 2, 'an unknown id in --only is an error');
-  assert.equal(await main([...base, '--dry-run', '--exclude', W.d1, ...core], io), 0);
+  assert.equal(await main(['import', '--plan', planFile, '--receipts', path.join(tmp, 'cli-only', 'receipts2'), '--dry-run', '--exclude', W.d1, ...core], io), 0);
   assert.equal(await main(['summary', '--plan', planFile, '--only', W.a1], io), 2);
 });
