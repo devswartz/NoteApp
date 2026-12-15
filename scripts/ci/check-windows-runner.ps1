@@ -103,7 +103,10 @@ if (Want 'rust') {
   }
   if (-not (Has 'rustup')) { Miss 'rustup (winget install Rustlang.Rustup)' }
   else {
-    if ($RustToolchain -eq 'any') { if (Has 'rustc') { Ok (& rustc --version) } else { Miss 'a Rust toolchain (rustup default stable)' } }
+    # 'none': only rustup itself. The jobs install their toolchain and targets into a per-runner RUSTUP_HOME (scripts/ci/rust-home.sh),
+    # so the user's own toolchains are not required (and never changed).
+    if ($RustToolchain -eq 'none') { Ok "rustup: $((Get-Command rustup).Source)" }
+    elseif ($RustToolchain -eq 'any') { if (Has 'rustc') { Ok (& rustc --version) } else { Miss 'a Rust toolchain (rustup default stable)' } }
     else {
       $tcs = @(& rustup toolchain list 2>$null)
       if ($tcs -match "^$([regex]::Escape($RustToolchain))-") {

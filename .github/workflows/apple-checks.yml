@@ -69,12 +69,18 @@ jobs:
           echo /usr/local/bin >> "$GITHUB_PATH"
           DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      - name: Per-runner Rust homes
+        shell: bash
+        run: bash scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           key: apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.

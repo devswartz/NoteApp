@@ -123,7 +123,7 @@ jobs:
       - name: Check the Windows runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/ci/check-windows-runner.ps1 -Need git,vs,node,rust,sac -RustToolchain any -RustTargets x86_64-pc-windows-msvc
+        run: ./scripts/ci/check-windows-runner.ps1 -Need git,vs,node,rust,sac -RustToolchain none
 
       - name: Select Xcode
         if: runner.os == 'macOS'
@@ -141,12 +141,18 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      - name: Per-runner Rust homes
+        shell: bash
+        run: bash scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
 
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           workspaces: apps/desktop/src-tauri -> target
 
       # --ignore-scripts: better-sqlite3 (server only) would compile from source and fail on runners whose
@@ -287,7 +293,7 @@ jobs:
       # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         shell: pwsh
-        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,signtool,inno,sac
+        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,signtool,inno,sac -RustToolchain none
       - uses: actions/checkout@v4
         with:
           path: run-commit
@@ -321,12 +327,18 @@ jobs:
           mkdir -p out
           echo "native Windows source: $REF @ $(git rev-parse HEAD), version $VER" | tee out/native-source.txt >> "$GITHUB_STEP_SUMMARY"
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      - name: Per-runner Rust homes
+        shell: bash
+        run: bash scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           key: windows
 
       - uses: actions/setup-dotnet@v4
@@ -341,7 +353,7 @@ jobs:
         id: bindgen-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          path: ${{ env.CARGO_HOME }}/bin/uniffi-bindgen-cs.exe
           key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
       - name: Install uniffi-bindgen-cs
         if: steps.bindgen-cache.outputs.cache-hit != 'true'
@@ -514,7 +526,7 @@ jobs:
       # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         shell: pwsh
-        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,makeappx,signtool,sac
+        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,makeappx,signtool,sac -RustToolchain none
       - uses: actions/checkout@v4
         with:
           path: run-commit
@@ -547,12 +559,18 @@ jobs:
           mkdir -p store
           echo "Store package: $REF @ $(git rev-parse HEAD), version $VER" | tee store/store-source.txt >> "$GITHUB_STEP_SUMMARY"
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      - name: Per-runner Rust homes
+        shell: bash
+        run: bash scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           key: windows
 
       - uses: actions/setup-dotnet@v4
@@ -563,7 +581,7 @@ jobs:
         id: bindgen-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          path: ${{ env.CARGO_HOME }}/bin/uniffi-bindgen-cs.exe
           key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
       - name: Install uniffi-bindgen-cs
         if: steps.bindgen-cache.outputs.cache-hit != 'true'

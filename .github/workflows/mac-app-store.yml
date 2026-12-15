@@ -79,6 +79,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      - name: Per-runner Rust homes
+        if: env.HAS_MAS == 'true'
+        shell: bash
+        run: bash scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@stable
         if: env.HAS_MAS == 'true'
         with:
@@ -87,6 +92,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: env.HAS_MAS == 'true'
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           workspaces: apps/desktop/src-tauri -> target
           key: mas
 
