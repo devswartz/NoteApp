@@ -11,6 +11,7 @@ import { errorToast, toast } from '../../store.ts';
 import { loadUnifiedTree, useUnified } from '../../store/unified.ts';
 import { Button, Dialog, Input } from '../ui.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
+import { t } from '../../i18n/index.ts';
 import type { Workspace } from '../../../shared/types.ts';
 
 /** The server's answer (dry run or done). */
@@ -47,7 +48,7 @@ export function moveTargets(workspaces: Workspace[] | undefined, fromId: string)
 
 /** A server from before move-workspace answers 404 with no code (the route doesn't exist). */
 function moveError(e: unknown): unknown {
-  if (e instanceof ApiError && e.status === 404 && !e.code) return new Error('This server can’t move notebooks between workspaces yet.');
+  if (e instanceof ApiError && e.status === 404 && !e.code) return new Error(t('moveNotebook.oldServer'));
   return e;
 }
 
@@ -81,7 +82,7 @@ export function MoveNotebookHost() {
       setQ('');
       void loadUnifiedTree();
       const lost = r.removedAccess.length;
-      toast(`Moved “${nb.name}” to ${to.name}${lost ? `; ${lost} ${lost === 1 ? 'person' : 'people'} no longer have access` : ''}`);
+      toast(lost ? t(lost === 1 ? 'moveNotebook.movedLostOne' : 'moveNotebook.movedLost', { name: nb.name, to: to.name, count: lost }) : t('moveNotebook.moved', { name: nb.name, to: to.name }));
     } catch (e) {
       useMoveNotebook.setState({ step: { kind: 'confirm', to, plan } });
       errorToast(moveError(e));
@@ -94,45 +95,43 @@ export function MoveNotebookHost() {
     if (plan.removedAccess.length)
       effects.push(
         <li key="access">
-          <strong>Losing access:</strong> {people(plan.removedAccess)} {plan.removedAccess.length === 1 ? 'isn’t' : 'aren’t'} in {to.name}.
+          <strong>{t('moveNotebook.losingAccess')}</strong> {t(plan.removedAccess.length === 1 ? 'moveNotebook.notInOne' : 'moveNotebook.notIn', { people: people(plan.removedAccess), to: to.name })}
         </li>,
       );
     const teams = plan.removedGrants.filter((g) => g.kind === 'team');
     if (teams.length)
       effects.push(
         <li key="teams">
-          <strong>Team access removed:</strong> {people(teams)} (teams stay in {from?.name ?? 'the old workspace'}).
+          <strong>{t('moveNotebook.teamsRemoved')}</strong> {t('moveNotebook.teamsStay', { teams: people(teams), from: from?.name ?? t('moveNotebook.oldWorkspace') })}
         </li>,
       );
     if (plan.sharedWithWorkspace)
       effects.push(
         <li key="ws">
-          It’s shared with the whole workspace: everyone in {to.name} will be able to open it.
+          {t('moveNotebook.sharedWithWorkspace', { to: to.name })}
         </li>,
       );
     if (plan.unassigned.length)
       effects.push(
         <li key="unassigned">
-          <strong>
-            {plan.unassigned.length} {plan.unassigned.length === 1 ? 'task' : 'tasks'} unassigned:
-          </strong>{' '}
+          <strong>{t(plan.unassigned.length === 1 ? 'moveNotebook.unassignedOne' : 'moveNotebook.unassigned', { count: plan.unassigned.length })}</strong>{' '}
           {plan.unassigned
             .slice(0, 5)
-            .map((u) => `“${u.title || 'Untitled'}” (${u.name})`)
+            .map((u) => `“${u.title || t('moveNotebook.untitled')}” (${u.name})`)
             .join(', ')}
-          {plan.unassigned.length > 5 ? `, and ${plan.unassigned.length - 5} more` : ''}
+          {plan.unassigned.length > 5 ? t('moveNotebook.andMore', { count: plan.unassigned.length - 5 }) : ''}
         </li>,
       );
     if (plan.droppedTags.length)
       effects.push(
         <li key="tags">
-          <strong>Tags removed from tasks</strong> ({to.name} has no tag of that name): {plan.droppedTags.join(', ')}
+          <strong>{t('moveNotebook.tagsRemoved')}</strong> {t('moveNotebook.tagsRemovedWhy', { to: to.name, tags: plan.droppedTags.join(', ') })}
         </li>,
       );
     if (plan.teamsRemoved)
       effects.push(
         <li key="taskteams">
-          {plan.teamsRemoved} {plan.teamsRemoved === 1 ? 'task loses its team' : 'tasks lose their team'}.
+          {t(plan.teamsRemoved === 1 ? 'moveNotebook.taskTeamOne' : 'moveNotebook.taskTeam', { count: plan.teamsRemoved })}
         </li>,
       );
     return (
@@ -140,20 +139,20 @@ export function MoveNotebookHost() {
         open
         size="sm"
         onClose={() => step.kind === 'confirm' && close()}
-        title={`Move “${nb.name}” to ${to.name}?`}
-        description={`All its sections, pages, attachments and ${plan.movedTasks === 1 ? 'its task' : plan.movedTasks ? `its ${plan.movedTasks} tasks` : 'tasks'} move with it.`}
+        title={t('moveNotebook.confirmTitle', { name: nb.name, to: to.name })}
+        description={t(plan.movedTasks === 1 ? 'moveNotebook.whatMovesOne' : plan.movedTasks ? 'moveNotebook.whatMovesTasks' : 'moveNotebook.whatMoves', { count: plan.movedTasks })}
         footer={
           <>
             <Button variant="ghost" onClick={() => useMoveNotebook.setState({ step: { kind: 'pick' } })} disabled={step.kind === 'moving'}>
-              Back
+              {t('moveNotebook.back')}
             </Button>
             <Button variant="primary" onClick={() => void confirm(to, plan)} loading={step.kind === 'moving'} autoFocus>
-              Move notebook
+              {t('moveNotebook.confirm')}
             </Button>
           </>
         }
       >
-        {effects.length ? <ul className="move-effects">{effects}</ul> : <p className="muted">Everyone who can open it now still can.</p>}
+        {effects.length ? <ul className="move-effects">{effects}</ul> : <p className="muted">{t('moveNotebook.noEffects')}</p>}
       </Dialog>
     );
   }
@@ -165,14 +164,14 @@ export function MoveNotebookHost() {
         setQ('');
         close();
       }}
-      title={`Move “${nb.name}” to workspace…`}
+      title={t('moveNotebook.title', { name: nb.name })}
       size="sm"
     >
-      <Input icon={<Search size={15} />} placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Filter workspaces" />
-      <div className="move-list" role="listbox" aria-label="Workspaces">
+      <Input icon={<Search size={15} />} placeholder={t('moveNotebook.filter')} value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label={t('moveNotebook.filterLabel')} />
+      <div className="move-list" role="listbox" aria-label={t('moveNotebook.listLabel')}>
         {from && (
           <div className="move-group">
-            <div className="move-group-title">Now in</div>
+            <div className="move-group-title">{t('moveNotebook.nowIn')}</div>
             <button type="button" role="option" aria-selected className="move-option" disabled>
               <WorkspaceIcon ws={from} />
               <span className="grow truncate">{from.name}</span>
@@ -181,14 +180,14 @@ export function MoveNotebookHost() {
           </div>
         )}
         <div className="move-group">
-          <div className="move-group-title">Move to</div>
+          <div className="move-group-title">{t('moveNotebook.moveTo')}</div>
           {targets.map((w) => (
             <button key={w.id} type="button" role="option" aria-selected={false} className="move-option" disabled={step.kind === 'loading'} onClick={() => void pick(w)}>
               <WorkspaceIcon ws={w} />
               <span className="grow truncate">{w.name}</span>
             </button>
           ))}
-          {!targets.length && <p className="muted small move-empty">{needle ? 'No workspace matches.' : 'You have no other workspace where you can add notebooks.'}</p>}
+          {!targets.length && <p className="muted small move-empty">{needle ? t('moveNotebook.noMatch') : t('moveNotebook.noTargets')}</p>}
         </div>
       </div>
     </Dialog>

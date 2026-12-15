@@ -50,6 +50,7 @@ import { childSections, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
 import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
+import { t } from '../../i18n/index.ts';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -164,7 +165,7 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
             )}
             {canMoveWorkspace && (
               <MenuItem icon={<FolderInput size={15} />} onSelect={() => openMoveNotebook({ id: nb.id, name: nb.name, workspaceId: nb.workspaceId })}>
-                Move to workspace…
+                {t('moveNotebook.menu')}
               </MenuItem>
             )}
             {isMine && !unified && (
