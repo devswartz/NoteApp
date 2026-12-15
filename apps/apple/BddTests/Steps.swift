@@ -124,8 +124,29 @@ enum Steps {
             let el = Driver.element(app, "box:\(box)")
             try Driver.wait("the box with the image") { el.exists }
             let f = el.frame
-            Driver.clickAt(el, dx: f.width - 14, dy: f.height - 10)
+            // About 12 px right of the picture, near its bottom: the box's far right is now the space beside the picture, where
+            // a click starts a new box (docs/design/images.md phase A; more than 48 px past the picture).
+            Driver.clickAt(el, dx: Driver.pictureRight + 12, dy: f.height - 10)
             try Driver.waitState(w, "the caret in the image's box") { $0["caret"] != "none" }
+        },
+        "edit.click_beside_image": { w, _ in
+            var found: String?
+            try Driver.waitState(w, "an image on the page") { s in
+                found = Driver.lines(s).first(where: { $0.1.contains("[image]") })?.0
+                return found != nil
+            }
+            let box = found!
+            let app = try Driver.app(w)
+            let el = Driver.element(app, "box:\(box)")
+            try Driver.wait("the box with the image") { el.exists }
+            let f = el.frame
+            // 120 px right of the picture, level with its middle (the picture is the box's last block, 90 tall), inside the box.
+            Driver.clickAt(el, dx: min(Driver.pictureRight + 120, f.width - 24), dy: f.height - Driver.pictureMidFromBottom)
+            // The caret in another box than the picture's: the new one (the readout's `caret` is the box's id).
+            try Driver.waitState(w, "the caret in a new box beside the image") { s in
+                guard let caret = s["caret"], caret != "none", caret != "box" else { return false }
+                return caret.split(separator: ":").first.map(String.init) != box
+            }
         },
         "edit.leave_boxes": { w, _ in
             let app = try Driver.app(w)
@@ -170,6 +191,46 @@ enum Steps {
         "edit.count_numbered": { w, a in try Driver.waitState(w, "\(a[0]) numbered item(s)") { $0["numbered"] == a[0] } },
         "edit.count_tables": { w, a in try Driver.waitState(w, "\(a[0]) table(s)") { $0["tables"] == a[0] } },
         "edit.count_images": { w, a in try Driver.waitState(w, "\(a[0]) image(s)") { $0["images"] == a[0] } },
+
+        // Floating pictures (docs/design/images.md phase B)
+        "page.picture_boxes": { w, a in try Driver.waitState(w, "\(a[0]) picture box(es)") { $0["pictureBoxes"] == a[0] } },
+        "image.float": { w, _ in
+            let app = try Driver.app(w)
+            let (el, at) = try Driver.picture(w, inPictureBox: false)
+            Driver.secondaryClickAt(el, at)
+            let item = Driver.menuItem(app, "Float on Page")
+            try Driver.wait("the Float on Page menu item") { item.exists }
+            Driver.click(item)
+            try Driver.waitState(w, "a picture box") { $0["pictureBoxes"] == "1" }
+        },
+        "image.put_back": { w, _ in
+            let app = try Driver.app(w)
+            let (el, at) = try Driver.picture(w, inPictureBox: true)
+            Driver.secondaryClickAt(el, at)
+            let item = Driver.menuItem(app, "Put Back in Text")
+            try Driver.wait("the Put Back in Text menu item") { item.exists }
+            Driver.click(item)
+            try Driver.waitState(w, "no picture box") { $0["pictureBoxes"] == "0" }
+        },
+        "image.drag_to_canvas": { w, _ in
+            let app = try Driver.app(w)
+            let scroll = Driver.element(app, "page-scroll")
+            try Driver.wait("the page") { scroll.exists }
+            let (el, at) = try Driver.picture(w, inPictureBox: false)
+            let state = try Driver.state(w)
+            let boxes = Driver.lines(state).map { Driver.element(app, "box:\($0.0)") }.filter(\.exists)
+            let bottom = boxes.map { $0.frame.maxY }.max() ?? el.frame.maxY
+            let from = el.coordinate(withNormalizedOffset: .zero).withOffset(at)
+            // The pointer's way down: 200 px below the lowest box (inside the page's scroll view), level with where it pressed.
+            let pressY = el.frame.minY + at.dy
+            let toY = min(bottom + 200, scroll.frame.maxY - 40)
+            #if os(macOS)
+            from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: toY - pressY)))
+            #else
+            // iPad: a long-press (0.3 s) picks the picture up, then it follows the finger.
+            from.press(forDuration: 0.8, thenDragTo: from.withOffset(CGVector(dx: 0, dy: toY - pressY)))
+            #endif
+        },
 
         // Tasks
         "task.shown": { w, a in try Driver.waitState(w, "a task \"\(a[0])\"") { s in Driver.tasks(s).contains { $0.title == a[0] } } },
@@ -607,6 +668,47 @@ enum Driver {
         let lineHeight = (f.height - 2 * pad) / CGFloat(max(count, 1))
         let y = pad + lineHeight * (CGFloat(line) + 0.5)
         clickAt(el, dx: atEnd ? f.width - 16 : 14, dy: y)
+    }
+
+    /// Where the sample picture ("Image page": bx-image's second and last block, 160 x 90) is drawn in its box element: its
+    /// right edge from the element's left (the box's left padding, 11; the Mac's box view also has `MacBoxView.gutterLeft`, 20,
+    /// left of the box), and its vertical middle from the element's bottom (the box's bottom padding, 7, plus half of 90).
+    static var pictureRight: CGFloat {
+        #if os(macOS)
+        return 20 + 11 + 160
+        #else
+        return 11 + 160
+        #endif
+    }
+
+    static let pictureMidFromBottom: CGFloat = 7 + 45
+
+    /// The sample picture's box element and a point on the picture in it (80 px left of its right edge, level with its middle).
+    /// `inPictureBox`: the picture in its picture box (a box whose only non-empty line is the picture), else in text.
+    static func picture(_ w: BddWorld, inPictureBox: Bool) throws -> (XCUIElement, CGVector) {
+        var found: String?
+        try waitState(w, inPictureBox ? "a picture box" : "an image in the text") { s in
+            found = Driver.lines(s).first { entry in
+                let shown = entry.1.filter { !$0.isEmpty }
+                guard shown.contains("[image]") else { return false }
+                return inPictureBox ? shown == ["[image]"] : true
+            }?.0
+            return found != nil
+        }
+        let app = try app(w)
+        let el = element(app, "box:\(found!)")
+        try wait("the box with the image") { el.exists }
+        return (el, CGVector(dx: pictureRight - 80, dy: el.frame.height - pictureMidFromBottom))
+    }
+
+    /// Right-click (Mac) or long press (iPad) at a point of an element: the picture's menu.
+    static func secondaryClickAt(_ el: XCUIElement, _ at: CGVector) {
+        let c = el.coordinate(withNormalizedOffset: .zero).withOffset(at)
+        #if os(macOS)
+        c.rightClick()
+        #else
+        c.press(forDuration: 0.8)
+        #endif
     }
 
     // MARK: Navigation

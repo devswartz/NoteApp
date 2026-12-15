@@ -84,6 +84,8 @@ final class BoxTextView: UIView, UITextInput {
     var onHeightChange: ((BoxTextView) -> Void)?
     /// Escape (a hardware keyboard) with no menu open: the canvas selects the box.
     var onEscape: ((BoxTextView) -> Void)?
+    /// The canvas's actions for the selected picture's edit menu ("Float on Page", "Put Back in Text"; images phase B).
+    var onPictureMenu: ((BoxTextView, BoxMedia) -> [UIMenuElement])?
     /// The caret moved or the text changed while editing (the canvas keeps the caret in view).
     var onCaretChange: ((BoxTextView) -> Void)?
     private(set) var contentHeight: CGFloat = 28
@@ -471,6 +473,14 @@ final class BoxTextView: UIView, UITextInput {
         return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
     }
 
+    /// The picture (view coordinates) of a top-level image whose blank band beside it holds `p` (`ImageBeside`), if any.
+    func pictureBeside(_ p: CGPoint) -> CGRect? {
+        for m in rendering.media where ImageBeside.isTopLevelImage(m) {
+            if let r = mediaRect(m), ImageBeside.inBand(picture: r, right: bounds.maxX, point: p) { return r }
+        }
+        return nil
+    }
+
     /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
     /// column's width (the web's resizable table).
     func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
@@ -680,6 +690,8 @@ final class BoxTextView: UIView, UITextInput {
         // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
         // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }
+        // And the blank band well right of a picture: the canvas's tap starts a new box there (ImageBeside, images phase A).
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, pictureBeside(point) != nil { return nil }
         // An iPad pointer (trackpad, mouse) over a drawn control (task circle, fold arrow, chip, checklist box, picture or file
         // card) isn't over text: it passes to the canvas, which shows the system pointer, not the text interaction's I-beam.
         if event?.type == .hover, isUserInteractionEnabled, !isHidden, overControl(point) { return nil }
@@ -2062,7 +2074,19 @@ extension BoxTextView: UIEditMenuInteractionDelegate {
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         guard editor != nil, let m = selectedMedia, m.kind == .image else { return UIMenu(children: suggestedActions) }
         let alt = UIAction(title: L10n.imageAltMenu) { [weak self] _ in self?.editAlt(m) }
-        return UIMenu(children: [alt] + suggestedActions)
+        return UIMenu(children: [alt] + (onPictureMenu?(self, m) ?? []) + suggestedActions)
+    }
+
+    /// Select picture `m` and show its edit menu (Alt Text, Float on Page or Put Back in Text): a long press on it that didn't
+    /// become a drag (the canvas's `picturePressed`).
+    func selectPicture(_ m: BoxMedia) {
+        selectMedia(m)
+        showEditMenu()
+    }
+
+    /// The box's first picture, where it is drawn (this view's coordinates): a picture box is placed and sized by it.
+    var pictureRect: CGRect? {
+        rendering.media.first { $0.kind == .image }.flatMap { mediaRect($0) }
     }
 
     private func editAlt(_ m: BoxMedia) {

@@ -15,6 +15,7 @@ features/                          shared by every platform (source of truth: re
   smoke.feature                    open app, tree, create / type / rename a page
   ribbon.feature                   Notes ribbon buttons (wide layout)
   editor.feature                   typing around images, blank lines
+  images.feature                   the space beside an image, moving images (docs/design/images.md)
   tasks.feature                    task caret, tick behaviour, page Tasks badge
   notifications.feature            mark all read, clear read, dismiss
   locked-pages.feature             lock screen, locked page menu
@@ -152,6 +153,7 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `edit.click_end_of_text` | `I click at the end of the text {string}` | One click just right of the last character of the line containing the text. |
 | `edit.caret_line_start` | `I place the caret at the start of line {int} of the box containing {string}` | 1-based block lines; empty lines count. Click into the box, then keys. |
 | `edit.click_after_image` | `I click just after the image` | One click right of the image's bottom-right corner, inside its box. |
+| `edit.click_beside_image` | `I click in the empty space beside the image` | One click (iPad: one tap) 120 px right of the image's right edge, level with its middle, inside its box. Past the 48 px beside the picture that still put the caret after it (docs/design/images.md). |
 | `edit.leave_boxes` | `I take the caret out of the text boxes` | Escape until no box is in edit mode. |
 | `edit.type` | `I type {string}` | Real key input through the platform's text input path (not setting a value). |
 | `edit.press` | `I press {string}` | Values: `Enter`, `Backspace`, `Delete`, `Tab`, `Shift+Tab`, `Escape`, `Mod+Z`, `Mod+Shift+Z`, `Mod+A`. |
@@ -166,6 +168,10 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `edit.count_numbered` | `the page has {int} numbered item(s)` | |
 | `edit.count_tables` | `the page has {int} table(s)` | |
 | `edit.count_images` | `the page has {int} image(s)` | |
+| `image.float` | `I float the image on the page` | Select the picture, then the image bar's Float on page (docs/design/images.md phase B). |
+| `image.put_back` | `I put the image back in the text` | Select the picture in its picture box, then the image bar's Put back in text. |
+| `image.drag_to_canvas` | `I drag the image onto the empty canvas below the boxes` | Drag the picture (iPad: long-press, then drag) to empty canvas 200 px below the lowest box. |
+| `page.picture_boxes` | `the page has {int} picture box(es)` | Boxes holding only one picture, drawn without a frame. |
 
 **Tasks**
 
@@ -238,7 +244,7 @@ Changing the sample data changes every platform's starting state. Do it only tog
 
 The runtime collects every `files.next_pick` argument of the scenario before launch and passes them in order (Windows `NV_BDD_PICKS`, Apple `-bddPicks`), because a native app can't take new settings after launch. The step itself then only checks that its file is next in the queue.
 
-`bdd-page-state` value format (one string, `;`-separated, keys in any order): `title=<page title>;boxes=N;bullets=N;numbered=N;tables=N;images=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=<boxId>:<line>:<col>|none;caretTask=<taskId>:<offset>|none`. It reads the same model the renderer draws from. **Rule:** the readout is only for counts, caret, scroll and save state. Anything a user sees and acts on (menu items, the badge number, notification rows, text) is checked on the real element. Windows already does this through `ItemStatus` on boxes (`block=…;sel=…;focus=…`), and `bdd-page-state` follows that pattern.
+`bdd-page-state` value format (one string, `;`-separated, keys in any order): `title=<page title>;boxes=N;bullets=N;numbered=N;tables=N;images=N;pictureBoxes=N;tasks=N;printouts=N;ink=N;saved=0|1;scrollY=N;caret=<boxId>:<line>:<col>|none;caretTask=<taskId>:<offset>|none`. It reads the same model the renderer draws from. **Rule:** the readout is only for counts, caret, scroll and save state. Anything a user sees and acts on (menu items, the badge number, notification rows, text) is checked on the real element. Windows already does this through `ItemStatus` on boxes (`block=…;sel=…;focus=…`), and `bdd-page-state` follows that pattern.
 
 ## 7. Accessibility identifiers
 
@@ -548,6 +554,9 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 29 | Import › Import PDF from the page menu makes a page with the printout | impl | impl | impl | impl | impl | Windows draws printouts only when printing (PARITY §17 **B**): count via `bdd-page-state` |
 | 30 | Layout › The sidebar width follows a drag and is kept after a restart | impl | impl | impl | impl | n/a | Windows: resizer id + state dir (offline settings are in memory today) |
 | 31 | Layout › The page list width follows a drag and is kept after a restart | impl | impl | impl | pending | n/a | iPad: no pages panel below a 1200 pt window (simulator landscape is 1180 pt) |
+| 32 | Images › A click in the space beside an image starts a new text box there | impl | impl | pending | impl | n/a | docs/design/images.md phase A; Mac: driver clicks in boxes; phones stack boxes |
+| 33 | Images › Float an image on the page, then put it back in the text | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
+| 34 | Images › Dragging an image out onto the canvas floats it, and one undo puts it back | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
 
 **BDD app-bug round (2026-12-13, branch casa/47bdd5ca-fix-app-bugs-found-by-bd, merged into rewrite/native; web PR #319 on main):** web scenario 13 fixed (a click beside an image puts the caret after it; bdd.yml run 49189098125, web all green). Android: 3, 16, 22, 23 fixed and 15 un-pended (the app was right; the driver's caret-line step judged a lagging readout and pressed End+Right twice; the readout's `trace=` field, BDD mode only, shows caret keys, IME calls and caret moves); run 49195746252: Android 18 passed / 0 failed / 2 pending / 2 known gap / 9 n/a. Windows: 16 fixed (the in-place title field's GotFocus bubbled to its box, which took the text services back); run 49192731190: 30 passed / 1 failed, the failure being scenario 12 (Image button with no box being edited: no new box appears), which fails the same way on rewrite/native without these changes (run 49195751250), so it is not caused by this round and is still open.
 

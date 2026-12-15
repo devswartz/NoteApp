@@ -39,6 +39,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import com.notivelo.app.ui.page.CommentQuote
+import com.notivelo.app.ui.page.ImageBeside
 
 /**
  * One text box of a live page, editable (EDITOR.md 10.5): the engine's frame (`view_render`) laid out with
@@ -118,6 +119,25 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** "Alt text…" on a selected picture (its position and current alt text): the host asks for the text, then runs `setImageAlt`. */
     var onImageAlt: ((pos: Int, alt: String) -> Unit)? = null
+
+    /** A tap in the blank band well right of a top-level picture (ui/page/ImageBeside.kt): the tablet canvas makes a new box there
+     *  (view px: the tap's x, the picture's top). Null where boxes stack (phones): such a tap puts the caret after the picture. */
+    var onBesideImage: ((x: Float, pictureTop: Float) -> Unit)? = null
+
+    /** Images phase B (docs/design/images.md; the host wires these, ui/page/PictureBoxUi.kt). This box is a picture box. */
+    var pictureBox: Boolean = false
+    /** A top-level picture dragged out of this box and let go (null: pictures do not drag, phones). */
+    var onPictureDrop: ((PictureDrop) -> Unit)? = null
+    /** A picture box's picture dragged: the box follows the finger (px moved; 0, 0 ends the preview). */
+    var onPictureMove: ((dx: Float, dy: Float) -> Unit)? = null
+    /** The image bar's "Float on page" (null: not offered): the picture's index, its top-left in view px, its width in px. */
+    var onPictureFloat: ((index: Int, left: Float, top: Float, width: Float) -> Unit)? = null
+    /** The image bar's "Put back in text" on a picture box's picture (null: not offered). */
+    var onPicturePutBack: ((index: Int) -> Unit)? = null
+    /** Escape on a selected picture: its box is selected (null: Escape as before). */
+    var onPictureEscape: (() -> Unit)? = null
+    /** The picture of a picture box was deleted and nothing is left: the box goes. */
+    var onPictureEmptied: (() -> Unit)? = null
 
     /** The task model (data/TaskModelOps.kt): Ctrl+X/C/V over task lines use the task clipboard; null or off: the text clipboard. */
     var taskModel: com.notivelo.app.data.TaskModelActions? = null
@@ -281,6 +301,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             fill.color = px(p.accent)
             canvas.drawRect(0f, y - d, w, y + d, fill)
         }
+        drawPictureGhost(canvas)
         drawSpelling(canvas, g, a == z && input.composing, z)
 
         if (r.view.text.isEmpty() && g.lines.isNotEmpty()) {
@@ -647,6 +668,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     // Touch -------------------------------------------------------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pictureTouch(event)) return true
         if (selectModeTouch(event)) return true
         if (pickTouch(event)) return true
         when (event.actionMasked) {
@@ -732,6 +754,24 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
     }
 
+    /** A tap at (x, y) (view px) in the blank band beside a top-level picture (ImageBeside): [onBesideImage] makes a box there. */
+    private fun besideImageAt(x: Float, y: Float): Boolean {
+        val make = onBesideImage ?: return false
+        if (env.selecting || resizing != null) return false
+        val lx = x - padX
+        val ly = y - padY
+        for (l in geo().lines) {
+            if (l.layout != null || l.line.kind != "image" || l.line.containers.isNotEmpty()) continue
+            val rect = imageRect(l)?.first ?: continue
+            // The band runs to the box's right edge (its padding included), as on the web.
+            if (ImageBeside.inBand(rect.top, rect.bottom, rect.right, width - padX, lx, ly, ImageBeside.GAP * d)) {
+                make(x, rect.top + padY)
+                return true
+            }
+        }
+        return false
+    }
+
     /** A touch on one of the selected picture's corner handles starts a resize. */
     private fun startImageResize(x: Float, y: Float): Boolean {
         val l = selectedImageLine() ?: return false
@@ -742,6 +782,178 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val w = rect.width() / d
         resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh, left < right)
         return true
+    }
+
+    // Images phase B (docs/design/images.md): a long press on a top-level picture, then a move past 4 dp, drags it ------------------
+
+    /** A press on a picture: its line's start, its top-level index, its rect (content px); [live] once it drags. */
+    private class PicPress(val start: Int, val index: Int, val rect: RectF, val src: String, val downX: Float, val downY: Float, val downTime: Long) {
+        var live = false
+        var dx = 0f
+        var dy = 0f
+    }
+
+    private var picPress: PicPress? = null
+
+    /** Held long enough without moving: the page must not scroll under the drag that may follow. */
+    private val picArm = Runnable { if (picPress != null) parent?.requestDisallowInterceptTouchEvent(true) }
+
+    /** The top-level picture under (x, y) (view px), if any. */
+    private fun pictureAt(x: Float, y: Float): PicPress? {
+        for (l in geo().lines) {
+            if (l.layout != null || l.line.kind != "image" || l.line.containers.isNotEmpty()) continue
+            val rect = imageRect(l)?.first ?: continue
+            if (!rect.contains(x - padX, y - padY)) continue
+            val index = input.engine.blockIndexAt(l.start, false) ?: return null
+            val src = l.line.attrsJson?.let { BoxLayoutBuilder.jsonField(it, "src") }.orEmpty()
+            return PicPress(l.start, index, RectF(rect), src, 0f, 0f, 0L)
+        }
+        return null
+    }
+
+    private fun endPictureDrag(p: PicPress) {
+        removeCallbacks(picArm)
+        if (p.live) {
+            dropLineY = null
+            if (pictureBox) onPictureMove?.invoke(0f, 0f)
+            invalidate()
+        }
+    }
+
+    /** Esc during the drag: nothing moves. */
+    private fun cancelPictureDrag(): Boolean {
+        val p = picPress ?: return false
+        picPress = null
+        endPictureDrag(p)
+        return p.live
+    }
+
+    private fun pictureTouch(e: MotionEvent): Boolean {
+        if (onPictureDrop == null) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                picPress = null
+                if (env.selecting || !isFocused) return false
+                val hit = pictureAt(e.x, e.y) ?: return false
+                picPress = PicPress(hit.start, hit.index, hit.rect, hit.src, e.rawX, e.rawY, e.eventTime)
+                postDelayed(picArm, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = picPress ?: return false
+                val dx = e.rawX - p.downX
+                val dy = e.rawY - p.downY
+                if (!p.live) {
+                    if (resizing != null || dragging != 0) {
+                        picPress = null
+                        removeCallbacks(picArm)
+                        return false
+                    }
+                    if (!com.notivelo.app.ui.page.PictureBox.dragging(dx, dy, com.notivelo.app.ui.page.PictureBox.DRAG_SLOP * d)) return false
+                    if (e.eventTime - p.downTime < android.view.ViewConfiguration.getLongPressTimeout()) {
+                        // Moved before the long press: a scroll or a selection, not a drag.
+                        picPress = null
+                        removeCallbacks(picArm)
+                        return false
+                    }
+                    p.live = true
+                    stopActionMode()
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    val cancel = MotionEvent.obtain(e)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    gestures.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                p.dx = dx
+                p.dy = dy
+                if (pictureBox) {
+                    onPictureMove?.invoke(dx, dy)
+                } else {
+                    val inside = e.x >= 0f && e.x <= width && e.y >= 0f && e.y <= height
+                    dropLineY = if (inside) BlockDrag.dropSpot(geo(), input.engine, e.y - padY)?.lineY else null
+                }
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val p = picPress ?: return false
+                picPress = null
+                endPictureDrag(p)
+                if (!p.live) return false
+                val inside = !pictureBox && e.x >= 0f && e.x <= width && e.y >= 0f && e.y <= height
+                if (inside) {
+                    // Between this box's own lines: the block moves here (one engine step).
+                    val spot = BlockDrag.dropSpot(geo(), input.engine, e.y - padY)
+                    if (spot != null && spot.offset != p.start) {
+                        input.engine.moveBlock(p.start, spot.offset, spot.after)
+                        input.refresh(false)
+                    }
+                } else {
+                    val at = IntArray(2)
+                    getLocationInWindow(at)
+                    onPictureDrop?.invoke(
+                        PictureDrop(p.index, at[0] + e.x, at[1] + e.y, padX + p.rect.left + p.dx, padY + p.rect.top + p.dy, p.rect.width(), p.dx, p.dy),
+                    )
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return cancelPictureDrag()
+        }
+        return false
+    }
+
+    /** The dragged picture, faded, under the finger (an inline picture; a picture box moves itself). Canvas at content px. */
+    private fun drawPictureGhost(c: Canvas) {
+        val p = picPress ?: return
+        if (!p.live || pictureBox) return
+        val img = env.media?.peek(p.src) ?: return
+        val r = RectF(p.rect)
+        r.offset(p.dx, p.dy)
+        bitmapPaint.alpha = 140
+        c.drawBitmap(img.bitmap, null, r, bitmapPaint)
+        bitmapPaint.alpha = 255
+        stroke.strokeWidth = 2f * d
+        stroke.color = px(env.palette.accent)
+        c.drawRoundRect(r, 8f * d, 8f * d, stroke)
+    }
+
+    /** The selected picture's top-level index, its rect (content px), for the image bar. */
+    private fun selectedPicture(): Pair<Int, RectF>? {
+        val l = selectedImageLine() ?: return null
+        if (l.line.containers.isNotEmpty()) return null
+        val rect = imageRect(l)?.first ?: return null
+        val index = input.engine.blockIndexAt(l.start, false) ?: return null
+        return index to rect
+    }
+
+    /** The image bar's Float on page / Put back in text. */
+    private fun pictureAction(id: Int): Boolean {
+        val (index, rect) = selectedPicture() ?: return false
+        stopActionMode()
+        return when (id) {
+            FLOAT_ITEM -> onPictureFloat?.let { it(index, padX + rect.left, padY + rect.top, rect.width()); true } ?: false
+            PUT_BACK_ITEM -> onPicturePutBack?.let { it(index); true } ?: false
+            else -> false
+        }
+    }
+
+    /** Escape and Delete on a selected picture (docs/design/images.md, Keyboard); Esc also cancels a drag. */
+    private fun pictureKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_ESCAPE && picPress?.live == true) return cancelPictureDrag()
+        if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed || menuShown != null) return false
+        if (code == KeyEvent.KEYCODE_ESCAPE) {
+            val cb = onPictureEscape ?: return false
+            if (selectedImageLine() == null) return false
+            stopActionMode()
+            cb()
+            return true
+        }
+        if ((code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_FORWARD_DEL) && pictureBox && selectedImageLine() != null) {
+            // The engine deletes the picture as usual; a picture box left with nothing in it then goes.
+            post { if (input.render.view.text.isBlank()) onPictureEmptied?.invoke() }
+        }
+        return false
     }
 
 
@@ -1044,6 +1256,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
+        // Well right of a picture: a new box there, not the caret after it (ImageBeside.kt).
+        if (besideImageAt(x, y)) return
         // A checklist item's box ticks or unticks it: no caret move, no keyboard.
         if (checkboxTapAt(x, y)) return
         if (!isFocused) requestFocus()
@@ -1389,6 +1603,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.copy, 1, android.R.string.copy)
                     menu.add(0, android.R.id.paste, 2, android.R.string.paste)
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
+                    if (onPictureFloat != null) menu.add(0, FLOAT_ITEM, 6, "Float on page").setContentDescription("Float the picture on the page")
+                    if (onPicturePutBack != null) menu.add(0, PUT_BACK_ITEM, 6, "Put back in text").setContentDescription("Put the picture back in the text")
                     if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
                     if (onImageAlt != null) menu.add(0, ALT_ITEM, 5, context.getString(com.notivelo.app.R.string.imageAlt_menu))
                     if (onOpenLink != null) menu.add(0, LINK_OPEN_ITEM, 6, context.getString(com.notivelo.app.R.string.link_open))
@@ -1400,6 +1616,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val has = input.selStart != input.selEnd
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
+                    val picture = selectedPicture() != null
+                    menu.findItem(FLOAT_ITEM)?.isVisible = picture && !pictureBox
+                    menu.findItem(PUT_BACK_ITEM)?.isVisible = picture && pictureBox
                     menu.findItem(COMMENT_ITEM)?.isVisible = has
                     menu.findItem(ALT_ITEM)?.isVisible = selectedImageLine() != null
                     val onLink = selectedLink() != null
@@ -1544,6 +1763,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
         COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
+        FLOAT_ITEM, PUT_BACK_ITEM -> pictureAction(id)
         ALT_ITEM -> {
             val l = selectedImageLine()
             val cb = onImageAlt
@@ -1585,6 +1805,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A key down from the keyboard (hardware, or the IME's `sendKeyEvent`): clipboard chords, menu keys, caret keys, the engine's chords. */
     fun handleKey(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (pictureKey(event)) return true
         val code = event.keyCode
         val ctrl = event.isCtrlPressed || event.isMetaPressed
         if (menuShown == null && pickDraw.isNotEmpty()) {

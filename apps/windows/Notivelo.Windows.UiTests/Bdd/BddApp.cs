@@ -85,6 +85,7 @@ internal sealed class BddApp : IDisposable
             ["NV_BDD_STATE_DIR"] = _stateDir,
             ["NV_BDD_PICKS"] = JsonSerializer.Serialize(_picks),
             ["NOTIVELO_THEME"] = "Light",
+            ["NOTIVELO_TRACE"] = "1",   // the text view's trace (BoxTextView.Trace): its tail goes next to a failure's screenshot
         };
         return AppHost.Launch(env, 1440, 900, readyWhen: ready ?? (h => PageTitleOf(h) == "Welcome"));
     }
@@ -107,6 +108,12 @@ internal sealed class BddApp : IDisposable
     public void Screenshot(string path)
     {
         try { Capture.Screen().ToFile(path); } catch { }
+        try
+        {
+            var log = Path.Combine(Path.GetTempPath(), "notivelo-text.log");
+            if (File.Exists(log)) File.WriteAllLines(path + ".log", File.ReadAllLines(log).TakeLast(150));
+        }
+        catch { }
     }
 
     // ---- waiting ----

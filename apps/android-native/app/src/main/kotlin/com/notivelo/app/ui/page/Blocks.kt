@@ -599,13 +599,22 @@ private fun ImageBlock(n: ContentNode, env: PageEnv) {
         }
     }
     val shape = RoundedCornerShape(8.dp)
+    // Where the picture is drawn, for a tap beside it on the tablet canvas (ImageBeside.kt).
+    val spots = LocalPictureSpots.current
+    val spot = remember { PictureSpot() }
+    spot.node = n
+    androidx.compose.runtime.DisposableEffect(spots) {
+        spots?.spots?.add(spot)
+        onDispose { spots?.spots?.remove(spot) }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val avail = maxWidth.value
         val img = image
         if (img != null) {
             val (w, h) = MediaSizing.imageSize(aw, ah, img.naturalW, img.naturalH, avail)
             val bitmap = remember(img) { img.bitmap.asImageBitmap() }
-            Image(bitmap, alt, Modifier.size(w.dp, h.dp).clip(shape), contentScale = ContentScale.FillBounds)
+            val at = if (spots != null) Modifier.onGloballyPositioned { spot.coords = it } else Modifier
+            Image(bitmap, alt, Modifier.size(w.dp, h.dp).clip(shape).then(at), contentScale = ContentScale.FillBounds)
         } else {
             val (w, h) = MediaSizing.placeholderSize(aw, ah, avail)
             Column(

@@ -403,6 +403,11 @@ public interface INotesSource
     PageToolResult<IReadOnlyList<string>> DuplicateBoxes(string pageId, IReadOnlyList<string> boxIds) => PageToolResult<IReadOnlyList<string>>.Fail("Not available.");
     /// <summary>Remove boxes with what they hold (the core's <c>DeleteBoxWithContent</c>).</summary>
     PageToolResult<bool> DeleteBoxesWithContent(string pageId, IReadOnlyList<string> boxIds) => PageToolResult<bool>.Fail("Not available.");
+    /// <summary>Images phase B: the ids of the open page's picture boxes (the core's <c>PictureBoxIds</c>): drawn without a frame, as wide as their picture.</summary>
+    IReadOnlyList<string> PictureBoxIds(string pageId) => Array.Empty<string>();
+    /// <summary>Images phase B: move the picture that is top-level block <paramref name="index"/> of <paramref name="fromBox"/> into a box or onto the canvas
+    /// (the core's <c>MoveImage</c>), one undo step. The id of the box the picture ends in.</summary>
+    PageToolResult<string> MoveImage(string pageId, string fromBox, uint index, Notivelo.Native.ImageTarget to) => PageToolResult<string>.Fail("Not available.");
     /// <summary>Paste a clip with its tasks renamed (<paramref name="taskMap"/>: old id to new id, from <see cref="CloneClipTasks"/>).</summary>
     PageToolResult<IReadOnlyList<string>> PasteBoxes(string pageId, string clipJson, double? x, double? y, IReadOnlyDictionary<string, string> taskMap) => PasteBoxes(pageId, clipJson, x, y);
     /// <summary>New tasks like the clip's (the web's cloneTask) for pasting it onto <paramref name="pageId"/>: old id to new id; empty when there are none.</summary>

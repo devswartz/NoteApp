@@ -9,6 +9,7 @@ import com.notivelo.app.edit.TextEngine
 import com.notivelo.core.Core
 import com.notivelo.core.CoreException
 import com.notivelo.core.EditorSession
+import com.notivelo.core.ImageTarget
 import com.notivelo.core.LiveEnd
 import com.notivelo.core.LivePage
 import com.notivelo.core.LivePageListener
@@ -618,6 +619,15 @@ interface PageHandle {
 
     /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
     fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
+
+    /** Picture boxes (docs/design/images.md, phase B): the boxes that hold just one picture (drawn without a frame, as wide as it). */
+    fun pictureBoxIds(): List<String> = emptyList()
+
+    /**
+     * Move the picture that is top-level block [index] of box [fromBox] into a box's text or onto the canvas (the core's
+     * `move_image`): one page undo step; a picture box left empty goes. Returns the box the picture is in afterwards.
+     */
+    fun moveImage(fromBox: String, index: Int, to: ImageTarget): String = throw BackendError.Other("This page cannot be changed here.")
     fun close()
 }
 
@@ -1115,6 +1125,14 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     } catch (e: Exception) {
         false
     }
+
+    override fun pictureBoxIds(): List<String> = try {
+        page.pictureBoxIds()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    override fun moveImage(fromBox: String, index: Int, to: ImageTarget): String = boxCall { page.moveImage(fromBox, index.toUInt(), to) }
 
     private fun <T> boxCall(block: () -> T): T = try {
         block()

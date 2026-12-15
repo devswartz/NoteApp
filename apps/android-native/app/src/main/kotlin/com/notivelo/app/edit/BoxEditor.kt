@@ -47,6 +47,9 @@ class EditContext(
     val people: List<WorkspaceMember> = emptyList(),
     /** Changes when the page changed under the editor (others' edits): the view reads its frame again. */
     val tick: Any? = null,
+    /** The page's picture boxes and boxes (images phase B: drawn frameless; the image bar's Put back in text). */
+    val pictures: Set<String> = emptySet(),
+    val boxes: List<com.notivelo.core.PageBox> = emptyList(),
 )
 
 val LocalEditContext = staticCompositionLocalOf { EditContext() }
@@ -77,6 +80,11 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
+    // The tablet canvas's new box for a tap beside a picture (ImageBeside.kt); null on phones.
+    val beside = com.notivelo.app.ui.page.LocalBesideImage.current
+    // Images phase B: dragging pictures out, Float on page, Put back in text (ui/page/PictureBoxUi.kt).
+    val pictureEdit = com.notivelo.app.ui.page.LocalPictureEdit.current
+    val boxSelection = com.notivelo.app.ui.page.LocalBoxSelection.current
     // The page's boxes now (Tab out of this box goes to the next one in reading order).
     val ecNow by rememberUpdatedState(ec)
     val editingNow by rememberUpdatedState(editing)
@@ -139,7 +147,9 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                 }
             },
             update = { v ->
+                v.onBesideImage = beside
                 v.env = env
+                com.notivelo.app.ui.page.wirePictures(v, pictureEdit, ec, env, pageActions, boxSelection)
                 v.floatingBar = env.phone
                 v.pages = ec.pages
                 v.people = ec.people

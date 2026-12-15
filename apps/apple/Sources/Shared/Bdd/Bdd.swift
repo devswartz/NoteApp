@@ -244,21 +244,30 @@ final class BddProbe {
 
     private func read(_ next: @escaping () -> Void) {
         guard let shell, case let .page(id) = shell.route else {
-            value = "title=;boxes=0;bullets=0;numbered=0;tables=0;images=0;tasks=0;printouts=0;ink=0;saved=1;scrollY=0;caret=none;caretTask=none"
+            value = "title=;boxes=0;bullets=0;numbered=0;tables=0;images=0;pictureBoxes=0;tasks=0;printouts=0;ink=0;saved=1;scrollY=0;caret=none;caretTask=none"
             next()
             return
         }
         let title = BddStore.shared.tree.pages.first { $0.id == id }?.title ?? ""
         guard let live = shell.openLive, live.pageId == id else {
-            value = "title=\(Self.clean(title));boxes=0;bullets=0;numbered=0;tables=0;images=0;tasks=0;printouts=0;ink=0;saved=0;scrollY=0;caret=none;caretTask=none"
+            value = "title=\(Self.clean(title));boxes=0;bullets=0;numbered=0;tables=0;images=0;pictureBoxes=0;tasks=0;printouts=0;ink=0;saved=0;scrollY=0;caret=none;caretTask=none"
             next()
             return
         }
-        live.bddRead { [weak self] info, ink, printouts in
+        live.bddRead { [weak self] info, ink, printouts, pictures in
             guard let self else { return }
-            self.value = Self.format(title: title, info: info, ink: ink, printouts: printouts, live: live)
+            self.value = Self.format(title: title, info: info, ink: ink, printouts: printouts, pictureBoxes: pictures, live: live)
             next()
         }
+    }
+
+    /// The id of the box view that has the caret (its `boxId`, as in `lines`).
+    private static func caretBoxId(_ target: EditorTarget?) -> String? {
+        #if os(macOS)
+        return (target as? MacBoxView)?.boxId
+        #else
+        return (target as? BoxTextView)?.boxId
+        #endif
     }
 
     private static func clean(_ s: String) -> String {
@@ -276,7 +285,7 @@ final class BddProbe {
         return n.children.map(text).joined()
     }
 
-    static func format(title: String, info: PageInfo?, ink: Int, printouts: Int, live: LivePageModel) -> String {
+    static func format(title: String, info: PageInfo?, ink: Int, printouts: Int, pictureBoxes: Int = 0, live: LivePageModel) -> String {
         var bullets = 0, numbered = 0, tables = 0, images = 0
         var taskIds: [String] = []
         var lines: [String] = []
@@ -326,11 +335,12 @@ final class BddProbe {
         let focus = EditorFocus.shared
         // A task line's title has its own field: the caret there counts as in the box too.
         let taskWithCaret = focus.box?.currentTaskId()
-        let caret = focus.active || taskWithCaret != nil ? "box" : "none"
+        // The box with the caret by its id (docs/testing/bdd.md: `caret=<boxId>…`), "box" when the view isn't known.
+        let caret = focus.active || taskWithCaret != nil ? (caretBoxId(focus.box) ?? "box") : "none"
         let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

@@ -131,6 +131,7 @@ internal sealed partial class BoxTextView
         try { _ctx?.NotifyFocusEnter(); } catch (Exception e) { Log("focus enter", e); }
         ResetBlink();
         UpdateMenu();
+        UpdateFloatingBar();   // the focus can land after the click's release (UI automation): a selected picture's image bar shows now
         _canvas.Invalidate();
         FocusedStateChanged?.Invoke();
     }
@@ -542,6 +543,8 @@ internal sealed partial class BoxTextView
         var pt = e.GetCurrentPoint(_root);
         var right = pt.Properties.IsRightButtonPressed;
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
+        // a plain click well right of a picture starts a new box there, not the caret after it (BoxTextView.Beside.cs)
+        if (!right && BesidePictureAt(pt)) { e.Handled = true; return; }
         // selection mode: a press on a task line is the line's pick (its row takes it); it never puts a caret or a selection there
         if (Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && _r is not null && (TaskLineAtPoint(pt.Position) || TaskLineAtOffset(HitOffset(pt.Position)))) { e.Handled = !right; return; }
         // a checklist item's box ticks before the box takes the keyboard: focusing the box made the page's scroll viewer bring it into
@@ -636,6 +639,7 @@ internal sealed partial class BoxTextView
             }
             _stickyX = -1;
             _dragging = true;
+            ArmPictureDrag(media, pt.Position, e.GetCurrentPoint(null).Position);   // images phase B: moved past 4 px, the picture is dragged (BoxTextView.PictureDrag.cs)
             _root.CapturePointer(e.Pointer);
             e.Handled = true;
             Render();
@@ -646,6 +650,7 @@ internal sealed partial class BoxTextView
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { MoveResize(e.GetCurrentPoint(_root).Position); return; }
+        if (PictureDragMoved(e)) return;
         if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
         if (!_dragging && !_disposed && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
         if (!_dragging || !Interactive) return;
@@ -684,6 +689,7 @@ internal sealed partial class BoxTextView
         // a press that opened a task title: its release stops here, so nothing takes the keyboard back from the title field
         if (_titlePressing) { _titlePressing = false; _root.ReleasePointerCapture(e.Pointer); e.Handled = true; return; }
         if (_rz is not null) { EndResize(e); return; }
+        if (PictureDragReleased(e)) return;
         if (_colDrag is not null) { EndColResize(e); return; }
         // a press on a link opens it when the release is where the press was
         var link = TakeLinkPress(e);
@@ -757,6 +763,7 @@ internal sealed partial class BoxTextView
         if (_pendingChars.Length == 0) _textUpdatesAtKey = _textUpdates;
         if (e.Key == VirtualKey.Space && Down(VirtualKey.Control) && Down(VirtualKey.Shift) && !Down(VirtualKey.Menu)) { PickCaretLine(); return true; }   // pick or unpick the caret's line
         if (name is null) return false;
+        if (PictureKey(name)) return true;   // images phase B: Esc mid-drag, Escape and Delete on a selected picture
         var ctrl = Down(VirtualKey.Control);
         var alt = Down(VirtualKey.Menu);
         var shift = Down(VirtualKey.Shift);
