@@ -14,19 +14,17 @@ The Rust core for Apple (the `NotiveloCore` Swift package: `nv_coreFFI.xcframewo
 | Piece | What it does |
 |---|---|
 | `scripts/ci/apple-core-key.sh` | Key `nvcore1-<20 hex>`: hash of `crates/`, `tests/corpus`, `Cargo.*`, `scripts/ci/apple-core.env` (toolchain 1.99.1) and the notices inputs. |
-| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (macOS, only if not): builds, runs the Swift tests on the corpus, publishes. Or `dispatch` to buildmac2014 (below). |
+| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (buildmac2014, only if not): builds and runs the Swift tests on the corpus; `publish` (Linux) uploads. |
 | GitHub release `apple-core-prebuilt` | Prerelease, never "latest" (the updaters' `releases/latest/download/latest.json` is untouched). Assets `NotiveloCore-<key>.tar.gz` + `.sha256`. |
 | `scripts/ci/apple-core-fetch.sh [--wait S] [--check]` | Downloads through the GitHub API with a token (`NV_CORE_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`), so it works with a private repo. Exit 3 = not published. |
 | Callers | `rust.yml` (job `apple`), `apple-native.yml` (job `core`, then `apple` fetches), `apple-checks.yml`, `bdd.yml` (Apple), `store-screenshots.yml`, Xcode Cloud (`apps/apple/ci_scripts/ci_post_clone.sh`). If the download fails they build the core as before: never worse than today. |
 
-Where the core is built (repository variables; none set yet, so it is hosted `macos-15`, a standard runner, not `xcode-27`):
-
-| Variable | Effect |
-|---|---|
-| (none) | `macos-15`, once per key: ~15 min × 10 = ~150 billed minutes per core change. |
-| `NV_RUNNER_APPLE_CORE` = `["self-hosted","macOS","notivelo-mac"]` | Builds on buildmac2014 registered on NoteApp. **Only once the repo is private** (fork PRs always get `macos-15`). |
-| `NV_APPLE_CORE_VIA` = `apple-artifacts` (+ secret `APPLE_ARTIFACTS_DISPATCH_TOKEN`, optional `NV_APPLE_CORE_WAIT_MIN`, default 75) | While NoteApp is public: sends `repository_dispatch` `nv-core-build` to the private `devswartz/apple-artifacts`, whose buildmac2014 runner builds and uploads; this side waits for the assets. Template: `docs/ci/apple-artifacts-core.yml`. |
-| `NV_RUNNER_LINUX` = `["self-hosted","Linux","notivelo-linux"]` | The small Linux jobs (`key`, `publish`, `dispatch`, and `rust.yml`/`licences.yml` jobs) run on a homelab runner. Fork PRs stay on `ubuntu-latest`. |
+Where the core is built (since `rewrite/ci-self-hosted`, 2026-12-15; docs/ci/self-hosted-rewrite.md): no repository variable
+any more and no hosted fallback. `key` and `publish` run on `[self-hosted, Linux, X64, notivelo-linux]`, `build` on
+`[self-hosted, macOS, notivelo-mac-build]` (buildmac2014, user `ghrunner`; Xcode 26.3, target dir capped by `NV_TARGET_CAP_GB`).
+The old variables `NV_RUNNER_APPLE_CORE` (it had to be `["self-hosted","macOS","notivelo-mac-build"]`, not `notivelo-mac`),
+`NV_RUNNER_LINUX`, `NV_APPLE_CORE_HOSTED` and `NV_APPLE_CORE_VIA` (the `apple-artifacts` dispatch) are no longer read; the
+tables below that mention them and hosted minutes are history.
 
 Xcode version: the XCFramework is static libraries + Swift sources, so any Xcode that builds the app can consume one built by
 `macos-15`'s default Xcode or buildmac2014's Xcode 26.3, as long as `swiftc` of the consumer is not older than the producer's

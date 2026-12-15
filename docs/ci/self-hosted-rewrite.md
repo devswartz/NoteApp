@@ -1,0 +1,171 @@
+# CI on self-hosted runners only (branch `rewrite/ci-self-hosted`, 2026-12-15)
+
+Goal: the repository can go **private with GitHub Actions at $0**. No job may run on a GitHub-hosted runner (`ubuntu-*`,
+`macos-*`, `windows-*`, `xcode-27`), because private repositories pay for every hosted minute. All 24 workflows were changed. No
+repository variable (`NV_RUNNER_*`, `NV_APPLE_CORE_*`, `NV_WIN_ARM64_SELF_HOSTED`) is read any more, and there is no hosted
+fallback. If a runner is offline, its jobs wait in the queue.
+
+## Runners and labels
+
+| Work | Labels | Machine |
+|---|---|---|
+| Linux (web, Rust, licences, releases, Android builds, small jobs) | `[self-hosted, Linux, X64, notivelo-linux]` | homelab VM132 |
+| Android emulator (UI tests, BDD) | `[self-hosted, Linux, X64, notivelo-linux, kvm]` | VM132 with `/dev/kvm` |
+| Rust core prebuild for Apple (`apple-core.yml` `build`) | `[self-hosted, macOS, notivelo-mac-build]` | buildmac2014, user `ghrunner`, LaunchDaemon |
+| All other Apple work (TestFlight, checks, BDD, screenshots, Mac App Store, dev cert, legacy desktop/mobile) | `[self-hosted, macOS, notivelo-mac, xcode-26]` | buildmac2014-ui (GUI session) |
+| Windows builds | `[self-hosted, Windows, X64, notivelo-win]` | Devon's Home PC (`homepc`) only |
+| Windows UI (FlaUI, store screenshots, BDD) | `[self-hosted, Windows, X64, notivelo-win-ui]` | homepc, a runner in the logged-in session (homelab adds the label) |
+
+ARM64 Windows builds are cross-compiled on x64, so there is no ARM64 runner.
+
+## Per workflow: old → new
+
+| Workflow | Job(s) | Before | Now | Trigger changes |
+|---|---|---|---|---|
+| `android-core.yml` | `android`, `jvm` | `ubuntu-latest` | notivelo-linux | fork guard |
+| `android-native.yml` | `android` / `ui-tests` | `ubuntu-latest` | notivelo-linux / + `kvm` | – (push and dispatch only) |
+| `apple-bdd.yml` → `bdd.yml` apple | `bdd` | (already self-hosted Mac, merged from `rewrite/mac-runner`) | notivelo-mac, xcode-26 | – |
+| `apple-checks.yml` | `checks` | `xcode-27` | notivelo-mac, xcode-26 | – (workflow_call) |
+| `apple-core.yml` | `key`, `publish` / `build` | `NV_RUNNER_LINUX` or `ubuntu-latest` / `NV_RUNNER_APPLE_CORE` or `macos-15` | notivelo-linux / notivelo-mac-build | the `dispatch` job to `devswartz/apple-artifacts` is gone |
+| `apple-dev-cert.yml` | `create` | `xcode-27` | notivelo-mac, xcode-26 | – |
+| `apple-native.yml` | `apple` | `xcode-27` | notivelo-mac, xcode-26 | feature-branch builds stay opt-in (`[apple]` / `[testflight]`) |
+| `bdd.yml` | `web`, `summary` / `windows` / `apple` / `android` | `ubuntu-latest` / `windows-latest` / `xcode-27` / `ubuntu-latest` | notivelo-linux / notivelo-win-ui / notivelo-mac / notivelo-linux+kvm | Windows only through dispatch or a `workflow_call` that asks for it |
+| `ci.yml` | all | `ubuntu-latest` | notivelo-linux | fork guard; Docker image/builder prune |
+| `desktop.yml` (legacy Tauri) | `build` mac / win, `release` | `macos-15` / `windows-latest` / `ubuntu-latest` | notivelo-mac / notivelo-win / notivelo-linux | unchanged: version tags and dispatch |
+| `licences.yml` | all | `NV_RUNNER_LINUX` or `ubuntu-latest` | notivelo-linux | feature-branch pushes no longer depend on the variable |
+| `mac-app-store.yml` | `mas` | `macos-15` | notivelo-mac, xcode-26 | unchanged: **already version tags and dispatch only** |
+| `mac-runner.yml` | `mac` | self-hosted | unchanged | – |
+| `microsoft-store.yml`, `publish.yml`, `rewrite.yml`, `site.yml`, `store-submit.yml`, `xcode-cloud.yml` | all | `ubuntu-latest` (or `NV_RUNNER_LINUX`) | notivelo-linux | fork guards where there is a pull_request trigger |
+| `mobile.yml` (legacy Capacitor) | `android` / `ios` | `ubuntu-latest` / `macos-15` | notivelo-linux / notivelo-mac | `ios` no longer runs for pull requests (tags and dispatch only); `android` keeps the PR trigger with a fork guard |
+| `rust.yml` | `rust`, `ink-wasm` | `NV_RUNNER_LINUX` or `ubuntu-latest` | notivelo-linux | – |
+| `store-screenshots.yml` | `apple` / `windows` | `xcode-27` / `windows-latest` | notivelo-mac / notivelo-win-ui | `windows`: dispatch only |
+| `windows-core.yml` | `windows`, `windows-package` | self-hosted x64 or `windows-latest` / `windows-latest` | notivelo-win (both) | **push and pull_request removed**: dispatch and `workflow_call` only |
+| `windows.yml` | `windows` (x64 + arm64), `windows-installer`, `windows-store` / `windows-uitest`, `windows-store-shots` | self-hosted x64 or `windows-latest` | notivelo-win / notivelo-win-ui | **push and pull_request removed**: dispatch and `workflow_call` only |
+
+**Windows triggers.** Devon decided that Windows jobs run only on release, tag, `workflow_dispatch` or `workflow_call`, never on
+a push or pull request. This branch removes the push and pull_request triggers from `windows.yml` and `windows-core.yml` and
+adds `workflow_call`. It does **not** add a tag trigger. A release must start them, either by calling them from the release
+workflow or with `gh workflow run windows.yml --ref <ref>`. Until that is wired up, nothing builds Windows automatically.
+Core changes are still checked on every push by `rust.yml` (Linux) and the Apple core build.
+
+## Rules every job follows
+
+- **Fork guards.** No self-hosted job runs for a pull request from a fork. Every workflow with a pull_request trigger checks
+  the head repository (or `github.repository == 'devswartz/NoteApp'`). The others run only on push, tags, dispatch or
+  workflow_call.
+- **Concurrency.** Every workflow has a concurrency group. Apple BDD jobs share `apple-bdd-self-hosted-mac` and the Rust core
+  builds share `apple-core-build-<key>`.
+- **No sudo, no system installs.** Xcode is chosen through `DEVELOPER_DIR` (`scripts/ci/apple-xcode.sh`, `NV_XCODE_VERSION:
+  '26.3'`). Rust is per user through rustup and never changes the default toolchain (`scripts/ci/apple-rust.sh` on the Mac,
+  `scripts/ci/self-hosted-env.sh` on Windows). `dtolnay/rust-toolchain` is used only on the Linux runner.
+- **Signing.** Signing uses a per-run keychain (`$RUNNER_TEMP/nv-*-<run>-<attempt>.keychain-db`) and a per-run App Store
+  Connect key (`API_PRIVATE_KEYS_DIR` under `$RUNNER_TEMP`). An `always()` step deletes both and restores the user's keychain
+  search list. Nothing is written to `~/.appstoreconnect`.
+- **Per-run simulators and DerivedData.** Each run gets its own simulators and DerivedData under `$RUNNER_TEMP`. Simulators are
+  deleted in `always()` (`scripts/ci/apple-sim.sh cleanup`, which also runs `xcrun simctl delete unavailable`).
+- **Artifact retention.** Every `upload-artifact` sets `retention-days`: 1 for large intermediates (`apple-core-<key>`, the
+  MSIX to sign, the encrypted dev cert), otherwise 3 to 7. The private repository has 500 MB of artifact storage.
+- **Look diffs.** The look diff steps stay `continue-on-error`.
+- **Feature branches.** Apple builds on feature branches stay opt-in.
+
+## Runner requirements
+
+### Linux (VM132, `notivelo-linux`)
+
+- The runner user is in the `docker` group, and in the `kvm` group on the runner with the `kvm` label.
+- Android SDK with platform-tools, the build tools and the NDK version from `apps/android-native` (`ANDROID_HOME` set).
+- Java 17 and 21 (or let `actions/setup-java` download them into the tool cache, which needs no root).
+- Node 22, `python3`, `jq` and `gh`.
+- The Playwright system libraries, installed once as root (the jobs cannot run `--with-deps` without sudo).
+- rustup for the runner user.
+- Enough disk for Docker images. `ci.yml` and `publish.yml` prune images older than 24 h and build cache older than 7 days.
+
+### Mac (buildmac2014: `notivelo-mac` = buildmac2014-ui, `notivelo-mac-build` = ghrunner; they share one small disk)
+
+- Xcode 26.3 at `/Applications/Xcode_26.3.app` or `/Applications/Xcode.app` (`scripts/ci/apple-xcode.sh` finds it).
+- **One iOS simulator runtime**, the one Xcode 26.3 ships. `apple-sim.sh` picks the runtime that matches `xcrun --sdk
+  iphonesimulator --show-sdk-version` and creates one iPad and one iPhone per run. Delete other runtimes with `xcrun simctl
+  runtime delete`.
+- Node 22, `jq`, `xcodegen`, `gh` and `python3` on the runner user's PATH. No Homebrew installs happen in jobs.
+- rustup installed for **both** runner users.
+- **Disk.** `scripts/ci/apple-disk.sh` runs first in every Mac job (through `apple-xcode.sh`) and fails below **20 GB** free
+  (`NV_MIN_FREE_GB`). On failure it prints what takes the space: `_nv-cache`, DerivedData and CoreSimulator devices.
+  - DerivedData, archives and `.xcresult` bundles live in `$RUNNER_TEMP`.
+  - The cargo target dirs live in `_nv-cache/<name>-target`, capped at `NV_TARGET_CAP_GB` (default 15). A bigger dir is deleted
+    and the build is cold. The other target dirs are deleted when together they pass twice the cap.
+  - `scripts/ci/mac-runner-cleanup.sh` is the manual cleanup (Actions → Mac runner).
+
+### Windows (homepc, `notivelo-win` / `notivelo-win-ui`)
+
+`scripts/ci/homepc-tools.ps1` installs the tools once, elevated. Every Windows job runs these steps first:
+
+1. checkout (`clean: true`, `persist-credentials: false`)
+2. `scripts/ci/self-hosted-bootstrap.ps1` (Git Bash, LF checkout)
+3. **`scripts/ci/check-windows-runner.ps1 [-Arm64] [-Packaging] [-Inno]`**, which installs nothing and fails with one list of
+   everything missing (also written to the job summary)
+4. `scripts/ci/self-hosted-env.sh setup`
+
+`check-windows-runner.ps1` checks:
+
+| Check | Switch |
+|---|---|
+| Git with `core.longpaths=true` (global or system) | always |
+| VS 2022 Build Tools, component `VC.Tools.x86.x64` (vswhere) | always |
+| VS component `VC.Tools.ARM64` | `-Arm64` |
+| Windows SDK 10.0.22621.0 and 10.0.26100.0 (`Include\<v>\um\windows.h`) | always |
+| `makeappx.exe`, `signtool.exe` (x64, from the SDK) | `-Packaging` |
+| Inno Setup 6 `ISCC.exe` | `-Inno` |
+| rustup, Rust 1.99.1 (`RUST_TOOLCHAIN`) + `x86_64-pc-windows-msvc` | always |
+| Rust target `aarch64-pc-windows-msvc` | `-Arm64` |
+| `uniffi-bindgen-cs` `v0.12.0+v0.32.0` (`UNIFFI_BINDGEN_CS_TAG`), on PATH or in `_nv-cache\uniffi-bindgen-cs\<tag>\bin` | always |
+| .NET 8 SDK and runtime, Node ≥ 22, `gh` | always |
+| **Smart App Control off**: `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` `VerifiedAndReputablePolicyState` = 0 (or absent) | always |
+
+Other homepc rules:
+
+- homepc has no `pwsh`, so every PowerShell step uses `shell: powershell` (5.1).
+- The screen resolution is only checked, never changed: 1600×960 or larger for store screenshots.
+- **Devon's own copy of Notivelo is never touched.** The installer smoke test is skipped with a warning when Notivelo is
+  installed or running, and only processes started from the job's own directory are stopped. Store screenshots use the demo
+  server port 4518, not 4417.
+- The UI jobs need a runner in Devon's logged-in session (`notivelo-win-ui`). Until homelab adds that label, they wait in the
+  queue.
+
+## Taken from other branches
+
+- `rewrite/mac-runner` (19f5f840) was merged: Apple BDD on buildmac2014-ui, `docs/ci/mac-runner.md`, `mac-runner.yml` and the
+  `mac-runner-*` scripts.
+- `ci/local-runners` and the zero-minutes plan were used as references for `self-hosted-bootstrap.ps1` and
+  `self-hosted-env.sh` (already on `rewrite/native`) and for the label scheme. No files were copied from them.
+
+## What could not move, or is not done here
+
+- **Xcode Cloud** (`xcode-cloud.yml` only lists and starts builds from Linux) is Apple's service, not a GitHub runner. It is
+  unaffected.
+- **Nothing calls `windows.yml` or `windows-core.yml` automatically yet** (see Windows triggers above). The release workflow
+  on `main` should call them.
+- The `docs/ci/test-policy.md` note that the Store MSIX is not gated by FlaUI is still true.
+- No workflow was run on this branch: the rule was no local builds or tests on the Work PC. Only the YAML parse, `bash -n`
+  and the PowerShell parse were checked. The first real runs will show what is missing on each runner.
+
+## Risks
+
+- **Xcode 26.3 only.** TestFlight and App Store uploads are built with Xcode 26.3. Apple's yearly SDK minimum (expected
+  spring 2027) will need a Mac that runs Xcode 27, or Xcode Cloud. Swift type-check timeouts that Xcode 27 tolerated may show
+  up with 26.3.
+- **One Mac, one Windows PC.** Every Apple job queues on one Mac and every Windows job on homepc, so a release, BDD and
+  screenshots wait on each other. The Apple BDD jobs share the concurrency group `apple-bdd-self-hosted-mac`.
+- **Cold builds.** DerivedData is per run and the target dirs are capped, so many Apple builds are cold (timeouts 90–180 min).
+- **The small Mac disk.** Both Mac runners share one disk. A full disk fails jobs clearly at the 20 GB check, but someone
+  must clean up (`mac-runner-cleanup.sh`, old runtimes).
+- **`bdd.yml` apple** runs scripts from `NATIVE_REF` (the native commit under test). An older ref without
+  `apple-sim.sh`/`apple-disk.sh` gets the older behaviour.
+- **FlaUI on homepc.** FlaUI hotkey tests failed on workpc when a user session was active. Expect the same on homepc.
+- **Installer smoke test** is skipped whenever Devon has Notivelo installed, so it rarely runs on homepc.
+- **500 MB of artifact storage.** Windows portable, MSIX and installer artifacts for x64 and arm64 are large. A full store
+  release can come close even with 1 to 7 day retention.
+- **Store screenshots** (`scripts/store-assets/native/apple-shots.sh`) still create several "store <device>" iPhone and iPad
+  simulators on the newest installed runtime, not the one-runtime choice of `apple-sim.sh`. The job deletes them afterwards.
+  Aligning that script with `apple-sim.sh` is a follow-up.
+- **Linux runner tools.** `dtolnay/rust-toolchain`, `setup-java` and `setup-node` still run on VM132. They install per user
+  or into the tool cache, but need internet access on every cold run.
