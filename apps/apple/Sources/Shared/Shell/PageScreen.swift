@@ -41,26 +41,54 @@ struct PageScreen: View {
 
     private var meta: PageMeta? { session.shownTree?.pages.first { $0.id == pageId } }
 
+    /// Open and in sync (or under BDD) with its info loaded: a page made from a template can be filled.
+    private var readyToFill: Bool {
+        let synced: Bool = live?.state == .live || Bdd.on
+        return synced && live?.info != nil
+    }
+
+    /// Whether the page's row is known yet.
+    private var metaKnown: Bool { meta != nil }
+
+    /// The locked-page keep-alive runs while this is true.
+    private var keepsLockAlive: Bool { session.locksOpen && meta?.locked == true }
+
     /// Who else is on the page (ids), to end following someone who left.
     private var peopleIds: [String] {
         guard let people = live?.people else { return [] }
         return people.map { $0.id }
     }
 
+    // One long modifier chain here was more than Xcode 26's type checker would take ("unable to type-check this expression in
+    // reasonable time"), so the body is three stages, each type-checked on its own: the framed page, its overlays and sheets,
+    // and what it reacts to. Same modifiers, same order.
     var body: some View {
-        let snapshot = currentSnapshot
-        let palette = theme.page.tinted(snapshot?.info.settings.color ?? "none")
-        let hybrid = theme.isHybrid && !phone
-        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: hybrid ? 12 : 0, bottomLeading: 0, bottomTrailing: 0, topTrailing: hybrid ? 12 : 0), style: .continuous)
-        pageColumns(snapshot, palette)
-        .background(palette.bg.color)
-        .clipShape(shape)
-        .background(
-            shape.fill(palette.bg.color)
-                .shadow(color: hybrid ? Color.black.opacity(0.45) : .clear, radius: 12, x: 0, y: 6)
-                .overlay(shape.stroke(hybrid ? Color.black.opacity(0.55) : .clear, lineWidth: 1).padding(-0.5))
-        )
-        .padding(.top, hybrid ? 6 : 0).padding(.horizontal, hybrid ? 6 : 0)
+        reactions(overlays(framedPage))
+    }
+
+    /// The page columns on the page's colour; in Hybrid inset 6 pt with rounded top corners, a shadow and an outline.
+    private var framedPage: some View {
+        let snapshot: PageSnapshot? = currentSnapshot
+        let palette: Palette = theme.page.tinted(snapshot?.info.settings.color ?? "none")
+        let hybrid: Bool = theme.isHybrid && !phone
+        let corner: CGFloat = hybrid ? 12 : 0
+        let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: corner, bottomLeading: 0, bottomTrailing: 0, topTrailing: corner), style: .continuous)
+        let shadow: Color = hybrid ? Color.black.opacity(0.45) : .clear
+        let outline: Color = hybrid ? Color.black.opacity(0.55) : .clear
+        let inset: CGFloat = hybrid ? 6 : 0
+        let backdrop = shape.fill(palette.bg.color)
+            .shadow(color: shadow, radius: 12, x: 0, y: 6)
+            .overlay(shape.stroke(outline, lineWidth: 1).padding(-0.5))
+        return pageColumns(snapshot, palette)
+            .background(palette.bg.color)
+            .clipShape(shape)
+            .background(backdrop)
+            .padding(.top, inset).padding(.horizontal, inset)
+    }
+
+    /// Opening the page, find, the bulk bar, the "Move to page…" sheet and the ⇧⌘A shortcut.
+    private func overlays<V: View>(_ content: V) -> some View {
+        content
         .onAppear {
             MediaHub.shared.configure(session: session, shell: shell, pageId: pageId)
             openPage()
@@ -90,13 +118,18 @@ struct PageScreen: View {
             .keyboardShortcut("a", modifiers: [.command, .shift])
             .opacity(0).accessibilityHidden(true)
         }
+    }
+
+    /// The page and its people, templates, locks and sync.
+    private func reactions<V: View>(_ content: V) -> some View {
+        content
         .onChange(of: pageId) { _, id in MediaHub.shared.pageId = id }
         // Following someone who left the page ends.
         .onChange(of: peopleIds) { _, ids in
             if let f = CanvasNav.shared.following, !ids.contains(f.id), !session.preview { CanvasNav.shared.stopFollowing() }
         }
         // A page just made from a template or a section default is filled once it is open and in sync.
-        .onChange(of: (live?.state == .live || Bdd.on) && live?.info != nil, initial: true) { _, ready in
+        .onChange(of: readyToFill, initial: true) { _, ready in
             if ready, let live {
                 TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell)
                 PrintoutImport.shared.consume(pageId: pageId, host: live, shell)
@@ -104,9 +137,9 @@ struct PageScreen: View {
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
         // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
-        .onChange(of: meta != nil) { _, known in if known, live == nil { openPage() } }
+        .onChange(of: metaKnown) { _, known in if known, live == nil { openPage() } }
         // While a locked page is open, ask the server about once a minute so it stays unlocked.
-        .task(id: session.locksOpen && meta?.locked == true) {
+        .task(id: keepsLockAlive) {
             guard session.locksOpen, meta?.locked == true else { return }
             while !_Concurrency.Task.isCancelled {
                 try? await _Concurrency.Task.sleep(nanoseconds: 60_000_000_000)
