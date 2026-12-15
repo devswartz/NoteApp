@@ -1,6 +1,6 @@
 @web
 Feature: Suite modules in the navigation
-  Suite modules (Files; Docs, Sheets and Slides once published) show in the sidebar only where the server says
+  Suite modules (Files, Docs, Sheets, Slides) show in the sidebar only where the server says
   their back end is there: /api/health lists
   module:<id> (SUITE_MODULES on the server; docs/combined-app/suite-packages.md). The BDD server, like production, sets
   none, so the navigation has only the app's own views. Web only: the native apps have no suite modules yet.

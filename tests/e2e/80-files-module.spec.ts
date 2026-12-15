@@ -110,6 +110,15 @@ test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts 
   expect(calls.every((c) => / \/x\/files\//.test(c))).toBe(true);
   // A chunk was fetched on opening Files (the module is not in the main bundle).
   expect(chunks.length).toBeGreaterThan(before);
+  // ...and the service worker doesn't precache it (src/sw/precache.ts): suite modules download only when opened.
+  const sw = await (await request.get('/sw.js')).text();
+  let moduleChunks = 0;
+  for (const c of chunks.slice(before)) {
+    if (!(await (await request.get(c)).text()).includes('No workspace yet')) continue;
+    moduleChunks++;
+    expect(sw, `${c} is in the precache`).not.toContain(`"${c}"`);
+  }
+  expect(moduleChunks).toBeGreaterThan(0);
 });
 
 test('on, signed in without a Files workspace (403 no_workspace): the module’s own empty state, not a sign-out', async ({ page, context, request }) => {

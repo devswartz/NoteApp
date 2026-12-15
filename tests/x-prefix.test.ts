@@ -41,19 +41,19 @@ test('Files module: shown only where /api/health lists module:files, and only on
     assert.equal(moduleAvailable(shell, on, 'files'), false);
     assert.deepEqual(routedModules(shell), []);
   }
-  assert.deepEqual(routedModules('web').map((m) => m.id), ['files', 'docs', 'sheets']);
+  assert.deepEqual(routedModules('web').map((m) => m.id), ['files', 'docs', 'sheets', 'slides']);
 });
 
-test('Files, Docs and Sheets are pinned; Slides is in the registry but stays off until its package is pinned', () => {
+test('Files, Docs, Sheets and Slides are all pinned; each shows only where the server lists it', () => {
   assert.deepEqual(KNOWN_MODULE_IDS, ['files', 'docs', 'sheets', 'slides']);
+  assert.deepEqual(ALL_MODULES.map((m) => m.id), KNOWN_MODULE_IDS);
   const all = ['module:files', 'module:docs', 'module:sheets', 'module:slides'];
-  // SUITE_MODULES=files,docs,sheets,slides: Slides neither shows nor has a route yet.
-  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files', 'docs', 'sheets']);
-  assert.deepEqual(enabledModules('web', ['module:docs']).map((m) => m.id), ['docs']);
-  assert.deepEqual(enabledModules('web', ['module:sheets']).map((m) => m.id), ['sheets']);
-  assert.deepEqual(enabledModules('web', ['module:slides']), []);
-  assert.deepEqual(ALL_MODULES.map((m) => m.id), ['files', 'docs', 'sheets']);
-  for (const [id, title] of [['docs', 'Docs'], ['sheets', 'Sheets']] as const) {
+  // SUITE_MODULES=files,docs,sheets,slides: all four, in registry order.
+  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files', 'docs', 'sheets', 'slides']);
+  for (const id of ['docs', 'sheets', 'slides']) assert.deepEqual(enabledModules('web', [`module:${id}`]).map((m) => m.id), [id]);
+  // SUITE_MODULES=files (staging today): only Files.
+  assert.deepEqual(enabledModules('web', ['module:files']).map((m) => m.id), ['files']);
+  for (const [id, title] of [['docs', 'Docs'], ['sheets', 'Sheets'], ['slides', 'Slides']] as const) {
     const m = ALL_MODULES.find((x) => x.id === id);
     assert.ok(m);
     assert.equal(m.title, title);
@@ -84,7 +84,7 @@ test('the @suite-app/* packages are only ever imported dynamically, so they stay
     assert.doesNotMatch(src, /^\s*import\s*'@suite-app\//m, `side-effect import in ${f.pathname}`);
     for (const [, pkg] of src.matchAll(/import\('@suite-app\/([\w-]+)'\)/g)) dynamic[pkg] = (dynamic[pkg] ?? 0) + 1;
   }
-  assert.deepEqual(dynamic, { 'files-web': 1, 'docs-web': 1, 'sheets-web': 1 }, 'one dynamic import each (src/modules/registry.ts)');
+  assert.deepEqual(dynamic, { 'files-web': 1, 'docs-web': 1, 'sheets-web': 1, 'slides-web': 1 }, 'one dynamic import each (src/modules/registry.ts)');
   assert.equal(fs.existsSync(new URL('../src/modules/stub', import.meta.url)), false, 'the stub is gone');
 });
 

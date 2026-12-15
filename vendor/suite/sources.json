@@ -18,5 +18,10 @@
     "repo": "devswartz/suite-sheets",
     "tag": "sheets-web-v0.1.0",
     "sha256": "c535382002e8c4dc63f845a84f16f8edd5f973bd46e576246a392df1d4a5315d"
+  },
+  "suite-app-slides-web-0.1.0.tgz": {
+    "repo": "devswartz/suite-slides",
+    "tag": "slides-web-v0.1.0",
+    "sha256": "469537eacf2587dffdbf183407e55e02f76bbd9532022680d28c5227f245da17"
   }
 }
