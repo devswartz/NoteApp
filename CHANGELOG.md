@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.97
+### Fixed
+- Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).
+
 ## v1.5.96
 ### Added
 - Tasks: grouped task lists can be folded and opened from the group heading on the web, as on the Mac app; the state is kept per view and grouping (#336).
