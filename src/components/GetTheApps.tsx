@@ -1,6 +1,6 @@
 // "Get the apps": download links for the desktop and mobile apps, shown in the web app only
-// (Settings > Get the apps, and the user menu). The desktop installers come from the marketing
-// site's mirror of the latest GitHub release (stable file names, site/nginx.conf `/download/`),
+// (Settings > Get the apps, and the user menu). The desktop installers come from our download
+// host's latest/ folder (https://downloads.notiveloapp.com/latest, stable file names, docs/DOWNLOADS.md),
 // so these links never change between releases. The device you're on is listed first.
 import { Monitor, Smartphone } from 'lucide-react';
 import { APP_STORE_URL, DOWNLOADS_URL, SITE_URL } from '../../shared/config.ts';

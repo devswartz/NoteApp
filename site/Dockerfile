@@ -1,6 +1,6 @@
 # The notiveloapp.com marketing site: generate the static pages, then serve them with nginx.
 # Build from the repo root:  docker build -f site/Dockerfile site
-# /download/ is NOT in the image: the homelab bind-mounts its hourly installer mirror at /srv/downloads.
+# Installers are not here: /download/<file> redirects to https://downloads.notiveloapp.com/latest/ (docs/DOWNLOADS.md).
 FROM python:3.12-alpine AS build
 WORKDIR /site
 COPY src ./src
