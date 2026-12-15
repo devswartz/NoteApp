@@ -951,6 +951,8 @@ textarea.feedback-text:where(:not(.suite-module, .suite-module *)) { height: aut
 }
 .sb-row:hover { background: var(--bg-hover); color: var(--text); }
 .sb-row.is-active { background: var(--bg-active); color: var(--accent); font-weight: 500; }
+.sb-row.is-multi { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.drag-badge { position: fixed; top: -100px; left: -100px; padding: 4px 10px; border-radius: 12px; background: var(--accent); color: #fff; font: 600 12px/1.4 sans-serif; }
 .sb-row.is-drop { background: var(--accent-soft); outline: 1px dashed var(--accent); }
 .sb-row.is-drop-before::before, .sb-row.is-drop-after::after, .sb-item.is-drop-before::before, .sb-item.is-drop-after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; background: var(--accent); border-radius: 2px; pointer-events: none; }
 .sb-row.is-drop-before::before, .sb-item.is-drop-before::before { top: -1px; }

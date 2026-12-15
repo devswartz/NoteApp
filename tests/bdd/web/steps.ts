@@ -639,6 +639,25 @@ export const steps: Record<string, StepFn> = {
     await expect.poll(() => resizerWidth(w.page, which)).toBe(w.noted[`width:${which}`] as number);
   },
 
+  // ── Multi-page selection ──
+  'pages.select_add': async (w, title) => {
+    await pageRow(w.page, title).first().click({ modifiers: ['Control'] });
+  },
+  'pages.selected_count': async (w, n) => {
+    await expect(pagesPanel(w.page).locator('.page-row.is-multi')).toHaveCount(Number(n));
+  },
+  'pages.drag_selection': async (w, name) => {
+    const sel = pagesPanel(w.page).locator('.page-row.is-multi').first();
+    const from = (await sel.boundingBox())!;
+    await w.page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.page.mouse.down();
+    await w.page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+    // The sidebar grows a Favourites drop heading once a drag starts: measure the target only now.
+    const to = (await sectionRow(w.page, name).first().boundingBox())!;
+    await w.page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await w.page.mouse.up();
+  },
+
   // ── Ink ──
   'ink.start': async (w) => {
     await w.page.getByTestId('ink-toolbar').getByRole('button', { name: 'Pen', exact: true }).click();

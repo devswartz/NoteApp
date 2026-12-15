@@ -88,6 +88,9 @@
     { "id": "layout.wider_by", "pattern": "the {string} is {int} pixels wider than noted", "params": ["resizer", "logical pixels"], "doc": "Tolerance ±2." },
     { "id": "layout.width_as_noted", "pattern": "the width of the {string} is as noted", "params": ["resizer"], "doc": "Tolerance ±2." },
 
+    { "id": "pages.select_add", "pattern": "I add the page {string} to the selection", "params": ["page title"], "doc": "Ctrl-click (Cmd-click on Mac) the page's row in the page list: it joins the selection and does not open." },
+    { "id": "pages.selected_count", "pattern": "{int} pages are selected in the page list", "params": ["count"], "doc": "Rows highlighted as selected." },
+    { "id": "pages.drag_selection", "pattern": "I drag the selected pages onto the section {string}", "params": ["section name"], "doc": "Mouse drag of one selected row onto the section's row in the sidebar tree; all selected pages move, in order." },
     { "id": "ink.start", "pattern": "I start drawing", "params": [], "doc": "Ribbon Draw (iPad: also turns on Draw with finger); pen tool, default colour." },
     { "id": "ink.stroke", "pattern": "I draw a stroke across the page", "params": [], "doc": "One mouse / finger drag of about 200 logical pixels in empty page space below the boxes." },
     { "id": "ink.stop", "pattern": "I stop drawing", "params": [] },
