@@ -2576,6 +2576,8 @@ extension PageScrollView {
             self.remoteChanged()
             self.refreshPictureBoxes()
             PageHistory.shared.refresh()
+            // With no box edited after the move, the page takes the keyboard: Cmd-Z (its keyCommands) takes the move back.
+            if self.editing == nil, !self.isFirstResponder { _ = self.becomeFirstResponder() }
         }
     }
 
