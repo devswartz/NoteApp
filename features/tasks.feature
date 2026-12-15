@@ -76,6 +76,7 @@ Feature: Tasks on a page
     And the task group "Task page" does not show the task "Review the launch checklist"
     And the task group "Task page" counts 2 tasks
     When I restart the app
+    And I open the Tasks view "My Tasks" grouped by "Page"
     Then the task group "Task page" is folded
     When I click the chevron of the task group "Task page"
     Then the task group "Task page" is open
