@@ -141,6 +141,140 @@ test('account.deleted: the account and everything about the sub is erased, then 
   assert.equal(confirmsFor(d.id).length, 1);
 });
 
+/**
+ * A personal workspace (mapped to a personal org) holding a shared notebook with a page, a task on that page and a
+ * standalone task, plus a team workspace (mapped to a team org) the account is the only member of.
+ */
+async function withPersonalAndSoloTeam(name: string) {
+  const { u, sub } = await linked(name);
+  const PERSONAL = crypto.randomUUID();
+  const TEAM = crypto.randomUUID();
+  const nb = (await app.call('POST', `/workspaces/${u.wsId}/notebooks`, u.token, { name: 'Mine', visibility: 'shared' })).data.id as string;
+  const sec = (await app.call('POST', `/notebooks/${nb}/sections`, u.token, { name: 'Sec' })).data.id as string;
+  const page = (await app.call('POST', `/sections/${sec}/pages`, u.token, { title: 'Diary' })).data.id as string;
+  await app.call('POST', `/sections/${sec}/pages`, u.token, { title: 'Plans' });
+  assert.equal((await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title: 'on page', pageId: page })).status, 200);
+  assert.equal((await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title: 'standalone' })).status, 200);
+  const team = (await app.call('POST', '/workspaces', u.token, { name: `Team ${name}` })).data.id as string;
+  const tnb = (await app.call('POST', `/workspaces/${team}/notebooks`, u.token, { name: 'Team notes', visibility: 'shared' })).data.id as string;
+  const tsec = (await app.call('POST', `/notebooks/${tnb}/sections`, u.token, { name: 'S' })).data.id as string;
+  await app.call('POST', `/sections/${tsec}/pages`, u.token, { title: 'Team page' });
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, ?, ?, 'personal', 'active', 'auto')").run(PERSONAL, u.wsId, name, ts());
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, ?, ?, 'team', 'active', 'created')").run(TEAM, team, `Team ${name}`, ts());
+  for (const [org, kind] of [[PERSONAL, 'personal'], [TEAM, 'team']])
+    db.prepare("INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, ?, 'x', 'active', 'owner', '[]', 1, ?)").run(sub, org, kind, ts());
+  const content = {
+    notebooks: n('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ?', u.wsId),
+    pages: n('SELECT COUNT(*) AS n FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks b ON b.id = s.notebook_id WHERE b.workspace_id = ?', u.wsId),
+    tasks: n('SELECT COUNT(*) AS n FROM tasks WHERE workspace_id = ?', u.wsId),
+  };
+  assert.ok(content.notebooks >= 1 && content.pages >= 2 && content.tasks >= 2, JSON.stringify(content));
+  return { u, sub, PERSONAL, TEAM, team, content };
+}
+
+/** What the core does first for an account deletion (org.closed for the personal org, membership.removed for both). */
+function coreClosedPersonalOrg(sub: string, userId: string, personal: string, personalWs: string, team: string, teamWs: string) {
+  db.prepare("UPDATE org_workspaces SET org_status = 'closed', closed_at = ? WHERE org_id = ?").run(ts(), personal);
+  db.prepare('DELETE FROM core_memberships WHERE sub = ? AND org_id IN (?, ?)').run(sub, personal, team);
+  db.prepare('DELETE FROM workspace_members WHERE user_id = ? AND workspace_id IN (?, ?)').run(userId, personalWs, teamWs);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', personalWs), 0, 'the personal workspace has no member left');
+}
+
+test('core order (org.closed + membership.removed, then account.deleted): the closed, member-less personal workspace is erased and counted; the team org stays', async () => {
+  const { u, sub, PERSONAL, TEAM, team, content } = await withPersonalAndSoloTeam('Olga');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+
+  const body = confirmsFor(d.id)[0].body as { result: string; counts: Record<string, number>; retained: unknown[] };
+  assert.equal(body.result, 'erased');
+  assert.deepEqual(body.retained, []);
+  assert.equal(body.counts.accounts_deleted, 1);
+  assert.equal(body.counts.workspaces_deleted, 1, `only the personal workspace: ${JSON.stringify(body.counts)}`);
+  assert.equal(body.counts.notebooks_deleted, content.notebooks, JSON.stringify(body.counts));
+  assert.equal(body.counts.pages_deleted, content.pages, JSON.stringify(body.counts));
+  assert.equal(body.counts.tasks_deleted, content.tasks, JSON.stringify(body.counts));
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0, 'personal workspace erased now, not after the 30-day retention');
+  assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', PERSONAL), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM tasks WHERE workspace_id = ?', u.wsId), 0);
+  // The team org's workspace is not erased by account.deleted (contract §5.3): org.closed and its retention decide.
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
+  assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', TEAM), 1);
+  assert.ok(n('SELECT COUNT(*) AS n FROM notebooks WHERE workspace_id = ?', team) >= 1);
+  // Nothing about the sub or its org ids is left on the task.
+  const row = db.prepare('SELECT * FROM core_account_deletions WHERE deletion_id = ?').get(d.id) as { org_ids: string | null };
+  assert.equal(row.org_ids, null);
+  assert.ok(!JSON.stringify(row).includes(sub) && !JSON.stringify(row).includes(PERSONAL));
+});
+
+test('core order without former_member_ids (redacted or poll): the personal workspace is still found through its creator', async () => {
+  const { u, sub, PERSONAL, TEAM, team, content } = await withPersonalAndSoloTeam('Pia');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  const d = core.addDeletion(sub, { former_member_ids: {} });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+  const body = confirmsFor(d.id)[0].body as { counts: Record<string, number> };
+  assert.equal(body.counts.workspaces_deleted, 1);
+  assert.equal(body.counts.pages_deleted, content.pages);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
+});
+
+test('account.deleted first, org.closed after: the personal workspace is erased once, the late org.closed is a no-op', async () => {
+  const { u, sub, PERSONAL, TEAM, team, content } = await withPersonalAndSoloTeam('Quinn');
+  const d = core.addDeletion(sub, { former_member_ids: { [PERSONAL]: crypto.randomUUID(), [TEAM]: crypto.randomUUID() } });
+  assert.equal(await send(core.deletionEvent(d)), 202);
+  await until(() => task(d.id)?.status === 'confirmed');
+  const body = confirmsFor(d.id)[0].body as { result: string; counts: Record<string, number> };
+  assert.equal(body.result, 'erased');
+  assert.equal(body.counts.workspaces_deleted, 1, JSON.stringify(body.counts));
+  assert.equal(body.counts.notebooks_deleted, content.notebooks, JSON.stringify(body.counts));
+  assert.equal(body.counts.pages_deleted, content.pages, JSON.stringify(body.counts));
+  assert.equal(body.counts.tasks_deleted, content.tasks, JSON.stringify(body.counts));
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0);
+  // The team workspace stays (its only member went; the core closes that org and org.closed starts its retention).
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ?', team), 0);
+
+  // The core's org.closed for the personal org arrives late: nothing is mapped any more, nothing happens.
+  const { markOrgClosed } = await import('../server/identity/orgSync.ts');
+  await markOrgClosed(PERSONAL, 99, ts());
+  assert.equal(n('SELECT COUNT(*) AS n FROM org_workspaces WHERE org_id = ?', PERSONAL), 0);
+  // And the task is not re-run: one confirm.
+  const { runDeletions } = await erasure();
+  await runDeletions();
+  assert.equal(confirmsFor(d.id).length, 1);
+});
+
+test('a resumed erasure still finds the closed personal workspace (org ids recorded on the task before erasing)', async () => {
+  const { u, sub, PERSONAL, TEAM, team } = await withPersonalAndSoloTeam('Rhea');
+  coreClosedPersonalOrg(sub, u.user.id, PERSONAL, u.wsId, TEAM, team);
+  // The task as recorded from a webhook without former_member_ids; a first run found the personal org (recorded on the
+  // task) and deleted the account, then crashed before its last commit.
+  const d = core.addDeletion(sub, { former_member_ids: {} });
+  const repo = await import('../server/data/accountDeletions/repo.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
+  await withSystemScope('test', async (h) => {
+    await repo.insertDeletion(h, { id: d.id, sub, deletedAt: d.deleted_at, eraseBy: d.erase_by, source: 'webhook' }, ts());
+    await repo.addOrgIds(h, d.id, (await repo.personalOrgsOf(h, sub, [u.user.id])).map((o) => o.org_id));
+  });
+  const { deleteAccount } = await import('../server/accounts.ts');
+  assert.equal(await deleteAccount(u.user.id), true);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 1, 'no membership: the account deletion left it');
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ? AND created_by = ?', u.wsId, u.user.id), 0, 'its creator is no longer known');
+  const { eraseTask } = await erasure();
+  await eraseTask(db.prepare('SELECT * FROM core_account_deletions WHERE deletion_id = ?').get(d.id) as never);
+  assert.equal(task(d.id)?.status, 'erased');
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', u.wsId), 0);
+  assert.equal(n('SELECT COUNT(*) AS n FROM workspaces WHERE id = ?', team), 1);
+  assert.equal(JSON.parse(task(d.id)!.counts!).workspaces_deleted, 1);
+  const { runDeletions } = await erasure();
+  await runDeletions();
+  await until(() => task(d.id)?.status === 'confirmed');
+});
+
 test('no account for the sub: confirmed "no_data"', async () => {
   const d = core.addDeletion(crypto.randomUUID());
   assert.equal(await send(core.deletionEvent(d)), 202);
@@ -250,4 +384,13 @@ test('webhook validation and the lifecycle token guard', async () => {
   assert.deepEqual(confirmBody({ result: 'erased', counts: '{"a":1,"b":"x","c":-1}' }), { result: 'erased', counts: { a: 1 }, retained: [] });
   // Every SQLite migration has its Postgres twin (startup enforces it; checked here for 044 by name).
   assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'server', 'migrations', 'pg', '044-core-account-deletions.sql')));
+  assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'server', 'migrations', 'pg', '045-core-deletion-orgs.sql')));
+  // former_member_ids: only the keys (org ids) are kept, never the former-member ids.
+  const { formerMemberOrgIds, deletionNotice } = await erasure();
+  const org = crypto.randomUUID();
+  const former = crypto.randomUUID();
+  assert.deepEqual(formerMemberOrgIds({ [org]: former, 'bad key!': 'x' }), [org]);
+  assert.deepEqual(formerMemberOrgIds(null), []);
+  assert.deepEqual(formerMemberOrgIds([org]), []);
+  assert.ok(!JSON.stringify(deletionNotice('del_1', crypto.randomUUID(), null, null, { [org]: former })).includes(former));
 });
