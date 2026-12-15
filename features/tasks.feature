@@ -63,3 +63,20 @@ Feature: Tasks on a page
     When I click the checkbox of task "Draft release notes"
     Then task "Draft release notes" is done
     And the page tasks badge shows 1
+
+  @web
+  Scenario: A task group folds and opens from its heading and keeps that after a restart
+    Regression: in the Tasks view the groups could not be folded (the web only folded under Group by Workspace & page);
+    the Mac app folds every group from its heading's chevron. Web only: the Mac keeps the folded state for the visit only.
+    Given I open the Tasks view "My Tasks" grouped by "Page"
+    Then the task group "Task page" is open
+    And the task group "Task page" shows the task "Review the launch checklist"
+    When I click the heading of the task group "Task page"
+    Then the task group "Task page" is folded
+    And the task group "Task page" does not show the task "Review the launch checklist"
+    And the task group "Task page" counts 2 tasks
+    When I restart the app
+    Then the task group "Task page" is folded
+    When I click the chevron of the task group "Task page"
+    Then the task group "Task page" is open
+    And the task group "Task page" shows the task "Review the launch checklist"

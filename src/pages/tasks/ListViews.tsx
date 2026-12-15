@@ -38,6 +38,7 @@ import { applyOrder } from './manualOrder.ts';
 import { moveRows, useViewOrder } from './viewOrder.ts';
 import { useScopeFacets, type ScopeFacets } from './scopeFacets.ts';
 import { expandFilters } from './scope.ts';
+import { collapseName } from '../../lib/collapsedGroups.ts';
 import { useCanAddTasks } from './rights.ts';
 
 /** The filters as they apply to a view: Today, Upcoming and My Tasks are mine by their base, so Assignee doesn't apply there. */
@@ -141,6 +142,7 @@ function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
 export function ViewBody({ m }: { m: ViewModel }) {
   const groups = useGroups(m);
   const group = useTaskView((s) => s.group);
+  const savedId = useTaskView((s) => s.savedId);
   const status = useTaskView((s) => s.filters.status);
   const showCompleted = useTaskView((s) => s.showCompleted);
   const doneFilter = useDoneFilter(m.base);
@@ -162,7 +164,7 @@ export function ViewBody({ m }: { m: ViewModel }) {
           selectable
           // Rows are dragged up and down by their grip: the view's sort becomes Manual (./viewOrder.ts).
           onReorder={(before, after) => void moveRows(groups.flatMap((g) => g.tasks.map((t) => t.id)), before, after)}
-          collapseKey={group === 'place' ? 'place' : undefined}
+          collapseKey={collapseName({ savedId, base: m.base }, group)}
         />
       )}
       {(showCompleted || status === 'any') && <CompletedList filter={doneFilter} filtering={m.narrowed} heading="Completed" collapsible={status !== 'any'} />}

@@ -171,7 +171,45 @@ const RIBBON_NAMES: Record<string, RegExp> = {
   Image: /^Image$/,
 };
 
+
+// ── Tasks view ──
+const TASK_VIEWS: Record<string, string> = { 'My Tasks': 'my', Today: 'today', Upcoming: 'upcoming', 'All tasks': 'all', Team: 'team' };
+const TASK_GROUPS: Record<string, string> = { None: 'none', 'Due date': 'due', Assignee: 'assignee', Team: 'team', Page: 'note', 'Workspace & page': 'place', Priority: 'priority' };
+const taskGroup = (page: Page, title: string) => page.locator('section.task-group').filter({ has: page.locator('.group-title .group-label', { hasText: exact(title) }) }).first();
+const groupChevron = (page: Page, title: string) => taskGroup(page, title).locator('.group-title .group-chevron');
+
 export const steps: Record<string, StepFn> = {
+  // ── Tasks view ──
+  'tasks.open_grouped': async (w, view, group) => {
+    const v = TASK_VIEWS[view];
+    const g = TASK_GROUPS[group];
+    if (!v || !g) throw new Error(`unknown Tasks view "${view}" or group "${group}"`);
+    await w.page.goto(`/w/${state(w).fx.workspaceId}/tasks/${v}?group=${g}`);
+    await expect(w.page.locator('section.task-group').first()).toBeVisible({ timeout: 15_000 });
+  },
+  'tasks.click_group_heading': async (w, title) => {
+    await taskGroup(w.page, title).locator('.group-title .group-label').click();
+  },
+  'tasks.click_group_chevron': async (w, title) => {
+    await groupChevron(w.page, title).click();
+  },
+  'tasks.group_folded': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskGroup(w.page, title).locator('.task-row')).toHaveCount(0);
+  },
+  'tasks.group_open': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'true');
+  },
+  'tasks.group_shows': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toBeVisible();
+  },
+  'tasks.group_hides': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toHaveCount(0);
+  },
+  'tasks.group_count': async (w, title, n) => {
+    await expect(taskGroup(w.page, title).locator('.group-title .group-count')).toHaveText(String(n));
+  },
+
   // ── App ──
   'app.signed_in_sample': async (w) => {
     const { page, context } = w;
