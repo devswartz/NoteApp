@@ -222,6 +222,15 @@ final class BddStore {
 /// What the open page holds now, for the scenarios' counts, caret, scroll and save state. Read from the live page every
 /// quarter second while BDD mode is on.
 @Observable
+/// BDD only: what the page's undo path did lately (`trace=` in the page state a failed step prints).
+enum BddTrace {
+    private(set) static var text = ""
+    static func note(_ s: String) {
+        guard Bdd.on else { return }
+        DispatchQueue.main.async { text = String((text.isEmpty ? s : text + "," + s).suffix(400)) }
+    }
+}
+
 final class BddProbe {
     static let shared = BddProbe()
     private(set) var value = "title=;boxes=0"
@@ -340,7 +349,7 @@ final class BddProbe {
         let caretTask = taskWithCaret ?? "none"
         let boxes = info?.boxes.count ?? 0
         return "title=\(clean(title));boxes=\(boxes);bullets=\(bullets);numbered=\(numbered);tables=\(tables);images=\(images);"
-            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);"
+            + "pictureBoxes=\(pictureBoxes);tasks=\(taskIds.count);printouts=\(printouts);ink=\(ink);saved=1;scrollY=0;caret=\(caret);caretTask=\(caretTask);trace=\(clean(BddTrace.text));"
             + "taskList=\(taskList);lines=\(lines.joined(separator: "|"))"
     }
 }

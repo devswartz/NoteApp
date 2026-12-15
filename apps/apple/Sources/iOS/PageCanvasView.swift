@@ -1762,12 +1762,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         InkTool.shared.inking ? .none : super.editingInteractionConfiguration
     }
 
-    /// Cmd-Z and Shift-Cmd-Z on a hardware keyboard while the page (not a box) has the keyboard.
+    /// Cmd-Z and Shift-Cmd-Z on a hardware keyboard while the page (not a box) has the keyboard. They come before the
+    /// system's own Undo and Redo (as the task title field's do), which would otherwise take the chord first.
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey)),
-         UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey)),
-         UIKeyCommand(input: "d", modifierFlags: .command, action: #selector(duplicateSelected)),
-         UIKeyCommand(input: UIKeyCommand.inputDelete, modifierFlags: [], action: #selector(deleteSelected))]
+        let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey))
+        let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey))
+        for c in [undo, redo] { c.wantsPriorityOverSystemBehavior = true }
+        return [undo, redo,
+                UIKeyCommand(input: "d", modifierFlags: .command, action: #selector(duplicateSelected)),
+                UIKeyCommand(input: UIKeyCommand.inputDelete, modifierFlags: [], action: #selector(deleteSelected))]
     }
 
     // MARK: Selected box
@@ -1855,7 +1858,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
-    @objc private func undoKey() { EditorFocus.shared.undo() }
+    @objc private func undoKey() {
+        BddTrace.note("pageKey")
+        EditorFocus.shared.undo()
+    }
     @objc private func redoKey() { EditorFocus.shared.redo() }
 
     // MARK: Gestures
@@ -2573,7 +2579,10 @@ extension PageScrollView {
             self.refreshPictureBoxes()
             PageHistory.shared.refresh()
             // With no box edited after the move, the page takes the keyboard: Cmd-Z (its keyCommands) takes the move back.
-            if self.editing == nil, !self.isFirstResponder { _ = self.becomeFirstResponder() }
+            if self.editing == nil {
+                let took = self.isFirstResponder || self.becomeFirstResponder()
+                BddTrace.note("moved:first=\(took)")
+            }
         }
     }
 

@@ -1343,7 +1343,11 @@ final class BoxTextView: UIView, UITextInput {
     @discardableResult
     func sendKey(_ chord: String) -> Bool {
         // Undo and redo are the page's, not the engine's own: one history for text, ink and boxes.
-        if chord == "Mod+z" { EditorFocus.shared.undo(); return true }
+        if chord == "Mod+z" {
+            BddTrace.note("boxKey")
+            EditorFocus.shared.undo()
+            return true
+        }
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
         if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }

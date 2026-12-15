@@ -93,7 +93,10 @@ final class InkContainer: UIView {
 final class PageUndoManager: UndoManager {
     override var canUndo: Bool { EditorFocus.shared.canUndo }
     override var canRedo: Bool { EditorFocus.shared.canRedo }
-    override func undo() { EditorFocus.shared.undo() }
+    override func undo() {
+        BddTrace.note("undoManager")
+        EditorFocus.shared.undo()
+    }
     override func redo() { EditorFocus.shared.redo() }
 }
 

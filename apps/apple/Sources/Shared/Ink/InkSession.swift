@@ -44,9 +44,15 @@ final class PageHistory {
     func redo() { step(redo: true) }
 
     private func step(redo: Bool) {
-        guard let host, host.savesBoxes else { return }
+        guard let host, host.savesBoxes else {
+            BddTrace.note("history:nohost")
+            return
+        }
         let finish = beginStep?()
-        host.boxCall({ page in _ = try (redo ? page.redo() : page.undo()) }) { [weak self, weak host] error in
+        host.boxCall({ page in
+            let did = try (redo ? page.redo() : page.undo())
+            BddTrace.note("core:\(redo ? "redo" : "undo")=\(did)")
+        }) { [weak self, weak host] error in
             guard let self, let host, self.host === host else { return }
             if let error { self.notify?("Couldn't \(redo ? "redo" : "undo"): \(CoreBridge.message(error))") }
             finish?()
