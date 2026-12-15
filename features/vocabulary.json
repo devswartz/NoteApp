@@ -91,6 +91,15 @@
     { "id": "ink.start", "pattern": "I start drawing", "params": [], "doc": "Ribbon Draw (iPad: also turns on Draw with finger); pen tool, default colour." },
     { "id": "ink.stroke", "pattern": "I draw a stroke across the page", "params": [], "doc": "One mouse / finger drag of about 200 logical pixels in empty page space below the boxes." },
     { "id": "ink.stop", "pattern": "I stop drawing", "params": [] },
-    { "id": "ink.count", "pattern": "the page has {int} ink stroke(s)", "params": ["count"] }
+    { "id": "ink.count", "pattern": "the page has {int} ink stroke(s)", "params": ["count"] },
+
+    { "id": "tasks.open_grouped", "pattern": "I open the Tasks view {string} grouped by {string}", "params": ["view name", "group by option"], "doc": "Opens the built-in Tasks view (\"My Tasks\") and picks Group by <option> (\"Page\"). Groups start open." },
+    { "id": "tasks.click_group_heading", "pattern": "I click the heading of the task group {string}", "params": ["group title"], "doc": "One click on the group's heading row (its title), not on the chevron." },
+    { "id": "tasks.click_group_chevron", "pattern": "I click the chevron of the task group {string}", "params": ["group title"], "doc": "One click on the chevron button at the right end of the group's heading." },
+    { "id": "tasks.group_folded", "pattern": "the task group {string} is folded", "params": ["group title"], "doc": "Its tasks are hidden; the count in the heading is unchanged." },
+    { "id": "tasks.group_open", "pattern": "the task group {string} is open", "params": ["group title"] },
+    { "id": "tasks.group_shows", "pattern": "the task group {string} shows the task {string}", "params": ["group title", "task title"] },
+    { "id": "tasks.group_hides", "pattern": "the task group {string} does not show the task {string}", "params": ["group title", "task title"] },
+    { "id": "tasks.group_count", "pattern": "the task group {string} counts {int} task(s)", "params": ["group title", "count"], "doc": "The number in the group's heading." }
   ]
 }

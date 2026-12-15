@@ -24,6 +24,7 @@ import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { MOVE_TASK_EVENT, RENAME_EVENT } from '../pages/tasks/commands.tsx';
 import { sharedPagePath, useShared } from './sharing/sharedPages.ts';
+import { readCollapsed, toggleKey, writeCollapsed } from '../lib/collapsedGroups.ts';
 import '../styles/tasks.css'; // row touch sizing applies wherever a TaskRow renders
 
 /** id → page, cached per tree.pages array so each row's lookup is O(1). */
@@ -452,33 +453,13 @@ export function resolveMember(mention: string, members: { id: string; name: stri
   return m?.id;
 }
 
-/** Collapsed group keys per list (collapseKey), remembered on this device. */
-const COLLAPSED = 'notivelo.tasks.collapsed';
-function readCollapsed(list: string): string[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(COLLAPSED) ?? '{}') as Record<string, unknown>;
-    return Array.isArray(all[list]) ? (all[list] as unknown[]).filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-function writeCollapsed(list: string, keys: string[]) {
-  try {
-    const all = JSON.parse(localStorage.getItem(COLLAPSED) ?? '{}') as Record<string, unknown>;
-    all[list] = keys.slice(-500);
-    localStorage.setItem(COLLAPSED, JSON.stringify(all));
-  } catch {
-    /* storage full or off: collapsing still works for this visit */
-  }
-}
-
 /** Collapsed groups of one list, remembered (no collapseKey: nothing collapses). */
 function useCollapsed(collapseKey: string | undefined) {
   const [keys, setKeys] = useState<string[]>(() => (collapseKey ? readCollapsed(collapseKey) : []));
   useEffect(() => setKeys(collapseKey ? readCollapsed(collapseKey) : []), [collapseKey]);
   const toggle = (k: string) =>
     setKeys((prev) => {
-      const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k];
+      const next = toggleKey(prev, k);
       if (collapseKey) writeCollapsed(collapseKey, next);
       return next;
     });
@@ -543,7 +524,11 @@ export function TaskGroups({
             {!(ws && collapsed.has(wsKey)) && (
               <section className={`task-group ${ws ? 'in-workspace' : ''} ${folded ? 'is-folded' : ''}`} data-group={g.key}>
                 {g.label && (
-                  <h3 className={`group-title ${g.tone === 'danger' ? 'danger' : ''}`}>
+                  // Clicking the heading folds the group (the chevron button is the keyboard and screen reader way in).
+                  <h3
+                    className={`group-title ${g.tone === 'danger' ? 'danger' : ''} ${collapseKey ? 'is-foldable' : ''}`}
+                    onClick={collapseKey ? (e) => !(e.target as HTMLElement).closest('button') && toggle(g.key) : undefined}
+                  >
                     {selectable && canEdit && g.tasks.length > 0 && (
                       <button
                         type="button"
@@ -555,16 +540,21 @@ export function TaskGroups({
                         {allOn && <Check size={12} strokeWidth={3} />}
                       </button>
                     )}
-                    {collapseKey ? (
-                      <button type="button" className="group-fold" aria-expanded={!folded} onClick={() => toggle(g.key)}>
-                        <Chevron size={14} />
-                        <span>{g.label}</span>
-                      </button>
-                    ) : (
-                      g.label
-                    )}
+                    <span className="group-label">{g.label}</span>
                     <span className="group-count">{g.tasks.length || ''}</span>
                     {g.note && <span className={`group-note ${g.noteDanger ? 'has-overdue' : ''}`}>{g.note}</span>}
+                    {collapseKey && (
+                      <button
+                        type="button"
+                        className="group-fold group-chevron"
+                        aria-expanded={!folded}
+                        aria-label={`${g.label}: ${folded ? 'Show group' : 'Fold group'}`}
+                        title={folded ? 'Show group' : 'Fold group'}
+                        onClick={() => toggle(g.key)}
+                      >
+                        <Chevron size={14} />
+                      </button>
+                    )}
                   </h3>
                 )}
                 {!folded && <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} onReorder={onReorder} />}
