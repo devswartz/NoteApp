@@ -65,6 +65,13 @@ They need homepc in a logged-in session with a runner labelled `notivelo-win-ui`
 Nothing automatic waits on them: `windows-store` (which needs `windows-uitest` and `bdd`) is itself a `store_package` dispatch,
 and the `bdd.yml` summary runs with `always()`. They do **not** block making the repository private.
 
+## Apple core: build without publishing
+
+`apple-core.yml` has `publish` (default true for callers) and `force_build` (default false) inputs, and a `workflow_dispatch`
+trigger whose defaults are the safe ones: `force_build` on, `publish` off. A manual run therefore builds and tests the core on
+`notivelo-mac-build` and keeps it as a 1-day artifact, without touching the `apple-core-prebuilt` prerelease.
+`apple-native.yml` has a `publish_core` dispatch input (default on, as before); with it off, a manual run never publishes.
+
 ## Rules every job follows
 
 - **Fork guards.** No self-hosted job runs for a pull request from a fork. Every workflow with a pull_request trigger checks

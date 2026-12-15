@@ -18,6 +18,25 @@ name: Apple core
 # Publishing needs contents: write from the caller; on a pull request (or a caller that grants read only) it builds and tests
 # but does not publish. Callers never depend on its success: on any failure they build the core themselves, as before.
 on:
+  # By hand: a check of the build Mac. Never publishes unless `publish` is ticked.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to build ('' = the selected branch)
+        type: string
+        default: ''
+      swift_tests:
+        description: Run the package's Swift tests on the page corpus
+        type: boolean
+        default: true
+      publish:
+        description: Publish the build to the apple-core-prebuilt prerelease
+        type: boolean
+        default: false
+      force_build:
+        description: Build even when the key is already published
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       ref:
@@ -28,6 +47,14 @@ on:
         description: Run the package's Swift tests on the page corpus when this run builds the key (once per key; tests/corpus is part of the key)
         type: boolean
         default: true
+      publish:
+        description: Publish a new build to the apple-core-prebuilt prerelease (trusted events only)
+        type: boolean
+        default: true
+      force_build:
+        description: Build (and test) even when the key is already published
+        type: boolean
+        default: false
     outputs:
       key:
         description: The prebuilt key
@@ -58,13 +85,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          PUBLISH: ${{ inputs.publish }}
+          FORCE: ${{ inputs.force_build }}
         run: |
           key="$(bash scripts/ci/apple-core-key.sh)"
           set +e; bash scripts/ci/apple-core-fetch.sh --check; rc=$?; set -e
           case $rc in 0) published=true ;; 3) published=false ;; *) exit $rc ;; esac
-          # Trusted = not a pull request, in this repository: may publish.
+          # force_build: build and test anyway (the build job then never counts the key as published).
+          if [ "$FORCE" = true ]; then published=false; fi
+          # Trusted = not a pull request, in this repository, and the caller allows publishing: may publish.
           trusted=false
-          if [[ "$EVENT" != pull_request* ]] && [ "$GITHUB_REPOSITORY" = devswartz/NoteApp ]; then trusted=true; fi
+          if [[ "$EVENT" != pull_request* ]] && [ "$GITHUB_REPOSITORY" = devswartz/NoteApp ] && [ "$PUBLISH" = true ]; then trusted=true; fi
           { echo "key=$key"; echo "published=$published"; echo "trusted=$trusted"; } >> "$GITHUB_OUTPUT"
           echo "Apple core $key: published=$published trusted=$trusted" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -98,7 +129,10 @@ jobs:
       # Published while this job waited for the concurrency group: nothing to do (it was built and tested by that run).
       - name: Published already?
         id: pub
+        env:
+          FORCE: ${{ inputs.force_build }}
         run: |
+          if [ "$FORCE" = true ]; then echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           set +e; bash scripts/ci/apple-core-fetch.sh; rc=$?; set -e
           case $rc in 0) echo "have=true" >> "$GITHUB_OUTPUT" ;; 3) echo "have=false" >> "$GITHUB_OUTPUT" ;; *) exit $rc ;; esac
 

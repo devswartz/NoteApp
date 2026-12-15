@@ -35,6 +35,10 @@ on:
         description: Run the slow checks job (UI tests; with "looks" also the screenshots and side-by-sides). Ignored when testflight is ticked (TestFlight = build + upload only)
         type: boolean
         default: true
+      publish_core:
+        description: Publish a newly built Rust core to the apple-core-prebuilt prerelease (off = build and use it, publish nothing)
+        type: boolean
+        default: true
       looks:
         description: With run_ui_tests, also the Mac/iPad screenshots and look side-by-sides (about 90 min; off = UI tests only, about 30 min)
         type: boolean
@@ -474,3 +478,6 @@ jobs:
     permissions:
       contents: write # publish the prebuilt core (release apple-core-prebuilt)
     uses: ./.github/workflows/apple-core.yml
+    with:
+      # A manual run with publish_core off builds the core without uploading it (no release asset).
+      publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_core }}
