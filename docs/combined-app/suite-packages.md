@@ -125,18 +125,24 @@ A module shows in the web app only where the server says its back end is there. 
 `/api/health`'s `features` for each id in **`SUITE_MODULES`** (comma-separated; unset = none). The web app reads the
 features once per session (`src/store/unified.ts`) and then:
 
-- shows the module in the sidebar, under the view's panel, in every view (and in the phone drawer): one row each, the
-  sidebar's own nav row (`.sb-item`, 16px lucide icon, the same hover and selected states as Today / My Tasks;
-  `src/modules/ModuleNav.tsx`);
+- shows the module in the left rail directly under Notes and Tasks, one entry each in their style (`.rail-btn`, 20px
+  lucide icon and label, the same hover and active states), and on phones as a tab beside Notes and Tasks in the tab
+  bar (`src/modules/ModuleNav.tsx`, `src/components/shell/Rail.tsx`, `MobileChrome.tsx`);
 - mounts it at `/w/:wsId/<id>/*` (`src/modules/ModuleHost.tsx`). Without the feature that route goes back to the
-  workspace, and nothing calls `/x/<id>/*`;
+  workspace, and nothing calls `/x/<id>/*`. On desktop and tablet an open module takes the whole area right of the
+  rail: no ribbon, no Notes/Tasks panel, no page list (`src/components/AppShell.tsx`); they come back as they were
+  from the rail;
+- keeps Notivelo's theme on `<html>` (`data-theme`, `data-accent`; no `data-contrast`) while the module is mounted
+  and restores it when it leaves (`src/modules/hostTheme.ts`). A module reads the theme from
+  `:root[data-theme=…] .suite-module` and must never write to `<html>`; sheets-web 0.1.1's design-system
+  ThemeProvider did (removed `data-theme`, so Notivelo went light and stayed light);
 - in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
 
 Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 
 | Server | Setting | Result |
 |---|---|---|
-| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the sidebar |
+| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the rail |
 | Once each BFF is routed | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
 | Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
 
