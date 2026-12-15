@@ -79,7 +79,12 @@ jobs:
       - name: iPad/iPhone simulator build
         working-directory: apps/apple
         run: |
+          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
+          # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
+          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS= 'EXCLUDED_ARCHS[sdk=iphonesimulator*]=')
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
           grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
