@@ -453,6 +453,13 @@ jobs:
           path: bdd-out/
           if-no-files-found: ignore
           retention-days: 14
+      # The scenario steps above exit 0 on purpose (a failed scenario must not hide the others' results from the artifact and
+      # the summary), so without this the job showed green with an iPad failure in it. Last step: a failed scenario on iPad
+      # or Mac, a missing result or a setup failure fails this job too. Pending and known gaps never do. Same rule as the
+      # summary job (scripts/bdd/summary.mjs), which stays the one report.
+      - name: Fail the job on a failed scenario
+        if: ${{ !cancelled() }}
+        run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms apple --features .bdd/features --tags "$BDD_TAGS" --check=1
 
   android:
     name: android (emulator)
