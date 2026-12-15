@@ -52,6 +52,8 @@ case "${1:-}" in
       key="$RUNNER_TEMP/nv-asc/AuthKey_$ASC_KEY_ID.p8"
       ( umask 077; printf '%s' "$ASC_KEY_P8" > "$key" )
       echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      # altool looks for AuthKey_<id>.p8 here first: never in the user's own ~/.appstoreconnect/private_keys (Devon's key lives there).
+      echo "API_PRIVATE_KEYS_DIR=$RUNNER_TEMP/nv-asc" >> "$GITHUB_ENV"
     fi
     echo "Temporary signing keychain ready."
     ;;

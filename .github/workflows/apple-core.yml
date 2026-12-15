@@ -105,18 +105,16 @@ jobs:
       # The Mac: rustup must be installed for the runner user (docs/ci/apple-core-prebuilt.md); the pinned toolchain and
       # targets are added per user, the default toolchain is never changed. target/ lives outside the checkout (a symlink), so
       # checkout's clean keeps the incremental build: a warm build is minutes, not the ~40 min cold one.
-      - name: Toolchain and target dir
+      # Also the disk check: the 2014 Mac's disk is small and shared by both runners, fails clearly below 20 GB free.
+      - name: Xcode and disk
         if: steps.pub.outputs.have != 'true'
         run: |
           bash scripts/ci/apple-xcode.sh --core
-          export PATH="$HOME/.cargo/bin:/usr/local/bin:$PATH"
           command -v node >/dev/null || echo "::warning::node not found: the core has no third-party-notices.json"
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update \
-            --target aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
-          echo "RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
-          cache="$RUNNER_WORKSPACE/../_nv-cache/apple-core-target"
-          mkdir -p "$cache"
-          rm -rf target && ln -s "$cache" target
+      # Target dir size-capped (NV_TARGET_CAP_GB, default 15: deleted and built cold when bigger).
+      - name: Toolchain and target dir
+        if: steps.pub.outputs.have != 'true'
+        run: bash scripts/ci/apple-rust.sh apple-core
 
       - name: Build the NotiveloCore Swift package
         if: steps.pub.outputs.have != 'true'
@@ -146,14 +144,14 @@ jobs:
         with:
           name: apple-core-${{ env.KEY }}
           path: ${{ runner.temp }}/core/
-          retention-days: 3
+          retention-days: 1
       # For callers and people: the package as rust.yml's old `NotiveloCore` artifact.
       - uses: actions/upload-artifact@v4
         if: inputs.swift_tests && steps.pub.outputs.have != 'true'
         with:
           name: NotiveloCore
           path: target/apple/NotiveloCore/
-          retention-days: 14
+          retention-days: 3
           overwrite: true
 
   # Trusted events only. Creates the prerelease once, uploads both assets (the .sha256 last, so a reader that finds it finds a
