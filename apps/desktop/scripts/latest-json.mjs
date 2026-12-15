@@ -5,6 +5,8 @@
 // Also lists the native Windows app's Inno Setup installers (Notivelo-Setup-<version>-x64.exe / -arm64.exe,
 // built by desktop.yml's windows-native job) under windows-native-x86_64 / windows-native-aarch64: the native
 // app reads only those keys, the Tauri app only windows-x86_64 (docs/audit/windows-direct-download.md).
+// The bundle URLs point at our own download host (docs/DOWNLOADS.md): https://downloads.notiveloapp.com/releases/<tag>/<file>,
+// where release-finish.sh mirrors every release (DOWNLOADS_BASE_URL overrides the host). Not GitHub: the repo goes private.
 //
 //   node apps/desktop/scripts/latest-json.mjs <bundles dir> <owner/repo> <tag>
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -18,11 +20,13 @@ function walk(dir) {
   });
 }
 
+export const DOWNLOADS_BASE = 'https://downloads.notiveloapp.com';
+
 /** GitHub stores asset names with spaces (and other odd characters) as dots. */
 const assetName = (file) => basename(file).replace(/[^\w.+-]/g, '.');
 
-export function manifest(files, repo, tag, now = new Date()) {
-  const url = (f) => `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName(f))}`;
+export function manifest(files, repo, tag, now = new Date(), base = DOWNLOADS_BASE) {
+  const url = (f) => `${base.replace(/\/+$/, '')}/releases/${encodeURIComponent(tag)}/${encodeURIComponent(assetName(f))}`;
   const signed = (suffix) => files.filter((f) => f.endsWith(suffix) && files.includes(`${f}.sig`));
   const entry = (f) => ({ signature: readFileSync(`${f}.sig`, 'utf8').trim(), url: url(f) });
   const platforms = {};
@@ -38,7 +42,7 @@ export function manifest(files, repo, tag, now = new Date()) {
   }
   return {
     version: tag.replace(/^v/, ''),
-    notes: `See https://github.com/${repo}/releases/tag/${tag}`,
+    notes: `Notivelo ${tag.replace(/^v/, '')}`,
     pub_date: now.toISOString(),
     platforms,
   };
@@ -50,5 +54,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: latest-json.mjs <bundles dir> <owner/repo> <tag>');
     process.exit(2);
   }
-  process.stdout.write(JSON.stringify(manifest(walk(dir), repo, tag), null, 2) + '\n');
+  process.stdout.write(JSON.stringify(manifest(walk(dir), repo, tag, new Date(), process.env.DOWNLOADS_BASE_URL || DOWNLOADS_BASE), null, 2) + '\n');
 }

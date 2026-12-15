@@ -14,6 +14,11 @@
 # latest.json on an Android-only one), so the website's download mirror and the desktop updater always find a full set.
 # A server-only or Apple-only release was already published (not Latest) by the tag job: downloads don't change.
 #
+# Downloads host (docs/DOWNLOADS.md): before the release becomes Latest, its files go to https://downloads.notiveloapp.com
+# (scripts/publish-downloads.sh; R2 bucket notivelo-downloads), which the installed apps update from and the website links
+# to. latest.json names files there, so without that copy the release is NOT published. Needs DOWNLOADS_S3_ENDPOINT,
+# DOWNLOADS_ACCESS_KEY_ID, DOWNLOADS_SECRET_ACCESS_KEY (release-finish.yml passes them from the repo's vars and secrets).
+#
 # Records (lightweight tags, created through the API; never moved):
 #   native-<target>-vX.Y.Z -> the native commit the target was built from (NATIVE_SHA), when its build succeeded
 #   store-<target>-vX.Y.Z  -> the same commit, when the store submission succeeded (windows: Microsoft Store; apple: App Store)
@@ -73,6 +78,32 @@ tag_ref() { # tag_ref <name>: create a lightweight tag at NATIVE_SHA (no-op if i
 }
 
 published=""
+mirrored=""
+# mirror: copy the release's downloads (this version's files, the newest installer of each kind, latest.json) to the
+# downloads host and check that the public feed answers with this version. Sets mirrored; returns 1 on failure.
+mirror() {
+  if [ -z "${DOWNLOADS_S3_ENDPOINT:-}" ] || [ -z "${DOWNLOADS_ACCESS_KEY_ID:-}" ] || [ -z "${DOWNLOADS_SECRET_ACCESS_KEY:-}" ]; then
+    mirrored="not configured (DOWNLOADS_S3_ENDPOINT / DOWNLOADS_ACCESS_KEY_ID / DOWNLOADS_SECRET_ACCESS_KEY)"
+    return 1
+  fi
+  local names sel dir feed_version
+  names=$(gh release view "$TAG" --repo "$GH_REPO" --json assets -q '.assets[].name') || { mirrored="could not list the assets"; return 1; }
+  sel=$(bash scripts/publish-downloads.sh select "$VERSION" <<<"$names")
+  echo "Downloads host: mirroring $(wc -l <<<"$sel") files: $(tr '\n' ' ' <<<"$sel")"
+  dir=$(mktemp -d)
+  while read -r a; do
+    [ -n "$a" ] || continue
+    gh release download "$TAG" --repo "$GH_REPO" -p "$a" -D "$dir" --clobber || { mirrored="could not download $a"; rm -rf "$dir"; return 1; }
+  done <<<"$sel"
+  feed_version=$(node -p 'require(process.argv[1]).version' "$dir/latest.json" 2>/dev/null || true)
+  if ! bash scripts/publish-downloads.sh upload "$dir" "$TAG" --latest; then mirrored="upload failed"; rm -rf "$dir"; return 1; fi
+  rm -rf "$dir"
+  if [ -n "$feed_version" ] && ! bash scripts/publish-downloads.sh check "$feed_version"; then
+    mirrored="uploaded, but the public latest/latest.json does not answer $feed_version"
+    return 1
+  fi
+  mirrored="latest/ is $VERSION (feed ${feed_version:-none})"
+}
 publish() {
   local installers_ok=false
   if [ "${PLAN_WINDOWS:-false}" = true ]; then
@@ -104,13 +135,17 @@ publish() {
       fi
     fi
   fi
-  if [ -n "$DRY" ]; then published="[dry run] would publish $TAG as Latest"; return; fi
+  if [ -n "$DRY" ]; then published="[dry run] would copy $TAG to the downloads host and publish it as Latest"; return; fi
+  # The downloads host first: latest.json (on GitHub and there) names files on it.
+  if ! mirror; then
+    published="NOT published: downloads host $mirrored (the draft $TAG stays; fix and re-run this workflow)"
+    echo "::error::$published"
+    return
+  fi
+  echo "::notice::Downloads host: $mirrored"
   if gh release edit "$TAG" --repo "$GH_REPO" --draft=false --latest >/dev/null; then
     published="published as Latest at $(date -u +%H:%M:%SZ)"
-    # The moment the website's download mirror (homelab sync-downloads.sh) can copy the new installers. GitHub sends the
-    # repository's `release: published` webhook now (releases published with GITHUB_TOKEN still fire webhooks; they only
-    # start no workflows). docs/RELEASING.md "Website downloads".
-    echo "::notice::RELEASE PUBLISHED: $TAG is Latest; the website's downloads can sync now."
+    echo "::notice::RELEASE PUBLISHED: $TAG is Latest (GitHub and https://downloads.notiveloapp.com/latest/)."
   else
     published="publishing FAILED"
     echo "::error::could not publish $TAG"
@@ -182,9 +217,9 @@ else
   row "Android" "⏭️ not built" "unchanged since its last release"
 fi
 if publish_due; then
-  row "GitHub release + website downloads" "${published:-?}" "the homelab's sync-downloads.sh copies the Latest release's installers"
+  row "GitHub release + downloads host" "${published:-?}" "https://downloads.notiveloapp.com/latest/: ${mirrored:-not copied}"
 else
-  row "GitHub release + website downloads" "published, not Latest" "no installer built: downloads unchanged"
+  row "GitHub release + downloads host" "published, not Latest" "no installer built: downloads unchanged"
 fi
 
 # Fail the job when something the release planned failed, so the Release run shows it.

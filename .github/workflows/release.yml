@@ -247,7 +247,7 @@ jobs:
           git push origin "refs/tags/$TAG"
 
       # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
-      # "Latest", which the desktop updater (releases/latest/download/latest.json), README and the site's download mirror
+      # "Latest" after copying its downloads to https://downloads.notiveloapp.com (docs/DOWNLOADS.md), which the updaters and site
       # follow. Releases without installers (server, Apple): published at once but never "Latest", so downloads don't change.
       - name: GitHub release
         env:

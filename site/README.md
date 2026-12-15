@@ -30,4 +30,4 @@ Every product claim must be true of production. Check the app before adding or c
 | Merge to `main` touching `site/` | `ghcr.io/devswartz/notivelo-site:staging`, `:sha-<7>` | not served; for checking |
 | Tag `site-vX.Y.Z` | `:site-vX.Y.Z`, `:prod` | the homelab serves `:prod` |
 
-The homelab runs the image with `/srv/downloads` bind-mounted (its hourly mirror of the desktop installers and `version.json`), and only hosts it. Content and config changes come from this folder.
+The homelab runs the image and only hosts it. The installers and `version.json` are on https://downloads.notiveloapp.com/latest/ (docs/DOWNLOADS.md), which release-finish fills; `/download/<file>` redirects there, so the old `/srv/downloads` bind mount and `sync-downloads.sh` can be retired. Content and config changes come from this folder.

@@ -50,7 +50,7 @@
                             : Math.round(bytes / 1024) + ' KB';
   }
 
-  fetch('/download/version.json', { cache: 'no-cache' })
+  fetch('https://downloads.notiveloapp.com/latest/version.json', { cache: 'no-cache' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (!data) return;
