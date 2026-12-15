@@ -97,6 +97,11 @@ final class PageUndoManager: UndoManager {
         BddTrace.note("undoManager")
         EditorFocus.shared.undo()
     }
+    /// The system's Edit > Undo (Cmd-Z when it, not a responder's key command, takes the chord) calls this, not `undo()`.
+    override func undoNestedGroup() {
+        BddTrace.note("undoNested")
+        EditorFocus.shared.undo()
+    }
     override func redo() { EditorFocus.shared.redo() }
 }
 
