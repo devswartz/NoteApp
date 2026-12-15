@@ -155,11 +155,42 @@ async function cookieUser(): Promise<AuthSession | null> {
   return { user, accessToken: '', refreshToken: '', expiresIn: 300 } as AuthSession;
 }
 
+// CSRF (combined-app plan N7, server/identity/csrf.ts): the server gives a cookie session a token in a cookie our own
+// scripts can read; every same-origin write sends it back in X-CSRF-Token. A write refused with code csrf_token (a
+// session from before the token, or one whose token went missing) comes back with a fresh cookie and is retried once.
+export const CSRF_TOKEN_CODE = 'csrf_token';
+const UNSAFE = (m: string) => m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS';
+function csrfToken(): string | null {
+  if (typeof document === 'undefined') return null;
+  for (const part of document.cookie.split(';')) {
+    const i = part.indexOf('=');
+    const name = part.slice(0, i).trim();
+    if (name === '__Host-nv_csrf' || name === 'nv_csrf') return decodeURIComponent(part.slice(i + 1).trim()) || null;
+  }
+  return null;
+}
+/** Adds X-CSRF-Token to a same-origin cookie-session write. */
+function withCsrf(headers: Headers, method: string): Headers {
+  if (cookieSession && sameOriginApi() && UNSAFE(method)) {
+    const t = csrfToken();
+    if (t) headers.set('X-CSRF-Token', t);
+  }
+  return headers;
+}
+
 /** Forget the session locally and revoke it on the server (best effort). */
 export async function endSession() {
   if (cookieSession) {
+    const send = () =>
+      fetch(apiUrl('/auth/oidc/logout'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: withCsrf(new Headers({ 'Content-Type': 'application/json' }), 'POST'),
+        body: '{}',
+      }).catch(() => null);
+    let r = await send();
+    if (r?.status === 403 && ((await r.clone().json().catch(() => null)) as { code?: string } | null)?.code === CSRF_TOKEN_CODE) r = await send();
     cookieSession = false;
-    const r = await fetch(apiUrl('/auth/oidc/logout'), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null);
     endSessionUrl = r?.ok ? (((await r.json().catch(() => null)) as { endSessionUrl?: string } | null)?.endSessionUrl ?? null) : null;
   }
   const refreshToken = await tokenStore.get();
@@ -341,7 +372,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     h.set('Idempotency-Key', newActionKey());
     init = { ...init, headers: h };
   }
-  const headers = new Headers(init.headers);
+  const headers = withCsrf(new Headers(init.headers), method);
   const token = isAuth ? null : await freshAccessToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   let body = init.body;
@@ -356,6 +387,8 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     if (startReauth()) throw new ApiError(401, 'Signing you in again to make this change…', data?.requestId, REAUTH_REQUIRED);
     throw new ApiError(401, data?.error ?? 'Sign in again to make this change.', data?.requestId ?? res.headers.get('x-request-id'), REAUTH_REQUIRED);
   }
+  // The server just set a fresh CSRF cookie with this refusal: send the write again, once.
+  if (res.status === 403 && data?.code === CSRF_TOKEN_CODE && retry && cookieSession) return api<T>(path, init, false);
   if (res.status === 401 && !isAuth && !path.startsWith('/auth/account')) {
     if (retry && (await refreshSession().catch(() => null))) return api<T>(path, init, false);
     onUnauthorized();

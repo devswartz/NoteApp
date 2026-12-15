@@ -23,6 +23,8 @@ import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceS
 import { coreWritesActive } from './authority.ts';
 import { coreWrite } from './coreWrites.ts';
 import { applyInviteGrantsFor, writeThroughJoins } from './writeThrough.ts';
+import { csrfRefusal } from './authenticate.ts';
+import { csrfSetCookie, newCsrfToken } from './csrf.ts';
 
 /** The user-bound /v1 scope (contract §1: membership management on a user's behalf). */
 export const CORE_MANAGE_SCOPE = 'core:orgs.manage';
@@ -178,7 +180,13 @@ async function completeLogin(req: Request, res: Response) {
     if (reauth && (typeof c.auth_time !== 'number' || Math.floor(Date.now() / 1000) - c.auth_time > 120))
       log.warn('step-up sign-in without a fresh auth_time', { userId, hasAuthTime: typeof c.auth_time === 'number' });
     await afterCoreSignIn(cookie, userId, c.sub);
-    res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
+    // The CSRF token for this session (server/identity/csrf.ts), readable by our scripts, sent back on every write.
+    const created = await sessionByCookie(cookie);
+    res.setHeader('Set-Cookie', [
+      clear,
+      `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`,
+      ...(created ? [csrfSetCookie(newCsrfToken(created.id))] : []),
+    ]);
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, returnTo);
   } catch (err) {
@@ -244,6 +252,9 @@ oidcRoutes.post(
     const sess = await sessionFromCookieHeader(req.headers.cookie);
     let endSessionUrl: string | null = null;
     if (sess) {
+      // Same CSRF rules as any other write (N7): another site, or a sibling subdomain, cannot sign the user out.
+      const refused = csrfRefusal(req, sess.id);
+      if (refused) throw refused;
       const idToken = await signOutSession(sess);
       try {
         const d = await getDiscovery();
@@ -258,7 +269,7 @@ oidcRoutes.post(
         /* the core is unreachable: the local session is over anyway */
       }
     }
-    res.setHeader('Set-Cookie', `${sessionCookieName()}=; ${cookieAttrs(0)}`);
+    res.setHeader('Set-Cookie', [`${sessionCookieName()}=; ${cookieAttrs(0)}`, csrfSetCookie('')]);
     return { ok: true, endSessionUrl };
   }),
 );
