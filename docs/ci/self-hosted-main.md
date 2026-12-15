@@ -90,6 +90,21 @@ the Windows host is awake.
     - BDD apple cleans its derived data (outside the workspace) before and after the job.
     - Simulators are shut down after apple-checks and BDD apple.
 
+## Rust on self-hosted runners (rule since 2026-12-15)
+
+- Every self-hosted job that builds Rust runs `bash scripts/ci/rust-home.sh` before dtolnay/rust-toolchain. It sets
+  `CARGO_HOME` and `RUSTUP_HOME` to `_work/_nv-rust/{cargo,rustup}` of that runner. Toolchains, targets, the registry,
+  `cargo install` output (cargo-ndk, uniffi-bindgen-cs, their actions/cache paths) and rust-cache all stay per runner.
+- The runner user's own `~/.cargo` and `~/.rustup` are never written. Only the user's `rustup` binary is executed,
+  from `~/.cargo/bin` or PATH. The script never installs rustup, so dtolnay never runs rustup-init (that would edit PATH).
+- `Swatinem/rust-cache` always runs with `cache-bin: false`. Its post step "Cleaning cargo/bin" deletes every file in
+  `CARGO_HOME/bin` that the job did not install. With `CARGO_HOME` = `C:\Users\devsw\.cargo` it deleted rustup.exe
+  and its proxies on homepc (Devon's PC): ci/self-hosted run 49579203622, job 152665625822, 2026-12-15.
+  dtolnay/rust-toolchain also ran `rustup default` there, which changes the user's default toolchain.
+- So the Windows runner check (`check-windows-runner.ps1 -RustToolchain none`) needs only rustup, not the
+  user's toolchains or targets.
+- Per runner, the first job downloads the pinned toolchain and its targets once (about 0.5–1.5 GB per runner).
+
 ## Software each runner needs (installed once, by hand)
 
 **notivelo-linux (Ubuntu 24.04, x64)**
@@ -112,7 +127,7 @@ the Windows host is awake.
   - The scripts look for "iPad Air 11-inch (M3)" or "iPad (A16)", "iPhone 16e"/"iPhone 17", and "iPad Pro …" for the typing shots.
   - If none of those exist, they fall back to the first iPad or iPhone.
 - Homebrew in `/usr/local`, with `xcodegen` and `jq`.
-- rustup in the runner user's home. dtolnay/rust-toolchain adds the toolchain and targets.
+- rustup in the runner user's home (only the binary is used; toolchains and targets go to the per-runner `RUSTUP_HOME`, see Rust on self-hosted runners).
 - The runner runs as the GUI user, in a logged-in, unlocked session:
   - XCUITest and BDD need UI automation permission (System Settings › Privacy › Accessibility/Automation for the runner).
   - Turn off screen lock and sleep.
