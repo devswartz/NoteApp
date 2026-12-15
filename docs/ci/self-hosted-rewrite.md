@@ -148,6 +148,22 @@ hand when it matters.
   GitHub caveat: a concurrency group holds one running job and only **one pending** job. A newer pending job replaces, and
   so cancels, the older pending one. The running job is never cancelled. If three emulator jobs start together, the middle
   one is cancelled ("Canceling since a higher priority waiting request ... exists") and has to be re-run.
+- **Bounded Gradle memory on VM132 (manager order, 2026-12-15).** `homelab-linux-1-d` was OOM-killed when four parallel
+  Gradle and emulator jobs used 15.6 GB of 16 GB. VM132 now has 8 GB of swap and will grow to 22 GB after a restart. Homelab
+  restarts it when all four runners are idle, so a Linux job can be interrupted around then: re-run that job, it is not a
+  failure. Every Android Gradle job sets `GRADLE_OPTS` in the workflow. These are android-core.yml and android-native.yml at
+  workflow level, and bdd.yml `android` at job level:
+  `"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"`, `-Dorg.gradle.workers.max=2`, and
+  `kotlin.daemon.jvmargs=-Xmx1g` (both as `-Dorg.gradle.project.` and as a plain `-D`).
+  - These are system properties, so they beat `apps/android-native/gradle.properties` (`-Xmx3g`). That file is untouched,
+    so local builds are unchanged.
+  - The Gradle start scripts (gradlew and setup-gradle's `gradle`) split `GRADLE_OPTS` with xargs, which keeps the quoted
+    jvmargs together.
+  - Every Gradle call uses `--no-daemon`: the workflows, `crates/nv-core/test-kotlin-jvm.sh`,
+    `apps/android-native/scripts/run-ui-tests.sh` and `bdd-android.sh`. No Gradle daemon outlives a job.
+  - There is deliberately no `gradle --stop` step. The runners share one `$HOME`, and so one Gradle user home, so that
+    command would stop other jobs' daemons.
+  - A new Gradle job on these runners needs the same `GRADLE_OPTS` and `--no-daemon`.
 - **No sudo, no system installs.** Xcode is chosen through `DEVELOPER_DIR` (`scripts/ci/apple-xcode.sh`, `NV_XCODE_VERSION:
   '26.3'`). Rust is per user through rustup and never changes the default toolchain (`scripts/ci/apple-rust.sh` on the Mac,
   `scripts/ci/self-hosted-env.sh` on Windows). `dtolnay/rust-toolchain` is used only on the Linux runner.

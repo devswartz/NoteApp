@@ -32,6 +32,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
+  # Bounded Gradle memory on the shared Linux host (VM132: 4 runners, 16 GB; homelab-linux-1-d was OOM-killed on 2026-12-15).
+  # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
+  # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
+  GRADLE_OPTS: >-
+    "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+    -Dorg.gradle.workers.max=2
+    -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx1g
+    -Dkotlin.daemon.jvmargs=-Xmx1g
   # The same toolchain as rust.yml.
   RUST_TOOLCHAIN: '1.99.1'
   GRADLE_VERSION: '8.10.2'
