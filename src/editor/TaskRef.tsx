@@ -32,6 +32,7 @@ import { canRestoreDeletedFromPage, restoreDeletedFromPage } from '../store/task
 import { deleteTask, newTaskId, toggleTask, ui, updateTask, useStore, createTask, toast as toastLocal } from '../store.ts';
 import { useAnyTask } from '../components/sharing/sharedPages.ts';
 import { AssigneeChip, DueChip, PRIORITY_COLORS, PriorityMenu, TaskCheckbox } from '../components/TaskControls.tsx';
+import { TaskLineTags } from '../components/Labels.tsx';
 import { Dropdown, MenuItem, MOD, SHIFT, keyLabel } from '../components/ui.tsx';
 import { useIsCut, readClipboardEvent, cutTasks, copyTasks, copyTaskLinks, pasteTasks } from '../store/taskClipboard.ts';
 import { detachTasks, promoteTasks } from '../store/taskPlacement.ts';
@@ -772,6 +773,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           <DueChip task={task} readOnly={!editable} onChange={(dueDate) => void updateTask(id, { dueDate })} />
           <span className="task-ref-wide">
             <AssigneeChip task={task} readOnly={!editable} onChange={(assigneeId) => void updateTask(id, { assigneeId })} />
+          </span>
+          <span className="task-ref-wide">
+            <TaskLineTags task={task} editable={editable} />
           </span>
           {editable && (
             <button

@@ -482,3 +482,8 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
   /* Phones switch list and calendar from the top bar. */
   .view-title-row .pres-toggle { display: none; }
 }
+
+/* Tags on a task line on a page: small chips after the due date and assignee (docs/design/task-tags-on-pages.md) */
+.task-ref-meta .task-line-tags { flex: none; max-width: 260px; user-select: none; }
+.task-ref-meta .chip.tag-chip { height: 18px; line-height: 18px; padding: 0 6px; border-radius: 9px; font-weight: 500; max-width: 90px; }
+.task-ref-meta .chip.tag-chip.tag-more { color: var(--text-muted); background: var(--surface-2, color-mix(in srgb, var(--text-muted) 14%, transparent)); }

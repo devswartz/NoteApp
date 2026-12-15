@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- Pages: a task line (and a subtask line) now shows the task's tags after its due date and assignee: up to three, then +N with every name in its tooltip. Clicking them opens the tag picker, as in the Tasks view.
+
 ## v1.5.97
 ### Fixed
 - Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).
