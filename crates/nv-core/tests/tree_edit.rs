@@ -611,3 +611,81 @@ fn position_and_drop_index_follow_the_web() {
     );
     assert_eq!(drop_index(vec![], "a".into(), true), 0);
 }
+
+#[test]
+fn moving_a_notebook_to_another_workspace_dry_run_then_both_trees_follow() {
+    let (s, dir) = (Script::default(), TempDir::new());
+    let core = core_with(&s, &dir, vec![page("p1", "s1", 1.0, false)], vec![]);
+    let answer = |dry: bool| {
+        json!({ "ok": true, "dryRun": dry, "workspaceId": "w2",
+                "removedAccess": [{ "id": "u2", "name": "Bo" }],
+                "removedGrants": [{ "kind": "user", "id": "u2", "name": "Bo" }, { "kind": "team", "id": "t1", "name": "Design" }],
+                "unassigned": [{ "taskId": "k1", "title": "", "userId": "u2", "name": "Bo" }],
+                "droppedTags": ["Later"], "teamsRemoved": 2, "sharedWithWorkspace": true, "movedTasks": 3 })
+    };
+
+    // Dry run: one request, nothing fetched.
+    s.reply(200, answer(true));
+    let plan = core
+        .move_notebook_to_workspace("n1".into(), "w2".into(), true)
+        .unwrap();
+    assert_eq!(
+        s.take(),
+        [format!("POST {SERVER}/notebooks/n1/move-workspace")]
+    );
+    assert_eq!(
+        s.last_body(),
+        json!({ "workspaceId": "w2", "dryRun": true })
+    );
+    assert!(plan.dry_run);
+    assert_eq!(plan.removed_access, ["Bo"]);
+    assert_eq!(plan.teams_removed_from_sharing, ["Design"]);
+    assert_eq!(plan.unassigned[0].name, "Bo");
+    assert_eq!(plan.unassigned[0].title, "");
+    assert_eq!(plan.dropped_tags, ["Later"]);
+    assert_eq!((plan.task_teams_removed, plan.moved_tasks), (2, 3));
+    assert!(plan.shared_with_workspace);
+
+    // The move: then the old workspace's tree and the new one's.
+    s.reply(200, answer(false));
+    s.reply(
+        200,
+        json!({ "notebooks": [], "sections": [], "pages": [], "trashedPages": [] }),
+    );
+    let mut nb = notebook("n1", 1.0);
+    nb["workspaceId"] = json!("w2");
+    s.reply(
+        200,
+        json!({ "notebooks": [nb], "sections": [section("s1", None, 1.0)],
+                "pages": [page("p1", "s1", 1.0, false)], "trashedPages": [] }),
+    );
+    let done = core
+        .move_notebook_to_workspace("n1".into(), "w2".into(), false)
+        .unwrap();
+    assert!(!done.dry_run);
+    assert_eq!(
+        s.take(),
+        [
+            format!("POST {SERVER}/notebooks/n1/move-workspace"),
+            format!("GET {SERVER}/workspaces/w1/tree"),
+            format!("GET {SERVER}/workspaces/w2/tree"),
+        ]
+    );
+    assert!(core.cached_tree("w1".into()).unwrap().notebooks.is_empty());
+    assert_eq!(core.cached_tree("w2".into()).unwrap().notebooks[0].id, "n1");
+}
+
+#[test]
+fn moving_a_notebook_on_an_older_server_is_a_bare_404() {
+    let (s, dir) = (Script::default(), TempDir::new());
+    let core = core_with(&s, &dir, vec![], vec![]);
+    s.reply(404, json!({ "error": "Not found" }));
+    match core.move_notebook_to_workspace("n1".into(), "w2".into(), true) {
+        Err(CoreError::Server {
+            status: 404,
+            code: None,
+            ..
+        }) => {}
+        other => panic!("expected a bare 404, got {other:?}"),
+    }
+}

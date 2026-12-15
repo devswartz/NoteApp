@@ -22,6 +22,8 @@ enum LockMode: Equatable {
 enum ShellSheet: Equatable {
     case sharePage(String)
     case shareNotebook(String)
+    /// "Move to workspace…" on a notebook (`MoveNotebookWorkspace.swift`).
+    case moveNotebookWorkspace(String)
     case history(String)
     case trash
     case lockReset

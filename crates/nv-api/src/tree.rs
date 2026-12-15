@@ -74,6 +74,26 @@ impl Client {
             .ok_or_else(|| ApiError::Decode("no position".into()))
     }
 
+    /// Move a notebook to another workspace (POST /notebooks/:id/move-workspace; manage on the
+    /// notebook, member or above in the target). Its sections, pages, tasks, files and comments
+    /// go with it. `dry_run`: nothing changes, the answer says what the move would do. A server
+    /// from before this route answers 404 with no code.
+    pub fn move_notebook_to_workspace(
+        &self,
+        notebook_id: &str,
+        workspace_id: &str,
+        dry_run: bool,
+    ) -> Result<NotebookWorkspaceMove, ApiError> {
+        self.call(
+            "POST",
+            &format!(
+                "/notebooks/{}/move-workspace",
+                encode_component(notebook_id)
+            ),
+            Some(&json!({ "workspaceId": workspace_id, "dryRun": dry_run })),
+        )
+    }
+
     /// Delete a notebook (DELETE /notebooks/:id): to the Trash, with its sections and pages.
     pub fn delete_notebook(&self, notebook_id: &str) -> Result<Trashed, ApiError> {
         self.call(

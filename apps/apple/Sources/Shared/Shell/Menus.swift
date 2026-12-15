@@ -538,6 +538,10 @@ struct MenuLayer: View {
             if manages {
                 MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
                 MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
+                // Another workspace you can add notebooks to (the web's notesRows.tsx `canMoveWorkspace`).
+                if let nb, !moveNotebookTargets(session.workspaces, from: session.workspaceOf(notebook: nb.id)).isEmpty {
+                    MenuItem(palette: p, title: L10n.moveNotebookMenu, icon: "folder-input") { shell.openSheet(.moveNotebookWorkspace(nb.id), session, L10n.moveNotebookMenu) }
+                }
             }
             if let nb { FollowMenuRow(palette: p, notebookId: nb.id) }
             MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }

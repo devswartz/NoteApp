@@ -147,6 +147,41 @@
   <data name="menu_showSidebar" xml:space="preserve"><value>Show Sidebar</value></data>
   <data name="menu_team" xml:space="preserve"><value>Team</value></data>
   <data name="menu_toggleRibbon" xml:space="preserve"><value>Toggle Ribbon</value></data>
+  <data name="moveNotebook_andMore" xml:space="preserve"><value>, and {0} more</value></data>
+  <data name="moveNotebook_back" xml:space="preserve"><value>Back</value></data>
+  <data name="moveNotebook_confirm" xml:space="preserve"><value>Move notebook</value></data>
+  <data name="moveNotebook_confirmTitle" xml:space="preserve"><value>Move “{0}” to {1}?</value></data>
+  <data name="moveNotebook_filter" xml:space="preserve"><value>Filter…</value></data>
+  <data name="moveNotebook_filterLabel" xml:space="preserve"><value>Filter workspaces</value></data>
+  <data name="moveNotebook_listLabel" xml:space="preserve"><value>Workspaces</value></data>
+  <data name="moveNotebook_losingAccess" xml:space="preserve"><value>Losing access:</value></data>
+  <data name="moveNotebook_menu" xml:space="preserve"><value>Move to workspace…</value></data>
+  <data name="moveNotebook_moveTo" xml:space="preserve"><value>Move to</value></data>
+  <data name="moveNotebook_moved" xml:space="preserve"><value>Moved “{0}” to {1}</value></data>
+  <data name="moveNotebook_movedLost" xml:space="preserve"><value>Moved “{0}” to {1}; {2} people no longer have access</value></data>
+  <data name="moveNotebook_movedLostOne" xml:space="preserve"><value>Moved “{0}” to {1}; 1 person no longer has access</value></data>
+  <data name="moveNotebook_noEffects" xml:space="preserve"><value>Everyone who can open it now still can.</value></data>
+  <data name="moveNotebook_noMatch" xml:space="preserve"><value>No workspace matches.</value></data>
+  <data name="moveNotebook_noTargets" xml:space="preserve"><value>You have no other workspace where you can add notebooks.</value></data>
+  <data name="moveNotebook_notIn" xml:space="preserve"><value>{0} aren’t in {1}.</value></data>
+  <data name="moveNotebook_notInOne" xml:space="preserve"><value>{0} isn’t in {1}.</value></data>
+  <data name="moveNotebook_nowIn" xml:space="preserve"><value>Now in</value></data>
+  <data name="moveNotebook_oldServer" xml:space="preserve"><value>This server can’t move notebooks between workspaces yet.</value></data>
+  <data name="moveNotebook_oldWorkspace" xml:space="preserve"><value>the old workspace</value></data>
+  <data name="moveNotebook_sharedWithWorkspace" xml:space="preserve"><value>It’s shared with the whole workspace: everyone in {0} will be able to open it.</value></data>
+  <data name="moveNotebook_tagsRemoved" xml:space="preserve"><value>Tags removed from tasks</value></data>
+  <data name="moveNotebook_tagsRemovedWhy" xml:space="preserve"><value>({0} has no tag of that name): {1}</value></data>
+  <data name="moveNotebook_taskTeam" xml:space="preserve"><value>{0} tasks lose their team.</value></data>
+  <data name="moveNotebook_taskTeamOne" xml:space="preserve"><value>1 task loses its team.</value></data>
+  <data name="moveNotebook_teamsRemoved" xml:space="preserve"><value>Team access removed:</value></data>
+  <data name="moveNotebook_teamsStay" xml:space="preserve"><value>{0} (teams stay in {1}).</value></data>
+  <data name="moveNotebook_title" xml:space="preserve"><value>Move “{0}” to workspace…</value></data>
+  <data name="moveNotebook_unassigned" xml:space="preserve"><value>{0} tasks unassigned:</value></data>
+  <data name="moveNotebook_unassignedOne" xml:space="preserve"><value>1 task unassigned:</value></data>
+  <data name="moveNotebook_untitled" xml:space="preserve"><value>Untitled</value></data>
+  <data name="moveNotebook_whatMoves" xml:space="preserve"><value>All its sections, pages and attachments move with it.</value></data>
+  <data name="moveNotebook_whatMovesOne" xml:space="preserve"><value>All its sections, pages, attachments and its task move with it.</value></data>
+  <data name="moveNotebook_whatMovesTasks" xml:space="preserve"><value>All its sections, pages, attachments and its {0} tasks move with it.</value></data>
   <data name="opening_default" xml:space="preserve"><value>(default)</value></data>
   <data name="opening_description" xml:space="preserve"><value>Where notebooks open on this device.</value></data>
   <data name="opening_deviceNote" xml:space="preserve"><value>Kept on this device.</value></data>
