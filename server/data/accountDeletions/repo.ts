@@ -20,6 +20,8 @@ export interface DeletionRow {
   received_at: string;
   erased_at: string | null;
   confirmed_at: string | null;
+  /** Migration 045: JSON array of org ids to look at (former_member_ids keys, personal orgs found before erasing). */
+  org_ids: string | null;
 }
 
 /** Record a task (idempotent on the deletion id). True when it is new. */
@@ -35,6 +37,31 @@ export async function insertDeletion(
     [t.id, t.sub, t.deletedAt, t.eraseBy, t.source, ts],
   );
   return n > 0;
+}
+
+/** The task's stored org ids (JSON array text; anything else reads as none). */
+export function orgIdsOf(row: Pick<DeletionRow, 'org_ids'> | undefined): string[] {
+  if (!row?.org_ids) return [];
+  try {
+    const v = JSON.parse(row.org_ids) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Add org ids to an open task (the event's former_member_ids keys, or the personal orgs found before erasing). Only
+ * while the task is open: once erased, nothing more is erased. Returns the stored list.
+ */
+export async function addOrgIds(exec: Db, id: string, orgIds: string[]): Promise<string[]> {
+  const row = await first<Pick<DeletionRow, 'org_ids' | 'status'>>(exec, 'SELECT org_ids, status FROM core_account_deletions WHERE deletion_id = ?', [id]);
+  if (!row) return [];
+  const have = orgIdsOf(row);
+  if (row.status !== 'open') return have;
+  const next = [...new Set([...have, ...orgIds])].sort();
+  if (next.length !== have.length) await run(exec, "UPDATE core_account_deletions SET org_ids = ? WHERE deletion_id = ? AND status = 'open'", [JSON.stringify(next), id]);
+  return next;
 }
 
 export const deletion = (exec: Db, id: string) => first<DeletionRow>(exec, 'SELECT * FROM core_account_deletions WHERE deletion_id = ?', [id]);
@@ -81,9 +108,10 @@ export const finishDeletion = (exec: Db, id: string, status: 'confirmed' | 'clos
   run(
     exec,
     `UPDATE core_account_deletions SET status = ?, confirmed_at = CASE WHEN ? = 'confirmed' THEN ? ELSE confirmed_at END,
-       sub = CASE WHEN ? = 'failed' THEN sub ELSE NULL END, next_attempt_at = NULL, last_error = ?
+       sub = CASE WHEN ? = 'failed' THEN sub ELSE NULL END, org_ids = CASE WHEN ? = 'failed' THEN org_ids ELSE NULL END,
+       next_attempt_at = NULL, last_error = ?
      WHERE deletion_id = ?`,
-    [status, status, ts, status, error, id],
+    [status, status, ts, status, status, error, id],
   );
 
 /** Try again at `next` (status unchanged). */
@@ -98,17 +126,32 @@ export const deletionCounts = (exec: Db) => all<{ status: string; n: number }>(e
 export const usersForSub = (exec: Db, sub: string) =>
   column<string>(exec, "SELECT id FROM users WHERE (external_sub = ? OR id = ?) AND id <> 'deleted-user'", [sub, sub]);
 
-/** Personal-org workspaces the sub is (or was) the member of, from the org map and the membership mirror. */
-export const personalOrgsOf = (exec: Db, sub: string, userIds: string[]) =>
-  all<{ org_id: string; workspace_id: string }>(
+/**
+ * Personal-org workspaces of the sub (contract §5.3: the only workspaces erased on account.deleted), whatever the
+ * org's status: from the membership mirror, the account's memberships, the workspaces the account created, and
+ * `orgIds` (the event's former_member_ids keys and the orgs recorded on the task). The core closes the personal org and
+ * ends the membership before account.deleted arrives, so a closed, member-less personal workspace is found through the
+ * last two. Team orgs (kind team) are never returned.
+ */
+export const personalOrgsOf = (exec: Db, sub: string, userIds: string[], orgIds: string[] = []) => {
+  const u = userIds.map(() => '?').join(',');
+  const o = orgIds.map(() => '?').join(',');
+  return all<{ org_id: string; workspace_id: string }>(
     exec,
     `SELECT DISTINCT o.org_id, o.workspace_id FROM org_workspaces o
      WHERE o.kind = 'personal' AND (
        o.org_id IN (SELECT org_id FROM core_memberships WHERE sub = ?)
-       ${userIds.length ? `OR o.workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id IN (${userIds.map(() => '?').join(',')}))` : ''}
-     )`,
-    [sub, ...userIds],
+       ${userIds.length ? `OR o.workspace_id IN (SELECT workspace_id FROM workspace_members WHERE user_id IN (${u}))` : ''}
+       ${userIds.length ? `OR o.workspace_id IN (SELECT id FROM workspaces WHERE created_by IN (${u}))` : ''}
+       ${orgIds.length ? `OR o.org_id IN (${o})` : ''}
+     ) ORDER BY o.org_id`,
+    [sub, ...userIds, ...userIds, ...orgIds],
   );
+};
+
+/** The org map row of a personal org (still there: its workspace was not deleted yet). */
+export const personalWorkspaceOf = (exec: Db, orgId: string) =>
+  first<{ org_id: string; workspace_id: string }>(exec, "SELECT org_id, workspace_id FROM org_workspaces WHERE org_id = ? AND kind = 'personal'", [orgId]);
 
 /** Another account still uses the workspace (then it is not the erased user's alone and is never deleted here). */
 export const otherMemberIn = async (exec: Db, workspaceId: string, userIds: string[]) =>

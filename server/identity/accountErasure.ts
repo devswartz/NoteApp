@@ -15,15 +15,22 @@
 //      409 → closed (terminal: the core no longer holds it open); 404 → failed (not ours; alert). Anything else
 //      (network, 5xx, 429, 401, 403) is retried with backoff (1, 2, 4 … 60 min) until a terminal answer; past erase_by
 //      the alert core_deletion_overdue is raised on every attempt.
-// No sub → former-member mapping is kept (data.former_member_ids is never stored): content the account wrote in
-// workspaces that stay is attributed to the "Deleted user" stand-in, as for any deleted account.
+// No sub → former-member mapping is kept (only the keys of data.former_member_ids, the org ids, are stored on the task
+// until it is confirmed): content the account wrote in workspaces that stay is attributed to the "Deleted user"
+// stand-in, as for any deleted account.
+//
+// Personal orgs (contract §5.3): the account's personal-org workspace is erased whether account.deleted arrives before
+// or after the core's org.closed / membership.removed for it (the core sends those first, so usually the account has
+// no membership left and the org is closed). It is found by the event's former_member_ids keys, the membership
+// mirror, the account's memberships and the workspaces the account created; the org ids found are recorded on the task
+// before anything is erased, so a resumed run finds them again. Team-org workspaces are never erased here.
 //
 // CORE_ACCOUNT_ERASURE=off holds every task open (received and polled tasks are still recorded) until it is unset.
 import { now } from '../db.ts';
 import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/accountDeletions/repo.ts';
 import { inTx } from '../platform/db/index.ts';
-import { deleteAccountWith } from '../accounts.ts';
+import { deleteAccountWith, eraseWorkspacesAfterCommit, eraseWorkspacesIn, type WorkspaceErasure } from '../accounts.ts';
 import { userHash } from '../metrics/activity.ts';
 import { log } from '../log.ts';
 import { oidcSettings } from './config.ts';
@@ -42,21 +49,31 @@ export interface DeletionNotice {
   sub: string;
   deletedAt?: unknown;
   eraseBy?: unknown;
+  /** The keys of data.former_member_ids (org ids); the former-member ids themselves are dropped. */
+  orgIds?: string[];
+}
+
+/** The org ids of a former_member_ids object (keys only; at most 500, well-formed only). */
+export function formerMemberOrgIds(v: unknown): string[] {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return [];
+  return Object.keys(v as Record<string, unknown>).filter((k) => ID_RE.test(k)).slice(0, 500);
 }
 
 const iso = (v: unknown) => (typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : null);
 
 /** Validate a webhook's / list entry's ids. Null when unusable. */
-export function deletionNotice(id: unknown, sub: unknown, deletedAt?: unknown, eraseBy?: unknown): DeletionNotice | null {
+export function deletionNotice(id: unknown, sub: unknown, deletedAt?: unknown, eraseBy?: unknown, formerMemberIds?: unknown): DeletionNotice | null {
   if (typeof id !== 'string' || !ID_RE.test(id) || typeof sub !== 'string' || !ID_RE.test(sub) || sub === 'deleted-user') return null;
-  return { id, sub, deletedAt, eraseBy };
+  return { id, sub, deletedAt, eraseBy, orgIds: formerMemberOrgIds(formerMemberIds) };
 }
 
 /** Record a task (webhook or poll). 'queued' when new, else 'duplicate'. Starts the runner. */
 export async function recordDeletion(n: DeletionNotice, source: 'webhook' | 'poll'): Promise<'queued' | 'duplicate'> {
-  const isNew = await withSystemScope(SCOPE, (db) =>
-    repo.insertDeletion(db, { id: n.id, sub: n.sub, deletedAt: iso(n.deletedAt), eraseBy: iso(n.eraseBy), source }, now()),
-  );
+  const isNew = await withSystemScope(SCOPE, async (db) => {
+    const fresh = await repo.insertDeletion(db, { id: n.id, sub: n.sub, deletedAt: iso(n.deletedAt), eraseBy: iso(n.eraseBy), source }, now());
+    if (n.orgIds?.length) await repo.addOrgIds(db, n.id, n.orgIds);
+    return fresh;
+  });
   if (isNew) log.info('core account deletion received', { deletionId: n.id, source });
   kick();
   return isNew ? 'queued' : 'duplicate';
@@ -131,17 +148,37 @@ const COUNT_KEYS = ['accounts_deleted', 'workspaces_deleted', 'notebooks_deleted
 export async function eraseTask(r: repo.DeletionRow): Promise<void> {
   const sub = r.sub;
   if (!sub) throw new Error('task has no sub');
+  const afterCommit: WorkspaceErasure[] = [];
   await withSystemScope(SCOPE, async (db) => {
     const userIds = await repo.usersForSub(db, sub);
-    // Personal orgs whose workspace is the account's alone: their org caches and inbox rows go with it. A personal
-    // org someone else still uses (should not happen) keeps its caches; only the sub's own rows go.
+    // The account's personal orgs (contract §5.3), open or already closed by the core, with or without a membership
+    // left. Recorded on the task first (committed on its own): once the account is deleted, the workspaces it created
+    // no longer say so, and a resumed run must still find them.
+    const found = await repo.personalOrgsOf(db, sub, userIds, repo.orgIdsOf(r));
+    const known = await repo.addOrgIds(db, r.deletion_id, found.map((o) => o.org_id));
+    // Personal orgs whose workspace is the account's alone: the workspace, its org caches and inbox rows go. A personal
+    // org someone else still uses (should not happen) stays with its caches; only the sub's own rows go.
     const orgs: string[] = [];
-    for (const o of await repo.personalOrgsOf(db, sub, userIds)) if (!(await repo.otherMemberIn(db, o.workspace_id, userIds))) orgs.push(o.org_id);
+    for (const o of await repo.personalOrgsOf(db, sub, userIds, known)) if (!(await repo.otherMemberIn(db, o.workspace_id, userIds))) orgs.push(o.org_id);
     const counts: Record<(typeof COUNT_KEYS)[number], number> = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])) as never;
     const finish = async (tx: typeof db) => {
+      // Personal-org workspaces deleteAccount did not reach (no membership left: the core closed the org and ended the
+      // membership before account.deleted). Same transaction as the task's erased mark.
+      const left: string[] = [];
+      for (const org of orgs) {
+        const m = await repo.personalWorkspaceOf(tx, org);
+        if (m && !(await repo.otherMemberIn(tx, m.workspace_id, userIds))) left.push(m.workspace_id);
+      }
+      const e = await eraseWorkspacesIn(tx, left);
+      afterCommit.push(e);
+      counts.workspaces_deleted += e.counts.workspaces_deleted;
+      counts.notebooks_deleted += e.counts.notebooks_deleted;
+      counts.pages_deleted += e.counts.pages_deleted;
+      counts.tasks_deleted += e.counts.tasks_deleted;
+      counts.files_deleted += e.counts.files_deleted;
       const purged = await repo.purgeSub(tx, sub, userIds, orgs);
       counts.core_records_deleted += Object.values(purged).reduce((a, b) => a + b, 0);
-      const held = counts.accounts_deleted > 0 || counts.core_records_deleted > 0;
+      const held = counts.accounts_deleted > 0 || counts.core_records_deleted > 0 || counts.workspaces_deleted > 0;
       await repo.markErased(tx, r.deletion_id, held ? 'erased' : 'no_data', held ? counts : null, now());
     };
     for (let i = 0; i < userIds.length; i++) {
@@ -174,6 +211,7 @@ export async function eraseTask(r: repo.DeletionRow): Promise<void> {
     }
     if (!userIds.length) await inTx(db, (tx) => finish(tx));
   });
+  for (const e of afterCommit) eraseWorkspacesAfterCommit(e);
   log.info('core account erased', { deletionId: r.deletion_id });
 }
 
@@ -259,10 +297,12 @@ export function pollDeletions(maxPages = 20): Promise<number> {
         const list = Array.isArray(body.deletions) ? body.deletions : [];
         for (const d of list as Array<Record<string, unknown>>) {
           if (d?.status !== undefined && d.status !== 'open') continue;
-          const n = deletionNotice(d?.id, d?.sub, d?.deleted_at, d?.erase_by);
+          const n = deletionNotice(d?.id, d?.sub, d?.deleted_at, d?.erase_by, d?.former_member_ids);
           if (!n) continue;
           const reopened = await withSystemScope(SCOPE, async (db) => {
-            if (await repo.insertDeletion(db, { id: n.id, sub: n.sub, deletedAt: iso(n.deletedAt), eraseBy: iso(n.eraseBy), source: 'poll' }, now())) return true;
+            const fresh = await repo.insertDeletion(db, { id: n.id, sub: n.sub, deletedAt: iso(n.deletedAt), eraseBy: iso(n.eraseBy), source: 'poll' }, now());
+            if (n.orgIds?.length) await repo.addOrgIds(db, n.id, n.orgIds);
+            if (fresh) return true;
             // Held as confirmed/closed here but still open at the core: our confirm's answer was lost. Send it again.
             return repo.reopenForConfirm(db, n.id, n.sub, now());
           });

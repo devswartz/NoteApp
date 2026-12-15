@@ -123,6 +123,20 @@ export async function deleteInvitesOf(exec: Db, userId: string, email: string) {
 /** Single-page invites addressed to `email` (those they sent cascade). */
 export const deletePageInvitesTo = (exec: Db, email: string) => run(exec, 'DELETE FROM page_invites WHERE email = ?', [email]);
 
+/** Which of these workspaces are mapped to a core org of kind personal (the account's personal org). */
+export const personalMappedWorkspaceIds = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
+  workspaceIds.length
+    ? column<string>(exec, `SELECT workspace_id FROM org_workspaces WHERE kind = 'personal' AND workspace_id IN (${marks(workspaceIds.length)})`, workspaceIds)
+    : Promise.resolve([]);
+
+/** Every task in these workspaces (they go with the workspace; counted for the erasure confirm). */
+export const tasksInWorkspaces = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
+  workspaceIds.length ? column<string>(exec, `SELECT id FROM tasks WHERE workspace_id IN (${marks(workspaceIds.length)})`, workspaceIds) : Promise.resolve([]);
+
+/** Every account still in these workspaces. */
+export const membersOfWorkspaces = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
+  workspaceIds.length ? column<string>(exec, `SELECT DISTINCT user_id FROM workspace_members WHERE workspace_id IN (${marks(workspaceIds.length)})`, workspaceIds) : Promise.resolve([]);
+
 /** Which of these workspaces are mapped to a core org (org_workspaces, docs/design/core-org-authority.md). */
 export const mappedWorkspaceIds = (exec: Db, workspaceIds: string[]): Promise<string[]> =>
   workspaceIds.length

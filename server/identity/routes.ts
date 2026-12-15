@@ -406,7 +406,7 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
   // deletion id), answered at once (2xx = received only), erased and confirmed by server/identity/accountErasure.ts.
   if (ev.type === 'account.deleted') {
     const data: Record<string, unknown> = ev.data && typeof ev.data === 'object' ? ev.data : {};
-    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by);
+    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by, data.former_member_ids);
     if (!n) return void res.status(400).json({ error: 'Invalid event: subject or deletion_id' });
     try {
       const r = await recordDeletion(n, 'webhook');

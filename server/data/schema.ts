@@ -235,6 +235,8 @@ export interface CoreAccountDeletionsTable {
   received_at: Iso;
   erased_at: Iso | null;
   confirmed_at: Iso | null;
+  /** Migration 045: JSON array of org ids (former_member_ids keys, personal orgs found); cleared with `sub`. */
+  org_ids: string | null;
 }
 
 export interface WebhookSubscriptionsTable {

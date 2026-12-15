@@ -113,12 +113,65 @@ export interface DeleteAccountOptions {
   /**
    * The core erased the account (`account.deleted`, server/identity/accountErasure.ts): the deletion is final and
    * nobody can be asked first, so the core-first block (coreBlockedWorkspaces) does not apply. Workspaces mapped to a
-   * core org are never handed over locally (the core owns ownership): one someone else still uses stays (the
-   * user's membership goes), one nobody else uses is deleted. Unmapped workspaces follow the local rules.
+   * core org are never handed over locally (the core owns ownership). Contract §5.3: only the account's personal org
+   * (kind personal) is deleted, when nobody else is in it; a team org's workspace always stays (the user's membership
+   * goes), even when they were its only member: the core closes such an org and org.closed starts the retention
+   * clock. Unmapped workspaces follow the local rules.
    */
   coreErasure?: boolean;
   /** Runs last inside the deletion's transaction (the erasure task marks itself erased in the same commit). */
   inTransaction?: (tx: Db) => Promise<void>;
+}
+
+/** What eraseWorkspacesIn removed, and what to clean up after the commit (eraseWorkspacesAfterCommit). */
+export interface WorkspaceErasure {
+  counts: AccountDeletionCounts;
+  filePaths: string[];
+  pageIds: string[];
+  members: string[];
+}
+
+/**
+ * Delete whole workspaces and everything in them, inside the caller's transaction (core erasure of a personal org
+ * whose account no longer has a membership in it: the core closed the org and ended the membership before
+ * account.deleted arrived). Same steps as a doomed workspace in deleteAccount: files' rows, search index and activity
+ * entries first, then the workspace (notebooks, sections, pages, tasks, templates and the org map row cascade).
+ * Call eraseWorkspacesAfterCommit with the result once the transaction has committed.
+ */
+export async function eraseWorkspacesIn(tx: Db, workspaceIds: string[]): Promise<WorkspaceErasure> {
+  const out: WorkspaceErasure = { counts: { workspaces_deleted: 0, notebooks_deleted: 0, pages_deleted: 0, tasks_deleted: 0, files_deleted: 0 }, filePaths: [], pageIds: [], members: [] };
+  if (!workspaceIds.length) return out;
+  out.members = await repo.membersOfWorkspaces(tx, workspaceIds);
+  const nbIds = await repo.notebooksInWorkspaces(tx, workspaceIds);
+  out.pageIds = await repo.pagesInNotebooks(tx, nbIds);
+  const taskIds = await repo.tasksInWorkspaces(tx, workspaceIds);
+  const files = await repo.filesInWorkspaces(tx, workspaceIds);
+  for (const f of files) {
+    out.filePaths.push(path.join(FILES_DIR, f.id + f.ext));
+    await repo.deleteFile(tx, f.id);
+  }
+  for (const id of out.pageIds) await repo.deletePageFts(tx, id);
+  for (const id of nbIds) await repo.deleteNotebookActivity(tx, id);
+  let n = 0;
+  for (const id of workspaceIds) n += await repo.deleteWorkspace(tx, id);
+  out.counts = { workspaces_deleted: n, notebooks_deleted: nbIds.length, pages_deleted: out.pageIds.length, tasks_deleted: taskIds.length, files_deleted: files.length };
+  return out;
+}
+
+/** After eraseWorkspacesIn's transaction committed: legacy file bytes, open pages, access caches, members' lists. */
+export function eraseWorkspacesAfterCommit(e: WorkspaceErasure): void {
+  if (!e.counts.workspaces_deleted) return;
+  for (const p of e.filePaths) {
+    try {
+      fs.unlinkSync(p);
+    } catch {
+      /* already gone */
+    }
+  }
+  void sweepSoon();
+  for (const id of e.pageIds) closeRoom(id);
+  accessChanged();
+  if (e.members.length) publish({ type: 'workspaces' }, { userIds: e.members });
 }
 
 /** deleteAccount on a given handle, with options. False if there is no such user; else what went. */
@@ -147,10 +200,12 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     if (opts.coreErasure) {
       // Mapped workspaces: never a local handover; deleted only when nobody else is in them (DeleteAccountOptions).
       const mapped = new Set(await repo.mappedWorkspaceIds(tx, plan.map((p) => p.id)));
+      const personal = new Set(await repo.personalMappedWorkspaceIds(tx, plan.map((p) => p.id)));
       const next: repo.OwnedPlan[] = [];
       for (const p of plan) {
         if (!mapped.has(p.id) || p.outcome === 'keep') next.push(p);
-        else next.push((await repo.otherMembersOf(tx, [p.id], userId)).length ? { id: p.id, name: p.name, outcome: 'keep' } : { id: p.id, name: p.name, outcome: 'delete' });
+        else if (!personal.has(p.id) || (await repo.otherMembersOf(tx, [p.id], userId)).length) next.push({ id: p.id, name: p.name, outcome: 'keep' });
+        else next.push({ id: p.id, name: p.name, outcome: 'delete' });
       }
       plan = next;
     }
@@ -186,7 +241,9 @@ async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOption
     // Tasks that stay but lose their assignee (the FK nulls it; remember them to tell clients).
     unassigned = (await repo.tasksAssignedTo(tx, userId)).filter((id) => !taskIds.has(id));
     for (const id of taskIds) await repo.deleteTask(tx, id);
-    counts.tasks_deleted = taskIds.size;
+    // Tasks of the workspaces that go (they cascade with the workspace below).
+    const doomedTasks = (await repo.tasksInWorkspaces(tx, doomed)).filter((id) => !taskIds.has(id));
+    counts.tasks_deleted = taskIds.size + doomedTasks.length;
 
     // 3. Files whose bytes must go: in workspaces that are deleted, on deleted pages, copies owned by private templates,
     //    and the user's detached files (no workspace: only the uploader could see them).
