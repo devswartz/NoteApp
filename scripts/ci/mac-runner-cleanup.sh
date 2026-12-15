@@ -9,9 +9,11 @@ rm -rf "$HOME/Library/Developer/Xcode/DerivedData"/* # builds here are always fr
 rm -rf "$HOME/Library/Developer/Xcode/Archives"/*
 rm -rf "$HOME/Library/Developer/CoreSimulator/Caches"/* 2>/dev/null || true
 rm -rf "$HOME/Library/Logs/CoreSimulator"/* 2>/dev/null || true
-# Old workspaces and the runner's own logs/diagnostics (older than 7 days).
-find "$HOME/actions-runner/_diag" -type f -mtime +7 -delete 2>/dev/null || true
-find "$HOME/actions-runner/_work/_temp" -mindepth 1 -maxdepth 1 -mtime +2 -exec rm -rf {} + 2>/dev/null || true
-find "$(cd "$(dirname "$0")/../../.." 2>/dev/null && pwd)" -maxdepth 1 -name 'dd-bdd-*' -exec rm -rf {} + 2>/dev/null || true
+# The runner folder is two levels above its _temp (RUNNER_TEMP); outside a job use the usual place.
+base="$(cd "${RUNNER_TEMP:-$HOME/actions-runner/_work/_temp}/../.." 2>/dev/null && pwd)"
+if [ -n "$base" ]; then
+  find "$base/_diag" -type f -mtime +7 -delete 2>/dev/null || true
+  find "$base"/_work/*/ -maxdepth 1 -name "dd-bdd-*" -exec rm -rf {} + 2>/dev/null || true
+fi
 brew cleanup -s 2>/dev/null || true
 echo "disk after:"; df -h / | tail -1
