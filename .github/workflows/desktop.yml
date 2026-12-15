@@ -63,6 +63,8 @@ permissions:
   contents: write # create the draft release and upload assets
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   # Release tag: the pushed tag, or desktop-<run> for a manual run.
   TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('desktop-{0}', github.run_number) }}
   # App version: the tag (tauri.mjs drops the "v"); manual runs keep package.json's.
@@ -86,16 +88,15 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            # Pinned, like mac-app-store.yml and mobile.yml: on 2026-11-17 macos-latest jobs sat queued with no runner
-            # until cancelled (v1.5.9, twice) while macos-15 jobs ran.
-            os: macos-15
+            # Self-hosted only (private repo, Actions at $0): the Intel Mac runner (buildmac2014-ui), docs/ci/self-hosted-main.md.
+            runner: [self-hosted, macOS, notivelo-mac, xcode-26]
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin
           - name: Windows (x64)
-            os: windows-latest
+            runner: [self-hosted, Windows, X64, notivelo-win]
             rust_targets: ''
             args: ''
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       # Unset secrets arrive as "": apps/desktop/scripts/tauri.mjs drops empty
@@ -105,6 +106,17 @@ jobs:
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY || secrets.TAURI_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
 
       - uses: actions/setup-node@v4
         with:
@@ -145,6 +157,9 @@ jobs:
           fi
           KEYCHAIN="$RUNNER_TEMP/build.keychain"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          # Persistent self-hosted Mac: remember the user's keychain search list; "Apple signing cleanup" puts it back.
+          security list-keychains -d user | tr -d '" ' | grep -v '^$' > "$RUNNER_TEMP/keychains-before.txt"
+          echo "SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
           echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -170,6 +185,17 @@ jobs:
         shell: bash
         run: npm run desktop:build -- ${{ matrix.args }}
 
+      # The temporary keychain, its place in the search list and the notarisation key never outlive the job.
+      - name: Apple signing cleanup
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          if [ -s "$RUNNER_TEMP/keychains-before.txt" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains-before.txt")
+          fi
+          [ -n "${SIGN_KEYCHAIN:-}" ] && security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/keychains-before.txt"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -194,7 +220,7 @@ jobs:
   # Until that merge the tag does not pin the native source: it is rewrite/native's head when the job runs.
   windows-native:
     name: Windows native installer (x64 + arm64)
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 60
     defaults:
       run:
@@ -282,7 +308,8 @@ jobs:
       - name: Install Inno Setup
         shell: pwsh
         run: |
-          choco install innosetup --no-progress -y
+          # Self-hosted notivelo-win: Inno Setup 6 is installed once on the host; choco only when it is missing (needs admin).
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { choco install innosetup --no-progress -y }
           if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { throw 'ISCC.exe not found after choco install' }
 
       # Optional Authenticode signing, as in windows.yml (skipped without secrets; SmartScreen then warns once).
@@ -407,7 +434,7 @@ jobs:
     name: Windows Store package (x64 + arm64)
     # Store releases (release.yml: store=true), manual runs with store=true, and hand-pushed release tags (draft only).
     if: ${{ inputs.store || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 60
     defaults:
       run:
@@ -544,7 +571,7 @@ jobs:
     name: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release) && 'Draft release' || 'latest.json (dry run)' }}
     needs: [build, windows-native]
     if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.native_only && needs.windows-native.result == 'success')) }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
