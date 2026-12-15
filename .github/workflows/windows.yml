@@ -308,6 +308,9 @@ jobs:
       # Silent install, launch, uninstall of the x64 installer on the runner. The install and the uninstall must work (they fail the job);
       # the launch check is advisory (a GUI app on a headless runner can exit early) and never fails the job.
       # Skipped (with a warning) when Notivelo is already installed in the runner user's profile or running: never Devon's own copy.
+      # A marker (%LOCALAPPDATA%\nv-ci\installer-smoke.txt) is written before the install and removed after a clean uninstall; the
+      # finally block always uninstalls what this step installed, and only a copy with that marker counts as a CI leftover (removed
+      # by the next run). Other Notivelo entries in Apps & features (e.g. another build with its own AppId) are listed, never touched.
       - name: Installer smoke test (silent install, launch, silent uninstall)
         shell: powershell
         run: |
@@ -316,39 +319,65 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\Notivelo'
           $log = Join-Path $env:RUNNER_TEMP 'notivelo-setup.log'
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8B4C2E1A-6D3F-4A57-9E0B-5C7D1F2A9B34}_is1'
+          $marker = Join-Path $env:LOCALAPPDATA 'nv-ci\installer-smoke.txt'
+          function Uninstall-CiCopy {
+            if (Test-Path "$dir\unins000.exe") {
+              Get-Process Notivelo -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+              $u = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+              "uninstall exit code: $($u.ExitCode)"
+              Start-Sleep -Seconds 3
+            }
+          }
+          Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object { Get-ItemProperty $_.PSPath } |
+            Where-Object { $_.DisplayName -like 'Notivelo*' } | ForEach-Object { "Apps & features before: $($_.PSChildName) | $($_.DisplayName) $($_.DisplayVersion) | $($_.InstallLocation)" }
+          # CI builds carry version 0.0.1.<run number> (releases never do): such a copy in this folder is a CI leftover too
+          # (run 49576300558 left 0.0.1.497 before the marker existed).
+          $ciVersion = (Test-Path $key) -and ("$((Get-ItemProperty $key).DisplayVersion)" -like '0.0.1.*') -and ("$((Get-ItemProperty $key).InstallLocation)".TrimEnd('\') -eq $dir)
+          if ((Test-Path $key) -and ((Test-Path $marker) -or $ciVersion)) {
+            "removing the copy a previous CI run left behind ($(if (Test-Path $marker) { Get-Content $marker } else { (Get-ItemProperty $key).DisplayVersion }))"
+            Uninstall-CiCopy
+            if ((Test-Path $key) -or (Test-Path "$dir\Notivelo.exe")) { throw 'could not remove the previous CI copy' }
+            Remove-Item $marker -Force -ErrorAction SilentlyContinue
+          }
           if ((Test-Path $key) -or (Test-Path "$dir\Notivelo.exe") -or (Get-Process Notivelo -ErrorAction SilentlyContinue)) {
             Write-Output "::warning::installer smoke test skipped: Notivelo is installed or running for $env:USERNAME on $env:COMPUTERNAME (never touched)"
             exit 0
           }
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
-          "setup exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw 'silent install failed' }
-          if (-not (Test-Path "$dir\Notivelo.exe")) { throw "Notivelo.exe is not in $dir" }
-          if (-not (Test-Path "$dir\unins000.exe")) { throw 'uninstaller missing' }
-          if (-not (Test-Path $key)) { throw 'Apps & features entry (HKCU Uninstall key) missing' }
-          "uninstall entry: " + (Get-ItemProperty $key).DisplayName + ' ' + (Get-ItemProperty $key).DisplayVersion
-          if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Notivelo\Notivelo.lnk'))) { throw 'Start menu shortcut missing' }
-
-          # advisory: launch and see whether it stays up for a few seconds
+          New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null
+          "run $env:GITHUB_RUN_ID attempt $env:GITHUB_RUN_ATTEMPT" | Set-Content -Encoding utf8 $marker
           try {
-            $app = Start-Process "$dir\Notivelo.exe" -PassThru
-            Start-Sleep -Seconds 8
-            if ($app.HasExited) { "launch check: exited early with code $($app.ExitCode) (advisory only)" } else { "launch check: running after 8 s"; Stop-Process -Id $app.Id -Force }
-          } catch { "launch check failed: $_ (advisory only)" }
-          # Only the copy this step installed (the processes started from $dir).
-          Get-Process Notivelo -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+            "setup exit code: $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw 'silent install failed' }
+            if (-not (Test-Path "$dir\Notivelo.exe")) { throw "Notivelo.exe is not in $dir" }
+            if (-not (Test-Path "$dir\unins000.exe")) { throw 'uninstaller missing' }
+            if (-not (Test-Path $key)) { throw 'Apps & features entry (HKCU Uninstall key) missing' }
+            "uninstall entry: " + (Get-ItemProperty $key).DisplayName + ' ' + (Get-ItemProperty $key).DisplayVersion
+            if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Notivelo\Notivelo.lnk'))) { throw 'Start menu shortcut missing' }
 
-          # in-place upgrade: running the same setup again keeps one install, one uninstall entry
-          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "second (upgrade) install failed: $($p.ExitCode)" }
-          $n = (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Notivelo' } | Measure-Object).Count
-          if ($n -ne 1) { throw "expected one Notivelo uninstall entry after upgrade, found $n" }
+            # advisory: launch and see whether it stays up for a few seconds
+            try {
+              $app = Start-Process "$dir\Notivelo.exe" -PassThru
+              Start-Sleep -Seconds 8
+              if ($app.HasExited) { "launch check: exited early with code $($app.ExitCode) (advisory only)" } else { "launch check: running after 8 s"; Stop-Process -Id $app.Id -Force }
+            } catch { "launch check failed: $_ (advisory only)" }
+            # Only the copy this step installed (the processes started from $dir).
+            Get-Process Notivelo -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 
-          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          "uninstall exit code: $($p.ExitCode)"
-          Start-Sleep -Seconds 3
+            # in-place upgrade: running the same setup again keeps one install, one uninstall entry (entries for this install folder;
+            # another Notivelo build elsewhere in the profile has its own entry and does not count)
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "second (upgrade) install failed: $($p.ExitCode)" }
+            $mine = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object { Get-ItemProperty $_.PSPath } |
+              Where-Object { $_.InstallLocation -and ($_.InstallLocation.TrimEnd('\') -eq $dir) })
+            $mine | ForEach-Object { "entry for ${dir}: $($_.PSChildName) $($_.DisplayVersion)" }
+            if ($mine.Count -ne 1) { throw "expected one uninstall entry for $dir after upgrade, found $($mine.Count)" }
+          } finally {
+            Uninstall-CiCopy
+          }
           if (Test-Path "$dir\Notivelo.exe") { throw 'Notivelo.exe still present after uninstall' }
           if (Test-Path $key) { throw 'uninstall entry still present' }
+          Remove-Item $marker -Force
           'installer smoke test passed'
 
       - uses: actions/upload-artifact@v4
