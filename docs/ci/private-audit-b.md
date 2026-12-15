@@ -9,7 +9,7 @@ gh scopes lacked `read:packages` and `user`: package settings and the Pages/bill
 |---|------|---------|-----------------|
 | 1 | GitHub Pages | OK | No Pages site on NoteApp or on any other devswartz repo checked (404) |
 | 2 | Webhooks | OK | `hooks` = `[]` |
-| 3 | Rulesets / branch protection | BREAKS (soft) | One active ruleset "Main Protection"; stops being enforced on private Free |
+| 3 | Rulesets / branch protection | BREAKS (soft, ACCEPTED 2026-12-15) | One active ruleset "Main Protection"; stops being enforced on private Free |
 | 4 | Deploy keys | OK | `keys` = `[]` (nothing to break) |
 | 5 | Collaborators / invites | OK | Only devswartz (admin); no invitations |
 | 6 | Forks | OK | 0 forks |
@@ -43,6 +43,7 @@ Docs: "Any published GitHub Pages site will be automatically unpublished" (on Fr
 `gh api .../hooks` -> `[]`. No consumers; visibility irrelevant. (Homelab deploy is a timer pulling GHCR every 5 min, not a webhook.)
 
 ## 3. Rulesets / branch protection: BREAKS (soft), nothing to fix but know it
+- **ACCEPTED by Devon 2026-12-15: main loses ruleset enforcement on private Free; no GitHub Pro.**
 - `rulesets`: one, id 26696134 "Main Protection", target branch, enforcement `active`, include `~DEFAULT_BRANCH` (main), no bypass actors. Rules: `deletion`, `non_fast_forward`, `required_status_checks` with contexts `check`, `docker`, `e2e`, each `integration_id: 15368` (= GitHub Actions app), `strict: false`, `do_not_enforce_on_create: false`.
 - `branches/main/protection` and `branches/rewrite/native/protection` -> 404 "Branch not protected" (classic protection not used). rewrite/native has no ruleset (conditions only match the default branch).
 - Tie to Actions: the three required checks are produced by GitHub-Actions-app jobs in `ci.yml` (`check`, `docker`, `e2e` job names). They still run when private (self-hosted runners are free), so checks stay green/red, but...
