@@ -2,7 +2,7 @@
 // back) or real. Produces a receipt with NO emails: per call the kind, workspace id, sub or invitation key, status,
 // result and refusal code; plus totals (conflicts, unknown_account, per-kind counts).
 import type { CoreClient } from './core-client.ts';
-import { type OpKind, type Plan, PlanError, unresolvedAmbiguous } from './plan.ts';
+import { filterPlan, type OpKind, type Plan, PlanError, unresolvedAmbiguous, type WorkspaceFilter } from './plan.ts';
 
 export const RECEIPT_FORMAT = 'notivelo-core-import-receipt/1';
 
@@ -46,6 +46,8 @@ export interface Receipt {
   core_api: string;
   started_at: string;
   finished_at: string;
+  /** `--only` / `--exclude` were given: the workspaces this run covered and the ones it left out (absent: all). */
+  filter?: { included: string[]; filtered_out: string[] } | null;
   aborted: string | null;
   rows: ReceiptRow[];
   totals: ReceiptTotals;
@@ -68,12 +70,15 @@ export function totalsOf(rows: ReceiptRow[]): ReceiptTotals {
 }
 
 /** A receipt the real run may follow: a dry run of this very plan with 0 conflicts, 0 unknown_account, 0 errors. */
-export function checkDryRunReceipt(plan: Plan, r: Receipt, onConflict: 'keep_higher' | null = null): void {
+export function checkDryRunReceipt(plan: Plan, r: Receipt, onConflict: 'keep_higher' | null = null, included: string[] | null = null): void {
   if (r?.format !== RECEIPT_FORMAT) throw new PlanError('--dry-run-receipt is not a receipt file');
   if (r.mode !== 'dry_run') throw new PlanError('--dry-run-receipt is not from a dry run');
   if (r.plan_sha256 !== plan.plan_sha256) throw new PlanError('--dry-run-receipt is for another plan (export changed): dry-run this plan first');
   if ((r.on_conflict ?? null) !== onConflict)
     throw new PlanError(`--dry-run-receipt was made ${r.on_conflict ? 'with' : 'without'} --on-conflict keep_higher: dry-run again with the same option as the real run`);
+  const had = r.filter?.included ?? null;
+  if (JSON.stringify(had) !== JSON.stringify(included))
+    throw new PlanError(`--dry-run-receipt covered ${had ? `only ${had.length} workspace(s)` : 'all workspaces'} but this run covers ${included ? `only ${included.length}` : 'all'}: dry-run again with the same --only/--exclude as the real run`);
   if (r.aborted) throw new PlanError(`the dry run was aborted (${r.aborted})`);
   const t = r.totals;
   if (t.conflicts || t.unknown_account || t.errors)
@@ -81,10 +86,12 @@ export function checkDryRunReceipt(plan: Plan, r: Receipt, onConflict: 'keep_hig
 }
 
 export async function runPlan(
-  plan: Plan,
+  fullPlan: Plan,
   core: CoreClient,
-  o: { dryRun: boolean; onConflict?: string | null; allowAmbiguous?: boolean; dryRunReceipt?: Receipt; log?: (line: string) => void },
+  o: { dryRun: boolean; onConflict?: string | null; allowAmbiguous?: boolean; dryRunReceipt?: Receipt; log?: (line: string) => void } & WorkspaceFilter,
 ): Promise<Receipt> {
+  // --only / --exclude: everything below (refusals, calls, probes) sees just the included workspaces.
+  const { plan, filter } = filterPlan(fullPlan, o);
   const log = o.log ?? (() => {});
   if (o.onConflict != null && o.onConflict !== 'keep_higher') throw new PlanError('on_conflict must be keep_higher (memberships only)');
   const onConflict = o.onConflict === 'keep_higher' ? 'keep_higher' : null;
@@ -93,7 +100,7 @@ export async function runPlan(
     if (amb.length && !o.allowAmbiguous)
       throw new PlanError(`${amb.length} ambiguous workspace(s): resolve each with --personal/--team at export (or pass --allow-ambiguous to import them as team)`);
     if (!o.dryRunReceipt) throw new PlanError('a real run needs --dry-run-receipt <the clean dry run of this plan>');
-    checkDryRunReceipt(plan, o.dryRunReceipt, onConflict);
+    checkDryRunReceipt(plan, o.dryRunReceipt, onConflict, filter?.included ?? null);
   }
   const started = new Date().toISOString();
   const rows: ReceiptRow[] = [];
@@ -144,6 +151,7 @@ export async function runPlan(
     mode: o.dryRun ? 'dry_run' : 'real',
     plan_sha256: plan.plan_sha256,
     on_conflict: onConflict,
+    ...(filter ? { filter } : {}),
     core_api: core.target.api,
     started_at: started,
     finished_at: new Date().toISOString(),

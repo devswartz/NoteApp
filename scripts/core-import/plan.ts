@@ -392,3 +392,43 @@ export function checkPlan(p: Plan): void {
 }
 
 export const unresolvedAmbiguous = (p: Plan) => p.workspaces.filter((w) => w.classification === 'ambiguous');
+
+export interface WorkspaceFilter {
+  /** Process only these workspace ids. */
+  only?: string[];
+  /** Skip these workspace ids. */
+  exclude?: string[];
+}
+
+export interface FilteredPlan {
+  /** The plan restricted to the included workspaces (same plan_sha256: it is still the exported plan). */
+  plan: Plan;
+  /** Set only when a filter was given: sorted ids that are processed / left out. */
+  filter: { included: string[]; filtered_out: string[] } | null;
+}
+
+/**
+ * `--only` / `--exclude` (import only): restrict the plan to some of its workspaces. Unknown ids (in either list)
+ * are errors, an id in both lists is an error, and so is an empty result. The calls of the included workspaces are
+ * untouched and keep their order.
+ */
+export function filterPlan(plan: Plan, f: WorkspaceFilter = {}): FilteredPlan {
+  const only = [...new Set(f.only ?? [])];
+  const exclude = [...new Set(f.exclude ?? [])];
+  if (!only.length && !exclude.length) return { plan, filter: null };
+  const known = new Set(plan.workspaces.map((w) => w.id));
+  const unknown = (ids: string[]) => ids.filter((id) => !known.has(id));
+  if (unknown(only).length) throw new PlanError(`--only: not a workspace of this plan: ${unknown(only).join(', ')}`);
+  if (unknown(exclude).length) throw new PlanError(`--exclude: not a workspace of this plan: ${unknown(exclude).join(', ')}`);
+  const both = only.filter((id) => exclude.includes(id));
+  if (both.length) throw new PlanError(`workspace ${both.join(', ')} is in both --only and --exclude`);
+  const keep = new Set(plan.workspaces.map((w) => w.id).filter((id) => (!only.length || only.includes(id)) && !exclude.includes(id)));
+  if (!keep.size) throw new PlanError('--only/--exclude leave no workspace to import');
+  return {
+    plan: { ...plan, workspaces: plan.workspaces.filter((w) => keep.has(w.id)), ops: plan.ops.filter((o) => keep.has(o.workspace_id)) },
+    filter: { included: [...keep].sort(), filtered_out: [...known].filter((id) => !keep.has(id)).sort() },
+  };
+}
+
+/** Split `--only a,b --only c` values into ids. */
+export const splitIds = (values: string[] | undefined): string[] => (values ?? []).flatMap((v) => v.split(',')).map((s) => s.trim()).filter(Boolean);

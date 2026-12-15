@@ -17,8 +17,8 @@ developer PC, never against prod from CI.
 | `export --out <plan>` `[--personal <ws>]… [--team <ws>]… [--app-roles legacy\|none]` | Notivelo DB **read-only** (SQLite or Postgres, same env as the server) | the **plan** (0600). It holds invitation **emails**: keep it on the server, never print, copy into chat or commit it |
 | `export-accounts --out <users.json>` | Notivelo DB **read-only** | the core's **account import file** (format `notivelo-account-import/1`, see "Account top-up"), 0600, never overwritten (no `--force`). It holds **emails and bcrypt hashes**. Prints counts only |
 | `summary --plan <plan> [--receipt <r>]…` | plan, receipts | what the owner reviews: workspace names, ids, member and invite **counts**, classification with the reason, receipt totals. No emails, no user names |
-| `import --plan <plan> --receipts <dir> --dry-run [--on-conflict keep_higher]` | core `PUT /v1/imports/*?dry_run=true` | `receipt-dry-run-<time>.json` (no emails) |
-| `import --plan <plan> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher]` | core `PUT /v1/imports/*` (real) | `receipt-real-<time>.json`. Refused unless the dry-run receipt is for this exact plan, made with the same `--on-conflict`, and clean, and no workspace is still ambiguous |
+| `import --plan <plan> --receipts <dir> --dry-run [--on-conflict keep_higher] [--only <ws>[,<ws>…]] [--exclude <ws>[,<ws>…]]` | core `PUT /v1/imports/*?dry_run=true` | `receipt-dry-run-<time>.json` (no emails) |
+| `import --plan <plan> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher] [same --only/--exclude]` | core `PUT /v1/imports/*` (real) | `receipt-real-<time>.json`. Refused unless the dry-run receipt is for this exact plan, made with the same `--on-conflict` and the same `--only`/`--exclude`, and clean, and no included workspace is still ambiguous |
 | `load-mapping --plan <plan> --receipt <real receipt> --backup-dir <dir>` | Notivelo DB (writes `org_workspaces`, `core_ignored_orgs`, and `users.external_sub` of never-linked members; **needs migration 039**) | `org_workspaces-backup-<time>-<rnd>.json` first, then counts |
 | `diff [--out <file>]` | Notivelo DB read-only + core `GET /v1/orgs/{org}/members?status=all` | per workspace: local/core counts, missing/extra/role/inactive; exit 0 only when the total difference is 0 |
 | `restore-mapping --backup <file>` | Notivelo DB | rollback of `load-mapping` (puts both tables back as the backup has them, and unlinks the users that run linked) |
@@ -214,6 +214,28 @@ the Notivelo manager, fix, export again, dry-run again.
 
 **Owner review:** send the dry-run summary (classification + receipt totals) to Devon. The personal maps are
 immutable at the core: nothing real happens without the owner's explicit OK on this list.
+
+#### Importing only some workspaces (`--only` / `--exclude`)
+
+By default `import` covers **every** workspace of the plan, so one workspace whose user has no core account
+(`unknown_account`) blocks the real run for all. `--only <ws>[,<ws>…]` processes just those workspaces and
+`--exclude <ws>[,<ws>…]` skips those (ids comma-separated and/or the option repeated; both can be combined: only
+minus exclude). They go on the dry run **and** the real run, which must use the same filter (the real run refuses a
+dry-run receipt made with another one, or without any).
+
+- An id that is not a workspace of the plan is an error (in `--only` and in `--exclude`, so a typo cannot silently
+  import the wrong set); so are an id in both lists and a filter that leaves nothing. Exit 2, nothing sent.
+- Everything else is unchanged for the included set: same calls in the same order, same refusals (ambiguous
+  workspaces among them are refused in the real run; ambiguous ones outside the set do not matter), same
+  `unknown_account`/conflict handling, same exit codes. Filtered-out workspaces get no call at all, not even a probe.
+- The plan file and its hash are untouched (export once, filter at import). The receipt records
+  `filter: { included, filtered_out }`, and `summary` / the `import` output print
+  `FILTERED (--only/--exclude): n workspace(s) processed, m filtered out` plus one `filtered out: <id> "<name>"` line per
+  skipped workspace.
+- `load-mapping --receipt <real receipt of a filtered run>` only maps (and links users of) the included workspaces and
+  does not report the others as skipped; run it again after the later import of the rest.
+- Later, import the rest with another dry run + real run (`--exclude` the ones already done, or no filter: those are
+  `exists_same`).
 
 ### 5. Real import (after the owner's OK and both backups)
 

@@ -42,11 +42,14 @@ interface Row {
   mapped_by: string | null;
 }
 
-export function loadMapping(db: Db, plan: Plan, receipt: Receipt, o: { backupDir: string; now?: Date }): LoadReport {
+export function loadMapping(db: Db, fullPlan: Plan, receipt: Receipt, o: { backupDir: string; now?: Date }): LoadReport {
   const schema = hasOrgAuthoritySchema(db);
   if (!schema.ok) throw new PlanError(`migration 039 (core org authority) is not applied here: missing ${schema.missing.join(', ')}. Deploy N0 first.`);
   if (receipt?.format !== RECEIPT_FORMAT || receipt.mode !== 'real') throw new PlanError('--receipt must be the receipt of the REAL import');
-  if (receipt.plan_sha256 !== plan.plan_sha256) throw new PlanError('--receipt is for another plan');
+  if (receipt.plan_sha256 !== fullPlan.plan_sha256) throw new PlanError('--receipt is for another plan');
+  // A receipt of an --only/--exclude run covers just its included workspaces: the others are not touched or reported.
+  const inc = receipt.filter ? new Set(receipt.filter.included) : null;
+  const plan: Plan = inc ? { ...fullPlan, workspaces: fullPlan.workspaces.filter((w) => inc.has(w.id)) } : fullPlan;
   const nowIso = (o.now ?? new Date()).toISOString();
 
   // Members whose sub is their users.id (never linked), and which of those subs the core confirmed.
