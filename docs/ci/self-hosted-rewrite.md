@@ -29,7 +29,7 @@ ARM64 Windows builds are cross-compiled on x64, so there is no ARM64 runner.
 | `apple-core.yml` | `key`, `publish` / `build` | `NV_RUNNER_LINUX` or `ubuntu-latest` / `NV_RUNNER_APPLE_CORE` or `macos-15` | notivelo-linux / notivelo-mac-build | the `dispatch` job to `devswartz/apple-artifacts` is gone |
 | `apple-dev-cert.yml` | `create` | `xcode-27` | notivelo-mac, xcode-26 | – |
 | `apple-native.yml` | `apple` | `xcode-27` | notivelo-mac, xcode-26 | feature-branch builds stay opt-in (`[apple]` / `[testflight]`) |
-| `bdd.yml` | `web`, `summary` / `windows` / `apple` / `android` | `ubuntu-latest` / `windows-latest` / `xcode-27` / `ubuntu-latest` | notivelo-linux / notivelo-win-ui / notivelo-mac / notivelo-linux+kvm | Windows only through dispatch or a `workflow_call` that asks for it |
+| `bdd.yml` | `web`, `summary` / `windows` / `apple` / `android` | `ubuntu-latest` / `windows-latest` / `xcode-27` / `ubuntu-latest` | notivelo-linux / notivelo-win-ui / notivelo-mac / notivelo-linux+kvm | Windows only in a dispatched run (manual only, see below) |
 | `ci.yml` | all | `ubuntu-latest` | notivelo-linux | fork guard; Docker image/builder prune |
 | `desktop.yml` (legacy Tauri) | `build` mac / win, `release` | `macos-15` / `windows-latest` / `ubuntu-latest` | notivelo-mac / notivelo-win / notivelo-linux | unchanged: version tags and dispatch |
 | `licences.yml` | all | `NV_RUNNER_LINUX` or `ubuntu-latest` | notivelo-linux | feature-branch pushes no longer depend on the variable |
@@ -47,6 +47,23 @@ a push or pull request. This branch removes the push and pull_request triggers f
 adds `workflow_call`. It does **not** add a tag trigger. A release must start them, either by calling them from the release
 workflow or with `gh workflow run windows.yml --ref <ref>`. Until that is wired up, nothing builds Windows automatically.
 Core changes are still checked on every push by `rust.yml` (Linux) and the Apple core build.
+
+## Windows UI jobs: manual only (manager decision, 2026-12-15)
+
+There is no `notivelo-win-ui` runner for now, because homepc is Devon's own desktop. Every job that needs it runs **only from
+a `workflow_dispatch`** (directly, or through `workflow_call` from a caller that was itself dispatched, since a called
+workflow sees the caller's `github.event_name`):
+
+| Workflow | Job | Guard |
+|---|---|---|
+| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` or `store_package` |
+| `windows.yml` | `windows-store-shots` | `github.event_name == 'workflow_dispatch'` and `store_shots` |
+| `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms includes windows (`apple-bdd.yml` push calls skip it) |
+| `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms not apple |
+
+They need homepc in a logged-in session with a runner labelled `notivelo-win-ui`; until then a manual run waits in the queue.
+Nothing automatic waits on them: `windows-store` (which needs `windows-uitest` and `bdd`) is itself a `store_package` dispatch,
+and the `bdd.yml` summary runs with `always()`. They do **not** block making the repository private.
 
 ## Rules every job follows
 

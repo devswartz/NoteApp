@@ -168,7 +168,9 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,') }}
+    # Manual only: notivelo-win-ui is homepc in Devon's logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
+    # it only when the caller itself was dispatched; nothing automatic waits on it (summary runs with always()).
+    if: ${{ github.event_name == 'workflow_dispatch' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
     # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
     # Modifier/hotkey input failed on workpc (Parsec/TeamViewer/Logi suspected): docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]

@@ -51,9 +51,12 @@ jobs:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
       UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
       NV_XCODE_VERSION: '26.3'
-      KEYCHAIN: ${{ runner.temp }}/nv-sign-mas-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db
       PROFILE_DEST: nv-mas-${{ github.run_id }}-${{ github.run_attempt }}.provisionprofile
     steps:
+      # Per-run keychain path (runner.temp is not available in job-level env).
+      - name: Keychain path
+        run: echo "KEYCHAIN=$RUNNER_TEMP/nv-sign-mas-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db" >> "$GITHUB_ENV"
+
       - name: Mac App Store build skipped
         if: env.HAS_MAS != 'true'
         run: echo "::notice::APPLE_MAS_APP_CERTIFICATE / APPLE_MAS_INSTALLER_CERTIFICATE / APPLE_MAS_PROVISION_PROFILE / APPLE_TEAM_ID not all set; skipped the Mac App Store build (see docs/MAC_APP_STORE.md)."

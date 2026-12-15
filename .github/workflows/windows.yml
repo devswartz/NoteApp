@@ -635,7 +635,9 @@ jobs:
   # made from the app icon. Only PNGs are produced and uploaded; sizes are printed and checked. docs/store/windows-listing.md section 7.
   windows-store-shots:
     name: windows Store screenshots (1920x1000, hybrid, sample data)
-    if: ${{ inputs.store_shots }}
+    # Manual only (notivelo-win-ui = homepc in Devon's logged-in session; docs/ci/self-hosted-rewrite.md): a workflow_call from
+    # anything but a dispatch never reaches it.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_shots }}
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 60
     env:

@@ -168,10 +168,13 @@ jobs:
     timeout-minutes: 90
     env:
       NV_XCODE_VERSION: '26.3'
-      DEV_KEYCHAIN_PATH: ${{ runner.temp }}/nv-mobile-devcert-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ github.event_name == 'push' || inputs.testflight }}
     steps:
+      # Per-run keychain path (runner.temp is not available in job-level env).
+      - name: Keychain path
+        run: echo "DEV_KEYCHAIN_PATH=$RUNNER_TEMP/nv-mobile-devcert-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           clean: true
