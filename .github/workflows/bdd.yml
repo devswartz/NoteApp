@@ -40,6 +40,11 @@ on:
         type: string
         default: ''
         description: "Ref with features/ and scripts/bdd/ ('' = native_ref)"
+      runner:
+        type: choice
+        options: [self, hosted]
+        default: self
+        description: "Where the Apple job runs: self = the dedicated test Mac (self-hosted, free), hosted = GitHub's xcode-27 (manual fallback, billed minutes)"
   workflow_call:
     inputs:
       platforms:
@@ -60,6 +65,9 @@ on:
       features_ref:
         type: string
         default: ''
+      runner:
+        type: string
+        default: hosted # releases keep the hosted runner; apple-bdd.yml passes 'self'
 
 permissions:
   contents: read
@@ -280,28 +288,35 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,') }}
-    runs-on: xcode-27
-    timeout-minutes: 100
+    # A self-hosted run only for this repo and never for a pull request (the Mac reaches personal data; the repo is public).
+    if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && (inputs.runner != 'self' || (github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target')) }}
+    # runner=self: the dedicated test Mac (docs/ci/mac-runner.md); anything else: the hosted xcode-27 label.
+    runs-on: ${{ inputs.runner == 'self' && fromJSON('["self-hosted","macOS","notivelo-mac","xcode-26"]') || 'xcode-27' }}
+    timeout-minutes: ${{ inputs.runner == 'self' && 300 || 100 }}
+    # Self-hosted runs share ONE group (there is one Mac), so runs queue and never overlap (a newer waiting run replaces an
+    # older waiting one; the running one is never cancelled). Hosted runs: one per ref.
     # One Apple BDD run per ref at a time (NOTES.md: one Apple run at a time). Its own group name on purpose: it must NOT be
     # apple-native.yml's workflow-level group `apple-native-<ref>`. A workflow that holds that group and calls bdd.yml (a
     # dispatch-only `bdd` job in apple-native.yml, docs/testing/bdd.md section 12) would wait for itself here: deadlock. Callers
     # keep one Apple job at a time with `needs:` (bdd after checks); for a manual run, don't start it while apple-native runs.
     concurrency:
-      group: apple-bdd-${{ inputs.native_ref || github.ref }}
+      group: ${{ inputs.runner == 'self' && 'apple-bdd-self-hosted-mac' || format('apple-bdd-{0}', inputs.native_ref || github.ref) }}
       cancel-in-progress: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
       DD: ${{ github.workspace }}/../dd-bdd
+      BDD_LIMIT: ${{ inputs.runner == 'self' && 5100 || 1380 }}
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ env.NATIVE_REF }}
       - name: Scenarios and BDD kit (features_ref) into .bdd/
         uses: actions/checkout@v4
         with:
           ref: ${{ env.FEATURES_REF }}
+          persist-credentials: false
           path: .bdd
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -312,7 +327,10 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Select the newest Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          # Self-hosted: no sudo; the Mac's Xcode was selected once (docs/ci/mac-runner.md), here it is only reported.
+          if [ "${{ inputs.runner }}" != self ]; then
+            sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          fi
           xcodebuild -version
       - uses: actions/setup-node@v4
         with:
@@ -351,7 +369,7 @@ jobs:
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
@@ -385,7 +403,7 @@ jobs:
             || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
       - name: iPad scenarios
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.runner == 'self' && 90 || 25 }}
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/ipad"
@@ -393,7 +411,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
             -resultBundlePath "$BDD_OUT/ipad.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-test.log" 2>&1 &
-          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-ios-test.log" ipad
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "${BDD_LIMIT:-1380}" "$RUNNER_TEMP/bdd-ios-test.log" ipad
           grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-ios-test.log" | head -n 80 || true
           tail -n 15 "$RUNNER_TEMP/bdd-ios-test.log"
           [ -d "$BDD_OUT/ipad.xcresult" ] || { echo "::error::no iPad result bundle"; exit 1; }
@@ -418,7 +436,7 @@ jobs:
           tail -n 3 "$RUNNER_TEMP/bdd-mac-build.log"
       - name: Mac scenarios
         if: ${{ !cancelled() }}
-        timeout-minutes: 25
+        timeout-minutes: ${{ inputs.runner == 'self' && 90 || 25 }}
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/mac"
@@ -427,7 +445,7 @@ jobs:
             -destination platform=macOS -derivedDataPath "$DD-mac" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
             -resultBundlePath "$BDD_OUT/mac.xcresult" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-mac-test.log" 2>&1 &
-          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! 1380 "$RUNNER_TEMP/bdd-mac-test.log" mac
+          bash "$GITHUB_WORKSPACE/apps/apple/scripts/bdd-limit.sh" $! "${BDD_LIMIT:-1380}" "$RUNNER_TEMP/bdd-mac-test.log" mac
           grep -E "Test Case .*(passed|failed|skipped)|error:" "$RUNNER_TEMP/bdd-mac-test.log" | head -n 80 || true
           tail -n 15 "$RUNNER_TEMP/bdd-mac-test.log"
           if grep -qiE "not authorized for UI automation|Failed to initialize for UI testing|Timed out while enabling automation mode|automation mode" "$RUNNER_TEMP/bdd-mac-test.log"; then
@@ -446,6 +464,12 @@ jobs:
           mkdir -p "$BDD_OUT/logs"
           cp "$RUNNER_TEMP"/bdd-*.log "$BDD_OUT/logs/" 2>/dev/null || true
           rm -f "$BDD_OUT/mac-build-failed"
+      # A self-hosted Mac keeps its disk between runs: stop the simulators; DerivedData (dd-bdd-*) stays for incremental builds on the
+      # slow 2014 Mac (mac-runner.yml cleans it weekly).
+      - name: Clean up the Mac
+        if: ${{ always() && inputs.runner == 'self' }}
+        run: |
+          xcrun simctl shutdown all || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -453,6 +477,18 @@ jobs:
           path: bdd-out/
           if-no-files-found: ignore
           retention-days: 14
+      # The scenario steps above exit 0 on purpose (a failed scenario must not hide the others' results from the artifact and
+      # the summary), so without this the job showed green with an iPad failure in it. Last step: a failed scenario on iPad
+      # or Mac, a missing result or a setup failure fails this job too. Pending and known gaps never do. Same rule as the
+      # summary job (scripts/bdd/summary.mjs), which stays the one report.
+      - name: Fail the job on a failed scenario
+        if: ${{ !cancelled() }}
+        run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms apple --features .bdd/features --tags "$BDD_TAGS" --check=1
+      # Self-hosted: leave nothing of this run behind in the workspace (checkouts, results, generated files). Last, whatever happened.
+      - name: Clean the workspace
+        if: ${{ always() && inputs.runner == 'self' }}
+        run: |
+          cd "$GITHUB_WORKSPACE" && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + || true
 
   android:
     name: android (emulator)

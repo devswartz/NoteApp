@@ -255,6 +255,15 @@ function main() {
     webSha: opts['web-sha'],
     nativeSha: opts['native-sha'],
   });
+  if (opts.check) {
+    // --check=1 (a platform job's last step, so its own check goes red when a scenario failed; the summary job stays the one
+    // report): no summary.md, no step summary; prints the table and the failures, exits like the full run.
+    const lines = markdown.split('\n');
+    const end = lines.findIndex((l) => /^### (Flaky|Pending)/.test(l));
+    console.log((end < 0 ? lines : lines.slice(0, end)).join('\n'));
+    process.exitCode = exitCode;
+    return;
+  }
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'summary.md'), markdown);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);

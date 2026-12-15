@@ -1,0 +1,41 @@
+name: Mac runner
+# The dedicated self-hosted test Mac (docs/ci/mac-runner.md). Smoke test: prints xcodebuild -version, the simulators, the
+# disk and the GUI session, so Devon can confirm the Mac after registering it. Also the weekly disk cleanup.
+#   Actions -> Mac runner -> Run workflow (command=smoke or cleanup)
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        type: choice
+        options: [smoke, cleanup]
+        default: smoke
+  schedule:
+    - cron: '17 4 * * 0' # Sundays: cleanup (needs this file on the default branch)
+  push:
+    branches: ['rewrite/mac-runner']
+    paths: ['.github/workflows/mac-runner.yml', 'scripts/ci/mac-runner-*.sh']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-bdd-self-hosted-mac # the same queue as the BDD job: never clean up under a running suite
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' }}
+    name: ${{ (github.event_name == 'schedule' || inputs.command == 'cleanup') && 'cleanup' || 'smoke' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Cleanup
+        if: ${{ github.event_name == 'schedule' || inputs.command == 'cleanup' }}
+        run: bash scripts/ci/mac-runner-cleanup.sh
+      - name: Smoke test
+        if: ${{ github.event_name != 'schedule' && inputs.command != 'cleanup' }}
+        run: bash scripts/ci/mac-runner-smoke.sh
