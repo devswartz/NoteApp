@@ -97,12 +97,39 @@ export async function deletionPreview(userId: string): Promise<AccountDeletionPr
  * Never checks a password and never sends mail.
  */
 export async function deleteAccount(userId: string): Promise<boolean> {
-  return withAccountScope(userId, (db) => deleteAccountIn(db, userId));
+  return (await withAccountScope(userId, (db) => deleteAccountIn(db, userId))) !== false;
 }
 
-async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
+/** What one account deletion removed (the core erasure's confirm counts: ints only, no ids). */
+export interface AccountDeletionCounts {
+  workspaces_deleted: number;
+  notebooks_deleted: number;
+  pages_deleted: number;
+  tasks_deleted: number;
+  files_deleted: number;
+}
+
+export interface DeleteAccountOptions {
+  /**
+   * The core erased the account (`account.deleted`, server/identity/accountErasure.ts): the deletion is final and
+   * nobody can be asked first, so the core-first block (coreBlockedWorkspaces) does not apply. Workspaces mapped to a
+   * core org are never handed over locally (the core owns ownership): one someone else still uses stays (the
+   * user's membership goes), one nobody else uses is deleted. Unmapped workspaces follow the local rules.
+   */
+  coreErasure?: boolean;
+  /** Runs last inside the deletion's transaction (the erasure task marks itself erased in the same commit). */
+  inTransaction?: (tx: Db) => Promise<void>;
+}
+
+/** deleteAccount on a given handle, with options. False if there is no such user; else what went. */
+export async function deleteAccountWith(db: Db, userId: string, opts: DeleteAccountOptions = {}): Promise<false | AccountDeletionCounts> {
+  return deleteAccountIn(db, userId, opts);
+}
+
+async function deleteAccountIn(db: Db, userId: string, opts: DeleteAccountOptions = {}): Promise<false | AccountDeletionCounts> {
   const email = await repo.userEmail(db, userId);
   if (email === undefined || userId === DELETED_USER_ID) return false;
+  const counts: AccountDeletionCounts = { workspaces_deleted: 0, notebooks_deleted: 0, pages_deleted: 0, tasks_deleted: 0, files_deleted: 0 };
 
   const memberWorkspaces = new Set<string>(); // surviving workspaces whose member list changed
   const treeWorkspaces = new Set<string>(); // surviving workspaces that lost a private notebook
@@ -116,9 +143,19 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
 
   await inTx(db, async (tx) => {
     await repo.ensureTombstone(tx, DELETED_USER_ID);
-    const plan = await repo.planOwned(tx, userId);
+    let plan = await repo.planOwned(tx, userId);
+    if (opts.coreErasure) {
+      // Mapped workspaces: never a local handover; deleted only when nobody else is in them (DeleteAccountOptions).
+      const mapped = new Set(await repo.mappedWorkspaceIds(tx, plan.map((p) => p.id)));
+      const next: repo.OwnedPlan[] = [];
+      for (const p of plan) {
+        if (!mapped.has(p.id) || p.outcome === 'keep') next.push(p);
+        else next.push((await repo.otherMembersOf(tx, [p.id], userId)).length ? { id: p.id, name: p.name, outcome: 'keep' } : { id: p.id, name: p.name, outcome: 'delete' });
+      }
+      plan = next;
+    }
     // Core-first writes: no local ownership handover or deletion of a core org's workspace others still use (above).
-    if (coreWrites) {
+    if (coreWrites && !opts.coreErasure) {
       const blocked = await coreBlockedWorkspaces(tx, userId, plan);
       if (blocked.length) throw coreBlockedError(blocked);
     }
@@ -149,6 +186,7 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
     // Tasks that stay but lose their assignee (the FK nulls it; remember them to tell clients).
     unassigned = (await repo.tasksAssignedTo(tx, userId)).filter((id) => !taskIds.has(id));
     for (const id of taskIds) await repo.deleteTask(tx, id);
+    counts.tasks_deleted = taskIds.size;
 
     // 3. Files whose bytes must go: in workspaces that are deleted, on deleted pages, copies owned by private templates,
     //    and the user's detached files (no workspace: only the uploader could see them).
@@ -161,6 +199,7 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
     if (pageIds.length) collect(await repo.filesOnPages(tx, pageIds));
     if (privTemplates.length) collect(await repo.filesOfTemplates(tx, privTemplates));
     collect(await repo.detachedFilesOf(tx, userId));
+    counts.files_deleted = fileRows.size;
     for (const [id, ext] of fileRows) {
       filePaths.push(path.join(FILES_DIR, id + ext));
       await repo.deleteFile(tx, id);
@@ -176,6 +215,9 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
     for (const p of lockedPages) await repo.deletePage(tx, p.id);
     for (const id of nbIds) await repo.deleteNotebook(tx, id);
     for (const id of doomed) await repo.deleteWorkspace(tx, id);
+    counts.workspaces_deleted = doomed.length;
+    counts.notebooks_deleted = nbIds.length + doomedNbIds.filter((id) => !nbIds.includes(id)).length;
+    counts.pages_deleted = new Set(pageIds).size;
 
     // 6. Ownership handover.
     for (const p of plan) {
@@ -195,6 +237,7 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
     await repo.clearAssignedBy(tx, userId); // losing their assignee below
     for (const d of USER_FK_DECISIONS) await repo.repointUser(tx, d.table, d.column, DELETED_USER_ID, userId);
     await repo.deleteUser(tx, userId);
+    if (opts.inTransaction) await opts.inTransaction(tx);
   });
 
   // After commit: bytes, sockets, access caches, events. Nothing here can fail the deletion.
@@ -219,5 +262,5 @@ async function deleteAccountIn(db: Db, userId: string): Promise<boolean> {
   for (const w of memberWorkspaces) publish({ type: 'members', workspaceId: w });
   if (deletedWorkspaceMembers.length) publish({ type: 'workspaces' }, { userIds: deletedWorkspaceMembers });
   if (newOwners.size) publish({ type: 'workspaces' }, { userIds: [...newOwners] });
-  return true;
+  return counts;
 }

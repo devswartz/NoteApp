@@ -105,6 +105,8 @@ worker applies in arrival order: `membership.added|role_changed` → point looku
 ends; `account.suspended` → revoke sign-ins (as before); `entitlement.changed` → as before; `app.webhook_test` and
 unknown types → ignored. A failed apply is retried after 1, 2, 4 … 60 min; after 8 attempts it is `failed`, alert
 `core_webhook_failed`, and a sweep runs. In `local` the old synchronous handler runs, unchanged.
+`account.deleted` (every mode) bypasses the inbox: it becomes an erasure task, see
+[core-account-erasure.md](core-account-erasure.md).
 
 ### Shadow compare and the full diff
 
