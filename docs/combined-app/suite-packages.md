@@ -8,7 +8,7 @@ of a private repo:
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
 | `@suite-app/files-web` 0.1.1 | devswartz/suite-files | `files-web-v0.1.1` | `suite-app-files-web-0.1.1.tgz` | Installed (sha256 `8b92df10…f751b9` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
-| `@suite-app/docs-web` 0.1.0 | devswartz/suite-docs | `docs-web-v0.1.0` | `suite-app-docs-web-0.1.0.tgz` | Installed (sha256 `10672e63…2f52` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (not on staging yet) |
+| `@suite-app/docs-web` 0.1.1 | devswartz/suite-docs | `docs-web-v0.1.1` | `suite-app-docs-web-0.1.1.tgz` | Installed (sha256 `0a4b07c2…3518` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
 | `@suite-app/sheets-web` 0.1.0 | devswartz/suite-sheets | `sheets-web-v0.1.0` | `suite-app-sheets-web-0.1.0.tgz` | Installed (sha256 `c5353820…315d` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
 | `@suite-app/slides-web` 0.1.0 | devswartz/suite-slides | `slides-web-v0.1.0` | `suite-app-slides-web-0.1.0.tgz` | Installed (sha256 `469537ea…da17` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
@@ -136,7 +136,7 @@ Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 
 | Server | Setting | Result |
 |---|---|---|
-| Staging (`/x/files/*` routed to the Files BFF, core workspace authority) | `SUITE_MODULES=files` | Files in the sidebar |
+| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the sidebar |
 | Once each BFF is routed | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
 | Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
 
@@ -217,7 +217,7 @@ web client doesn't know the core `sub` today; only the server does (and the sess
 For now `user.id` is Notivelo's id, so modules should key users on what their BFF gets from verify (`sub`), not on
 `user.id`. We can add the core sub to `/api/me` if modules need it in the browser.
 
-## Docs, Sheets and Slides 0.1.0 (first look)
+## Docs 0.1.1, Sheets and Slides 0.1.0 (first look)
 
 - None ships a `.d.ts`; `src/modules/suite-app-{docs,sheets,slides}-web.d.ts` stand in.
 - Docs and Slides ship `web.css` but neither export it nor import it from `index.js` (which injects its own `<style>`),
