@@ -352,9 +352,9 @@ test('a job past its deadline ends as "partial", keeping what it imported', asyn
   // The deadline must outlast getting to the throttled page, which takes hundreds of ms on a loaded shared runner
   // (30 ms ended the job before it ever waited). Wait until it has passed, whatever the machine's speed.
   on.limits.jobDeadlineMs = 1500;
-  const t0 = Date.now();
   const { id, release } = await heldImport();
-  await new Promise((r) => setTimeout(r, Math.max(0, t0 + on.limits.jobDeadlineMs + 100 - Date.now())));
+  // The job started before heldImport() returned (it is held at a page), so this wait outlasts its deadline however slowly it got there.
+  await new Promise((r) => setTimeout(r, on.limits.jobDeadlineMs + 100));
   release();
   const job = await waitForJob(id);
   assert.equal(job.status, 'partial');
