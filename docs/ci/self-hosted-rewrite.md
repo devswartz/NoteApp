@@ -75,6 +75,51 @@ dispatch inputs. `apple-core.yml` itself is not dispatchable until it is on the 
 workflow it has seen on a push or on the default branch), so a forced core check goes through `apple-native.yml`:
 `testflight=false run_ui_tests=false publish_core=false force_core=true`.
 
+## Private flip: Xcode Cloud core fetch
+
+The prebuilt Apple core (`NotiveloCore-<key>.tar.gz` + `.sha256`, key from `scripts/ci/apple-core-key.sh`) was read from the
+`apple-core-prebuilt` GitHub prerelease. That stops working anonymously once the repository is private. Two kinds of readers:
+
+- **Our self-hosted jobs** (apple-native, apple-checks, bdd apple, store-screenshots, apple-core's own `key`/`build` checks):
+  every call of `scripts/ci/apple-core-fetch.sh` gets `GH_TOKEN: ${{ github.token }}` with `contents: read`, and the script
+  reads the release through the GitHub API (`Accept: application/octet-stream` on the asset URL; a token on
+  `browser_download_url` does not work for a private repo). A 401/403 or a rate limit fails with a clear message.
+- **Xcode Cloud** has no `github.token`. Options considered:
+  - (a) a fine-grained PAT (`devswartz/NoteApp` only, Contents: read) as a secret environment variable `NV_CORE_TOKEN` in the
+    Xcode Cloud workflow: works, but expires (max 1 year), must be rotated in App Store Connect by Devon, and leaks read access
+    to the whole private repository if it ever escapes.
+  - (b) **chosen (manager, 2026-12-15):** publish the core to the downloads host too and fetch it from there without a token,
+    checked against a SHA-256 pinned in the repository. Nothing to rotate. Trade-off, accepted by the manager: **the core
+    binary (the compiled Rust core + its Swift bindings, no source) becomes publicly downloadable.**
+
+How (b) works:
+
+1. `apple-core.yml` job `publish` (only where it publishes to the GitHub prerelease: trusted events, `publish` input true) runs
+   `scripts/ci/apple-core-r2-upload.sh core <key>`: uploads both files to the R2 bucket `notivelo-downloads` under
+   `core/<key>/` (public: `https://downloads.notiveloapp.com/core/<key>/NotiveloCore-<key>.tar.gz`), the `.sha256` last.
+   Same credentials and S3/sigv4 upload as `scripts/publish-downloads.sh` (docs/DOWNLOADS.md, PR #334):
+   | Name | Kind |
+   |---|---|
+   | `DOWNLOADS_S3_ENDPOINT` | repo variable |
+   | `DOWNLOADS_ACCESS_KEY_ID`, `DOWNLOADS_SECRET_ACCESS_KEY` | repo secrets (R2 token, Object Read & Write on `notivelo-downloads` only) |
+
+   The callers (`rust.yml`, `apple-native.yml`) pass the two secrets to `apple-core.yml` (optional `workflow_call` secrets).
+   Until they exist the step prints a notice and skips; the job stays green.
+2. The same step prints the pin line `<key> <sha256>` in the run summary. It goes into **`scripts/ci/apple-core.pin`** (one line
+   per key, newest last; or `bash scripts/ci/apple-core-pin.sh [<key>]`, which reads the published `.sha256` with `gh`).
+   The pin file is not an input of the key, so committing the line does not change the key. The key itself is not bumped by
+   hand anywhere: it is a hash of the core's inputs, so a new pin line is needed after every core change.
+3. `scripts/ci/apple-core-fetch.sh` without a token (Xcode Cloud, `apps/apple/ci_scripts/ci_post_clone.sh`): looks up the
+   key in the pin file (not pinned: exit 4, clear message, nothing downloaded), downloads from the downloads host and fails
+   hard on a checksum mismatch. It never uses the anonymous GitHub API. With a token it uses the GitHub release (also checked
+   against the pin when there is one) and falls back to the downloads host only for a pinned key.
+   `NV_CORE_TOKEN` stays as an optional override (then it reads GitHub), but it is no longer the recommended setup.
+
+Consequence for Xcode Cloud: a build of a commit whose core key is not pinned yet fails with "not pinned". After a core
+change: push, let `rust.yml`/`apple-native.yml` publish, commit the pin line, then start Xcode Cloud on that later commit.
+Old keys on R2 are not pruned (the GitHub prerelease keeps the newest 80 keys); a core is ~tens of MB, so prune `core/` by
+hand when it matters.
+
 ## Rules every job follows
 
 - **Fork guards.** No self-hosted job runs for a pull request from a fork. Every workflow with a pull_request trigger checks

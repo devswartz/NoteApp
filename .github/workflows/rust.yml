@@ -140,5 +140,9 @@ jobs:
     permissions:
       contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
     uses: ./.github/workflows/apple-core.yml
+    # The downloads host copy for Xcode Cloud (optional: apple-core.yml skips it until these exist).
+    secrets:
+      DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+      DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
     with:
       swift_tests: true

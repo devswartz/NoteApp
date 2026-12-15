@@ -59,6 +59,12 @@ on:
       key:
         description: The prebuilt key
         value: ${{ jobs.key.outputs.key }}
+    # The downloads host (scripts/ci/apple-core-r2-upload.sh, docs/DOWNLOADS.md). Optional: without them `publish` skips the upload.
+    secrets:
+      DOWNLOADS_ACCESS_KEY_ID:
+        required: false
+      DOWNLOADS_SECRET_ACCESS_KEY:
+        required: false
 
 defaults:
   run:
@@ -70,6 +76,8 @@ jobs:
     # Self-hosted: never for a pull request from a fork (a skipped `key` skips every other job).
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    permissions:
+      contents: read # read the apple-core-prebuilt release with github.token (works when the repository is private)
     timeout-minutes: 5
     outputs:
       key: ${{ steps.key.outputs.key }}
@@ -107,6 +115,8 @@ jobs:
     if: ${{ needs.key.outputs.published != 'true' }}
     # buildmac2014 (ghrunner, LaunchDaemon): Rust prebuild only; the GUI Mac (notivelo-mac) does the app builds.
     runs-on: [self-hosted, macOS, notivelo-mac-build]
+    permissions:
+      contents: read # read the apple-core-prebuilt release with github.token (works when the repository is private)
     timeout-minutes: 75 # buildmac2014 ~40 min cold, minutes when target/ is warm
     concurrency:
       group: apple-core-build-${{ needs.key.outputs.key }}
@@ -130,6 +140,7 @@ jobs:
       - name: Published already?
         id: pub
         env:
+          GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force_build }}
         run: |
           if [ "$FORCE" = true ]; then echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
@@ -202,6 +213,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Only scripts/ci (apple-core-r2-upload.sh), checked out first: the checkout empties the workspace.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: apple-core-${{ env.KEY }}
@@ -217,6 +234,21 @@ jobs:
           gh release upload apple-core-prebuilt "NotiveloCore-$KEY.tar.gz" --clobber
           gh release upload apple-core-prebuilt "NotiveloCore-$KEY.sha256" --clobber
           echo "Published NotiveloCore-$KEY" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The same two files on the downloads host (core/<key>/), for Xcode Cloud, which has no GitHub token once the repository
+      # is private (docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch"). Skips with a notice until the
+      # DOWNLOADS_* credentials exist. Then the pin line for scripts/ci/apple-core.pin (Xcode Cloud checks against it).
+      - name: Downloads host and pin line
+        env:
+          DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
+          DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+          DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
+        run: |
+          bash scripts/ci/apple-core-r2-upload.sh core "$KEY"
+          sha="$(awk '{print $1}' "core/NotiveloCore-$KEY.sha256")"
+          {
+            echo "Pin for Xcode Cloud: add this line to \`scripts/ci/apple-core.pin\` (or run \`bash scripts/ci/apple-core-pin.sh $KEY\`) and commit it:"
+            echo '```'; echo "$KEY $sha"; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the newest 80 keys
         continue-on-error: true
         run: |

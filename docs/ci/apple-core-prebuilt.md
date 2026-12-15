@@ -67,7 +67,8 @@ $49.99, 250 h $99.99, 500 h $199.99, 1000 h $399.99 per month.
 ### What it runs
 
 - `apps/apple/ci_scripts/ci_post_clone.sh` (Xcode Cloud runs it from `ci_scripts/` next to the project): downloads the
-  prebuilt core (`NV_CORE_TOKEN`, `NV_CORE_WAIT` seconds to wait for it), for a workflow whose name contains `BDD` also
+  prebuilt core from the downloads host, checked against the SHA-256 pinned in `scripts/ci/apple-core.pin` (no token;
+  `NV_CORE_WAIT` seconds to wait for it; see docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch"), for a workflow whose name contains `BDD` also
   generates the BDD tests and fixtures (`node`, `BDD_TAGS`), then `xcodegen generate`.
 - Schemes: `Notivelo` / `NotiveloMac` (build), `NotiveloBdd` / `NotiveloMacBdd` (BDD XCTest).
 
@@ -80,12 +81,13 @@ $49.99, 250 h $99.99, 500 h $199.99, 1000 h $399.99 per month.
    - Name: **`BDD`**. Start Conditions: delete "Branch Changes", add **"Manual Start"**, any branch or tag (the GitHub gate
      starts it through the API; nothing starts on its own, so no hours burn on pushes).
    - Environment: Xcode = the newest release Xcode (same rule as the GitHub jobs: newest non-beta); macOS = latest.
-     Environment variables: **`NV_CORE_TOKEN`** (tick **Secret**; value = the token from step 4), `NV_CORE_WAIT` = `1800`.
+     Environment variables: `NV_CORE_WAIT` = `1800`. (No token needed: the core comes from the downloads host.)
    - Actions: **Test** with scheme `NotiveloBdd`, destination iPad (newest iPad simulator); a second **Test** with scheme
      `NotiveloMacBdd`, platform macOS. No Archive.
 3. **Grant access to source code**: Xcode opens App Store Connect → "Connect to GitHub" → install the **Xcode Cloud** GitHub
    App on `devswartz` with **Only select repositories → NoteApp**. Works for public and private repos.
-4. Token for `NV_CORE_TOKEN`: github.com → Settings → Developer settings → Fine-grained tokens → Generate: resource owner
+4. Optional, not recommended (only to read the GitHub release instead of the downloads host): a token for a secret
+   `NV_CORE_TOKEN`: github.com → Settings → Developer settings → Fine-grained tokens → Generate: resource owner
    `devswartz`, repository `NoteApp` only, permission **Contents: Read-only**, expiry 1 year. Paste it only into Xcode Cloud.
 5. Optional second workflow **`Build`** (Manual Start, actions: Build `Notivelo` iOS + Build `NotiveloMac`) for an
    on-demand build check that costs no GitHub minutes.

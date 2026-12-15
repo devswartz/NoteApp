@@ -482,6 +482,10 @@ jobs:
     permissions:
       contents: write # publish the prebuilt core (release apple-core-prebuilt)
     uses: ./.github/workflows/apple-core.yml
+    # The downloads host copy for Xcode Cloud (optional: apple-core.yml skips it until these exist).
+    secrets:
+      DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+      DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
     with:
       # A manual run with publish_core off builds the core without uploading it (no release asset).
       publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_core }}
