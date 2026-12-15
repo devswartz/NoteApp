@@ -98,7 +98,7 @@ Two release lanes exist, which confuses version numbers. Keep them apart in copy
 |---|---|---|---|
 | **Web** (app.notiveloapp.com) | 1.5.92 (live; `/api/health` reports build `e88bdb1`) | Shipped, free, open sign-up | Full feature set. Works in modern browsers; installable and offline-capable (see section 5). |
 | **iPhone and iPad** (App Store) | 1.5.88, released 2026-12-15 (first released 2026-11-13) | Live, free, iOS 17+ | Categories Productivity and Business. The listing's release notes describe a "new, faster Notivelo app, built natively for iPhone, iPad, Mac and Windows". |
-| **Mac** (Mac App Store) | 1.5.88 | **In review** per the project manager (can't be checked from outside) | Don't say "available on the Mac App Store" until it's live. A direct Mac download from GitHub Releases exists (updater package; installer story UNVERIFIED). |
+| **Mac** (Mac App Store) | 1.5.88 | **Live** (approved by Apple per the project manager, 2026-12-15; the iTunes lookup API lists Notivelo, id 6831184261, version 1.5.88, under both iOS and Mac software, and the App Store listing says it supports Mac) | OK to say "available on the Mac App Store". A direct Mac download from GitHub Releases exists (updater package; installer story UNVERIFIED). |
 | **Native apps 2.x / TestFlight** | 1.99.x (newest seen 1.99.615 on Mac, 2026-12-12) | Testing only (TestFlight) | Invite-only prototype lane. Don't advertise as a product. |
 | **Windows** | 1.5.88 installers (x64 and arm64) on GitHub Releases; Microsoft Store listing exists (ID 9P4N50QX0D51) | Direct download shipped; Store version UNVERIFIED | WinUI 3 app. Windows has pen ink code but no Windows Hello and no widget. |
 | **Android** | Old Capacitor wrapper (`apps/mobile`, application ID `com.devswartz.notivelo`); native Compose app at 0.1.0 | **No store release.** A Play Store lookup for the app ID returned 404. Native Android is "out of scope for 2.0". | Don't claim Android. The README mentions an APK download; whether a current APK is published is UNVERIFIED. |
@@ -159,7 +159,7 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 - **Export a workspace:** a zip with `workspace.json` (full state), every page as Markdown, and the files. Importing it creates a new workspace. Limits: 100 MB; export 6/hour, import 3/hour.
 - **Export my data:** 3 per day.
 - **Print/PDF** of a page.
-- **OneNote import** (Microsoft Graph): code exists but only works if Microsoft credentials are configured on the server. Whether prod has them is **UNVERIFIED**; don't promise OneNote import.
+- **OneNote import** (Microsoft Graph): **Shipped (web).** Verified working on prod by Devon on 2026-12-15 (end-to-end test import with a real Microsoft sign-in). Users sign in with their Microsoft account; the app requests the Graph scopes `Notes.Read offline_access User.Read` (`server/onenote.ts`) and calls only `https://graph.microsoft.com/v1.0/`. It needs Microsoft app credentials (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`), which are configured on prod and staging. Say "import from OneNote". Don't promise specific fidelity details (ink, tables, layout, to-dos, password-protected sections and similar) unless they are verified.
 - Other import formats: none found.
 
 ### Where data lives
@@ -202,7 +202,7 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 
 | vs | Where Notivelo is stronger | Where it is weaker (don't hide it) |
 |---|---|---|
-| **OneNote** | Tasks and reminders built in; AI connector; live editing; modern web | OneNote is mature, has deep ink and handwriting, Office integration, and a huge install base. Notivelo ink on web is flagged off. No Android or Linux app. OneNote import isn't confirmed. |
+| **OneNote** | Tasks and reminders built in; AI connector; live editing; modern web | OneNote is mature, has deep ink and handwriting, Office integration, and a huge install base. Notivelo ink on web is flagged off. No Android or Linux app. Notivelo imports from OneNote on web (verified on prod 2026-12-15). |
 | **Notion** | Free canvas feel; native apps; tasks tied to notes | Notion has databases, wikis, templates, many integrations, and a big ecosystem. Notivelo has no databases and no Docs/Sheets yet (planned). |
 | **Apple Notes** | Cross-platform (web + Windows), workspaces, roles, tasks, AI connector | Apple Notes is built into every Apple device, free, with iCloud and very tight OS integration. |
 | **GoodNotes** | Collaboration, tasks, web access | GoodNotes is the leader for handwriting, PDF annotation and the iPad pen. Notivelo ink is early and untested on devices. |
@@ -215,13 +215,13 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 - Files as a product (placeholder only, flagged off). Docs, Sheets, Slides, a combined suite, one central search or one central AI connector: **Planned**.
 - Handwriting/ink on web (flag off), ink on iPhone, or ink as a headline feature anywhere (untested on hardware).
 - Flow on any native app, or Flow as a prominent feature (no sidebar link found).
-- "Available on the Mac App Store" (in review). "2.0", "version 2" or 1.99.x as public releases.
+- "2.0", "version 2" or 1.99.x as public releases.
 - Android, Linux, Google Play, or an APK download.
 - ChatGPT or Claude directory/store listings (not published).
 - End-to-end encryption, zero-knowledge, "encrypted at rest" or "encrypted locked pages". Locked pages are locked, not encrypted.
 - Two-factor authentication, SSO for teams (workspace sign-in via Notivelo ID exists, but no claim of enterprise SSO), Windows Hello.
 - Real-device Face ID, Touch ID, offline and sync claims for the native apps (CI-tested only).
-- OneNote import, any other importer.
+- Any importer other than OneNote (none found).
 - Prices, plans, "free forever", storage quotas, "unlimited" as a promise (it is just not enforced today).
 - Languages other than English.
 - Legal assurance (policy awaiting lawyer review), SOC 2/ISO/GDPR certifications (none found), uptime guarantees.
@@ -260,4 +260,4 @@ Capture from the live web app (1.5.92) and the App Store build. Use a clean demo
 14. Dark mode and accent colours.
 15. Do not capture: the Files stub, ink on web, anything labelled 1.99.x, or Android.
 
-Open items for the owner: Mac review status, prod R2 usage, OneNote import credentials, Windows Store version, privacy-policy review, pricing decision.
+Open items for the owner: prod R2 usage, Windows Store version, privacy-policy review, pricing decision.
