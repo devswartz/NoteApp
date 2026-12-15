@@ -7,7 +7,7 @@ of a private repo:
 | Package | Repo | Tag | Asset | State |
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
-| `@suite-app/files-web` 0.1.0 | devswartz/files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Not released yet: the host uses `src/modules/stub/` |
+| `@suite-app/files-web` 0.1.0 | devswartz/suite-files | `files-web-v0.1.0` | `suite-app-files-web-0.1.0.tgz` | Installed (sha256 `5c9deed9…a07996` pinned), not mounted yet: the host still uses `src/modules/stub/` |
 
 ## How it works
 

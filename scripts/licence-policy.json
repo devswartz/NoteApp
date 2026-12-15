@@ -30,6 +30,20 @@
     "CC-BY-ND"
   ],
   "exceptions": {
+    "@suite/contracts": {
+      "licence": "UNLICENSED (first-party, private)",
+      "status": "first-party package: our own suite code, installed from a private release tarball (devswartz/suite); not third-party, not open source",
+      "used_by": "module contract types (src/modules)",
+      "proposed": "none needed",
+      "declared": "UNLICENSED"
+    },
+    "@suite-app/files-web": {
+      "licence": "UNLICENSED (first-party, private)",
+      "status": "first-party package: our own suite code, installed from a private release tarball (devswartz/suite-files); not third-party, not open source",
+      "used_by": "Files web module (mounted by the host later)",
+      "proposed": "none needed",
+      "declared": "UNLICENSED"
+    },
     "elkjs": {
       "licence": "EPL-2.0",
       "status": "approved by Devon 2026-12-08: named exception, shipped unmodified with its notice (EPL-2.0 treated like MPL-2.0: weak copyleft, unmodified use only)",

@@ -4,5 +4,9 @@
     "tag": "contracts-v0.1.0",
     "sha256": "74180ddd6a499ba385bf461c8ef0409b3223b2e9219de202f54bb011e6c78581"
   },
-  "suite-app-files-web-0.1.0.tgz": { "repo": "devswartz/files", "tag": "files-web-v0.1.0" }
+  "suite-app-files-web-0.1.0.tgz": {
+    "repo": "devswartz/suite-files",
+    "tag": "files-web-v0.1.0",
+    "sha256": "5c9deed94547a27807791db586d478ee5eb3740ab584984e1a3b27dbc9a07996"
+  }
 }
