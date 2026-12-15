@@ -4,6 +4,9 @@ name: Mobile
 # ci.yml so the main PR check stays fast: PRs run this only when they touch the
 # mobile project. Secrets are optional and documented in docs/MOBILE.md; steps
 # that need a missing secret are skipped, never failed.
+# Runners (self-hosted only, docs/ci/self-hosted-rewrite.md): android on [self-hosted, Linux, X64, notivelo-linux]; ios on the
+# self-hosted Mac [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3 through DEVELOPER_DIR, no sudo), tags and manual runs
+# only (a pull request builds android only). Never for a pull request from a fork.
 on:
   workflow_dispatch:
     inputs:
@@ -54,8 +57,9 @@ env:
 jobs:
   android:
     name: android (debug APK; signed release APK on tags)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    if: ${{ github.repository == 'devswartz/NoteApp' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 40
     permissions:
       contents: write # attach Notivelo.apk to the tag's release
     env:
@@ -63,17 +67,18 @@ jobs:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: true
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
 
       - run: npm ci --no-audit --no-fund
 
@@ -150,26 +155,32 @@ jobs:
           echo "::error::Could not attach Notivelo.apk to release $TAG"
           exit 1
 
+      # Self-hosted: the keystore and the release APK copy never stay on the runner.
+      - name: Remove the keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/apk" apps/mobile/android/app/google-services.json
+
   ios:
     name: ios (simulator build; TestFlight when configured)
-    runs-on: macos-15
-    timeout-minutes: 45
+    # The single self-hosted Mac: never for a pull request (tags and manual runs).
+    if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 90
     env:
+      NV_XCODE_VERSION: '26.3'
+      DEV_KEYCHAIN_PATH: ${{ runner.temp }}/nv-mobile-devcert-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ github.event_name == 'push' || inputs.testflight }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          clean: true
+          persist-credentials: false
 
-      # Newest stable Xcode on the image (App Store uploads need the current SDK).
-      - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+      # Xcode 26.3 through DEVELOPER_DIR (no sudo) and the disk check (fails below 20 GB free). App Store uploads need the
+      # current SDK: docs/ci/self-hosted-rewrite.md, risks.
+      - name: Xcode and disk
+        run: bash scripts/ci/apple-xcode.sh
 
       - run: npm ci --no-audit --no-fund
 
@@ -206,7 +217,7 @@ jobs:
             echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (revoked afterwards only if it provably signs this run's archive). See docs/audit/certificate-creation.md."
             exit 0
           fi
-          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
+          KEYCHAIN="$DEV_KEYCHAIN_PATH"
           KEYCHAIN_PASSWORD="$(uuidgen)"
           echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -230,6 +241,8 @@ jobs:
             exit 0
           fi
           echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          # The user's keychain search list, put back by the cleanup step.
+          security list-keychains -d user | tr -d '" ' > "$RUNNER_TEMP/nv-mobile-keychains.txt"
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
           echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
@@ -318,9 +331,15 @@ jobs:
           done
           node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
 
-      - name: Remove the development certificate keychain
-        if: always() && env.DEV_KEYCHAIN != ''
-        run: security delete-keychain "$DEV_KEYCHAIN" || true
+      # Self-hosted: the keychain (and the user's search list), the App Store Connect key, the archive and exports.
+      - name: Clean up (keychain, key, archive)
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/nv-mobile-keychains.txt" ]; then
+            security list-keychains -d user -s $(grep -v "nv-mobile-" "$RUNNER_TEMP/nv-mobile-keychains.txt") || true
+          fi
+          [ -f "$DEV_KEYCHAIN_PATH" ] && security delete-keychain "$DEV_KEYCHAIN_PATH" || true
+          rm -rf "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/devcert.p12" "$RUNNER_TEMP/nv-mobile-keychains.txt"             "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/export" "$RUNNER_TEMP/upload" "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/dd"
 
       - name: TestFlight skipped
         if: env.HAS_ASC != 'true' && env.UPLOAD == 'true'

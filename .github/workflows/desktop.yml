@@ -9,6 +9,11 @@
 #   - no secrets           → unsigned builds, no auto-update
 #   - TAURI_SIGNING_* + TAURI_UPDATER_PUBKEY → signed update bundles + latest.json
 #   - APPLE_*              → Developer ID signed and notarised .app/.dmg
+#
+# Runners (self-hosted only, docs/ci/self-hosted-rewrite.md): macOS on [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3
+# through DEVELOPER_DIR, no sudo, a per-run keychain removed in always()); Windows on Devon's Home PC
+# [self-hosted, Windows, X64, notivelo-win] after scripts/ci/check-windows-runner.ps1; the draft release on notivelo-linux.
+# Rust stable per user (never the default toolchain); the Tauri target dir is deleted after the job (cold build per tag).
 name: Desktop
 
 on:
@@ -45,18 +50,20 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            # Pinned, like mac-app-store.yml and mobile.yml: on 2026-11-17 macos-latest jobs sat queued with no runner
-            # until cancelled (v1.5.9, twice) while macos-15 jobs ran.
-            os: macos-15
+            os: [self-hosted, macOS, notivelo-mac, xcode-26]
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin
           - name: Windows (x64)
-            os: windows-latest
+            os: [self-hosted, Windows, X64, notivelo-win]
             rust_targets: ''
             args: ''
+    if: github.repository == 'devswartz/NoteApp'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
+      NV_XCODE_VERSION: '26.3'
+      RUST_TOOLCHAIN: stable
+      KEYCHAIN: ${{ runner.temp }}/nv-desktop-${{ github.run_id }}-${{ github.run_attempt }}.keychain-db
       # Unset secrets arrive as "": apps/desktop/scripts/tauri.mjs drops empty
       # ones so the bundler skips that signing step instead of failing.
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -64,19 +71,38 @@ jobs:
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY || secrets.TAURI_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          clean: true
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_targets }}
+      # Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing).
+      - name: Git Bash and LF checkout (self-hosted bootstrap)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
+      - name: Check the Windows runner
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1
+      # Checks dotnet/node/rustup, uses (or installs per user) Rust $RUST_TOOLCHAIN, TEMP = the job's temp dir.
+      - name: Toolchain (Windows, no system installs)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash scripts/ci/self-hosted-env.sh setup
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri -> target
+      # macOS: Xcode 26.3 (DEVELOPER_DIR) and the disk check; Rust stable per user with the two macOS targets.
+      - name: Xcode and disk
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/ci/apple-xcode.sh
+      - name: Rust (stable, per user)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.rust_targets }}
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target ${TARGETS//,/ }
+          echo "RUSTUP_TOOLCHAIN=stable" >> "$GITHUB_ENV"
 
       # --ignore-scripts: better-sqlite3 (server only) would compile from source and fail on runners whose
       # Visual Studio is newer than node-gyp knows. Nothing the desktop build needs runs an install script.
@@ -102,7 +128,8 @@ jobs:
             echo "::notice::No APPLE_CERTIFICATE secret: building an unsigned macOS app."
             exit 0
           fi
-          KEYCHAIN="$RUNNER_TEMP/build.keychain"
+          # The user's keychain search list, put back by the cleanup step.
+          security list-keychains -d user | tr -d '" ' > "$RUNNER_TEMP/nv-desktop-keychains.txt"
           KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
           echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
@@ -142,17 +169,36 @@ jobs:
             apps/desktop/src-tauri/target/**/release/bundle/nsis/*.exe.sig
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi.sig
+          retention-days: 5
+
+      # Self-hosted: the per-run keychain (and the user's search list), the notarisation key and the Tauri target dir.
+      - name: Clean up (keychain, key, target dir)
+        if: always()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            if [ -f "$RUNNER_TEMP/nv-desktop-keychains.txt" ]; then
+              security list-keychains -d user -s $(grep -v "nv-desktop-" "$RUNNER_TEMP/nv-desktop-keychains.txt") || true
+            fi
+            [ -f "$KEYCHAIN" ] && security delete-keychain "$KEYCHAIN" || true
+            rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/nv-desktop-keychains.txt"
+          fi
+          rm -rf apps/desktop/src-tauri/target
 
   # Collects both platforms' bundles into one draft release and writes the
   # updater manifest (latest.json) when the bundles are signed.
   release:
     name: Draft release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
-    runs-on: ubuntu-latest
+    if: github.repository == 'devswartz/NoteApp' && (startsWith(github.ref, 'refs/tags/v') || inputs.release)
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Self-hosted: no bundles of an earlier run.
+      - run: rm -rf bundles
 
       - uses: actions/download-artifact@v4
         with:
