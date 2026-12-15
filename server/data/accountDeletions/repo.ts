@@ -125,8 +125,8 @@ export const otherMemberIn = async (exec: Db, workspaceId: string, userIds: stri
  * and processed inbox rows. Returns how many rows went, per class. Idempotent.
  */
 export async function purgeSub(exec: Db, sub: string, userIds: string[], orgs: string[]): Promise<Record<string, number>> {
-  const ids = userIds.length ? userIds : ['\u0000none'];
-  const ph = ids.map(() => '?').join(',');
+  // No placeholder value for "no user": Postgres rejects a NUL byte in text, so the user-id clauses are left out.
+  const ph = userIds.length ? userIds.map(() => '?').join(',') : null;
   const oph = orgs.length ? orgs.map(() => '?').join(',') : null;
   const out: Record<string, number> = {};
   out.core_memberships = await run(exec, 'DELETE FROM core_memberships WHERE sub = ?', [sub]);
@@ -136,8 +136,10 @@ export async function purgeSub(exec: Db, sub: string, userIds: string[], orgs: s
   out.bff_sessions = await run(exec, 'DELETE FROM bff_sessions WHERE core_sub = ?', [sub]);
   // The write log is evidence that writes went through the core: the row stays, the sub goes.
   out.core_write_log = await run(exec, 'UPDATE core_write_log SET target_sub = NULL WHERE target_sub = ?', [sub]);
-  out.authority_mismatches = await run(exec, `DELETE FROM workspace_authority_mismatches WHERE sub = ? OR user_id IN (${ph})`, [sub, ...ids]);
-  out.pre_core_members = await run(exec, `DELETE FROM workspace_members_pre_core WHERE user_id IN (${ph})`, ids);
+  out.authority_mismatches = ph
+    ? await run(exec, `DELETE FROM workspace_authority_mismatches WHERE sub = ? OR user_id IN (${ph})`, [sub, ...userIds])
+    : await run(exec, 'DELETE FROM workspace_authority_mismatches WHERE sub = ?', [sub]);
+  out.pre_core_members = ph ? await run(exec, `DELETE FROM workspace_members_pre_core WHERE user_id IN (${ph})`, userIds) : 0;
   out.webhook_events = await run(exec, 'DELETE FROM core_webhook_events WHERE subject = ?', [sub]);
   if (oph) {
     out.webhook_events += await run(exec, `DELETE FROM core_webhook_events WHERE (org_id IN (${oph}) OR subject IN (${oph})) AND (status IS NULL OR status <> 'received')`, [...orgs, ...orgs]);
