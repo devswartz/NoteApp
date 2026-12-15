@@ -245,9 +245,15 @@ Other homepc rules:
 
 - homepc has no `pwsh`, so every PowerShell step uses `shell: powershell` (5.1).
 - The screen resolution is only checked, never changed: 1600×960 or larger for store screenshots.
-- **Devon's own copy of Notivelo is never touched.** The installer smoke test is skipped with a warning when Notivelo is
-  installed or running, and only processes started from the job's own directory are stopped. Store screenshots use the demo
-  server port 4518, not 4417.
+- **Devon's own copy of Notivelo is never touched** (manager rule, 2026-12-15). The installer smoke test is OFF by default
+  (`-f installer_smoke=true` turns it on). It never installs the release setup: that one shares the release AppId
+  `{8B4C2E1A-...}`, folder `%LOCALAPPDATA%\Programs\Notivelo` and Start-menu group `Notivelo` with a real install. Instead it builds
+  a CI-only variant of the same `Notivelo.iss` and x64 payload: AppId `{5F0C9A7E-2B41-4D8C-A6E3-C1B7D94F0E21}`, name and
+  Start-menu group `Notivelo CI smoke`, folder `%LOCALAPPDATA%\nv-ci\installer-smoke\app`. The script has no associations,
+  URL protocols, autostart or registry entries (the step fails if that ever changes). The app is not launched: it would use
+  `%LOCALAPPDATA%\Notivelo`, the real app's settings and offline store. A leftover is removed only when it carries the
+  CI marker file and is the CI AppId's entry for the CI folder; anything else fails the step untouched. Store
+  screenshots use the demo server port 4518, not 4417.
 - The UI jobs need a runner in Devon's logged-in session (`notivelo-win-ui`). Until homelab adds that label, they wait in the
   queue.
 
@@ -281,7 +287,8 @@ Other homepc rules:
 - **`bdd.yml` apple** runs scripts from `NATIVE_REF` (the native commit under test). An older ref without
   `apple-sim.sh`/`apple-disk.sh` gets the older behaviour.
 - **FlaUI on homepc.** FlaUI hotkey tests failed on workpc when a user session was active. Expect the same on homepc.
-- **Installer smoke test** is skipped whenever Devon has Notivelo installed, so it rarely runs on homepc.
+- **Installer smoke test** is opt-in (`installer_smoke`) and tests a CI-identity variant of the setup. Upgrading a real
+  release install is not covered on homepc.
 - **500 MB of artifact storage.** Windows portable, MSIX and installer artifacts for x64 and arm64 are large. A full store
   release can come close even with 1 to 7 day retention.
 - **Store screenshots** (`scripts/store-assets/native/apple-shots.sh`) still create several "store <device>" iPhone and iPad
