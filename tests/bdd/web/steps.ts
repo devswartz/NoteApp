@@ -184,8 +184,13 @@ export const steps: Record<string, StepFn> = {
     const v = TASK_VIEWS[view];
     const g = TASK_GROUPS[group];
     if (!v || !g) throw new Error(`unknown Tasks view "${view}" or group "${group}"`);
-    await w.page.goto(`/w/${state(w).fx.workspaceId}/tasks/${v}?group=${g}`);
+    await w.page.goto(`/w/${state(w).fx.workspaceId}/tasks/${v}`);
     await expect(w.page.locator('section.task-group').first()).toBeVisible({ timeout: 15_000 });
+    // Group by is a ribbon menu (it stays open while an option is picked).
+    await ribbon(w.page).getByRole('button', { name: 'Group by' }).click();
+    await w.page.getByRole('menuitem', { name: group, exact: true }).click();
+    await w.page.keyboard.press('Escape');
+    expect(g).toBeTruthy();
   },
   'tasks.click_group_heading': async (w, title) => {
     await taskGroup(w.page, title).locator('.group-title .group-label').click();
