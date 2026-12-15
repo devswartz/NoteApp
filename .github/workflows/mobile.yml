@@ -106,7 +106,7 @@ jobs:
         with:
           name: noteapp-android-debug-${{ env.VERSION_NAME }}-${{ github.run_number }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
 
       # Signed release build: the .aab for Play internal testing and a .apk for direct download.
       # Without the keystore secrets (docs/ANDROID-SIGNING.md) this is skipped with a warning.
@@ -135,7 +135,7 @@ jobs:
           path: |
             apps/mobile/android/app/build/outputs/bundle/release/*.aab
             ${{ runner.temp }}/apk/Notivelo.apk
-          retention-days: 30
+          retention-days: 7
 
       # Attach the APK to the tag's GitHub release. The Desktop workflow makes a draft release for
       # the same tag at about the same time, so create it here if it isn't there yet and retry:
@@ -164,6 +164,16 @@ jobs:
     timeout-minutes: 45
     # The Capacitor iOS app is retired: no signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       # The runner's Xcode (XCODE_APP).
@@ -200,3 +210,14 @@ jobs:
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -n 80
+
+      - name: Clean up (the disk is shared with another runner)
+        if: always()
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf "$RUNNER_TEMP"/dd
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1

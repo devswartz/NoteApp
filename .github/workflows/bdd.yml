@@ -182,7 +182,7 @@ jobs:
           name: bdd-web
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
   windows:
     name: windows (FlaUI)
@@ -201,6 +201,15 @@ jobs:
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:
+      # The runner check lives in the run's own commit (not the native ref), so it is fetched on its own.
+      - uses: actions/checkout@v4
+        with:
+          path: ci-check
+          sparse-checkout: scripts/ci
+      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      - name: Check the Windows runner
+        shell: pwsh
+        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,sac -RustTargets x86_64-pc-windows-msvc
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.NATIVE_REF }}
@@ -295,7 +304,7 @@ jobs:
           name: bdd-windows
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_SUITES == 'true' }}
         with:
@@ -323,6 +332,16 @@ jobs:
     env:
       DD: ${{ github.workspace }}/../dd-bdd
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.NATIVE_REF }}
@@ -476,14 +495,24 @@ jobs:
         if: always()
         run: |
           xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
           rm -rf "$DD-ios" "$DD-mac"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bdd-apple
-          path: bdd-out/
+          path: |
+            bdd-out/
+            !bdd-out/*.xcresult
+            !bdd-out/*.xcresult/**
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
+      - name: Remove the result bundles and logs (the disk is shared with another runner)
+        if: always()
+        run: |
+          rm -rf "$GITHUB_WORKSPACE"/bdd-out/*.xcresult "$RUNNER_TEMP"/bdd-*.log
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1
 
   android:
     name: android (emulator)
@@ -625,7 +654,7 @@ jobs:
           name: bdd-android
           path: bdd-out/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload the emulator reports and logcat
         if: always()
         uses: actions/upload-artifact@v4
@@ -635,7 +664,7 @@ jobs:
             apps/android-native/app/build/reports/androidTests
             apps/android-native/ui-test-out
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
   summary:
     name: summary
@@ -678,4 +707,4 @@ jobs:
           name: bdd-summary
           path: bdd-out/summary.md
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5

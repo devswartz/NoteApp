@@ -122,7 +122,7 @@ jobs:
           name: flow-screenshots
           path: flow-screenshots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5
 
       - name: Upload Playwright report
         if: failure()

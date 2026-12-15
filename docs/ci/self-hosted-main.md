@@ -107,7 +107,7 @@ the Windows host is awake.
 **notivelo-mac / xcode-26 (buildmac2014-ui)**
 - macOS 15.6 or newer (Xcode 26.3 needs it), with Xcode 26.3 at `/Applications/Xcode_26.3.app` or `/Applications/Xcode.app`.
   Accept the licence and run the first launch (`xcodebuild -runFirstLaunch`) once.
-- iOS 26.x simulator runtime with iPhone and iPad devices:
+- The one iOS 26.x simulator runtime that Xcode 26.3 ships (no extra runtimes: disk), with one iPhone and one iPad device; see Disk budget:
   - The scripts look for "iPad Air 11-inch (M3)" or "iPad (A16)", "iPhone 16e"/"iPhone 17", and "iPad Pro …" for the typing shots.
   - If none of those exist, they fall back to the first iPad or iPhone.
 - Homebrew in `/usr/local`, with `xcodegen` and `jq`.
@@ -122,9 +122,71 @@ the Windows host is awake.
 - Visual Studio 2022 Build Tools with the C++ workload and Windows 11 SDK (signtool, MSVC for Rust). WinAppSDK
   builds also need the Windows App SDK workload.
 - Inno Setup 6 at `C:\Program Files (x86)\Inno Setup 6` (or choco with admin rights).
+- Everything `scripts/ci/check-windows-runner.ps1` checks (table under "Windows = the Home PC"), incl. Smart App Control off.
 - The actions install .NET 8, Node 22 and Rust 1.99.1.
 - notivelo-win-ui: the runner is started in the logged-in user session (not as a service), the desktop is unlocked, and
   the resolution is at least 1440×900 (1920×1080 preferred).
+
+## Disk budget (the Mac)
+
+buildmac2014 (Intel 2014 Mac, macOS 15, Xcode 26.3) has a small disk that **two runners share**. Every macOS job
+(apple-checks, apple-release build, bdd apple, mac-app-store, mobile ios, desktop macOS):
+
+- **First step: `Check free disk`.** `df -g` on the work volume (`RUNNER_TEMP`); below **20 GB** the job fails at once with
+  an error that says what to clear (old DerivedData, Xcode archives, the other runner's `_work` folder).
+- **Last step (`if: always()`): `Clean up`.** It removes what the job wrote: DerivedData (`dd-*`), `.xcarchive`s, exported
+  IPAs/pkgs (`export*`, `upload*`, `ipa`, `out`), `.xcresult` bundles, screenshots, Tauri `bundle/` folders. It also runs
+  `xcrun simctl shutdown all` and `xcrun simctl delete unavailable`, and deletes Rust `incremental` dirs.
+  - Everything sits under `RUNNER_TEMP` (per runner, wiped by the runner itself) or the workspace, never in `~/Library`.
+  - Rust `target/` (inside the workspace) stays until the next checkout cleans it, so rust-cache can still save it.
+- **Simulators:** no job creates any. Use only the one iOS simulator runtime that Xcode 26.3 ships, with one iPad and one
+  iPhone device. Jobs pick the device by name and fall back to the first iPad/iPhone of the iOS runtime
+  (bdd apple, apple-checks iPad typing shots). Do not install extra runtimes on this Mac. The scripts under
+  `apps/apple/scripts` (UI tests, scroll test) are owned by the app workstream, not by CI.
+- BDD apple no longer uploads `.xcresult` bundles (they can be hundreds of MB); the JUnit and logs are enough.
+
+## Artifact retention
+
+Private-repo artifact storage on GitHub Free is **500 MB**, so every `actions/upload-artifact` step has `retention-days`:
+
+| Kind | Days |
+|---|---|
+| builds passed between jobs of one run (`desktop-macOS`, `desktop-Windows`, `desktop-windows-native`, `latest-json`) | 1 |
+| logs, screenshots, BDD output, Playwright reports, release notes | 5 to 7 |
+| Android APKs, the Store MSIX, the Mac App Store pkg | 5 to 7 |
+
+(Before: 14 or 30, or the 90-day default.) A step without `retention-days` should not be added.
+
+## Windows = the Home PC
+
+The Windows runner is Devon's Home PC (runner `homepc`, label `notivelo-win`; it sleeps). Therefore **every Windows job runs
+only on a tag, a release, `workflow_dispatch` or `workflow_call`, never on push or pull request**:
+
+- desktop.yml (`build` Windows leg, `windows-native`, `windows-store`): triggers are `v*.*.*` tags and `workflow_dispatch`
+  (release.yml starts it by tag or dispatch). Checked: no `push` to a branch, no `pull_request`.
+- bdd.yml `windows`: `workflow_dispatch` and `workflow_call` only.
+- Keep it so: a new Windows job needs one of those triggers. A queued run waits until the PC is awake.
+
+**Check step.** Each of those jobs runs `scripts/ci/check-windows-runner.ps1` right after its checkout (the script is
+in the repo, so a checkout comes first; the native-source jobs fetch just `scripts/ci` of the run's own commit). It
+installs nothing. It lists **everything** that is missing, then fails. `-Need` picks the checks (default all except `inno`):
+
+| Check | Requirement |
+|---|---|
+| git | Git for Windows; `git config --global core.longpaths` = `true` |
+| vs | VS 2022 Build Tools (via `vswhere`): C++ x64 tools, and ARM64 tools when `-RustTargets` has aarch64 |
+| sdk | Windows 11 SDK 22621 and 26100 |
+| rust | rustup, toolchain 1.99.1 (`-RustToolchain any`: only rustc), targets x86_64 and aarch64 `-pc-windows-msvc` (`-RustTargets`) |
+| dotnet | .NET 8 SDK |
+| node | Node 22 or newer |
+| gh | GitHub CLI |
+| makeappx, signtool | Windows SDK `bin\*d` (or PATH) |
+| inno | Inno Setup 6 (`ISCC.exe`), only where the job builds the installer (windows-native) |
+| sac | Smart App Control off: `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` `VerifiedAndReputablePolicyState` = 0 |
+
+What each job asks for: desktop `build` (Windows leg) git, vs (x64), node, rust (any), sac; windows-native git, vs, sdk, rust,
+dotnet, node, signtool, inno, sac; windows-store the same without inno, with makeappx; bdd windows git, vs, sdk, rust (x64),
+dotnet, node, sac. Fix a failure on the PC (scripts/ci/homepc-tools.ps1 on rewrite/native installs most of this) and re-run.
 
 ## Not moved / open risks
 
@@ -146,6 +208,6 @@ the Windows host is awake.
 - **Only one Apple job at a time**: the callers' `needs:` and concurrency groups already serialise them. desktop.yml's
   macOS bundle and apple-release share the same Mac.
 - **actions/cache** keeps working while the repo is private (10 GB, no minutes). Artifact storage counts against the
-  private-repo storage quota (500 MB free on the Free plan). Watch the retention days.
+  private-repo storage quota (500 MB free on the Free plan). Retention days are set on every upload (see Artifact retention).
 - Not validated with real runs: this branch only passed a YAML parse (`python -c "import yaml"`). actionlint was
   not available.

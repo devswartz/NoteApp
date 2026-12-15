@@ -105,7 +105,25 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY || secrets.TAURI_UPDATER_PUBKEY }}
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
+
+      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      - name: Check the Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/check-windows-runner.ps1 -Need git,vs,node,rust,sac -RustToolchain any -RustTargets x86_64-pc-windows-msvc
 
       - name: Select Xcode
         if: runner.os == 'macOS'
@@ -201,6 +219,7 @@ jobs:
         with:
           name: desktop-${{ runner.os }}
           if-no-files-found: error
+          retention-days: 1  # large intermediate, consumed by the release job of this run
           path: |
             apps/desktop/src-tauri/target/**/release/bundle/dmg/*.dmg
             apps/desktop/src-tauri/target/**/release/bundle/macos/*.app.tar.gz
@@ -209,6 +228,18 @@ jobs:
             apps/desktop/src-tauri/target/**/release/bundle/nsis/*.exe.sig
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi
             apps/desktop/src-tauri/target/**/release/bundle/msi/*.msi.sig
+
+      - name: Clean up (the disk is shared with another runner)
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf apps/desktop/src-tauri/target/*/release/bundle apps/desktop/src-tauri/target/release/bundle
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1
 
   # The native Windows app (apps/windows, WinUI 3) as a per-user Inno Setup installer, x64 + arm64: the same unpackaged
   # self-contained build and Notivelo.iss as windows.yml's "Installer" steps, with the release's version.
@@ -230,6 +261,15 @@ jobs:
       UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
       CARGO_TERM_COLOR: always
     steps:
+      # The runner check lives in the run's own commit (not the native ref), so it is fetched on its own.
+      - uses: actions/checkout@v4
+        with:
+          path: ci-check
+          sparse-checkout: scripts/ci
+      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      - name: Check the Windows runner
+        shell: pwsh
+        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,signtool,inno,sac
       - uses: actions/checkout@v4
         with:
           path: run-commit
@@ -420,6 +460,7 @@ jobs:
         with:
           name: desktop-windows-native
           if-no-files-found: error
+          retention-days: 1  # large intermediate, consumed by the release job of this run
           path: |
             out/Notivelo-Setup-*.exe
             out/Notivelo-Setup-*.exe.sig
@@ -447,6 +488,15 @@ jobs:
       version: ${{ steps.src.outputs.version }}
       store_version: ${{ steps.src.outputs.store_version }}
     steps:
+      # The runner check lives in the run's own commit (not the native ref), so it is fetched on its own.
+      - uses: actions/checkout@v4
+        with:
+          path: ci-check
+          sparse-checkout: scripts/ci
+      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      - name: Check the Windows runner
+        shell: pwsh
+        run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,makeappx,signtool,sac
       - uses: actions/checkout@v4
         with:
           path: run-commit
@@ -540,7 +590,7 @@ jobs:
         with:
           name: desktop-windows-store-msix
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
           path: |
             store/**/*.msix
             store/store-source.txt
@@ -593,6 +643,7 @@ jobs:
         with:
           name: latest-json
           path: bundles/latest.json
+          retention-days: 1
 
       - name: Create or update the draft release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release

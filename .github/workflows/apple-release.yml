@@ -173,6 +173,16 @@ jobs:
       UPLOAD: ${{ inputs.upload }}
       INTERNAL_ONLY: ${{ inputs.internal_only }}
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           path: run-commit
@@ -483,6 +493,17 @@ jobs:
         run: |
           echo "::error::ASC_KEY_P8 / ASC_KEY_ID / ASC_ISSUER_ID / APPLE_TEAM_ID are not all set; nothing was built for the store."
           exit 1
+
+      - name: Clean up (the disk is shared with another runner)
+        if: always()
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf "$RUNNER_TEMP"/dd-* "$RUNNER_TEMP"/*.xcarchive "$RUNNER_TEMP"/export* "$RUNNER_TEMP"/upload* "$RUNNER_TEMP"/ipa "$RUNNER_TEMP"/*.xcresult "$RUNNER_TEMP"/*.ipa
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1
 
   # STORE releases only: submit both App Store versions for review (store-submit.yml waits for the builds to process).
   submit:

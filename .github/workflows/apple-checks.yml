@@ -46,6 +46,16 @@ jobs:
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
       SHOTS: ${{ inputs.looks && 'true' || 'false' }}
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
@@ -140,7 +150,7 @@ jobs:
           name: mac-shots
           path: ${{ runner.temp }}/mac-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Checks (about 25 min): the look side-by-sides, the scroll XCUITest and the typing screenshots (by hand, or on a release run).
       # Every push gets the build gate in job `apple` (core, iPad/iPhone, Mac).
@@ -158,14 +168,14 @@ jobs:
           name: look-side-by-side
           path: ${{ runner.temp }}/look/side-by-side/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:
           name: look-native
           path: ${{ runner.temp }}/look/native/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
@@ -179,7 +189,7 @@ jobs:
           name: ui-test-logs
           path: ${{ runner.temp }}/dd-uitest-scroll-*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
@@ -187,7 +197,7 @@ jobs:
           name: ui-test-shots
           path: ${{ runner.temp }}/dd-uitest-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
@@ -200,6 +210,10 @@ jobs:
           # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
           xcrun simctl shutdown all || true
           UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
+          # Fallback: the first iPad of the iOS runtime Xcode ships (the names differ between Xcode versions).
+          if [ -z "$UDID" ] || [ "$UDID" = null ]; then
+            UDID="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))][0].udid // empty')"
+          fi
           [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
           xcrun simctl boot "$UDID" || true
           state=""
@@ -225,8 +239,14 @@ jobs:
           name: ipad-screenshots
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
-          retention-days: 14
-      # Persistent Mac runner: no simulator stays booted after the job.
-      - name: Shut down the simulators
+          retention-days: 5
+      - name: Clean up (no simulator stays booted; the disk is shared)
         if: always()
-        run: xcrun simctl shutdown all || true
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf "$RUNNER_TEMP"/dd-* "$RUNNER_TEMP"/look "$RUNNER_TEMP"/mac-shots "$RUNNER_TEMP"/shots "$RUNNER_TEMP"/*.xcresult "$RUNNER_TEMP"/*.log
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1
