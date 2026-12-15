@@ -92,7 +92,9 @@ if (Want 'sdk') {
 if (Want 'rust') {
   if (-not (Has 'rustup')) {
     # A service runner may not have the user's cargo bin on PATH: look in the usual places and add it for the job.
-    $cb = @((Join-Path $env:USERPROFILE '.cargo\bin'), 'C:\Users\devsw\.cargo\bin') | Where-Object { Test-Path (Join-Path $_ 'rustup.exe') } | Select-Object -First 1
+    $cands = @((Join-Path $env:USERPROFILE '.cargo\bin'), 'C:\Users\devsw\.cargo\bin', "$env:CARGO_HOME\bin",'C:\cargo\bin', 'C:\Rust\.cargo\bin') + @(Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName '.cargo\bin' })
+    Write-Host "rustup not on PATH (USERPROFILE=$env:USERPROFILE, CARGO_HOME=$env:CARGO_HOME, user=$env:USERNAME); looked in: $($cands -join '; ')"
+    $cb = $cands | Where-Object { Test-Path (Join-Path $_ 'rustup.exe') } | Select-Object -First 1
     if ($cb) {
       if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $cb -Encoding utf8 }
       $env:PATH = "$cb;$env:PATH"
