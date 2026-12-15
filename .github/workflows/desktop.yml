@@ -347,9 +347,8 @@ jobs:
           cache-bin: false
           key: windows
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
+      # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
+      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
 
       - uses: actions/setup-node@v4
         with:
@@ -585,9 +584,8 @@ jobs:
           cache-bin: false
           key: windows
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
+      # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
+      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
 
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache

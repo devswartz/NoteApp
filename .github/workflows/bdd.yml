@@ -252,9 +252,8 @@ jobs:
           # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: windows-uitest
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
+      # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
+      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
         uses: actions/cache@v4
