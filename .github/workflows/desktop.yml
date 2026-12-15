@@ -380,12 +380,14 @@ jobs:
               -p:WindowsPackageType=None -p:Version=$NUM -o "$GITHUB_WORKSPACE/portable-$lower/Notivelo"
           done
 
-      - name: Install Inno Setup
+      - name: Find Inno Setup
         shell: pwsh
         run: |
-          # Self-hosted notivelo-win: Inno Setup 6 is installed once on the host; choco only when it is missing (needs admin).
-          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { choco install innosetup --no-progress -y }
-          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) { throw 'ISCC.exe not found after choco install' }
+          # Self-hosted notivelo-win: Inno Setup 6 is installed once on the host (machine-wide or per user, as on homepc); the
+          # job installs nothing (the runner check above lists it when missing). Same lookup as windows.yml.
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
 
       # Optional Authenticode signing, as in windows.yml (skipped without secrets; SmartScreen then warns once).
       - name: Detect signing configuration
@@ -428,7 +430,7 @@ jobs:
           VER: ${{ steps.src.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          $iscc = $env:ISCC
           foreach ($arch in 'x64', 'arm64') {
             $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
             $tmp = Join-Path $env:GITHUB_WORKSPACE "iscc-$arch"
