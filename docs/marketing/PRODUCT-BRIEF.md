@@ -159,7 +159,7 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 - **Export a workspace:** a zip with `workspace.json` (full state), every page as Markdown, and the files. Importing it creates a new workspace. Limits: 100 MB; export 6/hour, import 3/hour.
 - **Export my data:** 3 per day.
 - **Print/PDF** of a page.
-- **OneNote import** (Microsoft Graph): Microsoft credentials (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`) **are configured on prod and staging** (checked 2026-12-15 from outside: the import routes answer 400/401 instead of the 404 they give when the feature is off). It has **not** been run end to end against a real Microsoft sign-in, because that needs the owner to sign in. Per the user guide it brings over notebooks, sections, pages, headings and text formatting, links, lists, tables, images, attached files and OneNote to-dos (as real tasks); free-form layout becomes top-to-bottom, ink comes across only as images when OneNote supplies them, and password-protected sections are skipped. Say "import from OneNote" only after the owner has done one real test import.
+- **OneNote import** (Microsoft Graph): **Shipped (web).** Verified working on prod by Devon on 2026-12-15 (end-to-end test import with a real Microsoft sign-in). Users sign in with their Microsoft account; the app requests the Graph scopes `Notes.Read offline_access User.Read` (`server/onenote.ts`) and calls only `https://graph.microsoft.com/v1.0/`. It needs Microsoft app credentials (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`), which are configured on prod and staging. Say "import from OneNote". Don't promise specific fidelity details (ink, tables, layout, to-dos, password-protected sections and similar) unless they are verified.
 - Other import formats: none found.
 
 ### Where data lives
@@ -202,7 +202,7 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 
 | vs | Where Notivelo is stronger | Where it is weaker (don't hide it) |
 |---|---|---|
-| **OneNote** | Tasks and reminders built in; AI connector; live editing; modern web | OneNote is mature, has deep ink and handwriting, Office integration, and a huge install base. Notivelo ink on web is flagged off. No Android or Linux app. OneNote import is set up but not yet tested with a real account. |
+| **OneNote** | Tasks and reminders built in; AI connector; live editing; modern web | OneNote is mature, has deep ink and handwriting, Office integration, and a huge install base. Notivelo ink on web is flagged off. No Android or Linux app. Notivelo imports from OneNote on web (verified on prod 2026-12-15). |
 | **Notion** | Free canvas feel; native apps; tasks tied to notes | Notion has databases, wikis, templates, many integrations, and a big ecosystem. Notivelo has no databases and no Docs/Sheets yet (planned). |
 | **Apple Notes** | Cross-platform (web + Windows), workspaces, roles, tasks, AI connector | Apple Notes is built into every Apple device, free, with iCloud and very tight OS integration. |
 | **GoodNotes** | Collaboration, tasks, web access | GoodNotes is the leader for handwriting, PDF annotation and the iPad pen. Notivelo ink is early and untested on devices. |
@@ -221,7 +221,7 @@ OAuth 2.1 with dynamic client registration and client-ID metadata documents, PKC
 - End-to-end encryption, zero-knowledge, "encrypted at rest" or "encrypted locked pages". Locked pages are locked, not encrypted.
 - Two-factor authentication, SSO for teams (workspace sign-in via Notivelo ID exists, but no claim of enterprise SSO), Windows Hello.
 - Real-device Face ID, Touch ID, offline and sync claims for the native apps (CI-tested only).
-- OneNote import until the owner has run one real import (set up on prod, never tested with a real Microsoft account), and any other importer.
+- Any importer other than OneNote (none found).
 - Prices, plans, "free forever", storage quotas, "unlimited" as a promise (it is just not enforced today).
 - Languages other than English.
 - Legal assurance (policy awaiting lawyer review), SOC 2/ISO/GDPR certifications (none found), uptime guarantees.
@@ -260,4 +260,4 @@ Capture from the live web app (1.5.92) and the App Store build. Use a clean demo
 14. Dark mode and accent colours.
 15. Do not capture: the Files stub, ink on web, anything labelled 1.99.x, or Android.
 
-Open items for the owner: prod R2 usage, one real OneNote import test, Windows Store version, privacy-policy review, pricing decision.
+Open items for the owner: prod R2 usage, Windows Store version, privacy-policy review, pricing decision.
