@@ -51,6 +51,23 @@ if (Want 'git') {
   } else { Miss 'Git for Windows (winget install Git.Git)' }
 }
 
+# bash: several actions (dtolnay/rust-toolchain, rust-cache, ...) run steps with shell: bash, and a service runner may not have
+# Git\bin on PATH. Git for Windows ships bash.exe, so put its folder first on PATH for the rest of the job (GITHUB_PATH). Not
+# Git\usr\bin: its GNU link.exe/find/sort would shadow MSVC and Windows tools. Fail only when Git for Windows has no bash.exe.
+# (C:\Windows\System32\bash.exe is the WSL launcher, not what the actions need.)
+$gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+if (-not (Test-Path $gitBash)) {
+  # A per-user or non-default install: <root>\cmd\git.exe on PATH -> <root>\bin\bash.exe
+  $g = Get-Command git -ErrorAction SilentlyContinue
+  if ($g) { $alt = Join-Path (Split-Path (Split-Path $g.Source -Parent) -Parent) 'bin\bash.exe'; if (Test-Path $alt) { $gitBash = $alt } }
+}
+if (Test-Path $gitBash) {
+  $gitBashDir = Split-Path $gitBash -Parent
+  if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $gitBashDir -Encoding utf8 }
+  $env:PATH = "$gitBashDir;$env:PATH"
+  Ok "bash OK: $gitBash (its folder is on PATH for the rest of the job)"
+} else { Miss "bash MISSING: $gitBash not found (reinstall Git for Windows with its bash)" }
+
 if (Want 'vs') {
   $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
   if (-not (Test-Path $vswhere)) { Miss 'Visual Studio 2022 Build Tools (vswhere.exe not found)' }
