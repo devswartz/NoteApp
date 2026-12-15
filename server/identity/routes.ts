@@ -34,6 +34,7 @@ import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
 import { workspaceAuthority } from './authority.ts';
 import { INBOX_TYPES, enqueue, webhookSecrets } from './webhookInbox.ts';
+import { deletionNotice, recordDeletion } from './accountErasure.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -322,6 +323,8 @@ oidcRoutes.post(
 //   membership.added | membership.role_changed | membership.removed   subject = sub → re-fetch /v1/memberships, reconcile
 //   account.suspended                                                 subject = sub → revoke every sign-in, close sockets
 //   entitlement.changed                                               subject = org → re-fetch /v1/entitlements
+//   account.deleted                                                   subject = sub → erasure task, erase, confirm
+//                                                                     (every mode; server/identity/accountErasure.ts)
 // Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
 // Unknown types: 202, ignored.
 
@@ -399,6 +402,20 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
     return void res.status(400).json({ error: 'Invalid JSON' });
   }
   if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  // account.deleted (every mode; docs/design/core-account-erasure.md): recorded as an erasure task (keyed by the
+  // deletion id), answered at once (2xx = received only), erased and confirmed by server/identity/accountErasure.ts.
+  if (ev.type === 'account.deleted') {
+    const data: Record<string, unknown> = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by);
+    if (!n) return void res.status(400).json({ error: 'Invalid event: subject or deletion_id' });
+    try {
+      const r = await recordDeletion(n, 'webhook');
+      return void res.status(r === 'queued' ? 202 : 200).json({ ok: true, ...(r === 'duplicate' ? { duplicate: true } : { queued: true }) });
+    } catch (err) {
+      log.warn('core account.deleted not recorded; the core will retry', { err: err instanceof Error ? err.message : String(err) });
+      return void res.status(503).json({ error: 'Temporarily unavailable' });
+    }
+  }
   // shadow/core (docs/design/core-org-authority.md): the inbox. Stored (de-duplicated on id), answered at once,
   // applied by the worker. local: the synchronous handling below, as before.
   if (workspaceAuthority() !== 'local') {

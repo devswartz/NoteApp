@@ -218,6 +218,25 @@ export interface CoreWebhookEventsTable {
   next_attempt_at: Iso | null;
 }
 
+/** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
+export interface CoreAccountDeletionsTable {
+  deletion_id: string;
+  sub: string | null;
+  status: 'open' | 'erased' | 'confirmed' | 'closed' | 'failed';
+  result: 'erased' | 'no_data' | null;
+  /** JSON object text (ints). */
+  counts: string | null;
+  deleted_at: Iso | null;
+  erase_by: Iso | null;
+  source: string;
+  attempts: number;
+  next_attempt_at: Iso | null;
+  last_error: string | null;
+  received_at: Iso;
+  erased_at: Iso | null;
+  confirmed_at: Iso | null;
+}
+
 export interface WebhookSubscriptionsTable {
   id: string;
   workspace_id: string;
@@ -300,6 +319,7 @@ export interface Schema {
   core_memberships: CoreMembershipsTable;
   core_revocations: CoreRevocationsTable;
   core_webhook_events: CoreWebhookEventsTable;
+  core_account_deletions: CoreAccountDeletionsTable;
   oidc_login_states: OidcLoginStatesTable;
   org_workspaces: OrgWorkspacesTable;
   webhook_deliveries: WebhookDeliveriesTable;
