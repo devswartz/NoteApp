@@ -753,3 +753,35 @@ test('CLI: import --only / --exclude (comma lists and repeats), errors exit 2, o
   assert.equal(await main(['import', '--plan', planFile, '--receipts', path.join(tmp, 'cli-only', 'receipts2'), '--dry-run', '--exclude', W.d1, ...core], io), 0);
   assert.equal(await main(['summary', '--plan', planFile, '--only', W.a1], io), 2);
 });
+
+test('CLI args: load-mapping takes exactly one --receipt; summary takes several', async () => {
+  const out: string[] = [];
+  const io = { out: (l: string) => out.push(l), err: (l: string) => out.push(l), openDb: () => ({ db, driver: 'test', close: () => {} }), env: {} };
+  const planFile = path.join(tmp, 'cli', 'plan.json');
+  fs.mkdirSync(path.dirname(planFile), { recursive: true });
+  if (!fs.existsSync(planFile)) assert.equal(await main(['export', '--out', planFile], io), 0);
+  const missing = path.join(tmp, 'cli', 'no-such-receipt.json');
+  const bk = path.join(tmp, 'cli', 'bk');
+  // One --receipt is accepted: the failure is the unreadable file, not "--receipt is required".
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--backup-dir', bk], io), 2);
+  assert.ok(!out.join('
+').includes('--receipt is required'), out.join('
+'));
+  // None, or two: usage errors.
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--backup-dir', bk], io), 2);
+  assert.match(out.join('
+'), /--receipt is required/);
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--receipt', missing, '--backup-dir', bk], io), 2);
+  assert.match(out.join('
+'), /only once/);
+  // summary: zero, or repeated --receipt, both reach the receipt reader (repeats are not a usage error).
+  assert.equal(await main(['summary', '--plan', planFile], io), 0);
+  out.length = 0;
+  assert.equal(await main(['summary', '--plan', planFile, '--receipt', missing, '--receipt', missing], io), 2);
+  assert.ok(!/only once|is required/.test(out.join('
+')), out.join('
+'));
+});
