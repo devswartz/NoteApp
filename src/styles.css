@@ -6,7 +6,7 @@
    dark colours for the app and the light ones on the note page (see "Hybrid" below).
    Accent colour: <html data-accent>, see src/styles/accents.css.
    Suite modules (src/modules) render inside `.suite-module`: the bare element rules and the global
-   `.ProseMirror` rules below are scoped with :where(:not(.suite-module …)) (zero specificity, so Notivelo's
+   ProseMirror editor rules below are scoped with :where(:not(.suite-module …)) (zero specificity, so Notivelo's
    own look is unchanged) and do not reach into it. The :root tokens are inherited on purpose. */
 :root {
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
