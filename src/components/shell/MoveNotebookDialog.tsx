@@ -74,7 +74,7 @@ export function MoveNotebookHost() {
     }
   };
 
-  const confirm = async (to: Workspace, plan: MoveNotebookResult) => {
+  const runMove = async (to: Workspace, plan: MoveNotebookResult) => {
     useMoveNotebook.setState({ step: { kind: 'moving', to, plan } });
     try {
       const r = await post<MoveNotebookResult>(`/notebooks/${nb.id}/move-workspace`, { workspaceId: to.id });
@@ -146,7 +146,7 @@ export function MoveNotebookHost() {
             <Button variant="ghost" onClick={() => useMoveNotebook.setState({ step: { kind: 'pick' } })} disabled={step.kind === 'moving'}>
               {t('moveNotebook.back')}
             </Button>
-            <Button variant="primary" onClick={() => void confirm(to, plan)} loading={step.kind === 'moving'} autoFocus>
+            <Button variant="primary" onClick={() => void runMove(to, plan)} loading={step.kind === 'moving'} autoFocus>
               {t('moveNotebook.confirm')}
             </Button>
           </>
