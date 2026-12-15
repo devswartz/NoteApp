@@ -74,7 +74,15 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen
-        run: cd apps/apple && xcodegen generate
+        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
+        # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
+        run: |
+          if [ "$(uname -m)" = x86_64 ]; then
+            sed -i '' '/EXCLUDED_ARCHS\[sdk=iphonesimulator\*\]: x86_64/d' apps/apple/project.yml
+            ! grep -n 'EXCLUDED_ARCHS\[sdk=iphonesimulator' apps/apple/project.yml || { echo "::error::the simulator exclusion is still in project.yml"; exit 1; }
+          fi
+          cd apps/apple && xcodegen generate
 
       - name: iPad/iPhone simulator build
         working-directory: apps/apple

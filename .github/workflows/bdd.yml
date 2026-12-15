@@ -362,7 +362,14 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
+        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
+        # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
         run: |
+          if [ "$(uname -m)" = x86_64 ]; then
+            sed -i '' '/EXCLUDED_ARCHS\[sdk=iphonesimulator\*\]: x86_64/d' apps/apple/project.yml
+            ! grep -n 'EXCLUDED_ARCHS\[sdk=iphonesimulator' apps/apple/project.yml || { echo "::error::the simulator exclusion is still in project.yml"; exit 1; }
+          fi
           cd apps/apple && xcodegen generate
 
       # iPad: the newest iPad Air 11-inch simulator (as scripts/scroll-test.sh picks), landscape (the runtime turns it).
@@ -401,7 +408,10 @@ jobs:
             ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -destination "platform=iOS Simulator,id=${{ steps.ipad.outputs.udid }}" -derivedDataPath "$DD-ios" \
             CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/bdd-ios-build.log" 2>&1 \
-            || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"; exit 1; }
+            || { grep -E "error:" "$RUNNER_TEMP/bdd-ios-build.log" | sort -u | head -n 120; tail -n 40 "$RUNNER_TEMP/bdd-ios-build.log"
+                 if grep -q "Unable to find a destination" "$RUNNER_TEMP/bdd-ios-build.log"; then
+                   bash ../../scripts/ci/apple-sim.sh diagnose "${{ steps.ipad.outputs.udid }}" NotiveloBdd ${SIM_ARCH[@]+"${SIM_ARCH[@]}"}
+                 fi; exit 1; }
           tail -n 3 "$RUNNER_TEMP/bdd-ios-build.log"
       - name: iPad scenarios
         timeout-minutes: 90

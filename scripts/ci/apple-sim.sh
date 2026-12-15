@@ -3,6 +3,7 @@
 # left behind.
 #   bash scripts/ci/apple-sim.sh create <device type name or id> [runtime id]   prints the new UDID (name nv-<run>-<attempt>-<n>)
 #   bash scripts/ci/apple-sim.sh cleanup                                       deletes this run's devices (and older nv-* leftovers)
+#   bash scripts/ci/apple-sim.sh diagnose <udid> <scheme> [xcodebuild args]    why xcodebuild offers no destination (in apps/apple)
 # One runtime only (the Mac's disk is small): the default is the iOS runtime that matches the selected Xcode's simulator SDK
 # (DEVELOPER_DIR; Xcode 26.3), falling back to the newest available one with a warning. Install no other runtimes.
 set -euo pipefail
@@ -30,5 +31,22 @@ case "${1:-}" in
     # Devices of runtimes that are no longer installed take disk space and are never usable again.
     xcrun simctl delete unavailable 2>/dev/null || true
     ;;
-  *) echo "usage: $0 create <type> [runtime] | cleanup" >&2; exit 2 ;;
+  diagnose)
+    # Never fails: prints what decides whether xcodebuild offers the simulator as a destination.
+    udid="${2:?udid}"; scheme="${3:?scheme}"; shift 3
+    echo "::group::simulator diagnosis ($udid, scheme $scheme)"
+    echo "host: $(uname -m), $(xcodebuild -version | tr '\n' ' ')"
+    echo "simulator SDK: $(xcrun --sdk iphonesimulator --show-sdk-version 2>&1)"
+    xcrun simctl list runtimes 2>&1 | grep -i ios || true
+    xcrun simctl list devices -j | jq -r --arg u "$udid" '.devices | to_entries[] | .key as $rt | .value[] | select(.udid == $u) | "device: \(.name) \(.state) runtime=\($rt) available=\(.isAvailable) \(.availabilityError // "")"' || true
+    xcodebuild -showdestinations -project Notivelo.xcodeproj -scheme "$scheme" "$@" 2>&1 | tail -n 30 || true
+    xf="$(ls -d ../../target/apple/NotiveloCore/*.xcframework 2>/dev/null | head -n 1)"
+    if [ -n "$xf" ]; then
+      plutil -convert json -o - "$xf/Info.plist" 2>/dev/null | jq -r '.AvailableLibraries[] | "xcframework: \(.LibraryIdentifier) \(.SupportedArchitectures | join(",")) \(.SupportedPlatformVariant // "")"' || true
+      find "$xf" -name '*.a' -path '*simulator*' -exec lipo -info {} \; 2>/dev/null || true
+    else echo "no XCFramework under target/apple/NotiveloCore"; fi
+    grep -n "platforms" ../../target/apple/NotiveloCore/Package.swift 2>/dev/null || true
+    echo "::endgroup::"
+    ;;
+  *) echo "usage: $0 create <type> [runtime] | cleanup | diagnose <udid> <scheme> [args]" >&2; exit 2 ;;
 esac
