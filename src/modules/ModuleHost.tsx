@@ -17,7 +17,7 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
   return (
     <div className="suite-module" data-module={m.id}>
       <ErrorBoundary resetKey={wsId}>
-        <Suspense fallback={<div className="empty-page muted">Loading {m.title}…</div>}>
+        <Suspense fallback={<div className="empty-page muted">{t('modules.loading', { title: m.title })}</div>}>
           <Routes
             workspaceId={ws.orgId ?? ws.id}
             user={user}
