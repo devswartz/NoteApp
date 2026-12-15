@@ -208,7 +208,8 @@ test('pathological 1 MB pages convert in linear time (no quadratic parsing, nest
     // doubling the input about doubles the time when parsing is linear and
     // quadruples it when it is quadratic. Timings under ~50 ms are too noisy to compare.
     if (half > 50) assert.ok(full < 3 * half, `${name}: ${Math.round(half)} ms at 512 KB → ${Math.round(full)} ms at 1 MB`);
-    assert.ok(full < 2000, `${name}: ${Math.round(full)} ms`);
+    // Absolute sanity cap only (2274 ms was seen on a loaded shared VM for a linear parse); a quadratic parser is far beyond it.
+    assert.ok(full < 8000, `${name}: ${Math.round(full)} ms`);
   }
   // Deeper than MAX_DEPTH: flattened, the text survives.
   const deep = convertOneNotePage(`<body>${'<div>'.repeat(5000)}<p>bottom</p>${'</div>'.repeat(5000)}</body>`);
