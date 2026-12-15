@@ -217,6 +217,7 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/auth/reset', path: () => '/auth/reset', body: () => ({ token: 'not-a-token', password: 'password1234' }), expect: { anon: 400, stranger: 400, viewer: 400, member: 400, private: 400 } },
   { method: 'GET', route: '/invites/:token', path: (f) => `/invites/${f.invite}`, expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } },
   { method: 'POST', route: '/client-errors', path: () => '/client-errors', body: () => ({ kind: 'error', message: 'audit probe' }), expect: { anon: 204, stranger: 204, viewer: 204, member: 204, private: 204 } }, // public by design: logs only, rate limited, 16 KB cap
+  { method: 'POST', route: '/internal/session/verify', path: () => '/internal/session/verify', body: () => ({ session: 'x' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // core service token only (tests/session-verify-csrf.test.ts); off here (no SESSION_VERIFY_CLIENT_IDS): 404
   { method: 'GET', route: '/admin/metrics', path: () => '/admin/metrics', expect: { anon: 403, stranger: 403, viewer: 403, member: 403, private: 403 } }, // core service token only (tests/admin-metrics.test.ts); off here (no METRICS_API): 403 metrics_disabled, a user token never counts
   { method: 'POST', route: '/auth/verify-email', path: () => '/auth/verify-email', body: () => ({ token: 'not-a-token' }), expect: { anon: 400, stranger: 400, viewer: 400, member: 400, private: 400 } },
 

@@ -17,6 +17,7 @@ import { oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt, verifyCoreJwtSync, type CoreClaims, type VerifyResult } from './core.ts';
 import { claimsOf, coreTokenRevoked, ensureFresh, originAllowed, sessionClaims, sessionFromCookieHeader, touchSession, type SessionClaims } from './sessions.ts';
 import { ACCOUNT_NOT_LINKED, userIdForSub } from './users.ts';
+import { CSRF_TOKEN_CODE, csrfCookieIfNeeded, csrfValid } from './csrf.ts';
 
 export type AuthKind = 'app' | 'core' | 'bff';
 
@@ -60,6 +61,20 @@ export async function authenticateTokenSync(token: string | null): Promise<AuthI
   return r instanceof HttpError ? null : r;
 }
 
+/**
+ * CSRF for a state-changing request on web session `sessionId` (combined-app plan N7): our exact origin first (a
+ * sibling subdomain such as files.notiveloapp.com is another origin and is refused), then the session-bound
+ * double-submit token (server/identity/csrf.ts). Null when the request may go on. Bearer-token clients (native apps,
+ * the MCP connector) never come here.
+ */
+export function csrfRefusal(req: IncomingMessage, sessionId: string): HttpError | null {
+  if (!originAllowed(req, ownOrigin(req))) return new HttpError(403, 'Cross-site request refused', 'csrf');
+  if (csrfValid(req, sessionId)) return null;
+  // A session without a token for it (signed in before N7) gets one with the refusal; the web app retries once.
+  const fresh = csrfCookieIfNeeded(req, sessionId);
+  return new HttpError(403, 'Reload the page and try again.', CSRF_TOKEN_CODE, fresh ? { headers: { 'Set-Cookie': fresh } } : undefined);
+}
+
 /** REST: Authorization header, else (OIDC on) the web session cookie. HttpError explains a refusal. */
 export async function authenticateRequest(req: IncomingMessage & { method?: string }): Promise<AuthInfo | HttpError> {
   const token = bearer(req.headers.authorization);
@@ -77,7 +92,10 @@ export async function authenticateRequest(req: IncomingMessage & { method?: stri
   const sess = await sessionFromCookieHeader(req.headers.cookie);
   if (!sess) return new HttpError(401, NOT_SIGNED_IN);
   const safe = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
-  if (!safe && !originAllowed(req, ownOrigin(req))) return new HttpError(403, 'Cross-site request refused', 'csrf');
+  if (!safe) {
+    const refused = csrfRefusal(req, sess.id);
+    if (refused) return refused;
+  }
   const fresh = await ensureFresh(sess);
   if (!fresh) return new HttpError(401, 'Your session has ended. Sign in again.', 'session_revoked');
   const user = await getUser(fresh.user_id);

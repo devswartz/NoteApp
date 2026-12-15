@@ -539,6 +539,8 @@ export type MockCore = Awaited<ReturnType<typeof startMockCore>>;
  */
 export class Browser {
   jar = new Map<string, Map<string, string>>();
+  /** Send the CSRF cookie back as X-CSRF-Token on writes (as the web app does). Off to test the refusal. */
+  csrf = true;
   constructor(private readonly aliases: Record<string, string> = {}) {}
 
   private real(u: string): string {
@@ -571,6 +573,10 @@ export class Browser {
     const headers = new Headers(init.headers);
     const ck = this.cookieHeader(target);
     if (ck) headers.set('cookie', ck);
+    // Like the web app (src/api.ts): a write sends the CSRF cookie back as X-CSRF-Token (server/identity/csrf.ts).
+    const method = (init.method ?? 'GET').toUpperCase();
+    const csrf = this.cookies(target).get('nv_csrf') ?? this.cookies(target).get('__Host-nv_csrf');
+    if (this.csrf && csrf && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has('x-csrf-token')) headers.set('x-csrf-token', csrf);
     const res = await fetch(target, { ...init, headers, redirect: 'manual' });
     this.store(target, res);
     return res;

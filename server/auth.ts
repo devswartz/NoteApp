@@ -30,6 +30,7 @@ import { fileKeyExpiry, type FileKey } from '../shared/fileLinks.ts';
 import { runAsViewer } from './viewer.ts';
 import { HttpError } from './access.ts';
 import { authenticateRequest, type AuthInfo } from './identity/authenticate.ts';
+import { csrfCookieIfNeeded } from './identity/csrf.ts';
 import { recordActivity } from './metrics/activity.ts';
 
 // ACCESS_TOKEN_TTL_S is a testing knob (e.g. short tokens to exercise refresh); not part of the deploy contract.
@@ -396,7 +397,15 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   } catch (err) {
     return next(err);
   }
-  if (auth instanceof HttpError) return res.status(auth.status).json(auth.code ? { error: auth.message, code: auth.code } : { error: auth.message });
+  if (auth instanceof HttpError) {
+    for (const [k, v] of Object.entries(auth.headers ?? {})) res.append(k, v);
+    return res.status(auth.status).json(auth.code ? { error: auth.message, code: auth.code } : { error: auth.message });
+  }
+  // Web session: make sure the browser holds a CSRF token for it (server/identity/csrf.ts; sessions from before N7).
+  if (auth.kind === 'bff' && auth.bffSessionId) {
+    const c = csrfCookieIfNeeded(req, auth.bffSessionId);
+    if (c) res.append('Set-Cookie', c);
+  }
   req.user = auth.user;
   req.sid = auth.sid;
   req.identity = auth;
