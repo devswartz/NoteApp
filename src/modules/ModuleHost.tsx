@@ -5,7 +5,7 @@ import { Suspense, useCallback, useMemo } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { ModuleProps, SuiteModule } from '@suite/contracts';
 import { t } from '../i18n/index.ts';
-import { get } from '../api.ts';
+import { get, migrateToWebSession, migrationPending } from '../api.ts';
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx';
 import { toast, useStore } from '../store.ts';
 import { modulePath } from './registry.ts';
@@ -16,9 +16,14 @@ let checking: Promise<unknown> | null = null;
  * A module's back end answered 401. Ask our own API who is signed in: api() refreshes the session if it can and
  * otherwise runs the host's sign-out (onUnauthorized), the same as a 401 anywhere in Notes. A live session also
  * gets a fresh CSRF cookie this way. One check at a time, however many module requests failed together.
+ *
+ * A tab still on a local sign-in from before AUTH_MODE=oidc has no web session cookie, which is what the module's
+ * BFF verifies, so /me passing doesn't help it: then move it onto a web session (a silent core sign-in back to this
+ * page; src/api.ts migrateToWebSession, at most once a minute).
  */
 export function sessionExpired(): void {
   checking ??= get('/me')
+    .then(() => (migrationPending() ? migrateToWebSession('module') : false))
     .catch(() => {})
     .finally(() => {
       checking = null;
