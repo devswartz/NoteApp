@@ -43,7 +43,7 @@ metrics token:
 | Signature | Signed by the core (JWKS from discovery), with an alg from the allow-list |
 | `iss` | The core issuer |
 | JWT header `typ` | `at+jwt` |
-| `aud` | Exactly `SESSION_VERIFY_AUDIENCE`, which defaults to `OIDC_AUDIENCE` (`https://app.notiveloapp.com/api`) |
+| `aud` | Exactly `SESSION_VERIFY_AUDIENCE`, which defaults to `OIDC_AUDIENCE`, itself defaulting to `<PUBLIC_URL>/api` (prod `https://app.notiveloapp.com/api`, staging `https://staging.notiveloapp.com/api`) |
 | `sub` | Equal to `client_id`: a client, not a person. There is no `sid` |
 | `scope` | Includes `notivelo:session.verify` |
 | `client_id` | Listed in `SESSION_VERIFY_CLIENT_IDS` on the Notivelo server |
@@ -51,7 +51,7 @@ metrics token:
 
 Server config:
 
-- `SESSION_VERIFY_CLIENT_IDS`: a comma-separated allow-list, e.g. `notivelo-bff-files`. When it is empty or unset the
+- `SESSION_VERIFY_CLIENT_IDS`: a comma-separated allow-list, e.g. `suite-files-bff`. When it is empty or unset the
   route is off and answers 404.
 - `SESSION_VERIFY_AUDIENCE`: optional.
 
