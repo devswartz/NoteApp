@@ -95,6 +95,9 @@ and the `bdd.yml` summary runs with `always()`. They do **not** block making the
 - Node 22, `python3`, `jq` and `gh`.
 - The Playwright system libraries, installed once as root (the jobs cannot run `--with-deps` without sudo).
 - rustup for the runner user.
+- The four runners share one user and `$HOME`, so every Linux cargo job first runs `scripts/ci/linux-cargo-home.sh`, which
+  gives each runner its own `CARGO_HOME` (`~/.cargo-runners/<runner>`, rustup proxies linked from `~/.cargo/bin`). Without it,
+  `Swatinem/rust-cache` on one runner deleted `~/.cargo/registry/src` while another runner compiled from it.
 - Enough disk for Docker images. `ci.yml` and `publish.yml` prune images older than 24 h and build cache older than 7 days.
 
 ### Mac (buildmac2014: `notivelo-mac` = buildmac2014-ui, `notivelo-mac-build` = ghrunner; they share one small disk)

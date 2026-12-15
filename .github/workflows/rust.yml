@@ -67,6 +67,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -84,6 +87,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}

@@ -521,6 +521,12 @@ jobs:
           mkdir -p features/fixtures && cp -R .bdd/features/fixtures/. features/fixtures/
 
       # The core, the notices and the app, as android-native.yml ui-tests (x86_64 core only).
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        # native_ref may predate the script: then warn and keep the shared ~/.cargo.
+        run: |
+          if [ -f scripts/ci/linux-cargo-home.sh ]; then bash scripts/ci/linux-cargo-home.sh
+          else echo "::warning::scripts/ci/linux-cargo-home.sh not in native_ref; using the shared ~/.cargo"; fi
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
