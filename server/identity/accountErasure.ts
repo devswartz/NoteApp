@@ -38,6 +38,8 @@ import { CoreError, coreLifecycleRequest } from './core.ts';
 import { alert } from './serviceToken.ts';
 import { dropGrantsForSub } from '../mcpGateway/tokens.ts';
 import { gatewayConfig } from '../mcpGateway/config.ts';
+import { revokeCore } from './sessions.ts';
+import { revokeAllGrantsOfUser } from '../data/oauth/repo.ts';
 
 const SCOPE = 'core account erasure';
 const ID_RE = /^[\w.:-]{1,200}$/;
@@ -80,6 +82,19 @@ export async function recordDeletion(n: DeletionNotice, source: 'webhook' | 'pol
   // The MCP gateway's grants go now, not when the (deferred, possibly held) erasure finishes: revoked at the core best
   // effort, rows deleted. Idempotent, so a duplicate delivery repeats it harmlessly.
   await dropGrantsForSub(n.sub, gatewayConfig()).catch((err) => log.error('mcp gateway grant drop failed', { deletionId: n.id, err: errText(err) }));
+  // Every other way in ends now too, not at erasure: core tokens issued until now, web sessions, sockets, and the
+  // connections made with Notivelo's own OAuth server (AI connectors: their nvo_ access tokens answer 401 at once).
+  // Idempotent as well. A failure is logged, not thrown: the task is recorded and erasure removes the account anyway.
+  // Only for a sub we hold an account for: otherwise the revocation row would be the only data about it and turn the
+  // confirm's "no_data" into "erased". An account imported with id = sub (v1.1) has its connections revoked directly.
+  await (async () => {
+    const userIds = await withSystemScope(SCOPE, async (db) => {
+      const ids = await repo.usersForSub(db, n.sub);
+      for (const u of ids) await revokeAllGrantsOfUser(db, u, now());
+      return ids;
+    });
+    if (userIds.length) await revokeCore(n.sub, null, 'account.deleted');
+  })().catch((err) => log.error('core account deletion: revocation failed', { deletionId: n.id, err: errText(err) }));
   kick();
   return isNew ? 'queued' : 'duplicate';
 }
