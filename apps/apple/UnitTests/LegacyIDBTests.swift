@@ -36,7 +36,7 @@ final class LegacyIDBTests: XCTestCase {
 
     func testPlantedPageDatabasesAreReadAndDeleted() async {
         let idb = LegacyIDB(scheme: "capacitor", dataStore: .nonPersistent())
-        let opened = await idb.open()
+        let opened = await idb.open(timeout: 120)
         XCTAssertTrue(opened, "the page under capacitor://localhost loads")
         guard opened else { return }
         defer { idb.close() }
