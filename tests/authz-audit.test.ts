@@ -503,6 +503,11 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/import/evernote/jobs/:id/files/:n', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/files/0?offset=0`, expect: { viewer: 404, member: 404 } },
   { method: 'GET', route: '/import/evernote/jobs/:id', path: () => `/import/evernote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
   { method: 'POST', route: '/import/evernote/jobs/:id/cancel', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/mcp-gateway/authorize', plain: true, path: () => '/mcp-gateway/authorize?ticket=not-a-ticket', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'GET', route: '/mcp-gateway/callback', plain: true, path: () => '/mcp-gateway/callback?code=c&state=not-a-state', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'GET', route: '/mcp-gateway', path: () => '/mcp-gateway', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'POST', route: '/mcp-gateway/start', path: () => '/mcp-gateway/start', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'DELETE', route: '/mcp-gateway', path: () => '/mcp-gateway', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
   // Feedback to the admins: any verified, signed-in user (not tied to a workspace).
   { method: 'POST', route: '/feedback', path: () => '/feedback', body: () => ({ message: 'Audit feedback', page: '/w/x/tasks/today', client: { version: 'test', platform: 'web' } }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // AI connector consent and Connected apps (server/oauth/routes.ts): personal, not tied to a workspace. Requests are

@@ -41,6 +41,7 @@ import { sessionVerifyRoutes } from './sessionVerify.ts';
 import { exportRoutes } from './export.ts';
 import { oneNoteGate, oneNoteRoutes, publicOneNoteRoutes } from './onenote.ts';
 import { evernoteRoutes } from './evernote.ts';
+import { mcpGatewayGate, mcpGatewayRoutes, publicMcpGatewayRoutes } from './mcpGateway.ts';
 
 export { UPLOAD_DIR } from './files.ts';
 
@@ -61,6 +62,8 @@ api.use(publicReminderRoutes);
 api.use(publicWorkspaceRoutes);
 api.use('/import/onenote', oneNoteGate); // OneNote import (#117): 404 for everyone unless MS_CLIENT_ID + MS_CLIENT_SECRET are set
 api.use(publicOneNoteRoutes); // the browser's OAuth redirects (one-time ticket, then state + flow cookie)
+api.use('/mcp-gateway', mcpGatewayGate); // MCP gateway D′ (Suite apps on /mcp): 404 for everyone unless MCP_GATEWAY=on and configured
+api.use(publicMcpGatewayRoutes); // its browser redirects to and from the core (one-time ticket, then state + flow cookie)
 
 // The live event stream (/api/events) is a WebSocket: see server/events.ts and server/app.ts.
 
@@ -72,6 +75,7 @@ api.use(activityRecorder); // activity feed: observes mutating requests, never b
 api.use(authRoutes);
 api.use(oneNoteRoutes);
 api.use(evernoteRoutes); // Evernote import: .enex uploads in chunks (raw bodies, not JSON)
+api.use(mcpGatewayRoutes);
 api.use(exportRoutes); // before workspaceRoutes: /workspaces/import must not hit /workspaces/:id
 api.use(workspaceRoutes);
 api.use(treeRoutes);

@@ -177,6 +177,8 @@ export async function purgeSub(exec: Db, sub: string, userIds: string[], orgs: s
   out.core_membership_syncs = await run(exec, 'DELETE FROM core_membership_syncs WHERE sub = ?', [sub]);
   out.core_revocations = await run(exec, 'DELETE FROM core_revocations WHERE sub = ?', [sub]);
   out.bff_sessions = await run(exec, 'DELETE FROM bff_sessions WHERE core_sub = ?', [sub]);
+  // The MCP gateway's sealed core refresh token (migration 046; the user row's cascade also removes it).
+  out.mcp_gateway_grants = await run(exec, 'DELETE FROM mcp_gateway_grants WHERE sub = ?', [sub]);
   // The write log is evidence that writes went through the core: the row stays, the sub goes.
   out.core_write_log = await run(exec, 'UPDATE core_write_log SET target_sub = NULL WHERE target_sub = ?', [sub]);
   out.authority_mismatches = ph

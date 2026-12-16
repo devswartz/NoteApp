@@ -37,6 +37,8 @@ import { VERSION } from '../config.ts';
 import { APP_NAME, APP_SLUG } from '../../shared/config.ts';
 import { MAX_WRITE_CHARS, READ_DEFAULT_CHARS, READ_MAX_CHARS } from './content.ts';
 import * as tools from './tools.ts';
+import { gatewayConfig } from '../mcpGateway/config.ts';
+import { attachGateway } from '../mcpGateway/tools.ts';
 import type { McpCtx } from './tools.ts';
 import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, RawResult, registerFlowTools } from './flowTools.ts';
 
@@ -165,7 +167,7 @@ function buildServer(a: Authed): McpServer {
     'list_workspaces',
     {
       title: 'List workspaces',
-      description: `The workspaces you belong to (with your role), and pages other people shared with you directly. ${UNTRUSTED}`,
+      description: `The workspaces you belong to (with your role), and pages other people shared with you directly. Each workspace has an id (use as workspace_id in the notes and task tools) and a core_org_id (null when not linked to an organisation). When Suite app tools are available (slides_*, sheets_*, docs_*, ...), pass a workspace's core_org_id as their "workspace" argument, never its id. ${UNTRUSTED}`,
       inputSchema: {},
       annotations: READ,
     },
@@ -685,6 +687,9 @@ mcpRoutes.all('/', async (req, res) => {
     );
   }
   const server = buildServer(authed);
+  // MCP gateway D′: the Suite apps' tools next to ours (server/mcpGateway/tools.ts; off unless MCP_GATEWAY=on).
+  const gateway = gatewayConfig();
+  if (gateway) attachGateway(server, { userId: ctx.userId, clientId: ctx.clientId, clientName: ctx.clientName, canWrite: scopes.has('notes:write') }, gateway);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();

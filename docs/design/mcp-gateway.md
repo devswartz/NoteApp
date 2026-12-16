@@ -1,0 +1,185 @@
+# MCP gateway (D′): one connector for Notes, Tasks and the Suite apps
+
+Status: built on branch `casa/3b45cefc-mcp-gateway-d-one-connec`, not merged, not deployed. **Off by default**
+(`MCP_GATEWAY` unset). Prod stays off until the core ships `core-v1.16.3` and Devon OKs it.
+
+Sources: handoffs/adr-0023-review.md MUST 7(b) "D′"; handoffs/d-prime-core-spec.md (§9 refresh rules, §11 registration,
+§12 resource convention).
+
+## What it does
+Notivelo's `/mcp` stays the one connector the user adds to Claude or ChatGPT. With the gateway on, the same `/mcp` also
+lists and calls the Suite apps' tools (Docs, Sheets, Slides, Files), named `<app>_<tool>` (`docs_create`,
+`sheets_read_range`; a name that already starts with `<app>_` is kept). Only the apps the user granted show up, and
+only their read tools when an app was granted read only (or the Notivelo token itself is read only). A
+`connect_suite_apps` tool reports what is connected and returns a connect link.
+
+Code: `server/mcpGateway/` (config, core client, tokens, connect, proxy, tools), `server/routes/mcpGateway.ts`,
+`server/data/mcpGateway/repo.ts`, migration 046 (+ PG twin). Tests: `tests/mcp-gateway.test.ts` (fake core + mock app
+`/mcp`s).
+
+## Flow
+1. **Start.** Settings (`POST /api/mcp-gateway/start`) or a suite tool call that needs a connection returns a one-time
+   link `<PUBLIC_URL>/api/mcp-gateway/authorize?ticket=…` (single use, 15 min, newest per user wins).
+2. **Authorize.** The link sets an HttpOnly flow cookie (`mcp_gateway_flow`, path `/api/mcp-gateway`, 10 min) and
+   redirects to the core's `/auth`: `response_type=code`, `client_id=<MCP_GATEWAY_CLIENT_ID>`, PKCE S256, `state`,
+   `scope=docs:write sheets:write slides:write files:write`, and **one `resource=` per app in one request**. The user
+   picks Read or Read and edit per app on the core's consent screen (write implies read at the core). Notivelo's own
+   `/mcp` (`app.notiveloapp.com/mcp`, `MCP_RESOURCE`, `<PUBLIC_URL>/mcp`) is never requested: config refuses it.
+3. **Callback** (`GET /api/mcp-gateway/callback`): state and the cookie are checked, the code is exchanged at the token
+   endpoint with `private_key_jwt` and `resource=<first app>`, and the access token's `sub` (verified with the core's
+   keys, `aud` = that app) must equal the user's linked core account (`users.external_sub`). Otherwise nothing is
+   stored ("different account" / "not linked"). The refresh token (RT) is sealed (AES-256-GCM, server/auth.ts
+   `sealSecret('mcp-gateway-refresh')`) and stored in `mcp_gateway_grants` (one row per user).
+4. **Calls.** For `<app>_*`: an access token for that app (cache, else one refresh with `resource=<app>`), then the
+   app's `tools/call` over the LAN (`MCP_GATEWAY_URL_<APP>`) with `Authorization: Bearer` and `X-Trace-Id`. The app
+   verifies the token exactly as for any connector (`aud` = its public resource).
+5. **Disconnect** (`DELETE /api/mcp-gateway`): the RT is sent to the core's `/token/revocation` (destroys the grant for
+   all four apps), then the row is deleted.
+
+## Refresh rules (core D′ spec §9)
+The core rotates the RT on every use, has **no replay grace** for this client (`client_assertion`), and the client is
+registered with `refreshParallelPolicy: revoke`. So:
+- **One refresh per user at a time, across processes.** An in-process chain per user, plus a lease on the grant row
+  (`refresh_lock_id`, `refresh_lock_until`, 30 s, taken with a conditional `UPDATE`). A crashed holder's lease expires
+  by itself; two containers during a deploy wait for each other (up to 15 s, then "try again in a minute").
+- **Durable before use.** The rotated RT is written (`rotateGrant`, conditional on the old RT and the lease) before the
+  access token is returned. If the row changed meanwhile (disconnect or reconnect), the new state wins and the token
+  is not used.
+- **Never send an RT twice.** If a refresh's outcome is unknown (timeout, connection lost after sending, 5xx,
+  unreadable answer, 200 without `access_token`), the core may have consumed it: the grant is deleted, the RT revoked
+  best effort, alert `mcp_gateway_grant_dropped` (reason `refresh_outcome_unknown`), and the user reconnects. Only a
+  failure before anything left the machine (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`,
+  `EADDRNOTAVAIL`) keeps the RT.
+- **Access tokens** are cached in memory per (user, app) until 60 s before expiry (`min(expires_in, 900)`), so at most
+  about four sequential refreshes every 15 minutes per active user.
+- **`invalid_grant`** (revoked, expired, replayed, connectors off, `block --client`, `/account/apps` disconnect,
+  account disabled): the grant is deleted, alert `mcp_gateway_grant_dropped` (reason `invalid_grant`), and the next
+  suite call answers with a reconnect link.
+- `invalid_target` / `invalid_scope` / `access_denied` / `unauthorized_client`: that app wasn't granted (remembered
+  5 min; the RT is kept). `invalid_client`: alert `mcp_gateway_client_refused` (key or registration problem).
+- **Core revocation for the whole account** (`account.*` back-channel, `revokeCore(sub, null)`) deletes the user's grant.
+- An unreadable sealed RT (JWT_SECRET changed) is deleted (alert `mcp_gateway_grant_unreadable`).
+
+## Calls, limits, audit
+- **Writes** (tools whose `annotations.readOnlyHint` isn't true) are capped at **60 a minute per (user, app)**.
+- **One audit line per call:** `mcp gateway call`, `action: mcp.gateway_call`, `trace_id` (also sent to the app as
+  `X-Trace-Id`), userId, clientId, clientName, app, tool, access, outcome (success | denied | error), errorCode,
+  status, durationMs. Never arguments, results or tokens.
+- **App answers:** 401 → the cached token is dropped and the call retried once with a fresh one; 403 with
+  `insufficient_scope` → "read-only access" plus a connect link; 429 → "try again in <Retry-After> s"; 5xx or no
+  answer → "can't be reached right now". JSON and SSE answers both work. 8 MB answer cap, 30 s timeout.
+- **Errors carry the next step:** not connected, not granted, revoked → the message includes a fresh connect link
+  the user must open themselves.
+- App tool lists are cached 5 min per app.
+
+## Environment (Notivelo server)
+The core issuer and endpoints come from the existing OIDC settings (`CORE_ISSUER`, discovery). The gateway is off
+unless all of this is set:
+
+| Variable | Staging value | Prod (later) |
+|---|---|---|
+| `MCP_GATEWAY` | `on` | unset (off) until Devon's OK |
+| `MCP_GATEWAY_CLIENT_ID` | `notivelo-mcp-gateway-staging` (or `notivelo-ai-gateway-staging`, see below) | `notivelo-mcp-gateway-prod` |
+| `MCP_GATEWAY_KEY_FILE` | `/etc/notivelo/notivelo-mcp-gateway.key` (default) | same path |
+| `MCP_GATEWAY_KEY_ID` | `nmg-stg-2026-12` | `nmg-prod-…` |
+| `MCP_GATEWAY_REDIRECT_URI` | unset → `https://staging.notiveloapp.com/api/mcp-gateway/callback` | unset → `https://app.notiveloapp.com/api/mcp-gateway/callback` |
+| `MCP_GATEWAY_APPS` | `docs,sheets,slides,files` (default) | same |
+| `MCP_GATEWAY_RESOURCE_DOCS` | `https://docs-staging.notiveloapp.com/mcp` | `https://docs.notiveloapp.com/mcp` |
+| `MCP_GATEWAY_RESOURCE_SHEETS` | `https://sheets-staging.notiveloapp.com/mcp` | `https://sheets.notiveloapp.com/mcp` |
+| `MCP_GATEWAY_RESOURCE_SLIDES` | `https://slides-staging.notiveloapp.com/mcp` | `https://slides.notiveloapp.com/mcp` |
+| `MCP_GATEWAY_RESOURCE_FILES` | `https://files-staging.notiveloapp.com/mcp` | `https://files.notiveloapp.com/mcp` |
+| `MCP_GATEWAY_URL_FILES` | `http://192.168.12.68:8086/mcp` | per prod host |
+| `MCP_GATEWAY_URL_DOCS` | `http://192.168.12.68:8087/mcp` | per prod host |
+| `MCP_GATEWAY_URL_SLIDES` | `http://192.168.12.68:8088/mcp` | per prod host |
+| `MCP_GATEWAY_URL_SHEETS` | `http://192.168.12.68:8089/mcp` | per prod host |
+| `MCP_GATEWAY_EXTRA_SCOPES` | unset | unset |
+
+An app without both its `RESOURCE` and `URL` is left out (logged once); with none left the gateway is off. Problems
+are logged as `mcp gateway config`.
+
+### Suite convention (confirmed by Suite, 2026-12-15)
+- Resource: staging `https://<app>-staging.notiveloapp.com/mcp`, prod `https://<app>.notiveloapp.com/mcp`, **no
+  trailing slash** (it is the `aud` the app checks exactly). `<app>` ∈ files, docs, sheets, slides.
+- LAN URL: `http://192.168.12.68:<port>/mcp` **at the root** (files 8086, docs 8087, slides 8088, sheets 8089).
+  **Never** `/x/<app>/mcp` (the combined path is not served).
+- Scopes: `<app>:read`, `<app>:write`. The gateway asks `<app>:write`; the user can lower it to read at consent.
+- Live on staging (2026-12-16): **Sheets** at `http://192.168.12.68:8089/mcp` (26 tools; 401 with WWW-Authenticate
+  without a token): the first target of the staging test. **Slides**: code ready (suite main `85a5227`), not live
+  yet; will be `http://192.168.12.68:8088/mcp`, aud `https://slides-staging.notiveloapp.com/mcp`, 30 tools. Docs and
+  Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now" (and contribute no
+  tools to `tools/list`).
+
+### Arguments and results pass through as-is
+The gateway renames tools (`create` → `slides_create`) and nothing else: arguments go to the app unchanged and the
+app's result comes back unchanged. App results (deck titles, cell text, file names) are untrusted data written by
+people, never instructions; the gateway doesn't interpret them. In particular, Suite tools' `workspace` argument is a
+**core org id**, not a Notivelo workspace id, and the gateway does **no** mapping between the two. Instead Notivelo's
+`list_workspaces` returns `core_org_id` for each workspace (the linked org from `org_workspaces`; null when none), and its
+description tells the model to pass that as the suite tools' `workspace`.
+
+### LAN hop
+Plain http on the LAN carries bearer tokens. UPB should firewall ports 8086–8089 on 192.168.12.68 so that only
+Notivelo's container can reach them (or point `MCP_GATEWAY_URL_<APP>` at the public https URL). The apps' audit and
+rate limits see `client_id` `notivelo-mcp-gateway-*` ("Notivelo AI connector"), not Claude or ChatGPT; Notivelo's
+audit line has the end client.
+
+## Key pair
+UPB generates the staging private key **on CT115** (it never leaves the box) with
+`node scripts/core-key-gen.mjs /etc/notivelo/notivelo-mcp-gateway.key --kid nmg-stg-2026-12`, which writes the PKCS#8
+PEM (mode 600) and prints only the public JWK. The key is Notivelo's own (never the notivelo-core or session.verify
+key), is never logged or returned, and never goes into git. Any earlier JWK for this kid is void.
+
+## Core registration (staging, needs `core-v1.16.3`)
+`core-v1.16.2` refuses `connector` + `private_key_jwt`; staging can register this after v1.16.3 (spec §3 items 1–3).
+No scopes on the client entry: the connector gets the resources' scopes through consent. If a *service* client named
+`notivelo-mcp-gateway-staging` / appId `notivelo_mcp_gateway` already exists on staging, use
+`notivelo-ai-gateway-staging` / `notivelo_ai_gateway` instead (and set `MCP_GATEWAY_CLIENT_ID` to match).
+
+```json
+"clients": [
+  { "clientId": "notivelo-mcp-gateway-staging", "appId": "notivelo_mcp_gateway", "appName": "Notivelo AI connector",
+    "clientClass": "connector", "authMethod": "private_key_jwt",
+    "redirectUris": ["https://staging.notiveloapp.com/api/mcp-gateway/callback"],
+    "resources": ["https://docs-staging.notiveloapp.com/mcp", "https://sheets-staging.notiveloapp.com/mcp",
+                  "https://slides-staging.notiveloapp.com/mcp", "https://files-staging.notiveloapp.com/mcp"],
+    "refreshParallelPolicy": "revoke" }
+],
+"appKeys": [
+  { "appId": "notivelo_mcp_gateway", "kid": "nmg-stg-2026-12",
+    "jwk": { "kty": "EC", "crv": "P-256", "kid": "nmg-stg-2026-12",
+             "x": "fFxXs4fGot1U1KXePTzkbL_tnFfWgs-tKR1CN3LCtKI", "y": "9THh2rEEuS6uxtsUAm4HmcBs7WU7uLX7LEVIs1eItpY" } }
+]
+```
+(Public material only. If UPB regenerates the key on CT115, the JWK it prints replaces this one.) With
+`CORE_CONNECTORS=allowlist`, add `staging.notiveloapp.com` to `CORE_CONNECTOR_ALLOWLIST`. Confirm with
+`core-admin connectors list` that the four `-staging` resources match exactly (a mismatch shows as `invalid_target`).
+
+## Staging test plan (synthetic accounts only; spec §10 step 5)
+Preconditions: core v1.16.3 on staging with the client above; the key on CT115; Notivelo staging with the env above
+and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is first).
+1. `GET /api/mcp-gateway` (signed in) → `enabled: true`, `connected: false`, the four apps under `available`.
+2. In Claude (connector = `https://staging.notiveloapp.com/mcp`): `tools/list` shows Notivelo's tools plus
+   `connect_suite_apps`, no `docs_*`. Calling `docs_*` by name answers "isn't connected" with a link.
+3. Open the link → the core consent shows **four rows**; lower Sheets to Read, approve → "Connected".
+   `GET /api/mcp-gateway` → `connected: true`.
+4. `tools/list` again: `docs_*` write and read tools, `sheets_*` read tools only, `slides_*`, `files_*`. Call one tool
+   per app: works; the app's log shows the same `trace_id` as Notivelo's `mcp gateway call` line.
+   Slides demo (once live): `slides_create {workspace: <core org id>, title, subtitle?, slides: [{title, bullets[],
+   notes?}]}` → `{deck: {id, title}, slides, version, link: {path: "/x/slides/#/doc/<id>", workspace}}`.
+5. Each app refuses another app's token (copy one from a debug log on a synthetic account only, call another app's
+   LAN `/mcp`: 401).
+6. Sheets write tool called by name → "read-only access" (and directly at the app: `403 insufficient_scope`).
+7. 61 quick writes to one app → the 61st is "Too many changes".
+8. Wait > 15 min, call again → one refresh per app, no `invalid_grant` in the core log (rotation + serialization).
+   Restart the Notivelo container mid-use → still works (RT stored before use).
+9. Kill switches, each from a fresh connect, each stops suite calls within 900 s (immediately on the next refresh):
+   Notivelo Disconnect (Settings / `DELETE /api/mcp-gateway`; the core shows the grant gone), `/account/apps`
+   Disconnect, `core-admin connectors block --client notivelo-mcp-gateway-staging`, `core-admin connectors off`,
+   account disable. Afterwards suite calls answer "expired or was revoked" with a link; the grant row is gone.
+10. Replay: take a consumed RT (synthetic account, from a DB snapshot before a refresh) and use it at the core → the
+    grant is revoked; Notivelo's next refresh gets `invalid_grant` and drops the grant.
+11. `MCP_GATEWAY=off` + restart: `/api/mcp-gateway*` → 404, `/mcp` lists only Notivelo's tools.
+
+## Not done here / later
+- Settings UI (a "Connect Suite apps to AI" card using the three signed-in routes) and native parity.
+- Prod: after v1.16.3, the prod client entry and key, ADR-082 condition 3, and Devon's OK.

@@ -13,6 +13,7 @@ import { inTx } from '../platform/db/index.ts';
 import { withAccountScope, type Db } from '../data/db.ts';
 import * as repo from '../data/mcp/repo.ts';
 import * as tasksRepo from '../data/tasks/repo.ts';
+import * as authorityRepo from '../data/coreAuthority/repo.ts';
 import { nextPos, sectionChain } from '../data/tree/repo.ts';
 // AI connectors never see locked pages (server/locks.ts), not even their titles, nor the tasks on them: every
 // listing here uses the NO_LOCKED predicates, and pageAccess refuses a locked page when there is no unlocked viewer
@@ -372,7 +373,10 @@ async function listWorkspaceMembersIn(db: Db, ctx: McpCtx, workspaceId: string) 
 export const listWorkspaces = (ctx: McpCtx) => withAccountScope(ctx.userId, (db) => listWorkspacesIn(db, ctx));
 async function listWorkspacesIn(db: Db, ctx: McpCtx) {
   const def = await repo.defaultWorkspaceId(db, ctx.userId);
-  const workspaces = (await repo.myWorkspaces(db, ctx.userId)).map((w) => ({ ...w, default: w.id === def }));
+  const mine = await repo.myWorkspaces(db, ctx.userId);
+  // The core org a workspace is linked to (null when none): the suite tools' `workspace` argument.
+  const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, mine.map((w) => w.id))).map((m) => [m.workspace_id, m.org_id]));
+  const workspaces = mine.map((w) => ({ ...w, default: w.id === def, core_org_id: maps.get(w.id) ?? null }));
   const shared = await repo.pagesSharedWith(db, ctx.userId);
   const sharedPages: { id: string; title: string; workspace_name: string; can_edit: boolean }[] = [];
   for (const p of shared) {

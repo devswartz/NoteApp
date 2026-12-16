@@ -1,5 +1,6 @@
 // The AI connector (/mcp, server/mcp/): auth, scopes, access rules, every tool, live edits, caps.
 // OAuth itself is phase 1 (server/oauth/): its verifier is swapped for a fake token table here.
+import crypto from 'node:crypto';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
@@ -981,4 +982,18 @@ test('ADR-082: a read-only core token does not list write tools and steps up in 
   const raw = `tok-raw-${++seq}`;
   tokens.set(raw, { userId: u.user.id, scopes: ['notivelo:read', 'notivelo:write'] as unknown as Scope[], clientId: 'c', clientName: 'Claude', source: 'core' });
   assert.equal((await call(raw, 'create_page', { section_id: await firstSection(u), title: 'Raw' })).isError, false);
+});
+
+test('list_workspaces: core_org_id is the linked core org (null when not linked); the description says to pass it to suite tools', async () => {
+  const u = await app.signUp('Orgy');
+  const team = (await app.call('POST', '/workspaces', u.token, { name: 'Linked team' })).data.id as string;
+  const { db } = await import('../server/db.ts');
+  const ORG = crypto.randomUUID();
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Linked team', ?, 'team', 'active', 'test')").run(ORG, team, new Date().toISOString());
+  const t = tokenFor(u);
+  const ws = (await json(t, 'list_workspaces')).workspaces as { id: string; core_org_id: string | null }[];
+  assert.equal(ws.find((w) => w.id === team)!.core_org_id, ORG);
+  assert.equal(ws.find((w) => w.id === u.wsId)!.core_org_id, null);
+  const list = (await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data as { result: { tools: { name: string; description: string }[] } };
+  assert.match(list.result.tools.find((x) => x.name === 'list_workspaces')!.description, /core_org_id.*"workspace"/);
 });

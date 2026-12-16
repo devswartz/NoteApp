@@ -1,0 +1,126 @@
+// MCP gateway D′ settings (docs/design/mcp-gateway.md). Off unless MCP_GATEWAY=on and everything it needs is set:
+//
+//   MCP_GATEWAY                 on | off (default off)
+//   MCP_GATEWAY_CLIENT_ID       the core client: notivelo-mcp-gateway-staging / notivelo-mcp-gateway-prod
+//   MCP_GATEWAY_KEY_FILE        its private key, PKCS#8 PEM EC P-256 (default /etc/notivelo/notivelo-mcp-gateway.key;
+//                               scripts/core-key-gen.mjs makes it). Never logged or returned.
+//   MCP_GATEWAY_KEY_ID          the kid registered at the core for that key
+//   MCP_GATEWAY_REDIRECT_URI    default <PUBLIC_URL>/api/mcp-gateway/callback
+//   MCP_GATEWAY_APPS            which apps, comma-separated, a subset of docs,sheets,slides,files (the default; any
+//                               other id is left out: the core only allows these four resources for this client)
+//   MCP_GATEWAY_RESOURCE_<APP>  the app's resource indicator, e.g. https://docs-staging.notiveloapp.com/mcp (exact,
+//                               no trailing slash: it is the `aud` the app checks)
+//   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
+//   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
+//
+// An app without both its RESOURCE and URL is left out (and logged once). The scope asked for is <app>:write for every
+// app (the core's write implies read; core D′ spec §9); the user picks per app at the core's consent screen. Notivelo's
+// own /mcp (MCP_RESOURCE, <PUBLIC_URL>/mcp, app.notiveloapp.com/mcp) is never requested as a resource.
+import { PUBLIC_URL } from '../config.ts';
+import { oidcSettings, isAbsoluteUri } from '../identity/config.ts';
+import { log } from '../log.ts';
+
+export const DEFAULT_GATEWAY_KEY_FILE = '/etc/notivelo/notivelo-mcp-gateway.key';
+export const DEFAULT_GATEWAY_APPS = ['docs', 'sheets', 'slides', 'files'];
+
+const LABELS: Record<string, string> = { docs: 'Docs', sheets: 'Sheets', slides: 'Slides', files: 'Files' };
+
+export interface GatewayAppConfig {
+  /** Lowercase id: the tool prefix (`docs_create`) and the scope prefix (`docs:read`). */
+  id: string;
+  label: string;
+  /** The resource indicator (and the access token's `aud`). */
+  resource: string;
+  /** The app's /mcp over the LAN. */
+  url: string;
+}
+
+export interface GatewayConfig {
+  clientId: string;
+  keyFile: string;
+  kid: string;
+  redirectUri: string;
+  apps: GatewayAppConfig[];
+  /** Space-separated scopes of the authorization request. */
+  scope: string;
+}
+
+const isOn = (v: string | undefined) => /^(on|1|true|yes)$/i.test((v ?? '').trim());
+const isHttpUrl = (v: string) => {
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !u.hash;
+  } catch {
+    return false;
+  }
+};
+
+let warned = '';
+function warnOnce(msg: string) {
+  if (warned.includes(msg)) return;
+  warned += `${msg}\n`;
+  log.warn('mcp gateway config', { problem: msg });
+}
+
+/** The gateway's settings, or null when it is off or can't run (why: gatewayProblem). */
+export function gatewayConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig | null {
+  const r = resolve(env);
+  return typeof r === 'string' ? null : r;
+}
+
+/** Null when the gateway is configured and on, else why not ("off" when MCP_GATEWAY isn't on). */
+export function gatewayProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+  const r = resolve(env);
+  return typeof r === 'string' ? r : null;
+}
+
+function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
+  if (!isOn(env.MCP_GATEWAY)) return 'off';
+  const oidc = oidcSettings(env);
+  if (!oidc) return 'the Universal Core is not configured (CORE_ISSUER, OIDC_CLIENT_ID)';
+  const clientId = (env.MCP_GATEWAY_CLIENT_ID ?? '').trim();
+  const kid = (env.MCP_GATEWAY_KEY_ID ?? '').trim();
+  if (!clientId) return 'MCP_GATEWAY_CLIENT_ID is not set';
+  if (!kid) return 'MCP_GATEWAY_KEY_ID is not set';
+  const redirectUri = (env.MCP_GATEWAY_REDIRECT_URI ?? '').trim() || `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/api/mcp-gateway/callback`;
+  if (!isAbsoluteUri(redirectUri)) return `MCP_GATEWAY_REDIRECT_URI ${redirectUri} is not an absolute URI`;
+  const ids = (env.MCP_GATEWAY_APPS ?? '').trim() ? env.MCP_GATEWAY_APPS!.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : DEFAULT_GATEWAY_APPS;
+  const own = new Set([oidc.mcpResource, `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/mcp`, 'https://app.notiveloapp.com/mcp'].map((u) => u.replace(/\/+$/, '').toLowerCase()));
+  const apps: GatewayAppConfig[] = [];
+  for (const id of [...new Set(ids)]) {
+    if (!DEFAULT_GATEWAY_APPS.includes(id)) {
+      // Core v1.16.3: the gateway client only ever asks for the four Suite app resources.
+      warnOnce(`MCP_GATEWAY_APPS: "${id}" is not one of ${DEFAULT_GATEWAY_APPS.join(', ')}`);
+      continue;
+    }
+    const key = id.toUpperCase();
+    const resource = (env[`MCP_GATEWAY_RESOURCE_${key}`] ?? '').trim();
+    const url = (env[`MCP_GATEWAY_URL_${key}`] ?? '').trim();
+    if (!resource || !url) {
+      warnOnce(`${id} left out: MCP_GATEWAY_RESOURCE_${key} and MCP_GATEWAY_URL_${key} are both needed`);
+      continue;
+    }
+    if (!isAbsoluteUri(resource) || resource.endsWith('/')) {
+      warnOnce(`${id} left out: MCP_GATEWAY_RESOURCE_${key} must be an absolute URI without a trailing slash`);
+      continue;
+    }
+    if (own.has(resource.toLowerCase())) {
+      warnOnce(`${id} left out: MCP_GATEWAY_RESOURCE_${key} is Notivelo's own /mcp`);
+      continue;
+    }
+    if (!isHttpUrl(url)) {
+      warnOnce(`${id} left out: MCP_GATEWAY_URL_${key} is not an http(s) URL`);
+      continue;
+    }
+    apps.push({ id, label: LABELS[id] ?? id[0].toUpperCase() + id.slice(1), resource, url });
+  }
+  if (!apps.length) return 'no app has both MCP_GATEWAY_RESOURCE_<APP> and MCP_GATEWAY_URL_<APP>';
+  const extra = (env.MCP_GATEWAY_EXTRA_SCOPES ?? '').split(/\s+/).filter(Boolean);
+  const scope = [...new Set([...apps.map((a) => `${a.id}:write`), ...extra])].join(' ');
+  return { clientId, keyFile: (env.MCP_GATEWAY_KEY_FILE ?? '').trim() || DEFAULT_GATEWAY_KEY_FILE, kid, redirectUri, apps, scope };
+}
+
+/** Tests: forget the logged warnings. */
+export function resetGatewayConfigWarnings() {
+  warned = '';
+}
