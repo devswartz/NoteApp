@@ -4,7 +4,10 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Added
+- Links from the Suite apps: `/open/<app>/<core org id>#<item route>` (app = files, docs, sheets or slides) opens the item in your workspace linked to that organisation. Signed out, you sign in first and come back to the same link. A workspace you aren't in shows "You don't have access to this workspace"; an app that isn't switched on shows "not available".
 - Suite apps (combined mode): new `POST /api/internal/org/members` gives the per-app BFFs the member list of a core org (sub, name, email, role) for a user who belongs to it, so embedded Docs, Sheets and Slides can show names and fill share and mention pickers. Same service token as session verify; contract in docs/combined-app/org-members.md.
+### Fixed
+- Sign-in with the Notivelo account (core) now returns to the page that needed it, not home: deep links (`/open/…`, `/w/…`) and their #hash survive the round trip.
 
 ## v1.5.98
 ### Added
