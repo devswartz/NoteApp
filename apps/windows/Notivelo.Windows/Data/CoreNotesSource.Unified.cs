@@ -284,7 +284,7 @@ internal sealed partial class CoreNotesSource
                 m.TaskTeamsRemoved, m.SharedWithWorkspace, m.MovedTasks));
         }
         // a server from before the call answers 404 with no code
-        catch (N.CoreException.Server { status: 404, code: null }) { return PageToolResult<NotebookMovePlan>.Fail(Notivelo.Windows.Text.L10n.MoveNotebookOldServer); }
+        catch (N.CoreException.Server s) when (s.status == 404 && s.code is null) { return PageToolResult<NotebookMovePlan>.Fail(Notivelo.Windows.Text.L10n.MoveNotebookOldServer); }
         catch (Exception e) { NoteNetwork(e); return PageToolResult<NotebookMovePlan>.Fail(ErrorText.Message(e)); }
     }
 
