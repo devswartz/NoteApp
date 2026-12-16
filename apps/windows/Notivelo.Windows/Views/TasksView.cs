@@ -213,6 +213,7 @@ internal sealed partial class TasksView : ThemedControl
             row.Children.Add(card);
             row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
         }
+        else row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;   // the whole row opens the task
         // while selecting there is no select box: the round tick stays where it is, the whole row is the target and a picked row shows the accent wash
         const int o = 0;
         var hover = new HoverParts();
