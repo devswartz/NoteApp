@@ -27,6 +27,8 @@ printf '| result | check | detail |\n|---|---|---|\n' > "$RES"
 
 export NOTIVELO_SOURCE=offline NOTIVELO_PROBE=$PROBE NOTIVELO_LOG=$LOG NOTIVELO_TRACE=1
 export XDG_DATA_HOME=$OUT/xdg/data XDG_CACHE_HOME=$OUT/xdg/cache
+# the shared editor logs to $TMPDIR/notivelo-text.log (BoxTextView.Log/Trace): keep it with the artifacts
+export TMPDIR=$OUT/tmp; mkdir -p "$TMPDIR"
 dotnet "$APPDIR/Notivelo.dll" > "$OUT/console.log" 2>&1 &
 APP_PID=$!
 WID=""
@@ -54,7 +56,7 @@ if grep -q ' SHELL placeholder' "$LOG" 2>/dev/null; then
 fi
 
 # 1: sidebar + page list
-if waitprobe id '^sidebar$' 30; then row PASS "sidebar shown" "$(P find "$PROBE" id '^sidebar$')"; else row FAIL "sidebar shown" "no element with AutomationId sidebar"; fi
+if waitprobe type '^SidebarView$' 30; then row PASS "sidebar shown" "$(P find "$PROBE" type '^SidebarView$')"; else row FAIL "sidebar shown" "no SidebarView element"; fi
 if waitprobe id '^page-row-' 10; then row PASS "page list shown" "$(grep -c '"id": *"page-row-' "$PROBE") page rows"; else row FAIL "page list shown" "no page-row-* element"; fi
 shot 1-sidebar-and-list
 
