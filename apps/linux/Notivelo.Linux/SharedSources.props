@@ -1,180 +1,18 @@
 <Project>
   <!-- The Windows app's C# sources, LINKED (never copied) into the Linux head: everything under apps/windows/Notivelo.Windows by glob,
-       minus two explicit lists:
-       - NvWindowsOnly: Windows-only files (WinAppSDK heads, Win2D, CoreTextEditContext/UIA, WinAppSDK push, WebView2, Win32 windows).
-         Each has (or will have) a Linux implementation in this project, behind the seams of rewrite/linux-uno-seams.
-       - NvPendingSeams: shared files that do not compile yet only because they touch the Win2D partial halves of BoxTextView/PageView
-         (a cascade, see docs/rewrite/status/notes/linux-uno-spike-core.md, S3). This list must shrink to nothing as the seams land.
+       minus the Windows-only files (docs/rewrite/status/notes/linux-uno-seams.md): Platform/Windows/**/*.Windows.cs and the WinAppSDK
+       app/window heads (App.xaml.cs, MainWindow.xaml.cs). The Linux side of each seam and the Linux heads live in this project.
        docs/rewrite/status/linux.md keeps the counts. -->
   <PropertyGroup>
     <NvWinDir>$(MSBuildThisFileDirectory)..\..\windows\Notivelo.Windows\</NvWinDir>
   </PropertyGroup>
   <ItemGroup>
     <NvWindowsOnly Include="$(NvWinDir)App.xaml.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Platform\Windows\**\*.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Carets.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Find.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Input.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Media.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Picks.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Spell.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.TitleEdit.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\MediaCache.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\PrintRender.cs" />
     <NvWindowsOnly Include="$(NvWinDir)MainWindow.xaml.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\InkOverlay.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\PageView.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\PrintoutLayer.cs" />
-  </ItemGroup>
-  <ItemGroup>
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Bdd.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Beside.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Blocks.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Code.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.FloatingBar.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.LineDrop.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Links.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.PictureDrag.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Ribbon.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Tables.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.TaskModel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\TaskFlash.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\AppSession.CoreSignIn.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\AppSession.cs" />
-    <!-- needs AppSession; its Linux half (Platform/Linux/Services.Linux.cs) is behind NV_LINUX_SHELL until then -->
-    <NvPendingSeams Include="$(NvWinDir)Data\PushRegistration.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Admin.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Audit.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.CatchUp.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Images.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Left.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Left19.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Left4.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Left8.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Offline.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.PageTools.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.People.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Presence.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Print.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.ServerAdmin.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Shell.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.TaskModel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.TasksAcross.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Templates.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Unified.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\ErrorReporter.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Admin.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Audit.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Bdd.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Ink.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Left.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Left19.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Left4.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Left8.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Media.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Offline.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.PageTools.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Parity.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.People.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Print.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Shell.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Templates.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.Unified.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Data\SampleNotesSource.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Invites.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Left12.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Left18.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Left19.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Left21.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Left9.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Mentions.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.Opening.cs" />
-    <NvPendingSeams Include="$(NvWinDir)ShellView.xaml.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\Backlinks.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\CalendarMonthView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\CatchUp.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\CheckEmailView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\CommentsPanel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\CustomRepeatDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\DeleteAccountDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\Dialogs.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\FeedbackDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\FilterPopover.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\Inbox.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\NewNotebookDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\NotebookShareDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageDialogs.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageDialogs.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageTasksPanel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Bdd.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Beside.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Boxes.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Find.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left10.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left16.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left19.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left2.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left4.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Left8.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Lock.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Narrow.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.PictureBoxes.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.Print.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.TaskMenu.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PageView.TaskModel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PeopleDialogs.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\QuickAddDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\RailView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\RibbonView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SavedViewsUi.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SearchPalette.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Account.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.AdminStats.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.CatchUp.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Left16.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Left8.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Locked.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Opening.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Workspace.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.Workspaces.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SettingsView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ShareDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ShareLinkBlock.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ShellHost.Print.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ShellHost.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ShortcutSheet.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SidebarView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\SignInView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TaskActions.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TaskBulkBar.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TaskPickers.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TaskSheet.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Across.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Blockers.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Filters.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.GroupAdd.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Inline.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Left14.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Left4.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Order.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Print.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.TaskModel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TasksView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TemplateManager.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TemplatePicker.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\ThirdPartyNotices.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TrashDialog.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\WelcomeDialog.cs" />
+    <NvWindowsOnly Include="$(NvWinDir)Platform\Windows\**\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="$(NvWinDir)**\*.cs" Exclude="$(NvWinDir)bin\**;$(NvWinDir)obj\**" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Remove="@(NvWindowsOnly);@(NvPendingSeams)" />
+    <Compile Remove="@(NvWindowsOnly)" />
   </ItemGroup>
 </Project>

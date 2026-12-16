@@ -40,7 +40,8 @@
     <DefineConstants>$(DefineConstants);NV_LEFT4</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>
-    <DefineConstants>$(DefineConstants);NV_LINUX</DefineConstants>
+    <!-- NV_LINUX_SHELL: the shared shell (ShellView, AppSession, ...) is linked, so the Linux heads run it -->
+    <DefineConstants>$(DefineConstants);NV_LINUX;NV_LINUX_SHELL</DefineConstants>
   </PropertyGroup>
 
   <Import Project="SharedSources.props" />
@@ -56,9 +57,10 @@
     <Content Include="$(NvCoreDir)runtimes\$(NvRid)\native\libnv_core.so" Link="libnv_core.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Shared XAML: the theme dictionaries (the app/window XAML heads are Linux-specific: App.xaml here, MainWindow in code) -->
+  <!-- Shared XAML: the theme dictionaries and the shell (the app/window XAML heads are Linux-specific: App.xaml here, MainWindow in code) -->
   <ItemGroup>
     <Page Include="$(NvWinDir)Themes\*.xaml" Link="Themes\%(Filename)%(Extension)" />
+    <Page Include="$(NvWinDir)ShellView.xaml" Link="ShellView.xaml" />
   </ItemGroup>
 
   <!-- Fonts: Selawik (Segoe UI metric-compatible, MIT) is fetched by scripts/build-linux.sh into Fonts/ (not in git) and registered at
