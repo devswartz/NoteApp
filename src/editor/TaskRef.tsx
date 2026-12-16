@@ -59,6 +59,8 @@ import {
   unwrapTask,
 } from './taskChildren.ts';
 
+import { enterCopySettings } from './taskEnter.ts';
+
 export interface TaskRefOptions {
   pageId: string;
 }
@@ -536,7 +538,13 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
         editor.view.focus();
         return;
       }
-      const newId = newTask(editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId);
+      // The new task inherits this one's assignee, tags, team, priority and due date/time (in the same create call).
+      const { members, tags, teams, tasks } = useStore.getState();
+      const newId = newTask(
+        editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId,
+        '',
+        enterCopySettings(tasks[id], { members, tags, teams }),
+      );
       pendingFocus = newId;
       editor.chain().insertContentAt(p + node.nodeSize, { type: 'taskRef', attrs: { taskId: newId } }).run();
     } else if (e.key === 'Backspace' && p !== undefined && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0 && outdentTask(editor.state, p)) {
