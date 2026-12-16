@@ -400,6 +400,16 @@ struct TaskLineMenu: View {
                     }
                 }
             }
+            // The tag picker (docs/design/task-tag-picker.md), under the line's menu button; not for read-only lines.
+            if editable, let task, task.workspaceId.isEmpty || task.workspaceId == session.workspaceId {
+                MenuItem(palette: p, title: "Tags…", icon: "tag") {
+                    run {
+                        let at = Shell.rowAnchor(task.id, .tags)
+                        shell.frames[at] = shell.frames["task-line-menu"]
+                        shell.openRowPick(task, .tags, session)
+                    }
+                }
+            }
             MenuItem(palette: p, title: "Select", icon: "square-check-big", hint: phone ? nil : "⇧\(Self.mod)A") {
                 run {
                     guard let pageId else { return }

@@ -279,7 +279,7 @@ struct TagsPick: View {
                 })
             }
             if !query.isEmpty && !exact {
-                PickRow(palette: p, title: "Create “\(query)”", lead: { Icon("plus", 15, p.textMuted.color) }, action: { create(query) })
+                PickRow(palette: p, title: "Create tag “\(query)”", lead: { Icon("plus", 15, p.textMuted.color) }, action: { create(query) })
             }
             if shown.isEmpty && query.isEmpty {
                 Text("No tags yet. Type a name to create one.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(10)
@@ -289,8 +289,9 @@ struct TagsPick: View {
 
     private func submit(_ query: String, _ shown: [TaskTag], _ exact: Bool) {
         guard !query.isEmpty else { return }
-        if let hit = shown.first(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) ?? (shown.count == 1 ? shown.first : nil) {
-            if !value.contains(hit.id) { onChange(value + [hit.id]) }
+        // Enter: the exact name of an existing tag toggles it; any other text creates the tag and assigns it.
+        if let hit = shown.first(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) {
+            onChange(value.contains(hit.id) ? value.filter { $0 != hit.id } : value + [hit.id])
             q = ""
         } else if !exact {
             create(query)
