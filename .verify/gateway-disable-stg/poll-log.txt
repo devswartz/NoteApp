@@ -1,0 +1,113 @@
+14:10:09Z poll start (15 min, every 45s)
+14:10:10Z #1 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:10:10Z #1 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:10:10Z #1 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:10:11Z #1 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:10:11Z #1 refresh http=200 ok (rotated, saved)
+14:10:14Z #1 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:10:19Z #1 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/GBidt5JlIqIW-Y87CV8N-IEJL4jr418uJ2tUaRuVjoL/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:10:55Z #2 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:10:55Z #2 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:10:55Z #2 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:10:55Z #2 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:10:55Z #2 refresh http=200 ok (rotated, saved)
+14:10:58Z #2 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:11:03Z #2 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/sDD1yazJ033SHMXYyHqGv07IOR3uB08abTRUmYZ1H70/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:11:40Z #3 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:11:40Z #3 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:11:40Z #3 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:11:40Z #3 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:11:40Z #3 refresh http=200 ok (rotated, saved)
+14:11:43Z #3 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:11:49Z #3 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/dBEDFbmy8vXve1llw8NtzhGyEJomHCWUS-VrRBODxcZ/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:12:25Z #4 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:12:25Z #4 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:12:25Z #4 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:12:25Z #4 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:12:25Z #4 refresh http=200 ok (rotated, saved)
+14:12:56Z #4 browser step threw page.goto: Timeout 30000ms exceeded. Call log: [2m - navigating to "https://staging.notiveloapp.com/", waiting until "networkidle"[22m 
+14:13:10Z #5 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:13:10Z #5 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:13:10Z #5 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:13:10Z #5 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:13:10Z #5 refresh http=200 ok (rotated, saved)
+14:13:13Z #5 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:13:18Z #5 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/qcijtDmNAWh1vxV1fANM7yxCFp_E826Meg_zsBatouV/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:13:55Z #6 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:13:55Z #6 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:13:55Z #6 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:13:55Z #6 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:13:55Z #6 refresh http=200 ok (rotated, saved)
+14:13:58Z #6 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:14:04Z #6 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/gbp8lLPVkXT2vN5KKPoO3rNLbZZ_efEXBlIw4ZfJL2p/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:14:40Z #7 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:14:40Z #7 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:14:40Z #7 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:14:40Z #7 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:14:40Z #7 refresh http=200 ok (rotated, saved)
+14:14:43Z #7 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:15:00Z #7 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/ULWmf9sgMY3QRvgee3X3TSlVkQ3jDO8yq8OOoTGcgo8/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:15:25Z #8 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:15:25Z #8 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:15:25Z #8 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:15:25Z #8 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:15:25Z #8 refresh http=200 ok (rotated, saved)
+14:15:28Z #8 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:15:33Z #8 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/YFlu1VWo64eUyivCPiu0A2dX2NRQz4y7Uhw7vqay_0D/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:16:10Z #9 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:16:10Z #9 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:16:10Z #9 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:16:10Z #9 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:16:10Z #9 refresh http=200 ok (rotated, saved)
+14:16:13Z #9 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:16:49Z poll start (6 min, every 60s)
+14:16:49Z #1 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:16:50Z #1 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:16:50Z #1 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:16:50Z #1 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:16:50Z #1 refresh http=200 ok (rotated, saved)
+14:16:54Z #1 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:16:59Z #1 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/JvbLd8NU-Nwk6L86dokbFJVR80G2S5spl3QG1TD5UhU/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:17:49Z #2 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:17:50Z #2 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:17:50Z #2 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:17:50Z #2 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:17:50Z #2 refresh http=200 ok (rotated, saved)
+14:17:53Z #2 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:17:59Z #2 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/DTxN-gwonZdu2ZE7Bl2BHIftlRGLNe2mBiEvQ8GBMLr/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:18:50Z #3 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:18:51Z #3 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:18:51Z #3 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:18:51Z #3 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:18:51Z #3 refresh http=200 ok (rotated, saved)
+14:18:55Z #3 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:19:03Z #3 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/GZBwdgja4Q6LmxxyyzJXpg5UTnFXQwTvNHcIZcyt2fI/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:19:49Z #4 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:19:49Z #4 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:19:50Z #4 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:19:50Z #4 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:19:50Z #4 refresh http=200 ok (rotated, saved)
+14:20:00Z #4 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:20:06Z #4 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/QyAav0f9EoZDLu9vFyM91uXIKqa5qt8NljoSCBS0YcM/login page="Skip to main content Notivelo (staging) Sign in There is a problem Too many attempts. Wait 1 seconds and try again. Sign in to continue to Notivelo. E-mail address Password Sign in Forgot your passwor"
+14:20:49Z #5 call docs_list_workspaces http=200 ERR The connection to Docs has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.n
+14:20:50Z #5 call files_list_workspaces http=200 ERR The connection to Files has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.
+14:20:50Z #5 call sheets_list_workspaces http=200 ERR The connection to Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging
+14:20:50Z #5 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:20:50Z #5 refresh http=200 ok (rotated, saved)
+14:20:53Z #5 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:20:59Z #5 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/H6srgFuG1tKpV-znkGL95cfL2nkR7U4VsUIZhl3cN_E/login page="Skip to main content Notivelo (staging) Sign in There is a problem The e-mail address or password is not right. Sign in to continue to Notivelo. E-mail address The e-mail address or password is not ri"
+14:21:49Z #6 call docs_list_workspaces http=200 ERR Docs isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notivelo
+14:21:49Z #6 call files_list_workspaces http=200 ERR Files isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notivel
+14:21:50Z #6 call sheets_list_workspaces http=200 ERR Sheets isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notive
+14:21:50Z #6 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:21:50Z #6 refresh http=200 ok (rotated, saved)
+14:21:53Z #6 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:21:58Z #6 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/ZONtnPGQsi573JE_CQsodNq2bJ8Awb-5_uVI7pcgPWI/login page="Skip to main content Notivelo (staging) Sign in There is a problem Too many attempts. Wait 69 seconds and try again. Sign in to continue to Notivelo. E-mail address Password Sign in Forgot your passwo"
+14:22:49Z #7 call docs_list_workspaces http=200 ERR Docs isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notivelo
+14:22:49Z #7 call files_list_workspaces http=200 ERR Files isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notivel
+14:22:50Z #7 call sheets_list_workspaces http=200 ERR Sheets isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://staging.notive
+14:22:50Z #7 call list_workspaces http=200 ok { "workspaces": [ { "id": "01a27f26-9866-7879-a865-cce8d45bf511", "name": "gw-disable's Space", "role": "owner", "default": true, "core_org_id": "01a27f26-9866-
+14:22:50Z #7 refresh http=200 ok (rotated, saved)
+14:22:54Z #7 old-session landing=https://staging.notiveloapp.com/login /api/mcp-gateway http=401 {"error":"Not signed in"}
+14:22:59Z #7 new-signin REFUSED url=https://id-staging.notiveloapp.com/interaction/KJiyhj_vv0Qu34YBUs7W7pKMlRGhiocgO2c8YdrkD2I/login page="Skip to main content Notivelo (staging) Sign in There is a problem Too many attempts. Wait 8 seconds and try again. Sign in to continue to Notivelo. E-mail address Password Sign in Forgot your passwor"
+14:22:59Z poll end

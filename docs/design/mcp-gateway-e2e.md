@@ -70,3 +70,35 @@ No Core faults were found. The core's consent screen, multi-resource grant, per-
   `e8095552-…` with `sheets_trash_workbook`, and the deck `c4dd75c1-…` in the Slides web UI (no MCP tool trashes a
   deck; `17-slides-after-trash.png`). End state: the gateway is disconnected for suite-e2e-stg-1, and the test DCR
   client's Notivelo token was revoked.
+
+## Check (a): disabling a core account cuts off the gateway (staging, 2026-12-16)
+
+Synthetic account `gw-disable-stg-20261216@rehearsal.notiveloapp.com` (core sub `c9acdbbb-…`) only. Scripts, poll log
+and screenshots: `.verify/gateway-disable-stg/` (`poll-log.txt` has every probe; no secrets in it).
+
+**Baseline (14:04–14:07Z):** first sign-in OK; gateway connected for docs, sheets, slides, files (all "Read and edit";
+core `/account/apps` lists "Notivelo AI connector", `02-core-apps-before.png`); MCP client token + refresh token issued
+(`notes:read notes:write`). `tools/list` 200, 132 tools (docs 17, sheets 26, slides 30, files 19). Reads
+`docs_list_workspaces`, `files_list_workspaces`, `list_workspaces` OK. Create: `docs_create_document` OK (harmless doc
+"gw-disable test doc"; not trashed, the account is disabled). Status `connected:true`, apps all `write`.
+
+**Disable:** UPB, core CT129, **14:09:25Z** (status disabled, wire_status suspended). Core delivered
+`account.suspended` (evt_tRuiyKYLEk0ktUL9_vt_VQ) to staging Notivelo at 14:09:26.735Z, first attempt.
+Poller started 14:10:09Z (a 45 s cycle, 15 min of probing, last cycle 14:22:49Z; one 30 s browser timeout in cycle 4).
+
+| Item | Result | Timing / evidence |
+|---|---|---|
+| Gateway suite calls with the existing MCP token | **PASS** | docs, files and sheets calls failed on the very first probe, 14:10:10Z (≤ 45 s after disable; earlier probes were not possible). Every probe through 14:20:50Z: `isError`, "The connection to Docs/Files/Sheets has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): <link>". No call ever succeeded after the disable. |
+| Stored gateway grant dropped | **PASS, but late** | From 14:21:49Z (probe #6 of the second run, between 14:20:50 and 14:21:49Z, ≈ 12 min after disable) the message changed to "Docs/Files/Sheets isn't connected to this connector yet … <link>", which is the "no grant row" answer. Before that the row appeared to remain (answer "expired or was revoked"), so the grant was not dropped by the `account.suspended` event itself but at a later step (about 12 min, e.g. when the cached/refresh path hit `invalid_grant`). The grants table was not read directly: UPB to confirm with a DB check. |
+| New sign-in refused | **PASS** | Core login form: "There is a problem. The e-mail address or password is not right." (HTTP form re-render, no session). 8 of 8 attempts refused (`04-poll-newsignin-*.png`), the first at 14:10:19Z. A disabled account looks like a wrong password (no account-state leak). |
+| Old Notivelo web session | **PASS** | From the first probe (14:10:14Z) `GET /api/mcp-gateway` with the old signed-in cookie → 401 `{"error":"Not signed in"}`, the page redirects to `/login`. The suspend event ended the Notivelo session within ≈ 49 s. |
+| Notivelo MCP token (client token) rejected | **FAIL** | The existing MCP access token kept working through the whole run: `list_workspaces` (the user's own Notivelo notes workspaces) → 200 with data at every probe up to 14:22:49Z (13+ min after disable). |
+| Refresh with the existing Notivelo refresh token | **FAIL** | `POST /oauth/token` `grant_type=refresh_token` → 200 and a new token pair at every probe, 14:10:11Z to 14:22:50Z (rotated, no error). So a disabled core account still has a live Notivelo MCP token that renews itself. |
+
+**Summary.** The Suite-app side of the gateway is cut off at once (≤ 45 s, because the core refused the refresh) and the
+stored grant is gone within about 12 min; sign-in and the web session are refused. **Gap (Notivelo, not the gateway):**
+Notivelo's own OAuth tokens for the MCP client (notes tools) were not revoked by `account.suspended` and kept
+refreshing. Suggested fix: on `account.suspended`/`account.*`, revoke the user's Notivelo OAuth access and refresh
+tokens (and the gateway grant) in the same handler, as the web sessions already are. Follow-up for UPB: check the
+`mcp_gateway_grants` row for this user, and the Notivelo log for the handler and the `mcp_gateway_grant_dropped` alert
+(reason `invalid_grant`) around 14:21Z.
