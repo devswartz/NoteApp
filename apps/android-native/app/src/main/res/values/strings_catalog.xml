@@ -309,6 +309,37 @@
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
     <string name="signIn_withCore">Sign in with %1$s</string>
+    <string name="tagEditor_actions">Actions for %1$s</string>
+    <string name="tagEditor_add" formatted="false">Add tag</string>
+    <string name="tagEditor_cancel" formatted="false">Cancel</string>
+    <string name="tagEditor_colour" formatted="false">Colour</string>
+    <string name="tagEditor_colourAction" formatted="false">Colour</string>
+    <string name="tagEditor_colourOf">Colour of %1$s</string>
+    <string name="tagEditor_delete">Delete %1$s</string>
+    <string name="tagEditor_deleteConfirm" formatted="false">Delete tag</string>
+    <string name="tagEditor_deleteMany">%1$s tasks lose this tag. The tasks stay.</string>
+    <string name="tagEditor_deleteNone" formatted="false">No task has this tag. It’s removed from the workspace.</string>
+    <string name="tagEditor_deleteOne" formatted="false">1 task loses this tag. The task stays.</string>
+    <string name="tagEditor_deleteTitle">Delete “%1$s”?</string>
+    <string name="tagEditor_deleted" formatted="false">Tag deleted</string>
+    <string name="tagEditor_duplicate">A tag named “%1$s” already exists.</string>
+    <string name="tagEditor_empty" formatted="false">No tags yet</string>
+    <string name="tagEditor_emptyHint" formatted="false">Add one with New tag, e.g. “Waiting”.</string>
+    <string name="tagEditor_emptyHintReadOnly" formatted="false">Anyone who can edit can add one.</string>
+    <string name="tagEditor_intro" formatted="false">Tags are shared by everyone in the workspace. Anyone who can edit adds them here, from a task’s Tags field or with #tag in quick add.</string>
+    <string name="tagEditor_introAdmin" formatted="false">Owners and admins can also rename, recolour and delete them.</string>
+    <string name="tagEditor_introReadOnly" formatted="false">Owners and admins can rename, recolour and delete them.</string>
+    <string name="tagEditor_name" formatted="false">Tag name</string>
+    <string name="tagEditor_new" formatted="false">New tag</string>
+    <string name="tagEditor_rename">Rename %1$s</string>
+    <string name="tagEditor_renameAction" formatted="false">Rename…</string>
+    <string name="tagEditor_renameConfirm" formatted="false">Rename</string>
+    <string name="tagEditor_renameField">Rename tag %1$s</string>
+    <string name="tagEditor_renameTitle" formatted="false">Rename tag</string>
+    <string name="tagEditor_tooLong" formatted="false">Tag names are up to 40 characters.</string>
+    <string name="tagEditor_usedMany">%1$s tasks</string>
+    <string name="tagEditor_usedNone" formatted="false">No tasks</string>
+    <string name="tagEditor_usedOne" formatted="false">1 task</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>

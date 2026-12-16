@@ -383,6 +383,55 @@ enum L10n {
     static func signInWithCore(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
     }
+    static func tagEditorActions(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.actions", value: "Actions for %1$@", comment: ""), name.description)
+    }
+    static var tagEditorAdd: String { NSLocalizedString("tagEditor.add", value: "Add tag", comment: "") }
+    static var tagEditorCancel: String { NSLocalizedString("tagEditor.cancel", value: "Cancel", comment: "") }
+    static var tagEditorColour: String { NSLocalizedString("tagEditor.colour", value: "Colour", comment: "") }
+    static var tagEditorColourAction: String { NSLocalizedString("tagEditor.colourAction", value: "Colour", comment: "") }
+    static func tagEditorColourOf(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.colourOf", value: "Colour of %1$@", comment: ""), name.description)
+    }
+    static func tagEditorDelete(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.delete", value: "Delete %1$@", comment: ""), name.description)
+    }
+    static var tagEditorDeleteConfirm: String { NSLocalizedString("tagEditor.deleteConfirm", value: "Delete tag", comment: "") }
+    static func tagEditorDeleteMany(n: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.deleteMany", value: "%1$@ tasks lose this tag. The tasks stay.", comment: ""), n.description)
+    }
+    static var tagEditorDeleteNone: String { NSLocalizedString("tagEditor.deleteNone", value: "No task has this tag. It’s removed from the workspace.", comment: "") }
+    static var tagEditorDeleteOne: String { NSLocalizedString("tagEditor.deleteOne", value: "1 task loses this tag. The task stays.", comment: "") }
+    static func tagEditorDeleteTitle(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.deleteTitle", value: "Delete “%1$@”?", comment: ""), name.description)
+    }
+    static var tagEditorDeleted: String { NSLocalizedString("tagEditor.deleted", value: "Tag deleted", comment: "") }
+    static func tagEditorDuplicate(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.duplicate", value: "A tag named “%1$@” already exists.", comment: ""), name.description)
+    }
+    static var tagEditorEmpty: String { NSLocalizedString("tagEditor.empty", value: "No tags yet", comment: "") }
+    static var tagEditorEmptyHint: String { NSLocalizedString("tagEditor.emptyHint", value: "Add one with New tag, e.g. “Waiting”.", comment: "") }
+    static var tagEditorEmptyHintReadOnly: String { NSLocalizedString("tagEditor.emptyHintReadOnly", value: "Anyone who can edit can add one.", comment: "") }
+    static var tagEditorIntro: String { NSLocalizedString("tagEditor.intro", value: "Tags are shared by everyone in the workspace. Anyone who can edit adds them here, from a task’s Tags field or with #tag in quick add.", comment: "") }
+    static var tagEditorIntroAdmin: String { NSLocalizedString("tagEditor.introAdmin", value: "Owners and admins can also rename, recolour and delete them.", comment: "") }
+    static var tagEditorIntroReadOnly: String { NSLocalizedString("tagEditor.introReadOnly", value: "Owners and admins can rename, recolour and delete them.", comment: "") }
+    static var tagEditorName: String { NSLocalizedString("tagEditor.name", value: "Tag name", comment: "") }
+    static var tagEditorNew: String { NSLocalizedString("tagEditor.new", value: "New tag", comment: "") }
+    static func tagEditorRename(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.rename", value: "Rename %1$@", comment: ""), name.description)
+    }
+    static var tagEditorRenameAction: String { NSLocalizedString("tagEditor.renameAction", value: "Rename…", comment: "") }
+    static var tagEditorRenameConfirm: String { NSLocalizedString("tagEditor.renameConfirm", value: "Rename", comment: "") }
+    static func tagEditorRenameField(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.renameField", value: "Rename tag %1$@", comment: ""), name.description)
+    }
+    static var tagEditorRenameTitle: String { NSLocalizedString("tagEditor.renameTitle", value: "Rename tag", comment: "") }
+    static var tagEditorTooLong: String { NSLocalizedString("tagEditor.tooLong", value: "Tag names are up to 40 characters.", comment: "") }
+    static func tagEditorUsedMany(n: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.usedMany", value: "%1$@ tasks", comment: ""), n.description)
+    }
+    static var tagEditorUsedNone: String { NSLocalizedString("tagEditor.usedNone", value: "No tasks", comment: "") }
+    static var tagEditorUsedOne: String { NSLocalizedString("tagEditor.usedOne", value: "1 task", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }

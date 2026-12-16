@@ -313,6 +313,37 @@
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
   <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
+  <data name="tagEditor_actions" xml:space="preserve"><value>Actions for {0}</value></data>
+  <data name="tagEditor_add" xml:space="preserve"><value>Add tag</value></data>
+  <data name="tagEditor_cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="tagEditor_colour" xml:space="preserve"><value>Colour</value></data>
+  <data name="tagEditor_colourAction" xml:space="preserve"><value>Colour</value></data>
+  <data name="tagEditor_colourOf" xml:space="preserve"><value>Colour of {0}</value></data>
+  <data name="tagEditor_delete" xml:space="preserve"><value>Delete {0}</value></data>
+  <data name="tagEditor_deleteConfirm" xml:space="preserve"><value>Delete tag</value></data>
+  <data name="tagEditor_deleteMany" xml:space="preserve"><value>{0} tasks lose this tag. The tasks stay.</value></data>
+  <data name="tagEditor_deleteNone" xml:space="preserve"><value>No task has this tag. It’s removed from the workspace.</value></data>
+  <data name="tagEditor_deleteOne" xml:space="preserve"><value>1 task loses this tag. The task stays.</value></data>
+  <data name="tagEditor_deleteTitle" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="tagEditor_deleted" xml:space="preserve"><value>Tag deleted</value></data>
+  <data name="tagEditor_duplicate" xml:space="preserve"><value>A tag named “{0}” already exists.</value></data>
+  <data name="tagEditor_empty" xml:space="preserve"><value>No tags yet</value></data>
+  <data name="tagEditor_emptyHint" xml:space="preserve"><value>Add one with New tag, e.g. “Waiting”.</value></data>
+  <data name="tagEditor_emptyHintReadOnly" xml:space="preserve"><value>Anyone who can edit can add one.</value></data>
+  <data name="tagEditor_intro" xml:space="preserve"><value>Tags are shared by everyone in the workspace. Anyone who can edit adds them here, from a task’s Tags field or with #tag in quick add.</value></data>
+  <data name="tagEditor_introAdmin" xml:space="preserve"><value>Owners and admins can also rename, recolour and delete them.</value></data>
+  <data name="tagEditor_introReadOnly" xml:space="preserve"><value>Owners and admins can rename, recolour and delete them.</value></data>
+  <data name="tagEditor_name" xml:space="preserve"><value>Tag name</value></data>
+  <data name="tagEditor_new" xml:space="preserve"><value>New tag</value></data>
+  <data name="tagEditor_rename" xml:space="preserve"><value>Rename {0}</value></data>
+  <data name="tagEditor_renameAction" xml:space="preserve"><value>Rename…</value></data>
+  <data name="tagEditor_renameConfirm" xml:space="preserve"><value>Rename</value></data>
+  <data name="tagEditor_renameField" xml:space="preserve"><value>Rename tag {0}</value></data>
+  <data name="tagEditor_renameTitle" xml:space="preserve"><value>Rename tag</value></data>
+  <data name="tagEditor_tooLong" xml:space="preserve"><value>Tag names are up to 40 characters.</value></data>
+  <data name="tagEditor_usedMany" xml:space="preserve"><value>{0} tasks</value></data>
+  <data name="tagEditor_usedNone" xml:space="preserve"><value>No tasks</value></data>
+  <data name="tagEditor_usedOne" xml:space="preserve"><value>1 task</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
