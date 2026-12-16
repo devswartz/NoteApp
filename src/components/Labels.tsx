@@ -133,8 +133,9 @@ export function TagMenu({ value, onChange }: { value: string[]; onChange: (ids: 
 }
 
 /** The task's tags as chips with an ✕ each, and "Add tag" opening the picker (task details). Read-only: plain chips. */
-export function TagsField({ task, canEdit }: { task: Task; canEdit: boolean }) {
-  const tags = useStore((s) => s.tags);
+export function TagsField({ task, canEdit, tags: known }: { task: Task; canEdit: boolean; /** The task's workspace's tags (default: the open workspace's). */ tags?: Tag[] }) {
+  const current = useStore((s) => s.tags);
+  const tags = known ?? current;
   const own = (task.tagIds ?? []).map((id) => tags.find((x) => x.id === id)).filter((x): x is Tag => !!x);
   const ids = own.map((x) => x.id);
   return (
