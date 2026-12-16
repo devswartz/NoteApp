@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Notivelo: one image running the API, collab server, web app and reminder worker.
 # Contract: docs/DEPLOY_CONTRACT.md
 
