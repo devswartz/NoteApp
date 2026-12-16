@@ -994,6 +994,6 @@ test('list_workspaces: core_org_id is the linked core org (null when not linked)
   const ws = (await json(t, 'list_workspaces')).workspaces as { id: string; core_org_id: string | null }[];
   assert.equal(ws.find((w) => w.id === team)!.core_org_id, ORG);
   assert.equal(ws.find((w) => w.id === u.wsId)!.core_org_id, null);
-  const list = (await (await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()) as { result: { tools: { name: string; description: string }[] } };
+  const list = (await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data as { result: { tools: { name: string; description: string }[] } };
   assert.match(list.result.tools.find((x) => x.name === 'list_workspaces')!.description, /core_org_id.*"workspace"/);
 });
