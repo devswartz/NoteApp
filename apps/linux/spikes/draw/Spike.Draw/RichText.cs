@@ -106,8 +106,23 @@ public sealed class RtkLayout : IRichLayout
         return ci.CaretRectangle;
     }
 
+    // RichTextKit has no selection-rect API (it paints a selection itself through TextPaintOptions.Selection).
+    // We build per-line rects from caret x coordinates: enough for LTR text; bidi would need per-run splitting.
     public IReadOnlyList<SKRect> SelectionRects(int start, int end)
-        => _tb.GetSelectionRects(new TextRange(Utf16ToCp(start), Utf16ToCp(end)));
+    {
+        int s = Utf16ToCp(start), e = Utf16ToCp(end);
+        var list = new List<SKRect>();
+        foreach (var l in _tb.Lines)
+        {
+            int a = Math.Max(s, l.Start), b = Math.Min(e, l.End);
+            if (a >= b && !(s == e)) continue;
+            if (a >= b) continue;
+            float x1 = _tb.GetCaretInfo(new CaretPosition(a)).CaretXCoord;
+            float x2 = b >= l.End ? _tb.GetCaretInfo(new CaretPosition(l.Start)).CaretXCoord + l.Width : _tb.GetCaretInfo(new CaretPosition(b)).CaretXCoord;
+            list.Add(new SKRect(x1, l.YCoord, x2, l.YCoord + l.Height));
+        }
+        return list;
+    }
 
     // RichTextKit indexes by Unicode code point; the editor model is UTF-16. Convert at the boundary.
     int Utf16ToCp(int u)

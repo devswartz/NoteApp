@@ -20,6 +20,7 @@ jobs:
       OUT: ${{ github.workspace }}/out
     defaults:
       run:
+        shell: bash
         working-directory: apps/linux/spikes/draw
     steps:
       - uses: actions/checkout@v4
