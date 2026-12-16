@@ -4,6 +4,7 @@
 import { useLocation } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useEnabledModules } from './useModules.ts';
+import { useStore } from '../store.ts';
 
 export interface ModuleLink {
   id: string;
@@ -22,6 +23,9 @@ export const moduleActive = (pathname: string, to: string) => pathname === to ||
 export function useModuleLinks(wsId: string): ModuleLink[] {
   const modules = useEnabledModules();
   const { pathname } = useLocation();
+  // A workspace without a core org has no module data: no tabs for it.
+  const hasOrg = useStore((s) => !!s.workspaces.find((w) => w.id === wsId)?.orgId);
+  if (!hasOrg) return [];
   return modules.map(({ id, title, navIcon }) => {
     const to = `/w/${wsId}/${id}`;
     return { id, title, Icon: navIcon, to, active: moduleActive(pathname, to) };
