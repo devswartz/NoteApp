@@ -4,9 +4,10 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Added
+- Files: Open in Docs/Sheets action, hidden until enabled.
 - Notebook switcher: drag a notebook onto another workspace's group to move it there. The target group highlights, groups that can't take it (you're a viewer there, or you can't Manage the notebook) show a not-allowed cursor, the same workspace does nothing, Esc cancels. Releasing opens the same confirm step as "Move to workspace…" (access lost, tasks unassigned, tags dropped); nothing moves without it. Spec: docs/design/drag-notebook-to-workspace.md.
 ### Changed
-- Suite modules: Files 0.5.0 (shared workspace picker, member names).
+- Suite modules: Files 0.6.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
 - Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
 - Suite modules: Slides 0.1.7.
