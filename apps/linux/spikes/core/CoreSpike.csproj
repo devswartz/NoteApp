@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Linux core spike (S4): a console app that links the SAME generated uniffi bindings the Windows app compiles
-       (target/<os>/NotiveloCore/generated/nv_core.cs, made by crates/nv-core/build-linux.sh / build-windows.sh) and
-       exercises the core on Linux. Run: bash crates/nv-core/build-linux.sh; dotnet run --project apps/linux/spikes/core -c Release -->
+       (target/<os>/NotiveloCore/generated/nv_core.cs, made by scripts/build-linux.sh / build-windows.sh) and
+       exercises the core on Linux. Run: bash scripts/build-linux.sh; dotnet run --project apps/linux/spikes/core -c Release -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
@@ -12,6 +12,7 @@
     <NvCoreDir Condition="'$(NvCoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\target\linux\NotiveloCore\</NvCoreDir>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="uno-compile/**" />
     <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
     <!-- Same rules sources the Windows app compiles (XAML-free): proves the app's own C# data layer runs on Linux over the bindings. -->
     <Compile Include="..\..\..\windows\Notivelo.Windows\Data\OfflineStart.cs" Link="Shared\OfflineStart.cs" />

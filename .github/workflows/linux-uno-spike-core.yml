@@ -59,7 +59,7 @@ jobs:
         run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
 
       - name: Build libnv_core.so and the C# bindings
-        run: bash crates/nv-core/build-linux.sh 2>&1 | tee "$OUT/build-linux.log"
+        run: bash scripts/build-linux.sh 2>&1 | tee "$OUT/build-linux.log"
 
       - name: Library report (glibc baseline, dependencies, exported symbols)
         run: |

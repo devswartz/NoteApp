@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the core for Linux as a .NET package layout (the sibling of build-windows.sh; spike S4, docs/rewrite/status/notes/linux-uno-spike-core.md):
+# Builds the core for Linux as a .NET package layout (the sibling of crates/nv-core/build-windows.sh; lives in scripts/ so crates/ stays untouched; spike S4, docs/rewrite/status/notes/linux-uno-spike-core.md):
 #
 #   target/linux/NotiveloCore/
 #     runtimes/linux-x64/native/libnv_core.so     the core, ffi profile (release, panics unwind)
@@ -13,7 +13,7 @@
 # Needs uniffi-bindgen-cs, the release built for uniffi 0.32:
 #   cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag v0.12.0+v0.32.0
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/.."
 
 PROFILE=ffi
 case "$(uname -m)" in
