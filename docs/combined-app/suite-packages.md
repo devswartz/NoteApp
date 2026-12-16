@@ -10,7 +10,7 @@ of a private repo:
 | `@suite-app/files-web` 0.1.3 | devswartz/suite-files | `files-web-v0.1.3` | `suite-app-files-web-0.1.3.tgz` | Installed (sha256 `f5ca34ae…4a6e` pinned; follows the host theme, never writes to `<html>`) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 | `@suite-app/docs-web` 0.1.2 | devswartz/suite-docs | `docs-web-v0.1.2` | `suite-app-docs-web-0.1.2.tgz` | Installed (sha256 `2a42e00f…4f5f` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
 | `@suite-app/sheets-web` 0.1.1 | devswartz/suite-sheets | `sheets-web-v0.1.1` | `suite-app-sheets-web-0.1.1.tgz` | Installed (sha256 `bf8c6ea0…1bb6` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
-| `@suite-app/slides-web` 0.1.1 | devswartz/suite-slides | `slides-web-v0.1.1` | `suite-app-slides-web-0.1.1.tgz` | Installed (sha256 `3f883beb…c5bf` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+| `@suite-app/slides-web` 0.1.2 | devswartz/suite-slides | `slides-web-v0.1.2` | `suite-app-slides-web-0.1.2.tgz` | Installed (sha256 `34424e75…9be5` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
 
@@ -148,6 +148,16 @@ Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 
 Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
 restart picks it up; browsers that are open pick it up on their next sign-in or reload.
+
+**`/x/<id>/internal/*` is LAN-only.** The suite apps serve endpoints such as `/x/<id>/internal/mcp` that must never be
+reachable through the public host. Three layers: the BFFs serve `/internal/*` only on a LAN listener; the tunnel ingress
+answers 404 for those paths before its `/x/<id>/*` rules (homelab); and Notivelo's server refuses any request it sees
+whose path, once normalised, is under `/x/<app>/internal` with its own 404 that is never handed on
+(`server/internalPaths.ts`, first middleware in `server/app.ts`). Normalising: repeated percent-decoding (`%2f`, `%5c`,
+`%2e`, double-encoding, `%uXXXX`), `\` as `/`, `//` collapsed, `.` and `..` resolved, `;params` and trailing dots or
+spaces cut, NUL dropped, lower case. Tests: `tests/suite-internal.test.ts`. A tunnel rule must match just as widely,
+e.g. a case-insensitive path regex on the decoded path such as `(?i)^/+x/+[^/]+/+(.*/)?internal(/|;|$)`; it is safer to
+match too much than too little.
 
 ### Adding a module
 
