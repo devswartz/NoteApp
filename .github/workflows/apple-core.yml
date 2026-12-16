@@ -199,6 +199,52 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  # A key that was published to the GitHub prerelease BEFORE the downloads host existed (or before the DOWNLOADS_* secrets were
+  # set) never reaches the host: `publish` only runs for a new build. Then Xcode Cloud (no token) gets a 404 once the repository
+  # is private. This copies such a key from the prerelease to core/<key>/ on the host, checked against the prerelease .sha256
+  # and, if the key is pinned, against scripts/ci/apple-core.pin. Trusted events only; a few seconds when the host has it.
+  mirror:
+    name: mirror to the downloads host
+    needs: key
+    if: ${{ !cancelled() && needs.key.outputs.published == 'true' && needs.key.outputs.trusted == 'true' }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    env:
+      KEY: ${{ needs.key.outputs.key }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Copy the key to the downloads host if it is missing
+        env:
+          DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
+          DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+          DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
+        run: |
+          base="https://downloads.notiveloapp.com/core/$KEY/NotiveloCore-$KEY"
+          if curl -fsSI --retry 3 -o /dev/null "$base.sha256" && curl -fsSI --retry 3 -o /dev/null "$base.tar.gz"; then
+            echo "Apple core $KEY is already on the downloads host" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          rm -rf core && mkdir core
+          gh release download apple-core-prebuilt -D core -p "NotiveloCore-$KEY.tar.gz" -p "NotiveloCore-$KEY.sha256"
+          (cd core && shasum -a 256 -c "NotiveloCore-$KEY.sha256")
+          sha="$(awk '{print $1}' "core/NotiveloCore-$KEY.sha256")"
+          pinned="$(awk -v k="$KEY" '$1 == k {print $2}' scripts/ci/apple-core.pin)"
+          if [ -n "$pinned" ] && [ "$pinned" != "$sha" ]; then
+            echo "::error::$KEY: the prerelease .sha256 ($sha) differs from scripts/ci/apple-core.pin ($pinned); nothing uploaded"; exit 1
+          fi
+          bash scripts/ci/apple-core-r2-upload.sh core "$KEY"
+          if [ -n "${DOWNLOADS_ACCESS_KEY_ID:-}" ]; then
+            echo "Apple core $KEY copied to the downloads host ($base.tar.gz)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          [ -n "$pinned" ] || echo "Pin line for scripts/ci/apple-core.pin: \`$KEY $sha\`" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Trusted events only. Creates the prerelease once, uploads both assets (the .sha256 last, so a reader that finds it finds a
   # complete .tar.gz) and keeps the newest 80 keys. Needs contents: write from the caller; without it this job fails and
   # nothing else depends on it.
