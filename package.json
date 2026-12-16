@@ -1,7 +1,7 @@
 {
   "name": "noteapp",
   "private": true,
-  "version": "1.5.97",
+  "version": "1.5.99",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
@@ -39,10 +39,10 @@
     "@capawesome/capacitor-badge": "^8.0.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "^2.6.2",
-    "@suite-app/docs-web": "file:vendor/suite/suite-app-docs-web-0.1.2.tgz",
-    "@suite-app/files-web": "file:vendor/suite/suite-app-files-web-0.1.2.tgz",
-    "@suite-app/sheets-web": "file:vendor/suite/suite-app-sheets-web-0.1.1.tgz",
-    "@suite-app/slides-web": "file:vendor/suite/suite-app-slides-web-0.1.1.tgz",
+    "@suite-app/docs-web": "file:vendor/suite/suite-app-docs-web-0.1.10.tgz",
+    "@suite-app/files-web": "file:vendor/suite/suite-app-files-web-0.3.1.tgz",
+    "@suite-app/sheets-web": "file:vendor/suite/suite-app-sheets-web-0.1.5.tgz",
+    "@suite-app/slides-web": "file:vendor/suite/suite-app-slides-web-0.1.5.tgz",
     "@suite/contracts": "file:vendor/suite/suite-contracts-0.1.0.tgz",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-deep-link": "^2.6.3",

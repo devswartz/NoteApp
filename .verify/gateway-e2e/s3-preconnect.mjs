@@ -1,0 +1,12 @@
+import { mcp, callTool, text, redact } from './lib.mjs';
+const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gateway-e2e', version: '1' } });
+console.log('initialize', init.status, init.msg?.result?.serverInfo?.name ?? JSON.stringify(init.msg).slice(0, 300));
+const l = await mcp('tools/list');
+const names = (l.msg?.result?.tools ?? []).map(t => t.name);
+console.log('tools/list', l.status, names.length, 'suite:', names.filter(n => /^(docs|sheets|slides|files)_/.test(n)), 'connect:', names.includes('connect_suite_apps'));
+const d = await callTool('docs_create', { title: 'x' });
+console.log('docs_create pre-connect', d.status, d.result?.isError, redact(text(d) || JSON.stringify(d.error)));
+const c = await callTool('connect_suite_apps', {});
+console.log('connect_suite_apps', redact(text(c)).slice(0, 600));
+const w = await callTool('list_workspaces', {});
+console.log('list_workspaces', text(w).slice(0, 1200));

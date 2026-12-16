@@ -1,6 +1,6 @@
 import { Fragment, createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, AlignLeft, ArrowDown, ArrowUp, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, GripVertical, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { FileText, AlignLeft, ArrowDown, ArrowUp, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, GripVertical, ListChecks, Plus, RotateCcw, SquareCheck, Tag as TagIcon } from 'lucide-react';
 import { MenuItem, isMac, keyLabel, useContextMenu } from './ui.tsx';
 import { useListReorder, type ListReorder } from './shell/useListReorder.tsx';
 import { moveToGap } from '../lib/listOrder.ts';
@@ -16,7 +16,7 @@ import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
-import { TaskLabels } from './Labels.tsx';
+import { TaskLabels, TaskTagsPopover } from './Labels.tsx';
 import { subtasksUnder, type Group } from '../lib/taskViews.ts';
 import { subtaskFold, useSubtasksOpen } from '../pages/tasks/taskViewState.ts';
 import { useIsCut } from '../store/taskClipboard.ts';
@@ -70,6 +70,17 @@ export const TaskRow = memo(function TaskRow({
   const canEdit = memberCanEdit || !!sharedPage?.canEdit;
   const lingering = useStore((s) => !!s.lingering[task.id]);
   const [editing, setEditing] = useState(false);
+  // Right-click on a row of the current workspace: "Tags…" (docs/design/task-tag-picker.md).
+  const sameWsStore = useStore((s) => s.wsId === task.workspaceId);
+  const [tagsAt, setTagsAt] = useState<{ x: number; y: number } | null>(null);
+  const rowMenu = useContextMenu((close) => (
+    <div className="menu" role="menu" aria-label={t('tags.listLabel')}>
+      <MenuItem icon={<TagIcon size={15} />} onSelect={() => (close(), setTagsAt(menuPoint.current))}>
+        {t('tags.menu')}
+      </MenuItem>
+    </div>
+  ));
+  const menuPoint = useRef<{ x: number; y: number } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ start: { x: number; y: number } | null; fired: boolean; timer?: ReturnType<typeof setTimeout> }>({ start: null, fired: false });
   const selected = useSelection((s) => s.ids.has(task.id));
@@ -104,7 +115,7 @@ export const TaskRow = memo(function TaskRow({
         ref={rowRef}
         data-task-id={task.id}
         data-reorder-id={reorderable ? task.id : undefined}
-        className={`task-row ${selecting ? 'is-selecting' : ''} ${selectMode ? 'is-select-mode' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
+        className={`task-row ${selecting ? 'is-selecting' : ''} ${selectMode ? 'is-select-mode' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''} ${selectable ? 'is-openable' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
@@ -130,7 +141,11 @@ export const TaskRow = memo(function TaskRow({
         onPointerUp={() => clearTimeout(press.current.timer)}
         onPointerCancel={() => clearTimeout(press.current.timer)}
         onContextMenu={(e) => {
-          if (press.current.fired) e.preventDefault();
+          if (press.current.fired) return e.preventDefault();
+          if (!canEdit || editing || selecting || !sameWsStore) return;
+          e.preventDefault();
+          menuPoint.current = { x: e.clientX, y: e.clientY };
+          rowMenu.openAt(e.clientX, e.clientY);
         }}
         onClickCapture={(e) => {
           // The click that ends a long press already selected the row: it mustn't also reach the tick (the selection
@@ -157,9 +172,12 @@ export const TaskRow = memo(function TaskRow({
             else selection.toggle(task.id);
             return;
           }
-          // The row's items act in place (tick, chips, page link, avatar); the title renames in place. Only the open
-          // (expand) button opens the task panel: a click on the row's empty space or a plain chip does nothing.
-          if (canEdit && (e.target as HTMLElement).closest('.task-title')) setEditing(true);
+          // The row's items act in place (tick, chips, page link, avatar); the title text renames in place. Any other
+          // click on the row (padding, gaps, empty space, the meta line's background) opens the task panel, like the
+          // open button (docs/design/task-row-click.md). Not after a text selection (drag-select, mouseup on the row).
+          const target = e.target as HTMLElement;
+          if (canEdit && target.closest('.task-title')) setEditing(true);
+          else if (selectable && !target.closest(ROW_CONTROLS) && !window.getSelection()?.toString()) ui.openTask(task.id);
         }}
         draggable={draggable && !selectMode}
         onDragStart={(e) => {
@@ -295,6 +313,8 @@ export const TaskRow = memo(function TaskRow({
         </div>
       </div>
     </SwipeRow>
+    {rowMenu.menu}
+    <TaskTagsPopover task={task} open={!!tagsAt} point={tagsAt} onClose={() => setTagsAt(null)} />
     {subsOpen && !nested && selectable && subs && subs.length > 0 && (
       <div className="task-subrows" role="group" aria-label={`Subtasks of “${task.title || 'Untitled task'}”`}>
         {subtasksUnder(subs).map((s) => (
@@ -305,6 +325,9 @@ export const TaskRow = memo(function TaskRow({
     </>
   );
 });
+
+/** Row parts with their own click behaviour: a click on any of these never opens the task panel. */
+const ROW_CONTROLS = 'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], .task-check, .task-reorder-grip, .avatar-btn, .chip-btn, .chip-link, [data-task-control]';
 
 /** Swipe-left action on touch screens: due tomorrow, with Undo. */
 function moveToTomorrow(task: Task) {

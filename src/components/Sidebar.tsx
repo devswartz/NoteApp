@@ -3,8 +3,8 @@
 //              panel with the selected section's pages (folded into the first
 //              on narrow windows and phones)
 //   Tasks    → shell/TasksPanel.tsx (with a small month calendar when Tasks shows as a calendar)
-// Under either, the suite modules the server has (modules/ModuleNav.tsx: Files, …); a module's page keeps the
-// panel of the last view, like Settings.
+// The suite modules (Files, …) are in the rail and the phone tab bar, not here (modules/ModuleNav.tsx); a module's
+// page keeps the panel of the last view, like Settings.
 // Settings and Activity keep the panel of the last view. On phones this is the
 // drawer behind the top bar's menu button, with the user menu (there is no rail
 // there; on servers without unified workspaces also the workspace switcher). Device-local state (widths, collapsed
@@ -22,7 +22,7 @@ import { TasksPanel } from './shell/TasksPanel.tsx';
 import { UserMenu, WorkspaceSwitcher } from './shell/Rail.tsx';
 import { unifiedNotebook, useUnified } from '../store/unified.ts';
 import { platform } from '../platform/index.ts';
-import { ModuleNav } from '../modules/ModuleNav.tsx';
+import { wsKey } from './shell/wsMemory.ts';
 
 /** platform.kv: the workspace of the notebook last opened in Notes (the `/` home goes there; src/App.tsx). */
 export const LAST_NOTEBOOK_WS_KEY = 'noteapp.lastNbWs';
@@ -36,6 +36,7 @@ export const FOLD_QUERY = '(max-width: 1199px)';
 
 export function Sidebar() {
   const { wsId } = useParams() as { wsId: string };
+  const me = useStore((s) => s.user?.id);
   const role = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role);
   const unified = useUnified((s) => s.unified);
   useUnified((s) => s.tree); // re-render when the notebook roles change
@@ -64,16 +65,18 @@ export function Sidebar() {
     if (view) {
       setLastView(view);
       sidebar.rememberLocation(wsId, view, location.pathname + location.search);
+      sidebar.rememberWs(wsKey(me, wsId), { view, [view]: location.pathname + location.search });
     }
-  }, [location.pathname, location.search, isMobile, wsId, view]);
+  }, [location.pathname, location.search, isMobile, wsId, view, me]);
 
   // Remember the Notes selection (and the last page of each section) for next time.
   useEffect(() => {
     if (view === 'notes' && sel.notebookId) {
       sidebar.selectNotes(wsId, sel.notebookId, sel.sectionId ?? undefined, sel.pageId ?? undefined);
+      sidebar.rememberWs(wsKey(me, wsId), { nb: sel.notebookId, sec: sel.sectionId ?? undefined });
       platform.kv.set(LAST_NOTEBOOK_WS_KEY, wsId);
     }
-  }, [view, wsId, sel.notebookId, sel.sectionId, sel.pageId]);
+  }, [view, wsId, me, sel.notebookId, sel.sectionId, sel.pageId]);
 
   // `template`: the section's default (New page), a chosen one (New page from template), or null for blank.
   const createPage = async (sectionId: string, template: 'default' | string | null = 'default') => {
@@ -99,8 +102,6 @@ export function Sidebar() {
       <div className="sb-panel" data-panel={panel}>
         {panel === 'notes' && <NotesPanel sel={sel} folded={folded} isAdmin={isAdmin} {...nodeProps} />}
         {panel === 'tasks' && <TasksPanel wsId={wsId} canEdit={canEdit} />}
-        {/* Suite modules (Files, …) where the server has them: below the view's panel, in every view. */}
-        <ModuleNav wsId={wsId} />
         {!isMobile && <PanelResizer which="panel" />}
       </div>
       {twoPanels && (

@@ -37,7 +37,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 
 /* Dashboard rows */
 .task-title-input { width: 100%; font: inherit; }
-.task-title-btn { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.task-title-btn { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .task-title-btn:focus-visible { outline: none; }
 .task-row:has(.task-title-btn:focus-visible) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .task-row:focus-within .task-meta .chip-empty { display: inline-flex; opacity: 1; }
@@ -53,6 +53,9 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-open-btn:hover { background: var(--bg-hover, var(--accent-soft)); color: var(--text); }
 .task-side { display: flex; align-items: center; gap: 4px; }
 .task-title-btn { cursor: text; }
+/* A click on the row's empty space opens the task panel (docs/design/task-row-click.md). */
+.task-row.is-openable { cursor: pointer; }
+.task-row.is-openable:not(.is-selected):hover { background: var(--bg-hover, var(--accent-soft)); }
 .task-tags-btn { display: inline-flex; gap: 4px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 9px; }
 .task-tags-btn:hover .tag-chip { filter: brightness(0.95); box-shadow: 0 0 0 1px var(--border-strong) inset; }
 /* "Select tasks" mode (or rows picked): a click anywhere on a row toggles it; its items don't act, its text isn't selected. */
@@ -482,3 +485,16 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
   /* Phones switch list and calendar from the top bar. */
   .view-title-row .pres-toggle { display: none; }
 }
+
+/* Tags on a task line on a page: small chips after the due date and assignee (docs/design/task-tags-on-pages.md) */
+.task-ref-meta .task-line-tags { flex: none; max-width: 260px; user-select: none; }
+.task-ref-meta .chip.tag-chip { height: 18px; line-height: 18px; padding: 0 6px; border-radius: 9px; font-weight: 500; max-width: 90px; }
+.task-ref-meta .chip.tag-chip.tag-more { color: var(--text-muted); background: var(--surface-2, color-mix(in srgb, var(--text-muted) 14%, transparent)); }
+
+/* Tag picker (docs/design/task-tag-picker.md): removable chips and "Add tag" in task details, "+" on a page task line */
+.prop-tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 30px; }
+.tag-chip-removable { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.tag-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: 0.7; }
+.tag-chip-x:hover, .tag-chip-x:focus-visible { opacity: 1; background: color-mix(in srgb, var(--tag) 25%, transparent); }
+.tag-add-btn { display: inline-flex; align-items: center; gap: 4px; }
+.task-ref-meta .task-line-tag-add { width: 20px; padding: 0; justify-content: center; } /* hidden until hover/focus like the other empty chips (.chip-empty) */

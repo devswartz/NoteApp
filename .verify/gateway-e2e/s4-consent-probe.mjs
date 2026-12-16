@@ -1,0 +1,16 @@
+import { browser, ensureSignedIn, api, snap, coreLogin } from './lib.mjs';
+const { b, page, save } = await browser();
+await ensureSignedIn(page);
+const s = await api(page, 'POST', '/api/mcp-gateway/start');
+console.log('start', s.status, s.body?.url ? 'url ok' : JSON.stringify(s.body));
+const resp = [];
+page.on('response', r => { if (/mcp-gateway|id-staging/.test(r.url())) resp.push(`${r.status()} ${r.url().split('?')[0]}`); });
+await page.goto(s.body.url, { waitUntil: 'networkidle' });
+if (await coreLogin(page)) console.log('core asked to log in');
+await snap(page, '04-core-consent');
+console.log(page.url().split('?')[0]);
+console.log(resp.join('\n'));
+console.log(await page.locator('input,select').evaluateAll(es => es.map(e => [e.tagName, e.name, e.type, e.value, e.checked])));
+console.log(await page.locator('button').allInnerTexts());
+console.log((await page.locator('body').innerText()).slice(0, 1500));
+await save(); await b.close();

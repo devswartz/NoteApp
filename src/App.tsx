@@ -19,10 +19,12 @@ import { SharedPageRedirect } from './components/sharing/SharedWithMe.tsx';
 import { workspaceRoutes } from './routes.tsx';
 import { ResetPassword } from './pages/ResetPassword.tsx';
 import { OAuthConsent, takePendingOAuth } from './pages/OAuthConsent.tsx';
+import { OpenLink, RestoreReturnHash } from './pages/OpenLink.tsx';
 import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
 import { useSidebar } from './components/shell/sidebarState.ts';
 import { viewTarget } from './components/shell/navState.ts';
+import { viewFor, wsKey } from './components/shell/wsMemory.ts';
 import { DialogHost, workspaceDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
 import { defaultWorkspaceId, useUnified } from './store/unified.ts';
@@ -82,6 +84,7 @@ export function App() {
         {user ? (
           <>
             <Route path="/" element={<Home />} />
+            <Route path="/open/:app/:orgId" element={<OpenLink />} />
             <Route path="/shared/:pageId" element={<SharedPageRedirect />} />
             <Route
               path="/flow/*"
@@ -108,6 +111,7 @@ export function App() {
         )}
       </Routes>
       <Toasts />
+      {user && <RestoreReturnHash />}
       {user && <DeepLinks />}
       {user && <MentionCatchUp />}
       <AppUpdates />
@@ -192,7 +196,10 @@ function WorkspaceIndex() {
   const isMobile = useIsMobile();
   const pages = useStore((s) => s.tree.pages);
   const loaded = useStore((s) => s.treeLoaded);
-  const lastView = useSidebar((s) => s.lastView);
+  const me = useStore((s) => s.user?.id);
+  const mem = useSidebar((s) => (wsId ? s.wsMem?.[wsKey(me, wsId)] : undefined));
+  const deviceView = useSidebar((s) => s.lastView);
+  const lastView = viewFor(mem, deviceView);
   if (lastView && wsId && (lastView !== 'notes' || loaded)) return <Navigate to={viewTarget(wsId, lastView)} replace />;
   if (isMobile) return <Navigate to="tasks/today" replace />;
   if (!loaded) return null;

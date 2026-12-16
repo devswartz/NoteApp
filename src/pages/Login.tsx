@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { splitReturn, stashReturnHash } from '../openLink.ts';
 import { signIn } from '../store.ts';
 import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
@@ -35,6 +36,7 @@ function emailFromUrl(v: string | null): string {
 
 export function Login() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const [urlMode] = useState(() => modeFromUrl(params.get('mode')));
   const [mode, setMode] = useState<Mode>(urlMode);
   const [sent, setSent] = useState(false);
@@ -79,8 +81,13 @@ export function Login() {
   const toCore = () => {
     // Back to where sign-in was needed, else home. An AI app waiting for consent (/oauth/authorize → consent page →
     // here): straight back to its consent page, so the connection finishes after the core sign-in (MCP_AS=own).
+    // The page that sent us to /login (router state.from, path+search+hash: /open links, /w/... links), else this page.
+    // The server takes path+search only (safeReturn); the #hash stays here and comes back via src/openLink.ts.
+    const ret = splitReturn((location.state as { from?: unknown } | null)?.from);
     const here = window.location.pathname + window.location.search;
-    const back = pendingOAuthPath() ?? (here.startsWith('/login') ? '/' : here);
+    const pending = pendingOAuthPath();
+    const back = pending ?? ret?.back ?? (here.startsWith('/login') ? '/' : here);
+    stashReturnHash(back, pending ? '' : ret?.hash ?? '');
     // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
     window.location.assign(coreLoginHref(apiUrl('/auth/oidc/login'), { back, hint: emailFromUrl(form.email) }));
   };

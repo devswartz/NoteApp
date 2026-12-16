@@ -46,6 +46,18 @@ function parseAttrs(src: string): Record<string, string> {
   return out;
 }
 
+/** Append without spreading (a spread of a very long array overflows the call stack). */
+function pushAll<T>(to: T[], from: T[]): void {
+  for (const x of from) to.push(x);
+}
+
+/** The largest number (0 for none), without spreading a possibly very long array into Math.max. */
+function maxOf(xs: number[]): number {
+  let m = 0;
+  for (const x of xs) if (x > m) m = x;
+  return m;
+}
+
 /** Deepest element nesting kept; deeper elements are flattened into their ancestor (their text and images stay). */
 export const MAX_DEPTH = 256;
 /** Longest tag (from "<" to ">") read as markup; a longer one is treated as text. */
@@ -216,6 +228,8 @@ export interface Converted {
 /** Placeholders the caller replaces: `onenote-res:<n>` (src/url) and `onenote-todo:<n>` (taskRef.taskId). */
 export const RES_PREFIX = 'onenote-res:';
 export const TODO_PREFIX = 'onenote-todo:';
+/** Raster image types shown as pictures; any other "image" becomes a file card. */
+export const IMAGE_EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/avif': '.avif' };
 
 const MARK_ORDER = ['link', 'bold', 'italic', 'strike', 'underline', 'textStyle', 'highlight'];
 const INLINE_MARK: Record<string, string> = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', cite: 'italic', u: 'underline', ins: 'underline', s: 'strike', strike: 'strike', del: 'strike' };
@@ -334,7 +348,7 @@ class Converter {
     for (const c of children) {
       if (this.isBlock(c)) {
         flush();
-        out.push(...this.block(c));
+        pushAll(out, this.block(c));
       } else {
         // Whitespace between blocks isn't a paragraph.
         if (c.tag === '#text' && !inline.length && !/\S/.test(c.text ?? '')) continue;
@@ -410,7 +424,7 @@ class Converter {
     for (const c of n.children) {
       if (this.isBlock(c)) {
         flush(false);
-        out.push(...this.block(c));
+        pushAll(out, this.block(c));
         emitted = true;
       } else
         this.inline(c, base, inline, (b) => {
@@ -471,7 +485,7 @@ class Converter {
     const extra: PMNode[] = [];
     const inline: PMNode[] = [];
     for (const c of n.children) {
-      if (this.isBlock(c) && (c.tag === 'ul' || c.tag === 'ol' || c.tag === 'table' || todoTag(c))) extra.push(...this.block(c));
+      if (this.isBlock(c) && (c.tag === 'ul' || c.tag === 'ol' || c.tag === 'table' || todoTag(c))) pushAll(extra, this.block(c));
       else this.inline(c, [], inline, (b) => extra.push(b));
     }
     const title = inline.map((x) => (x.type === 'text' ? x.text : ' ')).join('').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) || 'To-do';
@@ -522,16 +536,16 @@ class Converter {
       if (c.tag === 'ul' || c.tag === 'ol') {
         // A nested list directly in a list: attach it to the previous item.
         const nested = this.list(c);
-        if (items.length) items[items.length - 1].content!.push(...nested);
+        if (items.length) pushAll(items[items.length - 1].content!, nested);
         else {
           flush();
-          out.push(...nested);
+          pushAll(out, nested);
         }
         continue;
       }
       if (todoTag(c)) {
         flush();
-        out.push(...this.todo(c, todoTag(c) === 'done'));
+        pushAll(out, this.todo(c, todoTag(c) === 'done'));
         continue;
       }
       const inner = c.tag === 'li' ? this.blocks(c.children) : this.blocks([c]);
@@ -595,10 +609,10 @@ class Converter {
 function fitColumns(out: PMNode[]) {
   const cellsOf = out.map((r) => r.content ?? []);
   if (!cellsOf.length || cellsOf.some((cs) => cs.some((c) => c.attrs?.colwidth || Number(c.attrs?.colspan) !== 1 || Number(c.attrs?.rowspan) !== 1))) return;
-  const cols = Math.max(...cellsOf.map((cs) => cs.length));
+  const cols = maxOf(cellsOf.map((cs) => cs.length));
   if (cols < 2 || cols > 12 || cellsOf.some((cs) => cs.length !== cols)) return;
-  const longest = (cell: PMNode) => Math.max(0, ...(cell.content ?? []).flatMap((block) => jsonText(block).split(NL).map((line) => line.length)));
-  const fit = Array.from({ length: cols }, (_, i) => clamp(Math.max(...cellsOf.map((cs) => longest(cs[i]))) * 7 + 18, 40, 360));
+  const longest = (cell: PMNode) => maxOf((cell.content ?? []).flatMap((block) => jsonText(block).split(NL).map((line) => line.length)));
+  const fit = Array.from({ length: cols }, (_, i) => clamp(maxOf(cellsOf.map((cs) => longest(cs[i]))) * 7 + 18, 40, 360));
   const total = fit.reduce((a, b) => a + b, 0);
   const scale = total > DEFAULT_W ? DEFAULT_W / total : 1;
   cellsOf.forEach((cs) => cs.forEach((c, i) => ((c.attrs as Record<string, unknown>).colwidth = [Math.max(MIN_CELL_W, Math.round(fit[i] * scale))])));
@@ -649,7 +663,15 @@ export function convertOneNotePage(html: string, fallbackTitle = '', opts: { nes
   const root = parseHtml(html);
   // <title> is inside <head>, which the parser skips, so read it directly.
   const t = fallbackTitle ? '' : titleOf(html);
-  const title = (fallbackTitle || decodeEntities(t)).replace(/\s+/g, ' ').trim().slice(0, 300) || 'Untitled';
+  return convertTree(root, fallbackTitle || decodeEntities(t), opts);
+}
+
+/**
+ * Convert an already parsed (and possibly rewritten) tree. The Evernote import (server/enex.ts) parses ENML
+ * with parseHtml, maps its en-* elements onto the HTML this converter knows, then calls this.
+ */
+export function convertTree(root: HNode, rawTitle: string, opts: { nestTodoNotes?: boolean } = {}): Converted {
+  const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 300) || 'Untitled';
   const body = findAll(root, 'body')[0] ?? root;
   const c = new Converter(!!opts.nestTodoNotes);
   const asDoc = (content: PMNode[]): DocNode => ({ type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] });

@@ -28,10 +28,11 @@ test('row items act in place; only the open button opens the panel; Select tasks
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 
-  // A click on the row's own empty space does nothing; the open (expand) button opens the panel.
+  // A click on the row's own empty space opens the panel (docs/design/task-row-click.md), as does the open button.
   await taskRow(page, 'Inline C').dispatchEvent('click');
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
-  // The open button opens the panel.
   await openTaskRow(page, 'Inline C');
   await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
