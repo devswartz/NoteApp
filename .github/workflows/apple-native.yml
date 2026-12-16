@@ -49,7 +49,7 @@ on:
         default: true
   push:
     branches: ['rewrite/**']
-    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', '.github/workflows/apple-core.yml', 'scripts/ios-revoke-ci-certs.mjs']
 
 permissions:
   contents: read
