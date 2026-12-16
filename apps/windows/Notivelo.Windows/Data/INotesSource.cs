@@ -574,6 +574,9 @@ public interface INotesSource
     Task<PageToolResult<NotebookGrantsInfo>> RemoveGrant(string notebookId, GrantKind kind, string principalId) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
     Task<PageToolResult<ShareCandidatesInfo>> LoadShareCandidates(string workspaceId) => Task.FromResult(PageToolResult<ShareCandidatesInfo>.Fail("Not available."));
     Task<PageToolResult<IReadOnlyList<AdminNotebookInfo>>> LoadAdminNotebooks(string workspaceId) => Task.FromResult(PageToolResult<IReadOnlyList<AdminNotebookInfo>>.Fail("This needs a newer server."));
+    /// <summary>Moves a notebook to another workspace (POST /notebooks/:id/move-workspace). A dry run answers what the move would change and moves nothing; the real call
+    /// then refreshes the trees. Notebook menu "Move to workspace…" and a drop on a workspace group in the notebook dropdown.</summary>
+    Task<PageToolResult<NotebookMovePlan>> MoveNotebookToWorkspace(string notebookId, string workspaceId, bool dryRun) => Task.FromResult(PageToolResult<NotebookMovePlan>.Fail("Not available."));
     Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
     /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
     bool IsLocalId(string id) => false;

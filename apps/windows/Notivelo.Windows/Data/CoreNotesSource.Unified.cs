@@ -274,6 +274,20 @@ internal sealed partial class CoreNotesSource
             n.Grants.Select(x => new GrantInfo(Kind(x.PrincipalKind), x.PrincipalId, Level(x.Role), x.Name ?? (x.PrincipalKind == N.GrantPrincipalKind.User ? Name(x.PrincipalId) ?? "" : ""))).ToList())).ToList();
     });
 
+    public async Task<PageToolResult<NotebookMovePlan>> MoveNotebookToWorkspace(string notebookId, string workspaceId, bool dryRun)
+    {
+        try
+        {
+            var m = await _session.CallAsync(c => c.MoveNotebookToWorkspace(notebookId, workspaceId, dryRun));
+            if (!dryRun) { await LoadAllStored(true); Rebuild(); Raise(); }
+            return new(new NotebookMovePlan(m.RemovedAccess.ToList(), m.TeamsRemovedFromSharing.ToList(), m.Unassigned.Select(u => (u.Title, u.Name)).ToList(), m.DroppedTags.ToList(),
+                m.TaskTeamsRemoved, m.SharedWithWorkspace, m.MovedTasks));
+        }
+        // a server from before the call answers 404 with no code
+        catch (N.CoreException.Server { status: 404, code: null }) { return PageToolResult<NotebookMovePlan>.Fail(Notivelo.Windows.Text.L10n.MoveNotebookOldServer); }
+        catch (Exception e) { NoteNetwork(e); return PageToolResult<NotebookMovePlan>.Fail(ErrorText.Message(e)); }
+    }
+
     public async Task<string?> TakeOverNotebook(string notebookId)
     {
         var r = await GrantTool(async () => Map(await _session.CallAsync(c => c.TakeOverNotebook(notebookId))));

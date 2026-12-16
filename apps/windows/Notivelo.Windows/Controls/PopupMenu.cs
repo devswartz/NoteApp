@@ -12,7 +12,7 @@ namespace Notivelo.Windows.Controls;
 internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click = null, bool Danger = false, string? Hint = null, bool Separator = false,
     string? TileColor = null, bool Check = false, bool Lock = false, bool Heading = false, Func<Func<string, Brush>, Action, UIElement>? Custom = null, double CustomHeight = 0, string? Id = null,
     string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null, string? IconTone = null, bool IconFilled = false,
-    double Lead = 0)
+    double Lead = 0, string? DragWorkspace = null)
 {
     public static MenuEntry Sep() => new("", Separator: true);
     /// <summary>A small muted section label ("MY NOTEBOOKS").</summary>
@@ -58,16 +58,20 @@ internal static class PopupMenu
     public static string Slug(string text) => System.Text.RegularExpressions.Regex.Replace(new string(text.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()), "-+", "-").Trim('-');
 
     private static string? _dragging;
+    private static string? _draggingWorkspace;
+    /// <summary>The notebook being dragged in the notebook dropdown and the workspace it is in (null when no drag): the workspace headers use them as drop targets (move it there).</summary>
+    internal static (string Id, string? Workspace)? DraggedNotebook => _dragging is { } d ? (d, _draggingWorkspace) : null;
+    internal static void EndDrag() { _dragging = null; _draggingWorkspace = null; }
 
     /// <summary>A row that can be dragged onto another reorderable row (the notebook picker): the top half drops before it, the bottom half after. Move up and Move down in the notebook menu are the keyboard path.</summary>
-    private static void MakeReorderable(Button b, string dragId, Action<string, bool> dropOn, Func<string, Brush> brush, Action close)
+    private static void MakeReorderable(Button b, string dragId, string? workspace, Action<string, bool>? dropOn, Func<string, Brush> brush, Action close)
     {
         b.CanDrag = true; b.AllowDrop = true;
-        b.DragStarting += (_, e) => { _dragging = dragId; e.Data.SetText("notivelo:notebook:" + dragId); e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move; };
-        b.DropCompleted += (_, _) => { _dragging = null; b.BorderThickness = new Thickness(0); };
+        b.DragStarting += (_, e) => { _dragging = dragId; _draggingWorkspace = workspace; e.Data.SetText("notivelo:notebook:" + dragId); e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move; };
+        b.DropCompleted += (_, _) => { EndDrag(); b.BorderThickness = new Thickness(0); };
         b.DragOver += (_, e) =>
         {
-            if (_dragging is null || _dragging == dragId) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
+            if (dropOn is null || _dragging is null || _dragging == dragId || _draggingWorkspace != workspace) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
             e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
             e.DragUIOverride.IsCaptionVisible = false;
             var after = e.GetPosition(b).Y > b.ActualHeight / 2;
@@ -77,9 +81,9 @@ internal static class PopupMenu
         b.DragLeave += (_, _) => b.BorderThickness = new Thickness(0);
         b.Drop += (_, e) =>
         {
-            var from = _dragging; _dragging = null; b.BorderThickness = new Thickness(0);
+            var from = _dragging; EndDrag(); b.BorderThickness = new Thickness(0);
             e.Handled = true;
-            if (from is null || from == dragId) return;
+            if (from is null || from == dragId || dropOn is null) return;
             var after = e.GetPosition(b).Y > b.ActualHeight / 2;
             close();
             dropOn(from, after);
@@ -162,7 +166,7 @@ internal static class PopupMenu
                 ToolTipService.SetToolTip(g, why);
                 AutomationProperties.SetHelpText(b, why);
             }
-            if (it.DragId is { } dragId && it.DropOn is { } dropOn) MakeReorderable(b, dragId, dropOn, B, () => layer?.Close());
+            if (it.DragId is { } dragId) MakeReorderable(b, dragId, it.DragWorkspace, it.DropOn, B, () => layer?.Close());
             list.Children.Add(b);
         }
         var card = new Border

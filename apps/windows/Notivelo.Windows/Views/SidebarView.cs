@@ -307,14 +307,15 @@ internal sealed class SidebarView : ThemedControl
                 if (items.Count > 0) items.Add(MenuEntry.Sep());
                 var wsId = g.Id;
                 var folded = AppSettings.FoldedWorkspaces(AccountKey).Contains(wsId);
-                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, DropTarget(wsId, close), () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
                 if (folded) continue;
                 foreach (var n in g.Notebooks)
                 {
                     var id = n.Id;
                     var here = wsId == _source.CurrentWorkspaceId;
+                    var manages = n.Role == GrantLevel.Manage && _source.Workspaces.Count > 1;
                     items.Add(new MenuEntry(n.Name, Click: () => { if (NotebookOpened is { } open) open(wsId, id); else { _source.OpenNotebook(wsId, id); Rebuild(); } }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
-                        DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null, Lead: WsRowLead));
+                        DragId: (_source.CanEditTree && here) || manages ? id : null, DragWorkspace: wsId, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null, Lead: WsRowLead));
                 }
                 foreach (var other in g.Others)
                 {
@@ -364,8 +365,35 @@ internal sealed class SidebarView : ThemedControl
             is Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider p) p.Invoke();
     }
 
+    /// <summary>Drag a notebook onto a workspace group in the dropdown to move it there (the keyboard way is "Move to workspace…" in the notebook menu). The group lights up only
+    /// when the drop is allowed (you Manage the notebook, another workspace, member or above there); a drop opens the same dry run and confirm step, never a move on its own.</summary>
+    private Action<Button> DropTarget(string wsId, Action close) => btn =>
+    {
+        var move = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+        bool Allowed() => PopupMenu.DraggedNotebook is { } d && _source.NotebookGroups.SelectMany(g => g.Notebooks).FirstOrDefault(n => n.Id == d.Id) is { } nb
+            && NotebookMoveRules.CanDrop(nb.Role == GrantLevel.Manage, d.Workspace, wsId, _source.Workspaces);
+        void Clear() { btn.BorderThickness = new Thickness(0); btn.Background = null; }
+        btn.AllowDrop = true;
+        btn.DragOver += (_, e) =>
+        {
+            if (!Allowed()) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; return; }
+            e.AcceptedOperation = move; e.DragUIOverride.IsCaptionVisible = false;
+            btn.BorderBrush = ThemeBrushes.Get("Accent", btn); btn.BorderThickness = new Thickness(2);
+            e.Handled = true;
+        };
+        btn.DragLeave += (_, _) => Clear();
+        btn.Drop += (_, e) =>
+        {
+            var d = PopupMenu.DraggedNotebook; var ok = Allowed(); PopupMenu.EndDrag(); Clear(); e.Handled = true;
+            if (!ok || d is null || Host is null) return;
+            var nb = _source.NotebookGroups.SelectMany(g => g.Notebooks).First(n => n.Id == d.Value.Id);
+            close();
+            MoveNotebookDialog.Show(Host, nb.Id, nb.Name, wsId);
+        };
+    };
+
     /// <summary>A workspace's header in the notebook dropdown: its initial on a tile, the name in small caps and a fold chevron.</summary>
-    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action toggle)
+    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action<Button>? dropTarget, Action toggle)
     {
         var g = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 0, 10, 0) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -385,6 +413,7 @@ internal sealed class SidebarView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, "ws-header-" + PopupMenu.Slug(name));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, name + (folded ? " (folded)" : ""));
         btn.Click += (_, _) => toggle();
+        dropTarget?.Invoke(btn);
         return btn;
     }
 
