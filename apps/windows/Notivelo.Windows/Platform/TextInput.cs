@@ -5,7 +5,7 @@ namespace Notivelo.Windows.Platform;
 // The text input seam (docs/rewrite/status/notes/linux-uno-seams.md, after linux-uno-spike-ime.md section 3). The editor (BoxTextView) is an
 // ITextInputClient: it keeps the TSF-shaped edit logic it always had (text/selection requests, text and selection updates with ranges, format
 // spans, composition start/end, layout requests). Each head provides an ITextInputSource that talks to the OS input method:
-//   Windows: CoreTextEditContext (Platform/Windows/CoreTextInputSource.cs), a one-to-one forward of the events and Notify* calls.
+//   Windows: CoreTextEditContext (Platform/Windows/CoreTextInputSource.Windows.cs), a one-to-one forward of the events and Notify* calls.
 //   Linux:   a hidden TextBox sink on Uno Skia (IBus/Fcitx via X11/Wayland); it drives the same client calls from TextChanged/preedit events.
 // Offsets are UTF-16 indices into the client's view text. Ranges are [Start, End) with Start <= End.
 
@@ -58,7 +58,7 @@ public interface ITextInputSource : IDisposable
 }
 
 /// <summary>Creates the head's input source for an editor element. Each head implements <c>CreatePlatform</c>
-/// (Windows: Platform/Windows/CoreTextInputSource.cs). A null result means no input method is available (typing falls back to key characters).</summary>
+/// (Windows: Platform/Windows/CoreTextInputSource.Windows.cs). A null result means no input method is available (typing falls back to key characters).</summary>
 public static partial class TextInput
 {
     public static ITextInputSource? Create(Microsoft.UI.Xaml.UIElement owner, ITextInputClient client) => CreatePlatform(owner, client);
