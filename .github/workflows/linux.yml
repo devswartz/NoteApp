@@ -8,10 +8,27 @@ name: Linux (Uno)
 #           (apps/linux/ci/drive.sh) and uploads a screenshot per step; then the IME phases (IBus anthy, dead key, libpinyin; Fcitx5 info)
 on:
   push:
-    branches: ['rewrite/linux-uno*']
+    # rewrite/native guards the merged Linux head; the paths are the Linux app plus the Windows app's sources it links (SharedSources.props), the core and this workflow
+    branches: ['rewrite/linux-uno*', 'rewrite/native']
+    paths:
+      - 'apps/linux/**'
+      - 'apps/windows/Notivelo.Windows/**'
+      - 'apps/windows/Notivelo.Windows.Tests/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tests/corpus/**'
+      - 'scripts/build-linux.sh'
+      - '.github/workflows/linux.yml'
   pull_request:
     paths:
       - 'apps/linux/**'
+      - 'apps/windows/Notivelo.Windows/**'
+      - 'apps/windows/Notivelo.Windows.Tests/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tests/corpus/**'
       - 'scripts/build-linux.sh'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
