@@ -1,0 +1,24 @@
+<Project Sdk="Uno.Sdk">
+  <!-- S3: an Uno Skia desktop head that LINKS (no copy) the Windows app's non-Win2D C# sources (listed in linked-sources.props by run.sh)
+       and the core's generated bindings, only to compile, so the errors can be bucketed by API (docs/rewrite/status/notes/linux-uno-spike-core.md).
+       Not a runnable app. Run via run.sh (it picks the Uno.Sdk version and writes global.json). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0-desktop</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>true</UnoSingleProject>
+    <UnoFeatures></UnoFeatures>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RootNamespace>Notivelo.Windows</RootNamespace>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767;NU1507</NoWarn>
+    <NvCoreDir Condition="'$(NvCoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\..\target\linux\NotiveloCore\</NvCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+  </ItemGroup>
+  <Import Project="linked-sources.props" Condition="Exists('linked-sources.props')" />
+</Project>

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Linux core spike (S4): a console app that links the SAME generated uniffi bindings the Windows app compiles
+       (target/<os>/NotiveloCore/generated/nv_core.cs, made by crates/nv-core/build-linux.sh / build-windows.sh) and
+       exercises the core on Linux. Run: bash crates/nv-core/build-linux.sh; dotnet run --project apps/linux/spikes/core -c Release -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767</NoWarn>
+    <NvCoreDir Condition="'$(NvCoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\target\linux\NotiveloCore\</NvCoreDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
+    <!-- Same rules sources the Windows app compiles (XAML-free): proves the app's own C# data layer runs on Linux over the bindings. -->
+    <Compile Include="..\..\..\windows\Notivelo.Windows\Data\OfflineStart.cs" Link="Shared\OfflineStart.cs" />
+    <Content Include="$(NvCoreDir)runtimes\linux-x64\native\libnv_core.so" Link="libnv_core.so" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(NvCoreDir)runtimes\linux-x64\native\libnv_core.so')" />
+    <Content Include="$(NvCoreDir)runtimes\linux-arm64\native\libnv_core.so" Link="libnv_core.so" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(NvCoreDir)runtimes\linux-arm64\native\libnv_core.so')" />
+  </ItemGroup>
+</Project>
