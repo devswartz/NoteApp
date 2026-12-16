@@ -116,8 +116,14 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('restore_task')!.annotations?.destructiveHint, false);
-  for (const n of ['move_task', 'detach_task', 'duplicate_task']) assert.equal(byName.get(n)!.annotations?.destructiveHint, false, n);
-  assert.equal(byName.get('update_tasks')!.annotations?.destructiveHint, true);
+  assert.equal(byName.get('duplicate_task')!.annotations?.destructiveHint, false);
+  // OpenAI held move_task: a move across workspaces unassigns, drops the team and tags. Anything that can lose data,
+  // change who sees a thing or move it across workspaces is destructive; OpenAI flags understatement, not overstatement.
+  for (const n of ['move_task', 'detach_task', 'update_tasks', 'update_task', 'flow_arrange', 'flow_restore']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
+  // Not idempotent: a repeat can change more (a recurring task's next date, a second revision, a move after a re-share).
+  for (const n of ['move_task', 'update_task', 'update_tasks', 'flow_restore', 'create_task', 'create_tasks', 'duplicate_task', 'append_box']) assert.equal(byName.get(n)!.annotations?.idempotentHint, false, n);
+  for (const n of read) assert.deepEqual(byName.get(n)!.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, n);
+  for (const n of write) assert.equal(typeof byName.get(n)!.annotations?.destructiveHint, 'boolean', `${n} sets destructiveHint explicitly (the MCP default is true)`);
   for (const re of [/move_task/, /detach_task/, /duplicate_task/, /one place/]) assert.match(client.getInstructions() ?? '', re);
   assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
   for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
