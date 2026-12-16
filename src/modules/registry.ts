@@ -27,10 +27,10 @@ const ENTRIES: readonly ModuleEntry[] = [
   // id, title and apiBase match `@suite-app/files-web`'s `manifest` (its icon is 'folder'; the sidebar draws lucide's
   // FolderOpen). They are literals on purpose: `import { manifest } from '@suite-app/files-web'` would pull the whole
   // module into the main chunk. The same for each module below.
-  { id: 'files', title: 'Files', navIcon: FolderOpen, icon: 'folder-open', load: () => import('@suite-app/files-web') },
   { id: 'docs', title: 'Docs', navIcon: FileText, icon: 'file-text', load: () => import('@suite-app/docs-web') },
   { id: 'sheets', title: 'Sheets', navIcon: Sheet, icon: 'sheet', load: () => import('@suite-app/sheets-web') },
   { id: 'slides', title: 'Slides', navIcon: Presentation, icon: 'presentation', load: () => import('@suite-app/slides-web') },
+  { id: 'files', title: 'Files', navIcon: FolderOpen, icon: 'folder-open', load: () => import('@suite-app/files-web') },
 ];
 
 /** A module this build can mount: the contract's SuiteModule plus the host's sidebar icon. */
@@ -45,7 +45,7 @@ const toModule = (e: ModuleEntry & { load: NonNullable<ModuleEntry['load']> }): 
   Routes: lazy(e.load),
 });
 
-/** Every module id the host knows, pinned or not (in sidebar order). */
+/** Every module id the host knows, pinned or not (in sidebar order: Docs, Sheets, Slides, Files, after Notes and Tasks; fixed here, whatever order SUITE_MODULES lists them in). */
 export const KNOWN_MODULE_IDS: readonly string[] = ENTRIES.map((e) => e.id);
 
 /** Every module this build has a package for. A route is registered for each in the web build; ModuleHost gates it. */

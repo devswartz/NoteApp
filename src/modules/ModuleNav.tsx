@@ -1,4 +1,4 @@
-// The suite modules in the main navigation (Files, Docs, Sheets, Slides): entries in the left rail directly under
+// The suite modules in the main navigation (Docs, Sheets, Slides, Files): entries in the left rail directly under
 // Notes and Tasks (shell/Rail.tsx), and tabs beside Notes and Tasks in the phone tab bar (shell/MobileChrome.tsx).
 // They look and behave like the views' own entries. Only modules the server lists in /api/health show (registry.ts).
 import { useLocation } from 'react-router-dom';

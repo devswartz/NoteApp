@@ -1,5 +1,5 @@
 // The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top, and directly under them the
-// suite modules the server has (Files, Docs, Sheets, Slides; modules/ModuleNav.tsx) in the same style; the sidebar
+// suite modules the server has (Docs, Sheets, Slides, Files; modules/ModuleNav.tsx) in the same style; the sidebar
 // toggle, search, notifications and the user menu at the bottom. Unified workspaces
 // have no workspace switching (notebooks of every workspace are in the notebook
 // dropdown, workspaces are managed in Settings → Workspaces); the old workspace
