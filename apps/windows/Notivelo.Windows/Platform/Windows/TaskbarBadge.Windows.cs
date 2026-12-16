@@ -1,3 +1,4 @@
+using Notivelo.Windows.Data;
 using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Controls;
