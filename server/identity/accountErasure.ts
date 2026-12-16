@@ -36,6 +36,8 @@ import { log } from '../log.ts';
 import { oidcSettings } from './config.ts';
 import { CoreError, coreLifecycleRequest } from './core.ts';
 import { alert } from './serviceToken.ts';
+import { dropGrantsForSub } from '../mcpGateway/tokens.ts';
+import { gatewayConfig } from '../mcpGateway/config.ts';
 
 const SCOPE = 'core account erasure';
 const ID_RE = /^[\w.:-]{1,200}$/;
@@ -75,6 +77,9 @@ export async function recordDeletion(n: DeletionNotice, source: 'webhook' | 'pol
     return fresh;
   });
   if (isNew) log.info('core account deletion received', { deletionId: n.id, source });
+  // The MCP gateway's grants go now, not when the (deferred, possibly held) erasure finishes: revoked at the core best
+  // effort, rows deleted. Idempotent, so a duplicate delivery repeats it harmlessly.
+  await dropGrantsForSub(n.sub, gatewayConfig()).catch((err) => log.error('mcp gateway grant drop failed', { deletionId: n.id, err: errText(err) }));
   kick();
   return isNew ? 'queued' : 'duplicate';
 }
