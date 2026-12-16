@@ -28,7 +28,7 @@ import { MAX_SECTION_DEPTH } from '../shared/sections.ts';
 import { seedPageDoc } from './collab.ts';
 import { sanitizeYDoc } from './sanitizeDoc.ts';
 import { MAX_UPLOAD_BYTES, SAFE_TYPES, storedExt } from './routes/files.ts';
-import { convertOneNotePage, jsonToYFragment, RES_PREFIX, type PMNode, type Resource } from './onenoteHtml.ts';
+import { convertOneNotePage, IMAGE_EXT, jsonToYFragment, RES_PREFIX, type Converted, type PMNode, type Resource } from './onenoteHtml.ts';
 import { safeImageUrl, sanitizeContent } from '../shared/urls.ts';
 import { BOXES_KEY, boxField } from '../shared/pageDoc.ts';
 import * as Y from 'yjs';
@@ -545,7 +545,8 @@ export async function startJob(conn: Connection, connId: string, notebookIds: st
   return jobFor(job.id, conn.userId);
 }
 
-const warn = (job: JobStatus, msg: string) => {
+/** Add a line to the import summary (deduplicated, at most 200). Shared with the Evernote import. */
+export const warn = (job: JobStatus, msg: string) => {
   if (job.warnings.length < 200 && !job.warnings.includes(msg)) job.warnings.push(msg);
 };
 
@@ -615,20 +616,36 @@ async function runJob(job: Job, conn: Connection, notebookIds: string[], unfinis
   }
 }
 
-const IMAGE_EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/avif': '.avif' };
+/** A job as the shared import steps see it (OneNote and Evernote jobs both have this shape). */
+export type ImportJob = JobStatus & { userId: string };
 
-async function importPage(job: JobStatus & { userId: string }, conn: Connection, ctx: { bytes: number }, sectionId: string, p: GPage) {
-  const { userId, workspaceId } = job;
+async function importPage(job: ImportJob, conn: Connection, ctx: { bytes: number }, sectionId: string, p: GPage) {
   const { body } = await graphGet(conn, `/me/onenote/pages/${seg(p.id)}/content`, MAX_PAGE_HTML_BYTES);
   const page = convertOneNotePage(body.toString('utf8'), typeof p.title === 'string' ? p.title : '');
+  await writeImportedPage(job, sectionId, page, (pageId, r) => storeResource(job, conn, ctx, job.workspaceId, pageId, r));
+}
+
+/**
+ * Write one converted page into a section: the page row, its images and attachments (through `store`, which
+ * returns the node attributes to use or null to drop the node), its to-dos as real tasks, and the Yjs document
+ * (sanitised). `dates` keeps the source's created/updated times (Evernote); without it the page is new.
+ */
+export async function writeImportedPage(
+  job: ImportJob,
+  sectionId: string,
+  page: Converted,
+  store: (pageId: string, r: Resource) => Promise<Record<string, unknown> | null>,
+  dates?: { created?: string | null; updated?: string | null },
+): Promise<string> {
+  const { userId, workspaceId } = job;
   const pageId = newId();
-  const ts = now();
-  await withOrgScope(workspaceId, (db) => repo.insertPage(db, { id: pageId, sectionId, title: page.title, userId, ts }));
+  const ts = dates?.created || dates?.updated || now();
+  await withOrgScope(workspaceId, (db) => repo.insertPage(db, { id: pageId, sectionId, title: page.title, userId, ts, updatedTs: dates?.updated || ts }));
 
   // Images and attachments → our own files (fresh ids, allow-listed extensions, upload size limit).
   const stored = new Map<string, PMNode['attrs']>();
   for (const r of page.resources.slice(0, MAX_RESOURCES_PER_PAGE)) {
-    const attrs = await storeResource(job, conn, ctx, workspaceId, pageId, r);
+    const attrs = await store(pageId, r);
     if (attrs) stored.set(r.key, attrs);
   }
   if (page.resources.length > MAX_RESOURCES_PER_PAGE) warn(job, `“${page.title}”: only the first ${MAX_RESOURCES_PER_PAGE} images and attachments were imported`);
@@ -677,6 +694,7 @@ async function importPage(job: JobStatus & { userId: string }, conn: Connection,
     } else jsonToYFragment(clean(page.doc), frag); // no positions: seedPageDoc makes it one wide box
     sanitizeYDoc(ydoc); // every fragment, boxes included
   });
+  return pageId;
 }
 
 /** Download one Graph resource into the file store. Returns the node attributes to use, or null (skipped). */
@@ -685,13 +703,7 @@ async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: num
     // Not a OneNote resource: an external image stays a link to it if it's a plain http(s) image; anything else is dropped.
     return r.kind === 'image' && safeImageUrl(r.url) ? { src: r.url } : null;
   }
-  const userId = (job as Job).userId;
-  const overBudget = (extra: number) => {
-    if (ctx.bytes + extra > limits.maxJobBytes) return warn(job, `Some images and attachments were skipped: an import can bring in at most ${Math.round(limits.maxJobBytes / 1024 / 1024)} MB of files`), true;
-    if (dailyUsage(userId).bytes + extra > limits.dailyUserBytes) return warn(job, `Some images and attachments were skipped: you can import at most ${Math.round(limits.dailyUserBytes / 1024 / 1024)} MB of files a day`), true;
-    return false;
-  };
-  if (overBudget(0)) return null;
+  if (overBudget(job as ImportJob, ctx, 0)) return null;
   let data: Buffer;
   try {
     data = (await graphGet(conn, r.url, MAX_UPLOAD_BYTES)).body;
@@ -700,9 +712,24 @@ async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: num
     warn(job, `An ${r.kind === 'image' ? 'image' : `attachment (${r.name})`} couldn't be downloaded${e instanceof GraphError && e.status === 413 ? ` (larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB)` : ''}`);
     return null;
   }
-  if (!data.length || overBudget(data.length)) return null;
+  return storeImportedBytes(job as ImportJob, ctx, workspaceId, pageId, r, data);
+}
+
+/** Whether `extra` more bytes would pass the job's or the user's daily file budget (warns when it would). */
+export function overBudget(job: ImportJob, ctx: { bytes: number }, extra: number): boolean {
+  if (ctx.bytes + extra > limits.maxJobBytes) return warn(job, `Some images and attachments were skipped: an import can bring in at most ${Math.round(limits.maxJobBytes / 1024 / 1024)} MB of files`), true;
+  if (dailyUsage(job.userId).bytes + extra > limits.dailyUserBytes) return warn(job, `Some images and attachments were skipped: you can import at most ${Math.round(limits.dailyUserBytes / 1024 / 1024)} MB of files a day`), true;
+  return false;
+}
+
+/**
+ * Store one image's or attachment's bytes as a file of the page (fresh id, allow-listed extension), within the
+ * budgets. Returns the node attributes to use, or null (skipped). Shared by the OneNote and Evernote imports.
+ */
+export async function storeImportedBytes(job: ImportJob, ctx: { bytes: number }, workspaceId: string, pageId: string, r: Pick<Resource, 'kind' | 'type' | 'name'>, data: Buffer): Promise<Record<string, unknown> | null> {
+  if (!data.length || overBudget(job, ctx, data.length)) return null;
   ctx.bytes += data.length;
-  dailyUsage(userId).bytes += data.length;
+  dailyUsage(job.userId).bytes += data.length;
   const declared = r.type.toLowerCase().split(';')[0].trim();
   const imageExt = r.kind === 'image' ? IMAGE_EXT[declared] : undefined;
   const name = (r.kind === 'image' ? `image${imageExt ?? ''}` : path.basename(r.name.replace(/\\/g, '/')).replace(/[\u0000-\u001f]/g, '').trim()).slice(0, 200) || 'file';
@@ -710,7 +737,7 @@ async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: num
   const mime = (SAFE_TYPES[ext] ?? 'application/octet-stream').split(';')[0];
   const id = crypto.randomBytes(16).toString('hex');
   const { sha256 } = await storeBlob(data);
-  await withOrgScope(workspaceId, (db) => repo.insertFile(db, [id, workspaceId, pageId, name, ext, mime, data.length, (job as JobStatus & { userId: string }).userId, now(), sha256]));
+  await withOrgScope(workspaceId, (db) => repo.insertFile(db, [id, workspaceId, pageId, name, ext, mime, data.length, job.userId, now(), sha256]));
   const url = `/uploads/${id}${ext}`;
   if (imageExt) {
     job.images++;

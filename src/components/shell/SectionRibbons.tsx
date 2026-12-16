@@ -54,6 +54,7 @@ import { errorToast, toast, ui, useStore } from '../../store.ts';
 import { MenuItem, MenuLabel, MenuSeparator } from '../ui.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
 import { useOneNoteEnabled } from '../OneNoteImport.tsx';
+import { pickEnexFiles, startEvernoteImport } from '../EvernoteImport.tsx';
 import { promptDialog } from './dialogs.tsx';
 import { NewFromTemplateItems } from './SectionTemplates.tsx';
 import { createPageIn } from '../../editor/defaultTemplates.ts';
@@ -492,6 +493,18 @@ function NotesRibbon({ wsId }: { wsId: string }) {
             }}
           >
             From OneNote…
+          </MenuItem>
+          <MenuItem
+            onSelect={() =>
+              void pickEnexFiles().then((files) => {
+                if (!files.length) return;
+                navigate(`/w/${wsId}/settings?s=workspace`);
+                toast(t('import.evernote.started'));
+                return startEvernoteImport(wsId, files);
+              }).catch(errorToast)
+            }
+          >
+            {t('import.evernote.menu')}
           </MenuItem>
           <MenuItem onSelect={() => (sectionId ? void importMarkdown() : toast('Create a notebook first'))}>Markdown files…</MenuItem>
           <MenuItem onSelect={() => void importPdfAsPage(sectionId, (id) => navigate(`/w/${wsId}/p/${id}`))}>PDF…</MenuItem>

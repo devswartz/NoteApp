@@ -166,8 +166,8 @@ export function resetRateLimits() {
 
 /** Workspace imports running at once, server-wide (each holds up to the body cap plus the unpacked archive). */
 export const MAX_IMPORTS = 1;
-/** Imports running per kind. OneNote imports (#117) have their own slot, so a slow one never blocks a workspace import. */
-const importsRunning = { workspace: 0, onenote: 0 };
+/** Imports running per kind. OneNote (#117) and Evernote imports have their own slots, so a slow one never blocks a workspace import. */
+const importsRunning = { workspace: 0, onenote: 0, evernote: 0 };
 
 /**
  * Admission for POST /workspaces/import, run BEFORE the body is read, so a refused request never buffers it.

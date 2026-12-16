@@ -40,6 +40,7 @@ import { metricsRoutes } from './metrics.ts';
 import { sessionVerifyRoutes } from './sessionVerify.ts';
 import { exportRoutes } from './export.ts';
 import { oneNoteGate, oneNoteRoutes, publicOneNoteRoutes } from './onenote.ts';
+import { evernoteRoutes } from './evernote.ts';
 
 export { UPLOAD_DIR } from './files.ts';
 
@@ -70,6 +71,7 @@ api.use(workspaceAuthorityMiddleware); // WORKSPACE_AUTHORITY shadow: compare wi
 api.use(activityRecorder); // activity feed: observes mutating requests, never blocks them
 api.use(authRoutes);
 api.use(oneNoteRoutes);
+api.use(evernoteRoutes); // Evernote import: .enex uploads in chunks (raw bodies, not JSON)
 api.use(exportRoutes); // before workspaceRoutes: /workspaces/import must not hit /workspaces/:id
 api.use(workspaceRoutes);
 api.use(treeRoutes);

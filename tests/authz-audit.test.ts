@@ -497,6 +497,12 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/import/onenote/connections/:id/import', path: () => `/import/onenote/connections/${crypto.randomUUID()}/import`, body: () => ({ notebookIds: ['x'] }), expect: { viewer: 404, member: 404 } },
   { method: 'POST', route: '/import/onenote/jobs/:id/cancel', path: () => `/import/onenote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
   { method: 'GET', route: '/import/onenote/jobs/:id', path: () => `/import/onenote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  // Import from Evernote (.enex). Starting writes notebooks into the workspace: members only, checked before anything
+  // else (here a member gets 413, the files being too large, so no job is left running). Jobs belong to whoever started them.
+  { method: 'POST', route: '/import/evernote', path: () => '/import/evernote', body: (f) => ({ workspaceId: f.ws, files: [{ name: 'a.enex', size: 2 ** 40 }] }), expect: { viewer: 403, member: 413 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/files/:n', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/files/0?offset=0`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/import/evernote/jobs/:id', path: () => `/import/evernote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/cancel', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
   // Feedback to the admins: any verified, signed-in user (not tied to a workspace).
   { method: 'POST', route: '/feedback', path: () => '/feedback', body: () => ({ message: 'Audit feedback', page: '/w/x/tasks/today', client: { version: 'test', platform: 'web' } }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // AI connector consent and Connected apps (server/oauth/routes.ts): personal, not tied to a workspace. Requests are
