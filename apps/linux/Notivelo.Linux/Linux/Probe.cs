@@ -49,7 +49,7 @@ public static class Probe
         {
             var id = AutomationProperties.GetAutomationId(fe);
             var name = AutomationProperties.GetName(fe);
-            var text = fe switch { TextBlock t => t.Text, TextBox t => t.Text, _ => null };
+            var text = fe switch { TextBlock t => t.Text, TextBox t => t.Text, Notivelo.Windows.Controls.BoxTextView b => b.AutomationText, _ => null };
             var status = AutomationProperties.GetItemStatus(fe);
             if (!string.IsNullOrEmpty(id) || !string.IsNullOrEmpty(name) || !string.IsNullOrEmpty(text) || fe.GetType().Namespace?.StartsWith("Notivelo") == true)
             {
