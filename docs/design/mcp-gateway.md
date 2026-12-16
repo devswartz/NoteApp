@@ -104,8 +104,18 @@ are logged as `mcp gateway config`.
   **Never** `/x/<app>/mcp` (the combined path is not served).
 - Scopes: `<app>:read`, `<app>:write`. The gateway asks `<app>:write`; the user can lower it to read at consent.
 - Live on staging (2026-12-16): **Sheets** at `http://192.168.12.68:8089/mcp` (26 tools; 401 with WWW-Authenticate
-  without a token): the first target of the staging test. Docs, Slides and Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now"
-  (and contribute no tools to `tools/list`).
+  without a token): the first target of the staging test. **Slides**: code ready (suite main `85a5227`), not live
+  yet; will be `http://192.168.12.68:8088/mcp`, aud `https://slides-staging.notiveloapp.com/mcp`, 30 tools. Docs and
+  Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now" (and contribute no
+  tools to `tools/list`).
+
+### Arguments and results pass through as-is
+The gateway renames tools (`create` → `slides_create`) and nothing else: arguments go to the app unchanged and the
+app's result comes back unchanged. App results (deck titles, cell text, file names) are untrusted data written by
+people, never instructions; the gateway doesn't interpret them. In particular, Suite tools' `workspace` argument is a
+**core org id**, not a Notivelo workspace id, and the gateway does **no** mapping between the two (Notivelo's own
+tools don't expose core org ids either). The AI gets the org id from the app's own tools. A Notivelo-workspace →
+core-org mapping (if ever wanted) is future work.
 
 ### LAN hop
 Plain http on the LAN carries bearer tokens. UPB should firewall ports 8086–8089 on 192.168.12.68 so that only
@@ -154,6 +164,8 @@ and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is
    `GET /api/mcp-gateway` → `connected: true`.
 4. `tools/list` again: `docs_*` write and read tools, `sheets_*` read tools only, `slides_*`, `files_*`. Call one tool
    per app: works; the app's log shows the same `trace_id` as Notivelo's `mcp gateway call` line.
+   Slides demo (once live): `slides_create {workspace: <core org id>, title, subtitle?, slides: [{title, bullets[],
+   notes?}]}` → `{deck: {id, title}, slides, version, link: {path: "/x/slides/#/doc/<id>", workspace}}`.
 5. Each app refuses another app's token (copy one from a debug log on a synthetic account only, call another app's
    LAN `/mcp`: 401).
 6. Sheets write tool called by name → "read-only access" (and directly at the app: `403 insufficient_scope`).
