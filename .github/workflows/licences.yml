@@ -64,9 +64,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # the prebuilt binary (not EmbarkStudios/cargo-deny-action, which builds a Docker image from Docker Hub: its anonymous pulls were refused, 401/429)
+      - uses: taiki-e/install-action@v2
         with:
-          command: check licenses
+          tool: cargo-deny@0.22.2
+      - run: cargo deny check licenses
 
   i18n-native:
     name: i18n (native catalog)
