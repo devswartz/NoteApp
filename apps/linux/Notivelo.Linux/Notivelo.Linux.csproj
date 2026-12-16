@@ -1,0 +1,75 @@
+<Project Sdk="Uno.Sdk">
+  <!-- Notivelo for Linux: an Uno Platform Skia desktop head (X11) that LINKS the Windows app's C# sources (SharedSources.props; nothing is copied)
+       and adds only the Linux side: the app/window heads, fonts, paths and the Linux implementations of the platform seams.
+       Uno.Sdk 7.x needs .NET 10 (net10.0-desktop). Built in CI only: .github/workflows/linux.yml. Status: docs/rewrite/status/linux.md. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-desktop</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>true</UnoSingleProject>
+    <UnoFeatures>Skia;SkiaRenderer;</UnoFeatures>
+    <ApplicationTitle>Notivelo</ApplicationTitle>
+    <ApplicationId>com.notiveloapp.Notivelo</ApplicationId>
+    <ApplicationDisplayVersion>2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationPublisher>Notivelo</ApplicationPublisher>
+    <Description>Notivelo notes</Description>
+    <!-- the shared sources and XAML live in namespace Notivelo.Windows (x:Class, ms-appx paths); the Linux-only code uses Notivelo.Linux -->
+    <RootNamespace>Notivelo.Windows</RootNamespace>
+    <AssemblyName>Notivelo</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CodePage>65001</CodePage>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- same suppressions as Notivelo.Windows.csproj (generated bindings), plus Uno's own -->
+    <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767;NU1507;NETSDK1201;PRI257;Uno0001;CS0414;CS0067;CS0162;CS0168;CS0219</NoWarn>
+    <NvCoreDir Condition="'$(NvCoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\target\linux\NotiveloCore\</NvCoreDir>
+    <NvRid Condition="'$(NvRid)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">linux-arm64</NvRid>
+    <NvRid Condition="'$(NvRid)' == ''">linux-x64</NvRid>
+  </PropertyGroup>
+
+  <!-- the same feature switches as Notivelo.Windows.csproj: compiled in when the generated bindings have the calls -->
+  <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
+    <NvLeft4 Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('TaskViewInfo CreateTaskView'))">true</NvLeft4>
+    <NvUnified Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('AccountSyncSummary SyncAll'))">true</NvUnified>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvUnified)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_UNIFIED</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvLeft4)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_LEFT4</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);NV_LINUX</DefineConstants>
+  </PropertyGroup>
+
+  <Import Project="SharedSources.props" />
+
+  <!-- The Rust core: bindings compiled in, libnv_core.so for this RID copied next to the app (.NET probes libnv_core.so for DllImport("nv_core")).
+       Build it first: bash scripts/build-linux.sh -->
+  <Target Name="NvCoreCheck" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('$(NvCoreDir)generated\nv_core.cs')" Text="The Rust core is not built: run 'bash scripts/build-linux.sh'." />
+    <Error Condition="!Exists('$(NvCoreDir)runtimes\$(NvRid)\native\libnv_core.so')" Text="Missing $(NvCoreDir)runtimes\$(NvRid)\native\libnv_core.so: build the core for this platform." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
+    <Content Include="$(NvCoreDir)runtimes\$(NvRid)\native\libnv_core.so" Link="libnv_core.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Shared XAML: the theme dictionaries (the app/window XAML heads are Linux-specific: App.xaml here, MainWindow in code) -->
+  <ItemGroup>
+    <Page Include="$(NvWinDir)Themes\*.xaml" Link="Themes\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Fonts: Selawik (Segoe UI metric-compatible, MIT) is fetched by scripts/build-linux.sh into Fonts/ (not in git) and registered at
+       start through a fontconfig file (Linux/Fonts.cs), so "Segoe UI" in the shared XAML and in the text layout resolves to it. -->
+  <ItemGroup>
+    <Content Include="Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NvWinDir)Assets\Tray.png" Link="Assets\Tray.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="Topten.RichTextKit" Version="0.7.178" />
+  </ItemGroup>
+</Project>
