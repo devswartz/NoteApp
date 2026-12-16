@@ -216,6 +216,8 @@ export interface Converted {
 /** Placeholders the caller replaces: `onenote-res:<n>` (src/url) and `onenote-todo:<n>` (taskRef.taskId). */
 export const RES_PREFIX = 'onenote-res:';
 export const TODO_PREFIX = 'onenote-todo:';
+/** Raster image types shown as pictures; any other "image" becomes a file card. */
+export const IMAGE_EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/avif': '.avif' };
 
 const MARK_ORDER = ['link', 'bold', 'italic', 'strike', 'underline', 'textStyle', 'highlight'];
 const INLINE_MARK: Record<string, string> = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', cite: 'italic', u: 'underline', ins: 'underline', s: 'strike', strike: 'strike', del: 'strike' };
@@ -649,7 +651,15 @@ export function convertOneNotePage(html: string, fallbackTitle = '', opts: { nes
   const root = parseHtml(html);
   // <title> is inside <head>, which the parser skips, so read it directly.
   const t = fallbackTitle ? '' : titleOf(html);
-  const title = (fallbackTitle || decodeEntities(t)).replace(/\s+/g, ' ').trim().slice(0, 300) || 'Untitled';
+  return convertTree(root, fallbackTitle || decodeEntities(t), opts);
+}
+
+/**
+ * Convert an already parsed (and possibly rewritten) tree. The Evernote import (server/enex.ts) parses ENML
+ * with parseHtml, maps its en-* elements onto the HTML this converter knows, then calls this.
+ */
+export function convertTree(root: HNode, rawTitle: string, opts: { nestTodoNotes?: boolean } = {}): Converted {
+  const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 300) || 'Untitled';
   const body = findAll(root, 'body')[0] ?? root;
   const c = new Converter(!!opts.nestTodoNotes);
   const asDoc = (content: PMNode[]): DocNode => ({ type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] });
