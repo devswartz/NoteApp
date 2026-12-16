@@ -1,0 +1,127 @@
+name: linux-uno-spike-draw
+
+# Feasibility spike: Win2D -> SkiaSharp drawing under Uno Skia desktop on Linux.
+# Builds apps/linux/spikes/draw, renders the scene offscreen and in a real Uno window under Xvfb, uploads screenshots.
+on:
+  push:
+    branches: [rewrite/linux-uno-spike-draw]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+      OUT: ${{ github.workspace }}/out
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/linux/spikes/draw
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: System packages (Xvfb, screenshot tools, fonts, GL)
+        working-directory: .
+        run: |
+          mkdir -p "$OUT"
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xdotool imagemagick x11-utils fontconfig \
+            fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-inter fonts-open-sans \
+            libfontconfig1 libx11-6 libxcb1 libxkbcommon-x11-0 libgl1 libgl1-mesa-dri libglx-mesa0 libegl1 libice6 libsm6 libxrandr2 libxcursor1 libxi6
+
+      - name: Fonts (Selawik = Segoe UI metric-compatible, fontconfig alias Segoe UI -> Selawik)
+        working-directory: .
+        continue-on-error: true
+        run: |
+          mkdir -p ~/.fonts ~/.config/fontconfig /tmp/selawik-src
+          curl -sL -o /tmp/selawik-src/s.zip https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip && unzip -q -o /tmp/selawik-src/s.zip -d /tmp/selawik-src/Selawik
+          find /tmp/selawik-src/Selawik -iname '*.ttf' | tee "$OUT/selawik-files.txt" | while read f; do cp "$f" ~/.fonts/; done
+          cat > ~/.config/fontconfig/fonts.conf <<'EOF'
+          <?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="same"><family>Segoe UI</family><prefer><family>Selawik</family></prefer></alias>
+            <alias binding="same"><family>Segoe UI Emoji</family><prefer><family>Noto Color Emoji</family></prefer></alias>
+          </fontconfig>
+          EOF
+          fc-cache -f
+      - name: Font report
+        working-directory: .
+        run: |
+          { echo "== fc-match 'Segoe UI'"; fc-match "Segoe UI"; echo "== fc-match 'Segoe UI:bold'"; fc-match "Segoe UI:bold";
+            echo "== fc-match 'Segoe UI Emoji'"; fc-match "Segoe UI Emoji"; echo "== fc-match monospace"; fc-match monospace;
+            echo "== families"; fc-list : family | sort -u | head -80; dotnet --info | head -20; } > "$OUT/fonts-and-env.txt" 2>&1 || true
+          cat "$OUT/fonts-and-env.txt"
+
+      - name: Build + run offscreen renderer (no Uno)
+        id: offscreen
+        continue-on-error: true
+        run: |
+          dotnet build Spike.Offscreen -c Release 2>&1 | tee "$OUT/build-offscreen.log" | tail -30
+          dotnet run --project Spike.Offscreen -c Release --no-build -- "$OUT" 2>&1 | tee "$OUT/run-offscreen.log"
+
+      - name: Build Uno Skia desktop head
+        id: unobuild
+        continue-on-error: true
+        run: |
+          dotnet build Spike.Uno -c Release 2>&1 | tee "$OUT/build-uno.log" | tail -60
+          test "${PIPESTATUS[0]}" = 0
+
+      - name: Run Uno app under Xvfb, take screenshots
+        id: unorun
+        if: steps.unobuild.outcome == 'success'
+        continue-on-error: true
+        run: |
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1400x1000x24 +extension GLX -ac > "$OUT/xvfb.log" 2>&1 &
+          sleep 3
+          export SPIKE_OUT="$OUT" SPIKE_EXIT_SECONDS=40
+          APP=$(find Spike.Uno/bin/Release -name Spike.Uno.dll | head -1)
+          echo "app: $APP"
+          dotnet "$APP" > "$OUT/uno-app.log" 2>&1 &
+          APPPID=$!
+          sleep 15
+          import -window root "$OUT/uno-window-1.png" || true
+          xwininfo -root -tree > "$OUT/xwininfo.txt" 2>&1 || true
+          xdotool mousemove 260 100 || true; sleep 0.5; xdotool mousemove 278 117 || true; sleep 0.5
+          xdotool mousedown 1 || true; sleep 0.3; xdotool mouseup 1 || true; sleep 0.3
+          xdotool key a b || true
+          sleep 1
+          import -window root "$OUT/uno-window-2-after-click.png" || true
+          sleep 1
+          import -window root "$OUT/uno-window-3.png" || true
+          wait $APPPID || true
+          tail -40 "$OUT/uno-app.log"
+          kill %1 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: draw-spike-screenshots
+          path: |
+            out/*.png
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: draw-spike-logs
+          path: |
+            out/*.txt
+            out/*.log
+          if-no-files-found: warn
+
+      - name: Result summary (fails the job if a spike step failed, so the run is not falsely green)
+        if: always()
+        working-directory: .
+        run: |
+          echo "offscreen: ${{ steps.offscreen.outcome }}  uno build: ${{ steps.unobuild.outcome }}  uno run: ${{ steps.unorun.outcome }}" | tee "$OUT/outcomes.txt"
+          test "${{ steps.offscreen.outcome }}" = success -a "${{ steps.unobuild.outcome }}" = success -a "${{ steps.unorun.outcome }}" = success

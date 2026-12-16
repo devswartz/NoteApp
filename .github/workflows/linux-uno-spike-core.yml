@@ -1,0 +1,134 @@
+name: Linux Uno spike (core)
+
+# Spike S4 (+ S3, S7) of docs/rewrite/status/notes/linux-native-uno-estimate.md: the Rust core on Linux, loaded from C# through the same
+# uniffi bindings the Windows app uses. Findings: docs/rewrite/status/notes/linux-uno-spike-core.md. GitHub-hosted runners only (public repo, free).
+on:
+  push:
+    branches: ['rewrite/linux-uno-spike-core']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: '1.99.1'
+  UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: core on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # latest = Ubuntu 24.04 (glibc 2.39) x64; 22.04 = glibc 2.35 baseline; arm = aarch64 (native runner, no cross compiling)
+        include:
+          - { os: ubuntu-latest, tag: x64-latest }
+          - { os: ubuntu-22.04, tag: x64-2204 }
+          - { os: ubuntu-24.04-arm, tag: arm64-2404 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/spike-out
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p "$OUT"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-spike-${{ matrix.tag }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs
+          key: uniffi-bindgen-cs-${{ matrix.tag }}-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build libnv_core.so and the C# bindings
+        run: bash scripts/build-linux.sh 2>&1 | tee "$OUT/build-linux.log"
+
+      - name: Library report (glibc baseline, dependencies, exported symbols)
+        run: |
+          so=$(ls target/linux/NotiveloCore/runtimes/*/native/libnv_core.so)
+          {
+            echo "runner: $(. /etc/os-release; echo "$PRETTY_NAME") glibc $(ldd --version | head -1)"
+            ls -l "$so"; file "$so"
+            echo "--- ldd"; ldd "$so"
+            echo "--- highest GLIBC symbol versions required"; objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -5
+            echo "--- needed libs"; readelf -d "$so" | grep NEEDED
+            echo "--- exported uniffi symbols: $(nm -D --defined-only "$so" | grep -c uniffi_nv_core)"
+            echo "--- generated bindings: DllImport names"; grep -o 'DllImport("[^"]*"' target/linux/NotiveloCore/generated/nv_core.cs | sort | uniq -c
+          } 2>&1 | tee "$OUT/library-report.txt"
+
+      - name: Console spike (apps/linux/spikes/core)
+        run: |
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          dotnet run --project apps/linux/spikes/core -c Release 2>&1 | tee "$OUT/console-output.txt"
+
+      - name: Same console app with only LD_LIBRARY_PATH (no copy next to the app)
+        continue-on-error: true
+        run: |
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          d=$(dirname "$(ls $PWD/target/linux/NotiveloCore/runtimes/*/native/libnv_core.so)")
+          mkdir -p "$OUT/nocopy" && cp -r apps/linux/spikes/core/bin/Release/net8.0 "$OUT/nocopy/app" && rm -f "$OUT/nocopy/app/libnv_core.so"
+          (cd "$OUT/nocopy/app" && dotnet exec CoreSpike.dll 2>&1 | head -5 || true; echo "--- with LD_LIBRARY_PATH"; LD_LIBRARY_PATH="$d" dotnet exec CoreSpike.dll 2>&1 | head -5) | tee "$OUT/dllimport-resolution.txt" || true
+          rm -rf "$OUT/nocopy"
+
+      - name: Core xunit tests (crates/nv-core/csharp/Tests, the Windows smoke test, unchanged)
+        continue-on-error: true
+        run: |
+          L=target/linux/NotiveloCore
+          cp -R crates/nv-core/csharp/Notivelo.Core crates/nv-core/csharp/Tests "$L/"
+          export LD_LIBRARY_PATH="$(dirname "$(ls $PWD/$L/runtimes/*/native/libnv_core.so)")"
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          (cd $L && dotnet test Tests/Notivelo.Core.Tests --configuration Release --logger "trx;LogFileName=$OUT/core-tests.trx") 2>&1 | tee "$OUT/core-tests-output.txt"
+
+      - name: Windows app XAML-free tests on Linux (apps/windows/Notivelo.Windows.Tests, unchanged)
+        continue-on-error: true
+        run: |
+          L=$PWD/target/linux/NotiveloCore/
+          export LD_LIBRARY_PATH="$(dirname "$(ls $L/runtimes/*/native/libnv_core.so)")"
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          dotnet test apps/windows/Notivelo.Windows.Tests --configuration Release -p:NvCoreDir="$L" --logger "trx;LogFileName=$OUT/windows-tests.trx" 2>&1 | tee "$OUT/windows-tests-output.txt"
+          tail -15 "$OUT/windows-tests-output.txt"
+
+      - name: Load the .so on older and newer distros (docker, ctypes)
+        if: matrix.os != 'ubuntu-24.04-arm'
+        continue-on-error: true
+        run: |
+          so=$(ls $PWD/target/linux/NotiveloCore/runtimes/*/native/libnv_core.so)
+          for img in ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 debian:11 debian:12; do
+            printf '%s: ' "$img"
+            docker run --rm -v "$so:/lib/libnv_core.so:ro" -e DEBIAN_FRONTEND=noninteractive "$img" sh -c 'apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq python3 >/dev/null 2>&1; python3 -c "import ctypes; ctypes.CDLL(\"/lib/libnv_core.so\"); print(\"loads\")"' 2>&1 | tail -1 || true
+          done | tee "$OUT/older-distros.txt"
+
+      - name: Uno Skia compile spike (S3) and Windows-API audit (S7)
+        if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: OUT="$OUT/uno" bash apps/linux/spikes/core/uno-compile/run.sh
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-core-spike-${{ matrix.tag }}
+          path: |
+            spike-out/
+            target/linux/NotiveloCore/runtimes/
+            target/linux/NotiveloCore/generated/
+          retention-days: 14

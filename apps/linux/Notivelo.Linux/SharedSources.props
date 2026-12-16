@@ -1,0 +1,18 @@
+<Project>
+  <!-- The Windows app's C# sources, LINKED (never copied) into the Linux head: everything under apps/windows/Notivelo.Windows by glob,
+       minus the Windows-only files (docs/rewrite/status/notes/linux-uno-seams.md): Platform/Windows/**/*.Windows.cs and the WinAppSDK
+       app/window heads (App.xaml.cs, MainWindow.xaml.cs). The Linux side of each seam and the Linux heads live in this project.
+       docs/rewrite/status/linux.md keeps the counts. -->
+  <PropertyGroup>
+    <NvWinDir>$(MSBuildThisFileDirectory)..\..\windows\Notivelo.Windows\</NvWinDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <NvWindowsOnly Include="$(NvWinDir)App.xaml.cs" />
+    <NvWindowsOnly Include="$(NvWinDir)MainWindow.xaml.cs" />
+    <NvWindowsOnly Include="$(NvWinDir)Platform\Windows\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(NvWinDir)**\*.cs" Exclude="$(NvWinDir)bin\**;$(NvWinDir)obj\**" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Remove="@(NvWindowsOnly)" />
+  </ItemGroup>
+</Project>

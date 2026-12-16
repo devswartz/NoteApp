@@ -1,4 +1,3 @@
-using Microsoft.Graphics.Canvas;
 using Windows.UI;
 
 namespace Notivelo.Windows.Controls;
@@ -24,7 +23,7 @@ internal sealed partial class BoxTextView
     /// <summary>The top of the line holding a view offset, in this view's coordinates, and the line's height (null when that line is hidden).</summary>
     public (double Top, double Height)? OffsetTop(int offset) => _r is { } r && CaretAt(r, offset) is { } c ? (c.Y, c.H) : null;
 
-    private void DrawFind(CanvasDrawingSession ds)
+    private void DrawFind(Notivelo.Windows.Platform.IDrawSurface ds)
     {
         if (_findMatches.Count == 0) return;
         foreach (var m in _findMatches)

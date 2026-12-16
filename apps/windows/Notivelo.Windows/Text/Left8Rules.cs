@@ -135,7 +135,7 @@ internal static class ExportRules
     public static string FileName(string? suggested)
     {
         var n = (suggested ?? "").Trim();
-        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        foreach (var c in FileNameChars.Invalid) n = n.Replace(c, '_');
         n = n.Trim().TrimEnd('.');
         if (n.Length == 0) return DefaultName;
         if (n.Length > 120) n = n[..120].TrimEnd();

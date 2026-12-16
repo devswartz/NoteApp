@@ -1,6 +1,3 @@
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Text;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -8,9 +5,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Platform;
 using Notivelo.Windows.Text;
 using Windows.Foundation;
-using Windows.Storage.Streams;
 
 namespace Notivelo.Windows.Views;
 
@@ -28,7 +25,7 @@ internal sealed class PrintoutLayer
     private readonly Func<string, Brush> B;
     private readonly ShellHost? _host;
     private IReadOnlyList<PrintoutPage> _pages = Array.Empty<PrintoutPage>();
-    private readonly Dictionary<string, (Border Sheet, CanvasControl Pic)> _sheets = new();
+    private readonly Dictionary<string, (Border Sheet, IDrawCanvas Pic)> _sheets = new();
     private readonly List<UIElement> _chips = new();
     private (double Top, double Bottom)? _visible;
 
@@ -53,18 +50,20 @@ internal sealed class PrintoutLayer
         _chips.Clear();
         foreach (var p in next)
         {
-            var pic = new CanvasControl { IsHitTestVisible = false };
+            var pic = Gfx.Current.CreateCanvas();
+            pic.Element.IsHitTestVisible = false;
             var page = p;
-            pic.Draw += (s, e) =>
+            var el = pic.Element;
+            pic.Draw += ds =>
             {
                 if (MediaCache.Peek(page.Src)?.Bitmap is { } bmp)
-                    e.DrawingSession.DrawImage(bmp, new Rect(0, 0, s.ActualWidth, s.ActualHeight), bmp.Bounds);
+                    ds.DrawImage(bmp, new Rect(0, 0, el.ActualWidth, el.ActualHeight), bmp.Bounds);
             };
             // a page is paper: white in every theme, with a hairline edge and a soft shadow (printout.css)
             var sheet = new Border
             {
                 Width = Math.Max(1, p.W), Height = Math.Max(1, p.H), Background = new SolidColorBrush(Colors.White), BorderBrush = B("Border"), BorderThickness = new Thickness(1),
-                IsHitTestVisible = false, Child = pic,
+                IsHitTestVisible = false, Child = pic.Element,
             };
             AutomationProperties.SetName(sheet, $"{p.Name}, page {p.Page}");
             Canvas.SetLeft(sheet, p.X); Canvas.SetTop(sheet, p.Y);
@@ -125,18 +124,17 @@ internal sealed class PrintoutLayer
         }
     }
 
-    /// <summary>The offline sample's printed pages: a page of a form, drawn once with Win2D as a PNG (the sample source serves it as an upload).</summary>
+    /// <summary>The offline sample's printed pages: a page of a form, drawn once through the drawing seam as a PNG (the sample source serves it as an upload).</summary>
     internal static async Task<byte[]> SamplePagePng(int page)
     {
-        var dev = CanvasDevice.GetSharedDevice();
-        using var rt = new CanvasRenderTarget(dev, 595, 842, 96);
-        using (var ds = rt.CreateDrawingSession())
+        using var rt = Gfx.Current.CreateRenderTarget(595, 842, 96);
+        using (var ds = rt.BeginDraw())
         {
             ds.Clear(Colors.White);
             var ink = global::Windows.UI.Color.FromArgb(255, 30, 41, 59);
             var faint = global::Windows.UI.Color.FromArgb(255, 148, 163, 184);
-            using var h1 = new CanvasTextFormat { FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.Bold, FontFamily = "Segoe UI" };
-            using var body = new CanvasTextFormat { FontSize = 13, FontFamily = "Segoe UI" };
+            var h1 = new TextFormatSpec { Size = 26, Weight = 700, Family = "Segoe UI" };
+            var body = new TextFormatSpec { Size = 13, Family = "Segoe UI" };
             ds.DrawText(page == 1 ? "Rental agreement" : "Signatures", 56, 60, ink, h1);
             ds.DrawText($"Page {page} of 2", 470, 70, faint, body);
             var y = 130f;
@@ -152,12 +150,6 @@ internal sealed class PrintoutLayer
                     ds.DrawLine(56, at + 30, 330, at + 30, ink, 1);
                 }
         }
-        using var ms = new InMemoryRandomAccessStream();
-        await rt.SaveAsync(ms, CanvasBitmapFileFormat.Png);
-        var bytes = new byte[ms.Size];
-        using var reader = new DataReader(ms.GetInputStreamAt(0));
-        await reader.LoadAsync((uint)ms.Size);
-        reader.ReadBytes(bytes);
-        return bytes;
+        return await rt.EncodeAsync(ImageFileFormat.Png);
     }
 }
