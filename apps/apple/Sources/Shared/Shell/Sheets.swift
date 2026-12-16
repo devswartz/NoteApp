@@ -24,6 +24,9 @@ enum ShellSheet: Equatable {
     case shareNotebook(String)
     /// "Move to workspace…" on a notebook (`MoveNotebookWorkspace.swift`).
     case moveNotebookWorkspace(String)
+    /// A notebook dropped on a workspace group in the notebook dropdown: the same move flow, already aimed at that workspace
+    /// (notebook id, workspace id); its dry run and confirm step still come first.
+    case moveNotebookDrop(String, String)
     case history(String)
     case trash
     case lockReset

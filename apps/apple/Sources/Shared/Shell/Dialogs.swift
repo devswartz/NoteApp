@@ -162,6 +162,7 @@ struct DialogLayer: View {
         case let .sharePage(id): PageShareCard(pageId: id, width: w, listHeight: h * 0.5)
         case let .shareNotebook(id): NotebookShareCard(notebookId: id, width: w, listHeight: h * 0.5)
         case let .moveNotebookWorkspace(id): MoveNotebookWorkspaceCard(notebookId: id, width: min(400, width - 32), listHeight: height * 0.5)
+        case let .moveNotebookDrop(id, workspace): MoveNotebookWorkspaceCard(notebookId: id, dropTarget: workspace, width: min(400, width - 32), listHeight: height * 0.5)
         case let .history(id): VersionHistoryCard(pageId: id, width: min(560, width - 32), listHeight: h * 0.3, previewHeight: h * 0.35)
         case .trash: TrashCard(width: w, listHeight: h * 0.6)
         case .lockReset: LockResetCard(width: min(400, width - 32))
