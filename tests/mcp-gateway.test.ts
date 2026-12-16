@@ -104,7 +104,7 @@ interface AppCall {
   name?: string;
 }
 const appCalls: AppCall[] = [];
-const appMode: Record<string, '' | '401once' | '401' | '403scope' | '429' | '500'> = {};
+const appMode: Record<string, '' | '401once' | '401' | '403scope' | '429' | '500' | 'down'> = {};
 const APP_TOOLS: Record<string, unknown[]> = {
   docs: [
     { name: 'create', description: 'Create a document', inputSchema: { type: 'object', properties: { title: { type: 'string' } } } },
@@ -126,6 +126,7 @@ const appServer = http.createServer((req, res) => {
     const msg = JSON.parse(raw) as { id: number; method: string; params?: { name?: string; arguments?: unknown } };
     const auth = req.headers.authorization ?? '';
     appCalls.push({ app, method: msg.method, auth, traceId: String(req.headers['x-trace-id'] ?? ''), name: msg.params?.name });
+    if (appMode[app] === 'down') return void res.writeHead(503).end();
     if (!auth.startsWith(`Bearer at.${app}.`)) return void res.writeHead(401, { 'www-authenticate': 'Bearer error="invalid_token"' }).end();
     if (msg.method === 'tools/call') {
       const mode = appMode[app] ?? '';
@@ -162,6 +163,7 @@ let publicKey: crypto.KeyObject;
 const mcpTokens = new Map<string, { userId: string; scopes: string[]; clientId: string; clientName: string }>();
 
 let T: typeof import('../server/mcpGateway/tokens.ts');
+let SN: typeof import('../server/mcpGateway/snapshot.ts');
 let G: typeof import('../server/mcpGateway/config.ts');
 let C: typeof import('../server/mcpGateway/core.ts');
 let W: typeof import('../server/mcpGateway/tools.ts');
@@ -199,6 +201,7 @@ before(async () => {
   G = await import('../server/mcpGateway/config.ts');
   C = await import('../server/mcpGateway/core.ts');
   W = await import('../server/mcpGateway/tools.ts');
+  SN = await import('../server/mcpGateway/snapshot.ts');
   K = await import('../server/mcpGateway/connect.ts');
   repo = await import('../server/data/mcpGateway/repo.ts');
   db = await import('../server/data/db.ts');
@@ -217,6 +220,9 @@ beforeEach(() => {
   fake.subOverride = undefined;
   fake.delayMs = 0;
   for (const k of Object.keys(appMode)) delete appMode[k];
+  delete process.env.MCP_GATEWAY_STATIC_TOOLS;
+  delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
+  SN.resetSnapshots();
   W.resetGatewayTools();
   T.resetGatewayTokens();
   T.lease.waitMs = 15_000;
@@ -702,4 +708,146 @@ test('connect flows are bounded and reset cleanly', () => {
   K.resetConnectFlows();
   const { url } = K.startConnect('someone');
   assert.match(url, /\/api\/mcp-gateway\/authorize\?ticket=/);
+});
+
+// ── Static Suite tools (MCP_GATEWAY_STATIC_TOOLS, server/mcpGateway/snapshot.ts) ──
+
+type SnapTool = { name: string; title?: string; description?: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> };
+
+/** A snapshot dir like server/mcpGateway/schemas: <app>.tools.json (Suite's tools.json shape) + SHA256SUMS. */
+function snapshotDir(apps: Record<string, SnapTool[]>, opts: { badSum?: string[] } = {}): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-gw-snap-'));
+  const sums: string[] = [];
+  for (const [id, tools] of Object.entries(apps)) {
+    const file = `${id}.tools.json`;
+    const bytes = JSON.stringify({ app: id, version: `${id}-test`, tools }, null, 2);
+    fs.writeFileSync(path.join(dir, file), bytes);
+    const sha = opts.badSum?.includes(id) ? '0'.repeat(64) : crypto.createHash('sha256').update(bytes).digest('hex');
+    sums.push(`${sha}  ${file}`);
+  }
+  fs.writeFileSync(path.join(dir, 'SHA256SUMS'), `${sums.join('\n')}\n`);
+  return dir;
+}
+// The snapshot is what the mock apps serve, with full annotations (like the real ones).
+const SNAP: Record<string, SnapTool[]> = {
+  docs: [
+    { name: 'create', title: 'Create', description: 'Create a document', inputSchema: { type: 'object', properties: { title: { type: 'string' } } }, annotations: { title: 'Create', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+    { name: 'docs_search', title: 'Search', description: 'Search documents', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  ],
+  sheets: [
+    { name: 'read_range', description: 'Read cells', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+    { name: 'write_range', description: 'Write cells', inputSchema: { type: 'object' }, annotations: { readOnlyHint: false, destructiveHint: true } },
+  ],
+  slides: [{ name: 'list_decks', description: 'Decks', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }],
+};
+const staticOn = (dir = snapshotDir(SNAP)) => Object.assign(process.env, { MCP_GATEWAY_STATIC_TOOLS: 'on', MCP_GATEWAY_SNAPSHOT_DIR: dir });
+
+async function unconnected(name: string, scopes = ['notes:read', 'notes:write'], clientId = 'chatgpt') {
+  const u = await app.signUp(name);
+  const tok = `mcp-${u.user.id}`;
+  mcpTokens.set(tok, { userId: u.user.id, scopes, clientId, clientName: clientId });
+  return tok;
+}
+
+test('static tools: flag off (default) → no change: no suite tools before a grant, live list after', async () => {
+  const none = await unconnected('Gw Static Off');
+  const names = await toolNames(none);
+  assert.ok(names.includes('connect_suite_apps'));
+  assert.ok(!names.some((n) => /^(docs|sheets|slides|files)_/.test(n)));
+  const tool = ((await rpc(none, 'tools/list')).tools ?? []).find((t) => t.name === 'connect_suite_apps')!;
+  assert.match(tool.description!, /appear once the user has opened the link/);
+  assert.match((await callTool(none, 'docs_create', {})).content![0].text, /isn't connected to this connector yet.*authorize\?ticket=/s);
+  // A connected user still gets the app's live list (the mock's clashing search_pages is in it, not in the snapshot).
+  process.env.MCP_GATEWAY_STATIC_TOOLS = 'off';
+  const c = await connectUser('Gw Static Off C', { docs: 'write' });
+  assert.ok((await toolNames(c.mcp)).includes('docs_search_pages'));
+});
+
+test('static tools: flag on, no grant → every app’s tools listed (names, schemas, annotations as served); a call says connect first', async () => {
+  staticOn();
+  const none = await unconnected('Gw Static None');
+  appCalls.length = 0;
+  const list = (await rpc(none, 'tools/list')).tools as (SnapTool & { name: string })[];
+  const names = list.map((t) => t.name);
+  for (const n of ['docs_create', 'docs_search', 'sheets_read_range', 'sheets_write_range', 'slides_list_decks', 'connect_suite_apps', 'search_pages']) assert.ok(names.includes(n), n);
+  assert.equal(appCalls.length, 0, 'listing never asks the apps');
+  const create = list.find((t) => t.name === 'docs_create')!;
+  assert.deepEqual(create.inputSchema, SNAP.docs[0].inputSchema);
+  assert.deepEqual(create.annotations, SNAP.docs[0].annotations);
+  assert.equal(create.title, 'Create');
+  assert.match(create.description!, /^\[Docs\] Create a document$/);
+  assert.deepEqual(list.find((t) => t.name === 'sheets_write_range')!.annotations, SNAP.sheets[1].annotations);
+  assert.match(list.find((t) => t.name === 'connect_suite_apps')!.description!, /listed already but work only once/);
+
+  const r = await callTool(none, 'docs_create', { title: 'x' });
+  assert.equal(r.isError, true, 'a tool result, not a protocol error');
+  assert.equal(r.content![0].text, "Docs isn't connected yet; call connect_suite_apps to get a link for the user to open, then try again.");
+  assert.equal(appCalls.length, 0, 'no request reaches the app');
+  assert.match(JSON.parse((await callTool(none, 'connect_suite_apps')).content![0].text).connect_url, /authorize\?ticket=/);
+
+  // A read-only Notivelo token hides write tools, like Notivelo's own.
+  const reader = await unconnected('Gw Static Reader', ['notes:read']);
+  const rn = await toolNames(reader);
+  assert.ok(rn.includes('docs_search') && !rn.includes('docs_create') && !rn.includes('sheets_write_range'));
+});
+
+test('static tools: flag on, with a grant → same list; calls proxied as today; read-only grant gets guidance', async () => {
+  staticOn();
+  const c = await connectUser('Gw Static Granted', { docs: 'write', sheets: 'read' });
+  const none = await unconnected('Gw Static Same');
+  assert.deepEqual(await toolNames(c.mcp), await toolNames(none), 'everyone sees the same list');
+  appCalls.length = 0;
+  const r = await callTool(c.mcp, 'docs_create', { title: 'Plan' });
+  assert.equal(r.isError ?? false, false, r.content?.[0].text ?? '');
+  assert.equal(r.content![0].text, 'docs:create:{"title":"Plan"}');
+  assert.match(appCalls.find((x) => x.method === 'tools/call')!.auth, new RegExp(`^Bearer at\\.docs\\.${c.sub}\\.`));
+  assert.equal((await callTool(c.mcp, 'sheets_read_range', { range: 'A1' })).content![0].text, 'sheets:read_range:{"range":"A1"}');
+  const ro = await callTool(c.mcp, 'sheets_write_range', {});
+  assert.equal(ro.isError, true);
+  assert.match(ro.content![0].text, /read-only access.*authorize\?ticket=/s);
+  assert.match((await callTool(c.mcp, 'slides_list_decks', {})).content![0].text, /didn't allow access to Slides/);
+});
+
+test('static tools: snapshot fallback: a missing or tampered snapshot leaves only that app out; the checked-in ones verify', async () => {
+  staticOn(snapshotDir({ docs: SNAP.docs, sheets: SNAP.sheets, slides: SNAP.slides }, { badSum: ['sheets'] }));
+  fs.rmSync(path.join(process.env.MCP_GATEWAY_SNAPSHOT_DIR!, 'slides.tools.json'));
+  const none = await unconnected('Gw Static Fallback');
+  const names = await toolNames(none);
+  assert.ok(names.includes('docs_create'));
+  assert.ok(!names.some((n) => n.startsWith('sheets_')), 'sha256 mismatch → left out');
+  assert.ok(!names.some((n) => n.startsWith('slides_')), 'missing → left out');
+  assert.ok(names.includes('connect_suite_apps') && names.includes('search_pages'));
+
+  // The checked-in snapshots (the default dir): all four verify, carry Suite's tools.json shape, and are app-prefixed.
+  SN.resetSnapshots();
+  const counts: Record<string, number> = {};
+  for (const id of ['docs', 'sheets', 'slides', 'files']) {
+    const s = SN.appSnapshot(id);
+    assert.ok(s, `${id} snapshot verifies`);
+    assert.equal(s.app, id);
+    for (const t of s.tools) {
+      assert.ok(t.name.startsWith(`${id}_`), t.name);
+      assert.equal(t.inputSchema.type, 'object');
+      for (const h of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) assert.equal(typeof (t.annotations as Record<string, unknown>)[h], 'boolean', `${t.name} ${h}`);
+    }
+    counts[id] = s.tools.length;
+  }
+  assert.deepEqual(counts, { docs: 17, sheets: 26, slides: 30, files: 19 });
+  // And with the default dir the gateway lists them (docs, sheets, slides configured here).
+  delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
+  const all = await toolNames(none);
+  assert.equal(all.filter((n) => /^(docs|sheets|slides)_/.test(n)).length, 17 + 26 + 30);
+});
+
+test('static tools: an app that is down → still listed; a call says it can’t be reached', async () => {
+  staticOn();
+  const c = await connectUser('Gw Static Down', { docs: 'write', sheets: 'write' });
+  appMode.docs = 'down';
+  const names = await toolNames(c.mcp);
+  assert.ok(names.includes('docs_create') && names.includes('docs_search'));
+  const r = await callTool(c.mcp, 'docs_create', {});
+  assert.equal(r.isError, true);
+  assert.match(r.content![0].text, /Docs can't be reached right now/);
+  // Other apps are unaffected.
+  assert.equal((await callTool(c.mcp, 'sheets_read_range', { range: 'B2' })).content![0].text, 'sheets:read_range:{"range":"B2"}');
 });
