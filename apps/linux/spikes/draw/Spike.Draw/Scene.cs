@@ -327,7 +327,7 @@ public static class Bench
         double t1 = Layouts(40, a);
         sb.AppendLine($"bench: default FontMapper: first paragraph {cold:F1} ms, then 40 paragraphs {t1:F1} ms = {t1 / 40:F2} ms each");
         var mapper = new CachingFontMapper();
-        FontMapper.Default = mapper;
+        Topten.RichTextKit.FontMapper.Default = mapper;
         var tmp = new List<RtkLayout>();
         Layouts(1, tmp);
         var ls = new List<RtkLayout>();

@@ -5,14 +5,14 @@ var outDir = args.Length > 0 ? args[0] : "out";
 Directory.CreateDirectory(outDir);
 var cold = new Scene();
 var scene = new Scene(cacheFonts: true);
-var log = new System.Text.StringBuilder("== default font mapper ==
-" + cold.Log + "
-== caching font mapper ==
-" + scene.Log + "
-");
-foreach (var (name, caretOn, click) in new[] { ("offscreen-scene.png", true, (SKPoint?)null), ("offscreen-scene-click.png", true, (SKPoint?)new SKPoint(300, 175)) })
+var log = new System.Text.StringBuilder();
+log.AppendLine("== default font mapper ==");
+log.AppendLine(cold.Log.ToString());
+log.AppendLine("== caching font mapper ==");
+log.AppendLine(scene.Log.ToString());
+foreach (var (name, click) in new[] { ("offscreen-scene.png", (SKPoint?)null), ("offscreen-scene-click.png", (SKPoint?)new SKPoint(300, 175)) })
 {
-    var st = new SceneState { CaretOn = caretOn, Click = click };
+    var st = new SceneState { CaretOn = true, Click = click };
     using var surf = SKSurface.Create(new SKImageInfo(1600, 1312));
     scene.Draw(surf.Canvas, 1600, 1312, st);
     using var data = surf.Snapshot().Encode(SKEncodedImageFormat.Png, 100);
