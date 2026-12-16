@@ -86,6 +86,10 @@
     { "id": "move.says", "pattern": "the move confirmation says {string}", "params": ["text"], "doc": "The confirm step of the move dialog contains this text." },
     { "id": "move.confirm", "pattern": "I confirm the move", "params": [], "doc": "Presses \"Move notebook\" and waits until the dialog closes." },
     { "id": "move.notebook_in", "pattern": "the notebook {string} is in the workspace {string}", "params": ["notebook name", "workspace name"], "doc": "The notebook picker lists the notebook under that workspace." },
+    { "id": "nb.drag_over_ws", "pattern": "I drag the notebook {string} over the workspace {string} in the notebook switcher", "params": ["notebook name", "workspace name"], "doc": "Opens the notebook switcher, presses the mouse on the notebook's row and moves onto the workspace's group; the button stays held until a release step (web only; touch and keyboard use \"Move to workspace…\")." },
+    { "id": "ws.drop_target", "pattern": "the workspace {string} shows as a drop target", "params": ["workspace name"], "doc": "While a notebook is dragged in the switcher, the workspace's group is highlighted." },
+    { "id": "ws.not_drop_target", "pattern": "the workspace {string} does not show as a drop target", "params": ["workspace name"], "doc": "The workspace's group in the switcher has no drop highlight." },
+    { "id": "move.none", "pattern": "no move confirmation is showing", "params": [], "doc": "No \"Move to workspace…\" dialog is open." },
 
     { "id": "lock.is_locked", "pattern": "the page is locked", "params": [], "doc": "The lock screen shows and none of the page's text is visible." },
     { "id": "lock.unlock", "pattern": "I unlock the page with the sample locked-notes password", "params": [], "doc": "Types lockedNotesPassword from the sample data into the lock screen and presses Unlock." },

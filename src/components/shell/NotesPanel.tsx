@@ -202,7 +202,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
             <div className="menu nb-menu" role="menu">
               {unified ? (
                 <>
-                  <NotebookGroups currentNbId={nb?.id ?? null} canDrag={p.canEdit} />
+                  <NotebookGroups currentNbId={nb?.id ?? null} canDrag={p.canEdit} onClose={close} />
                   {sharedPages > 0 && (
                     <div className="nb-shared-label">
                       <MenuLabel>Shared with me</MenuLabel>
