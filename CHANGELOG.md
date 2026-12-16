@@ -5,9 +5,13 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ## Unreleased
 ### Added
 - Suite apps: a workspace picker inside each app. The host now passes `workspaces` (id, coreOrgId, name, kind, current; same order as the workspace switcher) and `onSelectWorkspace(id)` to every module (MODULE_PROPS_VERSION 2, src/modules/workspaces.ts). Switching keeps the app open when the other workspace has it and a core org, otherwise opens that workspace's home with a note. Notivelo's own workspace switcher does the same while an app is open, and apps' nav entries are hidden for a workspace without a core org. Modules that ignore the new props work as before.
+- AI connector: `list_tasks` takes `completed_after` and `completed_before` (ISO date or date-time, filtering on completed_at). With either, status defaults to done and tasks come newest completion first, so an AI can build a weekly status report without paging through every done task. Without them nothing changes.
+- AI connector: `create_page`, `create_task` and `create_tasks` return `url`, the absolute web link (`/w/<workspace>/p/<page>`, or `…/p/<page>?task=<id>` and `…/tasks/today?task=<id>` for tasks) under PUBLIC_URL. Left out when no public origin is configured.
 - Links from the Suite apps: `/open/<app>/<core org id>#<item route>` (app = files, docs, sheets or slides) opens the item in your workspace linked to that organisation. Signed out, you sign in first and come back to the same link. A workspace you aren't in shows "You don't have access to this workspace"; an app that isn't switched on shows "not available".
 - Suite apps (combined mode): new `POST /api/internal/org/members` gives the per-app BFFs the member list of a core org (sub, name, email, role) for a user who belongs to it, so embedded Docs, Sheets and Slides can show names and fill share and mention pickers. Same service token as session verify; contract in docs/combined-app/org-members.md.
 ### Fixed
+- AI connector (Notivelo's own OAuth, the notes tools): when the core suspends or deletes an account (`account.suspended` / `account.deleted`, webhook or poll), every connection the user made with Notivelo's own authorization server is revoked at once: grants, access and refresh tokens. An access token already issued gets 401 on its next /mcp call and refresh answers `invalid_grant`; before, both kept working (staging: 13+ minutes after the suspension). `account.deleted` also ends web sessions and core tokens as soon as the notice arrives, not only at erasure. A reactivated account must reconnect its connectors.
+- AI connector (Suite gateway): when the core deletes an account, its stored gateway grants are now revoked at the core (best effort) and removed as soon as the notice arrives, instead of only when the erasure finishes.
 - Sign-in with the Notivelo account (core) now returns to the page that needed it, not home: deep links (`/open/…`, `/w/…`) and their #hash survive the round trip.
 
 ## v1.5.98
@@ -22,6 +26,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Changed
 - Suite modules: Docs 0.1.5, Sheets 0.1.3 and Files 0.1.5 (theme fixes: Docs hybrid is a light page with dark chrome, Sheets menus and dialogs are opaque and themed, Files nav items are styled).
 - Suite modules: Docs 0.1.7 and Slides 0.1.3: portaled menus, dialogs and tooltips keep the module CSS (Docs Share dialog and context menus were unstyled and transparent).
+- Suite modules: Docs 0.1.10, Sheets 0.1.5, Files 0.3.1 and Slides 0.1.5: Docs cold-loads `#/doc/<id>` (and `?comment=`), Sheets cold-loads `#/doc/<workbookId>`.
 - Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
 - Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
 

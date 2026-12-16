@@ -237,20 +237,22 @@ function buildServer(a: Authed): McpServer {
     'list_tasks',
     {
       title: 'List tasks',
-      description: `Tasks you can see: across all your workspaces, in one workspace, or on one page. Each task names its workspace_id. Open tasks first, by due date. With view_id (from list_task_views), the saved view's workspaces, starting view (Today, Upcoming, My tasks…) and filters apply (tags and teams match by name in each workspace). ${UNTRUSTED}`,
+      description: `Tasks you can see: across all your workspaces, in one workspace, or on one page. Each task names its workspace_id. Open tasks first, by due date. With completed_after and/or completed_before (ISO date or date-time, filtering on completed_at) you get the tasks finished in that window, newest completion first, and status defaults to done: use it for a weekly status report instead of paging through every done task. With view_id (from list_task_views), the saved view's workspaces, starting view (Today, Upcoming, My tasks…) and filters apply (tags and teams match by name in each workspace). ${UNTRUSTED}`,
       inputSchema: {
         workspace_id: id('Only this workspace (default: every workspace you are in, or the view\'s workspaces)').optional(),
         page_id: id('Only the tasks on this page').optional(),
         view_id: id('A saved task view (from list_task_views): list the tasks it shows').optional(),
         status: z.enum(['open', 'done', 'all']).optional().describe('Default: open (with view_id: what the view shows)'),
         assigned_to_me: z.boolean().default(false),
+        completed_after: z.string().max(40).optional().describe('Only tasks completed at or after this ISO date or date-time (e.g. 2026-12-07 or 2026-12-07T09:00:00Z; a date means 00:00 UTC). Implies status done and sorts newest completion first'),
+        completed_before: z.string().max(40).optional().describe('Only tasks completed before this ISO date or date-time (exclusive). Same rules as completed_after'),
         limit: limit(200, 50),
         offset,
       },
       annotations: READ,
     },
-    run('list_tasks', (a: { workspace_id?: string; page_id?: string; view_id?: string; status?: 'open' | 'done' | 'all'; assigned_to_me: boolean; limit: number; offset: number }) =>
-      tools.listTasks(ctx, { workspaceId: a.workspace_id, pageId: a.page_id, viewId: a.view_id, status: a.status, assignedToMe: a.assigned_to_me, limit: a.limit, offset: a.offset }),
+    run('list_tasks', (a: { workspace_id?: string; page_id?: string; view_id?: string; status?: 'open' | 'done' | 'all'; assigned_to_me: boolean; completed_after?: string; completed_before?: string; limit: number; offset: number }) =>
+      tools.listTasks(ctx, { workspaceId: a.workspace_id, pageId: a.page_id, viewId: a.view_id, status: a.status, assignedToMe: a.assigned_to_me, completedAfter: a.completed_after, completedBefore: a.completed_before, limit: a.limit, offset: a.offset }),
     ),
   );
   server.registerTool(
@@ -279,7 +281,7 @@ function buildServer(a: Authed): McpServer {
     'create_page',
     {
       title: 'Create a page',
-      description: 'Create a new page at the end of a section, optionally with content (one text box). Returns its page_id.',
+      description: 'Create a new page at the end of a section, optionally with content (one text box). Returns its page_id and url (the absolute link that opens the page in the web app).',
       inputSchema: {
         section_id: id('Section to put the page in (from list_sections)'),
         title: z.string().max(300).describe('Page title'),
@@ -328,7 +330,7 @@ function buildServer(a: Authed): McpServer {
     {
       title: 'Create a task',
       description:
-        'Create a task: on a page (it appears in the page, in box_id or the page’s main box), as a subtask of another task, or on its own in a workspace (default: the user’s default workspace). A task on its own is seen by everyone in its workspace; a task on a page by everyone who can open the page. assignee_id may be "me".',
+        'Create a task: on a page (it appears in the page, in box_id or the page’s main box), as a subtask of another task, or on its own in a workspace (default: the user’s default workspace). A task on its own is seen by everyone in its workspace; a task on a page by everyone who can open the page. assignee_id may be "me". Returns the task with its url (the absolute link that opens it in the web app).',
       inputSchema: {
         title: z.string().min(1).max(1000),
         workspace_id: id('Workspace for a task that is not on a page (default: your default workspace, see list_workspaces)').optional(),
@@ -388,7 +390,7 @@ function buildServer(a: Authed): McpServer {
     'create_tasks',
     {
       title: 'Create several tasks',
-      description: `Create up to ${tools.MAX_BATCH_TASKS} tasks in one call (use this instead of calling create_task many times, e.g. to turn a plan, meeting notes or a list into tasks). Each item takes the same fields as create_task (title, description, due_date, due_time, priority, assignee_id, page_id, box_id, parent_task_id, workspace_id) and is placed the same way: on a page, as a subtask of an existing task, or on its own in a workspace. Top-level workspace_id is the default for items that name no page, parent or workspace. All or nothing: every task is checked first, and if any is refused (no access, bad id, assignee not in the workspace…) nothing is created and the error lists each refused task by its position. On success it returns every created task, in order. Subtasks of tasks created in the same call are not possible: create the parents first, then call again with their ids. It is not idempotent: if a call times out, check with list_tasks before repeating it, or you will create duplicates. A call counts as one write per ten tasks against the write rate limit. Tasks are seen by the same people as with create_task, so check the workspace or page before adding many. Find assignee ids with list_workspace_members.`,
+      description: `Create up to ${tools.MAX_BATCH_TASKS} tasks in one call (use this instead of calling create_task many times, e.g. to turn a plan, meeting notes or a list into tasks). Each item takes the same fields as create_task (title, description, due_date, due_time, priority, assignee_id, page_id, box_id, parent_task_id, workspace_id) and is placed the same way: on a page, as a subtask of an existing task, or on its own in a workspace. Top-level workspace_id is the default for items that name no page, parent or workspace. All or nothing: every task is checked first, and if any is refused (no access, bad id, assignee not in the workspace…) nothing is created and the error lists each refused task by its position. On success it returns every created task, in order, each with its url. Subtasks of tasks created in the same call are not possible: create the parents first, then call again with their ids. It is not idempotent: if a call times out, check with list_tasks before repeating it, or you will create duplicates. A call counts as one write per ten tasks against the write rate limit. Tasks are seen by the same people as with create_task, so check the workspace or page before adding many. Find assignee ids with list_workspace_members.`,
       inputSchema: {
         tasks: z.array(z.object(taskFields)).min(1).max(tools.MAX_BATCH_TASKS).describe(`1 to ${tools.MAX_BATCH_TASKS} tasks, created in this order`),
         workspace_id: id('Default workspace for tasks that name no page, parent task or workspace of their own').optional(),

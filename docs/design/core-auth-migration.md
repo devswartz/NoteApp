@@ -476,7 +476,7 @@ the core retries.
 | `type` | `subject` | Action |
 |---|---|---|
 | `membership.added`, `membership.role_changed`, `membership.removed` | sub | re-fetch `/v1/memberships`, reconcile (§5.5) |
-| `account.suspended` | sub | revoke every sign-in of the sub (web sessions, native and MCP tokens), close sockets |
+| `account.suspended` | sub | revoke every sign-in of the sub (web sessions, native and MCP tokens), close sockets, revoke every connection made with Notivelo's own OAuth server (docs/design/mcp-gateway.md) |
 | `entitlement.changed` | org | re-fetch `/v1/entitlements` |
 
 Unknown types (including the old `membership.created|updated|deleted`, `user.*`) → 202 ignored.
