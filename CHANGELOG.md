@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- Suite apps (combined mode): new `POST /api/internal/org/members` gives the per-app BFFs the member list of a core org (sub, name, email, role) for a user who belongs to it, so embedded Docs, Sheets and Slides can show names and fill share and mention pickers. Same service token as session verify; contract in docs/combined-app/org-members.md.
+
 ## v1.5.98
 ### Added
 - Pages: a task line (and a subtask line) now shows the task's tags after its due date and assignee: up to three, then +N with every name in its tooltip. Clicking them opens the tag picker, as in the Tasks view.
