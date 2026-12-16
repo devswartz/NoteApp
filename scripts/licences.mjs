@@ -157,6 +157,17 @@ function notices(out) {
     }
     packages.push({ name: p.name, version: p.version, licence: p.licence, author: author(p.pkg), url: repoUrl(p.pkg), text: textId });
   }
+  // The Noto fonts the PDF export embeds are copied files, not npm packages (scripts/pdf-fonts.mjs): list them here.
+  try {
+    const fontText = fs.readFileSync(path.resolve(ROOT, 'public/fonts/pdf/LICENSE.txt'), 'utf8').replace(/
+/g, '
+').trim();
+    let textId = texts.indexOf(fontText);
+    if (textId < 0) textId = texts.push(fontText) - 1;
+    packages.push({ name: 'Noto fonts (PDF export)', version: '-', licence: 'OFL-1.1', author: 'The Noto Project Authors', url: 'https://github.com/notofonts', text: textId });
+  } catch {
+    /* no bundled fonts in this checkout */
+  }
   const file = path.resolve(ROOT, out ?? 'public/third-party-notices.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ format: 1, source: 'npm', packages, texts }) + '\n');
