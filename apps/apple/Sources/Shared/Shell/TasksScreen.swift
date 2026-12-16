@@ -397,6 +397,10 @@ struct TaskRowView: View {
             // Only empty row space gets here (the tick, title and chips act in place): a select toggle while selecting. The panel
             // opens only from the expand button (`TaskRowOpenButton`) or Return.
             .onTapGesture { rowTap() }
+            // Right-click (Mac): "Tags…", the tag picker. Not for viewers, rows in select mode, or rows of another workspace.
+            .onSecondaryClick {
+                if canEditTask, !shell.bulk.active, task.workspaceId.isEmpty || task.workspaceId == session.workspaceId { keyPick = .tags }
+            }
             #if os(iOS)
             .onLongPressGesture(minimumDuration: 0.45) { startSelecting() }
             #endif
