@@ -777,7 +777,11 @@ test('static tools: flag on, no grant → every app’s tools listed (names, sch
   assert.equal(create.title, 'Create');
   assert.match(create.description!, /^\[Docs\] Create a document$/);
   assert.deepEqual(list.find((t) => t.name === 'sheets_write_range')!.annotations, SNAP.sheets[1].annotations);
-  assert.match(list.find((t) => t.name === 'connect_suite_apps')!.description!, /listed already but work only once/);
+  const cd = list.find((t) => t.name === 'connect_suite_apps')!;
+  assert.match(cd.description!, /^Reports which Notivelo Suite apps \(.*\) the user has authorised, and returns a sign-in link/);
+  assert.match(cd.description!, /runs no Suite operations itself.*each tells you when its app isn't connected yet/);
+  assert.doesNotMatch(cd.description!, /appear|work only once|approved/);
+  assert.deepEqual(cd.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 
   const r = await callTool(none, 'docs_create', { title: 'x' });
   assert.equal(r.isError, true, 'a tool result, not a protocol error');
