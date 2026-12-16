@@ -1,0 +1,71 @@
+name: Linux Uno spike - IME
+
+# Spike (docs/rewrite/status/notes/linux-uno-spike-ime.md): can a custom-drawn Uno Skia (X11) text view take plain typing,
+# navigation/selection keys, shortcuts and IBus/Fcitx5 compositions with the candidate window at our caret?
+# Builds apps/linux/spikes/ime, runs it under Xvfb, drives it with xdotool, IBus (xkb, anthy, libpinyin) and Fcitx5 (pinyin),
+# and uploads screenshots + the event logs. Runs only on its own spike branch.
+on:
+  push:
+    branches: ['rewrite/linux-uno-spike-ime']
+  workflow_dispatch:
+
+concurrency:
+  group: linux-uno-spike-ime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install X, xdotool, IBus, Fcitx5, fonts
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            xvfb xdotool imagemagick x11-utils xclip dbus-x11 dconf-service at-spi2-core \
+            ibus ibus-gtk3 ibus-anthy ibus-libpinyin \
+            fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 \
+            fonts-noto-cjk fonts-dejavu-core \
+            libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 libfontconfig1 \
+            libx11-6 libxi6 libxrandr2 libxcursor1 libxext6 libice6 libsm6
+
+      - name: Build
+        working-directory: apps/linux/spikes/ime
+        run: dotnet build ImeSpike/ImeSpike.csproj -c Release -f net10.0-desktop -o "$RUNNER_TEMP/app" -p:TreatWarningsAsErrors=false
+
+      - name: Drive under Xvfb
+        id: drive
+        working-directory: apps/linux/spikes/ime
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          mkdir -p "$OUT"
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > "$OUT/xvfb.log" 2>&1 &
+          export DISPLAY=:99
+          for i in $(seq 1 20); do xdpyinfo > /dev/null 2>&1 && break; sleep 0.5; done
+          set +e
+          dbus-run-session -- bash ci/drive.sh "$RUNNER_TEMP/app" "$OUT"
+          code=$?
+          {
+            echo "## IME spike results"
+            echo
+            cat "$OUT/results.md"
+            echo
+            cat "$OUT/core-failures.txt" 2>/dev/null
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Upload screenshots and event logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-uno-spike-ime-${{ github.run_id }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
+          retention-days: 30
