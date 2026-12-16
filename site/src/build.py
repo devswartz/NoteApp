@@ -882,9 +882,10 @@ GUIDE_BODIES["getting-started"] = f"""
 </ol>
 
 <h2>3. Write the way you normally would</h2>
-<p>Type. For anything beyond plain text, press <kbd>/</kbd> to open the <strong>Insert
-   block</strong> menu: headings, quotes, lists, tables, code blocks, images and attachments all
-   live there. The toolbar along the top does the same job with the mouse.</p>
+<p>Type. Every page is a canvas: click anywhere to start a new text box, and drag a box by its top
+   edge to move it. For anything beyond plain text, press <kbd>/</kbd> to insert it &mdash;
+   headings, lists, tables, callouts, images, attachments and PDF printouts all live there. The
+   ribbon along the top does the same job with the mouse.</p>
 
 <div class="note">
   <p><strong>Don't over-organise on day one.</strong> One notebook and a couple of sections is
@@ -915,8 +916,9 @@ GUIDE_BODIES["getting-started"] = f"""
 <ul class="ticks">
   <li>Press <kbd>?</kbd> to see the shortcuts. <kbd>Ctrl</kbd>&nbsp;<kbd>K</kbd> is the one to learn first.</li>
   <li>Pick a theme and accent colour in <strong>Settings &rarr; Appearance</strong>.</li>
-  <li>Install Notivelo as an app &mdash; see <a href="/guide/offline-and-devices">Offline and other devices</a>.</li>
-  <li>Coming from OneNote? Read <a href="/guide/import-from-onenote">Importing from OneNote</a> before you move everything.</li>
+  <li>Get the app for your phone and computer &mdash; see <a href="/guide/offline-and-devices">Offline and other devices</a>.</li>
+  <li>Coming from OneNote or Evernote? Read <a href="/guide/import-from-onenote">Importing from OneNote</a> before you move everything.</li>
+  <li>Use ChatGPT or Claude? <a href="/ai">Connect it to your notes</a>.</li>
 </ul>
 """
 
@@ -941,16 +943,20 @@ GUIDE_BODIES["notebooks-sections-pages"] = f"""
   <li><strong>Project</strong> &mdash; goal, scope, milestones and open questions.</li>
   <li><strong>Daily journal</strong> &mdash; a focus, room for notes, and a short review.</li>
 </ul>
+<p>You can also save any page as a template of your own, and give a section a default
+   template for its new pages.</p>
 <p>The action items in the meeting template are real tasks, so they show up in Today and
    My&nbsp;Tasks the moment you give them a date.</p>
 
 <h2>Writing on a page</h2>
-<p>Press <kbd>/</kbd> for the <strong>Insert block</strong> menu. You get headings, normal text,
-   quotes, bulleted and numbered lists, tables, code blocks with language highlighting, images,
-   attachments and links. Long pages get an <strong>Outline</strong> view so you can jump around
-   by heading.</p>
-<p>Pages can be given a colour, which is a surprisingly effective way to tell a reference page
-   from a working one at a glance.</p>
+<p>A page is a canvas. Click anywhere to start a text box, and drag a box by its top edge to put
+   it somewhere else. Pictures float as their own boxes, so you can place them beside the text;
+   click next to one to start writing there. On a phone the boxes stack one under another.</p>
+<p>Press <kbd>/</kbd> to insert things: headings, lists, tasks and checklists, toggles, tables,
+   quotes, callouts, code blocks, images, file attachments, PDF printouts and links to other
+   pages. A page that links to another shows up under <strong>Linked from</strong> on it.</p>
+<p>Pages can be given a colour and rule lines or a grid, which is a surprisingly effective way to
+   tell a reference page from a working one at a glance.</p>
 
 <div class="note">
   <p><strong>Name pages like you'd search for them.</strong> &ldquo;Supplier call &mdash; 14 Nov&rdquo;
@@ -964,12 +970,18 @@ GUIDE_BODIES["notebooks-sections-pages"] = f"""
   <li>Nest pages under a parent rather than making a new section for two notes.</li>
   <li>Make a new notebook when you catch yourself scrolling past whole sections you never open.</li>
   <li>Archive by moving things into an <em>Archive</em> section rather than deleting.</li>
+  <li>Move pages, several at once, or a whole notebook to another workspace.</li>
 </ul>
 
+<div class="note">
+  <p><strong>Nothing is gone straight away.</strong> Deleted pages, sections and notebooks wait in
+     the Trash for 60 days, and every page keeps a version history you can restore from.</p>
+</div>
+
 <h2>Printing and exporting</h2>
-<p><kbd>Ctrl</kbd>&nbsp;<kbd>P</kbd> prints the page you're on, and your browser's print dialog
-   will save it as a PDF. Whole-workspace backups and exports live in
-   <strong>Settings &rarr; General</strong>.</p>
+<p><kbd>Ctrl</kbd>&nbsp;<kbd>P</kbd> prints the page you're on, and you can print a whole section
+   or notebook too. A page can be exported as Markdown or as a PDF. Whole-workspace exports live in
+   <strong>Settings</strong>, and can be imported again.</p>
 """
 
 GUIDE_BODIES["tasks"] = f"""
@@ -991,11 +1003,17 @@ GUIDE_BODIES["tasks"] = f"""
   <li><strong>An assignee</strong>: a person, or a team if it belongs to a group rather than an
       individual.</li>
   <li><strong>Tags</strong>, shared across the whole workspace so they mean the same thing
-      everywhere.</li>
+      everywhere. They show on the task's line in the page, too.</li>
+  <li><strong>A priority</strong>, from 1 to 4.</li>
+  <li><strong>Subtasks and checklists.</strong> Subtasks are full tasks with their own dates and
+      assignee; checklist items are light lines with small boxes. Notes can sit under a task.</li>
 </ul>
+<p>Repeats cover every day, weekdays, every few weeks on chosen days, monthly by date or
+   &ldquo;the 2nd Tuesday&rdquo;, and yearly &mdash; or a set time after you complete it.</p>
 
 <h2>The views</h2>
-<p>Switch to <strong>Tasks</strong> in the left rail. Along the top:</p>
+<p>Switch to <strong>Tasks</strong> in the left rail. It shows tasks from all your workspaces.
+   Along the top:</p>
 <ul class="ticks">
   <li><strong>Today</strong> &mdash; due today and anything overdue. <kbd>G</kbd> <kbd>T</kbd></li>
   <li><strong>Upcoming</strong> &mdash; what's coming. <kbd>G</kbd> <kbd>U</kbd></li>
@@ -1003,7 +1021,10 @@ GUIDE_BODIES["tasks"] = f"""
   <li><strong>Team</strong> &mdash; your team's work. <kbd>G</kbd> <kbd>E</kbd></li>
   <li><strong>All tasks</strong> &mdash; everything, for a clear-out. <kbd>G</kbd> <kbd>A</kbd></li>
 </ul>
-<p>Each view can be filtered by assignee, team, tag and overdue, and grouped to taste.</p>
+<p>Each view can be filtered by assignee, team, tag and status (open, completed or all), and
+   shown as a list or as a <a href="/guide/calendar">calendar</a>. When a filter is worth keeping,
+   save it as a view: it appears under <strong>My views</strong>, and workspace owners and admins
+   can share a view with everyone.</p>
 
 <h2>Running the list from the keyboard</h2>
 <p>This is the fastest part of the app. With a task list on screen:</p>
@@ -1022,36 +1043,41 @@ GUIDE_BODIES["tasks"] = f"""
 </div>
 
 <h2>Being reminded</h2>
-<p>In <strong>Settings &rarr; Notifications</strong> you can choose email reminders, a nudge at
-   the due time, or a daily digest of what's coming. Pick one. Two is noise, and noise gets
+<p>In <strong>Settings &rarr; Notifications</strong> you can choose notifications on your devices
+   and in the browser, email reminders, or a daily digest of what's coming, and set quiet hours.
+   Reminders can be snoozed. Pick one channel to start with: two is noise, and noise gets
    ignored.</p>
+<p>Want your due dates next to your meetings? Notivelo gives you a private calendar feed you can
+   subscribe to from the calendar app you already use.</p>
 """
 
 GUIDE_BODIES["calendar"] = f"""
 <p class="lede">The calendar isn't a second place to keep appointments. It's the same tasks you
-   already have, laid out by date.</p>
+   already have, laid out by date &mdash; one switch away from the list.</p>
 
 <h2>Getting there</h2>
-<p><strong>Calendar</strong> in the left rail, or <kbd>G</kbd> then <kbd>C</kbd>.</p>
+<p>Open <strong>Tasks</strong> in the left rail and switch from <strong>List</strong> to
+   <strong>Calendar</strong>, or press <kbd>G</kbd> then <kbd>C</kbd> to flip between the two.</p>
 
 <h2>Month and week</h2>
 <p>Month view is for shape &mdash; where the crunch is, which week is empty. Week view is for
-   actually working out a few days. Switch between them at the top, and <strong>Go to today</strong>
-   brings you back whenever you've scrolled off.</p>
+   actually working out a few days. Switch between them at the top, and jump back to today
+   whenever you've scrolled off.</p>
 
 <h2>Filtering</h2>
-<ul class="ticks">
-  <li><strong>Mine</strong> or <strong>Everyone</strong> &mdash; your own due dates, or the whole
-      workspace's.</li>
-  <li><strong>Team</strong> &mdash; narrow to one team or subteam.</li>
-  <li><strong>Tags</strong> &mdash; show only a particular kind of work.</li>
-</ul>
+<p>The calendar shows whichever view you're in, with its filters: <strong>My Tasks</strong> for
+   your own due dates, <strong>Team</strong> or <strong>All tasks</strong> for everyone's, a team
+   or a tag for one kind of work, or one of your saved views.</p>
 
 <div class="note">
   <p><strong>If the calendar looks empty, your tasks have no dates.</strong> That's the usual
-     cause. Undated tasks are perfectly valid &mdash; they just live in
-     <a href="/guide/tasks">My&nbsp;Tasks</a> rather than here.</p>
+     cause. Undated tasks are perfectly valid &mdash; they just live in the list rather than
+     here.</p>
 </div>
+
+<h2>In your own calendar app</h2>
+<p>Notivelo also gives you a private calendar feed of your due dates. Subscribe to it from the
+   calendar app you already use, and your tasks sit next to your meetings.</p>
 
 <h2>Printing it</h2>
 <p><kbd>Ctrl</kbd>&nbsp;<kbd>P</kbd> prints the view you're looking at, filters and all &mdash;
@@ -1071,9 +1097,17 @@ GUIDE_BODIES["sharing"] = f"""
 <ul class="ticks">
   <li><strong>Owner</strong> &mdash; the workspace belongs to them.</li>
   <li><strong>Admin</strong> &mdash; can manage members and workspace settings.</li>
-  <li><strong>Editor</strong> &mdash; can read and write notes and tasks.</li>
+  <li><strong>Member</strong> &mdash; works in the workspace: tasks, and the notebooks shared
+      with them.</li>
   <li><strong>Viewer</strong> &mdash; can read, and nothing else.</li>
 </ul>
+
+<h2>Sharing notebooks and pages</h2>
+<p>New notebooks start private. Share a notebook with people, with a team or with the whole
+   workspace, and choose <strong>View</strong>, <strong>Edit</strong> or <strong>Manage</strong>.
+   Someone who finds a notebook they can't open can request access.</p>
+<p>A single page can be shared with anyone by email, to view or edit. For a page you want to
+   publish, turn on a read-only link: anyone with the link can view it.</p>
 <p>Give people the least they need. It's easy to raise someone later and awkward to explain a
    deletion.</p>
 
@@ -1086,6 +1120,8 @@ GUIDE_BODIES["sharing"] = f"""
 <p>Open the same page as someone else and you'll both see it update as you type, with their
    cursor visible where they're working. There's no save button and no &ldquo;someone else has
    this open&rdquo; warning, because neither is needed.</p>
+<p>Leave a comment on a page and @mention someone to bring them in. The bell's
+   <strong>Catch up</strong> tab shows what changed in the pages you follow.</p>
 
 <h2>Tags</h2>
 <p>Tags are defined per workspace in <strong>Settings &rarr; Tags</strong>, so
@@ -1094,9 +1130,8 @@ GUIDE_BODIES["sharing"] = f"""
 
 <div class="note">
   <p><strong>Things only you should see</strong> don't need a separate workspace. Keep a private
-     notebook, and for the really sensitive pages use locked notes &mdash; see
-     <a href="/guide/offline-and-devices">Offline and other devices</a> for locking on a shared
-     machine.</p>
+     notebook, and for the really sensitive pages use a locked page &mdash; see
+     <a href="/guide/offline-and-devices">Offline and other devices</a>.</p>
 </div>
 """
 
@@ -1108,9 +1143,10 @@ GUIDE_BODIES["import-from-onenote"] = f"""
 <h2>Running the import</h2>
 <ol class="steps">
   <li>
-    <h3>Open workspace settings</h3>
-    <p>Go to <strong>Settings &rarr; General</strong>, which holds the name, backups and imports
-       for the workspace, and choose <strong>Import from OneNote</strong>.</p>
+    <h3>Start the import</h3>
+    <p>On the <strong>Notes</strong> ribbon choose <strong>Import &rarr; From OneNote&hellip;</strong>
+       (it's in the command palette too: <kbd>Ctrl</kbd>&nbsp;<kbd>K</kbd>, &ldquo;Import from
+       OneNote&rdquo;).</p>
   </li>
   <li>
     <h3>Sign in with Microsoft</h3>
@@ -1133,9 +1169,8 @@ GUIDE_BODIES["import-from-onenote"] = f"""
 <h2>What doesn't come across</h2>
 <p>Straight from the app's own warning list:</p>
 <ul class="ticks">
-  <li><strong>OneNote's free-form page layout becomes a normal top-to-bottom flow.</strong> If you
-      used OneNote as a canvas with boxes placed around the page, expect the content to arrive
-      in order rather than in position.</li>
+  <li><strong>Page layout comes across.</strong> Notivelo pages are canvases too, so boxes keep
+      their positions on the page. Expect the odd box to need nudging.</li>
   <li><strong>Ink and drawings</strong> come through as images when OneNote provides them, and are
       otherwise skipped.</li>
   <li><strong>Password-protected sections can't be read</strong>, so they're skipped. Unlock them
@@ -1156,31 +1191,56 @@ GUIDE_BODIES["import-from-onenote"] = f"""
       than in one sitting.</li>
 </ul>
 
+<h2>Other ways in</h2>
+<ul class="ticks">
+  <li><strong>Evernote</strong> &mdash; export notebooks from Evernote as <code>.enex</code> files,
+      then use <strong>Import &rarr; Evernote</strong> on the Notes ribbon.</li>
+  <li><strong>Markdown</strong> &mdash; <strong>Import Markdown&hellip;</strong> turns files into
+      pages.</li>
+  <li><strong>PDF</strong> &mdash; <strong>Import PDF&hellip;</strong> makes a page holding the PDF,
+      ready to read, sign or fill in.</li>
+  <li><strong>A Notivelo export</strong> &mdash; a workspace export can be imported again.</li>
+</ul>
+
 <p class="muted-note">Notivelo is not affiliated with Microsoft. OneNote
    is a Microsoft product, and the import uses Microsoft's own interface for reading your
    notebooks with your permission.</p>
 """
 
 GUIDE_BODIES["offline-and-devices"] = f"""
-<p class="lede">Notivelo runs in the browser, installs like a native app, and keeps working when
-   the connection doesn't.</p>
+<p class="lede">Notivelo has apps for iPhone, iPad, Mac and Windows, runs in any modern browser,
+   and keeps working when the connection doesn't.</p>
 
-<h2>Installing it</h2>
-<p>Open <a href="{APP}">{APP.replace('https://','')}</a> and use your browser's install option:</p>
+<h2>Getting the apps</h2>
 <ul class="ticks">
-  <li><strong>Windows and Mac</strong> &mdash; an install icon in the address bar in Chrome or
-      Edge; in Safari, <em>Share &rarr; Add to Dock</em>.</li>
-  <li><strong>iPhone and iPad</strong> &mdash; Safari's <em>Share &rarr; Add to Home Screen</em>.</li>
+  <li><strong>iPhone and iPad</strong> &mdash; <a href="{APPSTORE}">Notivelo on the App
+      Store</a>.</li>
+  <li><strong>Mac</strong> &mdash; the same listing on the <a href="{APPSTORE}">Mac App
+      Store</a>.</li>
+  <li><strong>Windows</strong> &mdash; <a href="{MS_STORE}">the Microsoft Store</a>, or the
+      installer on the <a href="/download">download page</a>.</li>
+</ul>
+<p>Sign in with the same account everywhere; your notes are the same on every device.</p>
+
+<h2>Installing it from the browser</h2>
+<p>On Android, Linux or a computer where you'd rather not install anything, open
+   <a href="{APP}">{APP.replace('https://','')}</a> and use your browser's install option:</p>
+<ul class="ticks">
+  <li><strong>Chrome or Edge</strong> &mdash; the install icon in the address bar.</li>
   <li><strong>Android</strong> &mdash; Chrome's menu, <em>Install app</em> or <em>Add to Home
       screen</em>.</li>
+  <li><strong>Safari</strong> &mdash; <em>Share &rarr; Add to Dock</em> on a Mac, or <em>Add to
+      Home Screen</em> on an iPhone.</li>
 </ul>
 <p>Installed, it opens in its own window without browser furniture, and keeps your theme and
    accent colour.</p>
 
 <h2>What happens offline</h2>
-<p>Your pages are kept on the device, so you can read and write with no connection. Changes queue
-   up and sync when you're back, and because editing is built for several people at once, your
-   offline edits merge with everyone else's rather than overwriting them.</p>
+<p>Pages you've opened are kept on the device, so you can read and write them with no connection.
+   Changes queue up and sync when you're back, and because editing is built for several people at
+   once, your offline edits merge with everyone else's rather than overwriting them.</p>
+<p>In the browser, the app opens offline even from a cold start; tasks can be read there but not
+   changed until you're back online.</p>
 
 <h2>When sync looks stuck</h2>
 <p>Two escape hatches, both deliberate:</p>
@@ -1196,11 +1256,12 @@ GUIDE_BODIES["offline-and-devices"] = f"""
      and the download costs you five seconds.</p>
 </div>
 
-<h2>On a shared device</h2>
-<p><strong>Settings &rarr; Security</strong> lets you lock the app on this device, so it asks for
-   your password when you come back to it. The same screen holds <strong>locked notes</strong>:
-   individual pages behind their own separate password, which stays locked even while the rest of
-   the workspace is open.</p>
+<h2>Locked pages</h2>
+<p>For the really sensitive pages, choose <strong>Lock page</strong> from the page menu. A locked
+   page needs your locked-notes password, which is separate from your account password, and stays
+   locked even while the rest of the notebook is shared and open. On iPhone and iPad you can open
+   locked pages with Face ID or Touch ID. Locked pages are never shown to
+   <a href="/ai">AI assistants</a>.</p>
 
 <div class="note">
   <p><strong>The locked-notes password is its own password</strong> and resetting your account
@@ -1232,7 +1293,11 @@ GUIDE_BODIES["keyboard-shortcuts"] = f"""
   <li><kbd>G</kbd> <kbd>M</kbd> &mdash; My Tasks</li>
   <li><kbd>G</kbd> <kbd>E</kbd> &mdash; Team</li>
   <li><kbd>G</kbd> <kbd>A</kbd> &mdash; All tasks</li>
-  <li><kbd>G</kbd> <kbd>C</kbd> &mdash; Calendar</li>
+  <li><kbd>G</kbd> <kbd>C</kbd> &mdash; switch Tasks between list and calendar</li>
+  <li><kbd>G</kbd> <kbd>N</kbd> &mdash; Notes</li>
+  <li><kbd>G</kbd> <kbd>V</kbd> &mdash; Activity</li>
+  <li><kbd>G</kbd> <kbd>R</kbd> &mdash; Trash</li>
+  <li><kbd>G</kbd> <kbd>S</kbd> &mdash; Settings</li>
   <li><kbd>Ctrl</kbd>&nbsp;<kbd>\\</kbd> &mdash; show or hide the sidebar</li>
 </ul>
 
@@ -1507,9 +1572,9 @@ DOWNLOAD = f"""
   <div class="wrap narrow">
     <p class="eyebrow">Download</p>
     <h1>Get Notivelo</h1>
-    <p class="lede">Notivelo runs in any modern browser &mdash; there's nothing you have to
-       install. These are for when you'd rather have it as a proper app in the dock, the Start
-       menu or on your home screen.</p>
+    <p class="lede">Notivelo has native apps for iPhone, iPad, Mac and Windows, and runs in any
+       modern browser &mdash; there's nothing you have to install. One account, synced
+       everywhere.</p>
     <p class="muted-note" id="rel-version">Desktop builds are the current release.</p>
   </div>
 </section>
@@ -1528,33 +1593,35 @@ DOWNLOAD = f"""
       <div class="card">
         <div class="ico">{I_APPLE}</div>
         <h3>Mac</h3>
-        <p>A signed universal build for Apple silicon and Intel.</p>
-        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-mac.dmg"
-              data-size="Notivelo-mac.dmg">Download for Mac</a></p>
-        <p class="muted-note">Disk image (.dmg). Open it and drag Notivelo to Applications.</p>
+        <p>The native Mac app, from the Mac App Store. It updates itself through the store.</p>
+        <p><a class="btn btn-primary" href="{APPSTORE}">View on the Mac App Store</a></p>
+        <p class="muted-note">Prefer a direct download, or on an Intel Mac? Get the
+           <a href="https://downloads.notiveloapp.com/latest/Notivelo-mac.dmg"
+              data-size="Notivelo-mac.dmg">disk image (.dmg)</a>: open it and drag Notivelo to
+           Applications.</p>
       </div>
 
       <div class="card">
         <div class="ico">{I_WINDOWS}</div>
         <h3>Windows</h3>
-        <p>A standard installer for Windows 11 and 10. It installs just for you, with no admin
-           password.</p>
-        <p><a class="btn btn-primary" href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-x64.exe"
-              data-size="Notivelo-Setup-x64.exe">Download for Windows</a></p>
-        <p class="muted-note">On an ARM PC (Surface Pro X, Copilot+ PC)?
-           <a href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-arm64.exe" data-size="Notivelo-Setup-arm64.exe">Get the
-           ARM installer</a>.</p>
-        <p class="muted-note"><strong>Windows may warn you the first time.</strong> The installer
-           isn't signed yet, so you may see &ldquo;Windows protected your PC&rdquo;. Click
-           <strong>More info</strong>, then <strong>Run anyway</strong>. If your browser blocks the
-           download, choose <strong>Keep</strong>.</p>
+        <p>Notivelo for Windows 11 and 10, from the Microsoft Store.</p>
+        <p><a class="btn btn-primary" href="{MS_STORE}">Get it from Microsoft</a></p>
+        <p class="muted-note">Or use the installer, which installs just for you with no admin
+           password: <a href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-x64.exe"
+           data-size="Notivelo-Setup-x64.exe">Download for Windows</a>, or the
+           <a href="https://downloads.notiveloapp.com/latest/Notivelo-Setup-arm64.exe" data-size="Notivelo-Setup-arm64.exe">ARM
+           installer</a> for a Surface Pro X or Copilot+ PC.</p>
+        <p class="muted-note"><strong>Windows may warn you about the installer.</strong> It isn't
+           signed yet, so you may see &ldquo;Windows protected your PC&rdquo;. Click
+           <strong>More info</strong>, then <strong>Run anyway</strong>. The Microsoft Store version
+           doesn't need this.</p>
       </div>
 
       <div class="card">
         <div class="ico">{I_CLOUD}</div>
-        <h3>Browser and Android</h3>
+        <h3>Browser, Android and Linux</h3>
         <p>Open Notivelo in your browser and install it from there &mdash; it keeps working
-           offline and opens in its own window, with no store involved.</p>
+           offline and opens in its own window. There's no separate Android or Linux app.</p>
         <p><a class="btn btn-ghost" href="{APP}">Open Notivelo</a></p>
         <p class="muted-note">See <a href="/guide/offline-and-devices">Offline and other
            devices</a> for the install step on each platform.</p>
@@ -1571,7 +1638,8 @@ DOWNLOAD = f"""
       <li><strong>Just trying it out?</strong> Use the browser. Nothing to install, and
           everything works.</li>
       <li><strong>Using it every day on a computer?</strong> The Mac or Windows app, so it has
-          its own window and keeps out of your browser tabs.</li>
+          its own window and keeps out of your browser tabs. Docs, Sheets, Slides, Files and Flow
+          are in the web app.</li>
       <li><strong>On your phone?</strong> iPhone and iPad have an App Store app; on Android,
           install it from the browser.</li>
     </ul>
@@ -1625,9 +1693,18 @@ SUPPORT = f"""
       <dt>Can I use Notivelo offline?</dt>
       <dd>Yes. See <a href="/guide/offline-and-devices">Offline and other devices</a>.</dd>
 
-      <dt>Will my OneNote notebooks come across?</dt>
+      <dt>Will my OneNote or Evernote notebooks come across?</dt>
       <dd>Mostly &mdash; <a href="/guide/import-from-onenote">the import guide</a> sets out
           exactly what does and doesn't.</dd>
+
+      <dt>How do I connect ChatGPT or Claude?</dt>
+      <dd>Add <code>{MCP_URL}</code> as a connector in your assistant and sign in.
+          <a href="/ai">Use Notivelo with AI</a> has the steps for each app, and what the
+          assistant can and can't do.</dd>
+
+      <dt>I deleted something by mistake.</dt>
+      <dd>Deleted pages, sections, notebooks and tasks stay in the Trash for 60 days. For a page
+          that was changed rather than deleted, open its version history.</dd>
 
       <dt>How do I delete my account?</dt>
       <dd><strong>Settings &rarr; Profile</strong>. You're shown what will be deleted before you
