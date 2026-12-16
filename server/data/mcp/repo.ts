@@ -42,6 +42,13 @@ export const myWorkspaces = (exec: Db, userId: string) =>
          WHERE m.user_id = ? ORDER BY w.created_at, w.id`,
     [userId],
   );
+export const workspaceMembers = (exec: Db, workspaceId: string) =>
+  all<{ id: string; name: string; role: string }>(
+    exec,
+    `SELECT u.id, u.name, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id
+       WHERE m.workspace_id = ? ORDER BY u.name, u.id`,
+    [workspaceId],
+  );
 export const pagesSharedWith = (exec: Db, userId: string) =>
   all<{ id: string; title: string; workspaceName: string }>(
     exec,

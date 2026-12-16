@@ -117,6 +117,28 @@ Limitations:
 - Very large notebooks can take a while, because Microsoft limits how fast notebooks can be read.
 - Start it from the web app: the sign-in finishes in your browser. Notivelo only keeps the Microsoft sign-in in memory for up to an hour and for the import itself; nothing is stored, so sign in again for the next import. The server runs one OneNote import at a time, and they count toward the same hourly limit as workspace imports (3 an hour). An import brings in at most 300 MB of images and attachments, and you can import up to 1 GB of them a day; anything over that is skipped and listed.
 
+### Import from Evernote
+
+In Evernote, export a notebook (or some notes) as an **.enex** file: in Evernote, select the notes or right-click a notebook and choose **Export…**, format **ENEX**. Then in Notivelo either use **Import → Evernote (.enex)…** in the Notes ribbon, or go to Settings → General → **Import from Evernote** (members, admins and owners; not viewers) and click **Choose .enex files…**. You can pick several files at once (up to 20, 1 GB together).
+
+The files upload in pieces and are imported as they arrive; a progress line shows the upload, then the notes, images, attachments and tasks. You can keep working meanwhile, or **Cancel**. When it's done you get links to your notes and tasks, and a list of anything that was skipped.
+
+What you get:
+- Each .enex file becomes a **private** notebook in the current workspace, with one section, "Notes". An export doesn't say which Evernote notebook it came from, so the notebook is **named after the file** (`Recipes.enex` → "Recipes"); rename it afterwards if you like.
+- Each note becomes a page with the note's **title**, and its **created and updated dates**.
+- Paragraphs, headings, bold/italic/underline/strikethrough, links, bulleted and numbered lists, tables, code blocks and horizontal lines come across.
+- Pictures in a note become pictures; other attached files (PDFs, documents…) become attachments. Files that a note has but doesn't show are added at the end of the page.
+- Evernote **checkboxes become real tasks**, open or done, that show up on the Tasks dashboard and in the note.
+- A note's **tags** become a first line "Tags: a, b" (pages don't have tags).
+- **Encrypted** text can't be read: it's replaced with "[Encrypted Evernote content not imported]".
+
+Limitations:
+- Not imported: note authors, source URLs, locations and reminders; text recognised in images; the notebook's stack.
+- Images on the web (not stored in the note) are not downloaded.
+- A note whose text is larger than 8 MB, or a file larger than 25 MB, is skipped and listed. Attachments follow the usual file-type rules; an import brings in at most 300 MB of images and attachments (1 GB a day), and at most 5,000 notes.
+- A file that isn't a complete export (cut short) keeps the notes before the break, and its notebook gets "(incomplete)" after its name. Files that declare XML entities aren't imported, for safety.
+- The server runs one Evernote import at a time, and it counts toward the same hourly limit as other imports (3 an hour). An import stops after 60 minutes, or if the upload stops for 10 minutes; whatever was imported stays.
+
 ## Sharing and roles
 
 - Invite people from **Settings → Members** by email. They get a link and join with that email address. Pending invites can be copied, resent or revoked there.

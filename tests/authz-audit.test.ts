@@ -497,6 +497,12 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/import/onenote/connections/:id/import', path: () => `/import/onenote/connections/${crypto.randomUUID()}/import`, body: () => ({ notebookIds: ['x'] }), expect: { viewer: 404, member: 404 } },
   { method: 'POST', route: '/import/onenote/jobs/:id/cancel', path: () => `/import/onenote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
   { method: 'GET', route: '/import/onenote/jobs/:id', path: () => `/import/onenote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  // Import from Evernote (.enex). Starting writes notebooks into the workspace: members only, checked before anything
+  // else (here a member gets 413, the files being too large, so no job is left running). Jobs belong to whoever started them.
+  { method: 'POST', route: '/import/evernote', path: () => '/import/evernote', body: (f) => ({ workspaceId: f.ws, files: [{ name: 'a.enex', size: 2 ** 40 }] }), expect: { viewer: 403, member: 413 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/files/:n', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/files/0?offset=0`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/import/evernote/jobs/:id', path: () => `/import/evernote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/cancel', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
   // Feedback to the admins: any verified, signed-in user (not tied to a workspace).
   { method: 'POST', route: '/feedback', path: () => '/feedback', body: () => ({ message: 'Audit feedback', page: '/w/x/tasks/today', client: { version: 'test', platform: 'web' } }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // AI connector consent and Connected apps (server/oauth/routes.ts): personal, not tied to a workspace. Requests are
@@ -705,13 +711,15 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   // (tests/oauth.test.ts). /mcp takes only OAuth access tokens, refuses unverified users and checks every tool
   // through server/access.ts (tests/mcp.test.ts). /s/<token> serves only a page whose share link is live and whose
   // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts). serveLocalStorage takes only the disk store's own signed URLs (an HMAC per key, method, expiry and checksum), and only PUTs into the staging area (tests/object-store.test.ts, tests/file-storage.test.ts).
+  // refuseSuiteInternal only ever refuses: /x/<app>/internal/* (the suite apps' LAN-only endpoints) gets a 404 and goes
+  // nowhere else; every other request passes through untouched (server/internalPaths.ts, tests/suite-internal.test.ts).
   const { createServer } = await import('../server/app.ts');
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
     // The third 'router' is /auth (GET /auth/callback only: the Universal Core's redirect after a web sign-in; 404 unless
     // AUTH_MODE enables OIDC; it creates a session only for a valid, browser-bound, single-use login state: tests/core-auth.test.ts).
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'serveLocalStorage', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    assert.deepEqual(names, ['refuseSuiteInternal', 'securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'serveLocalStorage', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }

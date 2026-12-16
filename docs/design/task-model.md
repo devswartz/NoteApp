@@ -275,6 +275,13 @@ open editors get the line changes live.
 **MCP:** `move_task`, `detach_task`, `duplicate_task`, `update_tasks` (bulk: fields, or move, or detach; no bulk
 delete). `task` output gains `box_id`. SKILL.md and the server instructions explain one placement.
 
+**MCP batch create:** `create_tasks` makes up to 100 tasks per call, all or nothing: every task is resolved and checked
+with the same rules as `create_task` (`checkCreate` in `server/data/tasks/core.ts`: role, page edit access, parent,
+assignee), then all rows are written in one transaction and the page lines are added with one edit per page. It counts
+one write per ten tasks against the write limit (30 burst, 20/min). Like `create_task` it takes no client id, so it is
+not idempotent. `list_workspace_members` (id, name, role; no emails) gives the ids for `assignee_id`. `completed_at` is in
+every task's output, not only `get_task`.
+
 **Old clients** (today's web, native TestFlight 1.99.x): nothing they send changes meaning, except that ticking a parent
 now ticks its open subtasks. They ignore the new fields. They never meet a new node type: the once-only **rewrite of a
 second line into a `taskLink` chip is deferred to phase 3**, when clients know the chip; until then the first line

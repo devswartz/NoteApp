@@ -77,6 +77,15 @@ export function routedModules(shell: Shell): readonly HostModule[] {
   return shell === 'web' ? ALL_MODULES : [];
 }
 
+/**
+ * The suite module whose page `pathname` is (/w/:wsId/<id>[/…]), or null. While one is open it takes the whole area
+ * right of the rail: no ribbon, no Notes/Tasks panel (components/AppShell.tsx).
+ */
+export function moduleOfPath(pathname: string, ids: readonly string[] = KNOWN_MODULE_IDS): string | null {
+  const id = /^\/w\/[^/]+\/([^/?#]+)/.exec(pathname)?.[1];
+  return id && ids.includes(id) ? id : null;
+}
+
 /** The path below `basePath` ('/', '/doc/1'), as ModuleProps.path wants it. */
 export function modulePath(pathname: string, basePath: string): string {
   if (pathname === basePath) return '/';

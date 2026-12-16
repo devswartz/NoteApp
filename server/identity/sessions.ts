@@ -18,6 +18,12 @@ import { HttpError } from '../http.ts';
 
 /** Absolute limit of a web session; the core's refresh token usually ends it first (60 d sliding / 90 d absolute). */
 export const BFF_SESSION_DAYS = 90;
+
+/** Live web sessions kept per user (BFF_SESSIONS_MAX_PER_USER, default 20); a new sign-in past it evicts the least recently used. */
+export const bffSessionsMaxPerUser = (): number => {
+  const n = Number(process.env.BFF_SESSIONS_MAX_PER_USER);
+  return Number.isInteger(n) && n >= 1 ? n : 20;
+};
 /** The core's BFF access tokens live 5 min; assume that if it doesn't say. */
 const DEFAULT_ACCESS_S = 300;
 /** While the core can't be reached, a session whose tokens can't be refreshed keeps working this long. */
@@ -127,7 +133,11 @@ export async function createBffSession(p: { userId: string; sub: string; sid: st
     expires_at: new Date(ts.getTime() + BFF_SESSION_DAYS * 864e5).toISOString(),
     revoked_at: null,
   };
-  await withAccountScope(p.userId, (db) => repo.insertBffSession(db, row));
+  const evicted = await withAccountScope(p.userId, async (db) => {
+    await repo.insertBffSession(db, row);
+    return repo.evictExcessBffSessions(db, p.userId, bffSessionsMaxPerUser(), row.created_at);
+  });
+  if (evicted > 0) log.info('web sessions evicted over the per-user cap', { count: evicted, user: sha(p.userId).slice(0, 12), max: bffSessionsMaxPerUser() });
   return cookie;
 }
 

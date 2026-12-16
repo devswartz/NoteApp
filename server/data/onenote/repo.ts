@@ -20,13 +20,14 @@ export const insertSection = (exec: Db, v: { id: string; notebookId: string; par
     ]);
   });
 
-export const insertPage = (exec: Db, v: { id: string; sectionId: string; title: string; userId: string; ts: string }) =>
+/** `ts` is created_at (and updated_at unless `updatedTs` is given: imports keep the source's dates). */
+export const insertPage = (exec: Db, v: { id: string; sectionId: string; title: string; userId: string; ts: string; updatedTs?: string }) =>
   inTx(exec, async (tx) => {
     await run(
       tx,
       `INSERT INTO pages (id, section_id, title, icon, kind, ydoc, text, position, created_by, created_at, updated_at, updated_by)
      VALUES (?, ?, ?, NULL, ?, NULL, '', ?, ?, ?, ?, ?)`,
-      [v.id, v.sectionId, v.title, 'canvas', await nextPos(tx, 'pages', 'section_id', v.sectionId), v.userId, v.ts, v.ts, v.userId],
+      [v.id, v.sectionId, v.title, 'canvas', await nextPos(tx, 'pages', 'section_id', v.sectionId), v.userId, v.ts, v.updatedTs ?? v.ts, v.userId],
     );
   });
 
