@@ -313,6 +313,8 @@
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
   <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
+  <data name="spell_ignore" xml:space="preserve"><value>Ignore</value></data>
+  <data name="spell_learn" xml:space="preserve"><value>Learn Spelling</value></data>
   <data name="tagEditor_actions" xml:space="preserve"><value>Actions for {0}</value></data>
   <data name="tagEditor_add" xml:space="preserve"><value>Add tag</value></data>
   <data name="tagEditor_cancel" xml:space="preserve"><value>Cancel</value></data>

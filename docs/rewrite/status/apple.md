@@ -222,7 +222,7 @@ Audit of `docs/rewrite/PARITY.md` (iPad, iPhone, Mac columns) against `apps/appl
 | Code block syntax highlighting (106) | partly: no highlighting | partly | partly | no-server | low | a tokenizer in BoxRender |
 | Sidebar resize, F6 regions, palette commands, shortcuts overlay "?", haptics (51, 58, 56, 57, 248) | partly/missing | partly/missing | partly/missing | no-server | low | small UI work |
 | Ribbon buttons that say "not yet": clear formatting, link to page, divider, hide outline, Table group (53) | partly | n/a (phone has the floating toolbar) | partly | no-server | low | engine commands (`insertPageLink` exists) and small UI |
-| Spellcheck in the editor on iPad/iPhone (121) | unverified: needs a real device | unverified: same | ok (✓ given earlier) | Devon | high | a device check; custom `UITextInput` views may not get inline spell check |
+| Spellcheck in the editor on iPad/iPhone (121) | built (compiled in CI; UITextChecker marks + tap menu, `Sources/iOS/Spelling.swift`); unverified on a device | unverified: same | ok (✓ given earlier) | Devon | high | a device check: red dotted marks, tap a word for suggestions, Ignore, Learn Spelling; right-click on iPad not wired; system "Check Spelling" switch is not readable |
 | Self-updater (254) | n/a | n/a | missing (◐ today) | Devon | low | decision: the native Mac app ships via the store/TestFlight; a direct-download build would need Sparkle |
 | Opened pages editable offline, sync on reconnect (223) | missing: reconnect only, no stored doc open | missing | missing | M7 | medium | store-backed screens and LivePage reconnect/offline queue (core) |
 

@@ -458,5 +458,7 @@
   "tagEditor.renameConfirm": "Rename",
   "tagEditor.renameAction": "Rename…",
   "tagEditor.colourAction": "Colour",
-  "tagEditor.actions": "Actions for {name}"
+  "tagEditor.actions": "Actions for {name}",
+  "spell.ignore": "Ignore",
+  "spell.learn": "Learn Spelling"
 }

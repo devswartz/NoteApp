@@ -383,6 +383,8 @@ enum L10n {
     static func signInWithCore(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
     }
+    static var spellIgnore: String { NSLocalizedString("spell.ignore", value: "Ignore", comment: "") }
+    static var spellLearn: String { NSLocalizedString("spell.learn", value: "Learn Spelling", comment: "") }
     static func tagEditorActions(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tagEditor.actions", value: "Actions for %1$@", comment: ""), name.description)
     }

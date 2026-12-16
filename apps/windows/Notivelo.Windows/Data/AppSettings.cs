@@ -90,7 +90,11 @@ internal static class AppSettings
     {
         get
         {
+#if NV_LINUX
+            var dir = Notivelo.Linux.LinuxPaths.DataDir;   // $XDG_DATA_HOME/notivelo, the same folder as the rest of the Linux app
+#else
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Notivelo");
+#endif
             Directory.CreateDirectory(dir);
             return dir;
         }

@@ -333,6 +333,8 @@ public static class L10n
     public static string SidebarSwitchNotebook => Get("sidebar_switchNotebook", "Switch notebook");
     public static string SignInOrPassword => Get("signIn_orPassword", "or use your Notivelo password");
     public static string SignInWithCore(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signIn_withCore", "Sign in with {0}"), name);
+    public static string SpellIgnore => Get("spell_ignore", "Ignore");
+    public static string SpellLearn => Get("spell_learn", "Learn Spelling");
     public static string TagEditorActions(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tagEditor_actions", "Actions for {0}"), name);
     public static string TagEditorAdd => Get("tagEditor_add", "Add tag");
     public static string TagEditorCancel => Get("tagEditor_cancel", "Cancel");
