@@ -14,6 +14,7 @@ enum WorkspaceDialog: Equatable {
     case deleteTeam(String)
     case moveTeam(String)
     case teamMembers(String)
+    case newTag
     case renameTag(String)
     case deleteTag(String)
 }
@@ -67,6 +68,9 @@ struct WorkspaceDialogCard: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @State private var text = ""
+    @State private var newColor = workspaceColors[0]
+    /// How many tasks lose the tag (the delete confirm); the local count until the server's fresh one arrives.
+    @State private var deleteCount = 0
     @State private var busy = false
     @State private var error: String?
     @FocusState private var focused: Bool
@@ -86,7 +90,8 @@ struct WorkspaceDialogCard: View {
         case .newWorkspace: prompt("New workspace", "Workspace name", "Create")
         case let .newTeam(parent): prompt(parent.flatMap(team).map { "New subteam of \($0.name)" } ?? "New team", "Name", "Create")
         case let .renameTeam(id): prompt("Rename team", "Name", "Rename", initial: team(id)?.name)
-        case let .renameTag(id): prompt("Rename tag", "Name", "Rename", initial: tag(id)?.name)
+        case .newTag: tagPrompt(L10n.tagEditorNew, L10n.tagEditorAdd, initial: nil, except: nil)
+        case let .renameTag(id): tagPrompt(L10n.tagEditorRenameTitle, L10n.tagEditorRenameConfirm, initial: tag(id)?.name, except: id)
         case .deleteWorkspace: deleteWorkspace()
         case .leaveWorkspace:
             confirm("Leave “\(wsName)”?", "You will lose access to its notebooks, pages and tasks until someone invites you again.", "Leave workspace")
@@ -94,7 +99,8 @@ struct WorkspaceDialogCard: View {
             let sub = team(id)?.parentId == nil ? " Its subteams are deleted too." : ""
             confirm("Delete \(team(id)?.name ?? "team")?", "Its tasks stay, without a team." + sub, "Delete team")
         case let .deleteTag(id):
-            confirm("Delete “\(tag(id)?.name ?? "tag")”?", "It’s removed from every task. The tasks stay.", "Delete tag")
+            confirm(L10n.tagEditorDeleteTitle(name: tag(id)?.name ?? ""), TagUsageText.deleteMessage(deleteCount), L10n.tagEditorDeleteConfirm)
+                .onAppear { loadDeleteCount(id) }
         case let .moveTeam(id): MoveTeamList(teamId: id, width: width)
         case let .teamMembers(id): TeamMembersList(teamId: id, width: width)
         }
@@ -117,6 +123,38 @@ struct WorkspaceDialogCard: View {
         .onAppear {
             if let initial, text.isEmpty { text = initial }
             if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } }
+        }
+    }
+
+    /// A tag's name field: flags a duplicate or too-long name as you type (like the web), and a new tag picks its colour.
+    private func tagPrompt(_ title: String, _ confirm: String, initial: String?, except: String?) -> some View {
+        let note = TagUsageText.problemNote(text, tags: session.shownTags, except: except)
+        let ok = tagEditorNameProblem(raw: text, tags: session.shownTags, exceptId: except) == nil && !busy
+        let clean = tagEditorCleanName(raw: text)
+        return DialogCard(title: title, width: width, close: close) {
+            VStack(alignment: .leading, spacing: 8) {
+                DialogField(label: L10n.tagEditorName, placeholder: L10n.tagEditorName, text: $text, focused: $focused) { if ok { send(clean) } }
+                if let note { SheetNote(text: note, danger: true) }
+                if kind == .newTag { TagSwatches(color: $newColor) }
+                if let error { SheetNote(text: error, danger: true) }
+            }
+        } foot: {
+            DialogButton(title: L10n.tagEditorCancel) { close() }
+            DialogButton(title: confirm, style: .primary, enabled: ok) { send(clean) }
+        }
+        .onAppear {
+            if let initial, text.isEmpty { text = initial }
+            if case .newTag = kind { newColor = workspaceColors[session.shownTags.count % workspaceColors.count] }
+            if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } }
+        }
+    }
+
+    /// The delete confirm's count: the server's, fetched when the confirm opens (the list may have changed since it was drawn).
+    private func loadDeleteCount(_ id: String) {
+        deleteCount = session.shownTasks.filter { $0.tagIds.contains(id) }.count
+        guard let ws = session.workspaceId, !session.preview else { return }
+        session.call({ try $0.tagUsage(workspaceId: ws) }) { r in
+            if case let .success(list) = r, let n = list.first(where: { $0.tagId == id })?.taskCount { deleteCount = Int(n) }
         }
     }
 
@@ -173,10 +211,14 @@ struct WorkspaceDialogCard: View {
             session.call({ try $0.renameTeam(teamId: id, name: name) }) { done($0) }
         case let .deleteTeam(id):
             session.call({ try $0.deleteTeam(teamId: id) }) { done($0, "Team deleted") }
+        case .newTag:
+            let color = newColor
+            session.call({ try $0.createTag(workspaceId: ws, name: name, color: color) }) { done($0) }
         case let .renameTag(id):
+            if name == tag(id)?.name { close(); return }
             session.call({ try $0.renameTag(tagId: id, name: name) }) { done($0) }
         case let .deleteTag(id):
-            session.call({ try $0.deleteTag(tagId: id) }) { done($0) }
+            session.call({ try $0.deleteTag(tagId: id) }) { done($0, L10n.tagEditorDeleted) }
         case .moveTeam, .teamMembers:
             break
         }
