@@ -183,7 +183,6 @@ def shell(path, title, desc, body, og_title=None, noindex=False, extra_head=""):
           <li><a href="/guide/getting-started">Getting started</a></li>
           <li><a href="/guide/keyboard-shortcuts">Keyboard shortcuts</a></li>
           <li><a href="/guide/import-from-onenote">Import from OneNote</a></li>
-          <li><a href="/ai">Connect an AI assistant</a></li>
         </ul>
       </div>
       <div>
@@ -617,6 +616,8 @@ FEATURES = f"""
           <li>A <kbd>/</kbd> menu to insert anything</li>
           <li>Links between pages, with &ldquo;Linked from&rdquo;</li>
           <li>Version history and a 60-day Trash</li>
+          <li>Templates, or save your own</li>
+          <li>Search and commands on <kbd>Ctrl</kbd>&nbsp;<kbd>K</kbd>, shortcuts on <kbd>?</kbd></li>
         </ul>
       </div>
       <div class="card">
@@ -731,6 +732,7 @@ FEATURES = f"""
           <li>Any modern browser; installs as an app</li>
           <li>Pages you've opened work with no connection</li>
           <li>Reopens where you left off</li>
+          <li>Light, dark, hybrid and system themes, accent colours</li>
           <li>Download an unsynced copy if sync is stuck</li>
         </ul>
       </div>
@@ -743,17 +745,6 @@ FEATURES = f"""
           <li>Markdown files and PDFs</li>
           <li>Export pages as Markdown or PDF</li>
           <li>Export a whole workspace, and bring it back</li>
-        </ul>
-      </div>
-      <div class="card">
-        <div class="ico">{I_KEY}</div>
-        <h3>Getting about</h3>
-        <ul class="ticks ticks-sm">
-          <li>Command palette on <kbd>Ctrl</kbd>&nbsp;<kbd>K</kbd></li>
-          <li>Shortcut sheet on <kbd>?</kbd></li>
-          <li>Light, dark, hybrid and system themes</li>
-          <li>Accent colours</li>
-          <li>Page, project and journal templates, or your own</li>
         </ul>
       </div>
     </div>
@@ -1363,7 +1354,7 @@ AI_PAGE = f"""
 
 <section class="tight alt">
   <div class="wrap">
-    <div class="grid">
+    <div class="grid grid-4">
       <div class="card">
         <div class="ico">{I_SEARCH}</div>
         <h3>Find and summarise</h3>

@@ -374,3 +374,6 @@ pre.code { font-family: var(--mono); font-size: .88rem; background: var(--surfac
 .plat h3 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; margin-bottom: .35em; }
 .plat h3 svg { width: 18px; height: 18px; flex: none; }
 .plat p { color: var(--muted); font-size: .95rem; margin: 0; }
+
+/* Four cards in a row on desktop (the /ai examples), 2x2 on a tablet, one column on a phone. */
+.grid-4 { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
