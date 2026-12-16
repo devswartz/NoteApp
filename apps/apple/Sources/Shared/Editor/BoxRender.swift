@@ -919,7 +919,7 @@ struct BoxTextRenderer {
     /// The tag pills of a task line: up to three, then a neutral "+N". Pill: 18 tall, 6 side padding, fully rounded,
     /// 11.5 medium, text 70 % tag colour over the text colour on 16 % tag colour, cut with an ellipsis at 90 wide; the
     /// group is at most 260 wide (the web's `.task-line-tags`).
-    private func tagsItem(_ tags: LineTags, chipY: CGFloat) -> (width: CGFloat, draw: (CGFloat) -> Void) {
+    private func tagsItem(_ tags: LineTags, chipY: CGFloat) -> (width: CGFloat, kind: BoxTaskChip.Kind, draw: (CGFloat) -> Void) {
         let p = palette
         let font = WebType.ui(11.5, 500)
         let style = NSMutableParagraphStyle()
