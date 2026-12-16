@@ -25,7 +25,7 @@ test('clicking the empty space of a row opens the task panel', async ({ page, co
 test('clicking the title renames in place and does not open the panel', async ({ page, context, request }) => {
   await setup(page, context, request, 'Rename me');
   await taskRow(page, 'Rename me').locator('.task-title').click();
-  await expect(taskRow(page, 'Rename me').locator('input.task-title-input')).toBeVisible();
+  await expect(page.locator('.task-row input.task-title-input')).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Task details' })).toHaveCount(0);
 });
 
