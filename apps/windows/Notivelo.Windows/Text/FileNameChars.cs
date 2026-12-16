@@ -10,7 +10,7 @@ public static class FileNameChars
     {
         var list = new List<char> { '"', '<', '>', '|', '\0' };
         for (var c = (char)1; c < 32; c++) list.Add(c);
-        list.AddRange(new[] { ':', '*', '?', '\', '/' });
+        list.AddRange(new[] { ':', '*', '?', '\\', '/' });
         return list.ToArray();
     }
 
