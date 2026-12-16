@@ -7,6 +7,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
 - Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
+- Suite modules: Slides 0.1.7.
 
 ## v1.5.99
 ### Added
