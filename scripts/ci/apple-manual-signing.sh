@@ -28,10 +28,10 @@ case "$cmd" in
     security set-keychain-settings -lut 21600 "$KEYCHAIN"
     security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
     import() { # <base64> <password>
-      local f; f="$(mktemp "$RUNNER_TEMP/p12.XXXXXX")"
+      local f; f="$(mktemp "$RUNNER_TEMP/p12.XXXXXX").p12" # security import infers the format from the extension
       printf '%s' "$1" | base64 --decode > "$f"
-      security import "$f" -k "$KEYCHAIN" -P "$2" -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/security >/dev/null
-      rm -f "$f"
+      security import "$f" -f pkcs12 -k "$KEYCHAIN" -P "$2" -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/security >/dev/null
+      rm -f "$f" "${f%.p12}"
     }
     import "$DIST_P12" "${DIST_P12_PASSWORD:-}"
     [ -n "${INSTALLER_P12:-}" ] && import "$INSTALLER_P12" "${INSTALLER_P12_PASSWORD:-}"
