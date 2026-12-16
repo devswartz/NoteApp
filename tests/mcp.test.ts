@@ -552,9 +552,8 @@ test('create_tasks: more than 100 tasks, or none, is refused before anything is 
   const base = (await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length as number;
   assert.equal((await json(t, 'create_tasks', { tasks: tasks(100) })).created, 100, 'exactly 100 is fine');
   const ro = tokenFor(u, ['notes:read']);
-  const denied = await call(ro, 'create_tasks', { tasks: tasks(1) });
-  assert.equal(denied.isError, true);
-  assert.match(denied.text, /permission to change/);
+  const denied = await post(ro, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_tasks', arguments: { tasks: tasks(1) } } });
+  assert.equal(denied.status, 403, 'a read-only token cannot call a write tool');
   assert.equal((await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length, base + 100);
 });
 
