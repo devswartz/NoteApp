@@ -12,7 +12,6 @@
   <ItemGroup>
     <NvWindowsOnly Include="$(NvWinDir)App.xaml.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Platform\Windows\**\*.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Automation.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Carets.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Find.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Input.cs" />
@@ -21,17 +20,12 @@
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Spell.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.TitleEdit.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\DevShot.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Controls\GrabCursors.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\MediaCache.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\PrintRender.cs" />
     <NvWindowsOnly Include="$(NvWinDir)MainWindow.xaml.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\InkOverlay.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\PagePrint.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\PageView.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\PrintoutLayer.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\QuickCaptureWindow.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\TextPdf.cs" />
   </ItemGroup>
   <ItemGroup>
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Bdd.cs" />
@@ -46,8 +40,6 @@
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Ribbon.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Tables.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.TaskModel.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\MediaPicker.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\SpellChecker.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\TaskFlash.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\AppSession.CoreSignIn.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\AppSession.cs" />
@@ -137,7 +129,6 @@
     <NvPendingSeams Include="$(NvWinDir)Views\PageView.TaskMenu.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\PageView.TaskModel.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\PeopleDialogs.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\PrintoutImport.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\QuickAddDialog.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\RailView.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\RibbonView.cs" />
@@ -176,7 +167,6 @@
     <NvPendingSeams Include="$(NvWinDir)Views\TasksView.Print.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\TasksView.TaskModel.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\TasksView.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Views\TauriRescue.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\TemplateManager.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\TemplatePicker.cs" />
     <NvPendingSeams Include="$(NvWinDir)Views\ThirdPartyNotices.cs" />
