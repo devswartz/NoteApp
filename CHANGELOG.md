@@ -4,6 +4,8 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Added
+- AI connector: `list_tasks` takes `completed_after` and `completed_before` (ISO date or date-time, filtering on completed_at). With either, status defaults to done and tasks come newest completion first, so an AI can build a weekly status report without paging through every done task. Without them nothing changes.
+- AI connector: `create_page`, `create_task` and `create_tasks` return `url`, the absolute web link (`/w/<workspace>/p/<page>`, or `…/p/<page>?task=<id>` and `…/tasks/today?task=<id>` for tasks) under PUBLIC_URL. Left out when no public origin is configured.
 - Links from the Suite apps: `/open/<app>/<core org id>#<item route>` (app = files, docs, sheets or slides) opens the item in your workspace linked to that organisation. Signed out, you sign in first and come back to the same link. A workspace you aren't in shows "You don't have access to this workspace"; an app that isn't switched on shows "not available".
 - Suite apps (combined mode): new `POST /api/internal/org/members` gives the per-app BFFs the member list of a core org (sub, name, email, role) for a user who belongs to it, so embedded Docs, Sheets and Slides can show names and fill share and mention pickers. Same service token as session verify; contract in docs/combined-app/org-members.md.
 ### Fixed
