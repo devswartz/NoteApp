@@ -51,6 +51,11 @@ pub struct ViewLine {
     pub atoms: Vec<ViewAtom>,
     /// On an object line: the node's attributes as a JSON object. None on text lines.
     pub attrs_json: Option<String>,
+    /// On the first line inside a callout: the callout's `emoji` (the web's default 💡 when the
+    /// attribute is missing). None elsewhere.
+    pub callout_emoji: Option<String>,
+    /// On a code block's line: its `language` id ("" = auto-detect). None elsewhere.
+    pub code_language: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,6 +157,7 @@ fn atom_label(n: &Node) -> String {
     match n.kind.as_str() {
         "mention" => first(&["label"]),
         "pageLink" => first(&["title", "pageId"]),
+        "taskLink" => first(&["taskId"]),
         "image" => first(&["alt"]),
         _ => None,
     }
@@ -175,6 +181,8 @@ struct Build {
     v: ViewText,
     path: Vec<String>,
     pending: Option<(Option<String>, Option<bool>)>,
+    /// The emoji of a callout entered whose first line has not been pushed yet.
+    pending_callout: Option<String>,
 }
 
 fn any_of(v: &serde_json::Value) -> Option<nv_model::yrs::Any> {
@@ -233,6 +241,10 @@ impl Build {
             runs: Vec::new(),
             atoms: Vec::new(),
             attrs_json: (!text).then(|| attrs_json(node)),
+            callout_emoji: self.pending_callout.take(),
+            code_language: node
+                .is("codeBlock")
+                .then(|| node.attr("language").as_str().unwrap_or("").to_string()),
         });
     }
 
@@ -300,6 +312,10 @@ impl Build {
                     // The task's title line; its notes follow as lines of their own.
                     self.line(pos, false, 1, &OBJECT.to_string(), c);
                 }
+                if c.is("callout") && self.pending_callout.is_none() {
+                    self.pending_callout =
+                        Some(c.attr("emoji").as_str().unwrap_or("💡").to_string());
+                }
                 self.path.push(c.kind.clone());
                 self.blocks(c, pos + 1, starts[i]);
                 self.path.pop();
@@ -319,6 +335,7 @@ impl ViewText {
             },
             path: Vec::new(),
             pending: None,
+            pending_callout: None,
         };
         b.blocks(doc, 0, None);
         b.v
@@ -655,6 +672,25 @@ mod tests {
                 assert_eq!(v.to_offset(v.to_pos(l.offset + i)), l.offset + i);
             }
         }
+    }
+
+    #[test]
+    fn callout_emoji_and_code_language_on_their_lines() {
+        let mut ed = editor(
+            "<callout emoji=\"🔥\"><paragraph>a|</paragraph><paragraph>b</paragraph></callout><callout><paragraph>c</paragraph></callout><codeBlock language=\"rust\">x</codeBlock><codeBlock>y</codeBlock><paragraph>z</paragraph>",
+        );
+        let v = ed.text_for_view();
+        let e: Vec<_> = v.lines.iter().map(|l| l.callout_emoji.as_deref()).collect();
+        assert_eq!(e, [Some("🔥"), None, Some("💡"), None, None, None]);
+        let c: Vec<_> = v.lines.iter().map(|l| l.code_language.as_deref()).collect();
+        assert_eq!(c, [None, None, None, Some("rust"), Some(""), None]);
+        // The setter changes the callout around the caret only.
+        assert!(!ed.set_callout_emoji(""));
+        assert!(!ed.set_callout_emoji("🔥"));
+        assert!(ed.set_callout_emoji("✅"));
+        let v = ed.text_for_view();
+        assert_eq!(v.lines[0].callout_emoji.as_deref(), Some("✅"));
+        assert_eq!(v.lines[2].callout_emoji.as_deref(), Some("💡"));
     }
 
     #[test]

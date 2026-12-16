@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Notivelo</string>
+    <!-- The bell's For you tab: read notifications are hidden until shown; a swipe marks one read. -->
+    <string name="inbox_show_read">Show read (%1$d)</string>
+    <string name="inbox_hide_read">Hide read</string>
+    <string name="inbox_all_caught_up">You’re all caught up.</string>
+    <string name="inbox_swipe_mark_read">Mark read</string>
 </resources>

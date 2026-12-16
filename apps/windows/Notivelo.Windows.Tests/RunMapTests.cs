@@ -83,7 +83,7 @@ public class RunMapTests
         var view = "ab\ncde";
         Assert.Equal("cde", RunMap.TextOf(view, Ln(3, "cde")));
         Assert.Equal("", RunMap.TextOf(view, Ln(50, "zzz")));
-        Assert.Equal("cde", RunMap.TextOf(view, new ViewLine(3, 99, 3, true, "paragraph", 0, Array.Empty<string>(), null, null, null, Array.Empty<ViewRun>(), Array.Empty<ViewAtom>(), null)));
+        Assert.Equal("cde", RunMap.TextOf(view, new ViewLine(3, 99, 3, true, "paragraph", 0, Array.Empty<string>(), null, null, null, Array.Empty<ViewRun>(), Array.Empty<ViewAtom>(), null, null, null)));
     }
 
     [Fact]

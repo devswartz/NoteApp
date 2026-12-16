@@ -9,7 +9,36 @@ import SwiftUI
 /// In corpus mode (the CI look shots) the dialogs open and their buttons end in the "isn't in the native preview" toast.
 extension SessionModel {
     /// Members and up may change the tree; a viewer only reads it. Corpus mode has no server.
-    var canEditTree: Bool { !preview && workspace != nil && workspace?.role != "viewer" }
+    /// The open workspace allows edits, and the open notebook isn't View only (unified workspaces' notebook roles).
+    var canEditTree: Bool {
+        if Bdd.on { return true }
+        return !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
+    }
+
+    /// Whether this page's canvas may be edited (the web's `canEdit` from `GET /pages/:id`): the workspace role and the page's
+    /// notebook role, or a page share's own rights. Viewers get a read-only canvas (audit #2).
+    func canEdit(page id: String) -> Bool {
+        if preview { return true }
+        let shared = sharedPages.first { $0.id == id }
+        guard let meta = tree?.pages.first(where: { $0.id == id }) else {
+            // Not in the open tree: a page shared with you, else the open workspace decides.
+            if let shared { return shared.canEdit }
+            return workspace != nil && workspace?.role != "viewer"
+        }
+        let notebook = tree?.sections.first { $0.id == meta.sectionId }?.notebookId
+        let ws = notebook.flatMap { notebookWorkspace[$0] }.flatMap { w in workspaces.first { $0.id == w } } ?? workspace
+        let viaTree = ws != nil && ws?.role != "viewer" && role(notebook: notebook) != .view
+        return viaTree || (shared?.canEdit ?? false)
+    }
+
+    /// Whether this task can be ticked and edited: its own workspace's role and its notebook's grants (`Core.taskPermissions`,
+    /// `taskPerms`), whatever workspace is open; before those are read, its workspace's role (viewers can't).
+    func canEdit(task: CoreTask) -> Bool {
+        if preview { return true }
+        if let p = taskPerms[task.id] { return p.canEdit }
+        let ws = task.workspaceId.isEmpty ? workspace : workspaces.first(where: { $0.id == task.workspaceId })
+        return ws?.role != "viewer"
+    }
 }
 
 enum TreeKind: String, Equatable {
@@ -23,6 +52,8 @@ enum TreeOp: Equatable {
     case rename(TreeKind, String)
     case duplicate(TreeKind, String)
     case move(TreeKind, String)
+    /// A copy of a page in another section (the page menu's "Copy to").
+    case copyPage(String)
     case delete(TreeKind, String)
     case leaveShare(String)
 
@@ -35,6 +66,7 @@ enum TreeOp: Equatable {
         case .rename: return "Renaming"
         case .duplicate: return "Duplicating"
         case .move: return "Moving"
+        case .copyPage: return "Copying"
         case .leaveShare: return "Removing"
         case .delete(let kind, _): return kind == .page ? "Deleting pages" : kind == .section ? "Deleting sections" : "Deleting notebooks"
         }
@@ -146,8 +178,11 @@ extension Shell {
         dialog = TreeDialog(body: .prompt(title: title, label: "Name", placeholder: "", confirm: "Create"), op: op)
     }
 
-    func newNotebook(_ session: SessionModel) {
+    /// A new notebook in this workspace (the "New notebook" under its header; else the open workspace). It is private to
+    /// you; the Share dialog opens right after it is made.
+    func newNotebook(_ session: SessionModel, in workspace: String? = nil) {
         menu = nil
+        if let workspace { session.focusWorkspace(workspace) }
         let op = TreeOp.newNotebook(template: "blank")
         guard available(op, session) else { return }
         dialog = TreeDialog(body: .newNotebook, op: op)
@@ -177,6 +212,14 @@ extension Shell {
         let op = TreeOp.move(kind, id)
         guard available(op, session) else { return }
         dialog = TreeDialog(body: .move(kind, id), op: op)
+    }
+
+    /// The page menu's "Copy to…": the Move dialog's list of sections, making a copy of the page in the one picked.
+    func copyTo(_ id: String, _ session: SessionModel) {
+        menu = nil
+        let op = TreeOp.copyPage(id)
+        guard available(op, session) else { return }
+        dialog = TreeDialog(body: .move(.page, id), op: op)
     }
 
     /// Pages and sections go to the Trash with no question (and an Undo in the toast); a notebook asks first.
@@ -295,6 +338,10 @@ extension Shell {
 
     /// The one place the tree is changed: the core's calls, then the tree it stored.
     func run(_ op: TreeOp, _ session: SessionModel, name: String? = nil, to: String? = nil) {
+        if Bdd.on {
+            BddStore.shared.run(op, name: name, shell: self)
+            return
+        }
         guard !session.preview else {
             say("\(op.label) isn’t in the native preview yet.")
             return
@@ -319,14 +366,17 @@ extension Shell {
         case let .newPage(section):
             // A section (or a parent) can have a default template: the server remembers it on the page and this device fills the page
             // when it opens (TemplatesModel.consume). Offline, a blank page as before.
+            // Offline, or with tree changes still queued: a blank page made on the device (`queueCreatePage`), sent when it can be.
             session.changeTree({ core, _ -> (String, Bool) in
-                do {
-                    let c = try core.createPageFromTemplate(sectionId: section, title: nil, template: "default")
-                    return (c.id, c.pendingTemplate != nil)
-                } catch let e as CoreError {
-                    if case .Network = e { return (try core.createPage(sectionId: section, title: nil), false) }
-                    throw e
+                if SessionModel.canWriteDirect(core) {
+                    do {
+                        let c = try core.createPageFromTemplate(sectionId: section, title: nil, template: "default")
+                        return (c.id, c.pendingTemplate != nil)
+                    } catch let e as CoreError {
+                        guard case .Network = e else { throw e }
+                    }
                 }
+                return (try core.queueCreatePage(sectionId: section, title: ""), false)
             }) { result in
                 switch result {
                 case let .success((id, claim)):
@@ -341,7 +391,7 @@ extension Shell {
         case let .newSection(notebook, parent):
             guard !text.isEmpty else { return }
             session.changeTree({ core, _ in
-                try core.createSection(notebookId: notebook, name: text, parentId: parent, color: nil)
+                try core.queueCreateSection(notebookId: notebook, parentId: parent, name: text, color: "")
             }) { result in
                 switch result {
                 case let .success(id):
@@ -358,8 +408,19 @@ extension Shell {
             guard !text.isEmpty else { return }
             let t = NotebookTemplate.all.first { $0.id == (to ?? template) } ?? NotebookTemplate.all[0]
             session.changeTree({ core, ws -> [String] in
+                // Offline (or behind queued changes): the notebook alone, made on the device. Its "General" section comes from the
+                // server with the next sync, so the starting structure and the first page aren't made then.
+                if !SessionModel.canWriteDirect(core) {
+                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "private")]
+                }
                 // The server makes the notebook with one section ("General"); the starting structure is ours.
-                let nb = try core.createNotebook(workspaceId: ws, name: text, color: nil, visibility: nil)
+                let nb: NewNotebook
+                do {
+                    nb = try core.createNotebook(workspaceId: ws, name: text, color: nil, visibility: "private")
+                } catch let e as CoreError {
+                    guard case .Network = e else { throw e }
+                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "private")]
+                }
                 if t.id != "blank", let first = t.sections.first {
                     try core.renameSection(sectionId: nb.sectionId, name: first)
                     for extra in t.sections.dropFirst() {
@@ -373,8 +434,18 @@ extension Shell {
                 case let .success(ids):
                     self.notebookId = ids[0]
                     self.phoneNotebook = nil
-                    self.expanded.insert(ids[1])
-                    self.open(page: ids[2])
+                    if ids.count == 3 {
+                        self.expanded.insert(ids[1])
+                        self.open(page: ids[2])
+                        // New notebooks are private to their creator: who else gets it is chosen next.
+                        let made = ids[0]
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            if self.sheet == nil && self.dialog == nil { self.sheet = .shareNotebook(made) }
+                        }
+                    } else {
+                        self.route = .notes
+                        self.say("Notebook made on this device. Its sections arrive when it has synced.")
+                    }
                 case let .failure(e):
                     self.failed(e)
                 }
@@ -384,9 +455,9 @@ extension Shell {
             if text.isEmpty && kind != .page { return }
             session.changeTree({ core, _ -> Void in
                 switch kind {
-                case .page: try core.renamePage(pageId: id, title: text)
-                case .section: try core.renameSection(sectionId: id, name: text)
-                case .notebook: try core.renameNotebook(notebookId: id, name: text)
+                case .page: try core.queueRenamePage(pageId: id, title: text)
+                case .section: try core.queueRenameSection(sectionId: id, name: text)
+                case .notebook: try core.queueRenameNotebook(notebookId: id, name: text)
                 }
             }) { result in
                 if case let .failure(e) = result { self.failed(e) }
@@ -418,11 +489,11 @@ extension Shell {
             let parent = tree.sections.first { $0.id == destination }
             session.changeTree({ core, _ -> Void in
                 if kind == .page {
-                    _ = try core.movePage(pageId: id, sectionId: destination, index: nil)
+                    try core.queueMovePage(pageId: id, sectionId: destination, index: nil)
                 } else if let parent {
-                    _ = try core.moveSection(sectionId: id, notebookId: parent.notebookId, parentId: parent.id, index: nil)
+                    try core.queueMoveSection(sectionId: id, notebookId: parent.notebookId, parentId: parent.id, index: nil)
                 } else {
-                    _ = try core.moveSection(sectionId: id, notebookId: destination, parentId: nil, index: nil)
+                    try core.queueMoveSection(sectionId: id, notebookId: destination, parentId: nil, index: nil)
                 }
             }) { result in
                 switch result {
@@ -434,19 +505,54 @@ extension Shell {
                 }
             }
 
-        case let .delete(kind, id):
-            session.changeTree({ core, _ -> Trashed in
-                switch kind {
-                case .page: return try core.deletePage(pageId: id)
-                case .section: return try core.deleteSection(sectionId: id)
-                case .notebook: return try core.deleteNotebook(notebookId: id)
+        case let .copyPage(id):
+            guard let destination = to else { return }
+            session.changeTree({ core, _ -> String in
+                try core.copyPage(pageId: id, sectionId: destination, title: nil)
+            }) { result in
+                switch result {
+                case let .success(copy):
+                    session.scheduleTaskRefresh()
+                    self.expanded.insert(destination)
+                    self.say("Page copied")
+                    self.open(page: copy)
+                case let .failure(e):
+                    self.failed(e)
                 }
+            }
+
+        case let .delete(kind, id):
+            // Online with nothing queued: the server's delete (it answers how many tasks stay, and Undo restores from the Trash).
+            // Offline: `queueDelete*` (gone from the tree at once, moved to the Trash when sent; no Undo until then).
+            session.changeTree({ core, _ -> Trashed? in
+                if SessionModel.canWriteDirect(core) {
+                    do {
+                        switch kind {
+                        case .page: return try core.deletePage(pageId: id)
+                        case .section: return try core.deleteSection(sectionId: id)
+                        case .notebook: return try core.deleteNotebook(notebookId: id)
+                        }
+                    } catch let e as CoreError {
+                        guard case .Network = e else { throw e }
+                    }
+                }
+                switch kind {
+                case .page: try core.queueDeletePage(pageId: id)
+                case .section: try core.queueDeleteSection(sectionId: id)
+                case .notebook: try core.queueDeleteNotebook(notebookId: id)
+                }
+                return nil
             }) { result in
                 switch result {
                 case let .success(trashed):
                     self.settleRoute(openPage: openPage, session)
                     let noun = kind == .page ? "Page" : kind == .section ? "Section" : "Notebook"
                     var message = "\(noun) moved to Trash"
+                    guard let trashed else {
+                        self.say(session.isOffline ? message + " when you’re back online." : message)
+                        session.scheduleTaskRefresh()
+                        return
+                    }
                     if trashed.tasks > 0 {
                         message += ". \(trashed.tasks == 1 ? "Its task stays" : "Its \(trashed.tasks) tasks stay") in your task list."
                     }

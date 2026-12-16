@@ -7,13 +7,14 @@ mod support;
 
 use std::collections::BTreeMap;
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nv_sync::yrs::{Doc, ReadTxn, Text, Transact, WriteTxn, XmlFragment};
 use nv_sync::{
-    AuthError, Backoff, Listener, LiveDoc, Options, Outbox, RemoteHook, Session, Status, SyncDoc,
+    AuthError, Backoff, Hold, Listener, LiveDoc, Options, Outbox, RemoteHook, Session, Status,
+    SyncDoc, HELD_REASON,
 };
 use support::{read_text, type_text, wait_for, TestServer};
 
@@ -463,6 +464,71 @@ fn a_4403_stops_for_good() {
         matches!(ev.last(), Some(Status::Closed { code: 4403, .. })),
         "closing after the end says nothing more"
     );
+}
+
+#[test]
+fn a_held_live_doc_keeps_edits_and_connects_only_once_released() {
+    let server = TestServer::start(&["good"]);
+    let ev = Arc::new(Events::default());
+    let outbox = Arc::new(MemOutbox::default());
+    let held = Arc::new(AtomicBool::new(true));
+    let h = held.clone();
+    let hold: Arc<dyn Hold> = Arc::new(move || h.load(Ordering::SeqCst));
+    let live = LiveDoc::start_held(
+        &server.url,
+        Doc::new(),
+        Tokens::new(&["good"]),
+        ev.clone(),
+        Options {
+            outbox: Some(outbox.clone()),
+            ..fast(20, 40)
+        },
+        hold,
+    )
+    .unwrap();
+    wait_for("the wait", || !ev.reconnects().is_empty());
+    assert!(matches!(
+        ev.last(),
+        Some(Status::Reconnecting { code: None, ref reason, .. }) if reason == HELD_REASON
+    ));
+    type_text(live.doc(), "box:held", "kept while held");
+    wait_for("the edit to be kept", || outbox.len() == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(server.connections(), 0);
+    assert_eq!(ev.reconnects().len(), 1, "said once");
+    assert_eq!(ev.count(|s| matches!(s, Status::Connecting { .. })), 0);
+
+    held.store(false, Ordering::SeqCst);
+    wait_for("the server to get it", || {
+        server.text("box:held") == "kept while held"
+    });
+    wait_for("the receipt", || outbox.len() == 0);
+}
+
+#[test]
+fn close_returns_promptly_while_held() {
+    let server = TestServer::start(&["good"]);
+    let ev = Arc::new(Events::default());
+    let hold: Arc<dyn Hold> = Arc::new(|| true);
+    let mut live = LiveDoc::start_held(
+        &server.url,
+        Doc::new(),
+        Tokens::new(&["good"]),
+        ev.clone(),
+        fast(20, 20),
+        hold,
+    )
+    .unwrap();
+    wait_for("the wait", || !ev.reconnects().is_empty());
+    let t = Instant::now();
+    live.close();
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(matches!(ev.last(), Some(Status::Closed { code: 1000, .. })));
+    assert_eq!(server.connections(), 0);
 }
 
 #[test]

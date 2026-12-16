@@ -76,6 +76,43 @@ class PageLayoutTest {
         assertTrue(PageLayout.withDefault(emptyList(), listOf(BoxContent(null, emptyList()))).isEmpty())
     }
 
+    // A connector page: a column of wide boxes, each under the one above with a gap.
+    private val column = listOf(
+        box("one", 0.0, 0.0, 686.0, 1.0, wide = true), box("two", 0.0, 120.0, 686.0, 2.0, wide = true),
+        box("side", 800.0, 120.0, 200.0, 3.0), box("three", 0.0, 240.0, 686.0, 4.0, wide = true),
+    )
+
+    @Test
+    fun wideWindowsMoveNothing() {
+        assertTrue(PageLayout.squeezed(column, 900f).isEmpty())
+        val placed = PageLayout.place(column, 900f)
+        assertEquals(placed, PageLayout.pushDown(placed, placed.associate { it.id to 300f }, emptySet()))
+    }
+
+    @Test
+    fun aSqueezedWideBoxPushesTheBoxesBelowIt() {
+        assertEquals(setOf("one", "two", "three"), PageLayout.squeezed(column, 500f))
+        val placed = PageLayout.place(column, 500f)
+        val heights = mapOf("one" to 200f, "two" to 150f, "side" to 50f, "three" to 80f)
+        val ys = PageLayout.pushDown(placed, heights, PageLayout.squeezed(column, 500f)).associate { it.id to it.y }
+        val oy = PageLayout.ORIGIN_Y
+        assertEquals(oy, ys.getValue("one"), 0.001f)
+        assertEquals(oy + 200f + PageLayout.PUSH_GAP, ys.getValue("two"), 0.001f)
+        // A pushed box pushes the next one.
+        assertEquals(oy + 200f + 16f + 150f + 16f, ys.getValue("three"), 0.001f)
+        // Not in the same columns (wide boxes are 420 wide at 500): stays.
+        assertEquals(oy + 120f, ys.getValue("side"), 0.001f)
+        // The input (z order) order is kept.
+        assertEquals(placed.map { it.id }, PageLayout.pushDown(placed, heights, setOf("one")).map { it.id })
+    }
+
+    @Test
+    fun aSqueezedBoxThatStillFitsMovesNothing() {
+        val placed = PageLayout.place(column, 500f)
+        val heights = mapOf("one" to 100f, "two" to 100f, "side" to 50f, "three" to 80f)
+        assertEquals(placed, PageLayout.pushDown(placed, heights, setOf("one", "two", "three")))
+    }
+
     @Test
     fun theFirstOfSeveralStackedBoxesHasMoreRoom() {
         assertEquals(0f, PageLayout.phoneTopGap(1), 0f)

@@ -96,6 +96,7 @@ struct DialogCard<Inner: View, Foot: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: close) { Icon("x", 16, p.textMuted.color).frame(width: 28, height: 28) }
                     .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                    .help(L10n.commonClose).accessibilityLabel(L10n.commonClose)
             }
             .padding(.top, 16).padding(.trailing, 16).padding(.leading, 20)
             if let description {
@@ -139,6 +140,7 @@ struct DialogLayer: View {
                     .padding(.top, height * 0.12)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         } else if let sheet = shell.sheet {
             let p = theme.chrome
             let bottomSheet: Bool = { if case .quickAdd = sheet { return phone }; return false }()
@@ -148,6 +150,7 @@ struct DialogLayer: View {
                     .padding(.top, bottomSheet ? 0 : height * (phone ? 0.06 : 0.12))
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 
@@ -158,6 +161,7 @@ struct DialogLayer: View {
         switch sheet {
         case let .sharePage(id): PageShareCard(pageId: id, width: w, listHeight: h * 0.5)
         case let .shareNotebook(id): NotebookShareCard(notebookId: id, width: w, listHeight: h * 0.5)
+        case let .moveNotebookWorkspace(id): MoveNotebookWorkspaceCard(notebookId: id, width: min(400, width - 32), listHeight: height * 0.5)
         case let .history(id): VersionHistoryCard(pageId: id, width: min(560, width - 32), listHeight: h * 0.3, previewHeight: h * 0.35)
         case .trash: TrashCard(width: w, listHeight: h * 0.6)
         case .lockReset: LockResetCard(width: min(400, width - 32))
@@ -176,6 +180,8 @@ struct DialogLayer: View {
         case let .printChoice(kind, id): PrintChoiceCard(kind: kind, id: id, width: min(400, width - 32))
         case .printSelection: PrintSelectionCard(width: min(400, width - 32))
         case .feedback: FeedbackCard(width: min(520, width - 32))
+        case .welcome: WelcomeCard(width: min(440, width - 32))
+        case .shortcuts: ShortcutsCard(width: min(560, width - 32), listHeight: height * (phone ? 0.6 : 0.62))
         case .deleteAccount: DeleteAccountCard(width: min(480, width - 32), maxBodyHeight: height * (phone ? 0.3 : 0.34))
         }
     }
@@ -235,8 +241,11 @@ struct ConfirmCard: View {
         DialogCard(title: title, description: message, width: width, close: { shell.dialog = nil }, hasBody: false) {
             EmptyView()
         } foot: {
+            // Return confirms and Esc cancels (dialogs.tsx gives the confirm button focus).
             DialogButton(title: "Cancel") { shell.dialog = nil }
+                .keyboardShortcut(.cancelAction)
             DialogButton(title: confirm, style: .danger) { shell.submit(dialog, session) }
+                .keyboardShortcut(.defaultAction)
         }
     }
 }
@@ -271,7 +280,8 @@ struct MoveCard: View {
         let current: String? = kind == .page
             ? tree.pages.first { $0.id == id }?.sectionId
             : tree.sections.first { $0.id == id }.map { $0.parentId ?? $0.notebookId }
-        DialogCard(title: kind == .page ? "Move page to…" : "Move section to…", width: width, close: { shell.dialog = nil }, hasFoot: false) {
+        let copying: Bool = { if case .copyPage = dialog.op { return true } else { return false } }()
+        DialogCard(title: copying ? L10n.pageMenuCopyPageTo : kind == .page ? "Move page to…" : "Move section to…", width: width, close: { shell.dialog = nil }, hasFoot: false) {
             VStack(alignment: .leading, spacing: 12) {
                 DialogField(label: nil, placeholder: "Filter…", text: $query, icon: "search", focused: $focused)
                 ScrollView {
@@ -304,12 +314,23 @@ struct MoveCard: View {
                         }
                     }
                 }
-                .frame(maxHeight: listHeight)
+                // As tall as its rows (34 + 1 each, about 29 per notebook heading), up to listHeight: a ScrollView alone takes
+                // all the height it is offered, which left a big empty area under a short list (Mac audit 89).
+                .frame(height: min(listHeight, contentHeight(tree, index, needle)))
             }
         } foot: {
             EmptyView()
         }
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }
+    }
+
+    private func contentHeight(_ tree: Tree, _ index: TreeIndex, _ needle: String) -> CGFloat {
+        var h: CGFloat = 0
+        for nb in index.notebooks {
+            let n = options(nb, tree, index, needle).count
+            if n > 0 { h += 29 + CGFloat(n) * 35 }
+        }
+        return max(h, 40)
     }
 
     private func options(_ nb: Notebook, _ tree: Tree, _ index: TreeIndex, _ needle: String) -> [Option] {
@@ -408,7 +429,14 @@ struct OfflineBanner: View {
     let theme = Theme.shared
 
     /// CI's `offline-banner` look state is offline from the start, with no wait.
-    private var offline: Bool { LookData.state == "offline-banner" || !session.online }
+    private var offline: Bool { LookData.state == "offline-banner" || session.isOffline }
+
+    /// The web's words, then (native, M7) how many changes made here are waiting to be sent.
+    private var words: String {
+        let n = session.pendingCount
+        let base = "Offline. Changes sync when you reconnect."
+        return n == 0 ? base : base + " \(n) waiting."
+    }
 
     var body: some View {
         let p = theme.chrome
@@ -417,7 +445,7 @@ struct OfflineBanner: View {
             if offline && (late || LookData.state == "offline-banner") && !dismissed {
                 HStack(spacing: 8) {
                     Circle().fill(p.warn.color).frame(width: 7, height: 7)
-                    Text("Offline. Changes sync when you reconnect.").font(.web(11.5)).foregroundStyle(p.textMuted.color).lineLimit(1)
+                    Text(words).font(.web(11.5)).foregroundStyle(p.textMuted.color).lineLimit(1)
                     Button { dismissed = true } label: {
                         Icon("x", 12, p.textMuted.color).frame(width: 20, height: 20)
                     }
@@ -428,6 +456,7 @@ struct OfflineBanner: View {
                 .background(p.bgElevated.color, in: Capsule())
                 .overlay(Capsule().stroke(p.border.color, lineWidth: 1))
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                .coversCanvas()
                 .padding(.bottom, phone ? 72 : 12)
                 .transition(.opacity)
             }

@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Notivelo.Windows.Data;
 using Notivelo.Windows.Icons;
 using Notivelo.Windows.Text;
 using Windows.ApplicationModel.DataTransfer;
@@ -61,6 +62,9 @@ internal sealed partial class BoxTextView
     /// <summary>Escape left a box: the page selects the box as a whole (OneNote: Esc inside a box selects it).</summary>
     public static event Action<BoxTextView>? Escaped;
 
+    /// <summary>Tab (or Shift+Tab, true) the engine didn't use: the page moves the keyboard to the next (previous) box; false when there is none.</summary>
+    public static Func<BoxTextView, bool, bool>? TabOut { get; set; }
+
     /// <summary>Set once by the main window: the screen position of the client area is taken from it for the IME's candidate window.</summary>
     public static IntPtr WindowHandle { get; set; }
 
@@ -74,7 +78,7 @@ internal sealed partial class BoxTextView
     public N.ViewActive? Active => _r?.Active;
 
     /// <summary>A page in the Trash: the box draws its text but takes no keyboard, pointer or paste (the page's task rows over it still work).</summary>
-    public bool ReadOnly { get; init; }
+    public bool ReadOnly { get; set; }
 
     private bool Interactive => !_disposed && _r is not null && !ReadOnly;
 
@@ -86,7 +90,11 @@ internal sealed partial class BoxTextView
         AllowFocusOnInteraction = true;
         _root.Background = new SolidColorBrush(Colors.Transparent);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.IBeam);
-        GotFocus += (_, _) => OnGotFocus();
+        // GotFocus is routed: the task title field inside the box (a title edited in place) taking the keyboard bubbles its GotFocus up
+        // here, and the box then took the text services back from the field (its caret drawn on its first line), so the typed title
+        // never reached the field (BDD scenario "One click on a task's text puts the caret there", run 49132335762). The title field's
+        // focus is its own.
+        GotFocus += (_, e) => { if (_titleBox is null || !ReferenceEquals(e.OriginalSource, _titleBox)) OnGotFocus(); };
         LostFocus += (_, _) => OnLostFocus();
         _root.PointerPressed += OnPointerPressed;
         _root.PointerMoved += OnPointerMoved;
@@ -123,6 +131,7 @@ internal sealed partial class BoxTextView
         try { _ctx?.NotifyFocusEnter(); } catch (Exception e) { Log("focus enter", e); }
         ResetBlink();
         UpdateMenu();
+        UpdateFloatingBar();   // the focus can land after the click's release (UI automation): a selected picture's image bar shows now
         _canvas.Invalidate();
         FocusedStateChanged?.Invoke();
     }
@@ -305,7 +314,7 @@ internal sealed partial class BoxTextView
     {
         _textUpdates++;
         Trace("TextUpdating \"" + a.Text + "\" interactive=" + Interactive);
-        if (!Interactive) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
+        if (!Interactive || TaskLinesLocked()) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
         _inPlatformCall = true;
         try
         {
@@ -528,11 +537,21 @@ internal sealed partial class BoxTextView
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!Interactive) return;
+        // a press starts afresh (kept to the release, not to the capture's loss, which may come first)
+        _linkPress = null; _titlePressing = false;
+        if (!Interactive) { ReadOnlyPress(e); return; }
         var pt = e.GetCurrentPoint(_root);
         var right = pt.Properties.IsRightButtonPressed;
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
-        var wasFocused = _focused;
+        // a plain click well right of a picture starts a new box there, not the caret after it (BoxTextView.Beside.cs)
+        if (!right && BesidePictureAt(pt)) { e.Handled = true; return; }
+        // selection mode: a press on a task line is the line's pick (its row takes it); it never puts a caret or a selection there
+        if (Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && _r is not null && (TaskLineAtPoint(pt.Position) || TaskLineAtOffset(HitOffset(pt.Position)))) { e.Handled = !right; return; }
+        // a checklist item's box ticks before the box takes the keyboard: focusing the box made the page's scroll viewer bring it into
+        // view, which scrolled the page on a tick (Devon, 1.99.615); the caret stays where it was
+        if (!right && _r is not null && CheckboxAt(pt.Position) is >= 0 and var tick) { ToggleChecked(tick); e.Handled = true; return; }
+        // a plain press on a task line's text side opens its title with the caret there, before the box takes the keyboard (the field takes it)
+        if (!right && TitlePressAt(e, pt.Position)) return;
         Focus(FocusState.Pointer);
         try
         {
@@ -550,6 +569,8 @@ internal sealed partial class BoxTextView
             _unit = 0;
             if (!right && CodeLanguageAt(pt.Position) is { } cl) { ShowCodeLanguageMenu(cl); e.Handled = true; return; }
             if (!right && CodeCopyAt(pt.Position) is { } cc) { CopyCode(cc); e.Handled = true; return; }  if (!right && ToggleArrowAt(pt.Position) is >= 0 and var tg) { FlipToggle(tg); e.Handled = true; return; }
+            // a checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does; the caret stays
+            if (!right && CheckboxAt(pt.Position) is >= 0 and var cb) { ToggleChecked(cb); e.Handled = true; return; }
             if (!right && BeginColResize(pt.Position, e)) { e.Handled = true; return; }
             if (!right && BeginResize(pt.Position, e)) { e.Handled = true; return; }
             var media = MediaAt(pt.Position);
@@ -565,13 +586,28 @@ internal sealed partial class BoxTextView
                 e.Handled = true;
                 return;
             }
-            // a page link opens its page; a link opens with Ctrl, or when the box was not being edited
-            if (TryOpenAt(pt.Position, off, Down(VirtualKey.Control), wasFocused)) { e.Handled = true; return; }
+            // a page or task link opens on the press; a link opens with Ctrl+click at once, and with a plain click on the release when the pointer
+            // didn't drag (Devon: a click in a box being edited only put the caret in the link), so a drag from a link still selects
+            if (TryOpenAt(pt.Position, off)) { e.Handled = true; return; }
+            if (!Down(VirtualKey.Menu) && LinkUnder(pt.Position) is { } link)
+            {
+                if (Down(VirtualKey.Control) && !shift) { OpenAddress(link.Href); e.Handled = true; return; }
+                if (!shift && _clicks == 1) _linkPress = (link.Href, pt.Position);
+            }
             // Ctrl keeps the earlier selection as a pick; a plain click drops every pick of the page (Alt and Shift leave them alone)
             var pickGesture = Down(VirtualKey.Control) && !Down(VirtualKey.Menu) && !shift;
             if (!pickGesture && !shift && !Down(VirtualKey.Menu)) { _ctrlToggle = false; Notivelo.Windows.Views.PageView.Current?.ClearAllPicks(false); }
             var line = media is { Line: >= 0 } hit ? _r.View.Lines[hit.Line] : _r.View.Lines.Length > 0 ? _r.View.Lines[Math.Max(0, RunMap.LineAt(_r.View.Lines, off))] : null;
-            if (line is not null && !line.IsText)
+            if (line is not null && !line.IsText && line.Kind == "image" && media is null && !pickGesture && !shift && _clicks == 1)
+            {
+                // right of a picture (not on it): the caret goes beside it, between blocks (typing makes a line after it, Enter a line below:
+                // the core's gap caret), not on the picture, which typing would replace (Devon, 1.99.615)
+                var end = line.Offset + line.Len;
+                var pos = _session.ViewOffsetToPos(end);
+                _session.SetSelection(pos, pos);
+                _anchor = (int)end;
+            }
+            else if (line is not null && !line.IsText)
             {
                 // a double-click on a picture or file card opens it (downloaded to a temp folder); a click on the card's download icon saves it
                 var openIt = _clicks >= 2 && media is { Line: >= 0 };
@@ -603,6 +639,7 @@ internal sealed partial class BoxTextView
             }
             _stickyX = -1;
             _dragging = true;
+            ArmPictureDrag(media, pt.Position, e.GetCurrentPoint(null).Position);   // images phase B: moved past 4 px, the picture is dragged (BoxTextView.PictureDrag.cs)
             _root.CapturePointer(e.Pointer);
             e.Handled = true;
             Render();
@@ -613,8 +650,9 @@ internal sealed partial class BoxTextView
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { MoveResize(e.GetCurrentPoint(_root).Position); return; }
+        if (PictureDragMoved(e)) return;
         if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
-        if (!_dragging && Interactive && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
+        if (!_dragging && !_disposed && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
         if (!_dragging || !Interactive) return;
         try
         {
@@ -648,11 +686,30 @@ internal sealed partial class BoxTextView
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        // a press that opened a task title: its release stops here, so nothing takes the keyboard back from the title field
+        if (_titlePressing) { _titlePressing = false; _root.ReleasePointerCapture(e.Pointer); e.Handled = true; return; }
         if (_rz is not null) { EndResize(e); return; }
+        if (PictureDragReleased(e)) return;
         if (_colDrag is not null) { EndColResize(e); return; }
-        if (!_dragging) return;
+        // a press on a link opens it when the release is where the press was
+        var link = TakeLinkPress(e);
+        if (!_dragging)
+        {
+            // a read-only box's press on a link
+            if (link is { } ro) { _root.ReleasePointerCapture(e.Pointer); e.Handled = true; OpenAddress(ro); }
+            return;
+        }
         _dragging = false;
         _root.ReleasePointerCapture(e.Pointer);
+        e.Handled = true;   // the box took the press; its release goes no further (the window's scroll viewer took the keyboard on it in CI)
+        if (link is { } href)
+        {
+            // a click on a link opens it; a jitter that selected a character leaves the caret where it was pressed
+            try { if (_r is { } r && r.View.Selection.Anchor != r.View.Selection.Head) { _session.SetViewSelection((uint)_anchor, (uint)_anchor); Render(); } }
+            catch (Exception ex) { Log("link click", ex); }
+            OpenAddress(href);
+            return;
+        }
         UpdateFloatingBar();   // a drag-selection is done: the bar may show now
     }
 
@@ -706,12 +763,17 @@ internal sealed partial class BoxTextView
         if (_pendingChars.Length == 0) _textUpdatesAtKey = _textUpdates;
         if (e.Key == VirtualKey.Space && Down(VirtualKey.Control) && Down(VirtualKey.Shift) && !Down(VirtualKey.Menu)) { PickCaretLine(); return true; }   // pick or unpick the caret's line
         if (name is null) return false;
+        if (PictureKey(name)) return true;   // images phase B: Esc mid-drag, Escape and Delete on a selected picture
         var ctrl = Down(VirtualKey.Control);
         var alt = Down(VirtualKey.Menu);
         var shift = Down(VirtualKey.Shift);
         var altGr = ctrl && alt && Down((VirtualKey)165);   // right Alt (AltGr) with Ctrl
         if (altGr) { ctrl = false; alt = false; }
         if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
+        // selection mode with the caret or selection on a task line: editing is suspended there; only moving, Esc and copy go on
+        if (TaskLinesLocked() && !(name is "Escape" or "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End" or "PageUp" or "PageDown" || ctrl && name is "c" or "a")) return true;
+        if (name == "Escape" && !ctrl && !alt && _r.Suggestion is null) TaskEscape();   // a pending task cut is off (the key goes on)
+        if (name == "a" && ctrl && shift && !alt && SelectAllTaskLines()) return true;   // Ctrl+Shift+A: every task line on the page (the Task menu's Select all)
 
         if (ctrl && !alt)
         {
@@ -728,12 +790,14 @@ internal sealed partial class BoxTextView
         }
         if (name == "Enter" && !ctrl && !alt && !shift && _r!.Suggestion is null && SelectedMedia() is { Line: >= 0 } sm) { _ = OpenMediaAsync(sm.Line); return true; }
         var menuOpen = _r!.Suggestion is not null;
-        // /image and /file: the engine removes the typed text and answers "no node"; the picker opens instead
-        if (name is "Enter" or "Tab" && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
+        // /image, /file and /link: the engine removes the typed text and answers "no node"; the picker or the link editor opens instead (Mac audit #23)
+        if ((name == "Enter" || (name == "Tab" && !shift)) && !ctrl && !alt && HighlightedSlashId() is { } slashId && IsViewSlash(slashId))
         {
-            PickSlashMedia(slashId);
+            PickViewSlash(slashId);
             return true;
         }
+        // Ctrl+Backspace and Ctrl+Delete delete a word: the engine has no word keys, so the word is selected first, then deleted (Mac audit #24)
+        if (name is "Backspace" or "Delete" && ctrl && !alt && !shift && !menuOpen && WordDelete(name == "Delete")) return true;
         // the [[ and @ menus are the app's: it keeps the highlight and picks
         if (menuOpen && _r.Suggestion!.Trigger != N.SuggestionTrigger.Slash && !ctrl && !alt)
         {
@@ -742,7 +806,8 @@ internal sealed partial class BoxTextView
             {
                 case "ArrowDown": _appHi = (_appHi + 1) % count; UpdateMenu(true); return true;
                 case "ArrowUp": _appHi = (_appHi + count - 1) % count; UpdateMenu(true); return true;
-                case "Enter" or "Tab": if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
+                // Tab picks like Enter (never indents); Shift+Tab goes on to the engine, which leaves the line alone while a menu is open
+                case "Enter" or "Tab" when name == "Enter" || !shift: if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
             }
         }
         var chord = InputMap.ChordOf(name, ctrl, alt, shift, altGr, menuOpen);
@@ -753,7 +818,9 @@ internal sealed partial class BoxTextView
             if (done) { _stickyX = -1; return true; }
             if (name == "Escape") { Unfocus(); Escaped?.Invoke(this); return true; }
             if (name is "Enter" or "Backspace" or "Delete") return true;
-            return false;        // Tab: on to the next control
+            // Tab or Shift+Tab the engine didn't use: the next (previous) box in reading order takes the keyboard (Mac audit #25); past the last box, on to the next control
+            if (name == "Tab" && !ctrl && !alt && !menuOpen && TabOut is { } tabOut && tabOut(this, shift)) return true;
+            return false;
         }
         if (name is "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End" or "PageUp" or "PageDown")
         {
@@ -830,6 +897,7 @@ internal sealed partial class BoxTextView
     {
         Trace("CharacterReceived " + (int)e.Character + " ctx=" + (_ctx is not null) + " focused=" + _focused);
         if (!Interactive || !_focused) return;
+        if (TaskLinesLocked()) return;   // selection mode: nothing is typed into a task line
         var c = e.Character;
         if (char.IsControl(c)) return;
         if (c == ' ' && Down(VirtualKey.Control) && Down(VirtualKey.Shift)) return;   // Ctrl+Shift+Space picks a line, it types nothing
@@ -905,6 +973,8 @@ internal sealed partial class BoxTextView
         {
             if (_r!.View.Marked is not null) { _session.FinishComposition(); Render(); }
             if (Notivelo.Windows.Views.PageView.Current is { } pv && pv.PicksOnPage()) { PickClipboard(pv.PickViews(this), cut); return; }
+            if (ClipTaskLines(cut)) { Render(); return; }   // task lines: the task clipboard (task model)
+            if (NoteTasks.Cut.Count > 0) TaskClipboard.CancelCut(_source);   // another copy ends a pending cut
             var d = cut ? _session.Cut() : _session.Copy();
             WriteClipboard(d.Text, d.Html, cut);
             Render();
@@ -939,10 +1009,15 @@ internal sealed partial class BoxTextView
         if (!Interactive) return;
         try
         {
+            if (!plain && await PasteTaskClipAsync()) return;   // a task clipboard: move, copy or link the tasks here (task model)
             var v = Clipboard.GetContent();
-            if (await PasteMediaAsync(v)) return;
             string html = "", text = "";
             if (!plain && v.Contains(StandardDataFormats.Html)) html = CfHtml.Fragment(await v.GetHtmlFormatAsync());
+            var rtf = v.Contains(StandardDataFormats.Rtf);
+            // files, or a picture with no text of its own beside it (a browser's Copy image), go in as uploads (Mac audit #62)
+            if (await PasteMediaAsync(v, PasteRules.PastePicture(v.Contains(StandardDataFormats.Bitmap), rtf, html))) return;
+            // rich text that comes only as RTF (WordPad, Outlook): as HTML, so bold, italic and paragraphs come along
+            if (!plain && html.Length == 0 && rtf) html = PasteRules.RtfToHtml(await v.GetRtfAsync());
             if (v.Contains(StandardDataFormats.Text)) text = await v.GetTextAsync();
             if (!Interactive) return;
             if (html.Length == 0 && text.Length == 0) return;
@@ -956,6 +1031,8 @@ internal sealed partial class BoxTextView
     private void ShowContextMenu(Point at, int mediaLine = -1)
     {
         var f = new MenuFlyout();
+        AddSpellItems(f, at);
+        AddLinkItems(f, at);
         var has = _r is { } r && r.View.Selection.Anchor != r.View.Selection.Head;
         MenuFlyoutItem Item(string label, Action act, bool enabled, string keys)
         {
@@ -967,6 +1044,12 @@ internal sealed partial class BoxTextView
         {
             f.Items.Add(Item("Open", () => _ = OpenMediaAsync(mediaLine), true, "Enter"));
             f.Items.Add(Item("Save as…", () => _ = SaveMediaAsync(mediaLine), true, ""));
+            if (Editable && _r is { } ir && mediaLine < ir.View.Lines.Length && ir.View.Lines[mediaLine].Kind == "image")
+            {
+                var alt = Item(L10n.ImageAltMenu, () => EditImageAlt(mediaLine), true, "");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(alt, "ctx-image-alt");
+                f.Items.Add(alt);
+            }
             f.Items.Add(new MenuFlyoutSeparator());
         }
         has |= Notivelo.Windows.Views.PageView.Current?.PicksOnPage() == true;
@@ -1047,7 +1130,7 @@ internal sealed partial class BoxTextView
             row.PointerPressed += (_, e) =>
             {
                 e.Handled = true;
-                if (s.Trigger == N.SuggestionTrigger.Slash) { if (itemId is "Image" or "File") PickSlashMedia(itemId); else RunCommand("pickSlash", JsonSerializer.Serialize(new { title = itemId })); }
+                if (s.Trigger == N.SuggestionTrigger.Slash) { if (IsViewSlash(itemId)) PickViewSlash(itemId); else RunCommand("pickSlash", JsonSerializer.Serialize(new { title = itemId })); }
                 else PickApp(idx);
                 Focus(FocusState.Programmatic);
             };
@@ -1124,10 +1207,33 @@ internal sealed partial class BoxTextView
         return s.Items[Math.Min((int)(s.Highlighted ?? 0), s.Items.Length - 1)].Id;
     }
 
-    private void PickSlashMedia(string title)
+    /// <summary>The slash rows the view finishes: Image and File attachment open the file dialog, Link the link editor (the web's pickImage, pickFile, editLink).</summary>
+    private static bool IsViewSlash(string id) => id is "Image" or "File attachment" or "Link";
+
+    private void PickViewSlash(string title)
     {
         RunCommand("pickSlash", JsonSerializer.Serialize(new { title }));
-        _ = PickMediaAsync(title == "Image");
+        if (title == "Link") ShowLinkEditor();
+        else _ = PickMediaAsync(title == "Image");
+    }
+
+    /// <summary>Ctrl+Backspace (or Ctrl+Delete, <paramref name="forward"/>): with no selection the word before (after) the caret is selected, then Backspace
+    /// deletes the selection through the engine. False when there is nothing to delete.</summary>
+    private bool WordDelete(bool forward)
+    {
+        if (_r is not { } r) return false;
+        var sel = r.View.Selection;
+        if (sel.Anchor == sel.Head)
+        {
+            var head = (int)sel.Head;
+            var to = forward ? InputMap.WordRight(r.View.Text, head) : InputMap.WordLeft(r.View.Text, head);
+            if (to == head) return true;
+            _session.SetViewSelection((uint)head, (uint)to);
+        }
+        _session.Key("Backspace");
+        _stickyX = -1;
+        Render();
+        return true;
     }
 
     /// <summary>The id of the [[ menu's "Create “title”" row (never a page id).</summary>

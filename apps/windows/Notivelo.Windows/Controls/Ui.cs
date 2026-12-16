@@ -83,7 +83,8 @@ internal static class Ui
             Width = width, Height = height, CornerRadius = new CornerRadius(radius),
             Content = new Icon(kind, iconSize),
         };
-        if (tip is not null) ToolTipService.SetToolTip(b, tip);
+        // the tooltip is also the button's accessible name (an icon has no words; the × of a dialog reads "Close"); a caller may name it more precisely after
+        if (tip is not null) { ToolTipService.SetToolTip(b, tip); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip); }
         return b;
     }
 }
@@ -116,4 +117,20 @@ internal abstract class ThemedControl : UserControl
         if (!IsLoaded) return;
         Content = Build();
     }
+}
+
+/// <summary>A grid with its own pointer shape (UIElement.ProtectedCursor is only settable from a subclass): the task rows use the hand while tasks are being
+/// selected (a press anywhere on the row picks it) and the move grip uses the four-way arrow.</summary>
+internal sealed class CursorGrid : Grid
+{
+    public InputSystemCursorShape? Shape
+    {
+        set { try { ProtectedCursor = value is { } s ? InputSystemCursor.Create(s) : null; } catch (Exception) { } }
+    }
+
+    /// <summary>A cursor that isn't a system shape (the move grip's open and closed hand, <see cref="GrabCursors"/>).</summary>
+    public InputCursor? Cursor { set { try { ProtectedCursor = value; } catch (Exception) { } } }
+
+    /// <summary>The XamlRoot's rasterization scale (1 before the grid is shown).</summary>
+    public double Scale => XamlRoot?.RasterizationScale ?? 1;
 }

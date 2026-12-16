@@ -1,5 +1,6 @@
 import NotiveloCore
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// A position in a box's view text: a UTF-16 offset (EDITOR.md 10.1).
 final class BoxTextPosition: UITextPosition {
@@ -54,6 +55,10 @@ final class BoxTextView: UIView, UITextInput {
     var tasks: [String: TaskLine] = [:]
     var pageTitles: [String: String] = [:]
     var decor: [String: TaskDecor] = [:]
+    /// The page has rule lines or a grid on: the text is set on their 28 pt unit (`BoxTextRenderer.ruled`).
+    var ruled = false {
+        didSet { if ruled != oldValue { rerender() } }
+    }
     /// The page's palette (Hybrid: the light one); text, markers and chrome use it.
     var palette: Palette = .light {
         didSet { tintColor = palette.text }
@@ -71,10 +76,16 @@ final class BoxTextView: UIView, UITextInput {
     }
     private let moveBar = CALayer()
     private let widthHandle = CALayer()
+    /// The bottom-right corner grip (resizes the width too: a text box's height follows its text).
+    private let cornerGrip = CAShapeLayer()
     /// Cmd+K was pressed (the canvas shows the link editor).
     var onLinkKey: (() -> Void)?
     /// The height changed (the box grows with its text).
     var onHeightChange: ((BoxTextView) -> Void)?
+    /// Escape (a hardware keyboard) with no menu open: the canvas selects the box.
+    var onEscape: ((BoxTextView) -> Void)?
+    /// The canvas's actions for the selected picture's edit menu ("Float on Page", "Put Back in Text"; images phase B).
+    var onPictureMenu: ((BoxTextView, BoxMedia) -> [UIMenuElement])?
     /// The caret moved or the text changed while editing (the canvas keeps the caret in view).
     var onCaretChange: ((BoxTextView) -> Void)?
     private(set) var contentHeight: CGFloat = 28
@@ -97,13 +108,20 @@ final class BoxTextView: UIView, UITextInput {
     private var marked: (lo: Int, hi: Int)?
     private var suggestion: EditorSuggestion?
     private var interaction: UITextInteraction?
+    /// UIKit is setting the selection (`selectedTextRange`): see `selectByPlatform`.
+    private var platformSelecting = false
     /// The keyboard's undo (shake, three-finger swipe, the shortcut bar) is the page's one undo (`PageUndoManager`).
     private let pageUndoManager = PageUndoManager()
     /// Presses this view handled itself (their ends don't go to super either).
     private var handledPresses = Set<UIPress>()
 
     weak var inputDelegate: UITextInputDelegate?
-    lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    lazy var tokenizer: UITextInputTokenizer = {
+        guard BoxTextView.traceOn else { return UITextInputStringTokenizer(textInput: self) }
+        let t = TracingTokenizer(textInput: self)
+        t.log = { [weak self] in self?.trace($0) }
+        return t
+    }()
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     init(boxId: String) {
@@ -113,6 +131,11 @@ final class BoxTextView: UIView, UITextInput {
         isOpaque = false
         contentMode = .redraw
         accessibilityIdentifier = "box:\(boxId)"
+        // iPad pointer: a task's circle (and, while selecting, a whole task line) is a button: the pointer takes its shape.
+        addInteraction(UIPointerInteraction(delegate: self))
+        // A box is one element for VoiceOver (and UI tests: TemplateOverlayTests taps it): "Text box", its text as the value.
+        isAccessibilityElement = true
+        accessibilityLabel = "Text box"
         container.lineFragmentPadding = 0
         layoutManager.textContainer = container
         contentStorage.addTextLayoutManager(layoutManager)
@@ -120,11 +143,16 @@ final class BoxTextView: UIView, UITextInput {
         tintColor = palette.text
         moveBar.cornerRadius = 6
         moveBar.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        widthHandle.cornerRadius = 2
+        widthHandle.cornerRadius = 2.5
         moveBar.isHidden = true
         widthHandle.isHidden = true
+        cornerGrip.isHidden = true
+        cornerGrip.fillColor = nil
+        cornerGrip.lineWidth = 1.5
+        cornerGrip.lineCap = .round
         layer.addSublayer(moveBar)
         layer.addSublayer(widthHandle)
+        layer.addSublayer(cornerGrip)
         addGestureRecognizer(titleTap)
         let mediaTap = UITapGestureRecognizer(target: self, action: #selector(mediaTapped(_:)))
         mediaTap.cancelsTouchesInView = false
@@ -135,6 +163,8 @@ final class BoxTextView: UIView, UITextInput {
         mediaDouble.cancelsTouchesInView = false
         mediaDouble.delegate = self
         addGestureRecognizer(mediaDouble)
+        touchProbe.onTouch = { [weak self] t, phase, many in self?.noteTouch(t, phase, many) }
+        addGestureRecognizer(touchProbe)
         NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
     }
 
@@ -143,25 +173,91 @@ final class BoxTextView: UIView, UITextInput {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         moveBar.frame = CGRect(x: -1, y: -9, width: bounds.width + 2, height: 12)
-        widthHandle.frame = CGRect(x: bounds.width - 2, y: bounds.height / 2 - 12, width: 3, height: 24)
+        widthHandle.frame = CGRect(x: bounds.width - 2.5, y: bounds.height / 2 - 16, width: 5, height: 32)
+        let grip = UIBezierPath()
+        let w = bounds.width, h = bounds.height
+        grip.move(to: CGPoint(x: w - 4, y: h - 11))
+        grip.addLine(to: CGPoint(x: w - 11, y: h - 4))
+        grip.move(to: CGPoint(x: w - 4, y: h - 6.5))
+        grip.addLine(to: CGPoint(x: w - 6.5, y: h - 4))
+        cornerGrip.frame = bounds
+        cornerGrip.path = grip.cgPath
         CATransaction.commit()
     }
 
     private func updateChrome() {
         moveBar.backgroundColor = palette.bgPressed.cgColor
         widthHandle.backgroundColor = palette.borderStrong.cgColor
+        cornerGrip.strokeColor = palette.textMuted.cgColor
         moveBar.isHidden = !chrome
         widthHandle.isHidden = !chrome
+        cornerGrip.isHidden = !chrome
         setNeedsDisplay()
     }
 
     /// The plain text drawn (to find a box by its words, CI).
     var shownText: String { rendering.string.string }
 
+    override var accessibilityValue: String? {
+        get { shownText }
+        set {}
+    }
+
+    override var accessibilityLabel: String? {
+        get { Self.traceOn ? "Text box TRACE " + tapTrace.joined(separator: " | ") : "Text box" }
+        set {}
+    }
+
+    // MARK: Taps on the text (UITextInteraction)
+
+    /// `-traceTaps YES` (TapLineEndTests): the tap path's calls and answers, read back as the box's accessibility label.
+    static let traceOn = UserDefaults.standard.bool(forKey: "traceTaps")
+    private var tapTrace: [String] = []
+
+    fileprivate func trace(_ s: @autoclosure () -> String) {
+        guard Self.traceOn else { return }
+        tapTrace.append(s())
+        if tapTrace.count > 80 { tapTrace.removeFirst(tapTrace.count - 80) }
+    }
+
+    /// The finger on the text: where it went down (view coordinates), when, when it lifted, and whether it moved (or
+    /// another finger joined). From `touchProbe`, which sees every touch whichever recognizer takes it.
+    private var touch: (point: CGPoint, began: TimeInterval, ended: TimeInterval?, moved: Bool)?
+    private let touchProbe = TouchProbe(target: nil, action: nil)
+
+    private func noteTouch(_ t: UITouch, _ phase: UITouch.Phase, _ many: Bool) {
+        let p = t.location(in: self)
+        switch phase {
+        case .began:
+            if Self.traceOn { tapTrace.removeAll() }
+            touch = (p, t.timestamp, nil, many)
+            trace("down \(Int(p.x)),\(Int(p.y)) sel \(sel.lo)-\(sel.hi)")
+        case .moved:
+            if let d = touch, many || hypot(p.x - d.point.x, p.y - d.point.y) > 10 { touch?.moved = true }
+        default:
+            touch?.ended = t.timestamp
+            trace("up \(Int(p.x)),\(Int(p.y))")
+        }
+    }
+
+    /// Where a caret UIKit sets (`selectedTextRange`) right after a tap goes: `o` kept on the row under the finger, and right
+    /// of that row's end, the row's end. UITextInteraction places a tap's caret itself (its own hit test and word snapping,
+    /// not only `closestPosition(to:)`), and right of a line's end it gave the offset after the break: the caret went to the
+    /// start of the NEXT line. Anything but a fresh, still tap (a drag, the loupe, a second finger) is left as UIKit set it.
+    private func tapCaret(_ o: Int) -> Int {
+        guard let t = touch, !t.moved else { return o }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - t.began < 2, now - (t.ended ?? now) < 0.6 else { return o }
+        let local = CGPoint(x: t.point.x - inset.left, y: t.point.y - inset.top)
+        guard local.y >= 0, let row = LineHit.row(at: local, layout: layoutManager, storage: contentStorage, text: text) else { return o }
+        return local.x >= row.endX ? row.end : LineHit.clamp(o, to: row)
+    }
+
     func tableState() -> TableState? { editor?.session.tableState() }
     func codeLanguage() -> String? { editor?.session.codeLanguage() }
     func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
     func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+    func activeState() -> ViewActive? { editor?.session.viewRender().active }
 
     /// An engine command (`EditorSession.command`) from the ribbon or a menu, sent like any edit.
     @discardableResult
@@ -184,7 +280,7 @@ final class BoxTextView: UIView, UITextInput {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private var renderer: BoxTextRenderer {
-        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor)
+        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor, ruled: ruled)
     }
 
     // MARK: Content
@@ -217,6 +313,9 @@ final class BoxTextView: UIView, UITextInput {
 
     private func apply(_ r: BoxRendering) {
         rendering = r
+        // A box not open in the engine is hit-tested against this text (`closestOffset`, `linkTarget`): left empty, every tap
+        // read offset 0 and a link in it never opened (Devon: links don't open on iPhone, only with Cmd on the Mac).
+        if editor == nil { text = r.string.string as NSString }
         contentStorage.performEditingTransaction {
             contentStorage.textStorage?.setAttributedString(r.string)
         }
@@ -246,11 +345,13 @@ final class BoxTextView: UIView, UITextInput {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let inset = self.inset
         let p = palette
-        if emptyOnPhone(rendering) {
+        // Drawing mode keeps the page clean: no "Type '/' for commands…".
+        let drawing = InkTool.shared.barOpen
+        if emptyOnPhone(rendering), !drawing {
             let f = renderer.font(16.5)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
                 .draw(at: CGPoint(x: Self.pad.left, y: Self.pad.top + (28 - f.lineHeight) / 2))
-        } else if rendering.blank, let line = lineBox(0) {
+        } else if rendering.blank, !drawing, let line = lineBox(0) {
             // iPad boxes, and a box being edited: the lone empty line shows it too (LOOK.md 2.3), on the line's baseline.
             let f = renderer.font(renderer.bodySize)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
@@ -372,6 +473,14 @@ final class BoxTextView: UIView, UITextInput {
         return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
     }
 
+    /// The picture (view coordinates) of a top-level image whose blank band beside it holds `p` (`ImageBeside`), if any.
+    func pictureBeside(_ p: CGPoint) -> CGRect? {
+        for m in rendering.media where ImageBeside.isTopLevelImage(m) {
+            if let r = mediaRect(m), ImageBeside.inBand(picture: r, right: bounds.maxX, point: p) { return r }
+        }
+        return nil
+    }
+
     /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
     /// column's width (the web's resizable table).
     func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
@@ -395,9 +504,10 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     /// Resize the selected image (the web's resize handles): the width, and the height that keeps its shape.
-    func resizeImage(width: CGFloat, aspect: CGFloat) {
+    /// `more` is a later width of the same drag: the engine keeps the whole drag as one undo step.
+    func resizeImage(width: CGFloat, aspect: CGFloat, more: Bool) {
         let w = max(width, 80).rounded()
-        runCommand("setImageWidth", ["width": w, "height": (w * aspect).rounded()])
+        runCommand("setImageWidth", ["width": w, "height": (w * aspect).rounded(), "more": more])
     }
 
     private func selectMedia(_ m: BoxMedia) {
@@ -416,6 +526,9 @@ final class BoxTextView: UIView, UITextInput {
         guard let m = mediaItem(at: tap.location(in: self)), m.kind == .image else { return }
         MediaHub.shared.openImage(src: m.src, name: m.name)
     }
+
+    /// The pictures in the box (their sources), for printing.
+    var imageSources: [String] { rendering.media.filter { $0.kind == .image }.map(\.src) }
 
     /// A picture arrived (or failed): draw again if this box shows it.
     @objc private func mediaLoaded(_ note: Notification) {
@@ -499,15 +612,16 @@ final class BoxTextView: UIView, UITextInput {
                         UIRectFill(r)
                     }
                     let text = BoxTextRenderer.cellText(cell.0, header: cell.1, color: p.text)
-                    let natural = WebType.ui(16, cell.1 ? 600 : 400).lineHeight
-                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + 6.5 + (27.2 - natural) / 2, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
+                    let textTop = BoxTextRenderer.cellTextTop(header: cell.1, ruled: d.ruled)
+                    text.draw(with: CGRect(x: r.minX + 10, y: r.minY + textTop, width: colW - 20, height: h), options: .usesLineFragmentOrigin, context: nil)
                 }
                 y += h
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { UIRectFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
-            for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
+            // On rule lines the borders take no room: each row's is its own last point (the web's inset shadow).
+            for yy in ys { UIRectFill(CGRect(x: left, y: d.ruled ? max(yy - 1, top) : yy, width: xs[cols] - left, height: 1)) }
+            for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + (d.ruled ? 0 : 1))) }
         }
     }
 
@@ -531,11 +645,103 @@ final class BoxTextView: UIView, UITextInput {
         return nil
     }
 
+    /// The chip (flag, due date, assignee, Add checklist, checklist count, open) under `p` (view coordinates), and its task:
+    /// the row is one picture, so its chips are found here (BoxRender records where it drew them). Each chip answers taps
+    /// in at least 44 x 44 pt around where it is drawn (Apple's touch minimum); where two targets overlap the nearer chip wins.
+    func taskChip(at p: CGPoint) -> (id: String, kind: BoxTaskChip.Kind, rect: CGRect)? {
+        var best: (id: String, kind: BoxTaskChip.Kind, rect: CGRect, distance: CGFloat)?
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = inset.left + t.x - 26
+            for c in t.chips {
+                let r = CGRect(x: left + c.x, y: line.top + 11, width: c.width, height: 34)
+                let target = r.insetBy(dx: -max(2, (44 - r.width) / 2), dy: -max(0, (44 - r.height) / 2))
+                guard target.contains(p) else { continue }
+                let d = abs(p.x - r.midX) + abs(p.y - r.midY)
+                if best == nil || d < best!.distance { best = (t.id, c.kind, r, d) }
+            }
+        }
+        return best.map { ($0.id, $0.kind, $0.rect) }
+    }
+
+    /// The checklist item whose box is under `p` (view coordinates): its line's offset in the view text (for
+    /// `EditorSession.toggleChecked`). The box is drawn, not a control (`draw`), so it is found here. It answers taps a
+    /// little wider than drawn and 44 pt tall (Apple's touch minimum), stopping short of the text 8 pt to its right.
+    func checkbox(at p: CGPoint) -> Int? {
+        // Items sit closer than 44 pt, so the targets overlap: the nearest box answers.
+        var best: (offset: Int, dy: CGFloat)?
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: inset.left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            let target = CGRect(x: r.minX - 12, y: r.midY - 22, width: r.width + 12 + 5, height: 44)
+            let dy = abs(p.y - r.midY)
+            if target.contains(p), dy < (best?.dy ?? .greatestFiniteMagnitude) { best = (m.offset, dy) }
+        }
+        return best?.offset
+    }
+
+    /// A tap on a task chip is the page's, never the text's: while the box is edited the text view's own recognizers
+    /// (caret placement, selection) took the touch and the chip did nothing. Touches on a chip pass through to the canvas,
+    /// whose tap handles chips (PageCanvasView.tapped); everything else is the text's as before.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, taskChip(at: point) != nil { return nil }
+        // So is a checklist item's box: the canvas's tap ticks it (the text would only place the caret beside it).
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, checkbox(at: point) != nil { return nil }
+        // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
+        // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }
+        // And the blank band well right of a picture: the canvas's tap starts a new box there (ImageBeside, images phase A).
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, pictureBeside(point) != nil { return nil }
+        // An iPad pointer (trackpad, mouse) over a drawn control (task circle, fold arrow, chip, checklist box, picture or file
+        // card) isn't over text: it passes to the canvas, which shows the system pointer, not the text interaction's I-beam.
+        if event?.type == .hover, isUserInteractionEnabled, !isHidden, overControl(point) { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    /// Is `p` (view coordinates) over one of the controls drawn into the text (task circle, fold arrow, chip, checklist box,
+    /// picture or file card)? Their clicks are buttons (the canvas's), never a caret.
+    private func overControl(_ p: CGPoint) -> Bool {
+        if taskCircle(at: p) != nil || foldTask(at: p) != nil || mediaItem(at: p) != nil { return true }
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = inset.left + t.x - 26
+            if t.chips.contains(where: { CGRect(x: left + $0.x, y: line.top + 11, width: $0.width, height: 34).insetBy(dx: -2, dy: 0).contains(p) }) { return true }
+        }
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            if CGRect(x: inset.left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15).insetBy(dx: -3, dy: -3).contains(p) { return true }
+        }
+        return false
+    }
+
     /// The task whose circle is under `p` (view coordinates): the circle left of the title.
-    func taskCircle(at p: CGPoint) -> String? {
+    /// The task line at `p` (view coordinates), anywhere across its row: selection mode picks it.
+    func taskLine(at p: CGPoint) -> String? {
         for t in rendering.taskTitles {
             guard let line = lineBox(t.offset) else { continue }
-            if CGRect(x: inset.left + t.x - 26, y: line.top + 11, width: 24, height: 34).contains(p) { return t.id }
+            if CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
+    func taskCircle(at p: CGPoint) -> String? { taskCircleHit(at: p)?.id }
+
+    /// The task circle at `p` (view coordinates): its task and its hit rect.
+    private func taskCircleHit(at p: CGPoint) -> (id: String, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            let r = CGRect(x: inset.left + t.x - 26, y: line.top + 11, width: 24, height: 34)
+            if r.contains(p) { return (t.id, r) }
+        }
+        return nil
+    }
+
+    /// The task line's row at `p` (view coordinates), as `taskLine(at:)` finds it.
+    private func taskLineRect(at p: CGPoint) -> (id: String, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            let r = CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34)
+            if r.contains(p) { return (t.id, r) }
         }
         return nil
     }
@@ -544,17 +750,29 @@ final class BoxTextView: UIView, UITextInput {
         _ = beginTitleEdit(at: tap.location(in: self))
     }
 
-    /// A tap on a task line's title edits the title (its own field, as on the web).
+    /// A tap on a task line's title edits the title (its own field, as on the web). Not in selection mode (a tap picks the line).
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
         guard editor != nil, let id = titleHit(at: p) else { return false }
+        // The caret goes where the title was tapped (`updateTitleField`), in this one tap.
+        titleTapX = p.x
         runCommand("focusTitle", ["id": id])
+        titleTapX = nil
         return true
     }
 
+    /// While a tap on a title focuses it: the tap's x (view coordinates), where the field's caret goes.
+    private var titleTapX: CGFloat?
+
+    /// The task whose title field has the keyboard (the canvas follows it: `CaretFollow.Mark`).
+    var focusedTitleId: String? { titleTask }
+
     /// Show the title field over the focused task's title (the engine's focus), or take it away.
     private func updateTitleField(_ id: String?) {
-        guard let id, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
+        // Selection mode: titles can't be edited (a field taking first responder would select its whole title).
+        let selecting = MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false
+        guard let id, !selecting, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
             removeTitleField()
             return
         }
@@ -563,6 +781,11 @@ final class BoxTextView: UIView, UITextInput {
             field = f
         } else {
             field = TaskTitleField()
+            field.titleUndo.isEditing = { [weak field] in field?.isFirstResponder == true }
+            field.titleUndo.onChange = { [weak self, weak field] in
+                guard let self, let field else { return }
+                self.titleChanged(field)
+            }
             field.borderStyle = .none
             field.autocorrectionType = .default
             field.returnKeyType = .next
@@ -573,6 +796,17 @@ final class BoxTextView: UIView, UITextInput {
                 self.flushTitle()
                 self.titleKey("Backspace", id)
             }
+            field.onBackspaceAtStart = { [weak self] in
+                guard let self, let id = self.titleTask else { return }
+                self.flushTitle()
+                self.titleKey("BackspaceAtStart", id)
+            }
+            // Tab / Shift+Tab (a hardware keyboard): a subtask of the task above, or a task of its own again.
+            field.onTab = { [weak self] outdent in
+                guard let self, let id = self.titleTask else { return }
+                self.flushTitle()
+                self.titleKey(outdent ? "Shift+Tab" : "Tab", id)
+            }
             addSubview(field)
             titleField = field
         }
@@ -582,11 +816,26 @@ final class BoxTextView: UIView, UITextInput {
         field.backgroundColor = palette.bg
         field.attributedPlaceholder = NSAttributedString(string: "Task", attributes: [.foregroundColor: palette.textPlaceholder, .font: WebType.ui(16)])
         field.frame = CGRect(x: inset.left + t.x, y: line.top + 16, width: max(t.width, 60), height: 24)
+        // A cut line is faded until pasted: its title field too.
+        field.alpha = decor[id]?.cut == true ? 0.45 : 1
         if titleTask != id {
             titleTask = id
             field.text = editor?.tasks?.title(id: id) ?? ""
+            // Another task's title: the typing history was the last one's.
+            field.titleUndo.removeAllActions()
         }
-        if !field.isFirstResponder { field.becomeFirstResponder() }
+        // Cmd+Z, shake and the three-finger swipe take this title's typing first while it is edited (EditorFocus).
+        EditorFocus.shared.titleUndo = field.titleUndo
+        let focusing = !field.isFirstResponder
+        if focusing { field.becomeFirstResponder() }
+        // The caret goes where the title was tapped (one tap, as in the box's text), else at the title's end.
+        if focusing || titleTapX != nil {
+            let length = ((field.text ?? "") as NSString).length
+            let at = titleTapX.map { TitleCaret.offset(in: field.text ?? "", attributes: [.font: WebType.ui(16)], x: $0 - (inset.left + t.x)) } ?? length
+            if let p = field.position(from: field.beginningOfDocument, offset: min(at, length)) {
+                field.selectedTextRange = field.textRange(from: p, to: p)
+            }
+        }
     }
 
     private func removeTitleField() {
@@ -594,6 +843,8 @@ final class BoxTextView: UIView, UITextInput {
         titleField = nil
         titleTask = nil
         f.delegate = nil
+        if EditorFocus.shared.titleUndo === f.titleUndo { EditorFocus.shared.titleUndo = nil }
+        f.titleUndo.removeAllActions()
         if f.isFirstResponder { f.resignFirstResponder() }
         f.removeFromSuperview()
     }
@@ -622,7 +873,18 @@ final class BoxTextView: UIView, UITextInput {
     /// A key in the focused title (Enter: the next task or a note line; Backspace in an empty title: a plain line).
     fileprivate func titleKey(_ chord: String, _ id: String) {
         guard let editor else { return }
-        _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
+        // Enter adds the new task after a folded task's subtree, or as the first subtask of an open one: the engine
+        // needs to know which task lines are folded (that is kept on this device, not in the page).
+        if chord == "Enter", let ids = try? JSONSerialization.data(withJSONObject: ["ids": Array(BoxTextRenderer.collapsedTasks)]),
+           let json = String(data: ids, encoding: .utf8) {
+            _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
+        }
+        if chord == "BackspaceAtStart" {
+            // A nested task goes one level out; a top-level one stays as it is (never deleted).
+            _ = engine(fromProtocol: false, edits: false) { (try? $0.command(name: "titleBackspaceAtStart", argsJson: "")) ?? false }
+        } else {
+            _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
+        }
         editor.edited()
         if editor.session.state().focusTaskId == nil {
             _ = becomeFirstResponder()
@@ -714,6 +976,38 @@ final class BoxTextView: UIView, UITextInput {
         selectByPlatform(BoxTextRange(p.offset, p.offset), notify: true)
     }
 
+    /// The keyboard is this box's: its text or a task title field in it is being typed in.
+    var holdsKeyboard: Bool { isFirstResponder || titleField?.isFirstResponder == true }
+
+    /// Select the word at `point` (view coordinates) and show the edit menu: a long press on a box that wasn't being edited
+    /// (the canvas's text press). Between words: the caret there.
+    func selectWord(at point: CGPoint) {
+        guard editor != nil, let p = closestPosition(to: point) as? BoxTextPosition else { return }
+        selectWord(around: p)
+    }
+
+    private func selectWord(around p: BoxTextPosition) {
+        let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+        let backward = UITextDirection(rawValue: UITextStorageDirection.backward.rawValue)
+        let word = (tokenizer.rangeEnclosingPosition(p, with: .word, inDirection: forward)
+            ?? tokenizer.rangeEnclosingPosition(p, with: .word, inDirection: backward)) as? BoxTextRange
+        selectByPlatform(word ?? BoxTextRange(p.offset, p.offset), notify: true)
+        showEditMenu()
+    }
+
+    /// The system edit menu (Cut, Copy, Paste, Select All, …: whatever `canPerformAction` allows) over the selection or caret.
+    private lazy var editMenu: UIEditMenuInteraction = {
+        let i = UIEditMenuInteraction(delegate: self)
+        addInteraction(i)
+        return i
+    }()
+
+    private func showEditMenu() {
+        guard isFirstResponder else { return }
+        let r = selectionBounds ?? caretRect(for: BoxTextPosition(sel.hi))
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: r.midX, y: r.minY)))
+    }
+
     // MARK: Moving blocks
 
     /// The line the caret is on (box coordinates), where the block handle sits.
@@ -724,6 +1018,31 @@ final class BoxTextView: UIView, UITextInput {
     func offset(at point: CGPoint) -> Int { (closestPosition(to: point) as? BoxTextPosition)?.offset ?? 0 }
     /// The line at a view offset (box coordinates).
     func lineRect(at offset: Int) -> CGRect { caretRect(for: BoxTextPosition(offset)) }
+
+    /// The right end of the drawn text near `p` (box coordinates): the furthest row end on the rows at `p.y` and 14 pt
+    /// above and below it. Nil when no row is there (above the text, between paragraphs, below the last line).
+    func textEndX(near p: CGPoint) -> CGFloat? {
+        let inset = self.inset
+        var end: CGFloat?
+        for dy: CGFloat in [-14, 0, 14] {
+            let q = CGPoint(x: p.x - inset.left, y: p.y + dy - inset.top)
+            guard q.y >= 0, let row = LineHit.row(at: q, layout: layoutManager, storage: contentStorage, text: text) else { continue }
+            end = max(end ?? 0, row.endX + inset.left)
+        }
+        return end
+    }
+
+    /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
+    /// (`LineDrop`). Nil: no drop here.
+    func lineDropTarget(from: Int, at p: CGPoint) -> LineDropTarget? {
+        guard let session = editor?.session else { return nil }
+        return LineDrop.target(session, from: from, at: p) { lineRect(at: $0) }
+    }
+
+    /// Drop the dragged line there (`EditorSession.lineDrop`); one undo step. False: nothing moved.
+    func lineDrop(_ t: LineDropTarget) -> Bool {
+        engine(fromProtocol: false) { $0.lineDrop(from: UInt32(t.from), above: t.above, below: t.below, spot: t.spot) } ?? false
+    }
 
     /// Move the block at `from` before or after the block at `to` (`EditorSession.moveBlock`); one undo step. False: nothing moved.
     func moveBlock(from: Int, to: Int, after: Bool) -> Bool {
@@ -864,7 +1183,7 @@ final class BoxTextView: UIView, UITextInput {
             inputDelegate?.textDidChange(self)
             inputDelegate?.selectionDidChange(self)
         }
-        interaction?.textInput = self
+        if !platformSelecting { interaction?.textInput = self }
         if LookData.state != nil { setNeedsDisplay() }
         onCaretChange?(self)
     }
@@ -963,6 +1282,8 @@ final class BoxTextView: UIView, UITextInput {
             // The engine only removes the typed "/image"; the pickers are the view's.
             if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
             if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+            // Link: the app's link editor at the caret (the web's editLink; Mac audit #23).
+            if r.id == "Link" { DispatchQueue.main.async { EditorFocus.shared.openLinkEditor() } }
         case .page: runCommand("pickPage", ["pageId": r.id])
         case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
         }
@@ -1000,6 +1321,10 @@ final class BoxTextView: UIView, UITextInput {
     }
     /// The platform set the selection (taps, handles, arrows, the IME).
     private func selectByPlatform(_ r: BoxTextRange, notify: Bool) {
+        // UIKit's own selection (long press, double and triple tap, the handles) must not re-set the interaction's text input
+        // mid-gesture: that restarted the interaction and the word selection collapsed.
+        platformSelecting = !notify
+        defer { platformSelecting = false }
         let len = text.length
         let lo = min(max(r.lo, 0), len), hi = min(max(r.hi, 0), len)
         engine(fromProtocol: !notify, edits: false) { s in
@@ -1009,6 +1334,14 @@ final class BoxTextView: UIView, UITextInput {
                 s.setSelection(anchor: s.viewOffsetToPos(offset: UInt32(lo)), head: s.viewOffsetToPos(offset: UInt32(hi)))
             }
         }
+    }
+
+    /// While a task's title field has the keyboard, a platform selection on that task's own line (its U+FFFC, or a caret
+    /// either side of it) belongs to the title: the text interaction's half of the tap on the title.
+    private func titleOwnsLine(_ r: BoxTextRange) -> Bool {
+        guard titleField?.isFirstResponder == true, let id = titleTask,
+              let t = rendering.taskTitles.first(where: { $0.id == id }) else { return false }
+        return r.lo >= t.offset && r.hi <= t.offset + 1
     }
 
     /// One object line's U+FFFC (a task line, a rule, an image): selecting it selects the node.
@@ -1023,7 +1356,11 @@ final class BoxTextView: UIView, UITextInput {
     @discardableResult
     func sendKey(_ chord: String) -> Bool {
         // Undo and redo are the page's, not the engine's own: one history for text, ink and boxes.
-        if chord == "Mod+z" { EditorFocus.shared.undo(); return true }
+        if chord == "Mod+z" {
+            BddTrace.note("boxKey")
+            EditorFocus.shared.undo()
+            return true
+        }
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
         if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }
@@ -1042,7 +1379,14 @@ final class BoxTextView: UIView, UITextInput {
             pickMenuRow(menuHighlight)
             return
         }
+        // Return or Tab on a slash row the view finishes (Image, File, Link): picked as a tap does (Mac audit #23).
+        if s == "\n" || s == "\t", marked == nil, menuKind == .slash, let sug = suggestion, sug.trigger == .slash,
+           let h = sug.highlighted.map({ Int($0) }), menuRows.indices.contains(h), ["Image", "File attachment", "Link"].contains(menuRows[h].id) {
+            pickMenuRow(h)
+            return
+        }
         if s == "\t", marked == nil, PagePicks.handle("Tab", in: self) { return }
+        trace("insert \(s.debugDescription) at \(sel.lo)-\(sel.hi)")
         engine(fromProtocol: true) { session in
             if s == "\n" {
                 // The Return key is a key in disguise: lists, tasks and tables apply.
@@ -1090,8 +1434,32 @@ final class BoxTextView: UIView, UITextInput {
     var selectedTextRange: UITextRange? {
         get { BoxTextRange(sel.lo, sel.hi) }
         set {
-            guard let r = newValue as? BoxTextRange, r.lo != sel.lo || r.hi != sel.hi else { return }
-            selectByPlatform(r, notify: false)
+            guard var r = newValue as? BoxTextRange else { return }
+            // A tap on a task's title is two taps at once: the title's own (`titleTapped`, which gives the title field the
+            // keyboard and the caret) and the text interaction's, which set a caret or node selection on the task's line and
+            // took the field away again: the line was left selected with no caret (Devon: a second tap was needed).
+            if titleOwnsLine(r) { return }
+            var moved = false
+            if r.isEmpty {
+                let o = tapCaret(r.lo)
+                trace("set \(r.lo) -> \(o)")
+                moved = o != r.lo
+                r = BoxTextRange(o, o)
+            } else {
+                trace("set \(r.lo)-\(r.hi)")
+            }
+            if r.lo != sel.lo || r.hi != sel.hi {
+                selectByPlatform(r, notify: false)
+                trace("sel \(sel.lo)-\(sel.hi)")
+            }
+            // UIKit set another caret than the one kept: once its tap is done, it reads the selection again (and draws it).
+            if moved {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isFirstResponder else { return }
+                    self.inputDelegate?.selectionWillChange(self)
+                    self.inputDelegate?.selectionDidChange(self)
+                }
+            }
         }
     }
 
@@ -1283,14 +1651,13 @@ final class BoxTextView: UIView, UITextInput {
         return [sel.lo - 1, sel.lo].contains { $0 >= 0 && $0 < n && rendering.string.attribute(.nvHref, at: $0, effectiveRange: nil) != nil }
     }
 
-    /// The address of the link under `point` (this view's coordinates), if any.
-    func linkHref(at point: CGPoint) -> String? {
+    /// The link (address or page-link pill) under `point` (this view's coordinates) and the rect of the glyph hit.
+    func linkTarget(at point: CGPoint) -> (target: LinkTarget, rect: CGRect)? {
         guard rendering.length > 0, let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
-        let str = rendering.string
-        // The glyph must really be under the finger: closestPosition snaps to the nearest edge.
-        for i in [p.offset, p.offset - 1] where i >= 0 && i < rendering.length {
-            guard let href = str.attribute(.nvHref, at: i, effectiveRange: nil) as? String else { continue }
-            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return href }
+        // The glyph must really be under the finger: closestPosition snaps to the nearest edge (a tap beside it places the caret).
+        for i in [p.offset, p.offset - 1] {
+            guard let target = LinkTarget.at(i, in: rendering.string) else { continue }
+            if let r = segments(i, i + 1, type: .standard).first(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return (target, r) }
         }
         return nil
     }
@@ -1346,22 +1713,40 @@ final class BoxTextView: UIView, UITextInput {
         let len = text.length
         if p.y < 0 { return BoxTextPosition(0) }
         if p.y > layoutManager.usageBoundsForTextContainer.maxY { return BoxTextPosition(len) }
+        // TextKit's hit test, kept on the tapped row (right of its end: that end), never the next line's start.
         let selections = layoutManager.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: layoutManager.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
-        guard let loc = selections.first?.textRanges.first?.location else { return BoxTextPosition(len) }
-        let o = contentStorage.offset(from: contentStorage.documentRange.location, to: loc)
-        return BoxTextPosition(min(max(o, 0), len))
+        let hit = selections.first?.textRanges.first.map { contentStorage.offset(from: contentStorage.documentRange.location, to: $0.location) }
+        let o = LineHit.offset(at: p, hit: hit, layout: layoutManager, storage: contentStorage, text: text)
+        if Self.traceOn {
+            let row = LineHit.row(at: p, layout: layoutManager, storage: contentStorage, text: text)
+            let h: String = hit.map { String($0) } ?? "nil"
+            let rs: String = row.map { r in "\(r.lo)-\(r.end)@\(Int(r.endX))" } ?? "nil"
+            trace("closest \(Int(point.x)),\(Int(point.y)) hit \(h) row \(rs) = \(o)")
+        }
+        return BoxTextPosition(o)
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
         guard let r = range as? BoxTextRange, let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
+        trace("within \(r.lo)-\(r.hi)")
         return BoxTextPosition(min(max(p.offset, r.lo), r.hi))
     }
 
     func characterRange(at point: CGPoint) -> UITextRange? {
         guard let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
+        // At a row's end (a tap right of it or over its last glyph): the row's last character (its trailing edge is the
+        // row end), not the break or wrap after it (whose trailing edge is the next line's start).
+        let local = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
+        if p.offset > 0, let row = LineHit.row(at: local, layout: layoutManager, storage: contentStorage, text: text),
+           p.offset == row.end, row.end > row.lo {
+            let r = text.rangeOfComposedCharacterSequence(at: p.offset - 1)
+            trace("charRange \(r.location)")
+            return BoxTextRange(r.location, NSMaxRange(r))
+        }
         let o = min(p.offset, max(text.length - 1, 0))
+        trace("charRange \(o)")
         return BoxTextRange(o, min(o + 1, text.length))
     }
 
@@ -1373,7 +1758,7 @@ final class BoxTextView: UIView, UITextInput {
         guard editor != nil, isFirstResponder else { return nil }
         let chords: [(String, UIKeyModifierFlags)] = [
             ("b", .command), ("i", .command), ("u", .command), ("e", .command),
-            ("s", [.command, .shift]), ("b", [.command, .shift]),
+            ("s", [.command, .shift]), ("b", [.command, .shift]), ("h", [.command, .shift]), ("9", [.command, .shift]),
             ("z", .command), ("z", [.command, .shift]), ("y", .command),
             (".", .command), ("8", [.command, .shift]), ("7", [.command, .shift]),
             ("0", [.command, .alternate]), ("1", [.command, .alternate]), ("2", [.command, .alternate]), ("3", [.command, .alternate]),
@@ -1424,6 +1809,11 @@ final class BoxTextView: UIView, UITextInput {
                 handledPresses.insert(press)
             } else if let key = press.key, let chord = Self.engineChord(key), sendKey(chord) {
                 handledPresses.insert(press)
+            } else if let key = press.key, key.keyCode == .keyboardEscape, key.modifierFlags.intersection([.shift, .alternate, .command, .control]).isEmpty,
+                      let onEscape {
+                // Escape with no menu open leaves the text and selects the box (the web's `LeaveBoxOnEscape`).
+                handledPresses.insert(press)
+                onEscape(self)
             } else {
                 rest.insert(press)
             }
@@ -1480,6 +1870,9 @@ final class BoxTextView: UIView, UITextInput {
         case #selector(UIResponderStandardEditActions.paste(_:)):
             let board = UIPasteboard.general
             return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: ["public.html", "public.file-url"])
+        case #selector(UIResponderStandardEditActions.select(_:)):
+            // "Select" picks the word at the caret (UITextView's), so the edit menu doesn't offer only Select All.
+            return sel.hi == sel.lo && text.length > 0
         case #selector(UIResponderStandardEditActions.selectAll(_:)), #selector(UIResponderStandardEditActions.toggleBoldface(_:)), #selector(UIResponderStandardEditActions.toggleItalics(_:)), #selector(UIResponderStandardEditActions.toggleUnderline(_:)):
             return true
         default:
@@ -1487,17 +1880,63 @@ final class BoxTextView: UIView, UITextInput {
         }
     }
 
+    // MARK: Task model (TaskModel.swift)
+
+    /// A task-model call on the engine (add subtask, make checklist item, link chips), sent like any edit.
+    @discardableResult
+    func taskCall<T>(_ work: (EditorSession) -> T) -> T? { engine(fromProtocol: false, work) }
+
+    /// The row of a task line drawn in this box (view coordinates), nil when it isn't drawn here (`TaskFlash`).
+    func taskRowRect(_ id: String) -> CGRect? {
+        guard let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset) else { return nil }
+        return CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34)
+    }
+
+    /// The task lines drawn in this box, in order.
+    func taskIds() -> [String] { rendering.taskTitles.map(\.id) }
+
+    /// Cmd+X / Cmd+C over task lines on a task-model server: the task clipboard. A cut leaves the lines where they are,
+    /// faded, until a paste moves them (Excel-style); a copy pastes as new tasks. False: the plain text clipboard.
+    private func clipTaskLines(cut: Bool) -> Bool {
+        guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
+        let ids = s.selectedTaskIds()
+        guard !ids.isEmpty else { return false }
+        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+    }
+
+    /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
+    /// tasks there and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
+    func pasteTaskClip() -> Bool {
+        guard NoteTasks.shared.supported, let editor, let session = MediaHub.shared.session, let shell = MediaHub.shared.shell,
+              let clip = TaskPasteboard.read() else { return false }
+        if clip.op != .link, !clip.fragmentWithoutTasks.isEmpty {
+            _ = engine(fromProtocol: false) { $0.pasteFragmentJson(json: clip.fragmentWithoutTasks) }
+        }
+        var to = editor.session.taskPlace()
+        if to.parentTaskId == nil {
+            if to.pageId == nil { to.pageId = MediaHub.shared.pageId }
+            if to.boxId == nil, editor.boxId != "default" { to.boxId = editor.boxId }
+        }
+        session.pasteTasks(clip, to: to, shell: shell) { [weak self] ids in
+            _ = self?.engine(fromProtocol: false) { $0.insertTaskLinks(taskIds: ids) }
+        }
+        return true
+    }
+
     override func copy(_ sender: Any?) {
+        if clipTaskLines(cut: false) { return }
         guard let c = PagePicks.copy(self) ?? editor?.session.copy() else { return }
         Self.put(c)
     }
 
     override func cut(_ sender: Any?) {
+        if clipTaskLines(cut: true) { return }
         guard let c = PagePicks.cut(self) ?? engine(fromProtocol: false, { $0.cut() }) else { return }
         Self.put(c)
     }
 
     override func paste(_ sender: Any?) {
+        if pasteTaskClip() { return }
         let board = UIPasteboard.general
         let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let plain = board.string ?? ""
@@ -1514,12 +1953,13 @@ final class BoxTextView: UIView, UITextInput {
         engine(fromProtocol: false) { _ = $0.paste(html: html, text: plain) }
     }
 
+    override func select(_ sender: Any?) { selectWord(around: BoxTextPosition(sel.hi)) }
     override func selectAll(_ sender: Any?) { sendKey("Mod+a") }
     override func toggleBoldface(_ sender: Any?) { sendKey("Mod+b") }
     override func toggleItalics(_ sender: Any?) { sendKey("Mod+i") }
     override func toggleUnderline(_ sender: Any?) { sendKey("Mod+u") }
 
-    private static func put(_ c: ClipboardData) {
+    static func put(_ c: ClipboardData) {
         var item: [String: Any] = ["public.utf8-plain-text": c.text]
         if !c.html.isEmpty { item["public.html"] = c.html }
         UIPasteboard.general.items = [item]
@@ -1529,9 +1969,40 @@ final class BoxTextView: UIView, UITextInput {
 /// A task line's title field: Backspace in an empty one is the engine's (it turns the line plain).
 final class TaskTitleField: UITextField {
     var onEmptyBackspace: (() -> Void)?
+    /// Tab (false) or Shift+Tab (true) from a hardware keyboard.
+    var onTab: ((Bool) -> Void)?
+    /// The title's own typing history: titles live in the task store, not in the page, so the page's undo (the box view's
+    /// `undoManager`, which this field would otherwise inherit) never held them.
+    let titleUndo = TitleUndo()
+
+    override var undoManager: UndoManager? { titleUndo }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey))
+        let back = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backtabKey))
+        // Cmd+Z / Shift+Cmd+Z here, ahead of the canvas's (the page's alone): the title's typing first (EditorFocus).
+        let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(undoKey))
+        let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(redoKey))
+        for c in [tab, back, undo, redo] { c.wantsPriorityOverSystemBehavior = true }
+        return [tab, back, undo, redo] + (super.keyCommands ?? [])
+    }
+
+    @objc private func tabKey() { onTab?(false) }
+    @objc private func backtabKey() { onTab?(true) }
+    @objc private func undoKey() { EditorFocus.shared.undo() }
+    @objc private func redoKey() { EditorFocus.shared.redo() }
+
+    /// Backspace with the caret at the start of a named title (a nested task goes one level out).
+    var onBackspaceAtStart: (() -> Void)?
 
     override func deleteBackward() {
-        if (text ?? "").isEmpty { onEmptyBackspace?() } else { super.deleteBackward() }
+        if (text ?? "").isEmpty {
+            onEmptyBackspace?()
+        } else if let r = selectedTextRange, r.isEmpty, offset(from: beginningOfDocument, to: r.start) == 0 {
+            onBackspaceAtStart?()
+        } else {
+            super.deleteBackward()
+        }
     }
 }
 
@@ -1544,4 +2015,141 @@ extension BoxTextView: UIGestureRecognizerDelegate, UITextFieldDelegate {
     }
 
     func textFieldDidEndEditing(_ f: UITextField) { titleDidEnd() }
+}
+
+/// Sees every touch on the box (never recognizes, never delays or cancels anything): the finger's path for `tapCaret`.
+final class TouchProbe: UIGestureRecognizer {
+    var onTouch: ((UITouch, UITouch.Phase, Bool) -> Void)?
+
+    override init(target: Any? = nil, action: Selector? = nil) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .began, (event.allTouches?.count ?? 1) > 1) }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .moved, (event.allTouches?.count ?? 1) > 1) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .ended, false) }
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .moved, true) }
+        state = .failed
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
+/// UIKit's word and line boundaries, logged (`-traceTaps`): which of them a tap's caret placement asks.
+final class TracingTokenizer: UITextInputStringTokenizer {
+    var log: ((String) -> Void)?
+
+    private func o(_ p: UITextPosition?) -> String { (p as? BoxTextPosition).map { String($0.offset) } ?? "nil" }
+    private func o(_ r: UITextRange?) -> String { (r as? BoxTextRange).map { "\($0.lo)-\($0.hi)" } ?? "nil" }
+
+    override func position(from position: UITextPosition, toBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextPosition? {
+        let r = super.position(from: position, toBoundary: granularity, inDirection: direction)
+        log?("tok.to(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(o(r))")
+        return r
+    }
+
+    override func isPosition(_ position: UITextPosition, atBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        let r = super.isPosition(position, atBoundary: granularity, inDirection: direction)
+        log?("tok.at(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(r)")
+        return r
+    }
+
+    override func isPosition(_ position: UITextPosition, withinTextUnit granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        let r = super.isPosition(position, withinTextUnit: granularity, inDirection: direction)
+        log?("tok.in(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(r)")
+        return r
+    }
+
+    override func rangeEnclosingPosition(_ position: UITextPosition, with granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextRange? {
+        let r = super.rangeEnclosingPosition(position, with: granularity, inDirection: direction)
+        log?("tok.enc(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(o(r))")
+        return r
+    }
+}
+
+
+// MARK: Alt text
+
+extension BoxTextView: UIEditMenuInteractionDelegate {
+    /// With a picture selected, the edit menu offers its description (alt text), as the web's image bar.
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard editor != nil, let m = selectedMedia, m.kind == .image else { return UIMenu(children: suggestedActions) }
+        let alt = UIAction(title: L10n.imageAltMenu) { [weak self] _ in self?.editAlt(m) }
+        return UIMenu(children: [alt] + (onPictureMenu?(self, m) ?? []) + suggestedActions)
+    }
+
+    /// Select picture `m` and show its edit menu (Alt Text, Float on Page or Put Back in Text): a long press on it that didn't
+    /// become a drag (the canvas's `picturePressed`).
+    func selectPicture(_ m: BoxMedia) {
+        selectMedia(m)
+        showEditMenu()
+    }
+
+    /// The box's first picture, where it is drawn (this view's coordinates): a picture box is placed and sized by it.
+    var pictureRect: CGRect? {
+        rendering.media.first { $0.kind == .image }.flatMap { mediaRect($0) }
+    }
+
+    private func editAlt(_ m: BoxMedia) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var top = window?.rootViewController ?? scenes.first?.windows.first?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        guard let top else { return }
+        let alert = UIAlertController(title: L10n.imageAltTitle, message: L10n.imageAltHint, preferredStyle: .alert)
+        alert.addTextField { f in
+            f.text = m.name
+            f.placeholder = L10n.imageAltPlaceholder
+        }
+        let offset = m.offset
+        alert.addAction(UIAlertAction(title: L10n.commonCancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: L10n.commonSave, style: .default) { [weak self, weak alert] _ in
+            guard let self, let text = alert?.textFields?.first?.text else { return }
+            if let again = self.rendering.media.first(where: { $0.offset == offset && $0.kind == .image }) { self.selectMedia(again) }
+            self.runCommand("setImageAlt", ["alt": text])
+        })
+        top.present(alert, animated: true)
+    }
+}
+
+/// The iPad pointer over a box: over a task's circle (a button that ticks on the click) it becomes a highlight round the
+/// circle, as over any iPad button; while selecting (the Task menu's "Select tasks") over a whole task line. Elsewhere no
+/// region, so the text's own I-beam (UITextInteraction) stays.
+extension BoxTextView: UIPointerInteractionDelegate {
+    func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest,
+                            defaultRegion: UIPointerRegion) -> UIPointerRegion? {
+        let selecting = MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false
+        if selecting, let hit = taskLineRect(at: request.location) {
+            return UIPointerRegion(rect: hit.rect, identifier: "line:\(hit.id)" as NSString)
+        }
+        if let hit = taskCircleHit(at: request.location) {
+            return UIPointerRegion(rect: hit.rect, identifier: "circle:\(hit.id)" as NSString)
+        }
+        return nil
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        let r = region.rect
+        if (region.identifier as? String)?.hasPrefix("line:") == true {
+            return UIPointerStyle(shape: .roundedRect(r.insetBy(dx: 2, dy: 1), radius: 8))
+        }
+        let side: CGFloat = 26
+        let circle = CGRect(x: r.midX - side / 2, y: r.midY - side / 2, width: side, height: side)
+        return UIPointerStyle(shape: .roundedRect(circle, radius: side / 2))
+    }
 }

@@ -36,6 +36,11 @@ internal sealed class InkTool
     /// <summary>Strokes the lasso holds, and what deletes them (set by the page that shows them).</summary>
     public int SelectionCount { get; private set; }
     public Action? DeleteSelection { get; set; }
+    /// <summary>The selection's other actions (set by the page like <see cref="DeleteSelection"/>): copy, restack, colour (0xRRGGBB).</summary>
+    public Action? DuplicateSelection { get; set; }
+    public Action? BringSelectionToFront { get; set; }
+    public Action? SendSelectionToBack { get; set; }
+    public Action<uint>? RecolorSelection { get; set; }
 
     /// <summary>A tool that takes the pointer (everything but select, with the bar open).</summary>
     public bool Inking => BarOpen && Kind != InkKind.Select;
@@ -66,4 +71,36 @@ internal sealed class InkTool
 
     /// <summary>0xRRGGBB and an alpha to 0xRRGGBBAA.</summary>
     public static uint Pack(uint rgb, double alpha) => (rgb << 8) | (uint)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
+}
+
+/// <summary>The pure parts of the ink input and selection edits (no UI): pen tilt as the core wants it, matrices, recolouring.</summary>
+internal static class InkRules
+{
+    /// <summary>Windows pen tilt (XTilt, YTilt in degrees, -90..90 from vertical) to the core's altitude (radians above the surface, π/2 upright) and azimuth
+    /// (radians, the direction the pen leans). An upright pen (0, 0) is π/2 and 0, as a device without tilt reports.</summary>
+    public static (double Altitude, double Azimuth) Tilt(double xDeg, double yDeg)
+    {
+        var tx = Math.Tan(Math.Clamp(xDeg, -89.9, 89.9) * Math.PI / 180);
+        var ty = Math.Tan(Math.Clamp(yDeg, -89.9, 89.9) * Math.PI / 180);
+        var lean = Math.Atan(Math.Sqrt(tx * tx + ty * ty));
+        return (Math.PI / 2 - lean, lean < 1e-9 ? 0 : Math.Atan2(ty, tx));
+    }
+
+    /// <summary>The colour a recoloured stroke gets: the chosen swatch with the stroke's own kind of alpha (a highlighter stays see-through).</summary>
+    public static uint Recolor(uint rgb, bool highlighter) => InkTool.Pack(rgb, highlighter ? InkTool.HighlighterAlpha : 1);
+
+    /// <summary>The ids of the selected strokes that are (or are not) highlighters, in the order given.</summary>
+    public static List<string> OfKind(IEnumerable<InkStroke> strokes, IReadOnlySet<string> selected, bool highlighter) =>
+        strokes.Where(s => selected.Contains(s.Id) && s.Highlighter == highlighter).Select(s => s.Id).ToList();
+
+    /// <summary>The selection frame (union of the strokes' boxes) or null.</summary>
+    public static (float X0, float Y0, float X1, float Y1)? Frame(IEnumerable<InkStroke> strokes, IReadOnlySet<string> selected)
+    {
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        foreach (var s in strokes.Where(s => selected.Contains(s.Id))) { x0 = Math.Min(x0, s.MinX); y0 = Math.Min(y0, s.MinY); x1 = Math.Max(x1, s.MaxX); y1 = Math.Max(y1, s.MaxY); }
+        return x0 > x1 ? null : (x0, y0, x1, y1);
+    }
+
+    /// <summary>A resize handle drag as a changed width: true when the matrix is more than a move.</summary>
+    public static bool IsMoveOnly(float[] m) => m.Length >= 6 && Math.Abs(m[0] - 1) < 1e-6 && Math.Abs(m[3] - 1) < 1e-6 && Math.Abs(m[1]) < 1e-6 && Math.Abs(m[2]) < 1e-6;
 }

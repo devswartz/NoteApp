@@ -5,7 +5,9 @@ namespace Notivelo.Windows.Data;
 
 public sealed record Workspace(string Name, string Initial, string UserInitials, string UserName, string UserEmail);
 
-public sealed record Notebook(string Id, string Name, string Initial, string ColorHex, bool IsPrivate, IReadOnlyList<Section> Sections);
+/// <summary>A notebook of the tree. <see cref="Role"/> is your effective grant (View: read only; Manage: share, delete); <see cref="OnlyMe"/>: nobody else in the workspace can open it.</summary>
+public sealed record Notebook(string Id, string Name, string Initial, string ColorHex, bool IsPrivate, IReadOnlyList<Section> Sections,
+    GrantLevel Role = GrantLevel.Manage, bool OnlyMe = false, string? WorkspaceId = null);
 
 public sealed record Section(string Id, string Name, string ColorHex, IReadOnlyList<PageSummary> Pages, IReadOnlyList<Section> Children);
 
@@ -44,9 +46,18 @@ public enum DueTone { None, Overdue, Today, Soon, Later }
 
 public sealed record TaskItem(
     string Id, string Title, bool Done, int Priority, string? DueLabel, DueTone Tone, bool Recurring,
-    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, IReadOnlyList<string>? TagIds = null);
+    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, string? WorkspaceName = null,
+    string? ParentId = null, string? ParentTitle = null, bool Dated = false, string? PageId = null, bool Editable = true, string? BoxId = null,
+    bool HasDescription = false, bool HasReminder = false, string? DueTime = null, IReadOnlyList<string>? TagIds = null);
 
-public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks);
+/// <summary>A titled block of task rows. <see cref="Key"/>: the group's key (Upcoming's day, yyyy-MM-dd, for its day strip); <see cref="Workspace"/>: the workspace
+/// heading the group sits under (My Tasks' groups by workspace and page);
+/// <see cref="Adds"/>: what a task added under the group inherits (its "Add task" row; null: the group has none, as Overdue).</summary>
+public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks, string? Key = null, string? Workspace = null, string? WorkspaceId = null, GroupAdds? Adds = null);
+
+/// <summary>What a task added in a group gets from it (the web's InlineAdd): the group's day (<see cref="SetsDue"/>; null: no date), its assignee
+/// (<see cref="SetsAssignee"/>; null: unassigned) and its team.</summary>
+public sealed record GroupAdds(bool SetsDue = false, string? DueDate = null, bool SetsAssignee = false, string? AssigneeId = null, string? TeamId = null);
 
 public enum TaskViewKind { Today, MyTasks, Upcoming, All, Team }
 
@@ -58,20 +69,29 @@ public sealed record TodayStats(int DoneToday, int Left, int DayStreak, IReadOnl
 
 public enum TreeKind { Notebook, Section, Page }
 
+/// <summary>One printed page of a PDF printout on a canvas page (the core's PagePrintout): its picture <see cref="Src"/> at <see cref="X"/>, <see cref="Y"/>
+/// (<see cref="W"/> × <see cref="H"/> page px); pages of one insert share <see cref="Set"/>; <see cref="File"/> is the original PDF.</summary>
+/// <summary>One rendered page of an imported PDF: its uploaded picture (/uploads/…) and its size as displayed, in PDF points.</summary>
+public sealed record PrintoutSheetIn(string Src, double Pw, double Ph);
+
+public sealed record PrintoutPage(string Id, string Set, string File, string Name, int Page, int Pages, string Src, double X, double Y, double W, double H, bool Locked);
+
 /// <summary>The outcome of a tree call: the new id (create), or an error sentence for the screen.</summary>
 public sealed record TreeResult(string? Id = null, string? Error = null, string? Note = null)
 {
     public bool Ok => Error is null;
 }
 
-/// <summary>One entry of the workspace Trash (a deleted page, section or notebook), kept 60 days.</summary>
-public sealed record TrashItem(TreeKind Kind, string Id, string Name, string Path, string DeletedBy, int DaysLeft, string? Icon = null);
+/// <summary>One entry of the workspace Trash (a deleted page, section, notebook or task), kept 60 days. <see cref="IsTask"/>: a task deleted on its own (with
+/// <see cref="Tasks"/> subtasks; <see cref="Kind"/> is then unused). <see cref="DeletedAt"/> is an ISO instant; <see cref="Pages"/> and <see cref="Sections"/> went with it.</summary>
+public sealed record TrashItem(TreeKind Kind, string Id, string Name, string Path, string DeletedBy, int DaysLeft, string? Icon = null,
+    bool IsTask = false, string? DeletedAt = null, int Pages = 0, int Sections = 0, int Tasks = 0);
 
 public sealed record TrashList(IReadOnlyList<TrashItem> Items, string? Error = null);
 
 /// <summary>Search results (the core's content search): pages with a snippet (runs, Matched true where a term matched) and tasks.</summary>
-public sealed record SearchPageHit(string PageId, string Title, string Path, IReadOnlyList<(string Text, bool Matched)> Snippet);
-public sealed record SearchTaskHit(string TaskId, string Title, string? DueLabel, DueTone Tone, bool Done);
+public sealed record SearchPageHit(string PageId, string Title, string Path, IReadOnlyList<(string Text, bool Matched)> Snippet, string? WorkspaceName = null);
+public sealed record SearchTaskHit(string TaskId, string Title, string? DueLabel, DueTone Tone, bool Done, string? WorkspaceName = null);
 public sealed record SearchOutcome(IReadOnlyList<SearchPageHit> Pages, IReadOnlyList<SearchTaskHit> Tasks);
 
 /// <summary>A task as the detail sheet shows it. Priority 1 urgent .. 4 none (0 = none too). DueDate is yyyy-MM-dd.</summary>
@@ -109,7 +129,20 @@ public sealed record TaskPatch(
 /// <see cref="AssigneeMention"/> (@name) and <see cref="TeamText"/> (+team) and finds or makes the tags.</summary>
 public sealed record NewTask(
     string Title, string Description, byte Priority, string? DueDate, string? DueTime, Notivelo.Native.TaskRecurrence? Recurrence,
-    string? AssigneeMention, string? TeamText, IReadOnlyList<string> Tags, string? PageId, string? AssigneeId = null, string? TeamId = null);
+    string? AssigneeMention, string? TeamText, IReadOnlyList<string> Tags, string? PageId, string? AssigneeId = null, string? TeamId = null,
+    TaskAudienceKind Audience = TaskAudienceKind.Private, string? WorkspaceId = null);
 
 /// <summary>An open task with a due date (yyyy-MM-dd) for the Calendar's month grid; a task without one is listed in its "No date" tray.</summary>
 public sealed record CalendarTask(string? Due, TaskItem Task, string? DueTime = null);
+
+// ---- unified workspaces (Data/Unified.cs has the rest) ----
+
+/// <summary>A notebook grant's role, and your effective role on a notebook (core <c>GrantRole</c>).</summary>
+public enum GrantLevel { View, Edit, Manage }
+
+/// <summary>Who a grant is to (core <c>GrantPrincipalKind</c>); Workspace is "Everyone in …" (its id is the workspace id).</summary>
+public enum GrantKind { User, Team, Workspace }
+
+/// <summary>Who sees a standalone task (core <c>TaskAudience</c>): Private = creator + assignee (the default), Team = the task's Team (and subteams), Workspace = everyone.</summary>
+public enum TaskAudienceKind { Private, Team, Workspace }
+

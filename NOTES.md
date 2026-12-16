@@ -26,11 +26,12 @@ Notivelo (repo name NoteApp): OneNote-style notes and tasks (workspaces, noteboo
 ## Build, test, run
 - Web: Node 22. `npm ci`; `npm run dev` (API :3001, Vite :5173; `SEED_DEMO=1` with a demo password for a demo account); `npm run typecheck`; `npm test`; `npm run test:e2e`; `npm run build`.
 - Rust: `cargo test --workspace`, `cargo fmt --check`, `cargo clippy --workspace -D warnings`. Editor suite: `cargo test -p nv-editor` and `node --import tsx tests/editor/run-tiptap.ts`.
-- Native apps build in CI only (`.github/workflows/apple-native.yml`, `windows.yml`, `android-native.yml`). Commit-message tags: `[checks]` runs look shots and UI tests, `[testflight]` uploads an Apple build, `[skip ci]` skips CI.
+- Native apps build in CI only (`.github/workflows/apple-native.yml`, `windows.yml`, `android-native.yml`). Commit-message tags: `[testflight]` uploads an Apple build, `[skip ci]` skips CI (`[checks]` is gone: slow suites run by dispatch).
+- When tests run (slow suites and BDD only on demand or on full/store releases, which gate on them; TestFlight ungated): `docs/ci/test-policy.md`. Shared BDD scenarios: `docs/testing/bdd.md`.
 
 ## Conventions
 - Status goes in `docs/rewrite/status/<stream>.md`, not the shared STATUS.md (parallel edits conflict). Parity ticks in `docs/rewrite/PARITY.md` only for what is built and reachable.
-- Building is done by the "Notivelo CMD Line" agent on its own cap, up to 9 parallel sessions. Batches: 8 to 12 rows, one commit each; build-only CI until one final `[checks] [testflight]` run; a review per half batch; a row is pulled after 2 failed runs; the build is the only gate; Devon's bug reports come first.
+- Building is done by the "Notivelo CMD Line" agent on its own cap, up to 9 parallel sessions. Batches: 8 to 12 rows, one commit each; build-only CI until one final `[testflight]` run (slow suites by dispatch); a review per half batch; a row is pulled after 2 failed runs; the build is the only gate; Devon's bug reports come first.
 - Android work only when iPhone, iPad, Mac and Windows have no buildable rows left.
 - CI capacity: run one Apple run at a time (macOS concurrency limits drop jobs).
 - Keep sessions short, one step per turn; subagents do the bulk work, the owner verifies CI and merges.

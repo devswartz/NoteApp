@@ -1,4 +1,5 @@
 using N = Notivelo.Native;
+using L10n = Notivelo.Windows.Text.L10n;
 
 namespace Notivelo.Windows.Data;
 
@@ -7,7 +8,7 @@ namespace Notivelo.Windows.Data;
 // for 400, 403, 404, 409 and 410).
 internal sealed partial class CoreNotesSource
 {
-    private string? Ws => _wsId;
+    private string? Ws => AdminWs;
 
     private static PageToolResult<T> NoWorkspace<T>() => PageToolResult<T>.Fail("Open a workspace first.");
 
@@ -21,6 +22,47 @@ internal sealed partial class CoreNotesSource
                 p.Members.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList(),
                 p.Invites.Select(i => new PendingInviteInfo(i.Email, i.Role, i.ExpiresAt)).ToList());
         });
+    }
+
+    public Task<PageToolResult<MembershipPolicyInfo>> LoadMembershipPolicy()
+    {
+        if (Ws is not { } ws) return Task.FromResult(NoWorkspace<MembershipPolicyInfo>());
+        return Tool(async () =>
+        {
+            var p = await _session.CallAsync(c => c.MembershipPolicy(ws));
+            return new MembershipPolicyInfo(p.Authority, p.MyRole, p.Personal, p.CanInvite, p.AssignableRoles.ToArray(), p.CanLeave, p.CanRename, p.BlockedReason, p.BlockedCode);
+        });
+    }
+
+    public async Task<string?> SignInAgainWithCore()
+    {
+        if (await _session.SignInWithCoreAsync()) return null;
+        var said = _session.Error ?? "";
+        _session.ClearError();   // shown on the members screen, not left for the sign-in screen
+        return said;
+    }
+
+    private readonly List<string> _removedNotices = new();
+
+    /// <summary>After the workspace list or a sync: one notice per workspace the core dropped from this device because the server no longer lists it (core
+    /// take_removed_workspaces; each comes once). Kept until the shell listens to <see cref="Notice"/>. True when there was any.</summary>
+    private async Task<bool> ShowRemovedWorkspacesAsync()
+    {
+        try
+        {
+            foreach (var r in await _session.CallAsync(c => c.TakeRemovedWorkspaces()))
+            {
+                if (r.DroppedChanges > 0) _removedNotices.Add(L10n.WorkspaceRemovedNoticeDropped(r.Name, r.DroppedChanges));
+                else if (r.Name.Length > 0) _removedNotices.Add(L10n.WorkspaceRemovedNotice(r.Name));
+            }
+        }
+        catch (Exception) { }
+        if (_removedNotices.Count == 0 || _disposed) return _removedNotices.Count > 0;
+        if (Notice is not { } notice) return true;
+        var all = _removedNotices.ToArray();
+        _removedNotices.Clear();
+        foreach (var t in all) notice(t);
+        return true;
     }
 
     public Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role)
@@ -107,8 +149,12 @@ internal sealed partial class CoreNotesSource
         if (_disposed) return;
         _workspaces = list;
         LoadError = list.Length == 0 ? "No workspaces yet. Create one in the web app." : null;
+        foreach (var gone in _trees.Keys.Where(k => list.All(w => w.Id != k)).ToList()) { _trees.Remove(gone); _tasks = _tasks.Where(t => t.WorkspaceId != gone).ToArray(); }
+        if (_adminWs is { } f && list.All(w => w.Id != f)) _adminWs = null;
+        _ = LoadAllStored(true).ContinueWith(_ => _session.Post(() => { if (!_disposed) { Rebuild(); Raise(); } }));
         if (select is not null && list.Any(w => w.Id == select)) SelectWorkspace(select);
         else PickWorkspace();
         Raise();
+        _ = ShowRemovedWorkspacesAsync();
     }
 }

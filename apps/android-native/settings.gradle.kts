@@ -20,7 +20,8 @@ dependencyResolutionManagement {
 rootProject.name = "NotiveloNative"
 include(":app")
 
-val coreModule = file("../../target/android/NotiveloCore")
+// NV_CORE_MODULE points at a core module built elsewhere (several worktrees sharing one build).
+val coreModule = System.getenv("NV_CORE_MODULE")?.takeIf { it.isNotBlank() }?.let { file(it) } ?: file("../../target/android/NotiveloCore")
 require(coreModule.resolve("build.gradle.kts").exists()) {
     "The core module is missing: run `bash crates/nv-core/build-android.sh` from the repository root first (needs the NDK and cargo-ndk)."
 }

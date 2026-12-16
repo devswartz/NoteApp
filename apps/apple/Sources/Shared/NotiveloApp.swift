@@ -3,7 +3,7 @@ import SwiftUI
 /// Entry point for both the iPad/iPhone and the Mac app.
 @main
 struct NotiveloApp: App {
-    @State private var session = SessionModel()
+    @State private var session: SessionModel
     #if os(iOS)
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     #endif
@@ -11,35 +11,45 @@ struct NotiveloApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
 
-    init() { ErrorReports.shared.start() }
+    private static var shotLinkOpened = false
+
+    init() {
+        ShotArgs.apply() // -NVSampleData: before anything reads `previewSignedIn`
+        Bdd.prepare() // BDD mode (Debug only): a new -bddSession starts from nothing
+        _session = State(initialValue: SessionModel())
+        ErrorReports.shared.start()
+    }
+
+    /// A link into the app. An invite link is kept whole (its `#e=` proof too) until its workspace is open (`KeptInvite`).
+    private func open(_ url: URL) {
+        if let invite = KeptInvite.from(url) {
+            session.receiveInvite(invite)
+        } else if let link = DeepLink.parse(url) {
+            session.pendingLink = link
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(session)
-                #if os(iOS)
-                .onAppear { Push.openLink = { link in session.pendingLink = link } }
-                // A universal link (https://app.notiveloapp.com/w/…/p/…) opened from Messages, Mail, Safari.
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    guard let url = activity.webpageURL else { return }
-                    let parts = url.pathComponents.filter { $0 != "/" }
-                    if let i = parts.firstIndex(where: { $0 == "invite" || $0 == "invites" }), i + 1 < parts.count {
-                        session.pendingInvite = parts[i + 1]
-                    } else if let link = DeepLink.parse(url) {
-                        session.pendingLink = link
-                    }
+                #if DEBUG
+                .overlay(alignment: .bottom) {
+                    if UserDefaults.standard.bool(forKey: "legacyImportProbe") { LegacySignInProbeLabel() }
                 }
                 #endif
-                .onOpenURL { url in
-                    // https://app.notiveloapp.com/invite/<token> or notivelo://invite/<token>
-                    let parts = ([url.host] + url.pathComponents).compactMap { $0 }.filter { $0 != "/" }
-                    if let i = parts.firstIndex(where: { $0 == "invite" || $0 == "invites" }), i + 1 < parts.count {
-                        session.pendingInvite = parts[i + 1]
-                    } else if let link = DeepLink.parse(url) {
-                        // notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, the same paths on the web address.
-                        session.pendingLink = link
-                    }
+                .onAppear {
+                    Push.openLink = { link in session.pendingLink = link }
+                    // -NVOpenURL <notivelo://…> (screenshots): the same path as a link opened from outside.
+                    if let url = ShotArgs.openURL, !Self.shotLinkOpened { Self.shotLinkOpened = true; open(url) }
                 }
+                // A universal link (https://app.notiveloapp.com/w/…/p/…, /invite/<token>#e=…) opened from Messages, Mail, Safari.
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    guard let url = activity.webpageURL else { return }
+                    open(url)
+                }
+                // notivelo://invite/<token>, notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, the same paths on the web address.
+                .onOpenURL { url in open(url) }
         }
         #if os(macOS)
         // A link opens in the window that is there, not in a new one.

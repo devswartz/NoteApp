@@ -14,6 +14,10 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The system's trust store and certificate checks (Security.framework, Windows, Linux roots).
 rustls-platform-verifier = "0.7"
+# M7 local-first: the change-feed client keeps its cursor, data and queued changes in the store.
+nv-api = { path = "../nv-api" }
+nv-store = { path = "../nv-store" }
 
 [dev-dependencies]
 nv-model = { path = "../nv-model" }
+serde_json = "1"

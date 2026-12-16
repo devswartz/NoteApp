@@ -1,0 +1,232 @@
+name: Apple checks
+# The slow Apple suites as ONE reusable job (on: workflow_call), so the prototype track and the store release run the same thing
+# (docs/ci/test-policy.md): the XCUITests incl. the scroll test (scripts/scroll-test.sh), and with `looks` the Mac screenshots,
+# the look side-by-sides (docs/rewrite/LOOK.md) and the iPad typing shots. Builds the core, the iPad/iPhone simulator app and
+# (with looks) the Mac app itself. Corpus mode only: no network, no credentials, no secrets are passed or needed.
+# Callers:
+#   - apple-native.yml (rewrite/**): job `checks`, ONLY by hand (workflow_dispatch, run_ui_tests on, testflight off). Never on a
+#     push and never on a TestFlight run: TestFlight is the fast dev loop (build + unit tests + upload).
+#   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
+#     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
+# The ref input is the native commit to test ('' = the caller's commit). Runs on the hosted xcode-27 label only (never
+# self-hosted); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
+# `needs:` (the other Apple job of the run waits for this one) and their run-level concurrency group.
+# BDD hook: the Apple scenarios of .github/workflows/bdd.yml go next to this job in each caller (`needs: [checks, bdd]`), not in here.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Native commit or branch to test ('' = the caller's commit)
+        type: string
+        default: ''
+      looks:
+        description: Also the Mac screenshots, look side-by-sides and iPad typing shots (about 90-115 min; off = UI tests only, about 30 min)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / apple-release.yml / rust.yml
+
+jobs:
+  checks:
+    name: checks (UI tests, look, scroll test, typing and Mac screenshots)
+    runs-on: xcode-27
+    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    env:
+      CHECKS: 'true'
+      # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
+      SHOTS: ${{ inputs.looks && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      # The prebuilt core (apple-core.yml, docs/ci/apple-core-prebuilt.md) if it is published; otherwise built below as before.
+      - name: Prebuilt core
+        id: prebuilt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.prebuilt.outputs.ok != 'true'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        if: steps.prebuilt.outputs.ok != 'true'
+        with:
+          key: apple-native
+
+      # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
+      - name: Build the core
+        if: steps.prebuilt.outputs.ok != 'true'
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      - name: iPad/iPhone simulator build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
+          tail -n 5 "$RUNNER_TEMP/ios-build.log"
+
+      - name: Mac build
+        if: env.SHOTS == 'true'
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/mac-build.log"
+
+      # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
+      # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
+      - name: Mac screenshots
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          OUT="$RUNNER_TEMP/mac-shots"; mkdir -p "$OUT"
+          codesign -dv "$APP" 2>&1 | head -n 5 || true
+          system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Resolution|Display Type" | head -n 3 || true
+          shoot() { # shoot <name> <app args...>
+            local name="$1"; shift
+            "$BIN" "$@" > "$OUT/$name.log" 2>&1 &
+            local pid=$!
+            sleep 12
+            if kill -0 "$pid" 2>/dev/null; then echo "$name: running (pid $pid)"; else echo "::warning::$name: the app exited"; fi
+            osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' > "$OUT/$name.front.log" 2>&1 || true
+            sleep 2
+            screencapture -x -t png "$OUT/$name.png" || echo "::warning::screencapture failed: $name"
+            if [ "$name" = canvas-boxes ]; then
+              # Typing, best effort (needs the runner to let System Events send keys).
+              osascript -e 'tell application "System Events" to keystroke "Typed on the Mac"' > "$OUT/$name.type.log" 2>&1 || true
+              sleep 2
+              screencapture -x -t png "$OUT/$name-typed.png" || true
+            fi
+            ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i notivelo | head -n 3 || true
+            kill "$pid" 2>/dev/null || true; sleep 1
+          }
+          shoot canvas-boxes -previewSignedIn YES -page canvas-boxes
+          shoot tasks -previewSignedIn YES -lookState tasks-my
+          # The iPad look states (Shell.swift, MacCanvas.runLookIfAsked): same names as docs/rewrite/look/reference/.
+          for state in page-canvas-boxes edit-caret edit-selection slash-menu edit-link search task-detail page-settings-and-ink dialog-new-section dialog-print-section menu-page-row menu-account quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel page-media inbox share-link delete-account feedback trashed-page presence templates box-selected picks block-drop table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks catchup catchup-empty catchup-follow catchup-toast catchup-settings; do
+            shoot "$state" -previewSignedIn YES -theme light -lookState "$state"
+          done
+          shoot ink-demo -previewSignedIn YES -theme light -page settings-and-ink -lookState ink-demo
+          shoot dark-edit-caret -previewSignedIn YES -theme dark -lookState edit-caret
+          cp "$HOME"/Library/Logs/DiagnosticReports/*otivelo* "$OUT/" 2>/dev/null || true
+          ls -l "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: mac-shots
+          path: ${{ runner.temp }}/mac-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Checks (about 25 min): the look side-by-sides, the scroll XCUITest and the typing screenshots (by hand, or on a release run).
+      # Every push gets the build gate in job `apple` (core, iPad/iPhone, Mac).
+      # The look step (docs/rewrite/LOOK.md): the native app in the states of docs/rewrite/look/reference/ at the same
+      # viewports (iPad 820×1180 pt portrait and landscape, iPhone 390×844 pt), and side-by-side pictures (reference | native).
+      # Artifacts "look-side-by-side" and "look-native". Corpus mode only: no network, no credentials.
+      - name: Look (native screenshots, side-by-sides)
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 50
+        run: bash apps/apple/scripts/look-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" "$RUNNER_TEMP/look"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: look-side-by-side
+          path: ${{ runner.temp }}/look/side-by-side/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: look-native
+          path: ${{ runner.temp }}/look/native/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
+      # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
+      - name: Scroll test (iPhone, iPad)
+        if: env.CHECKS == 'true'
+        timeout-minutes: 35
+        run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-logs
+          path: ${{ runner.temp }}/dd-uitest-scroll-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+      # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-shots
+          path: ${{ runner.temp }}/dd-uitest-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
+      # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
+      - name: iPad typing screenshots
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
+          # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
+          xcrun simctl shutdown all || true
+          UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
+          [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::warning::the iPad simulator did not boot ($state)"; exit 0; }
+          sleep 10
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
+          mkdir -p "$RUNNER_TEMP/shots"
+          for page in canvas-boxes tasks; do
+            xcrun simctl launch "$UDID" com.devswartz.notivelo -previewSignedIn YES -page "$page" -demoEdit YES > /dev/null && sleep 8
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/edit-$page.png"
+            xcrun simctl terminate "$UDID" com.devswartz.notivelo || true
+          done
+          xcrun simctl shutdown "$UDID" || true
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ipad-screenshots
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+          retention-days: 14

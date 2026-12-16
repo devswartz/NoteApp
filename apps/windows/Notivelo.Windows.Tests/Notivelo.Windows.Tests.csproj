@@ -17,6 +17,8 @@
     <Compile Include="..\Notivelo.Windows\Data\AppSettings.cs" Link="Data\AppSettings.cs" />
     <Compile Include="..\Notivelo.Windows\Data\InkTool.cs" Link="Data\InkTool.cs" />
     <Compile Include="..\Notivelo.Windows\Data\Models.cs" Link="Data\Models.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\ContentMapper.cs" Link="Data\ContentMapper.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\PageBoxes.cs" Link="Data\PageBoxes.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PageTools.cs" Link="Data\PageTools.cs" />
     <Compile Include="..\Notivelo.Windows\Data\People.cs" Link="Data\People.cs" />
     <Compile Include="..\Notivelo.Windows\Data\Presence.cs" Link="Data\Presence.cs" />
@@ -25,7 +27,9 @@
     <Compile Include="..\Notivelo.Windows\Data\WorkspaceAdmin.cs" Link="Data\WorkspaceAdmin.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TaskLogic.cs" Link="Data\TaskLogic.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TaskViews.cs" Link="Data\TaskViews.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TrashListRules.cs" Link="Data\TrashListRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\SavedViews.cs" Link="Data\SavedViews.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TasksAcross.cs" Link="Data\TasksAcross.cs" />
     <Compile Include="..\Notivelo.Windows\Data\ShellKeys.cs" Link="Data\ShellKeys.cs" />
     <Compile Include="..\Notivelo.Windows\Data\OfflineStart.cs" Link="Data\OfflineStart.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TrayRules.cs" Link="Data\TrayRules.cs" />
@@ -34,6 +38,10 @@
     <Compile Include="..\Notivelo.Windows\Data\HotkeyRules.cs" Link="Data\HotkeyRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintContent.cs" Link="Data\PrintContent.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintPlan.cs" Link="Data\PrintPlan.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\OfflineRules.cs" Link="Data\OfflineRules.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TauriCredential.cs" Link="Data\TauriCredential.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\SignInImport.cs" Link="Data\SignInImport.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TauriRescueRules.cs" Link="Data\TauriRescueRules.cs" />
     <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
     <Content Include="$(NvCoreDir)runtimes\win-x64\native\nv_core.dll" Link="nv_core.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(NvCoreDir)runtimes\win-x64\native\nv_core.dll')" />
   </ItemGroup>

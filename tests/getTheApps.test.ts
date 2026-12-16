@@ -14,11 +14,11 @@ test('deviceOS reads the platform from the user agent (iPadOS reports as a Mac w
 test('every app link is https on notiveloapp.com or the App Store, under the stable installer names', () => {
   for (const r of APP_ROWS) {
     for (const href of [r.href, r.extra?.href].filter(Boolean) as string[]) {
-      assert.match(href, /^https:\/\/(notiveloapp\.com|apps\.apple\.com)\//, href);
+      assert.match(href, /^https:\/\/(notiveloapp\.com|downloads\.notiveloapp\.com|apps\.apple\.com)\//, href);
     }
   }
   const hrefs = APP_ROWS.flatMap((r) => [r.href, r.extra?.href]);
   for (const f of ['Notivelo-mac.dmg', 'Notivelo-windows-setup.exe', 'Notivelo-windows.msi']) {
-    assert.ok(hrefs.includes(`https://notiveloapp.com/download/${f}`), f);
+    assert.ok(hrefs.includes(`https://downloads.notiveloapp.com/latest/${f}`), f);
   }
 });

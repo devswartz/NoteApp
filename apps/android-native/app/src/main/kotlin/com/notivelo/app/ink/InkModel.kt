@@ -4,8 +4,8 @@ import androidx.compose.runtime.Immutable
 import kotlin.math.max
 import kotlin.math.min
 
-/** The ink bar's tools (src/ink/inkTool.ts without the lasso and select tool, which the web's ink does not have either). */
-enum class InkKind { Pen, Highlighter, Eraser, PartialEraser }
+/** The ink bar's tools: the web's pen, highlighter and erasers, plus Select (lasso, move, resize, rotate; native only, see docs/rewrite/INK.md). */
+enum class InkKind { Pen, Highlighter, Eraser, PartialEraser, Select }
 
 /** A colour of the bar: its name and 0xRRGGBB. */
 class Swatch(val name: String, val rgb: Int)
@@ -132,4 +132,90 @@ class StrokeCollector(private val pressureDevice: Boolean) {
 /** Page points from the pointer's place on the surface: px over the density, less where the page's origin is (dp). */
 object InkSpace {
     fun point(px: Float, density: Float, origin: Float): Float = px / density - origin
+}
+
+/** A selection frame or any ink rectangle, in page points (the core's `InkRect`, kept out of the UI and the tests). */
+class InkFrame(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
+    val width: Float get() = maxX - minX
+    val height: Float get() = maxY - minY
+    fun contains(x: Float, y: Float): Boolean = x >= minX && x <= maxX && y >= minY && y <= maxY
+}
+
+/** The selected strokes (ids as the model has them now) and the frame round them; none selected is [None]. */
+class InkPick(val ids: List<String>, val frame: InkFrame?) {
+    val any: Boolean get() = ids.isNotEmpty() && frame != null
+
+    companion object {
+        val None = InkPick(emptyList(), null)
+    }
+}
+
+/** What the Select tool's menu does to the selected strokes; every one is one core edit, so one undo step. */
+sealed interface InkOp {
+    /** [matrix] is a b c d e f (x' = a x + c y + e, y' = b x + d y + f). */
+    class Transform(val matrix: FloatArray) : InkOp
+    class Recolor(val rgb: Int) : InkOp
+    object Delete : InkOp
+    object Duplicate : InkOp
+    object ToFront : InkOp
+    object ToBack : InkOp
+}
+
+/** The frame maths the core owns (handles, drag matrices); an interface so the gesture can be tested without the native library. */
+interface SelectGeom {
+    /** 0-7 resize clockwise from the top left, 8 rotate, 9 body; null outside. */
+    fun handleAt(frame: InkFrame, x: Float, y: Float): Int?
+
+    /** The matrix (a b c d e f) of dragging [handle] from (x0, y0) to (x1, y1). */
+    fun dragMatrix(frame: InkFrame, handle: Int, x0: Float, y0: Float, x1: Float, y1: Float): FloatArray
+
+    /** [frame] after [matrix]. */
+    fun transformed(frame: InkFrame, matrix: FloatArray): InkFrame?
+
+    /** Where handle 0-8 is drawn: x, y. */
+    fun handlePosition(frame: InkFrame, handle: Int): FloatArray
+}
+
+object InkSelect {
+    /** A touch counts this far from a handle (page points). */
+    const val REACH = 14f
+
+    /** A gesture that stayed within [slop] points of where it began is a tap. */
+    fun isTap(points: FloatArray, slop: Float = 6f): Boolean {
+        if (points.size < 2) return true
+        val x0 = points[0]
+        val y0 = points[1]
+        var i = 2
+        while (i < points.size) {
+            val dx = points[i] - x0
+            val dy = points[i + 1] - y0
+            if (dx * dx + dy * dy > slop * slop) return false
+            i += 2
+        }
+        return true
+    }
+
+    /** True for the identity, within a hair: nothing to write. */
+    fun isIdentity(m: FloatArray): Boolean =
+        m.size == 6 && near(m[0], 1f) && near(m[1], 0f) && near(m[2], 0f) && near(m[3], 1f) && near(m[4], 0f) && near(m[5], 0f)
+
+    private fun near(a: Float, b: Float) = kotlin.math.abs(a - b) < 1e-3f
+
+    /** The ids of strokes grouped by their stored alpha, so a recolour keeps a highlighter see-through: alpha (0..255) to ids. */
+    fun alphaGroups(strokes: List<Pair<String, Long>>): Map<Long, List<String>> =
+        strokes.groupBy({ it.second and 0xFF }, { it.first })
+
+    /** The selected strokes drawn as the drag would leave them: a b c d e f as a 4x4 column-major matrix for Compose. */
+    fun composeValues(m: FloatArray): FloatArray {
+        val v = FloatArray(16)
+        v[0] = m[0]
+        v[1] = m[1]
+        v[4] = m[2]
+        v[5] = m[3]
+        v[10] = 1f
+        v[12] = m[4]
+        v[13] = m[5]
+        v[15] = 1f
+        return v
+    }
 }

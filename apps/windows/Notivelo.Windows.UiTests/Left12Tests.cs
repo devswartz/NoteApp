@@ -42,7 +42,7 @@ public class Left12Tests
         AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("menu-assignee-count")) is null ? "x" : null, "the popover to close");
         Press(h, "ribbon-assignee");
         Find(h, "menu-assignee-team-staff");
-        Press(h, "ribbon-clear-filters");
+        Press(h, "ribbon-reset");
     });
 
     [Fact]
@@ -65,13 +65,17 @@ public class Left12Tests
     [Fact]
     public void The_calendar_tags_filter_hides_tasks_without_the_tag() => AppHost.Run(nameof(The_calendar_tags_filter_hides_tasks_without_the_tag), h =>
     {
-        Retry(() => Find(h, "rail-calendar").Click());
+        // Calendar inside Tasks: My Tasks shown as a calendar; its filters are the list's (the Tags popover)
+        Retry(() => Find(h, "rail-tasks").Click());
+        Press(h, "ribbon-my-tasks");
+        Press(h, "tasks-show-calendar");
         Find(h, "cal-task-t-welcome");                                  // due today, no tags
         Press(h, "ribbon-tags");
         Press(h, "menu-tag-tag-launch");
         AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("cal-task-t-welcome")) is null ? "x" : null, "the task without the tag to go");
-        Press(h, "ribbon-tags");
-        Press(h, "menu-tags-remove");
+        h.Press(ESCAPE);
+        Press(h, "ribbon-reset");
         Find(h, "cal-task-t-welcome");
+        Find(h, "calendar-grid");                                       // Reset keeps the calendar
     });
 }

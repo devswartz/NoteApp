@@ -138,11 +138,19 @@ namespace Notivelo.Windows.Data
             {
                 new("Search", new[] { "Ctrl", "K" }),
                 new("Search (alternative)", new[] { "Ctrl", "Shift", "F" }),
+                new("Find in page", new[] { "Ctrl", "F" }),
+                new("Find next", new[] { "F3" }),
+                new("Find previous", new[] { "Shift", "F3" }),
                 new("New task", new[] { "Q" }),
+                new("New page (alternative)", new[] { "N" }),
                 new("New page", new[] { "Ctrl", "N" }),
                 new("New task (quick add)", new[] { "Ctrl", "Shift", "T" }),
                 new("Settings", new[] { "Ctrl", "," }),
                 new("Keyboard shortcuts", new[] { "Ctrl", "/" }),
+                new("Keyboard shortcuts (alternative)", new[] { "?" }),
+                new("Toggle sidebar", new[] { "Ctrl", "\\" }),
+                new("Collapse or show the ribbon", new[] { "Ctrl", "F1" }),
+                new("Full screen", new[] { "F11" }),
                 new("Close a dialog or menu", new[] { "Esc" }),
             }),
             new ShortcutGroup("Go to", new Shortcut[]
@@ -154,25 +162,53 @@ namespace Notivelo.Windows.Data
                 new("All tasks", new[] { "Ctrl", "5" }),
                 new("Calendar", new[] { "Ctrl", "6" }),
                 new("Notes", new[] { "Ctrl", "8" }),
+                new("Today (alternative)", new[] { "G", "then", "T" }),
+                new("My Tasks (alternative)", new[] { "G", "then", "M" }),
+                new("Upcoming (alternative)", new[] { "G", "then", "U" }),
+                new("Team (alternative)", new[] { "G", "then", "E" }),
+                new("All tasks (alternative)", new[] { "G", "then", "A" }),
+                new("Calendar (alternative)", new[] { "G", "then", "C" }),
+                new("Notes (alternative)", new[] { "G", "then", "N" }),
+                new("Activity", new[] { "G", "then", "V" }),
+                new("Trash", new[] { "G", "then", "R" }),
+                new("Settings (alternative)", new[] { "G", "then", "S" }),
             }),
             new ShortcutGroup("Text formatting", new Shortcut[]
             {
                 new("Bold", new[] { "Ctrl", "B" }),
                 new("Italic", new[] { "Ctrl", "I" }),
                 new("Underline", new[] { "Ctrl", "U" }),
-                new("Strikethrough", new[] { "Ctrl", "Shift", "X" }),
+                new("Strikethrough", new[] { "Ctrl", "Shift", "S" }),
+                new("Highlight", new[] { "Ctrl", "Shift", "H" }),
+                new("Inline code", new[] { "Ctrl", "E" }),
+                new("Quote", new[] { "Ctrl", "Shift", "B" }),
+                new("Bulleted list", new[] { "Ctrl", "." }),
+                new("Numbered list", new[] { "Ctrl", "Shift", "7" }),
+                new("Checklist", new[] { "Ctrl", "Shift", "9" }),
                 new("Link", new[] { "Ctrl", "K" }),
             }),
             new ShortcutGroup("In a page", new Shortcut[]
             {
                 new("Insert block menu", new[] { "/" }),
                 new("Make a task of the line", new[] { "Ctrl", "Enter" }),
+                new("Make a task of the line (alternative)", new[] { "Ctrl", "1" }),
                 new("Undo", new[] { "Ctrl", "Z" }),
                 new("Redo", new[] { "Ctrl", "Y" }),
             }),
         };
 
         /// <summary>The sheet's keys: Ctrl+/ (or Ctrl+? ) anywhere, and a bare ? when no text field has the keyboard.</summary>
+        /// <summary>The sheet's filter (the web's ShortcutsHelp): the groups with the shortcuts whose title, or whose group's title, holds the text (any case); every
+        /// shortcut while the filter is blank; groups left empty drop out.</summary>
+        public static IReadOnlyList<ShortcutGroup> FilterShortcuts(string? filter)
+        {
+            var needle = (filter ?? "").Trim();
+            if (needle.Length == 0) return Shortcuts;
+            return Shortcuts
+                .Select(g => g.Title.Contains(needle, StringComparison.OrdinalIgnoreCase) ? g : new ShortcutGroup(g.Title, g.Items.Where(i => i.Title.Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList()))
+                .Where(g => g.Items.Count > 0).ToList();
+        }
+
         public static bool OpensShortcuts(bool ctrl, bool shift, bool textFocused, string key) =>
             (ctrl && key == "/") || (!ctrl && !textFocused && key == "?");
     }

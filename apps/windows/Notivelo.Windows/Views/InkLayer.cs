@@ -19,7 +19,7 @@ internal sealed class InkLayer : Grid
     private readonly Dictionary<string, CanvasGeometry> _geo = new();
     private bool _dark;
     private HashSet<string> _moving = new();
-    private Vector2 _shift;
+    private Matrix3x2 _map = Matrix3x2.Identity;
 
     public InkLayer(bool highlighters)
     {
@@ -43,9 +43,13 @@ internal sealed class InkLayer : Grid
     }
 
     /// <summary>While the lasso's selection is dragged: these strokes are drawn moved by <paramref name="dx"/>, <paramref name="dy"/> ((0, 0) puts them back).</summary>
-    public void Translate(HashSet<string> ids, float dx, float dy)
+    public void Translate(HashSet<string> ids, float dx, float dy) => Apply(ids, Matrix3x2.CreateTranslation(dx, dy));
+
+    /// <summary>While the selection's handle is dragged: these strokes are drawn through <paramref name="m"/> (the core's a b c d e f as a Matrix3x2).
+    /// The identity puts them back.</summary>
+    public void Apply(HashSet<string> ids, Matrix3x2 m)
     {
-        _moving = ids; _shift = new Vector2(dx, dy);
+        _moving = ids; _map = m;
         _c.Invalidate();
     }
 
@@ -57,7 +61,7 @@ internal sealed class InkLayer : Grid
             try
             {
                 if (!_geo.TryGetValue(s.Id, out var g)) _geo[s.Id] = g = InkGeometry.Build(ds, s.Ops);
-                ds.Transform = _moving.Contains(s.Id) ? Matrix3x2.CreateTranslation(_shift) : Matrix3x2.Identity;
+                ds.Transform = _moving.Contains(s.Id) ? _map : Matrix3x2.Identity;
                 ds.FillGeometry(g, InkGeometry.Color(s.Color, _dark));
             }
             catch (Exception) { }

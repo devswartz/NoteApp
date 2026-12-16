@@ -218,9 +218,26 @@ internal sealed partial class PageView
         }
     }
 
+    /// <summary>Going to a task's line from the Tasks view (<see cref="TaskFlash"/>): scroll the line to the middle of the view. Returns the line's top in
+    /// the page's content, or null while the page hasn't drawn it yet.</summary>
+    internal double? RevealTask(string taskId)
+    {
+        if (_scroll?.Content is not UIElement content) return null;
+        foreach (var v in _views.Values)
+        {
+            if (v.TaskRowElement(taskId) is not { } row) continue;
+            var y = row.TransformToVisual(content).TransformPoint(new Point(0, 0)).Y;
+            _scroll.ChangeView(null, Math.Max(0, y + row.ActualHeight / 2 - _scroll.ViewportHeight / 2), null, true);
+            return Math.Round(y);
+        }
+        return null;
+    }
+
+    internal void FlashTaskRow(string taskId) { foreach (var v in _views.Values) v.FlashTaskRow(taskId); }
+
     // ---- the block handle ----
 
-    private Button? _handle;
+    private CursorButton? _handle;
     private BoxFrame? _hoverFrame;
     private int _hoverLine = -1;
     private bool _overHandle;
@@ -231,9 +248,10 @@ internal sealed partial class PageView
     /// <summary>The handle: a grip at the left of the block the caret (or the pointer) is on; a click opens the block menu. It never takes the keyboard from the box.</summary>
     private UIElement NewHandle()
     {
-        var b = new Button
+        // the open hand over it, the closed hand while a block is held (BeginHandleDrag / EndHandleDrag): the web's grab / grabbing
+        var b = new CursorButton
         {
-            Style = Ui.Style("GhostButtonStyle"), Width = 22, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Visibility = Visibility.Collapsed,
+            Cursor = GrabCursors.Open(), Style = Ui.Style("GhostButtonStyle"), Width = 22, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Visibility = Visibility.Collapsed,
             Content = new Icon("grip-vertical", 15, B("TextMuted")), AllowFocusOnInteraction = false, IsTabStop = false,
         };
         AutomationProperties.SetAutomationId(b, "block-handle");
@@ -245,7 +263,7 @@ internal sealed partial class PageView
         b.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => MoveHandleDrag(e)), true);
         b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, false)), true);
         b.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, true)), true);
-        b.PointerEntered += (_, _) => { _overHandle = true; _hoverTimer.Stop(); };
+        b.PointerEntered += (_, _) => { _overHandle = true; _hoverTimer.Stop(); if (_dragSrc is null) b.Cursor = GrabCursors.Open(b.Scale); };
         b.PointerExited += (_, _) => { _overHandle = false; _hoverTimer.Start(); };
         b.Click += (_, _) => { if (_suppressClick) { _suppressClick = false; return; } if (HandleTarget() is { } t) ShowBlockMenu(t.Frame.View, t.Line, b); };
         _handle = b;
@@ -292,7 +310,8 @@ internal sealed partial class PageView
         try
         {
             var p = t.Frame.View.TransformToVisual(_surface).TransformPoint(new Point(0, band.Top));
-            Canvas.SetLeft(_handle, Math.Max(0, t.Frame.X - 26));
+            // in the surface's 40 pt left gutter (its Margin), as on the web: a box at x = 0 gets the grip at -26, not over its first line's task circle or checkbox
+            Canvas.SetLeft(_handle, Math.Max(-_surface.Margin.Left, t.Frame.X - 26));
             Canvas.SetTop(_handle, p.Y + Math.Max(0, (Math.Min(band.Height, 40) - 26) / 2));
             _handle.Visibility = Visibility.Visible;
         }
@@ -313,6 +332,11 @@ internal sealed partial class PageView
         if (!can.Any) return;
         var items = new List<MenuEntry>();
         void After(bool ok, string? said = null) { view.Focus(FocusState.Programmatic); if (!ok && said is not null) Host?.Toast(said, true); PlaceHandle(); }
+        // the web's block menu first: Turn into task (Make subtask in a task's notes) and Add line below (Mac audit #31)
+        var (taskable, inTask) = view.BlockTaskable(line);
+        if (taskable) items.Add(new(inTask ? L10n.BlockMakeSubtask : L10n.BlockTurnIntoTask, "circle-check", () => After(view.BlockToTask(line), "That line can't become a task"), Hint: "Ctrl+Enter", Id: "block-menu-task"));
+        items.Add(new(L10n.BlockAddLineBelow, "plus", () => After(view.BlockAddLineBelow(line)), Id: "block-menu-add-below"));
+        items.Add(MenuEntry.Sep());
         if (view.ToggleOfLine(line) is >= 0 and var tgl) { var tOpen = view.ToggleIsOpen(tgl); items.Add(new(ToggleRules.MenuText(tOpen), tOpen ? "chevron-up" : "chevron-down", () => { view.FlipToggle(tgl); After(true); }, Id: "block-menu-toggle")); }
         if (can.Up) items.Add(new("Move up", "arrow-up", () => After(view.BlockMove(line, true), "That block can't move up"), Hint: "Alt+Shift+↑", Id: "block-menu-up"));
         if (can.Down) items.Add(new("Move down", "arrow-down", () => After(view.BlockMove(line, false), "That block can't move down"), Hint: "Alt+Shift+↓", Id: "block-menu-down"));

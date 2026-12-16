@@ -30,7 +30,13 @@ internal sealed partial class TasksView
     /// <summary>Open a saved view: its conditions replace All tasks' (kept on this device like the other view choices). The shell then shows All tasks.</summary>
     public void OpenSavedView(SavedView v)
     {
-        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), StateOf(TaskViewKind.All));
+        var all = StateOf(TaskViewKind.All);
+        SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), all);
+        // tasks across workspaces: the view's list | calendar and its workspaces (a shared view: its workspace; a view whose workspaces are gone keeps the filter
+        // and asks to pick again)
+        all.Calendar = v.Calendar; all.CalendarWeek = v.CalendarMode == "week";
+        _openedViewId = v.Id;
+        if (TasksAcrossRules.FilterOf(v, _source.Workspaces) is { } ws) SetWorkspaces(ws);
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), StateOf(TaskViewKind.All).ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -41,7 +47,20 @@ internal sealed partial class TasksView
     {
         var all = StateOf(TaskViewKind.All);
         all.ClearAll();
-        all.Sort = TaskSort.Due; all.Group = TaskGrouping.Due;
+        all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
+        all.Calendar = false; all.CalendarWeek = false;
+        _openedViewId = null;
+        AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
+        _sel.Clear();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>The note's Task menu "Open in Tasks": All tasks keeps its conditions and gets a Page filter for this page (the summary line shows it; Clear filters
+    /// takes it off).</summary>
+    public void ShowPage(string pageId)
+    {
+        var all = StateOf(TaskViewKind.All);
+        all.Pages = new() { pageId };
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -51,13 +70,13 @@ internal sealed partial class TasksView
     public void SaveView()
     {
         if (Host is null) return;
-        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All));
+        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All), null, id => { _openedViewId = id; Rebuild(); StateChanged?.Invoke(); });
     }
 
     public void ShowSavedViews(FrameworkElement anchor)
     {
         if (Host is null) return;
-        SavedViewsUi.RibbonMenu(Host, anchor, StateOf(TaskViewKind.All), View == TaskViewKind.All);
+        SavedViewsUi.RibbonMenu(Host, anchor, StateOf(TaskViewKind.All), View == TaskViewKind.All, OpenView, SaveView);
     }
 
     /// <summary>The saved view All tasks is showing (its conditions are exactly the view's); null when none.</summary>
@@ -65,7 +84,7 @@ internal sealed partial class TasksView
 
     private UIElement? ViewChip()
     {
-        if (ShownView is not { } v) return null;
+        if (OpenView is not { } v) return null;
         var t = Ui.Text("Saved view: " + v.Name, 13, B("Accent"), 600);
         AutomationProperties.SetAutomationId(t, "tasks-view-name");
         AutomationProperties.SetName(t, "Saved view: " + v.Name);
@@ -74,20 +93,9 @@ internal sealed partial class TasksView
 
     // ---- selecting ----
 
-    private UIElement CheckBox(bool on)
-    {
-        var box = new Border
-        {
-            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1.6), BorderBrush = on ? B("Accent") : B("TextMuted"),
-            Background = on ? B("AccentSolid") : new SolidColorBrush(Colors.Transparent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (on) box.Child = new Icon("check", 12, new SolidColorBrush(Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, StrokeUnits = 3 };
-        return box;
-    }
-
     private Button SelectButton()
     {
-        var on = _sel.Active;
+        var on = _sel.Sticky;
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         content.Children.Add(new Icon("square-check-big", 15, on ? B("Accent") : B("Text2")));
         content.Children.Add(Ui.Text(on ? "Done" : "Select", 13, on ? B("Accent") : B("Text2"), 500));
@@ -95,13 +103,26 @@ internal sealed partial class TasksView
         AutomationProperties.SetAutomationId(b, "tasks-select");
         AutomationProperties.SetName(b, on ? "Done selecting" : "Select tasks");
         AutomationProperties.SetItemStatus(b, on ? "selecting=1" : "selecting=0");
-        b.Click += (_, _) =>
-        {
-            if (_sel.Active) _sel.Clear(); else _sel.Begin();
-            RebuildKeepScroll();
-            Focus(FocusState.Programmatic);   // the keys (Down, Space ...) then go to the list
-        };
+        b.Click += (_, _) => ToggleSelectMode();
         return b;
+    }
+
+    /// <summary>"Select tasks" is on (the ribbon's Select tasks / Done selecting shows it).</summary>
+    public bool Selecting => _sel.Sticky;
+
+    /// <summary>The ribbon's Select tasks / Done selecting and the list's Select: sticky selecting (select boxes on every row, a click anywhere on a row picks it,
+    /// the bar shows "Click tasks to select them" until something is picked; actions keep the mode; Done or Esc ends it).</summary>
+    public void ToggleSelectMode()
+    {
+        if (_sel.Sticky) _sel.Clear();
+        else
+        {
+            if (_renameId is { } r) FinishRename(r, save: true, refocus: false);   // selecting suspends title editing
+            _sel.Clear();
+            _sel.BeginSticky();
+        }
+        RebuildKeepScroll();
+        Focus(FocusState.Programmatic);   // the keys (Down, Space ...) then go to the list
     }
 
     private void RebuildKeepScroll()
@@ -122,7 +143,8 @@ internal sealed partial class TasksView
 
     private static bool KeyDownNow(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-    /// <summary>A click on a task row: with Shift it picks the range from the last pick, with Ctrl (or while selecting) it picks or unpicks the row, else it opens the task.</summary>
+    /// <summary>A click on a task row: with Shift it picks the range from the last pick, with Ctrl (or while selecting) it picks or unpicks the row, else the row takes the
+    /// keyboard (it doesn't open the task: only the open button does, Devon's task-row spec, 2026-12-10).</summary>
     private void RowTapped(string id)
     {
         var shift = KeyDownNow(VirtualKey.Shift); var ctrl = KeyDownNow(VirtualKey.Control);
@@ -135,18 +157,41 @@ internal sealed partial class TasksView
             Focus(FocusState.Programmatic);
             return;
         }
-        Host?.OpenTask(id);
+        Focus(FocusState.Programmatic);
     }
 
     /// <summary>The list's keys (the web's task keyboard): J / K or Down / Up move the row (Shift extends the pick), X or Space picks it, 1-4 set the priority and D opens the date
-    /// menu for the picked rows (or the row the keyboard is on), Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
+    /// menu for the picked rows (or the row the keyboard is on), M moves them to a page, Tab / Shift+Tab make a subtask of the row above / promote, Ctrl+Shift+C copies links, Enter opens the task, Ctrl+A picks all, Delete asks to delete, Esc leaves selecting. They work once the list has the
     /// keyboard (Tab, or the Select button); the first move or pick starts selecting.</summary>
     private void OnTasksKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled) return;
         if (_renameId is not null) return;   // a title is being typed: its letters are not keys (a late-focused box must not turn them into A/D/X...)
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
+        if (e.Key == VirtualKey.Escape && CancelDrag()) { e.Handled = true; return; }   // Esc during a row drag: nothing moves
+        if (OrderKeyDown(e)) { e.Handled = true; return; }   // Alt+Up / Alt+Down: the row one place (manual order)
         var ctrl = KeyDownNow(VirtualKey.Control); var shift = KeyDownNow(VirtualKey.Shift);
+        // Ctrl+X / C / V: the task clipboard on the picked rows or the keyboard's row (task model)
+        if (ctrl && !shift && e.Key is VirtualKey.X or VirtualKey.C or VirtualKey.V && TaskClipKey(e.Key)) { e.Handled = true; return; }
+        if (e.Key == VirtualKey.Escape && !_sel.Active && NoteTasks.Cut.Count > 0) { TaskClipboard.CancelCut(_source); e.Handled = true; return; }
+        // Ctrl+Shift+C: copy the links of the picked rows, or of the row the keyboard is on (Mac audit 67)
+        if (ctrl && shift && e.Key == VirtualKey.C && _sel.Active && PickCursorIfNone())
+        {
+            var ids = _order.Where(_sel.Contains).ToList();
+            if (TaskClipboard.Clip(_source, Notivelo.Native.TaskClipOp.Link, ids, null))
+                Host?.Toast(ids.Count > 1 ? "Links copied: paste them into a note" : "Link copied: paste it into a note");
+            e.Handled = true;
+            return;
+        }
+        // Tab / Shift+Tab: the row becomes a subtask of the row above, or a subtask is promoted (Mac audit 67); editors only
+        if (e.Key == VirtualKey.Tab && !ctrl && _sel.Active && _sel.Cursor is { } tabRow && _byId.TryGetValue(tabRow, out var tabTask) && tabTask.Editable)
+        {
+            if (shift) { if (tabTask.ParentId is not null) TaskActions.Promote(Host, _source, tabRow); }
+            else if (_order.IndexOf(tabRow) is > 0 and var at && _order[at - 1] is var above && above != tabTask.ParentId && _byId.TryGetValue(above, out var aboveTask))
+                TaskActions.Run(Host, _source, _source.MoveTasks(new[] { tabRow }, new Notivelo.Native.TaskPlace(ParentTaskId: above)), $"Made a subtask of “{aboveTask.Title}”");
+            e.Handled = true;
+            return;
+        }
         var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.X or VirtualKey.S => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
         if (ctrl && key != VirtualKey.A) return;
         var starts = key is VirtualKey.Down or VirtualKey.Up or VirtualKey.Space && !ctrl;
@@ -182,10 +227,18 @@ internal sealed partial class TasksView
                 if (_sel.Cursor is { } renaming && _byId.ContainsKey(renaming)) { StartRename(renaming); e.Handled = true; }
                 break;
             case VirtualKey.A:
-                if (PickCursorIfNone()) { RefreshSelection(); if (_assignButton is { } a) BarMenu(a, "bulk-assign-menu", AssignMenu()); e.Handled = true; }
+                if (PickCursorIfNone()) { RefreshSelection(); InvokeBarButton("assign"); e.Handled = true; }
                 break;
             case VirtualKey.D:
-                if (PickCursorIfNone()) { RefreshSelection(); if (_dateButton is { } d) BarMenu(d, "bulk-date-menu", DateMenu()); e.Handled = true; }
+                if (PickCursorIfNone()) { RefreshSelection(); InvokeBarButton("due"); e.Handled = true; }
+                break;
+            case VirtualKey.M:   // move the picked rows (or the keyboard's row) to a page (Mac audit 67)
+                if (PickCursorIfNone())
+                {
+                    var ids = _order.Where(_sel.Contains).Where(i => !_byId.TryGetValue(i, out var t) || t.Editable).ToList();
+                    if (ids.Count > 0) TaskActions.MoveTo(Host, _source, ids, () => { _sel.AfterAction(); RebuildKeepScroll(); });
+                    e.Handled = true;
+                }
                 break;
             case VirtualKey.Escape:
                 _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); e.Handled = true; break;
@@ -204,99 +257,39 @@ internal sealed partial class TasksView
         return true;
     }
 
-    private Button? _dateButton, _assignButton;
+    /// <summary>The bar's Due and Assign buttons of the current build (the D and A keys open their menus).</summary>
+    private readonly Dictionary<string, Button> _barButtons = new();
 
-    private List<MenuEntry> AssignMenu()
+    private void InvokeBarButton(string key)
     {
-        var items = new List<MenuEntry>();
-        if (_source.UserId is { } me) items.Add(new("Me", "user", () => BulkPatch(new TaskPatch(AssigneeId: me), "Reassigned"), Id: "bulk-assign-me"));
-        items.Add(new("Unassigned", "user-minus", () => BulkPatch(new TaskPatch(ClearAssignee: true), "Reassigned"), Id: "bulk-assign-none"));
-        foreach (var m in _source.Members().Where(m => m.Id != _source.UserId && m.Role != "viewer"))
+        if (!_barButtons.TryGetValue(key, out var b)) return;
+        // after the redraw the button is new and not laid out yet: open its menu once it is
+        void Open()
         {
-            var id = m.Id;
-            items.Add(new(m.Name.Length > 0 ? m.Name : m.Email, null, () => BulkPatch(new TaskPatch(AssigneeId: id), "Reassigned"), Id: "bulk-assign-" + id));
+            if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(b) is Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer peer) peer.Invoke();
         }
-        return items;
+        if (b.IsLoaded) Open(); else b.Loaded += (_, _) => Open();
     }
 
-    private List<MenuEntry> DateMenu() => new()
-    {
-        new("Today", "sun", () => BulkDate(0, "Moved to today"), Id: "bulk-date-today"),
-        new("Tomorrow", "calendar-clock", () => BulkDate(1, "Moved to tomorrow"), Id: "bulk-date-tomorrow"),
-        new("Next week", "calendar-range", () => BulkDate(7, "Moved to next week"), Id: "bulk-date-nextweek"),
-        new("No date", "x", () => BulkPatch(new TaskPatch(ClearDue: true), "Date removed"), Id: "bulk-date-none"),
-    };
+    // ---- the bar (TaskBulkBar, the same bar as a page's "Select tasks") ----
 
-    // ---- the bar ----
+    private bool _barSticky;
 
     private void UpdateBulkBar()
     {
         if (_bulkHost is null) return;
+        if (_barSticky != _sel.Sticky) { _barSticky = _sel.Sticky; DispatcherQueue.TryEnqueue(() => StateChanged?.Invoke()); }   // the ribbon's Select tasks / Done selecting
+        _barButtons.Clear();
         if (!_sel.Active) { _bulkHost.Child = null; _bulkHost.Visibility = Visibility.Collapsed; return; }
         _bulkHost.Visibility = Visibility.Visible;
-        _bulkHost.Child = BulkBar();
-    }
-
-    private Button BarButton(string icon, string label, string id, Action<Button> click, bool enabled, bool danger = false)
-    {
-        var fg = danger ? B("Danger") : B("Text2");
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        content.Children.Add(new Icon(icon, 15, fg));
-        content.Children.Add(Ui.Text(label, 13, fg, 500));
-        var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 34, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(8), Content = content, IsEnabled = enabled };
-        AutomationProperties.SetAutomationId(b, id);
-        AutomationProperties.SetName(b, label);
-        b.Click += (_, _) => click(b);
-        return b;
-    }
-
-    private UIElement BulkBar()
-    {
-        var n = _sel.Count;
-        var picked = _sel.Ids.Select(i => _byId.GetValueOrDefault(i)).Where(t => t is not null).Select(t => t!).ToList();
-        var allDone = BulkRules.AllDone(picked);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(8, 6, 8, 6) };
-        var count = Ui.Text(n == 0 ? "Select tasks" : n + " selected", 13.5, B("Text"), 600);
-        count.Margin = new Thickness(6, 0, 10, 0); count.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetAutomationId(count, "bulk-count");
-        AutomationProperties.SetName(count, n == 0 ? "Select tasks" : n + " selected");
-        AutomationProperties.SetItemStatus(count, "count=" + n);
-        row.Children.Add(count);
-        row.Children.Add(BarButton(allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", "bulk-complete", _ => BulkPatch(new TaskPatch(Done: !allDone), allDone ? "Reopened" : "Completed"), n > 0));
-        var dateBtn = BarButton("calendar-days", "Date", "bulk-date", b => BarMenu(b, "bulk-date-menu", DateMenu()), n > 0);
-        _dateButton = dateBtn;
-        row.Children.Add(dateBtn);
-        row.Children.Add(BarButton("flag", "Priority", "bulk-priority", b =>
-        {
-            var items = new List<MenuEntry>();
-            for (var p = 1; p <= 4; p++) { var v = p; items.Add(new(TaskViewState.PriorityLabel(v), "flag", () => BulkPatch(new TaskPatch(Priority: v), "Priority set"), Id: "bulk-priority-" + v)); }
-            BarMenu(b, "bulk-priority-menu", items);
-        }, n > 0));
-        var assignBtn = BarButton("user", "Assign", "bulk-assign", b => BarMenu(b, "bulk-assign-menu", AssignMenu()), n > 0);
-        _assignButton = assignBtn;
-        row.Children.Add(assignBtn);
-        row.Children.Add(BarButton("trash", "Delete", "bulk-delete", _ => BulkDelete(), n > 0, danger: true));
-        row.Children.Add(BarButton("x", "Done", "bulk-done", _ => { _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); }, true));
-        var bar = new Border
-        {
-            Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = row,
-            Shadow = null,
-        };
-        // the id sits on a StackPanel (a Border has no UI Automation peer)
-        var tagged = new StackPanel { Children = { bar } };
-        AutomationProperties.SetAutomationId(tagged, "bulk-bar");
-        AutomationProperties.SetName(tagged, "Selected tasks");
-        AutomationProperties.SetItemStatus(tagged, "selected=" + n);
-        return tagged;
-    }
-
-    /// <summary>A menu opened above its bar button (the bar sits at the bottom edge).</summary>
-    private void BarMenu(FrameworkElement anchor, string id, List<MenuEntry> items)
-    {
-        if (Host is null) return;
-        var h = items.Sum(i => i.Height) + 14;
-        var tl = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-        PopupMenu.Show(Host.Overlay, items, null, at: new global::Windows.Foundation.Point(tl.X, Math.Max(8, tl.Y - h - 6)), id: id, width: 220);
+        var ids = _order.Where(_sel.Contains).ToList();
+        // tasks across workspaces: the bar acts when any picked task can be changed; the others are skipped and counted (design §4)
+        var editable = ids.Count == 0 ? _order.Any(i => !_byId.TryGetValue(i, out var t0) || t0.Editable) : ids.Any(i => !_byId.TryGetValue(i, out var t) || t.Editable);
+        _bulkHost.Child = TaskBulkBar.Build(Host, _source, B, new TaskBulkSpec("bulk", ids, _sel.Sticky, _order.Count,
+            () => { _sel.SelectAll(_order); RefreshSelection(); },
+            () => { _sel.AfterAction(); RebuildKeepScroll(); Focus(FocusState.Programmatic); },
+            () => { _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); },
+            null, editable), (k, b) => _barButtons[k] = b);
     }
 
     // ---- completing, renaming ----
@@ -368,28 +361,31 @@ internal sealed partial class TasksView
 
     // ---- the actions ----
 
-    private void BulkDate(int addDays, string said) => BulkPatch(new TaskPatch(DueDate: BulkRules.Day(DateOnly.FromDateTime(DateTime.Now), addDays)), said);
-
-    /// <summary>The same change on every picked task, a toast with Undo, and the selection ends (the web's BulkBar).</summary>
+    /// <summary>The same change on every picked task, a toast with Undo; the picks are let go ("Select tasks" mode stays).</summary>
     private void BulkPatch(TaskPatch patch, string said)
     {
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0) return;
-        var was = _source.BulkUpdateTasks(ids, patch);
-        Host?.Toast(BulkRules.Said(said, ids.Count), false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) _source.UpdateTask(id, undo); });
-        _sel.Clear();
-        RebuildKeepScroll();
+        BulkPatchAcross(ids, patch, said);
+    }
+
+    private async void BulkPatchAcross(List<string> ids, TaskPatch patch, string said)
+    {
+        var r = await _source.BulkPatchAcross(ids, patch);
+        TaskBulkBar.Report(Host, r, said, () => { _sel.AfterAction(); RebuildKeepScroll(); });
     }
 
     private void BulkDelete()
     {
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0 || Host is null) return;
+        // task-model servers: to Trash with Undo, no question
+        if (NoteTasks.Supported) { TaskActions.Delete(Host, _source, ids); _sel.AfterAction(); RebuildKeepScroll(); return; }
         Dialogs.Confirm(Host.Overlay, $"Delete {ids.Count} task{(ids.Count == 1 ? "" : "s")}?", "Their subtasks go too. This can't be undone.", "Delete", true, () =>
         {
             _source.BulkDeleteTasks(ids);
             Host?.Toast("Deleted " + ids.Count + " task" + (ids.Count == 1 ? "" : "s"));
-            _sel.Clear();
+            _sel.AfterAction();
             RebuildKeepScroll();
             return System.Threading.Tasks.Task.FromResult<string?>(null);
         });

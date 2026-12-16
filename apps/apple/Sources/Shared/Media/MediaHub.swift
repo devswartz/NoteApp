@@ -12,7 +12,12 @@ struct PickedFile {
     var filename: String
 }
 
-enum MediaKind { case image, file }
+/// What a picker asks for: pictures, any file, or one PDF (Import PDF…).
+enum MediaKind { case image, file, pdf }
+
+/// Where a picture comes from: the Photos library or a file. nil asks (Photos first, then a file; the iPhone and iPad offer
+/// the camera too).
+enum MediaSource { case photos, files }
 
 /// Images and attachments in the editor (src/editor/upload.ts, `insertFiles` in NoteEditor.tsx): upload a picked, pasted or dropped
 /// file to the page's workspace, then insert an image block (a picture the web can draw) or a file card at the caret; open a file
@@ -44,14 +49,41 @@ final class MediaHub {
 
     // MARK: Insert
 
-    /// Ask for a picture or a file (the slash menu's Image and File attachment, the ribbon's Insert group), then upload and insert it.
-    func pick(_ kind: MediaKind, into target: EditorTarget?) {
-        guard let target else { return }
+    /// Ask for a picture or a file (the slash menu's Image and File attachment, the ribbon's Insert group, the Mac's Insert menu),
+    /// then upload and insert it at the caret of `target`. With no box being edited (or the box gone while the picker was up),
+    /// what was picked goes in a new box on the page (`EditorFocus.addBox`) instead of nothing happening.
+    func pick(_ kind: MediaKind, source: MediaSource? = nil, into target: EditorTarget?) {
+        // BDD mode: the queued file (`-bddPicks`), no system picker and no upload (no server): a picture is drawn with the
+        // corpus picture, as corpus pages do.
+        if Bdd.on, kind == .image, let url = Bdd.nextPick() {
+            let focus = EditorFocus.shared
+            let args = ["src": "/uploads/look-sample.png", "alt": url.lastPathComponent]
+            let json = (try? JSONSerialization.data(withJSONObject: args)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let put: (EditorTarget) -> Void = { [weak self] t in
+                if !t.command("insertImage", json) { self?.shell?.say("Couldn’t add the image to the page.") }
+            }
+            if let target {
+                put(target)
+            } else if focus.canAddBox, let addBox = focus.addBox {
+                addBox { put($0) }
+            }
+            return
+        }
         if session?.preview == true {
             shell?.notYet(kind == .image ? "Images" : "File attachments")
             return
         }
-        PlatformMedia.pick(kind) { [weak self] items in self?.upload(items, into: target) }
+        let focus = EditorFocus.shared
+        guard target != nil || (focus.canAddBox && focus.addBox != nil) else { return }
+        weak var box = target
+        PlatformMedia.pick(kind, source: source) { [weak self] items in
+            guard let self else { return }
+            if let target = box {
+                self.upload(items, into: target)
+            } else if let addBox = focus.addBox {
+                addBox { [weak self] fresh in self?.upload(items, into: fresh) }
+            }
+        }
     }
 
     /// Upload each file in turn and insert it at the caret of `target`, as the web's `insertFiles` does.

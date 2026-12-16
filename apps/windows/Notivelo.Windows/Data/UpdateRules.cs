@@ -18,8 +18,8 @@ internal static class UpdateRules
     /// <summary>The Tauri updater public key (the repo variable TAURI_UPDATER_PUBKEY: base64 of the minisign .pub file). A public key; nothing secret is embedded.</summary>
     public const string PublicKey = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDMENBMjc0RkFGMjIwNDUKUldSRklQTDZkS0lNTE1pVFdVK05mdmRqM05LMHVXRmxoNU83ZU4vWXYwNEVEMjhkMndrWGZycXAK";
 
-    /// <summary>The feed the Tauri apps already read (the latest published, non-draft release's latest.json).</summary>
-    public const string FeedUrl = "https://github.com/devswartz/NoteApp/releases/latest/download/latest.json";
+    /// <summary>The feed the Tauri apps read (from v1.5.93): latest/latest.json on our download host, written when a release is published as Latest (docs/DOWNLOADS.md). The installer is verified against <see cref="PublicKey"/> whatever host it comes from.</summary>
+    public const string FeedUrl = "https://downloads.notiveloapp.com/latest/latest.json";
 
     public const int MaxDownloadBytes = 400 * 1024 * 1024;
 
@@ -115,10 +115,11 @@ internal static class UpdateRules
         return $"Notivelo-{safe}" + kind switch { InstallerKind.Exe => ".exe", InstallerKind.Msi => ".msi", _ => ".msix" };
     }
 
-    /// <summary>The command to run the downloaded installer: file name, arguments and whether the shell opens it (the NSIS setup the Tauri updater runs with /P /R: progress only, relaunch; msiexec passive; an MSIX opens in App Installer).</summary>
+    /// <summary>The command to run the downloaded installer: file name, arguments and whether the shell opens it. An .exe is the Inno Setup installer (installer/Notivelo.iss): silent with a progress window,
+    /// no prompts, no reboot, closes a running Notivelo, and /RELAUNCH (our own switch, read by the script's [Run] entry) starts the app again when done. msiexec passive; an MSIX opens in App Installer.</summary>
     public static (string File, string Args, bool Shell) InstallCommand(string path, InstallerKind kind) => kind switch
     {
-        InstallerKind.Exe => (path, "/P /R", false),
+        InstallerKind.Exe => (path, "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH", false),
         InstallerKind.Msi => (Path.Combine(Environment.SystemDirectory, "msiexec.exe"), $"/i \"{path}\" /passive /norestart", false),
         _ => (path, "", true),
     };

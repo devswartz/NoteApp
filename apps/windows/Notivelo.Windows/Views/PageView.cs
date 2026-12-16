@@ -27,8 +27,8 @@ internal sealed partial class PageView : ThemedControl
         _saveTimer.Tick += (_, _) => PollSave();
         KeyDown += OnPageKey;
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
-        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; Current = this; ShowCarets(); };
-        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
+        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; BoxTextView.TabOut = TabOutOf; Current = this; ShowCarets(); HookNoteTasks(true); UndoStateChanged?.Invoke(); };
+        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; if (ReferenceEquals(BoxTextView.TabOut?.Target, this)) BoxTextView.TabOut = null; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
     }
 
     /// <summary>The page on screen, for the ribbon and the page-level undo keys.</summary>
@@ -42,15 +42,40 @@ internal sealed partial class PageView : ThemedControl
     public bool? Undo(bool undo)
     {
         FlushNudge();
+        // each open box's session revision: the one the step moved is the box whose text it changed
+        var before = _views.ToDictionary(kv => kv.Key, kv => kv.Value.SessionRevision);
         if (PageId is null || _source.PageUndo(PageId, undo) is not { } changed) return null;
         // the source raised Changed (boxes made, removed or moved are already shown); the text of every view and the ink are read again
         if (changed && PageId is not null && _source.GetPage(PageId) is { } page)
         {
             foreach (var v in _views.Values) v.OnPageChanged(true);
             UpdateInk(page);
+            CaretToUndone(before);
         }
         UndoStateChanged?.Invoke();
         return changed;
+    }
+
+    /// <summary>After an undo or redo of a box's text: that box takes the keyboard (the session put the caret where the change was), and the page
+    /// scrolls only when that caret is out of view, as the Mac and iPad do.</summary>
+    private void CaretToUndone(Dictionary<string, ulong> before)
+    {
+        BoxTextView? touched = null;
+        foreach (var (field, v) in _views)
+        {
+            if (!before.TryGetValue(field, out var rev) || v.SessionRevision == rev) continue;
+            if (touched is null || ReferenceEquals(v, BoxTextView.Focused)) touched = v;
+        }
+        if (touched is null || InkTool.Shared.Inking) return;
+        if (!ReferenceEquals(touched, BoxTextView.Focused)) touched.Focus(FocusState.Programmatic);
+        if (_scroll is not { Content: UIElement content } sv || touched.LineBand(touched.CaretLineIndex) is not { } band) return;
+        try
+        {
+            var y = touched.TransformToVisual(content).TransformPoint(new Point(0, band.Top)).Y;
+            if (y >= sv.VerticalOffset + 24 && y + band.Height <= sv.VerticalOffset + sv.ViewportHeight - 24) return;
+            sv.ChangeView(null, Math.Max(0, y - 96), null, true);
+        }
+        catch (Exception) { /* the box isn't in the tree yet */ }
     }
 
     /// <summary>Undo/redo availability of the live page; null when it isn't live.</summary>
@@ -61,6 +86,8 @@ internal sealed partial class PageView : ThemedControl
     private Canvas? _surface;
     private InkLayer? _inkUnder, _inkOver;
     private InkOverlay? _inkOverlay;
+    /// <summary>The page's PDF printouts, drawn under the boxes and the ink (PrintoutLayer).</summary>
+    private PrintoutLayer? _printouts;
     private BoxFrame? _dragging;
 
     private void FocusChanged()
@@ -97,16 +124,20 @@ internal sealed partial class PageView : ThemedControl
         MediaCache.Clear();
         foreach (var f in _frames.Values) if (f.Parent is Panel fp) fp.Children.Remove(f);
         _frames.Clear();
-        _selectedBox = null;
+        _selectedBox = null; _picked.Clear();
         _viewsFor = null;
     }
 
     public void SetPage(string? id)
     {
         FlushNudge();
-        if (id != PageId) { _offset = 0; DisposeViews(); }
+        if (id != PageId) { _offset = 0; _drawnBottom = 0; DisposeViews(); NoteTasks.ClearPicks(); _findOpen = false; _findMatches.Clear(); _findIndex = 0; }
         PageId = id;
+        if (id is not null) _source.CheckTaskModel();   // the task model's calls (gates the line menu's server actions, the bars and the task clipboard)
         Rebuild();
+        // the ribbon reads Current and the open page (Picture/File with no box being edited, Undo/Redo): without this it kept the state of
+        // whatever last raised an event, and Picture stayed disabled on a page just opened (BDD ribbon "Image ... no box is being edited", run 49195751250)
+        UndoStateChanged?.Invoke();
     }
 
     /// <summary>Rebuild for new data, keeping the scroll position (live pages change under the reader).</summary>
@@ -131,6 +162,7 @@ internal sealed partial class PageView : ThemedControl
                 DrawPresence(); UpdateStrip(page); RefreshRail();
                 ApplyGeometry(page);
                 UpdateInk(page);
+                QueueRefreshFind();
                 UndoStateChanged?.Invoke();
                 return;
             }
@@ -159,6 +191,10 @@ internal sealed partial class PageView : ThemedControl
         p.Children.Add(new Icon(off ? "cloud-off" : st == SaveState.Saving ? "loader-circle" : "check", 14, off ? B("Warn") : B("Text2")));
         p.Children.Add(Ui.Text(text, 12, off ? B("Warn") : B("Text2")));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(p, text);
+        // M7: what is still on this device only
+        var tip = OfflineRules.WaitingTip(off, _source.PendingChanges);
+        ToolTipService.SetToolTip(p, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(p, tip ?? "");
     }
 
     private async void PollSave()
@@ -191,9 +227,11 @@ internal sealed partial class PageView : ThemedControl
         // "Tasks on this page" docks at the right of the page (and its top bar)
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var missing = page is null && !(PageId is null || _source.Loading || _source.LoadError is not null);
+        if (missing != ShowsMissing) { ShowsMissing = missing; MissingChanged?.Invoke(); }
         if (page is null)
         {
-            var e = PageId is null || _source.Loading || _source.LoadError is not null ? Overview() : Missing();
+            var e = missing ? Missing() : Overview();
             Grid.SetRowSpan((FrameworkElement)e, 2);
             root.Children.Add(e);
             return root;
@@ -268,21 +306,26 @@ internal sealed partial class PageView : ThemedControl
         _sig = Signature(page);
         SyncViews(page);
         var ink = PageId is null ? Array.Empty<InkStroke>() : _source.InkOf(PageId);
-        var surfaceH = Math.Max(320, Math.Max((page.Boxes.Count == 0 ? 0 : page.Boxes.Max(b => b.Y)) + 320, ink.Count == 0 ? 0 : ink.Max(i => i.MaxY) + 40));
+        var surfaceH = SurfaceHeight(page, ink);
         // the canvas surface: clicks on it make a box (the web's click-to-create); highlighters sit under the boxes, pens over them
         var canvas = new Canvas { Height = surfaceH, Margin = new Thickness(40, 15, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         _surface = canvas;
+        canvas.Loaded += (_, _) => LoadVisiblePrintouts();
         canvas.SizeChanged += (_, e) => { if (AppSettings.FullWidth && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ApplyFullWidth(); };
+        canvas.SizeChanged += (_, _) => QueuePushDown();
         canvas.PointerPressed += OnSurfacePressed;
         canvas.RightTapped += OnSurfaceRightTapped;
         // the ink layers are made when the page has ink (a canvas control per layer)
         _inkUnder = null; _inkOver = null; _inkOverlay = null;
         canvas.SizeChanged += (_, e) => { if (_inkUnder is not null) _inkUnder.Width = e.NewSize.Width; if (_inkOver is not null) _inkOver.Width = e.NewSize.Width; if (_inkOverlay is not null) _inkOverlay.Width = e.NewSize.Width; };
         UpdateInk(page);
+        _printouts = new PrintoutLayer(canvas, _source, B, Host);
+        UpdatePrintouts();
         _firstBox = page.Boxes.FirstOrDefault();
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         _readOnlyBoxes.Clear();
         foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); canvas.Children.Add(el); }
+        QueuePushDown();
         canvas.Children.Add(NewHandle());
         canvas.Children.Add(NewDropLine());
         Grid.SetRow(canvas, 4);
@@ -293,9 +336,12 @@ internal sealed partial class PageView : ThemedControl
         article.Children.Add(canvas);
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = article };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sv, "page-scroll");
         _scroll = sv;
         WireFollow(sv);
         sv.ViewChanged += (_, _) => RefreshRail();   // the bars follow the heading in view
+        sv.ViewChanged += (_, _) => LoadVisiblePrintouts();
+        sv.SizeChanged += (_, _) => LoadVisiblePrintouts();
         if (_offset > 0)
         {
             var target = _offset;
@@ -310,6 +356,7 @@ internal sealed partial class PageView : ThemedControl
         var rail = OutlineRail();
         Grid.SetRow(rail, 1);
         root.Children.Add(rail);
+        if (!page.Trashed) root.Children.Add(NoteBulkHost());   // the note's bulk bar while task lines are picked (task model)
         if (_tasksOpen && PageId is { } tasksPage)
         {
             var panel = new PageTasksPanel(_source, tasksPage, () => { _comments?.Cancel(false); _tasksOpen = false; Rebuild(); }) { Host = Host };
@@ -321,6 +368,7 @@ internal sealed partial class PageView : ThemedControl
             panel.VerticalAlignment = VerticalAlignment.Stretch; Grid.SetColumn(panel, 1); Grid.SetRowSpan(panel, 2);
             root.Children.Add(panel);
         }
+        AttachFind(root);
         return root;
     }
 
@@ -362,42 +410,6 @@ internal sealed partial class PageView : ThemedControl
         Rebuild();
     }
 
-    /// <summary>The locked page's screen: the password (Apple's UnlockPrompt). The source reopens the page once it is unlocked.</summary>
-    private FrameworkElement UnlockPrompt(NotePage page)
-    {
-        var col = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 300 };
-        col.Children.Add(new Icon("lock", 28, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center });
-        col.Children.Add(Ui.Text("Locked page", 22, B("Text"), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
-        col.Children.Add(Ui.Text("Enter your locked pages password to open it.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; }));
-        var pw = new PasswordBox { PlaceholderText = "Password", Height = 36, FontSize = 14, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 0) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pw, "unlock-password");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(pw, "Locked pages password");
-        col.Children.Add(pw);
-        var err = Ui.Text("", 12.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.TextAlignment = TextAlignment.Center; t.Visibility = Visibility.Collapsed; });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(err, "unlock-error");
-        col.Children.Add(err);
-        var ok = new Button { Style = Ui.Style("SolidButtonStyle"), Height = 32, Padding = new Thickness(18, 0, 18, 0), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0), Background = B("AccentSolid"), Content = Ui.Text("Unlock", 14, B("TextOnAccent"), 600) };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ok, "unlock-ok");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ok, "Unlock");
-        col.Children.Add(ok);
-        var busy = false;
-        async void Go()
-        {
-            if (busy || pw.Password.Length == 0) return;
-            busy = true; ok.IsEnabled = false; err.Visibility = Visibility.Collapsed;
-            var e = await _source.UnlockLocked(pw.Password);
-            busy = false; ok.IsEnabled = true;
-            if (e is not null) { pw.Password = ""; err.Text = e; err.Visibility = Visibility.Visible; }
-        }
-        ok.Click += (_, _) => Go();
-        pw.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) { e.Handled = true; Go(); } };
-        pw.Loaded += (_, _) => pw.Focus(FocusState.Programmatic);
-        var wrap = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch, Children = { col } };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(wrap, "locked-page");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(wrap, "Locked page");
-        return wrap;
-    }
-
     /// <summary>Page colours (LOOK 1.3), light / dark.</summary>
     private static global::Windows.UI.Color? PageTint(PageColour c, ElementTheme theme)
     {
@@ -437,6 +449,12 @@ internal sealed partial class PageView : ThemedControl
         layer.SizeChanged += (_, e) => Fill(e.NewSize.Width);
         return layer;
     }
+
+    /// <summary>"Page not found" is shown: only its message, no page bar (Mac audit #72), and the ribbon's page buttons are off.</summary>
+    public bool ShowsMissing { get; private set; }
+
+    /// <summary>Raised when <see cref="ShowsMissing"/> changes (the ribbon builds again).</summary>
+    public static event Action? MissingChanged;
 
     private UIElement Missing()
     {
@@ -586,7 +604,7 @@ internal sealed partial class PageView : ThemedControl
         if (!page.Trashed) right.Children.Add(saved); else _saved = null;
         var tasksBtn = Ui.IconButton("list-todo", 18, 32, 32, "Tasks on this page", 8);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tasksBtn, "page-tasks-button");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tasksBtn, _tasksOpen && !_commentsTab && !_linksTab ? "panel=open" : "panel=closed");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tasksBtn, (_tasksOpen && !_commentsTab && !_linksTab ? "panel=open" : "panel=closed") + ";open=" + page.OpenTasks);
 
         if (_tasksOpen && !_commentsTab && !_linksTab) tasksBtn.Background = B("AccentSoft");
         tasksBtn.Click += (_, _) => { if (_tasksOpen && !_commentsTab && !_linksTab) { _tasksOpen = false; } else { _comments?.Cancel(false); _tasksOpen = true; _commentsTab = false; _linksTab = false; } Rebuild(); };
@@ -652,13 +670,13 @@ internal sealed partial class PageView : ThemedControl
         {
             if (box.Field is null) continue;
             wanted.Add(box.Field);
-            if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; continue; }
+            if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; kept.ReadOnly = page.Trashed || !page.CanEdit; continue; }
             try
             {
                 var tasks = new BoxTasks(_source, DispatcherQueue, () => PageId);
                 var session = live is not null ? Notivelo.Native.EditorSession.OpenLive(live, box.Field, tasks) : _source.OpenOfflineBox(PageId, box.Field, tasks);
                 if (session is null) continue;
-                _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed, Ruled = page.Rules != RuleLines.None, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
+                _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed || !page.CanEdit, Ruled = page.Rules != RuleLines.None, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_views[box.Field], "box-" + box.Field.Replace(':', '-'));
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_views[box.Field], "Text box");
             }
@@ -673,6 +691,7 @@ internal sealed partial class PageView : ThemedControl
         if (Environment.GetEnvironmentVariable("NOTIVELO_FOCUS") is not null && (Environment.GetEnvironmentVariable("NOTIVELO_SERVER") ?? "").Contains("127.0.0.1") && _views.Count > 0)
             _ = Task.Delay(6000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { var v = _views.Values.First(); var ok = v.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); if (SelectHook is { } sh2) v.SetSelection(sh2.A, sh2.H); if (Environment.GetEnvironmentVariable("NOTIVELO_LINKEDITOR") is not null) v.ShowLinkEditor(); BoxTextView.Trace("focus hook " + ok); }));
         ShowCarets();
+        RefreshPictureBoxes();
         foreach (var gone in _views.Keys.Where(k => !wanted.Contains(k)).ToList()) { if (gone == _selectedBox) _selectedBox = null; _views[gone].Release(); _views.Remove(gone); if (_frames.Remove(gone, out var fr) && fr.Parent is Panel gp) gp.Children.Remove(fr); }
     }
 
@@ -720,6 +739,7 @@ internal sealed partial class PageView : ThemedControl
         // read-only boxes (no editing view) are plain borders: widened at once too, no wait for a page rebuild
         foreach (var (b, box) in _readOnlyBoxes)
             if (box.Wide && b.Parent is not null) b.Width = BoxWidthOf(box);
+        QueuePushDown();
     }
 
     private readonly List<(Border Border, CanvasBox Box)> _readOnlyBoxes = new();
@@ -735,9 +755,11 @@ internal sealed partial class PageView : ThemedControl
                 frame = new BoxFrame(view, box.Id is not null && _source.CanEditBoxes(PageId ?? ""), B);
                 WireFrame(frame);
                 _frames[box.Field] = frame;
+                frame.View.Host.SizeChanged += (_, _) => QueuePushDown();
             }
             if (frame.Parent is Panel old) old.Children.Remove(frame);
             frame.Box = box;
+            frame.SetPicture(box.Id is { } pid && _pictureBoxes.Contains(pid));
             view.OnPageChanged();
             if (SelectHook is { } sh && ReferenceEquals(box, _firstBox)) { view.ShowSelection = true; view.SetSelection(sh.A, sh.H); }
             frame.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), width);
@@ -759,6 +781,7 @@ internal sealed partial class PageView : ThemedControl
         Canvas.SetLeft(b, box.X);
         Canvas.SetTop(b, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules));
         _readOnlyBoxes.Add((b, box));
+        b.SizeChanged += (_, _) => QueuePushDown();
         return b;
     }
 
@@ -776,15 +799,45 @@ internal sealed partial class PageView : ThemedControl
                 f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), BoxWidthOf(box));
                 Canvas.SetZIndex(f, rank[box]);
             }
+        QueuePushDown();
         if (_surface is not null)
         {
             var ink = PageId is null ? Array.Empty<InkStroke>() : _source.InkOf(PageId);
-            var h = Math.Max(320, Math.Max((page.Boxes.Count == 0 ? 0 : page.Boxes.Max(b => b.Y)) + 320, ink.Count == 0 ? 0 : ink.Max(i => i.MaxY) + 40));
+            var h = SurfaceHeight(page, ink);
             _surface.Height = h;
             if (_inkUnder is not null) _inkUnder.Height = h;
             if (_inkOver is not null) _inkOver.Height = h;
             if (_inkOverlay is not null) _inkOverlay.Height = h;
         }
+        UpdatePrintouts();
+    }
+
+    /// <summary>The printouts as the page has them now; the canvas grows to hold the lowest sheet.</summary>
+    private void UpdatePrintouts()
+    {
+        if (_printouts is null || _surface is null || PageId is null) return;
+        _printouts.Set(_source.PrintoutsOf(PageId));
+        if (_printouts.Count > 0 && _printouts.Bottom + 40 > _surface.Height)
+        {
+            var h = _printouts.Bottom + 40;
+            _surface.Height = h;
+            if (_inkUnder is not null) _inkUnder.Height = h;
+            if (_inkOver is not null) _inkOver.Height = h;
+            if (_inkOverlay is not null) _inkOverlay.Height = h;
+        }
+        LoadVisiblePrintouts();
+    }
+
+    /// <summary>Load the pictures of the printed pages near the part of the canvas on screen.</summary>
+    private void LoadVisiblePrintouts()
+    {
+        if (_printouts is not { Count: > 0 } || _scroll is null || _surface is null || !_surface.IsLoaded) return;
+        try
+        {
+            var top = -_surface.TransformToVisual(_scroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+            _printouts.Load(top, top + Math.Max(_scroll.ViewportHeight, 400));
+        }
+        catch (Exception) { }
     }
 
     private void UpdateInk(NotePage page)
@@ -836,32 +889,36 @@ internal sealed partial class PageView : ThemedControl
         if (_inkOverlay is null && InkTool.Shared.BarOpen && PageId is not null && _source.GetPage(PageId) is { } page) UpdateInk(page);
     }
 
-    /// <summary>A click on empty canvas: while a box is being edited it only stops that (and removes the box if it was left empty);
-    /// else it makes a box 360 wide, 12 pt above the click, in front, and opens it for typing (LOOK 4.5.1, Apple's createBox).</summary>
+    /// <summary>A click on empty canvas: it stops the editing of a box (and removes the box if it was left empty), and in the same click makes a box 360 wide,
+    /// 12 pt above the click, in front, and opens it for typing (LOOK 4.5.1, Apple's createBox; the web's click-to-create, Mac audit #29).</summary>
     private void OnSurfacePressed(object sender, PointerRoutedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, sender) || PageId is null) return;
         var pt = e.GetCurrentPoint((UIElement)sender);
         if (!pt.Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        NewBoxFromClick(pt.Position);
+    }
+
+    /// <summary>What a click on empty canvas does at a canvas point (page px): the picks and the box being edited are let go (an empty box goes away),
+    /// then a new box opens there with the keyboard. A click well beside a picture comes here too (PageView.Beside.cs).</summary>
+    private void NewBoxFromClick(Point at)
+    {
         Select(null);
         ClearAllPicks(false);
-        e.Handled = true;
-        var wasEditing = BoxTextView.Focused is not null || BoxTextView.AnyLinkEditorOpen;
         BoxTextView.CloseLinkEditor();
         BoxTextView.Focused?.Unfocus();
         BoxTextView.LeaveEditing();
-        if (wasEditing || !_source.CanEditBoxes(PageId)) return;
-        var front = (_source.GetPage(PageId)?.Boxes.Select(b => b.Z).DefaultIfEmpty(0).Max() ?? 0) + 1;
-        var id = _source.CreateBox(PageId, Math.Max(pt.Position.X, 0), Notivelo.Windows.Text.PageSettingsRules.BoxY(Math.Max(pt.Position.Y - 12, 0), _rules), 360, front);
-        if (id is not null) FocusBox("box:" + id);
+        if (PageId is null || !_source.CanEditBoxes(PageId)) return;
+        NewBoxAt(at);
     }
 
-    /// <summary>A box just made by a click takes the keyboard once it is on the page.</summary>
-    private void FocusBox(string field)
+    /// <summary>A box just made by a click takes the keyboard once it is on the page; <paramref name="then"/> runs after that (a paste into it).</summary>
+    private void FocusBox(string field, Action<BoxTextView>? then = null)
     {
         if (!_frames.TryGetValue(field, out var f)) return;
         var v = f.View;
-        void Go() { try { v.Focus(FocusState.Programmatic); } catch { } }
+        void Go() { try { v.Focus(FocusState.Programmatic); } catch { } then?.Invoke(v); }
         if (v.IsLoaded) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Go);
         else { RoutedEventHandler? once = null; once = (_, _) => { v.Loaded -= once; DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Go); }; v.Loaded += once; }
     }
@@ -889,6 +946,8 @@ internal sealed partial class PageView : ThemedControl
             el.PointerPressed += (_, e) =>
             {
                 if (_surface is null || !e.GetCurrentPoint(el).Properties.IsLeftButtonPressed) return;
+                // Ctrl-click on the move bar picks the box too, or lets it go (no drag)
+                if (!resize && Down(global::Windows.System.VirtualKey.Control) && f.Box?.Field is { } pick) { TogglePick(pick); e.Handled = true; return; }
                 BoxTextView.CloseLinkEditor();
                 if (f.Box?.Field is { } sel) Select(sel);
                 FlushNudge(); start = e.GetCurrentPoint(_surface).Position; orig = (f.X, f.Y, f.BoxWidth); moved = false;
@@ -919,20 +978,27 @@ internal sealed partial class PageView : ThemedControl
             el.PointerReleased += (_, e) => { End(e); e.Handled = true; };
             el.PointerCaptureLost += (_, _) => { if (ReferenceEquals(_dragging, f)) _dragging = null; };
         }
-        f.Bar.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
-        f.Handle.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        // the box right-clicked is selected, unless it is already one of the selected boxes (the menu then acts on them all)
+        f.Bar.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        f.Handle.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        f.Corner.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { if (!IsSelected(sel)) Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
         Hook(f.Bar, false);
         Hook(f.Handle, true);
+        Hook(f.Corner, true);   // the corner sets the width too: a text box's height follows its text
     }
 
     /// <summary>A box on the canvas with its chrome (LOOK 4.5.2): the host border (idle transparent; hover --border; editing opaque --bg with
-    /// --border-strong), the move bar (12 high from 9 above the box, --bg-pressed) and the width handle (3 x 24 bar on the right edge, 9 wide hit strip).</summary>
-    private sealed class BoxFrame : Grid
+    /// --border-strong), the move bar (12 high from 9 above the box, --bg-pressed), the width handle (a 5 x 32 bar on the right edge, an
+    /// 18 wide hit strip the box's full height) and the bottom-right corner grip (18 x 18, the diagonal pointer).</summary>
+    private sealed partial class BoxFrame : Grid
     {
         private readonly Func<string, Brush> _b;
         public readonly BoxTextView View;
-        public readonly Grid Bar, Handle;
+        public readonly Grid Bar, Handle, Corner;
+        /// <summary>How far the frame reaches past the box's right edge (the handles straddle the edge).</summary>
+        private const double Reach = 10;
         private readonly Border _bar3;
+        private readonly Microsoft.UI.Xaml.Shapes.Line _grip1, _grip2;
         public CanvasBox? Box;
         public bool CanDrag { get; }
         public double X { get; private set; }
@@ -966,13 +1032,26 @@ internal sealed partial class PageView : ThemedControl
             SetRowSpan(Bar, 2);
             Handle = new CursorBorder(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast)
             {
-                Width = 9, Height = 40, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Colors.Transparent),
+                Width = 18, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Background = new SolidColorBrush(Colors.Transparent),
                 Visibility = Visibility.Collapsed,
             };
-            _bar3 = new Border { Width = 3, Height = 24, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
+            _bar3 = new Border { Width = 5, Height = 32, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18 - Reach - 2.5, 0, 0, 0) };
             Handle.Children.Add(_bar3);
             SetRow(Handle, 1);
-            if (canDrag) { Children.Add(Bar); Children.Add(Handle); }
+            Corner = new CursorBorder(Microsoft.UI.Input.InputSystemCursorShape.SizeNorthwestSoutheast)
+            {
+                Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Colors.Transparent),
+                Margin = new Thickness(0, 0, 0, -8), Visibility = Visibility.Collapsed,
+            };
+            // two short strokes in the box's bottom-right corner (box corner at 18 - Reach, 10 in the grip)
+            var cx = 18 - Reach; const double cy = 10;
+            _grip1 = new Microsoft.UI.Xaml.Shapes.Line { X1 = cx - 4, Y1 = cy - 11, X2 = cx - 11, Y2 = cy - 4, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            _grip2 = new Microsoft.UI.Xaml.Shapes.Line { X1 = cx - 4, Y1 = cy - 6.5, X2 = cx - 6.5, Y2 = cy - 4, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            var grip = new Canvas { IsHitTestVisible = false };
+            grip.Children.Add(_grip1); grip.Children.Add(_grip2);
+            Corner.Children.Add(grip);
+            SetRow(Corner, 1);
+            if (canDrag) { Children.Add(Bar); Children.Add(Handle); Children.Add(Corner); }
             PointerEntered += (_, _) => { _hover = true; Apply(); };
             PointerExited += (_, _) => { _hover = false; Apply(); };
             // a press in the padding of the box (outside the text) puts the caret in it
@@ -983,28 +1062,35 @@ internal sealed partial class PageView : ThemedControl
 
         public void SetEditing(bool on) { if (on == _editing) return; _editing = on; Apply(); }
 
+        /// <summary>Drawn lower (or back up) by a narrow window's push-down (PageView.Narrow.cs); the saved position is unchanged.</summary>
+        public void SetTop(double y) { Y = y; Canvas.SetTop(this, y - 9); }
+
         public void SetGeometry(double x, double y, double w)
         {
+            w = PictureGeometryWidth(w);   // a picture box is as wide as its picture (PageView.PictureBoxes.cs)
             X = x; Y = y; BoxWidth = w;
             Canvas.SetLeft(this, x);
             Canvas.SetTop(this, y - 9);
-            Width = w + 4;
+            Width = w + Reach;
             View.Host.Width = w;
             Bar.Width = w;
-            View.SetWidth(Math.Max(40, w - 22));
+            View.SetWidth(Math.Max(40, Picture ? w - 2 : w - 22));
         }
 
         private void Apply()
         {
             var show = _hover || _editing || _selected;
             var host = View.Host;
+            if (Picture) { ApplyPicture(); return; }
             host.BorderBrush = _selected ? _b("Accent") : _editing ? _b("BorderStrong") : _hover ? _b("Border") : new SolidColorBrush(Colors.Transparent);
             host.Background = _editing ? _b("Bg") : new SolidColorBrush(Colors.Transparent);
             if (!CanDrag) return;
             Bar.Background = _b("BgPressed");
             _bar3.Background = _b("BorderStrong");
+            _grip1.Stroke = _grip2.Stroke = _b("TextMuted");
             Bar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             Handle.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            Corner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 

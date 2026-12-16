@@ -38,7 +38,8 @@ internal sealed class OverlayHost : Grid
         var root = new Grid { Background = dim ? ThemeBrushes.Get("BgOverlay", this) : (Brush)new SolidColorBrush(Colors.Transparent), IsTabStop = false };
         var layer = new Layer { Root = root, Closed = closed, Host = this };
         if (closeOnScrim) root.PointerPressed += (s, e) => { if (ReferenceEquals(e.OriginalSource, root)) layer.Close(); };
-        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; layer.Close(); } };
+        // Esc closes the topmost layer, wherever the keyboard is: a picker opened from the task sheet (focus still on the sheet's row) closes first, the next Esc the sheet
+        root.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; (_layers.Count > 0 ? _layers[^1] : layer).Close(); } };
         content.HorizontalAlignment = h;
         content.VerticalAlignment = v;
         content.Margin = margin;
@@ -60,7 +61,7 @@ internal sealed class OverlayHost : Grid
     public void CloseAll() { foreach (var l in _layers.ToList()) Remove(l); }
 
     /// <summary>A short notice at the bottom (a result such as "Restored to Corpus", or an error).</summary>
-    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null)
+    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null, string actionLabel = "Undo", (string Label, Action Run)? second = null, Brush? secondFg = null)
     {
         UIElement content = Ui.Text(text, 13, fg, 500);
         var t = new Border
@@ -70,21 +71,31 @@ internal sealed class OverlayHost : Grid
         };
         if (undo is not null)
         {
-            // a toast with Undo (Apple's say(_:undo:)): the text and a button; it stays a little longer
+            // a toast with Undo (Apple's say(_:undo:)), or another action such as the missed-mention notice's Open: the text and a button; it stays a little longer
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
             row.Children.Add(content);
-            var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text("Undo", 13, accent ?? fg, 650) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "toast-undo");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, "Undo");
+            var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text(actionLabel, 13, accent ?? fg, 650) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, actionLabel == "Undo" ? "toast-undo" : "toast-action");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, actionLabel);
             b.Click += (_, _) => { _toasts.Children.Remove(t); if (_layers.Count == 0 && _toasts.Children.Count == 0) Visibility = Visibility.Collapsed; undo(); };
             row.Children.Add(b);
+            if (second is { } s2)
+            {
+                // the return toast's "Don't show again": quieter than the main action, right after it
+                var b2 = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Margin = new Thickness(-8, 0, 0, 0), Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text(s2.Label, 13, secondFg ?? fg, 500) };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b2, "toast-action-2");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b2, s2.Label);
+                b2.Click += (_, _) => { _toasts.Children.Remove(t); if (_layers.Count == 0 && _toasts.Children.Count == 0) Visibility = Visibility.Collapsed; s2.Run(); };
+                row.Children.Add(b2);
+            }
             t.Child = row;
         }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(t, "toast");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, text);
         _toasts.Children.Add(t);
         Visibility = Visibility.Visible;
-        _ = Task.Delay(undo is null ? 3200 : 7000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+        // a toast with two actions (the return summary) waits longer: it is read after coming back to the PC
+        _ = Task.Delay(undo is null ? 3200 : second is null ? 7000 : 20000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
         {
             _toasts.Children.Remove(t);
             if (_layers.Count == 0 && _toasts.Children.Count == 0) Visibility = Visibility.Collapsed;

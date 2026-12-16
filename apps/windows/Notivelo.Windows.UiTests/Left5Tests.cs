@@ -123,13 +123,13 @@ public class Left5Tests
         Press(h, "tasks-select");
         h.Press(DOWN);
         h.Press(KEY_S);
-        AppHost.Wait(() => NameOf(h, "bulk-count") == "1 selected" ? "x" : null, "S picked the row");
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "1 task" ? "x" : null, "S picked the row");
         h.Press(KEY_S);
-        AppHost.Wait(() => NameOf(h, "bulk-count") == "Select tasks" ? "x" : null, "S again unpicked it");
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "Click tasks to select them" ? "x" : null, "S again unpicked it");
         var before = Log(h).Length;
         h.Press(KEY_A);                                                 // the keyboard's row gets picked and the menu opens
-        Find(h, "bulk-assign-menu");
-        Press(h, "bulk-assign-none");
+        Find(h, "menu-pick-assignee");
+        Press(h, "pick-assignee-none");
         AppHost.Wait(() => Log(h).Length > before ? "x" : null, "the assignment written; the log says: " + Log(h));
     });
 

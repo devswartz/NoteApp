@@ -38,19 +38,20 @@ val LocalPhone = compositionLocalOf { false }
 fun pal(): Palette = LocalPalette.current
 
 @Composable
-fun NotiveloTheme(mode: ThemeMode = ThemeMode.Hybrid, content: @Composable () -> Unit) {
+fun NotiveloTheme(mode: ThemeMode = ThemeMode.Hybrid, accent: String? = null, content: @Composable () -> Unit) {
     val system = isSystemInDarkTheme()
-    val p = when (mode) {
+    val base = when (mode) {
         ThemeMode.Light -> Palettes.light
         ThemeMode.Dark, ThemeMode.Hybrid -> Palettes.dark
         ThemeMode.System -> if (system) Palettes.dark else Palettes.light
     }
+    val p = com.notivelo.app.ui.settings.Accents.apply(base, accent)
     val scheme = if (p.dark) {
         darkColorScheme(primary = p.accentSolid, background = p.bg, surface = p.bg, onSurface = p.text, onBackground = p.text)
     } else {
         lightColorScheme(primary = p.accentSolid, background = p.bg, surface = p.bg, onSurface = p.text, onBackground = p.text)
     }
-    val page = if (mode == ThemeMode.Hybrid) PagePalettes.hybrid() else p
+    val page = if (mode == ThemeMode.Hybrid) com.notivelo.app.ui.settings.Accents.apply(PagePalettes.hybrid(), accent) else p
     CompositionLocalProvider(LocalPalette provides p, LocalPagePalette provides page) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

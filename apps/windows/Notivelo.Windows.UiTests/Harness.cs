@@ -126,7 +126,9 @@ internal sealed class AppHost : IDisposable
     }
 
     /// <summary>Start the app. <paramref name="env"/> adds environment variables (NOTIVELO_THEME...); a size gives a normal (not maximised) window of that size.</summary>
-    public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null)
+    /// <param name="readyWhen">When given, the launch waits (60 s) until it holds instead of waiting for the offline page's boxes "a" and "b" (the BDD runtime waits for
+    /// the sample data's first page title).</param>
+    public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null, Func<AppHost, bool>? readyWhen = null)
     {
         var exe = ExePath();
         var log = Path.Combine(Path.GetTempPath(), "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
@@ -144,7 +146,7 @@ internal sealed class AppHost : IDisposable
         if (width is { } ww && height is { } hh)
         {
             try { w.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal); } catch { }
-            try { w.Patterns.Transform.Pattern.Move(0, 0); w.Patterns.Transform.Pattern.Resize(ww, hh); } catch { }
+            try { w.Patterns.Transform.Pattern.Move(int.TryParse(env?.GetValueOrDefault("NV_SHOT_X"), out var px) ? px : 0, 0); w.Patterns.Transform.Pattern.Resize(ww, hh); } catch { }
             Thread.Sleep(600);
         }
         else
@@ -152,6 +154,12 @@ internal sealed class AppHost : IDisposable
             try { w.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized); } catch { }
         }
         try { w.SetForeground(); w.Focus(); } catch { }
+        if (readyWhen is not null)
+        {
+            try { Wait(() => readyWhen(host) ? "ready" : null, "the app to be ready", 60000); }
+            catch { host.Shot("launch"); host.Dispose(); throw; }
+            return host;
+        }
         // the page and its boxes appear once the shell has laid out (not in the sign-in preview: NOTIVELO_SOURCE=signup shows no shell)
         if (env is not null && env.TryGetValue("NOTIVELO_SOURCE", out var mode) && mode != "offline") return host;
         if (args is not null) return host;   // a launch link goes somewhere else than the test page: the test waits for what it expects
@@ -177,6 +185,9 @@ internal sealed class AppHost : IDisposable
     public void Chord(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys) { Keyboard.TypeSimultaneously(keys); Thread.Sleep(150); }
 
     public static string ScreenshotDir => Environment.GetEnvironmentVariable("UITEST_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "uitest-shots");
+
+    /// <summary>The app's process id (the BDD runtime's restart checks the old process is gone).</summary>
+    public int ProcessId => _app.ProcessId;
 
     public void Shot(string name)
     {

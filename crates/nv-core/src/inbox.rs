@@ -149,6 +149,16 @@ impl Core {
         Ok(self.api.mark_all_notifications_read()?)
     }
 
+    /// Dismiss one: it leaves the inbox on every device. Idempotent; an unknown id is ignored.
+    pub fn dismiss_notification(&self, id: String) -> Result<(), CoreError> {
+        Ok(self.api.dismiss_notification(&id)?)
+    }
+
+    /// Dismiss every read notification ("Clear read"); unread ones stay.
+    pub fn clear_read_notifications(&self) -> Result<(), CoreError> {
+        Ok(self.api.clear_read_notifications()?)
+    }
+
     /// The page's public link, none when sharing by link is off. 403 without sharing rights,
     /// 409 for a locked page.
     pub fn page_share_link(&self, page_id: String) -> Result<Option<PageShareLink>, CoreError> {

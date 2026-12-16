@@ -4,16 +4,27 @@ Kept by the overseeing session. **Workstreams don't edit this file** (parallel e
 
 ## Now
 
-Round 4 merged 2026-11-21 (4e3eb60): editor text-input contract and composition scenarios (147/147), core `nv-store` (on-device SQLite cache, offline fallback), apple M5 basics (sign-in, tree, live read-only pages, tasks; TestFlight 1.99.20). Next:
-- **core**: `rewrite/core-sync`: reconnect with backoff, offline queue in nv-store, system TLS; apple's concurrency question; then Kotlin/Android CI, CHANGELOG-SYNC.md design.
-- **editor**: EditorSession gaps for native views (caret rects, marked ranges, suggest state, clipboard, real-clock undo grouping) in support of apple; then more parity scenarios.
-- **apple**: `rewrite/apple-edit`: iPad editing through EditorSession (EDITOR.md 10); TestFlight once a box can be typed into.
+State as of 2026-12-02: `rewrite/native` is at aee13c2. Windows left21 and left22 and Apple left17 and left18 are merged. Ticks mean "built and covered by CI"; nothing has been checked on a real device or a real Windows PC. Detail lives in the per-stream files, newest entries first.
+
+- **apple** (`status/apple.md`): TestFlight **1.99.289**. Before left18 the Apple columns had 414 of 450 cells done; left18 added rows 218, 220, 236, 237 and 95. The rest of what is left, and the test steps per build, are in the file.
+- **windows** (`status/windows.md`, `status/notes/windows-parity-left.md`): 151 of 163 rows done, plus rows 125 (spellcheck) and 251 (Share target) in left22.
+- **android** (`status/android.md`): 24 of 142 rows ticked. Batch work is in progress on `rewrite/android-b1` and `rewrite/android-b2` (pushed, not merged); see the file for the current rows.
+- **core** (`status/core.md`) and **editor** (`status/editor.md`): see the files. The remaining milestones are local-first/offline editing (needs the server change log, M7), web on the core via WASM (M10), and ink on native pages.
+- **Cutover work on `main`** (see the newest `docs/handoff-*.md` and `NOTES.md`): the updater feed needs native `latest.json` entries; `mobile.yml` and `mac-app-store.yml` must move to Xcode 27 before April 2027.
 
 ## Waiting on Devon
 
-- Optional: try TestFlight 1.99.20 on the iPad (sign in, open the tree, open pages, tick a task); notes in `docs/rewrite/status/apple.md`.
+- **Ink** (PARITY row 132): decision on ink for native pages.
+- **Admin stats** (row 204).
+- **iPhone toolbar vs ribbon** (row 57).
+- **M7 server change-log**: approval for the server PR to `main` that local-first editing needs.
+- **Production tag for PR 198** (WNS push and windows-app-web-link): merged to `main` and on staging; production needs a tag and Devon's OK.
+- **Windows push registration and Microsoft Store identity**: the steps Devon still has to complete (see the Windows notes in `docs/`; the COM class id is still a placeholder).
+- **Device testing**: TestFlight 1.99.289 on real devices (steps under "How Devon tests this build" in `status/apple.md`), and the Windows app on a real PC.
+- **Mac Store identity rows**: 180, 251 (Mac), 252 and 262.
+- **Device rows**: spellcheck, keyboard and tree-drag rows 125, 166 and 83.
 
-## Handover: editor (2026-11-21)
+## Handover: editor (2026-11-21, older; `status/editor.md` is current)
 
 - Read `docs/rewrite/EDITOR.md`, `tests/editor/README.md`, then `crates/nv-editor/src/` (editor.rs: text, Enter/Backspace/Delete, marks, block types, lists; rules.rs: input rules and autolink; suggest.rs: menus and slash items; table.rs; insert.rs; tasks.rs: `TaskHost` and stubs; keymap.rs; notation.rs; schema.rs reads `tests/editor/schema.json`).
 - Test: `cargo test -p nv-editor` (ratchet: `tests/passing.txt` must keep passing; `NV_EDITOR_VERBOSE=1 ... -- --nocapture` shows every failure; `NV_EDITOR_UPDATE=1` rewrites the list). Suite on TipTap: `node --import tsx tests/editor/run-tiptap.ts [filter] [--print]`.

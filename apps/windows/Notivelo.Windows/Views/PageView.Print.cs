@@ -50,8 +50,13 @@ internal sealed partial class PageView
         var host = Host;
         var doc = await _source.BuildPrintDoc(PageId);
         if (doc is null) { host.Toast("Couldn't read the page to print", true); return; }
-        await PagePrint.PrintAsync(host, new PrintJob(PrintFormat.JobTitle(doc.Title), new PrintDoc[] { doc }));
+        await PagePrint.PrintAsync(host, new PrintJob(PrintFormat.JobTitle(doc.Title), new PrintDoc[] { doc }, PaperColour()));
     }
+
+    /// <summary>The paper's colour for Print: the page's own (light) colour while "Print page colour" is ticked, otherwise white (null).</summary>
+    private string? PaperColour() =>
+        AppSettings.PrintPageColour && PageId is not null && _source.GetPage(PageId) is { } page && PageTint(page.Colour, Microsoft.UI.Xaml.ElementTheme.Light) is { } c
+            ? $"#{c.R:x2}{c.G:x2}{c.B:x2}" : null;
 
     private PBlock TaskLine(string id) =>
         _source.FindTask(id) is { } t ? new PTask(t.Title, t.Done, PrintFormat.TaskMeta(t.DueLabel, t.Assignee, t.Priority)) : new PTask("", false, "", true);

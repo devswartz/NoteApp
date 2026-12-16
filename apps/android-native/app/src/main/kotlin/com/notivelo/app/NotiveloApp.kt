@@ -21,6 +21,9 @@ class NotiveloApp : Application() {
         super.onCreate()
         // The certificate verifier needs the Context before the first TLS handshake (docs/rewrite/status/core.md, "For android").
         NotiveloCore.init(this)
+        com.notivelo.app.ui.auth.ErrorReports.install(com.notivelo.app.ui.auth.ErrorReports(File(filesDir, "crash-reports"), packageManager.getPackageInfo(packageName, 0).versionName ?: "", android.os.Build.VERSION.SDK_INT))
+        com.notivelo.app.edit.BoxClipboard.attach(com.notivelo.app.edit.AndroidSystemClip(this))
+        com.notivelo.app.edit.TaskClipboard.attach(com.notivelo.app.edit.AndroidTaskClip(this))
         store = EncryptedSessionStore(this)
         // The core's on-device store: one file in app-private storage, excluded from backups (the manifest).
         backend = CoreBackend(File(filesDir, "notivelo.db").path)

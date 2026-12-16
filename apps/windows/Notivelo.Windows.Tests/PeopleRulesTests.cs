@@ -33,13 +33,30 @@ public class PeopleRulesTests
     public void Only_an_owner_makes_or_touches_an_owner()
     {
         Assert.Equal(new[] { "owner", "admin", "member", "viewer" }, PeopleRules.RolesFor("owner"));
-        Assert.Equal(new[] { "admin", "member", "viewer" }, PeopleRules.RolesFor("admin"));
+        Assert.Equal(new[] { "member", "viewer" }, PeopleRules.RolesFor("admin"));   // Q7: only owners give admin and owner
+        Assert.Empty(PeopleRules.RolesFor("member"));
         Assert.True(PeopleRules.CanEditMember("owner", "owner", false));
+        Assert.True(PeopleRules.CanEditMember("owner", "admin", false));
         Assert.False(PeopleRules.CanEditMember("admin", "owner", false));
+        Assert.False(PeopleRules.CanEditMember("admin", "admin", false));
         Assert.True(PeopleRules.CanEditMember("admin", "member", false));
+        Assert.True(PeopleRules.CanEditMember("admin", "viewer", false));
         Assert.False(PeopleRules.CanEditMember("owner", "member", true));   // not yourself
         Assert.False(PeopleRules.CanEditMember("member", "viewer", false));
         Assert.False(PeopleRules.CanEditMember("viewer", "viewer", false));
+    }
+
+    [Fact]
+    public void Roles_come_from_the_policy_when_there_is_one()
+    {
+        var core = new MembershipPolicyInfo("core", "admin", false, true, new[] { "viewer" }, true, true, null, null);
+        Assert.Equal(new[] { "viewer" }, PeopleRules.AssignableRoles(core, "admin"));
+        Assert.Empty(PeopleRules.AssignableRoles(core with { AssignableRoles = Array.Empty<string>() }, "owner"));
+        Assert.Equal(new[] { "member", "viewer" }, PeopleRules.AssignableRoles(null, "admin"));
+        var local = PeopleRules.LocalPolicy("member");
+        Assert.False(local.CanInvite);
+        Assert.Empty(local.AssignableRoles);
+        Assert.True(PeopleRules.LocalPolicy("owner").CanInvite);
     }
 
     [Fact]

@@ -29,6 +29,16 @@ extension Shell {
         if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
     }
 
+    /// Puts a favourite just before or after another one (a drag in FAVOURITES).
+    func moveFavourite(_ id: String, next over: String, after: Bool, _ session: SessionModel) {
+        guard let key = favouriteKey(session) else { return }
+        var list = (favourites[key] ?? []).filter { $0 != id }
+        let i = list.firstIndex(of: over).map { after ? $0 + 1 : $0 } ?? list.count
+        list.insert(id, at: i)
+        favourites[key] = list
+        if !session.preview { UserDefaults.standard.set(favourites, forKey: "favouritePages") }
+    }
+
     // MARK: Copy link
 
     /// The page's web address (the web's `${origin}/w/${wsId}/p/${pageId}`), on the host this app is signed in to.
@@ -61,6 +71,8 @@ struct DeepLink: Equatable {
 
     var workspaceId: String?
     var target: Target
+    /// A page link's `?thread=<id>` (a comment mention): that thread opens in the comments panel.
+    var thread: String? = nil
 
     static func parse(_ url: URL) -> DeepLink? {
         let isWeb = url.scheme == "http" || url.scheme == "https"
@@ -74,7 +86,9 @@ struct DeepLink: Equatable {
         let ws = parts[1]
         let rest = Array(parts.dropFirst(2))
         switch rest.first {
-        case "p" where rest.count > 1: return DeepLink(workspaceId: ws, target: .page(rest[1]))
+        case "p" where rest.count > 1:
+            let thread = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "thread" }?.value
+            return DeepLink(workspaceId: ws, target: .page(rest[1]), thread: thread)
         case "tasks":
             if let taskId { return DeepLink(workspaceId: ws, target: .task(taskId)) }
             return DeepLink(workspaceId: ws, target: .tasks(rest.count > 1 ? rest[1] : "today"))
@@ -89,7 +103,12 @@ extension Shell {
     /// Go where a link points: its workspace first (the tree is read before the page opens), then the page, task or list.
     /// Returns true once the link is handled (false: waiting for the workspace to load).
     func follow(_ link: DeepLink, _ session: SessionModel) -> Bool {
-        guard session.phase == .signedIn, !session.preview else { return true }
+        guard session.phase == .signedIn else { return true }
+        if session.preview {
+            // Sample data (-NVSampleData, CI): only the bundled pages open, notivelo://page/corpus:<case> or …/w/demo-team/p/corpus:<case>.
+            if case let .page(id) = link.target, LookData.caseName(id) != nil { open(page: id) }
+            return true
+        }
         if let ws = link.workspaceId, ws != session.workspaceId {
             guard session.workspaces.contains(where: { $0.id == ws }) else {
                 say("You don’t have access to that workspace.")
@@ -102,9 +121,18 @@ extension Shell {
         menu = nil
         searchOpen = false
         switch link.target {
-        case let .page(id): open(page: id)
+        case let .page(id):
+            open(page: id)
+            if let thread = link.thread { CommentsModel.shared.reveal(thread, pageId: id) }
         case .notes: route = .notes
-        case let .tasks(view): route = view == "calendar" ? .calendar : .tasks(TaskList(rawValue: view) ?? .today)
+        case let .tasks(view):
+            // An old Calendar link (/tasks/calendar): My Tasks shown as a calendar.
+            if view == "calendar" {
+                tv.presentation = .calendar
+                route = .tasks(.my)
+            } else {
+                route = .tasks(TaskList(rawValue: view) ?? .today)
+            }
         case let .task(id):
             route = .tasks(.today)
             openTask(id)

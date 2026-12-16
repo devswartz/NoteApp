@@ -131,6 +131,11 @@ struct TreeIndex {
     func sections(in notebook: Notebook) -> [CoreSection] { sections["n:\(notebook.id)"] ?? [] }
     func sections(in section: CoreSection) -> [CoreSection] { sections["s:\(section.id)"] ?? [] }
     func pages(in section: CoreSection) -> [PageMeta] { pages[section.id] ?? [] }
+    /// Does this section, or any section under it, have pages? (web `subtreeHasPages`: the empty-section screen says
+    /// when the pages are in its subsections.)
+    func subtreeHasPages(_ section: CoreSection) -> Bool {
+        !pages(in: section).isEmpty || sections(in: section).contains { subtreeHasPages($0) }
+    }
 }
 
 struct NotebookRow: View {
@@ -195,7 +200,7 @@ struct LivePageScreen: View {
     @ViewBuilder
     private var content: some View {
         if meta.locked, !session.locksOpen {
-            UnlockPrompt(palette: Theme.shared.chrome)
+            UnlockPrompt(palette: Theme.shared.chrome, title: meta.title)
         } else if let model, let page = model.snapshot {
             PageContent(page: page, host: model)
                 .overlay(alignment: .top) { SyncBadge(state: model.state) }
@@ -223,6 +228,8 @@ struct SyncBadge: View {
             badge("Offline: showing the last version", "wifi.slash")
         case let .ended(message):
             badge(message, "exclamationmark.triangle")
+        case .waiting:
+            badge("Made offline: opens once it has synced", "icloud.and.arrow.up")
         }
     }
 

@@ -36,6 +36,22 @@ public sealed partial class SampleNotesSource
 
     public bool CanInk(string pageId) => Offline;
 
+    /// <summary>The sample's PDF printout: a two-page form on "Settings and ink", under the ink (the pictures are drawn on first use, PrintoutLayer.SamplePagePng).</summary>
+    public IReadOnlyList<PrintoutPage> PrintoutsOf(string pageId) => Bdd ? (_bddPrintouts.TryGetValue(pageId, out var bl) ? bl.ToList() : Array.Empty<PrintoutPage>()) : pageId != "settings-ink" ? Array.Empty<PrintoutPage>() : new[]
+    {
+        new PrintoutPage("po-1", "po-set", "/uploads/sample-lease.pdf", "Lease.pdf", 1, 2, "/uploads/sample-printout-1.png", 0, 300, 420, 594, true),
+        new PrintoutPage("po-2", "po-set", "/uploads/sample-lease.pdf", "Lease.pdf", 2, 2, "/uploads/sample-printout-2.png", 0, 910, 420, 594, true),
+    };
+
+    public bool CanInsertPrintout(string pageId) => Offline;
+
+    public System.Threading.Tasks.Task<string?> InsertPrintout(string pageId, string file, string name, IReadOnlyList<PrintoutSheetIn> sheets, double below)
+    {
+        if (Bdd) return BddInsertPrintout(pageId, file, name, sheets, below);
+        Log($"printout {name} {sheets.Count} {string.Join(",", sheets.Select(s => $"{s.Pw:0.##}x{s.Ph:0.##}"))}");
+        return System.Threading.Tasks.Task.FromResult<string?>(null);
+    }
+
     /// <summary>Snapshot for undo before a change.</summary>
     private List<InkStroke> Edit(string pageId)
     {
@@ -121,6 +137,69 @@ public sealed partial class SampleNotesSource
             moved.Add((s.Id, id));
         }
         return moved;
+    }
+
+    /// <summary>Applies x' = a x + c y + e, y' = b x + d y + f to the outline; circle radii scale by the area factor (the core scales widths the same way).</summary>
+    private static float[] Mapped(float[] ops, float[] m)
+    {
+        float a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5];
+        var k = (float)Math.Sqrt(Math.Abs(a * d - b * c));
+        var r = (float[])ops.Clone();
+        for (var i = 0; i < r.Length;)
+            switch ((int)r[i])
+            {
+                case 0 or 1 when i + 2 < r.Length: { float x = r[i + 1], y = r[i + 2]; r[i + 1] = a * x + c * y + e; r[i + 2] = b * x + d * y + f; i += 3; break; }
+                case 2 when i + 3 < r.Length: { float x = r[i + 1], y = r[i + 2]; r[i + 1] = a * x + c * y + e; r[i + 2] = b * x + d * y + f; r[i + 3] *= k; i += 4; break; }
+                case 0 or 1 or 2: i = r.Length; break;
+                default: i++; break;
+            }
+        return r;
+    }
+
+    /// <summary>Replaces the given strokes with new ones (new ids, same place in the order) made by <paramref name="make"/>; the new ids.</summary>
+    private IReadOnlyList<string>? Rewrite(string pageId, IReadOnlyList<string> ids, Func<InkStroke, InkStroke> make)
+    {
+        if (!Offline || ids.Count == 0) return null;
+        var list = Edit(pageId);
+        var made = new List<string>();
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (!ids.Contains(list[i].Id)) continue;
+            var s = Measured(make(list[i]) with { Id = "n" + _inkSeq++ });
+            list[i] = s; made.Add(s.Id);
+        }
+        return made;
+    }
+
+    public IReadOnlyList<string>? TransformInk(string pageId, IReadOnlyList<string> ids, float[] matrix) =>
+        matrix.Length < 6 ? null : Rewrite(pageId, ids, s => s with { Ops = Mapped(s.Ops, matrix) });
+
+    public IReadOnlyList<string>? RestyleInk(string pageId, IReadOnlyList<string> ids, uint color) => Rewrite(pageId, ids, s => s with { Color = color });
+
+    public IReadOnlyList<string>? DuplicateInk(string pageId, IReadOnlyList<string> ids, float dx, float dy)
+    {
+        if (!Offline || ids.Count == 0) return null;
+        var list = Edit(pageId);
+        var made = new List<string>();
+        foreach (var s in list.Where(s => ids.Contains(s.Id)).ToList())
+        {
+            var c = Measured(s with { Id = "n" + _inkSeq++, Ops = Mapped(s.Ops, new[] { 1f, 0f, 0f, 1f, dx, dy }) });
+            list.Add(c); made.Add(c.Id);
+        }
+        return made;
+    }
+
+    public IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => Restack(pageId, ids, true);
+    public IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => Restack(pageId, ids, false);
+
+    private IReadOnlyList<string>? Restack(string pageId, IReadOnlyList<string> ids, bool front)
+    {
+        if (!Offline || ids.Count == 0) return null;
+        var list = Edit(pageId);
+        var moved = list.Where(s => ids.Contains(s.Id)).Select(s => s with { Id = "n" + _inkSeq++ }).ToList();
+        list.RemoveAll(s => ids.Contains(s.Id));
+        if (front) list.AddRange(moved); else list.InsertRange(0, moved);
+        return moved.Select(s => s.Id).ToList();
     }
 
     public bool DeleteInkStrokes(string pageId, IReadOnlyList<string> ids)

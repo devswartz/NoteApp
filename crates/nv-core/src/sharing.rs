@@ -18,6 +18,69 @@ use nv_api as api;
 
 use crate::{Core, CoreError, WorkspaceMember};
 
+/// An invite link as the apps receive it: `https://<host>/invite/<token>`, from the invite email
+/// with `#e=<proof>` (the proof that the reader has the invited mailbox), or `notivelo://invite/<token>`.
+/// Keep both until the person has signed up (`register_invited`) or confirmed (`verify_invite`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InviteLink {
+    pub token: String,
+    /// 32 hex characters from `#e=`; none for a copied link (it proves nothing).
+    pub proof: Option<String>,
+}
+
+/// Read an invite link (see `InviteLink`): any http(s) host or `notivelo://`, a path
+/// `/invite/<token>` (a bare `/invite/<token>` path too). None for anything else. A proof that is
+/// not 32 hex characters is dropped, as the web does.
+#[uniffi::export]
+pub fn parse_invite_link(url: String) -> Option<InviteLink> {
+    let url = url.trim();
+    let (before_hash, hash) = match url.split_once('#') {
+        Some((a, b)) => (a, Some(b)),
+        None => (url, None),
+    };
+    let path = before_hash.split('?').next().unwrap_or("");
+    let path = if let Some(rest) = path.strip_prefix("notivelo://") {
+        // notivelo://invite/<token>: the "host" is the first segment.
+        format!("/{rest}")
+    } else if let Some(i) = path.find("://") {
+        let rest = &path[i + 3..];
+        rest[rest.find('/')?..].to_string()
+    } else {
+        path.to_string()
+    };
+    let token = path.strip_prefix("/invite/")?.trim_end_matches('/');
+    if token.is_empty() || token.contains('/') {
+        return None;
+    }
+    let token = percent_decode(token)?;
+    let proof = hash
+        .and_then(|h| h.split('&').find_map(|kv| kv.strip_prefix("e=")))
+        .filter(|p| {
+            p.len() == 32
+                && p.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .map(String::from);
+    Some(InviteLink { token, proof })
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// A pending workspace invite (owners and admins see these).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PendingInvite {
@@ -147,7 +210,7 @@ pub struct SharedPageEntry {
     pub shared_at: String,
 }
 
-fn invite(i: api::PendingInvite) -> PendingInvite {
+pub(crate) fn invite(i: api::PendingInvite) -> PendingInvite {
     PendingInvite {
         email: i.email,
         role: i.role,
@@ -205,9 +268,7 @@ impl Core {
     /// Fetch the workspace list again and store it (best effort): after leaving a workspace or
     /// accepting an invite. A workspace that is gone from the list is dropped from the store.
     fn refresh_workspaces(&self) {
-        if let (Some(store), Ok(ws)) = (&self.store, self.api.workspaces()) {
-            let _ = store.put_workspaces(&ws);
-        }
+        self.store_fresh_workspaces();
     }
 
     fn my_id(&self) -> Result<String, CoreError> {
@@ -221,22 +282,14 @@ impl Core {
 
     /// The workspace's members and (owners and admins only) its pending invites. `members()`
     /// returns the same members without the invites.
+    ///
+    /// When the identity core manages members (`membership_policy`), people it lists without a
+    /// Notivelo account have an empty `email`, the core's display name (or "Member") and their
+    /// core account id as `id`; the pending invites are the core's.
     pub fn workspace_people(&self, workspace_id: String) -> Result<WorkspacePeople, CoreError> {
-        let l = self.api.member_list(&workspace_id)?;
-        Ok(WorkspacePeople {
-            members: l
-                .members
-                .into_iter()
-                .map(|m| WorkspaceMember {
-                    id: m.id,
-                    name: m.name,
-                    email: m.email,
-                    color: m.color,
-                    role: m.role,
-                })
-                .collect(),
-            invites: l.invites.into_iter().map(invite).collect(),
-        })
+        let core = matches!(self.known_route(), Ok(crate::memberships::Route::Core));
+        let (members, invites) = self.people(&workspace_id, core)?;
+        Ok(WorkspacePeople { members, invites })
     }
 
     /// Invite someone by email, as owner or admin (only an owner may invite an owner). `role` is
@@ -252,11 +305,14 @@ impl Core {
         email: String,
         role: Option<String>,
     ) -> Result<InviteResult, CoreError> {
-        Ok(invite_result(self.api.invite_member(
-            &workspace_id,
-            &email,
-            role.as_deref(),
-        )?))
+        self.route_write(
+            || {
+                self.api
+                    .invite_member(&workspace_id, &email, role.as_deref())
+                    .map(invite_result)
+            },
+            || self.core_invite(&workspace_id, &email, role.as_deref()),
+        )
     }
 
     /// Send a pending invite again with a fresh link (the old link stops working). Owners and
@@ -266,14 +322,22 @@ impl Core {
         workspace_id: String,
         email: String,
     ) -> Result<InviteResult, CoreError> {
-        Ok(invite_result(
-            self.api.resend_invite(&workspace_id, &email)?,
-        ))
+        self.route_write(
+            || {
+                self.api
+                    .resend_invite(&workspace_id, &email)
+                    .map(invite_result)
+            },
+            || self.core_resend(&workspace_id, &email),
+        )
     }
 
     /// Take back a pending invite. Owners and admins.
     pub fn revoke_invite(&self, workspace_id: String, email: String) -> Result<(), CoreError> {
-        Ok(self.api.revoke_invite(&workspace_id, &email)?)
+        self.route_write(
+            || self.api.revoke_invite(&workspace_id, &email),
+            || self.core_revoke(&workspace_id, &email),
+        )
     }
 
     /// Change a member's role (owner, admin, member or viewer). Owners and admins; **only an
@@ -285,7 +349,10 @@ impl Core {
         user_id: String,
         role: String,
     ) -> Result<(), CoreError> {
-        self.api.set_member_role(&workspace_id, &user_id, &role)?;
+        self.route_write(
+            || self.api.set_member_role(&workspace_id, &user_id, &role),
+            || self.core_set_role(&workspace_id, &user_id, &role),
+        )?;
         if self.api.user().is_some_and(|u| u.id == user_id) {
             self.refresh_workspaces();
         }
@@ -295,8 +362,12 @@ impl Core {
     /// Remove a member (owners and admins; only an owner may remove an owner; the last owner
     /// cannot be removed). Their open tasks are unassigned and their shares in this workspace end.
     pub fn remove_member(&self, workspace_id: String, user_id: String) -> Result<(), CoreError> {
-        self.api.remove_member(&workspace_id, &user_id)?;
+        self.route_write(
+            || self.api.remove_member(&workspace_id, &user_id),
+            || self.core_remove(&workspace_id, &user_id),
+        )?;
         if self.api.user().is_some_and(|u| u.id == user_id) {
+            self.dismiss_removed(&workspace_id);
             self.refresh_workspaces();
         }
         Ok(())
@@ -307,7 +378,11 @@ impl Core {
     /// from the store. Close its open pages first (they end with `noAccess`).
     pub fn leave_workspace(&self, workspace_id: String) -> Result<(), CoreError> {
         let me = self.my_id()?;
-        self.api.remove_member(&workspace_id, &me)?;
+        self.route_write(
+            || self.api.remove_member(&workspace_id, &me),
+            || self.core_leave(&workspace_id),
+        )?;
+        self.dismiss_removed(&workspace_id);
         self.refresh_workspaces();
         Ok(())
     }

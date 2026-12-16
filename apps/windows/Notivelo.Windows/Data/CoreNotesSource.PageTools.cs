@@ -12,7 +12,8 @@ internal sealed partial class CoreNotesSource
     private IReadOnlyList<SharedPageInfo> _shared = Array.Empty<SharedPageInfo>();
     private readonly Dictionary<string, Dictionary<string, N.CommentThread>> _threads = new();
 
-    public string? WorkspaceRole => _workspaces.FirstOrDefault(w => w.Id == _wsId)?.Role;
+    /// <summary>Your role in the workspace in hand, or in the one Settings › Workspaces has open.</summary>
+    public string? WorkspaceRole => _workspaces.FirstOrDefault(w => w.Id == AdminWs)?.Role;
     private bool IsAdmin => WorkspaceRole is "owner" or "admin";
 
     private string PersonName(string userId) =>
@@ -22,7 +23,7 @@ internal sealed partial class CoreNotesSource
     {
         try { return new PageToolResult<T>(await call()); }
         catch (OperationCanceledException) { return PageToolResult<T>.Fail("You were signed out. Sign in again."); }
-        catch (Exception e) { return PageToolResult<T>.Fail(ErrorText.Message(e)); }
+        catch (Exception e) { return PageToolResult<T>.Fail(ErrorText.Message(e), (e as N.CoreException.Server)?.code); }
     }
 
     private async Task LoadPageToolsAsync()
@@ -134,6 +135,7 @@ internal sealed partial class CoreNotesSource
     // ---- sharing ----
 
     public IReadOnlyList<MemberInfo> Members() =>
+        AdminWs != _wsId && _adminMembers is { } am ? am.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList() :
         _members.Length > 0 ? _members.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList()
                             : OfflineStart.IsKnown(_user) ? new[] { new MemberInfo(_user.Id, _user.Name, _user.Email, "#6366f1", WorkspaceRole ?? "owner") } : Array.Empty<MemberInfo>();
 
@@ -171,7 +173,8 @@ internal sealed partial class CoreNotesSource
 
     // ---- locked pages ----
 
-    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false, (int)(_lock?.LockedPages ?? 0), _lock?.Devices.Select(d => new LockDevice(d.Id, d.Label is { Length: > 0 } l ? l : "A device")).ToList());
+    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false, (int)(_lock?.LockedPages ?? 0), _lock?.Devices.Select(d => new LockDevice(d.Id, d.Label is { Length: > 0 } l ? l : "A device")).ToList(),
+        (int)(_lock?.Failures ?? 0), _lock?.BlockedUntil, (int)(_lock?.TriesBeforeLockout ?? 5));
 
     private bool IsLockedPage(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Locked == true;
     private bool PageLockedNow(string pageId) => IsLockedPage(pageId) && _lock?.Unlocked != true;
@@ -214,8 +217,10 @@ internal sealed partial class CoreNotesSource
         {
             if (_state == PageState.Locked && _openId is not null) { _state = PageState.Connecting; _attempts = 0; _info = null; StartOpen(); }
             KeepAlive();
+            _ = SyncNow(true);   // unlocking changes the task list's redaction without a feed entry (m7-uniffi.md item 7)
             return Task.CompletedTask;
         });
+        if (err is not null) await RefreshLock();   // the tries left, or the pause, for the lock screen
         return err;
     }
 
@@ -241,6 +246,7 @@ internal sealed partial class CoreNotesSource
     {
         var err = await Lock(c => { c.LockLockedNotes(); return null; });
         if (err is null && _openId is { } id && IsLockedPage(id)) LockLapsed();
+        if (err is null) _ = SyncNow(true);   // relocking: the same (item 7)
         return err;
     }
 

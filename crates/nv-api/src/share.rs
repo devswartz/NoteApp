@@ -100,12 +100,14 @@ impl Client {
 
     /// What an invite link is for (GET /invites/:token; the server needs no sign-in for it,
     /// this one is sent signed in).
+    /// A public route: signed out (no sign-in held) it is sent without a token, so an invite link
+    /// can be shown, and its address put on the sign-up form, before there is an account.
     pub fn invite_info(&self, token: &str) -> Result<InviteInfo, ApiError> {
-        self.call(
-            "GET",
-            &format!("/invites/{}", encode_component(token)),
-            None,
-        )
+        let path = format!("/invites/{}", encode_component(token));
+        if self.session_refresh_token().is_none() {
+            return Self::decode(self.send("GET", &path, None, None)?);
+        }
+        self.call("GET", &path, None)
     }
 
     /// Accept an invite link as the signed-in user (POST /invites/:token/accept). The account's

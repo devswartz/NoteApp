@@ -4,7 +4,8 @@
 //!   - file cards with an unsafe url are removed;
 //!   - link marks with an unsafe href are removed (the text stays);
 //!   - text colour / highlight marks keep only palette names;
-//!   - `ink` entries that aren't stroke blobs are removed.
+//!   - `ink` entries that aren't stroke blobs are removed;
+//!   - `printouts` entries that aren't valid printed pages are removed (`shared/printout.ts`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -126,6 +127,22 @@ pub fn sanitize_doc(doc: &Doc) -> u32 {
             .collect();
         for k in &bad {
             ink.remove(&mut txn, k);
+        }
+        removed += bad.len() as u32;
+    }
+    // PDF printout entries must be valid (upload paths only; `dropInvalidPrintouts`).
+    let valid: std::collections::HashSet<String> = crate::printout::page_printouts(&txn)
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    if let Some(map) = txn.get_map(crate::printout::PRINTOUTS_KEY) {
+        let bad: Vec<String> = map
+            .keys(&txn)
+            .filter(|k| !valid.contains(*k))
+            .map(String::from)
+            .collect();
+        for k in &bad {
+            map.remove(&mut txn, k);
         }
         removed += bad.len() as u32;
     }

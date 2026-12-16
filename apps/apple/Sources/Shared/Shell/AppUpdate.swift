@@ -92,8 +92,9 @@ extension Shell {
     func checkStoreVersion() {
         guard !StoreVersion.checked else { return }
         StoreVersion.checked = true
-        #if os(macOS)
-        // A direct download updates itself (the Mac App Store and TestFlight builds get the banner below).
+        #if os(macOS) && !APP_STORE
+        // A direct download updates itself (the Mac App Store and TestFlight builds get the banner below). App Store builds
+        // (APP_STORE, apple-release.yml) do not even contain the updater (App Review guideline 2.4.5).
         if !StoreVersion.fromStore {
             Task { @MainActor in await SelfUpdater.shared.check(interactive: false) }
             return

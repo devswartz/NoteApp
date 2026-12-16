@@ -2,40 +2,74 @@ using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
+using Windows.System;
 
 namespace Notivelo.Windows.Views;
 
-/// <summary>Sidebar panel (LOOK 4.3): the notebook / sections / pages tree (pages folded into the tree) or the Tasks panel.</summary>
+/// <summary>Sidebar panel (LOOK 4.3): the notebook / sections / pages tree (pages folded into the tree) or the Tasks panel. From 1200 wide, with Settings ›
+/// Appearance › "Show pages in a separate panel" on, the tree lists the sections only and a second instance (<see cref="PagesOnly"/>) lists the open section's
+/// pages next to it (the web's NotesPanel, Apple's PagesPanel).</summary>
 internal sealed class SidebarView : ThemedControl
 {
     private readonly INotesSource _source;
-    private readonly HashSet<string> _collapsed = new();
+    /// <summary>Sections folded in the tree: kept on this device per account and workspace (AppSettings.CollapsedSections), so switching to another
+    /// workspace's notebook and back, or restarting, shows the tree as it was left.</summary>
+    private string AccountKey => _source.UserId ?? "";
+    private string WorkspaceKey => _source.CurrentWorkspaceId ?? "";
+    private bool IsCollapsed(string sectionId) => AppSettings.CollapsedSections(AccountKey, WorkspaceKey).Contains(sectionId);
+    private void SetCollapsed(string sectionId, bool collapsed)
+    {
+        var set = AppSettings.CollapsedSections(AccountKey, WorkspaceKey);
+        if (collapsed ? set.Add(sectionId) : set.Remove(sectionId)) AppSettings.SetCollapsedSections(AccountKey, WorkspaceKey, set);
+    }
     public AppRoute Route { get; private set; } = AppRoute.Notes;
     public string? SelectedPageId { get; private set; }
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
+    /// <summary>The pages panel: this instance lists the open section's pages only.</summary>
+    public bool PagesOnly { get; }
+    /// <summary>The pages are in their own panel: the tree lists sections only.</summary>
+    public bool SplitPages { get; private set; }
+    /// <summary>The section that is open (the open page's, or the one last clicked): the pages panel lists it and the split tree marks it.</summary>
+    public string? OpenSectionId { get; private set; }
     public event Action<string>? PageSelected;
     public event Action<TaskViewKind>? TaskViewSelected;
+    /// <summary>A section was clicked (the web's sectionTarget): the shell makes it the open section; its last page opens through <see cref="PageSelected"/>.</summary>
+    public event Action<string>? SectionOpened;
+    /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
+    public event Action<string, string>? NotebookOpened;
     internal ShellHost? Host { get; set; }
     private Notebook? _nb;
+    /// <summary>The shown notebook can be changed by this person (not View only): the "+" buttons, New page rows, drags and edit menus are theirs only.</summary>
+    private bool _canEdit;
 
-    public SidebarView(INotesSource source) { _source = source; SelectedPageId = source.InitialPageId; }
+    public SidebarView(INotesSource source, bool pagesOnly = false) { _source = source; PagesOnly = pagesOnly; SelectedPageId = source.InitialPageId; }
 
     public void Refresh() => Rebuild();
 
-    public void Update(AppRoute route, string? pageId, TaskViewKind view)
+    public void Update(AppRoute route, string? pageId, TaskViewKind view, string? openSection = null, bool split = false)
     {
-        Route = route; SelectedPageId = pageId; TaskView = view; Rebuild();
+        Route = route; SelectedPageId = pageId; TaskView = view; OpenSectionId = openSection; SplitPages = split; Rebuild();
     }
 
-    protected override UIElement Build() => Route switch
+    protected override UIElement Build()
     {
-        AppRoute.Tasks => BuildTasks(),
-        AppRoute.Calendar => BuildCalendar(),
-        _ => BuildNotes(),
-    };
+        // a row that had the keyboard keeps it through the redraw (a sync redraws the tree while someone arrows through it)
+        var refocus = _rows.Any(r => r.FocusState != FocusState.Unfocused) ? _focusKey : null;
+        _rows.Clear();
+        UIElement built = PagesOnly ? BuildPagesPanel() : Route switch
+        {
+            // Calendar is inside Tasks now (design §5): its old route shows the Tasks panel
+            AppRoute.Tasks or AppRoute.Calendar => BuildTasks(),
+            _ => BuildNotes(),
+        };
+        if (refocus is not null) FocusRow(refocus);
+        return built;
+    }
 
     // ---- row helper -------------------------------------------------------------------------------------------
 
@@ -57,11 +91,72 @@ internal sealed class SidebarView : ThemedControl
         return row;
     }
 
+    // ---- keyboard (the web's treeKeys): every tree row takes the focus; ↑ ↓ Home End move, Enter opens, → unfolds a section, ← folds it or goes to its parent ----
+
+    /// <summary>A tree row that can have the keyboard: the row's Border inside a focusable control (a Border can't take focus).</summary>
+    private sealed class TreeRow : ContentControl
+    {
+        public string Key = "";
+        public Action? Activate;
+        public string? SectionId;
+        public bool? Expanded;
+        public TreeRow? ParentRow;
+    }
+
+    private readonly List<TreeRow> _rows = new();
+    private string? _focusKey;
+
+    private TreeRow Focusable(Border row, string key, Action? activate, string name, TreeRow? parent = null, string? sectionId = null, bool? expanded = null)
+    {
+        var r = new TreeRow
+        {
+            Content = row, IsTabStop = true, UseSystemFocusVisuals = true, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+            Key = key, Activate = activate, ParentRow = parent, SectionId = sectionId, Expanded = expanded,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(r, name);
+        if (expanded is { } open) Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(r, open ? "expanded" : "collapsed");
+        r.GotFocus += (_, e) => { if (ReferenceEquals(e.OriginalSource, r)) _focusKey = key; };
+        _rows.Add(r);
+        return r;
+    }
+
+    private void FocusRow(string key) => DispatcherQueue.TryEnqueue(() => _rows.FirstOrDefault(r => r.Key == key)?.Focus(FocusState.Keyboard));
+
+    private void TreeKeys(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.OriginalSource is not TreeRow t) return;   // the row's own buttons (+, ⋯) keep their keys
+        var rows = _rows.Where(r => r.XamlRoot is not null).ToList();
+        var i = rows.IndexOf(t);
+        if (i < 0) return;
+        void Go(int j) { e.Handled = true; rows[Math.Clamp(j, 0, rows.Count - 1)].Focus(FocusState.Keyboard); }
+        switch (e.Key)
+        {
+            case VirtualKey.Down: Go(i + 1); break;
+            case VirtualKey.Up: Go(i - 1); break;
+            case VirtualKey.Home: Go(0); break;
+            case VirtualKey.End: Go(rows.Count - 1); break;
+            case VirtualKey.Enter or VirtualKey.Space when t.Activate is { } act: e.Handled = true; act(); break;
+            case VirtualKey.Right when t.SectionId is { } sid && t.Expanded == false: e.Handled = true; Fold(sid, false, t.Key); break;
+            case VirtualKey.Left when t.SectionId is { } sid && t.Expanded == true: e.Handled = true; Fold(sid, true, t.Key); break;
+            case VirtualKey.Left when t.ParentRow is { } p: e.Handled = true; p.Focus(FocusState.Keyboard); break;
+        }
+    }
+
+    private void Fold(string sectionId, bool collapsed, string focusKey)
+    {
+        SetCollapsed(sectionId, collapsed);
+        _focusKey = focusKey;
+        Rebuild();
+        FocusRow(focusKey);
+    }
+
     // ---- drag to reorder / move (the web's treeDnd.ts): drag a page or a section; the row under the pointer shows where it lands ----------------------
     // The top quarter of a row drops before it, the bottom quarter after it, the middle into it (a section row only). Pages go into sections; sections go next to
-    // sections or into one (the core refuses past three levels and says so). Move up / Move down in the menus do the same without a pointer.
+    // sections or into one (the core refuses past three levels and says so). Move up / Move down in the menus do the same without a pointer. A page dropped on the
+    // Favourites (their heading, or before / after a favourite) is pinned there; favourites themselves drag to reorder, viewers' too (they are kept on this device).
+    // The drag is shared by the tree and the pages panel (two instances), so a page from the panel drops on a section of the tree.
 
-    private (TreeKind Kind, string Id)? _drag;
+    private static (TreeKind Kind, string Id, bool Favourite)? _drag;
     private Border? _hot;
     private Brush? _hotBg;
 
@@ -85,36 +180,33 @@ internal sealed class SidebarView : ThemedControl
         }
     }
 
-    private void Draggable(Border row, TreeKind kind, string id)
+    private void Draggable(Border row, TreeKind kind, string id, bool favourite = false)
     {
-        if (!_source.CanEditTree || Host is null) return;
+        if (Host is null || (!favourite && !_canEdit)) return;
         row.CanDrag = true;
         row.DragStarting += (_, e) =>
         {
-            _drag = (kind, id);
+            _drag = (kind, id, favourite);
             e.Data.SetText("notivelo:" + kind.ToString().ToLowerInvariant() + ":" + id);
             e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
         };
         row.DropCompleted += (_, _) => { _drag = null; ClearHot(); };
     }
 
-    private void DropTarget(Border row, TreeKind kind, string id)
+    /// <summary>Wire a row as a drop target. <paramref name="plan"/> answers where the drag would land for a pointer zone (null: not here) and <paramref name="drop"/> does it.</summary>
+    private void DropOn(Border row, bool nest, Func<(TreeKind Kind, string Id, bool Favourite), ShellRules.Zone, bool> plan, Action<(TreeKind Kind, string Id, bool Favourite), ShellRules.Zone> drop)
     {
-        if (!_source.CanEditTree || Host is null) return;
+        if (Host is null) return;
         row.AllowDrop = true;
-        (string, string?, int?)? Plan(Microsoft.UI.Xaml.DragEventArgs e, out ShellRules.Zone zone)
+        ShellRules.Zone? Where(Microsoft.UI.Xaml.DragEventArgs e)
         {
-            zone = ShellRules.Zone.After;
-            if (_drag is not { } d || Host is null) return null;
-            var nest = kind == TreeKind.Section;
-            zone = ShellRules.DropZone(e.GetPosition(row).Y, row.ActualHeight, nest);
-            if (d.Kind == TreeKind.Page && kind == TreeKind.Section) zone = ShellRules.Zone.Into;   // a page can only go into a section
-            return Host.Tree.DropPlan(d.Kind, d.Id, kind, id, zone) is { } p ? (p.NotebookId, p.ParentId, p.Index) : null;
+            if (_drag is not { } d) return null;
+            var zone = ShellRules.DropZone(e.GetPosition(row).Y, row.ActualHeight, nest);
+            return plan(d, zone) ? zone : null;
         }
         row.DragOver += (_, e) =>
         {
-            var plan = Plan(e, out var zone);
-            if (plan is null) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; if (ReferenceEquals(_hot, row)) ClearHot(); return; }
+            if (Where(e) is not { } zone) { e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.None; if (ReferenceEquals(_hot, row)) ClearHot(); return; }
             e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
             e.DragUIOverride.IsCaptionVisible = false;
             ShowHot(row, zone);
@@ -123,12 +215,36 @@ internal sealed class SidebarView : ThemedControl
         row.DragLeave += (_, _) => { if (ReferenceEquals(_hot, row)) ClearHot(); };
         row.Drop += (_, e) =>
         {
-            var plan = Plan(e, out ShellRules.Zone _);
+            var zone = Where(e);
             var d = _drag;
             ClearHot(); _drag = null;
             e.Handled = true;
-            if (plan is { } p && d is { } dd) Host!.Tree.Drop(dd.Kind, dd.Id, p.Item1, p.Item2, p.Item3);
+            if (zone is { } z && d is { } dd) drop(dd, z);
         };
+    }
+
+    /// <summary>A tree row (page or section) as a drop target for pages and sections: the core's move with a place (ShellHost.TreeActions.DropPlan).</summary>
+    private void DropTarget(Border row, TreeKind kind, string id)
+    {
+        if (!_canEdit || Host is null) return;
+        (string, string?, int?)? Plan((TreeKind Kind, string Id, bool Favourite) d, ShellRules.Zone zone)
+        {
+            if (Host is null) return null;
+            if (d.Kind == TreeKind.Page && kind == TreeKind.Section) zone = ShellRules.Zone.Into;   // a page can only go into a section
+            return Host.Tree.DropPlan(d.Kind, d.Id, kind, id, zone) is { } p ? (p.NotebookId, p.ParentId, p.Index) : null;
+        }
+        DropOn(row, kind == TreeKind.Section, (d, z) => Plan(d, z) is not null, (d, z) => { if (Plan(d, z) is { } p) Host!.Tree.Drop(d.Kind, d.Id, p.Item1, p.Item2, p.Item3); });
+    }
+
+    /// <summary>The Favourites as a drop target: a page dragged from the tree is pinned (before / after a favourite, or at the end on the heading); a favourite moves.</summary>
+    private void FavouriteTarget(Border row, string? targetId)
+    {
+        DropOn(row, false, (d, _) => d.Kind == TreeKind.Page && d.Id != targetId, (d, z) =>
+        {
+            if (Host is not { } h) return;
+            h.SetFavourites(Left9Rules.PlaceFavourite(h.Favourites(), d.Id, targetId, z == ShellRules.Zone.After));
+            Rebuild();
+        });
     }
 
     private static Grid Cols(params GridLength[] widths)
@@ -144,11 +260,14 @@ internal sealed class SidebarView : ThemedControl
 
     // ---- Notes panel ------------------------------------------------------------------------------------------
 
+    private Notebook? ShownNotebook() => _source.Notebooks.FirstOrDefault(n => n.Id == _source.CurrentNotebookId) ?? _source.Notebooks.FirstOrDefault();
+
     private UIElement BuildNotes()
     {
-        var nb = _source.Notebooks.FirstOrDefault(n => n.Id == _source.CurrentNotebookId) ?? _source.Notebooks.FirstOrDefault();
+        var nb = ShownNotebook();
         if (nb is null) return NoNotebooks();
         _nb = nb;
+        _canEdit = Host is not null && Host.Tree.CanEditNotebook(nb.Id);
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = Star });
@@ -158,6 +277,7 @@ internal sealed class SidebarView : ThemedControl
         head.Padding = new Thickness(8, 10, 8, 6);
         head.MinHeight = 52;
         var picker = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 36, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ToolTipService.SetToolTip(picker, "Switch notebook");
         var pg = Cols(Auto, Star, Auto);
         pg.ColumnSpacing = 8;
         pg.Children.Add(new Border
@@ -175,22 +295,38 @@ internal sealed class SidebarView : ThemedControl
         Grid.SetColumn(chev, 2);
         pg.Children.Add(chev);
         picker.Content = pg;
-        // LOOK 4.9 notebook picker: "My notebooks" with each notebook's tile, a check on the open one and a lock on private ones, then New notebook
+        // unified workspaces (docs/design/screens/unified-dropdown.png): every notebook you can open, under a header per workspace (a check on the open one, a lock on
+        // the ones only you can open), owners/admins see the others greyed (names only), and "New notebook" at the bottom of each workspace's group
         picker.Click += (_, _) =>
         {
             if (Host is null) return;
-            var items = new List<MenuEntry> { MenuEntry.Label("My notebooks") };
-            foreach (var n in _source.Notebooks)
+            var items = new List<MenuEntry>();
+            var groups = _source.NotebookGroups;
+            foreach (var g in groups)
             {
-                var id = n.Id;
-                items.Add(new MenuEntry(n.Name, Click: () => { _source.SelectNotebook(id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.IsPrivate, Id: "notebook-" + PopupMenu.Slug(n.Name),
-                    DragId: _source.CanEditTree ? id : null, DropOn: (from, after) => Host?.Tree.DropNotebook(from, id, after)));
+                if (items.Count > 0) items.Add(MenuEntry.Sep());
+                var wsId = g.Id;
+                var folded = AppSettings.FoldedWorkspaces(AccountKey).Contains(wsId);
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                if (folded) continue;
+                foreach (var n in g.Notebooks)
+                {
+                    var id = n.Id;
+                    var here = wsId == _source.CurrentWorkspaceId;
+                    items.Add(new MenuEntry(n.Name, Click: () => { if (NotebookOpened is { } open) open(wsId, id); else { _source.OpenNotebook(wsId, id); Rebuild(); } }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
+                        DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null, Lead: WsRowLead));
+                }
+                foreach (var other in g.Others)
+                {
+                    var o = other;
+                    items.Add(new MenuEntry(o.Name, Click: () => Host?.Tree.OtherNotebookInfo(o), TileColor: o.ColorHex, Lock: true, Hint: "not shared", Id: "other-notebook-" + PopupMenu.Slug(o.Name), Lead: WsRowLead));
+                }
+                if (_source.CanEditTree && g.Role != "viewer")
+                    items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook", Lead: WsRowLead));
             }
-            if (_source.CanEditTree)
-            {
-                items.Add(MenuEntry.Sep());
-                items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(), Id: "new-notebook"));
-            }
+            // the web's dropdown ends with "Manage workspaces…": Settings › Workspaces (the workspace list)
+            if (items.Count > 0) items.Add(MenuEntry.Sep());
+            items.Add(new MenuEntry("Manage workspaces…", "building-complex", () => Host?.OpenSettingsAt("workspaces"), Id: "menu-manage-workspaces"));
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "notebook-picker");
@@ -205,11 +341,12 @@ internal sealed class SidebarView : ThemedControl
 
         // scroll area: SECTIONS
         var list = new StackPanel { Padding = new Thickness(8, 3, 8, 16) };
+        list.KeyDown += TreeKeys;
         if (FavouritesGroup() is { } favs) list.Children.Add(favs);
         list.Children.Add(RecentGroup());
-        list.Children.Add(GroupHeading("Sections", true, () => Host?.Tree.NewSection(nb.Id, null)));
-        foreach (var s in nb.Sections) AddSection(list, s, 0);
-        if (nb.Sections.Count == 0) list.Children.Add(Ui.Text("No sections yet.", 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(10, 6, 0, 0)));
+        list.Children.Add(GroupHeading(L10n.SidebarSections, _canEdit, () => Host?.Tree.NewSection(nb.Id, null)));
+        foreach (var s in nb.Sections) AddSection(list, s, 0, null);
+        if (nb.Sections.Count == 0) list.Children.Add(Ui.Text(L10n.SidebarNoSectionsYet, 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(10, 6, 0, 0)));
         if (_source.SharedWithMe.Count > 0) list.Children.Add(SharedGroup());
         var sv =new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Content = list };
         Grid.SetRow(sv, 1);
@@ -218,21 +355,57 @@ internal sealed class SidebarView : ThemedControl
     }
 
     private bool _recentOpen;
+    /// <summary>The notebook dropdown: the workspace header sits at the menu's left edge and its rows indent this much under it (web: .nb-ws-body).</summary>
+    internal const double WsRowLead = 16;
 
-    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first, only when there are any. Pinning is in the page menu ("Add to favourites").</summary>
+    private static void OpenPicker(Button picker)
+    {
+        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(picker)?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+            is Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider p) p.Invoke();
+    }
+
+    /// <summary>A workspace's header in the notebook dropdown: its initial on a tile, the name in small caps and a fold chevron.</summary>
+    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action toggle)
+    {
+        var g = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 0, 10, 0) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.Children.Add(new Border
+        {
+            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Background = Ui.Hex("#6366f1"), VerticalAlignment = VerticalAlignment.Center,
+            Child = Ui.Text(name.Length > 0 ? name[..1].ToUpperInvariant() : "W", 10.5, new SolidColorBrush(Colors.White), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+        });
+        var t = Ui.Text(name.ToUpperInvariant(), 11.5, b("TextMuted"), 600, tracking: 0.04);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(t, 1); g.Children.Add(t);
+        var chev = new Icon(folded ? "chevron-right" : "chevron-down", 12, b("TextMuted")) { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(chev, 2); g.Children.Add(chev);
+        var btn = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(6) };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, "ws-header-" + PopupMenu.Slug(name));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, name + (folded ? " (folded)" : ""));
+        btn.Click += (_, _) => toggle();
+        return btn;
+    }
+
+    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first, only when there are any. Pinning is in the page menu ("Add to favourites"), or by
+    /// dropping a page on the group.</summary>
     private UIElement? FavouritesGroup()
     {
         if (Host is null) return null;
         var all = new Dictionary<string, PageSummary>();
         void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
         foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
-        var ids = Notivelo.Windows.Text.Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
+        var ids = Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
         if (ids.Count == 0) return null;
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var head = GroupHeading("Favourites", false);
+        var head = GroupHeading(L10n.SidebarFavourites, false);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-favourites");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(head, "Favourites");
-        box.Children.Add(head);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(head, L10n.SidebarFavourites);
+        // the heading is a drop target (a Border round it: pinned at the end)
+        var headRow = new Border { Background = new SolidColorBrush(Colors.Transparent), CornerRadius = new CornerRadius(6), Child = head };
+        FavouriteTarget(headRow, null);
+        box.Children.Add(headRow);
         foreach (var id in ids) box.Children.Add(PageRow(all[id], -1, "fav-row-"));
         return box;
     }
@@ -259,7 +432,12 @@ internal sealed class SidebarView : ThemedControl
         btn.Click += (_, _) => { _recentOpen = !_recentOpen; Rebuild(); };
         box.Children.Add(new Grid { MinHeight = 26, Children = { btn } });
         if (_recentOpen)
-            foreach (var (p, _, _) in _source.RecentPages(5)) box.Children.Add(PageRow(p, -1));
+        {
+            // as the web's NotesPanel: not the open page, not a favourite (that group lists it already), at most 5
+            var favs = new HashSet<string>(Host?.Favourites() ?? new List<string>());
+            foreach (var (p, _, _) in _source.RecentPages(5 + favs.Count + 1).Where(r => r.Page.Id != SelectedPageId && !favs.Contains(r.Page.Id)).Take(5))
+                box.Children.Add(PageRow(p, -1, "recent-row-"));
+        }
         return box;
     }
 
@@ -301,14 +479,39 @@ internal sealed class SidebarView : ThemedControl
         return g;
     }
 
-    private void AddSection(Panel parent, Section s, int depth)
+    /// <summary>The page a click on the section opens (the web's sectionTarget): the page last open in it, else its first page; null when it has none.</summary>
+    private static string? SectionTarget(Section s) =>
+        AppSettings.SectionPage(s.Id) is { } last && s.Pages.Any(p => p.Id == last) ? last : s.Pages.FirstOrDefault()?.Id;
+
+    /// <summary>A click on a section row (not its chevron): it becomes the open section and its last page opens; an empty one unfolds to show its "New page" row
+    /// (in the split layout the pages panel shows it empty).</summary>
+    private void OpenSection(Section s)
     {
-        var selectedHere = s.Pages.Any(p => p.Id == SelectedPageId);
-        var open = !_collapsed.Contains(s.Id);
+        SectionOpened?.Invoke(s.Id);
+        if (SectionTarget(s) is { } page) { PageSelected?.Invoke(page); return; }
+        if (!SplitPages && IsCollapsed(s.Id)) { SetCollapsed(s.Id, false); Rebuild(); }
+    }
+
+    /// <summary>The open section in the split layout: the one the shell says, else the open page's.</summary>
+    private string? OpenSection() => OpenSectionId ?? (SelectedPageId is { } p ? Left9Rules.SectionOfPage(_source.Notebooks, p) : null);
+
+    private void AddSection(Panel parent, Section s, int depth, TreeRow? parentRow)
+    {
+        var split = SplitPages;
+        var selectedHere = split ? s.Id == OpenSection() : s.Pages.Any(p => p.Id == SelectedPageId);
+        var hasChildren = s.Children.Count > 0 || (!split && (s.Pages.Count > 0 || _canEdit));
+        var open = hasChildren && !IsCollapsed(s.Id);
         var g = Cols(Px(14), Px(4), Star, Auto);
         g.ColumnSpacing = 6;
-        var canEdit = _source.CanEditTree && Host is not null;
-        var chevron = new Icon(open ? "chevron-down" : "chevron-right", 13, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var canEdit = _canEdit && Host is not null;
+        // the chevron alone folds (the row opens the section); a section with nothing under it has none
+        var chevron = new Border { Background = new SolidColorBrush(Colors.Transparent), Width = 18, Margin = new Thickness(-2, 0, -2, 0), VerticalAlignment = VerticalAlignment.Stretch };
+        if (hasChildren)
+        {
+            chevron.Child = new Icon(open ? "chevron-down" : "chevron-right", 13, B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            ToolTipService.SetToolTip(chevron, open ? "Fold" : "Unfold");
+            chevron.Tapped += (_, e) => { e.Handled = true; SetCollapsed(s.Id, open); Rebuild(); };
+        }
         g.Children.Add(chevron);
         var tab = new Border { Width = 4, Height = 14, CornerRadius = new CornerRadius(2), Background = Ui.Hex(s.ColorHex), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(tab, 1);
@@ -316,7 +519,7 @@ internal sealed class SidebarView : ThemedControl
         var nameTb = Ui.Text(s.Name, 14, selectedHere ? B("Accent") : B("Text2"), selectedHere ? 600 : 400);
         Grid.SetColumn(nameTb, 2);
         g.Children.Add(nameTb);
-        var row = Row(30, 6, selectedHere, () => { if (open) _collapsed.Add(s.Id); else _collapsed.Remove(s.Id); Rebuild(); }, g, new Thickness(6 + 14 * depth, 0, 4, 0));
+        var row = Row(30, 6, selectedHere, () => OpenSection(s), g, new Thickness(6 + 14 * depth, 0, 4, 0));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "section-row-" + s.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, s.Name);
         if (canEdit)
@@ -325,11 +528,11 @@ internal sealed class SidebarView : ThemedControl
             DropTarget(row, TreeKind.Section, s.Id);
             // hover actions: "+" New page, "..." Section options (always there for the UI tests, drawn on hover)
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, Opacity = 0 };
-            var add = Ui.IconButton("plus", 15, 24, 24, "New page");
-            var more = Ui.IconButton("ellipsis", 15, 24, 24, "Section options");
+            var add = Ui.IconButton("plus", 15, 24, 24, L10n.SidebarNewPage);
+            var more = Ui.IconButton("ellipsis", 15, 24, 24, L10n.SidebarSectionOptions);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(add, "section-add-" + s.Id);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "section-more-" + s.Id);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, "Section options: " + s.Name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L10n.SidebarSectionOptions + ": " + s.Name);
             add.Tapped += (_, e) => e.Handled = true; more.Tapped += (_, e) => e.Handled = true;
             add.Click += (_, _) => Host!.Tree.NewPage(s.Id);
             more.Click += (_, _) => Host!.Tree.SectionMenu(more, _nb, s);
@@ -340,7 +543,8 @@ internal sealed class SidebarView : ThemedControl
             row.PointerExited += (_, _) => actions.Opacity = 0;
             row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.SectionMenu(null, _nb, s, e.GetPosition(null)); };
         }
-        parent.Children.Add(row);
+        var focus = Focusable(row, "sec:" + s.Id, () => OpenSection(s), s.Name, parentRow, s.Id, hasChildren ? open : null);
+        parent.Children.Add(focus);
 
         if (!open) return;
         var kids = new StackPanel
@@ -348,21 +552,24 @@ internal sealed class SidebarView : ThemedControl
             Margin = new Thickness(18, 0, 0, 0), Padding = new Thickness(4, 0, 0, 0),
             BorderBrush = B("Border"), BorderThickness = new Thickness(1, 0, 0, 0),
         };
-        foreach (var c in s.Children) AddSection(kids, c, depth + 1);
-        foreach (var p in s.Pages) kids.Children.Add(PageRow(p, depth));
-        if (s.Pages.Count == 0 && s.Children.Count == 0)
+        foreach (var c in s.Children) AddSection(kids, c, depth + 1, focus);
+        if (!split)
         {
-            var g2 = Cols(Px(14), Star);
-            g2.ColumnSpacing = 6;
-            g2.Children.Add(new Icon("plus", 14, B("TextMuted")));
-            var t = Ui.Text("New page", 14, B("Text2"));
-            Grid.SetColumn(t, 1);
-            g2.Children.Add(t);
-            var emptyRow = Row(28, 6, false, canEdit ? () => Host!.Tree.NewPage(s.Id) : null, g2, new Thickness(6 + 14 * (depth + 1) + 20, 0, 6, 0));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(emptyRow, "new-page-" + s.Id);
-            kids.Children.Add(emptyRow);
+            foreach (var p in s.Pages) kids.Children.Add(PageRow(p, depth, parent: focus));
+            if (s.Pages.Count == 0 && s.Children.Count == 0 && canEdit)
+            {
+                var g2 = Cols(Px(14), Star);
+                g2.ColumnSpacing = 6;
+                g2.Children.Add(new Icon("plus", 14, B("TextMuted")));
+                var t = Ui.Text(L10n.SidebarNewPage, 14, B("Text2"));
+                Grid.SetColumn(t, 1);
+                g2.Children.Add(t);
+                var emptyRow = Row(28, 6, false, () => Host!.Tree.NewPage(s.Id), g2, new Thickness(6 + 14 * (depth + 1) + 20, 0, 6, 0));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(emptyRow, "new-page-" + s.Id);
+                kids.Children.Add(Focusable(emptyRow, "new:" + s.Id, () => Host!.Tree.NewPage(s.Id), L10n.SidebarNewPage, focus));
+            }
         }
-        parent.Children.Add(kids);
+        if (kids.Children.Count > 0) parent.Children.Add(kids);
     }
 
     /// <summary>A page's icon in the tree: its emoji, or the plain page glyph.</summary>
@@ -421,14 +628,17 @@ internal sealed class SidebarView : ThemedControl
             var r = Row(28, 6, selected, () => PageSelected?.Invoke(entry.Id), row, new Thickness(6 + 14 + 20, 0, 4, 0));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(r, "shared-row-" + entry.Id);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(r, entry.Title);
-            box.Children.Add(r);
+            box.Children.Add(Focusable(r, "shared:" + entry.Id, () => PageSelected?.Invoke(entry.Id), entry.Title.Length == 0 ? "Untitled" : entry.Title));
         }
         return box;
     }
 
-    private UIElement PageRow(PageSummary p, int depth, string idPrefix = "page-row-")
+    /// <summary>A page row: in a section of the tree (by <paramref name="depth"/>), in Favourites / Recent (-1), or in the pages panel (<paramref name="lead"/>: its
+    /// left padding). Everyone gets the "⋯" (a viewer's menu has only what they may do); drags and drops are for editors, favourites' for everyone.</summary>
+    private TreeRow PageRow(PageSummary p, int depth, string idPrefix = "page-row-", TreeRow? parent = null, double? lead = null, bool draggable = true)
     {
         var selected = p.Id == SelectedPageId;
+        var fav = idPrefix == "fav-row-";
         var g = Cols(Px(14), Star, Auto, Auto);
         g.ColumnSpacing = 6;
         g.Children.Add(PageGlyph(p.Emoji, selected));
@@ -449,16 +659,16 @@ internal sealed class SidebarView : ThemedControl
             Grid.SetColumn(c, 2);
             g.Children.Add(c);
         }
-        var row = Row(28, 6, selected, () => PageSelected?.Invoke(p.Id), g, new Thickness(6 + 14 * (depth + 1) + 20 - 6 * 0, 0, 4, 0));
+        var row = Row(28, 6, selected, () => PageSelected?.Invoke(p.Id), g, new Thickness(lead ?? 6 + 14 * (depth + 1) + 20, 0, 4, 0));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, idPrefix + p.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, p.Title);
-        if (_source.CanEditTree && Host is not null)
+        if (Host is not null)
         {
-            Draggable(row, TreeKind.Page, p.Id);
-            DropTarget(row, TreeKind.Page, p.Id);
-            var more = Ui.IconButton("ellipsis", 15, 24, 24, "Page options");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, (idPrefix == "page-row-" ? "page-more-" : "fav-more-") + p.Id);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, "Page options: " + p.Title);
+            if (fav) { Draggable(row, TreeKind.Page, p.Id, favourite: true); FavouriteTarget(row, p.Id); }
+            else if (_canEdit && draggable && idPrefix != "recent-row-") { Draggable(row, TreeKind.Page, p.Id); DropTarget(row, TreeKind.Page, p.Id); }
+            var more = Ui.IconButton("ellipsis", 15, 24, 24, L10n.SidebarPageOptions);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, (fav ? "fav-more-" : idPrefix == "recent-row-" ? "recent-more-" : "page-more-") + p.Id);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L10n.SidebarPageOptions + ": " + p.Title);
             more.Opacity = selected ? 1 : 0;
             more.Tapped += (_, e) => e.Handled = true;
             more.Click += (_, _) => Host!.Tree.PageMenu(more, p);
@@ -468,7 +678,89 @@ internal sealed class SidebarView : ThemedControl
             row.PointerExited += (_, _) => more.Opacity = selected ? 1 : 0;
             row.RightTapped += (_, e) => { e.Handled = true; Host!.Tree.PageMenu(null, p, e.GetPosition(null)); };
         }
-        return row;
+        return Focusable(row, idPrefix + p.Id, () => PageSelected?.Invoke(p.Id), p.Title.Length == 0 ? "Untitled" : p.Title, parent);
+    }
+
+    // ---- the pages panel (the web's NotesPanel PagesPanel, Apple's PagesPanel) ----------------------------------------------------------------------
+
+    /// <summary>The second panel: the open section's name with its sort menu and New page, its pages, then each subsection that has pages under a header of its own
+    /// (fold it with the chevron, open it with its name).</summary>
+    private UIElement BuildPagesPanel()
+    {
+        var nb = ShownNotebook();
+        _nb = nb;
+        _canEdit = nb is not null && Host is not null && Host.Tree.CanEditNotebook(nb.Id);
+        Section? Find(IEnumerable<Section> list, string id) { foreach (var s in list) { if (s.Id == id) return s; if (Find(s.Children, id) is { } c) return c; } return null; }
+        var sec = nb is null ? null : (OpenSection() is { } open ? Find(nb.Sections, open) : null) ?? nb.Sections.FirstOrDefault();
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = Star });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(root, "pages-panel");
+
+        var head = Cols(Auto, Star, Auto, Auto);
+        head.ColumnSpacing = 8;
+        head.Padding = new Thickness(12, 10, 8, 6);
+        head.MinHeight = 52;
+        if (sec is not null) head.Children.Add(new Border { Width = 4, Height = 14, CornerRadius = new CornerRadius(2), Background = Ui.Hex(sec.ColorHex), VerticalAlignment = VerticalAlignment.Center });
+        var title = Ui.Text(sec?.Name ?? "Pages", 14, B("Text"), 650);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(title, 1);
+        head.Children.Add(title);
+        var sort = AppSettings.PageSort;
+        if (sec is not null && Host is not null)
+        {
+            var sortBtn = Ui.IconButton("arrow-down-up", 15, 24, 24, L10n.SidebarSortPages);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(sortBtn, "pages-sort");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sortBtn, L10n.SidebarSortPages);
+            sortBtn.Click += (_, _) =>
+            {
+                MenuEntry Pick(string key, string label) => new(label, Click: () => { AppSettings.PageSort = key; Rebuild(); }, Check: AppSettings.PageSort == key, Id: "pages-sort-" + key);
+                PopupMenu.Show(Host.Overlay, new[] { Pick("manual", L10n.SidebarSortManual), Pick("title", L10n.SidebarSortTitle), Pick("updated", L10n.SidebarSortEdited) }, sortBtn, endAlign: true, id: "menu-pages-sort", width: 200);
+            };
+            Grid.SetColumn(sortBtn, 2);
+            head.Children.Add(sortBtn);
+            if (_canEdit)
+            {
+                var add = Ui.IconButton("file-plus", 15, 24, 24, L10n.SidebarNewPage);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(add, "pages-new-page");
+                var sid = sec.Id;
+                add.Click += (_, _) => Host!.Tree.NewPage(sid);
+                Grid.SetColumn(add, 3);
+                head.Children.Add(add);
+            }
+        }
+        root.Children.Add(head);
+
+        var list = new StackPanel { Padding = new Thickness(8, 0, 8, 16) };
+        list.KeyDown += TreeKeys;
+        if (sec is not null)
+        {
+            var recent = sort == "updated" ? _source.RecentPages(1000).Select(r => r.Page.Id).ToList() : new List<string>();
+            foreach (var p in Left9Rules.SortPages(sec.Pages, sort, recent)) list.Children.Add(PageRow(p, -1, lead: 10, draggable: sort == "manual"));
+            // Only the section's own pages: its subsections are in the section tree, not repeated here (as in OneNote).
+            if (sec.Pages.Count == 0)
+            {
+                var empty = new StackPanel { Spacing = 10, Padding = new Thickness(6, 8, 6, 0) };
+                empty.Children.Add(Ui.Text(L10n.SidebarNoPagesYet, 12.5, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+                if (_canEdit && Host is not null)
+                {
+                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    sp.Children.Add(new Icon("plus", 14, B("Text")) { VerticalAlignment = VerticalAlignment.Center });
+                    sp.Children.Add(Ui.Text(L10n.SidebarNewPage, 13, B("Text"), 500));
+                    var nbtn = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(7), BorderBrush = B("Border"), BorderThickness = new Thickness(1), Content = sp };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(nbtn, "pages-empty-new-page");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(nbtn, L10n.SidebarNewPage);
+                    var sid = sec.Id;
+                    nbtn.Click += (_, _) => Host!.Tree.NewPage(sid);
+                    empty.Children.Add(nbtn);
+                }
+                list.Children.Add(empty);
+            }
+        }
+        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, Content = list };
+        Grid.SetRow(sv, 1);
+        root.Children.Add(sv);
+        return root;
     }
 
     // ---- Tasks panel ------------------------------------------------------------------------------------------
@@ -509,13 +801,26 @@ internal sealed class SidebarView : ThemedControl
         root.Children.Add(TaskItemRow("list-checks", "All tasks", TaskViewKind.All, 0, false));
         root.Children.Add(TaskItemRow("users", "Team", TaskViewKind.Team, 0, false));
 
-        var views = Ui.Text("VIEWS", 11.5, B("TextMuted"), 600, tracking: 0.04);
+        var views = Ui.Text(Notivelo.Windows.Text.L10n.TasksViewsMine.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04);
         views.Margin = new Thickness(10, 22, 0, 6);
         root.Children.Add(views);
         _source.LoadSavedViews();
-        var list = SavedViewRules.Ordered(_source.SavedViews, _source.UserId);
+        // tasks across workspaces: "My views" (always), then "Shared in X" for each workspace in the Tasks filter that has shared views
+        var sections = TasksAcrossRules.Sections(_source.SavedViews, _source.TaskWorkspaceFilter, _source.Workspaces, _source.UserId);
+        var list = sections.SelectMany(x => x.Views).ToList();
         var shown = TaskView == TaskViewKind.All && Host?.TasksState() is { } st ? SavedViewRules.Matching(list, st) : null;
-        foreach (var v in list) root.Children.Add(SavedViewRow(v, shown?.Id == v.Id));
+        foreach (var sec in sections)
+        {
+            if (sec.WorkspaceId is not null)
+            {
+                var head = Ui.Text(Notivelo.Windows.Text.L10n.TasksViewsSharedIn(sec.WorkspaceName), 12, B("TextMuted"), 600);
+                head.Margin = new Thickness(10, 12, 0, 4);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-views-shared-" + sec.WorkspaceId);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(head, Notivelo.Windows.Text.L10n.TasksViewsSharedIn(sec.WorkspaceName));
+                root.Children.Add(head);
+            }
+            foreach (var v in sec.Views) root.Children.Add(SavedViewRow(v, shown?.Id == v.Id));
+        }
         var nv = Cols(Px(16), Star);
         nv.ColumnSpacing = 10;
         nv.Children.Add(new Icon("plus", 15, B("TextMuted")));
@@ -538,7 +843,7 @@ internal sealed class SidebarView : ThemedControl
     {
         var g = Cols(Px(16), Star, Auto);
         g.ColumnSpacing = 10;
-        g.Children.Add(new Icon(v.Shared ? "users-round" : "bookmark", 15, selected ? B("Accent") : B("Text2")) { VerticalAlignment = VerticalAlignment.Center });
+        g.Children.Add(new Icon(v.Shared ? "users-round" : v.Calendar ? "calendar-days" : "bookmark", 15, selected ? B("Accent") : B("Text2")) { VerticalAlignment = VerticalAlignment.Center });
         var name = Ui.Text(v.Name, 14, selected ? B("Accent") : B("Text2"), 500);
         Grid.SetColumn(name, 1);
         g.Children.Add(name);

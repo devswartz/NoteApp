@@ -185,7 +185,7 @@ internal sealed class QuickCaptureWindow
         var q = Parse(_input.Text);
         var chips = new List<string>();
         if (q.DueDate is { } d) chips.Add(DueWords(d));
-        if (q.DueTime is { Length: > 0 } t) chips.Add(t);
+        if (q.DueTime is { Length: > 0 } t) chips.Add(TaskLogic.FormatTime(t));
         if (q.Priority is { } pr) chips.Add("P" + pr);
         if (q.Recurrence is not null) chips.Add("repeats");
         if (q.Assignee is { } a) chips.Add("@" + a);

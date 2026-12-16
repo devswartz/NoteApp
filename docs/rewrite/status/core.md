@@ -4,6 +4,23 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **2026-12-12: Tasks across workspaces, saved views above workspaces, Calendar inside Tasks (Rust core)** (branch `rewrite/tasks-ws-core`, cut from `rewrite/native`; not merged). Design: `docs/rewrite/tasks-workspaces-calendar.md` (branch `rewrite/tasks-ws-design`) §7 stream 3; server: `tasks-ws/server` (PR #307, not released). Calls for the apps: "For apple, windows and android: tasks across workspaces" below. Tests: unit tests in `tasks_across.rs` / `events.rs`, `nv-api/tests/saved_views.rs`, `nv-core/tests/tasks_across.rs` (in-memory server, both server kinds). Built and tested in CI only; not tried against the real server or in an app.
+- **2026-12-09: Catch up, P3 core** (branch `rewrite/core-catchup`, cut from `rewrite/native` a44bd995; not merged). Plan: `docs/design/catch-up-plan.md` (branch `design/catch-up-plan`) §4.1; contract: `docs/design/catch-up-api.md` (branch `casa/29e51ada-catch-up-p1a-p1-server-c`; server not released). nv-api `catchup.rs` (`GET /catchup`, `/catchup/count`, `/catchup/pages/:id/edits`, `POST /catchup/read`, `/catchup/seen` in batches of 50, `GET /follow` (all pages), `PUT /follow/:id`) and the four new settings fields (`catchUp`, `catchUpToast`, `pushMentions`, `pushFollowed`, optional: absent on today's server). nv-store `app_value`/`set_app_value` (meta rows `app:*`, cleared on sign-out; no schema bump). nv-core `catch_up_feed.rs`: `catch_up_feed`, `catch_up_count`, `catch_up_page_edits`, `catch_up_mark_read`, `catch_up_page_seen`, `follow_levels`, `follow_level`, `set_follow_level`, `catch_up_settings`, `update_catch_up_settings`, `catch_up_return_summary` (the merged toast; Catch up joins only after 8 h away). A 404 from the Catch up routes (server without Catch up) answers `supported: false`: the apps hide the tab, the Follow menu and the settings rows. Offline: the last list is kept (`offline: true`), seen pages and marks read are queued and replayed on the next call. Nothing here feeds `unread_notification_count` (the badge). Tests: unit tests + `tests/catch_up.rs` (scripted transport). Not tried against a real server (none has the routes yet).
+- **2026-12-08: task model, phase 4 (Rust core)** (branch `rewrite/task-model-native`, cut from `rewrite/native` 9f757e5a; not merged). Contract: `notes/task-model-native.md`. nv-api `placement.rs` (move/attach/detach/duplicate/batch, notes JSON, trash/restore; `Task.box_id/has_notes/copied_from`); nv-store `TaskOp::{Move, Detach, Duplicate, Batch, Restore, Notes}` (JSON, no schema bump), `cancel_task_op`, `remap_id` also renames queued ops' task ids; nv-sync `SentTask::Placed` + `apply_placed`; nv-editor `task_model.rs` (`taskLink` chip node added to the schema in code, `task_place`, `selected_task_ids`, checklist ↔ subtask, add subtask, drop lines, `TaskPicks`), `selection_json` / `paste_json`; nv-core `task_model.rs` (all of it over uniffi, `tasks2` check, task clipboard payload = the web's `src/lib/taskClip.ts`), delete → Trash and restore from Trash with a re-create fallback. Tests: unit tests in each crate (payload round trip, local apply, duplicate remap, bulk complete cascade, trash refs, editor commands), nv-sync feed push remap, nv-core `tests/tasks.rs` restore paths. Not tried against the real server.
+- **2026-12-07: unified workspaces, phase 4 (Rust core)** (branch `rewrite/unified-workspaces`, cut from `rewrite/native`; not merged). Contract for the apps: `docs/design/unified-workspaces-native-api.md`. All additive over uniffi; old calls unchanged. New on `Core`: `sync_all` / `resync_all` (every workspace into the store at once: with the server's `"unified"` feature one `GET /tree` + one `GET /tasks`, else the per-workspace feed/refetch loop; left workspaces forgotten), `cached_account_tree` / `account_tree` (one combined tree grouped by workspace, `my_role` / `only_me` / admins' `other_notebooks` / default workspace), `account_tasks` / `cached_account_tasks` / `account_completed_tasks` (optional workspace filter), `search_all`, `create_task_with_audience` / `set_task_audience` / `cached_task_audience`, notebook grants (`notebook_grants`, `set_notebook_grants`, `add_notebook_grant`, `remove_notebook_grant`, `take_over_notebook`, `admin_notebooks`, `share_candidates`, `set_default_workspace`), `unified_workspaces_supported`. Without `"unified"` everything falls back to the per-workspace endpoints (grants mapped onto visibility + shares; Team grants refused with `unified_required`). nv-store schema 5 (`ws_extras`: what `/tree` adds per workspace); nv-api `unified.rs` (types + calls), `Task.audience` / `NewTask.audience`; nv-sync `FeedSync::uses_feed`. Tests: `nv-core` `tests/unified.rs` (sync_all on a unified and an older fake server, offline task + notebook in two workspaces, search, grants both ways) and unit tests in `unified.rs`, `nv-api` `unified.rs`, `nv-store` extras. Not tried against the real server or in an app yet.
+- **Callout emoji and code language on `ViewLine`** (branch `rewrite/core-callout-code`, android request for PARITY row 110). `ViewLine.callout_emoji: Option<String>` is set on the first line inside a callout (the callout's `emoji`; 💡 when the stored node has none, as the web's default), `ViewLine.code_language: Option<String>` on a code block's line (`language`, "" = auto-detect). Both None elsewhere, change only with `text_revision`, and are trailing `#[uniffi(default = None)]` fields, so Kotlin constructors keep compiling (Windows test constructor got two trailing `null`s). Read-only for old data: no stored-format change. New set command `command("setCalloutEmoji", {emoji})` for the callout around the caret (the web's icon picker, `CALLOUT_EMOJIS` in `src/editor/blocks.tsx`); the code language was already settable with `setCodeLanguage`. Tests: `nv-editor` `callout_emoji_and_code_language_on_their_lines`, `nv-core` `code_language_and_column_widths_through_the_session`. Built and tested in CI only.
+- **Ink through uniffi merged into `rewrite/native`** (branch `rewrite/ink-uniffi`, merge fc9ca615, no conflicts; CI green on the merge: Rust 47239220827, Android core 47239220743, Windows core 47239220888, Android native 47239220899, Apple native 47239220747, Windows native 47239220935). `nv-core` `ink_model.rs`: `LivePage.inkModel()` and `InkPageModel` over uniffi (additive). Not wired into any app yet, so the ink PARITY row stays ○. Built and tested in CI only. Notes: `notes/ink-uniffi.md`.
+
+- **4403 data-loss fix merged into `rewrite/native`** (branch `rewrite/core-4403-fix` via `rewrite/merge-core-4403-fix`, merge 1396e88b, no conflicts; CI green: Rust 47186772607, Windows core 47186772650, Android core 47186772906, Windows native 47186772351, Android native 47186774754, Apple native 47186772604). A page made offline is held (not connected) until its ids are remapped, so the server's 4403 no longer deletes its stored copy and unsent edits. Additive nv-sync `LiveDoc::start_held` / `Hold`. Built and tested in CI only. No PARITY ticks. Notes: `notes/core-4403-fix.md`.
+
+- **Ink core merged into `rewrite/native`** (branch `rewrite/ink-core` via `rewrite/merge-ink-core`, no conflicts; CI green: Rust 47129342489, Windows core 47129342620, Android core 47129342647, Windows native 47129343161, Android native 47129342727, Apple native 47129342791). `nv-ink` library additions (api, select, set, transform, zkey, corpus test); not wired into the apps yet. Built and tested in CI only. No PARITY ticks. Notes: `notes/ink.md`, `../INK.md`.
+
+- **M7 uniffi merged into `rewrite/native`** (branch `rewrite/m7-uniffi` via `rewrite/merge-m7-uniffi`, no conflicts; CI green: Rust 47122941916, Windows core 47122941768, Android core 47122941800, Windows native 47122941727, Apple native 47122941758, Android native 47126837888 (rerun; the push run was cancelled by a concurrency clash)). nv-core `feed.rs`: local-first sync exposed over uniffi (additive). Built and tested in CI only. No PARITY ticks. Notes: `notes/m7-uniffi.md`.
+
+- **M7 client core merged into `rewrite/native`** (branch `rewrite/m7-client-core` via `rewrite/merge-m7-client-core`, merge f6ba2564; CI green: Rust 47106976713, Android core 47106976719, Windows core 47106976618, Android native 47106976674, Windows native 47106976738, Apple native 47106976601). nv-store schema 4 (change-feed cursor, tree-op queue) and nv-sync feed client, built and tested in Rust only; not wired into nv-core or the apps yet. No PARITY ticks. Notes: `notes/m7-client-core.md`.
+
+- **Admin stats merged into `rewrite/native`** (branch `rewrite/admin-stats` via `rewrite/merge-admin-stats`, CI green: Rust 47102505730, Android native 47102507267, Windows native 47102513302, Apple native 47102505728 push build). Core: new `admin_stats.rs`. Server admins see an "Admin stats" entry in Settings (`isServerAdmin`/`serverAdminStats` core calls). Built and unit-tested in CI only; not tried against a real server or on a device. PARITY row 204 ticked. Notes: `notes/admin-stats.md`.
+
 
 - **2026-12-15, native parity (task tags, remember page):** `task_line_tags` (task-line tag pills: first 3 + more, tooltip title) and `ws_memory_*` (the web's wsMem: per user and workspace last place, JSON-compatible with the web). Unit tests in `task_tags.rs` / `ws_memory.rs`; specs in `docs/design/`.
 
@@ -57,6 +74,72 @@ and the Rust parts of CI. The overseeing session folds this file into `docs/rewr
 - **For the editor stream:** the engine has no command that adds or removes a `comment` mark yet;
   apple's Comment button needs one (`set_comment(thread_id)` / `unset_comment(thread_id)`, see "For
   apple: comments").
+
+## For apple, windows and android: tasks across workspaces (2026-12-12, `rewrite/tasks-ws-core`)
+
+All additive on `Core`; old calls (`task_views`, `bulk_tasks`, `account_tasks`, …) unchanged. "Empty
+`workspace_ids`" always means *all workspaces*. Swift/Kotlin/C# names follow uniffi's usual casing
+(`savedViews(workspaceIds:)`, `savedViews(workspaceIds)`, `SavedViews(workspaceIds)`).
+
+**Saved views** (server feature `saved-views`; without it the per-workspace `/task-views` are read and
+merged by id, scope from `query.filters.workspaces`, presentation from `query.layout`; calendar mode is
+not kept on such servers):
+- `saved_views_supported() -> bool`
+- `saved_views(workspace_ids: [String]) throws -> [SavedViewInfo]`: every personal view + the shared
+  views of the selected workspaces (shared views only when their workspace is in the filter). Stored;
+  offline it answers the stored list.
+- `cached_saved_views(workspace_ids: [String]) -> [SavedViewInfo]?`, `cached_saved_view(view_id) -> SavedViewInfo?`
+- `create_saved_view(name, query_json, workspace_ids: [String], presentation: SavedViewPresentation, calendar_mode: SavedViewCalendarMode? = nil, id: String? = nil) throws -> SavedViewInfo`
+  (`workspace_ids` empty = all; `id` = your own id for safe retries)
+- `update_saved_view(view_id, changes: SavedViewChanges) throws -> SavedViewInfo`; `SavedViewChanges`
+  (every field defaulted): `name`, `query_json`, `workspace_ids` (`[]` = all), `presentation`,
+  `calendar_mode`, `clear_calendar_mode`, `position`, `share_in_workspace` (narrows the scope: confirm
+  first), `unshare`.
+- `delete_saved_view(view_id) throws`
+- `SavedViewInfo`: `id, owner_id, shared_workspace_id?, all_workspaces, workspace_ids, scope_gone`
+  (picked view whose workspaces were all deleted: kept, show "Pick workspaces"), `presentation`
+  (`list`/`calendar`), `calendar_mode?` (`week`/`month`), `name, query_json` (no `filters.workspaces`,
+  no `layout`), `position, created_at, updated_at, can_edit`.
+- `account_tasks_for_view(view_id) throws -> [AccountTask]`, `cached_account_tasks_for_view(view_id) -> [AccountTask]?`:
+  `account_tasks` over the view's scope (none for `scope_gone`). Calendar is the same list.
+
+**Live view updates**: `SavedViewsListener { on_saved_views_changed() }` (foreign trait; called off the
+main thread), `set_saved_views_listener(listener?)`, `start_server_events()` (opens `/api/events` on a
+thread, reconnects, debounced; call after sign-in; sign-out stops it), `stop_server_events()`,
+`server_events_running() -> bool`, `handle_server_event(message_json) -> bool` (for an events socket of
+your own). `saved-views`, `task-views` and `resync` messages, a reconnect, and the core's own view
+writes all tell the listener: reload `saved_views`.
+
+**Filter lists across workspaces**: `task_facets(workspace_ids) throws -> TaskFacets`,
+`cached_task_facets(workspace_ids) -> TaskFacets?`. `TaskFacets { members: [MergedPerson], tags:
+[MergedTag], teams: [MergedTeam], offline }`; tags/teams merged by trimmed name, case-insensitive,
+colour of the first workspace (`ids[i]` lives in `workspace_ids[i]`; teams also `parent_name`,
+`subteam_ids`, `member_ids`); people by user id with their `workspace_ids`. Top-level
+`expand_facet_ids(facets, ids) -> [String]`: stored tag/team ids → every id of that name, for matching.
+
+**Quick add**: `quick_add_targets(selected_workspace_ids) throws -> QuickAddTargets { workspaces,
+default_workspace_id? }` (never viewer workspaces; default: only one, else last used, else default
+workspace, else first). `quick_add_task(workspace_id, text, today, group: QuickAddGroup? = nil) throws
+-> QuickAddOutcome { task, workspace_id, unresolved }`: parses like `parse_quick_add`, resolves
+@person/+team/#tag in that workspace (a missing #tag is created, as the web does), carries the group's
+`assignee_id`, `team_name`, `tag_names` (existing only), `due_date`, `priority` when they exist there.
+
+**Bulk across workspaces** (return `TaskBulkOutcome { result: TaskChangeResult, skipped: [TaskBulkSkip
+{ task_id, reason, message }] }`, reason `viewOnly | notFound | invalid | noSuchTag | noSuchTeam`; the
+Undo covers only what changed): `bulk_tasks_across(task_ids, action: TaskBulkAction)`,
+`bulk_set_tasks_across(task_ids, changes: TaskChanges)`, `bulk_tag_tasks_across(task_ids, tag_name,
+add: Bool)` (existing tags only), `bulk_team_tasks_across(task_ids, team_name: String?)` (nil clears),
+`bulk_assign_candidates(task_ids) throws -> [AssignCandidate { id, name, email, color,
+missing_workspace_ids }]` (non-empty = show disabled "Not in <Workspace>"). On `saved-views` servers one
+`POST /tasks/batch {partial:true}` per group; older servers: the usual bulk call, then task by task if
+refused; offline: queued as before (viewer tasks skipped).
+
+**Permission**: `task_permissions(task_ids) -> [TaskPermission { task_id, workspace_id, role, can_edit,
+can_complete, can_set_team_and_tags }]` (role in the task's own workspace, notebook role for tasks on
+pages, from the store); `workspace_role(workspace_id) -> String?`.
+
+Not done here: `apps/i18n/en.json` keys of the design's §5 (outside this branch's scope: the
+app streams or a manager add them); no `GET /task-facets` call (the server has none).
 
 ## For apple, windows and android: account and settings (2026-11-23, `rewrite/core-account`)
 

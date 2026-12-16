@@ -22,7 +22,7 @@ public class Left9RulesTests
     }
 
     [Theory]
-    [InlineData("", 19)]
+    [InlineData("", 21)]   // + Sync now, Refresh everything (M7)
     [InlineData("calendar", 1)]
     [InlineData("go to cal", 1)]
     [InlineData("dark mode", 1)]
@@ -53,6 +53,26 @@ public class Left9RulesTests
         Assert.Equal(new[] { "a", "b", "c" }, Left9Rules.MoveFavourite(l, "c", 1));       // already last
         Assert.Equal(new[] { "a", "b", "c" }, Left9Rules.MoveFavourite(l, "zz", 1));      // not pinned
         Assert.Equal(new[] { "c", "a" }, Left9Rules.LiveFavourites(new[] { "c", "gone", "a", "c" }, new HashSet<string> { "a", "c" }));
+    }
+
+    [Fact]
+    public void The_pages_panel_sorts_by_manual_order_title_or_last_edited()
+    {
+        var pages = new[] { new PageSummary("1", "beta", 0), new PageSummary("2", "", 0), new PageSummary("3", "Alpha", 0) };
+        Assert.Equal(new[] { "1", "2", "3" }, Left9Rules.SortPages(pages, "manual", new[] { "3" }).Select(p => p.Id));
+        Assert.Equal(new[] { "3", "1", "2" }, Left9Rules.SortPages(pages, "title", Array.Empty<string>()).Select(p => p.Id));   // "" reads as Untitled
+        Assert.Equal(new[] { "3", "1", "2" }, Left9Rules.SortPages(pages, "updated", new[] { "3", "x", "1" }).Select(p => p.Id));   // unknown last, in order
+    }
+
+    [Fact]
+    public void A_page_dropped_on_the_favourites_lands_before_or_after_the_row_or_at_the_end()
+    {
+        var l = new[] { "a", "b", "c" };
+        Assert.Equal(new[] { "a", "x", "b", "c" }, Left9Rules.PlaceFavourite(l, "x", "b", after: false));
+        Assert.Equal(new[] { "a", "b", "x", "c" }, Left9Rules.PlaceFavourite(l, "x", "b", after: true));
+        Assert.Equal(new[] { "a", "b", "c", "x" }, Left9Rules.PlaceFavourite(l, "x", null, after: false));   // the heading: at the end
+        Assert.Equal(new[] { "c", "a", "b" }, Left9Rules.PlaceFavourite(l, "c", "a", after: false));        // a pinned page moves
+        Assert.Equal(new[] { "a", "b", "c" }, Left9Rules.PlaceFavourite(l, "a", "a", after: true));         // onto itself: stays
     }
 
     [Fact]

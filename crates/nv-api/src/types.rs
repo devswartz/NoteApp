@@ -123,6 +123,61 @@ pub struct Trashed {
     pub tasks: u32,
 }
 
+/// POST /notebooks/:id/move-workspace: what moving a notebook to another workspace changes (or,
+/// on a dry run, would change). `server/data/tree/moveWorkspace.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotebookWorkspaceMove {
+    #[serde(default)]
+    pub dry_run: bool,
+    pub workspace_id: String,
+    /// People who can open it now and are not members of the target: they lose access.
+    #[serde(default)]
+    pub removed_access: Vec<MovePerson>,
+    /// Its grants that are removed (people outside the target, and the old workspace's teams).
+    #[serde(default)]
+    pub removed_grants: Vec<MoveGrant>,
+    /// Task assignees who are not members of the target: unassigned.
+    #[serde(default)]
+    pub unassigned: Vec<MoveUnassigned>,
+    /// Tag names the target has no tag for: taken off its tasks.
+    #[serde(default)]
+    pub dropped_tags: Vec<String>,
+    /// Tasks whose team was taken off (teams belong to a workspace).
+    #[serde(default)]
+    pub teams_removed: u32,
+    /// It was shared with its whole workspace: now with the target's members.
+    #[serde(default)]
+    pub shared_with_workspace: bool,
+    /// Tasks that move with it (with their notes and subtasks).
+    #[serde(default)]
+    pub moved_tasks: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MovePerson {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MoveGrant {
+    /// `user` or `team`.
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveUnassigned {
+    pub task_id: String,
+    #[serde(default)]
+    pub title: String,
+    pub user_id: String,
+    pub name: String,
+}
+
 /// POST /pages/:id/move.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +211,8 @@ pub enum TrashKind {
     Page,
     Section,
     Notebook,
+    /// A task deleted on its own (with its subtasks), since v1.5.26.
+    Task,
 }
 
 impl TrashKind {
@@ -165,6 +222,7 @@ impl TrashKind {
             TrashKind::Page => "page",
             TrashKind::Section => "section",
             TrashKind::Notebook => "notebook",
+            TrashKind::Task => "task",
         }
     }
 }
@@ -195,6 +253,9 @@ pub struct TrashItem {
     pub pages: u32,
     #[serde(default)]
     pub sections: u32,
+    /// Tasks that went with it (a task: its subtasks).
+    #[serde(default)]
+    pub tasks: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -302,6 +363,10 @@ pub struct Task {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub team_id: Option<String>,
+    /// Who sees it while standalone: workspace, team or private (unified servers; none from
+    /// older servers, which means workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
     #[serde(default)]
     pub tag_ids: Vec<String>,
     #[serde(default)]
@@ -318,6 +383,15 @@ pub struct Task {
     /// On the caller's locked page that this sign-in hasn't unlocked: title and text withheld.
     #[serde(default)]
     pub locked: bool,
+    /// The box its line is in on its page (task-model servers, `tasks2`; none from older ones).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_id: Option<String>,
+    /// Whether it has notes (on its page, or on the task when it has no line).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_notes: bool,
+    /// The task it was duplicated from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_from: Option<String>,
 }
 
 /// A new task (POST /workspaces/:id/tasks). The id is the client's (a UUID), so a retried create
@@ -351,6 +425,9 @@ pub struct NewTask {
     pub team_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_ids: Option<Vec<String>>,
+    /// workspace, team (with `team_id`) or private; none: the server's default (workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
 }
 
 /// `Some(None)` is sent as `null`, `Some(Some(v))` as `v` (`None` is skipped before this runs).
@@ -460,9 +537,14 @@ pub struct Team {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Member {
+    /// Empty for someone the identity core lists who has no Notivelo account yet (the server
+    /// sends `id: null`; core-org-authority, change spec §5).
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub id: String,
-    #[serde(default)]
+    /// Empty when the server doesn't send one (`null` or absent).
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub email: String,
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub name: String,
     #[serde(default)]
     pub color: String,
@@ -846,6 +928,18 @@ pub struct NotificationSettings {
     pub digest_enabled: bool,
     /// HH:mm local time of the daily digest.
     pub digest_time: String,
+    /// Catch up on/off (docs/design/catch-up-api.md). None: the server has no Catch up yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
+    /// The merged return toast on/off, on every device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up_toast: Option<bool>,
+    /// Push for @mentions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_mentions: Option<bool>,
+    /// Push for notebooks set to *All activity*.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_followed: Option<bool>,
 }
 
 /// Body of PATCH /notifications/settings: only the fields set are sent.
@@ -862,6 +956,14 @@ pub struct NotificationSettingsPatch {
     pub digest_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest_time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catch_up_toast: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_mentions: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_followed: Option<bool>,
 }
 
 /// GET /me/connected-apps: an AI app the user allowed.
@@ -1106,6 +1208,119 @@ pub struct TaskView {
     pub created_at: String,
 }
 
+/// A saved task view above workspaces (GET /saved-views, servers with the `saved-views`
+/// feature; `SavedTaskView` in shared/types.ts). Personal views belong to their owner and cover
+/// all of the owner's workspaces or the picked ones; a shared view is anchored to one workspace
+/// (`shared_workspace_id`) and every member there sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTaskView {
+    pub id: String,
+    pub owner_id: String,
+    /// None: personal.
+    #[serde(default)]
+    pub shared_workspace_id: Option<String>,
+    /// The scope: `All`, or the picked workspace ids (only ones the caller is in; empty when
+    /// every pick has gone: the view asks the user to pick again). Shared: `[shared_workspace_id]`.
+    pub workspaces: ViewScope,
+    /// list or calendar.
+    #[serde(default = "list")]
+    pub presentation: String,
+    /// week, month or none.
+    #[serde(default)]
+    pub calendar_mode: Option<String>,
+    pub name: String,
+    /// `{filters, sort, group, base?, showCompleted?, order?}`, without `filters.workspaces`
+    /// and `layout` (those are `workspaces` and `presentation`).
+    pub query: serde_json::Value,
+    pub position: f64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    /// The caller may change or delete it.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
+fn list() -> String {
+    "list".into()
+}
+
+/// A saved view's workspace scope: `"all"` or a list of workspace ids on the wire.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewScope {
+    All,
+    Picked(Vec<String>),
+}
+
+impl Serialize for ViewScope {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            ViewScope::All => s.serialize_str("all"),
+            ViewScope::Picked(ids) => ids.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ViewScope {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) if s == "all" => Ok(ViewScope::All),
+            serde_json::Value::Array(a) => Ok(ViewScope::Picked(
+                a.into_iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
+            )),
+            // Absent or anything else: treat as all (never hide a view).
+            _ => Ok(ViewScope::All),
+        }
+    }
+}
+
+/// A new personal view (POST /saved-views).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewSavedView {
+    /// The client's id (8 to 64 of `[A-Za-z0-9_-]`), so a retried upload is idempotent.
+    pub id: Option<String>,
+    pub name: String,
+    pub query: serde_json::Value,
+    /// `All` or picked ids; an empty pick is refused by the server (400).
+    pub workspaces: ViewScope,
+    /// list or calendar.
+    pub presentation: String,
+    /// week or month.
+    pub calendar_mode: Option<String>,
+    pub position: Option<f64>,
+}
+
+/// A change to a saved view (PATCH /saved-views/:id): only what is set is sent.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SavedViewPatch {
+    pub name: Option<String>,
+    pub query: Option<serde_json::Value>,
+    pub workspaces: Option<ViewScope>,
+    pub presentation: Option<String>,
+    /// Some(None) clears it.
+    pub calendar_mode: Option<Option<String>>,
+    pub position: Option<f64>,
+    /// Some(Some(ws)) shares the view in `ws` (admin there; the scope narrows to it);
+    /// Some(None) unshares it (its owner only).
+    pub shared_workspace_id: Option<Option<String>>,
+}
+
+/// A task a partial bulk change left alone (POST /tasks/batch `{partial: true}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSkip {
+    pub id: String,
+    /// view-only (the caller can't edit it), not-found (gone or not visible) or invalid (the
+    /// change doesn't apply to it, e.g. a tag of another workspace).
+    pub reason: String,
+    #[serde(default)]
+    pub message: String,
+}
+
 /// A page that links to another (GET /pages/:id/backlinks).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1126,6 +1341,17 @@ pub struct VerificationSent {
     /// The email was confirmed already: nothing was sent.
     #[serde(default)]
     pub already_verified: bool,
+}
+
+/// POST /auth/verify-code and /auth/verify-invite.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailVerified {
+    #[serde(default)]
+    pub email_verified: bool,
+    /// The workspace joined (verify-invite only; none when the account was confirmed already).
+    #[serde(default)]
+    pub workspace_id: Option<String>,
 }
 
 /// POST /feedback.
@@ -1193,4 +1419,155 @@ pub struct TestSent {
     pub failed: u32,
     #[serde(default)]
     pub skipped: u32,
+}
+
+// ───────── Catch up (docs/design/catch-up-api.md, server/routes/catchup.ts) ─────────
+
+/// A notebook a Catch up group belongs to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpNotebook {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+}
+
+/// Someone who changed a page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpActor {
+    pub id: String,
+    pub name: String,
+}
+
+/// What others did on a page since you last caught up.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpCounts {
+    #[serde(default)]
+    pub comments: u64,
+    #[serde(default)]
+    pub replies: u64,
+    #[serde(default)]
+    pub resolved: u64,
+    #[serde(default)]
+    pub edits: u64,
+    #[serde(default)]
+    pub renames: u64,
+    #[serde(default)]
+    pub tasks_added: u64,
+    #[serde(default)]
+    pub tasks_done: u64,
+}
+
+/// A page row of the Catch up list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpPage {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub actors: Vec<CatchUpActor>,
+    pub latest_at: String,
+    #[serde(default)]
+    pub counts: CatchUpCounts,
+    #[serde(default)]
+    pub snippet: Option<String>,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// A notebook's pages (notebook none: "Shared with me", single-page shares).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpGroup {
+    #[serde(default)]
+    pub notebook: Option<CatchUpNotebook>,
+    #[serde(default)]
+    pub pages: Vec<CatchUpPage>,
+}
+
+/// GET /catchup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpList {
+    pub enabled: bool,
+    pub generated_at: String,
+    #[serde(default)]
+    pub items: Vec<CatchUpGroup>,
+    #[serde(default)]
+    pub total_pages: u64,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// GET /catchup/count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpCount {
+    pub enabled: bool,
+    #[serde(default)]
+    pub toast: bool,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub pages: u64,
+    #[serde(default)]
+    pub changes: u64,
+    #[serde(default)]
+    pub notebooks: u64,
+}
+
+/// GET /catchup/pages/:id/edits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpPageEdits {
+    pub page_id: String,
+    #[serde(default)]
+    pub paragraphs: Option<u64>,
+    #[serde(default)]
+    pub first_line: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+}
+
+/// One page opened, for POST /catchup/seen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatchUpSeen {
+    pub page_id: String,
+    pub seen_at: String,
+    #[serde(default)]
+    pub marker: Option<String>,
+}
+
+/// POST /catchup/seen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpSeenResult {
+    #[serde(default)]
+    pub accepted: u64,
+    #[serde(default)]
+    pub stored: u64,
+}
+
+/// A notebook or single shared page and its follow level (GET /follow).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FollowItem {
+    /// "notebook" or "page".
+    pub scope: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    /// "all", "catchup" or "muted".
+    pub level: String,
+}
+
+/// GET /follow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FollowList {
+    #[serde(default)]
+    pub items: Vec<FollowItem>,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// A string field that may be `null`: read as "".
+fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
 }

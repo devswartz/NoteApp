@@ -125,9 +125,10 @@ impl Client {
                 })
                 .map_err(ApiError::Network)
         };
-        let res = send(self.access_token()?)?;
+        let used = self.access_token()?;
+        let res = send(used.clone())?;
         if res.status == 401 {
-            let token = self.refresh()?.access_token;
+            let token = self.access_token_replacing(&used)?;
             return Self::decode(send(token)?);
         }
         Self::decode(res)

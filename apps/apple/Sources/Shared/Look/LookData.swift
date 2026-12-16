@@ -133,8 +133,43 @@ enum LookData {
         for (i, t) in later.enumerated() { list.append(task("t-later\(i)", t)) }
         list.append(task("tb", "Task in box b", page: pageId("canvas-boxes"), mine: false))
         list.append(task("tb2", "Task in box b", page: pageId("sandbox"), mine: false))
-        list.append(task("t1", "Write the plan", due: 9, page: pageId("tasks"), mine: false))
+        // As the corpus page has them (scripts/corpus/cases.ts "tasks": t1 due 2026-11-30, t2 done), so the page's Tasks
+        // panel and its lines agree (Mac audit 88).
+        var plan = task("t1", "Write the plan", page: pageId("tasks"), mine: false)
+        plan.dueDate = "2026-11-30"
+        list.append(plan)
+        list.append(task("t2", "Ship it", page: pageId("tasks"), mine: false, done: true))
         list.append(task("t3", "Subtask", page: pageId("tasks"), mine: false))
         return list
+    }
+}
+
+// MARK: Trash (`-lookState trash`, TrashTasksTests)
+
+extension LookData {
+    /// A page and a section in the demo Trash.
+    static var trashEntries: [TrashEntry] {
+        [
+            TrashEntry(kind: .page, id: "trash-page", name: "Old meeting notes", icon: nil, deletedAt: iso(minutesAgo: 60 * 24 * 2),
+                       deletedBy: "demo", deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 58), daysLeft: 58,
+                       path: "Look reference > Corpus", pages: 1, sections: 0),
+            TrashEntry(kind: .section, id: "trash-section", name: "Archive 2025", icon: nil, deletedAt: iso(minutesAgo: 60 * 24 * 20),
+                       deletedBy: "demo", deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 40), daysLeft: 40,
+                       path: "Look reference", pages: 4, sections: 1),
+        ]
+    }
+
+    static let trashTaskTitles = ["Book the venue", "Renew the domain"]
+
+    /// Two tasks deleted on their own: one with subtasks from a page, one on no page.
+    static var trashedTasks: [TrashedTask] {
+        [
+            TrashedTask(id: "trash-task-1", title: trashTaskTitles[0], deletedAt: iso(minutesAgo: 30), deletedBy: "demo",
+                        deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 60), daysLeft: 60,
+                        path: "Look reference > Corpus > Weekly sync", subtasks: 2),
+            TrashedTask(id: "trash-task-2", title: trashTaskTitles[1], deletedAt: iso(minutesAgo: 60 * 24 * 5), deletedBy: "demo",
+                        deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 55), daysLeft: 55,
+                        path: "", subtasks: 0),
+        ]
     }
 }

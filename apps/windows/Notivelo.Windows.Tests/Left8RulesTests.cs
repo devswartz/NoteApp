@@ -120,7 +120,6 @@ public class Left8RulesTests
         Assert.True(ResendRules.Enabled(0, false));
         Assert.False(ResendRules.Enabled(1, false));
         Assert.False(ResendRules.Enabled(0, true));
-        Assert.Equal("We sent a new link to demo@example.com. Older links no longer work.", ResendRules.Sent("demo@example.com"));
     }
 
     // ---- feedback ----

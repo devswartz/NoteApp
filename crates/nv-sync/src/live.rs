@@ -12,6 +12,11 @@
 //! signed out it stops with `Closed { code: 4401 }`. 4403 means access is gone: it stops with
 //! `Closed { code: 4403 }`. `close()` stops it at once (it never waits out a delay).
 //!
+//! **Held.** `start_held` takes a `Hold`: while it answers true no connection is tried (a page
+//! made offline whose id the server doesn't know yet would be refused with 4403). The thread
+//! reports `Reconnecting { code: None, reason: HELD_REASON }` once and asks again every
+//! `HOLD_POLL`; local edits are kept meanwhile, as when offline.
+//!
 //! **Local edits are kept until the server has them.** Each one goes into a queue (and, with an
 //! `Outbox`, on disk), is sent once the sync handshake is done (again after every reconnect:
 //! Yjs updates are idempotent, so sending one twice is harmless), and is dropped from the queue
@@ -165,6 +170,23 @@ fn random_unit() -> f64 {
     let h = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
     (h >> 11) as f64 / (1u64 << 53) as f64
 }
+
+/// Asked by a `start_held` page before each connection: true holds it off (see the module doc).
+pub trait Hold: Send + Sync {
+    fn held(&self) -> bool;
+}
+
+impl<F: Fn() -> bool + Send + Sync> Hold for F {
+    fn held(&self) -> bool {
+        self()
+    }
+}
+
+/// How often a held page asks its `Hold` again.
+pub const HOLD_POLL: Duration = Duration::from_millis(500);
+
+/// The `Reconnecting` reason while held.
+pub const HELD_REASON: &str = "waiting: the page isn't on the server yet";
 
 pub struct Options {
     pub backoff: Backoff,
@@ -384,6 +406,7 @@ impl LiveDoc {
             listener,
             Options::default(),
             Some((socket, token.into())),
+            None,
         )
     }
 
@@ -398,7 +421,22 @@ impl LiveDoc {
     ) -> Result<LiveDoc, ConnectError> {
         url.into_client_request()
             .map_err(|e| ConnectError::Url(e.to_string()))?;
-        Self::spawn(url, doc, session, listener, options, None)
+        Self::spawn(url, doc, session, listener, options, None, None)
+    }
+
+    /// As `start`, but no connection is tried while `hold` answers true (asked before each try
+    /// and every `HOLD_POLL` meanwhile). Local edits are kept (in the outbox) all the while.
+    pub fn start_held(
+        url: &str,
+        doc: Doc,
+        session: Arc<dyn Session>,
+        listener: Arc<dyn Listener>,
+        options: Options,
+        hold: Arc<dyn Hold>,
+    ) -> Result<LiveDoc, ConnectError> {
+        url.into_client_request()
+            .map_err(|e| ConnectError::Url(e.to_string()))?;
+        Self::spawn(url, doc, session, listener, options, None, Some(hold))
     }
 
     /// As `start`, over a socket already opened (with `open_socket`) with `token`.
@@ -411,7 +449,15 @@ impl LiveDoc {
         listener: Arc<dyn Listener>,
         options: Options,
     ) -> Result<LiveDoc, ConnectError> {
-        Self::spawn(url, doc, session, listener, options, Some((socket, token)))
+        Self::spawn(
+            url,
+            doc,
+            session,
+            listener,
+            options,
+            Some((socket, token)),
+            None,
+        )
     }
 
     fn spawn(
@@ -421,6 +467,7 @@ impl LiveDoc {
         listener: Arc<dyn Listener>,
         options: Options,
         first: Option<(WebSocket<Stream>, String)>,
+        hold: Option<Arc<dyn Hold>>,
     ) -> Result<LiveDoc, ConnectError> {
         let sync = SyncDoc::new(doc);
         // Edits from an earlier run: into the document (before the observer, so they aren't
@@ -474,6 +521,7 @@ impl LiveDoc {
             outbox: options.outbox.clone(),
             backoff: options.backoff,
             auth_retries: options.auth_retries,
+            hold,
             next_seq: queue.len() as u64 + 1,
             queue,
         };
@@ -607,6 +655,8 @@ struct Worker {
     outbox: Option<Arc<dyn Outbox>>,
     backoff: Backoff,
     auth_retries: u32,
+    /// `start_held`: no connection while it answers true.
+    hold: Option<Arc<dyn Hold>>,
     queue: VecDeque<Entry>,
     next_seq: u64,
 }
@@ -628,6 +678,12 @@ impl Worker {
                     (end, synced, token)
                 }
                 None => {
+                    if self.held() {
+                        if !self.wait_held(failures) {
+                            break;
+                        }
+                        continue;
+                    }
                     self.shared.report(Status::Connecting { attempt: failures });
                     let token = match rejected.take() {
                         Some(bad) => self.session.refresh(&bad),
@@ -718,6 +774,28 @@ impl Worker {
         self.shared.wake.notify_all();
     }
 
+    fn held(&self) -> bool {
+        self.hold.as_ref().is_some_and(|h| h.held())
+    }
+
+    /// Wait while held (keeping local edits meanwhile), having said so once. False when stopped.
+    fn wait_held(&mut self, failures: u32) -> bool {
+        self.shared.report(Status::Reconnecting {
+            attempt: failures + 1,
+            in_ms: HOLD_POLL.as_millis() as u64,
+            code: None,
+            reason: HELD_REASON.into(),
+        });
+        loop {
+            if !self.wait_until(Instant::now() + HOLD_POLL) {
+                return false;
+            }
+            if !self.held() {
+                return true;
+            }
+        }
+    }
+
     /// Report the wait, then wait (keeping local edits meanwhile). False when stopped.
     fn back_off(&mut self, failures: &mut u32, code: Option<u16>, reason: String) -> bool {
         let delay = self.backoff.delay(*failures);
@@ -728,7 +806,11 @@ impl Worker {
             code,
             reason,
         });
-        let deadline = Instant::now() + delay;
+        self.wait_until(Instant::now() + delay)
+    }
+
+    /// Wait until `deadline`, keeping local edits meanwhile. False when stopped.
+    fn wait_until(&mut self, deadline: Instant) -> bool {
         loop {
             self.take_fresh();
             let i = self.shared.lock();

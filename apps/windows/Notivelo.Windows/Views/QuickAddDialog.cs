@@ -37,6 +37,10 @@ internal sealed class QuickAddDialog
     private string? _teamId;
     private List<string>? _tagNames;
     private bool _busy;
+    // unified workspaces: a standalone task's workspace and who sees it (default: you + the assignee; optionally a Team or everyone)
+    private string? _wsId;
+    private TaskAudienceKind _audience = TaskAudienceKind.Private;
+    private string? _audienceTeamId, _audienceTeamName;
     private N.QuickAddResult _q = Empty("");
 
     public static void Show(ShellHost host, Seed? seed = null)
@@ -84,7 +88,14 @@ internal sealed class QuickAddDialog
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(0, 12, 0, 0) };
         cancel.Height = 44; _ok.Height = 44; row.Spacing = 6;
         row.Children.Add(cancel); row.Children.Add(_ok);
-        var footer = new Border { BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 12, 0, 0), Child = row };
+        // the web's qa-keys hint at the footer's left: Enter adds, Ctrl+Enter adds and keeps the dialog for the next one
+        var foot = new Grid();
+        var keys = Ui.Text(Notivelo.Windows.Text.L10n.QuickAddKeyHintCtrl, 12, B("TextMuted"));
+        keys.VerticalAlignment = VerticalAlignment.Center; keys.Margin = new Thickness(0, 12, 0, 0);
+        AutomationProperties.SetAutomationId(keys, "quickadd-keys");
+        foot.Children.Add(keys);
+        foot.Children.Add(row);
+        var footer = new Border { BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(0, 12, 0, 0), Child = foot };
 
         var panel = new StackPanel();
         panel.Children.Add(_text);
@@ -139,6 +150,49 @@ internal sealed class QuickAddDialog
             Chip("quickadd-repeat", "repeat", label, true, null);
         }
         if (_seed.PageId is { } pid) Chip("quickadd-page", "file-text", _h.Source.PageTitleOf(pid) is { Length: > 0 } title ? title : "Untitled", false, null);
+        else
+        {
+            var src = _h.Source;
+            // tasks across workspaces (design §4): the single selected workspace, else a picker ("Add to") over the selected ones the user may add to (never a
+            // viewer's), starting on the last used, else the default workspace
+            var targets = src.QuickAddTargets();
+            if (_wsId is not null && targets.Workspaces.Count > 0 && targets.Workspaces.All(w => w.Id != _wsId)) _wsId = null;
+            _wsId ??= targets.DefaultWorkspaceId ?? UnifiedRules.TaskWorkspace(src.TaskWorkspaceFilter, src.DefaultWorkspaceId, src.Workspaces);
+            var wsName = src.Workspaces.FirstOrDefault(w => w.Id == _wsId)?.Name;
+            if (targets.Asks) Chip("quickadd-workspace", "building-complex", Notivelo.Windows.Text.L10n.TasksQuickAddWorkspace + ": " + (wsName ?? "Workspace"), false, WorkspacePick);
+            var who = _audience switch { TaskAudienceKind.Team => "Team: " + (_audienceTeamName ?? "?"), TaskAudienceKind.Workspace => "Everyone in " + (wsName ?? "the workspace"), _ => UnifiedRules.AudienceLabel(_audience) };
+            Chip("quickadd-audience", _audience == TaskAudienceKind.Private ? "lock" : "users-round", who, _audience != TaskAudienceKind.Private, AudiencePick);
+        }
+    }
+
+    private void WorkspacePick(Button anchor) =>
+        PopupMenu.Show(_o, _h.Source.QuickAddTargets().Workspaces.Select(w => new MenuEntry(w.Name, Click: () =>
+        {
+            if (w.Id != _wsId) { _wsId = w.Id; if (_audience == TaskAudienceKind.Team) { _audience = TaskAudienceKind.Private; _audienceTeamId = _audienceTeamName = null; } }
+            Picked();
+        }, Check: w.Id == _wsId, Id: "quickadd-ws-" + PopupMenu.Slug(w.Name))).ToList(), anchor, id: "menu-quickadd-workspace", width: 220);
+
+    /// <summary>Who sees the new task: you and the assignee (default), a Team of the task's workspace (and its subteams), or everyone in it.</summary>
+    private async void AudiencePick(Button anchor)
+    {
+        var ws = _wsId;
+        var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == ws)?.Name ?? "the workspace";
+        var teams = ws is null ? Array.Empty<TeamInfo>() : await _h.Source.TeamsOf(ws);
+        var items = new List<MenuEntry>
+        {
+            new(UnifiedRules.AudienceLabel(TaskAudienceKind.Private), "lock", () => { _audience = TaskAudienceKind.Private; _audienceTeamId = _audienceTeamName = null; Picked(); },
+                Check: _audience == TaskAudienceKind.Private, Id: "quickadd-audience-private"),
+            new("Everyone in " + wsName, "globe", () => { _audience = TaskAudienceKind.Workspace; _audienceTeamId = _audienceTeamName = null; Picked(); },
+                Check: _audience == TaskAudienceKind.Workspace, Id: "quickadd-audience-workspace"),
+        };
+        if (teams.Count > 0) { items.Add(MenuEntry.Sep()); items.Add(MenuEntry.Label("A Team")); }
+        foreach (var t in teams)
+        {
+            var team = t;
+            items.Add(new MenuEntry(t.Label, "users-round", () => { _audience = TaskAudienceKind.Team; _audienceTeamId = team.Id; _audienceTeamName = team.Name; Picked(); },
+                Check: _audience == TaskAudienceKind.Team && _audienceTeamId == t.Id, Id: "quickadd-audience-team-" + PopupMenu.Slug(t.Name)));
+        }
+        PopupMenu.Show(_o, items, anchor, id: "menu-quickadd-audience", width: 260);
     }
 
     private static string DueWords(string day, string? time)
@@ -149,7 +203,7 @@ internal sealed class QuickAddDialog
             var diff = d.DayNumber - DateOnly.FromDateTime(DateTime.Now).DayNumber;
             s = diff == 0 ? "Today" : diff == 1 ? "Tomorrow" : diff == -1 ? "Yesterday" : d.ToString("ddd d MMM");
         }
-        return time is { Length: > 0 } ? s + " " + time : s;
+        return time is { Length: > 0 } ? s + " " + TaskLogic.FormatTime(time) : s;
     }
 
     private void Chip(string id, string icon, string label, bool active, Action<Button>? menu, Brush? iconBrush = null)
@@ -166,6 +220,9 @@ internal sealed class QuickAddDialog
         };
         AutomationProperties.SetAutomationId(b, id);
         AutomationProperties.SetName(b, label);
+        // what the chip sets, on hover (Mac audit 57): its label may be a value ("Tomorrow", "P1")
+        var tip = id switch { "quickadd-due" => "Due date", "quickadd-priority" => "Priority", "quickadd-team" => "Team", "quickadd-tags" => "Tags", "quickadd-workspace" => "Workspace", "quickadd-audience" => "Who sees it", _ => null };
+        if (tip is not null && menu is not null) ToolTipService.SetToolTip(b, tip);
         if (menu is not null) b.Click += (_, _) => menu(b);
         _chips.Children.Add(b);
     }
@@ -191,6 +248,7 @@ internal sealed class QuickAddDialog
         };
         AutomationProperties.SetAutomationId(b, "quickadd-assignee");
         AutomationProperties.SetName(b, label);
+        ToolTipService.SetToolTip(b, "Assignee");
         b.Click += (_, _) => AssigneePick(b);
         _chips.Children.Add(b);
     }
@@ -223,20 +281,14 @@ internal sealed class QuickAddDialog
         });
     }
 
-    private void DueMenu(Button anchor)
-    {
-        var today = DateOnly.FromDateTime(DateTime.Now);
-        var add = ((int)DayOfWeek.Monday - (int)today.DayOfWeek + 7) % 7;
-        var nextMonday = today.AddDays(add == 0 ? 7 : add);
-        void Set(DateOnly d) { _dueCleared = false; _dueOverride = d.ToString("yyyy-MM-dd"); Refresh(); _text.Focus(FocusState.Programmatic); }
-        PopupMenu.Show(_o, new[]
+    /// <summary>The web's DueMenu (shared with the task sheet): Today, Tomorrow, This weekend, Next week, No date and a month to pick any day.</summary>
+    private void DueMenu(Button anchor) =>
+        TaskPickers.DueMenu(_o, anchor, Due, day =>
         {
-            new MenuEntry("Today", "sun", () => Set(today), Id: "quickadd-due-today"),
-            new MenuEntry("Tomorrow", "calendar-days", () => Set(today.AddDays(1)), Id: "quickadd-due-tomorrow"),
-            new MenuEntry("Next week", "calendar-range", () => Set(nextMonday), Id: "quickadd-due-nextweek"),
-            new MenuEntry("No date", "x", () => { _dueCleared = true; _dueOverride = null; Refresh(); }, Id: "quickadd-due-none"),
-        }, anchor, id: "menu-quickadd-due", width: 200);
-    }
+            if (day is null) { _dueCleared = true; _dueOverride = null; }
+            else { _dueCleared = false; _dueOverride = day; }
+            Picked();
+        });
 
     private void PriorityMenu(Button anchor)
     {
@@ -250,7 +302,8 @@ internal sealed class QuickAddDialog
         var q = _q;
         var due = Due;
         if (due is null && q.DueTime is not null) due = TodayString;   // the web's convenience: a time with no day is today
-        var task = new NewTask(q.Title.Trim(), _desc.Text.Trim(), Priority, due, _dueCleared ? null : q.DueTime, q.Recurrence, q.Assignee, _teamCleared ? null : q.Team, Tags, _seed.PageId, _assigneeId, _teamId);
+        var task = new NewTask(q.Title.Trim(), _desc.Text.Trim(), Priority, due, _dueCleared ? null : q.DueTime, q.Recurrence, q.Assignee, _teamCleared ? null : q.Team, Tags, _seed.PageId, _assigneeId, _audience == TaskAudienceKind.Team ? _audienceTeamId : _teamId,
+            _audience, _seed.PageId is null ? _wsId : null);
         _busy = true; Refresh();
         var err = await _h.Source.AddTask(task);
         _busy = false;

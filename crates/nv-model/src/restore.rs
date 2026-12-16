@@ -102,7 +102,7 @@ pub fn replace_page_content(
     new_box_id: &mut dyn FnMut() -> String,
 ) -> Option<String> {
     // Read the source first, whole; the target is written under one transaction after.
-    let (default, boxes, settings, ink, settings_set) = {
+    let (default, boxes, settings, ink, settings_set, printed) = {
         let txn = source.transact();
         let boxes: Vec<(BoxGeom, Vec<Node>)> = box_geoms(&txn)
             .into_iter()
@@ -120,6 +120,7 @@ pub fn replace_page_content(
             page_settings(&txn),
             page_ink(&txn),
             settings_set,
+            crate::printout::page_printouts(&txn),
         )
     };
 
@@ -192,6 +193,8 @@ pub fn replace_page_content(
             ink_map.insert(&mut txn, s.id.as_str(), Any::Buffer(s.data.clone().into()));
         }
     }
+    // So are PDF printouts (`replacePrintouts`).
+    crate::printout::replace_printouts(&mut txn, &printed);
     created
 }
 

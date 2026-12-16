@@ -106,6 +106,21 @@ impl Schema {
                 },
             );
         }
+        // "Copy link" chips (task-model phase 3, web `TaskLink.tsx`): an inline atom like a page
+        // link, added here until the exported schema has it.
+        let mut node_order = node_order;
+        if !nodes.contains_key(crate::task_model::TASK_LINK) {
+            if let Some(mut link) = nodes.get("pageLink").cloned() {
+                link.name = crate::task_model::TASK_LINK.into();
+                link.attrs = serde_json::json!({ "taskId": null })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default();
+                link.rank = node_order.len();
+                nodes.insert(link.name.clone(), link);
+                node_order.push(crate::task_model::TASK_LINK.into());
+            }
+        }
         let mut marks = HashMap::new();
         for (rank, name) in mark_order.iter().enumerate() {
             let m = &v["marks"][name];

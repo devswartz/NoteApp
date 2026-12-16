@@ -75,7 +75,7 @@ class InkLive {
 /** 0xRRGGBBAA as stored to ARGB. */
 fun argbOf(rgba: Long): Int = (((rgba and 0xFF) shl 24) or ((rgba shr 8) and 0xFFFFFF)).toInt()
 
-private fun toolType(t: PointerType): Int = when (t) {
+internal fun toolType(t: PointerType): Int = when (t) {
     PointerType.Touch -> InkGate.FINGER
     PointerType.Stylus -> InkGate.STYLUS
     PointerType.Mouse -> InkGate.MOUSE
@@ -187,7 +187,15 @@ fun DrawScope.drawLiveInk(live: InkLive, originX: Float, originY: Float, discCol
 
 /** The pen bar: tools, colours, widths, "draw with finger", close. Scrolls sideways when it does not fit (phones). */
 @Composable
-fun InkBar(ink: InkSettings, p: Palette, onChange: (InkSettings) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun InkBar(
+    ink: InkSettings,
+    p: Palette,
+    onChange: (InkSettings) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    pick: InkPick = InkPick.None,
+    onOp: (InkOp) -> Unit = {},
+) {
     Row(
         modifier
             .fillMaxWidth()
@@ -217,7 +225,36 @@ fun InkBar(ink: InkSettings, p: Palette, onChange: (InkSettings) -> Unit, onClos
             LIcon(Ic.eraser, 16.dp, if (partial) p.accent else p.text2)
             WText("Partial", 12f, if (partial) p.accent else p.text2, weight = 500, lineHeight = 1f)
         }
-        if (!ink.erasing) {
+        val select = ink.kind == InkKind.Select
+        Row(
+            Modifier
+                .testTag("ink-tool-select")
+                .height(32.dp)
+                .background(if (select) p.accentSoft else Color.Transparent, RoundedCornerShape(6.dp))
+                .tappable { onChange(ink.copy(kind = InkKind.Select)) }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WText("Select", 12f, if (select) p.accent else p.text2, weight = 500, lineHeight = 1f)
+        }
+        if (select) {
+            Divider(p)
+            if (!pick.any) {
+                WText("Draw round strokes, or tap one", 12f, p.text2, lineHeight = 1f)
+            } else {
+                for (c in InkSettings.PEN_COLORS) {
+                    Box(Modifier.testTag("ink-recolor-${c.name.lowercase()}").size(30.dp).tappable { onOp(InkOp.Recolor(c.rgb)) }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(20.dp).background(Color(0xFF000000.toInt() or c.rgb), CircleShape))
+                    }
+                }
+                Divider(p)
+                OpButton("ink-op-duplicate", "Duplicate", p) { onOp(InkOp.Duplicate) }
+                OpButton("ink-op-front", "Front", p) { onOp(InkOp.ToFront) }
+                OpButton("ink-op-back", "Back", p) { onOp(InkOp.ToBack) }
+                OpButton("ink-op-delete", "Delete", p) { onOp(InkOp.Delete) }
+            }
+        }
+        if (!ink.erasing && !select) {
             Divider(p)
             val highlighter = ink.kind == InkKind.Highlighter
             val colors = if (highlighter) InkSettings.HIGHLIGHTER_COLORS else InkSettings.PEN_COLORS
@@ -268,6 +305,20 @@ private fun ToolButton(tag: String, icon: Int, pressed: Boolean, p: Palette, onC
         contentAlignment = Alignment.Center,
     ) {
         LIcon(icon, 18.dp, if (pressed) p.accent else p.text2)
+    }
+}
+
+@Composable
+private fun OpButton(tag: String, label: String, p: Palette, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .testTag(tag)
+            .height(32.dp)
+            .tappable(onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        WText(label, 12f, if (label == "Delete") p.danger else p.text2, weight = 500, lineHeight = 1f)
     }
 }
 

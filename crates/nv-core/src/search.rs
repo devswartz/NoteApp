@@ -174,7 +174,7 @@ fn results(r: nv_api::SearchResult) -> SearchResults {
     }
 }
 
-/// A new comment thread id: a random UUID, which the server requires (and the page's `comment`
+/// A new comment thread id: a UUID (v7, `new_task_id`), which the server requires (and the page's `comment`
 /// mark carries).
 #[uniffi::export]
 pub fn new_comment_thread_id() -> String {

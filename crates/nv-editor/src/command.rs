@@ -38,6 +38,8 @@ impl Editor {
             "toggleCodeBlock" => self.toggle_code_block(),
             // The code block language select: `{language}` ("" is auto-detect).
             "setCodeLanguage" => self.set_code_language(s(a, "language")),
+            // The callout's icon: `{emoji}` for the callout around the caret.
+            "setCalloutEmoji" => self.set_callout_emoji(s(a, "emoji")),
             "setParagraph" => self.set_block_type("paragraph", Attrs::new()),
             "setHeading" => self.set_block_type("heading", one("level", &a["level"])),
             "toggleHeading" => self.toggle_heading(a["level"].as_u64().unwrap_or(1)),
@@ -141,9 +143,11 @@ impl Editor {
                     a["pos"].as_u64().map(|p| p as usize),
                     w,
                     a["height"].as_f64(),
+                    a["more"].as_bool().unwrap_or(false),
                 ),
                 None => false,
             },
+            "setImageAlt" => self.set_image_alt(a["pos"].as_u64().map(|p| p as usize), s(a, "alt")),
             // Beyond the suite's vocabulary: what the views call from menus and the ribbon.
             "convertToTask" => self.convert_to_task(),
             "indent" => self.tab(),
@@ -172,6 +176,33 @@ impl Editor {
                 None => false,
             },
             "hardBreak" => self.hard_break(),
+            // A task line's "Add checklist" chip: `{id}` of the task.
+            "addChecklist" => self.add_checklist_to_task(s(a, "id")),
+            // A checklist item's box: `{pos?, checked?}` (engine position, default the caret;
+            // without `checked` the tick flips).
+            "toggleChecked" => {
+                let pos = a["pos"]
+                    .as_u64()
+                    .map(|p| p as usize)
+                    .unwrap_or_else(|| self.range().0);
+                self.set_checked(pos, a["checked"].as_bool())
+            }
+            "setFoldedTasks" => {
+                // The task lines the view shows folded (their notes and subtasks hidden): Enter
+                // at the end of one adds the new task after its whole subtree.
+                self.folded_tasks = a["ids"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                true
+            }
+            // Backspace with the caret at the start of a focused task title (the apps' title
+            // fields know where their caret is): a nested task goes one level out.
+            "titleBackspaceAtStart" => self.title_backspace_at_start(),
             "focusTitle" => {
                 self.focus_title(s(a, "id"));
                 true
