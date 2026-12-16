@@ -843,6 +843,12 @@ export interface OAuthConsentInfo {
   scopes: OAuthScope[];
   resource: string;
   origin: string;
+  /**
+   * One-step consent (MCP_GATEWAY_ONE_STEP, docs/design/one-step-suite-consent.md): the Suite apps offered on the same
+   * page, one pre-ticked checkbox each. Absent when not offered (off, or the account isn't linked to the core).
+   * `connected`: the user already has a Suite connection (the section then only says so).
+   */
+  suite?: { apps: { id: string; name: string }[]; connected: boolean };
 }
 
 /** Settings → Connected apps (GET /api/me/connected-apps). */

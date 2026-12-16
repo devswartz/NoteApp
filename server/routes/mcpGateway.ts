@@ -6,6 +6,8 @@ import { IS_PROD } from '../config.ts';
 import { gatewayConfig, type GatewayConfig } from '../mcpGateway/config.ts';
 import { authorizeConnect, completeConnect, COOKIE, COOKIE_PATH, FLOW_TTL_MS, startConnect } from '../mcpGateway/connect.ts';
 import { disconnect, grantStatus } from '../mcpGateway/tokens.ts';
+import { finishOAuthRequest } from '../oauth/routes.ts';
+import { log } from '../log.ts';
 
 export const mcpGatewayGate: RequestHandler = (_req, res, next) => (gatewayConfig() ? next() : void res.status(404).json({ error: 'Not found' }));
 
@@ -59,6 +61,21 @@ publicMcpGatewayRoutes.get(
     res.setHeader('Set-Cookie', `${COOKIE}=; ${cookieAttrs(0)}`);
     res.setHeader('Referrer-Policy', 'no-referrer');
     const r = await completeConnect(req.query, readCookie(req.headers.cookie), cfg());
+    if (r.then && r.userId) {
+      // One-step consent: back to the AI app with Notivelo's own code, whether or not the Suite apps connected (if
+      // they didn't, connect_suite_apps still offers the link).
+      const to = await finishOAuthRequest(r.then, r.userId);
+      log.info('mcp gateway one-step consent', { action: 'mcp.gateway_one_step', userId: r.userId, suite: r.ok ? 'connected' : r.reason, notivelo: to ? 'approved' : 'expired' });
+      if (to) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.redirect(302, to);
+      }
+      return plain(
+        res,
+        400,
+        `${r.ok ? 'The Notivelo apps you allowed are connected, but your' : 'Your'} AI app's connection request expired or was already answered. Go back to the AI app and connect Notivelo again.`,
+      );
+    }
     if (!r.ok) return plain(res, r.reason === 'core_error' ? 502 : 400, MESSAGES[r.reason]);
     plain(res, 200, 'Connected. Your AI app can now use the Notivelo apps you allowed. You can close this tab and go back to your chat (ask it to list its tools again).');
   }),

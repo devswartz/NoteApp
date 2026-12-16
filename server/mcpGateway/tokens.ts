@@ -32,6 +32,8 @@ export const LEASE_MS = 30_000;
 export const lease = { waitMs: 15_000, pollMs: 250 };
 
 export type Access = 'read' | 'write';
+/** What the grant row remembers per app: the access seen, or 'off' when the user unticked it (one-step consent). */
+export type AppState = Access | 'off';
 export type TokenFailure = 'not_connected' | 'not_granted' | 'revoked' | 'unavailable';
 export type TokenResult = { ok: true; token: string; access: Access } | { ok: false; error: TokenFailure };
 
@@ -63,10 +65,10 @@ export function accessFromScope(scope: unknown, app: string): Access | null {
   return null;
 }
 
-export const parseApps = (json: string | null | undefined): Record<string, Access> => {
+export const parseApps = (json: string | null | undefined): Record<string, AppState> => {
   try {
     const v = JSON.parse(json ?? '{}') as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(v).filter((e): e is [string, Access] => e[1] === 'read' || e[1] === 'write'));
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, AppState] => e[1] === 'read' || e[1] === 'write' || e[1] === 'off'));
   } catch {
     return {};
   }
@@ -180,6 +182,12 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
   // Read after taking the lease: another process may just have rotated the RT.
   const row = await withSystemScope('mcp gateway token', (db) => repo.grantFor(db, userId));
   if (!row || row.refresh_lock_id !== lockId) return { ok: false, error: row ? 'unavailable' : 'not_connected' };
+  const apps = parseApps(row.apps);
+  if (apps[app.id] === 'off') {
+    // Unticked at the one-step consent: never asked for, even when the core grant covers it from an earlier connect.
+    notGranted.set(key(userId, app.id), Date.now() + NOT_GRANTED_TTL_MS);
+    return { ok: false, error: 'not_granted' };
+  }
   const refreshToken = openSecret(SEAL_LABEL, row.refresh_enc);
   if (!refreshToken) {
     // JWT_SECRET changed (or the row was tampered with): the token is unusable.
@@ -208,7 +216,6 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
     return uncertain(userId, row.refresh_enc, refreshToken, cfg, `request: ${err instanceof Error ? err.message : String(err)}`);
   }
   const body = reply.body ?? {};
-  const apps = parseApps(row.apps);
   if (reply.status === 200) {
     if (typeof body.access_token !== 'string') return uncertain(userId, row.refresh_enc, refreshToken, cfg, 'no access_token in the answer');
     const accessTokenValue = body.access_token;
@@ -289,13 +296,18 @@ async function revokeAtCore(token: string, cfg: GatewayConfig, userId: string): 
 
 // ── The grant itself ──
 
-export async function grantStatus(userId: string): Promise<{ connected: boolean; apps: Record<string, Access>; connectedAt: string | null; refreshedAt: string | null }> {
+export async function grantStatus(
+  userId: string,
+): Promise<{ connected: boolean; apps: Record<string, Access>; off: string[]; connectedAt: string | null; refreshedAt: string | null }> {
   const row = await withSystemScope('mcp gateway status', (db) => repo.grantFor(db, userId));
-  return { connected: !!row, apps: parseApps(row?.apps), connectedAt: row?.created_at ?? null, refreshedAt: row?.refreshed_at ?? null };
+  const all = parseApps(row?.apps);
+  const apps = Object.fromEntries(Object.entries(all).filter((e): e is [string, Access] => e[1] !== 'off'));
+  const off = Object.keys(all).filter((k) => all[k] === 'off');
+  return { connected: !!row, apps, off, connectedAt: row?.created_at ?? null, refreshedAt: row?.refreshed_at ?? null };
 }
 
 /** Store a new grant (a reconnect replaces the old one, which is revoked at the core best effort). */
-export async function saveGrant(userId: string, sub: string, refreshToken: string, apps: Record<string, Access>, cfg: GatewayConfig): Promise<void> {
+export async function saveGrant(userId: string, sub: string, refreshToken: string, apps: Record<string, AppState>, cfg: GatewayConfig): Promise<void> {
   await serialized(userId, async () => {
     const old = await withSystemScope('mcp gateway connect', (db) => repo.grantFor(db, userId));
     await withSystemScope('mcp gateway connect', (db) => repo.putGrant(db, { userId, sub, refreshEnc: sealSecret(SEAL_LABEL, refreshToken), apps: JSON.stringify(apps) }, now()));

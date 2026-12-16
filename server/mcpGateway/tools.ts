@@ -300,7 +300,7 @@ function connectTool(cfg: GatewayConfig): Tool {
 
 async function connectResult(who: GatewayCaller, cfg: GatewayConfig): Promise<CallToolResult> {
   const s = await grantStatus(who.userId);
-  const apps = cfg.apps.map((a) => ({ app: a.id, name: a.label, access: s.apps[a.id] ?? (s.connected ? 'unknown until first use' : 'not connected') }));
+  const apps = cfg.apps.map((a) => ({ app: a.id, name: a.label, access: s.apps[a.id] ?? (s.off.includes(a.id) ? 'not allowed (unticked when connecting)' : s.connected ? 'unknown until first use' : 'not connected') }));
   const { url } = startConnect(who.userId);
   log.info('mcp gateway call', { action: 'mcp.gateway_call', trace_id: crypto.randomUUID(), userId: who.userId, clientId: who.clientId, app: null, tool: CONNECT_TOOL, access: 'read', outcome: 'success', durationMs: 0 });
   return {

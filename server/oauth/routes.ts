@@ -30,6 +30,10 @@ import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
 import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
 import { coreAppsUrl, mcpAdvertisedScopes, mcpAs, mcpAsSetting, oauthEndDate, oauthPhase } from '../identity/mcpAs.ts';
 import { log } from '../log.ts';
+import { oneStepConfig } from '../mcpGateway/config.ts';
+import { startConnect, type OAuthContinuation } from '../mcpGateway/connect.ts';
+import { grantStatus } from '../mcpGateway/tokens.ts';
+import * as identity from '../data/identity/repo.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
 
 // ── Metadata ──
@@ -284,7 +288,15 @@ export function oauthRoutes() {
 
 export const oauthApiRoutes = Router();
 
-async function requestInfo(db: Db, id: string, origin: string): Promise<OAuthConsentInfo> {
+/** Whether the one-step Suite section applies to this user: on, and the account is linked to the core. */
+async function suiteFor(db: Db, userId: string) {
+  const cfg = oneStepConfig();
+  if (!cfg) return null;
+  const link = await identity.coreLinkOf(db, userId);
+  return link?.external_sub ? cfg : null;
+}
+
+async function requestInfo(db: Db, id: string, origin: string, userId: string): Promise<OAuthConsentInfo> {
   if (oauthPhase() !== 'open') throw new HttpError(410, movedDescription(origin), 'connector_moved');
   const r = await openRequest(db, id);
   if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
@@ -297,7 +309,9 @@ async function requestInfo(db: Db, id: string, origin: string): Promise<OAuthCon
       return null;
     }
   };
+  const suite = await suiteFor(db, userId);
   return {
+    ...(suite ? { suite: { apps: suite.apps.map((a) => ({ id: a.id, name: a.label })), connected: (await grantStatus(userId)).connected } } : {}),
     client: { id: client.id, name: client.name, kind: client.kind, uri: client.clientUri, idHost: client.kind === 'cimd' ? host(client.id) : null },
     redirectHost: host(r.redirect_uri) ?? '',
     scopes: scopeList(r.scopes),
@@ -310,7 +324,7 @@ oauthApiRoutes.get(
   '/oauth/requests/:id',
   // A pending request belongs to no user until it is answered, so the consent screen reads and answers it in a system
   // scope; the signed-in user is passed explicitly.
-  h((req) => withSystemScope('oauth consent', (db) => requestInfo(db, param(req, 'id'), originFor(req)))),
+  h((req) => withSystemScope('oauth consent', (db) => requestInfo(db, param(req, 'id'), originFor(req), req.user.id))),
 );
 
 oauthApiRoutes.post(
@@ -322,7 +336,7 @@ oauthApiRoutes.post(
       const r = await openRequest(db, id);
       if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
       const origin = originFor(req);
-      const body = (req.body ?? {}) as { allow?: unknown; scopes?: unknown };
+      const body = (req.body ?? {}) as { allow?: unknown; scopes?: unknown; suiteApps?: unknown };
       if (body.allow !== true) {
         await denyRequest(db, id);
         return { redirect: withParams(r.redirect_uri, { error: 'access_denied', error_description: 'The user declined', state: r.state, iss: origin }) };
@@ -332,6 +346,14 @@ oauthApiRoutes.post(
       const chosen = Array.isArray(body.scopes) ? parseScopes(body.scopes.filter((s) => typeof s === 'string').join(' ')) : asked;
       const granted = chosen.filter((s) => asked.includes(s)) as Scope[];
       if (!granted.length) throw new HttpError(400, 'Choose at least one permission');
+      // One-step consent: the ticked Suite apps go through the core first; the gateway callback answers this request
+      // afterwards (finishOAuthRequest), whatever happened at the core.
+      const suite = Array.isArray(body.suiteApps) && body.suiteApps.length ? await suiteFor(db, req.user.id) : null;
+      const ids = suite ? suite.apps.map((a) => a.id).filter((a) => (body.suiteApps as unknown[]).includes(a)) : [];
+      if (ids.length) {
+        const { url } = startConnect(req.user.id, { apps: ids, then: { requestId: r.id, scopes: granted, origin } });
+        return { redirect: url, suite: true };
+      }
       try {
         const code = await approveRequest(db, r, req.user.id, granted);
         return { redirect: withParams(r.redirect_uri, { code, state: r.state, iss: origin }) };
@@ -342,6 +364,29 @@ oauthApiRoutes.post(
     }),
   ),
 );
+
+/**
+ * One-step consent, after the core (server/routes/mcpGateway.ts callback): answer the pending request as the user
+ * allowed it, and return the AI app's redirect (code, state, iss). Null when the request expired or was answered
+ * meanwhile (another tab), or our AS is closed.
+ */
+export async function finishOAuthRequest(then: OAuthContinuation, userId: string): Promise<string | null> {
+  if (oauthPhase() !== 'open') return null;
+  return withSystemScope('oauth consent', async (db) => {
+    const r = await openRequest(db, then.requestId);
+    if (!r) return null;
+    const asked = scopeList(r.scopes);
+    const scopes = parseScopes(then.scopes.join(' ')).filter((s) => asked.includes(s));
+    if (!scopes.length) return null;
+    try {
+      const code = await approveRequest(db, r, userId, scopes);
+      return withParams(r.redirect_uri, { code, state: r.state, iss: then.origin });
+    } catch (e) {
+      if (e instanceof OAuthError) return null;
+      throw e;
+    }
+  });
+}
 
 oauthApiRoutes.get(
   '/me/connected-apps',
