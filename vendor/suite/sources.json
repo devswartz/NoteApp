@@ -9,10 +9,10 @@
     "tag": "files-web-v0.3.1",
     "sha256": "63a3b2b80feb12459123ede8f20ac747366864d3f6e5b0c08d676aa69f3b3d6f"
   },
-  "suite-app-docs-web-0.1.10.tgz": {
+  "suite-app-docs-web-0.1.14.tgz": {
     "repo": "devswartz/suite-docs",
-    "tag": "docs-web-v0.1.10",
-    "sha256": "d59f3fdb2c0fc63256eae18be93bbf811ad8e282871517c70a67da8a946f7a9d"
+    "tag": "docs-web-v0.1.14",
+    "sha256": "e820158b832b1def4a339d7f45b11f970829bb5ada20fbf69f4d9062366e393a"
   },
   "suite-app-sheets-web-0.1.5.tgz": {
     "repo": "devswartz/suite-sheets",
