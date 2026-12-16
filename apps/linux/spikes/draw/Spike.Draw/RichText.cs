@@ -114,8 +114,8 @@ public sealed class RtkLayout : IRichLayout
         {
             var l = _tb.Lines[i];
             c.Save();
-            c.ClipRect(new SKRect(-4, i * _pitch - 2, Width + 4, (i + 1) * _pitch + 2));
             c.Translate(0, i * _pitch + _baseline - (l.YCoord + l.BaseLine));
+            c.ClipRect(new SKRect(-4, l.YCoord, Width + 4, l.YCoord + l.Height));
             _tb.Paint(c);
             c.Restore();
         }

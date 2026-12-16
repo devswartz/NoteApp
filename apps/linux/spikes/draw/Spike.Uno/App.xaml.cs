@@ -3,10 +3,9 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Spike.UnoHead;
 
-public sealed partial class App : Application
+// Code-only application (the real app builds its UI in C# as well; no App.xaml needed for the spike).
+public sealed class App : Application
 {
-    public App() => InitializeComponent();
-
     Window? _window;
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

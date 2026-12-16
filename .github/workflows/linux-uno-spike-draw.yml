@@ -43,7 +43,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p ~/.fonts ~/.config/fontconfig /tmp/selawik-src
-          git clone --depth 1 https://github.com/microsoft/Selawik /tmp/selawik-src/Selawik
+          curl -sL -o /tmp/selawik-src/s.zip https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip && unzip -q -o /tmp/selawik-src/s.zip -d /tmp/selawik-src/Selawik
           find /tmp/selawik-src/Selawik -iname '*.ttf' | tee "$OUT/selawik-files.txt" | while read f; do cp "$f" ~/.fonts/; done
           cat > ~/.config/fontconfig/fonts.conf <<'EOF'
           <?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">
@@ -76,6 +76,7 @@ jobs:
           test "${PIPESTATUS[0]}" = 0
 
       - name: Run Uno app under Xvfb, take screenshots
+        id: unorun
         if: steps.unobuild.outcome == 'success'
         continue-on-error: true
         run: |
@@ -115,3 +116,10 @@ jobs:
             out/*.txt
             out/*.log
           if-no-files-found: warn
+
+      - name: Result summary (fails the job if a spike step failed, so the run is not falsely green)
+        if: always()
+        working-directory: .
+        run: |
+          echo "offscreen: ${{ steps.offscreen.outcome }}  uno build: ${{ steps.unobuild.outcome }}  uno run: ${{ steps.unorun.outcome }}" | tee "$OUT/outcomes.txt"
+          test "${{ steps.offscreen.outcome }}" = success -a "${{ steps.unobuild.outcome }}" = success -a "${{ steps.unorun.outcome }}" = success

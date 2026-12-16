@@ -225,7 +225,7 @@ public sealed class Scene
         _bx1.Draw(c, 540, 84);
 
         // box 2: selected, dashed outline + handles
-        var r2 = new SKRect(690, 200, 690 + 214 + 16, 200 + _bx2.Height + 16);
+        var r2 = new SKRect(724, 200, 724 + 214 + 16, 200 + _bx2.Height + 16);
         using (var fillb = Fill(new SKColor(0xF7, 0xF5, 0xFF))) c.DrawRoundRect(r2, 6, 6, fillb);
         _bx2.Draw(c, r2.Left + 8, r2.Top + 8);
         using (var dash = Stroke(Accent, 1.4f))
