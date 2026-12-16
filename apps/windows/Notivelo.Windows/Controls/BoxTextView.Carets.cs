@@ -1,5 +1,3 @@
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Text;
 using Notivelo.Windows.Data;
 using Windows.Foundation;
 using Windows.UI;
@@ -45,7 +43,7 @@ internal sealed partial class BoxTextView
         _source.ClearLocalCaret(PageId);
     }
 
-    private void DrawRemoteCarets(CanvasDrawingSession ds, N.ViewRender r)
+    private void DrawRemoteCarets(Notivelo.Windows.Platform.IDrawSurface ds, N.ViewRender r)
     {
         if (_remote.Count == 0) return;
         var len = r.View.Text.Length;
@@ -55,15 +53,15 @@ internal sealed partial class BoxTextView
             var colour = Hex(rc.Color.Length == 7 ? rc.Color : "#888888");
             if (a != h) DrawRange(ds, Math.Min(a, h), Math.Max(a, h), Alpha(colour, 0.25));
             if (CaretAt(r, h) is not { } c) continue;
-            ds.FillRectangle(new Rect(c.X - 0.75, c.Y + 1, 1.5, Math.Max(c.H - 2, 10)), colour);
+            ds.FillRect(new Rect(c.X - 0.75, c.Y + 1, 1.5, Math.Max(c.H - 2, 10)), colour);
             // the name flag sits on top of the caret; on the first line it goes below the caret instead so it isn't cut off
-            using var fmt = new CanvasTextFormat { FontFamily = "Segoe UI", FontSize = 10.5f, FontWeight = new global::Windows.UI.Text.FontWeight(600), WordWrapping = CanvasWordWrapping.NoWrap };
-            using var layout = new CanvasTextLayout(ds, rc.Name, fmt, 160, 16);
+            var fmt = new Notivelo.Windows.Platform.TextFormatSpec { Family = "Segoe UI", Size = 10.5f, Weight = 600, Wrap = Notivelo.Windows.Platform.TextWrap.NoWrap };
+            using var layout = ds.CreateLayout(rc.Name, fmt, 160, 16);
             var w = layout.LayoutBounds.Width + 10;
             var fy = c.Y - 15 >= 0 ? c.Y - 15 : c.Y + c.H;
             var flag = new Rect(Math.Max(0, c.X - 1), fy, w, 15);
-            ds.FillRoundedRectangle(flag, 3, 3, colour);
-            ds.DrawTextLayout(layout, (float)flag.X + 5, (float)flag.Y + 1, Colors.White);
+            ds.FillRoundRect(flag, 3, 3, colour);
+            ds.DrawLayout(layout, (float)flag.X + 5, (float)flag.Y + 1, Colors.White);
         }
     }
 }

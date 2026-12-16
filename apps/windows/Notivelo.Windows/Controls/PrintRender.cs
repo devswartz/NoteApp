@@ -1,18 +1,14 @@
 using System.Numerics;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
-using Microsoft.Graphics.Canvas.Text;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Platform;
 using Notivelo.Windows.Text;
 using Notivelo.Windows.Views;
 using Windows.Foundation;
-using Windows.Storage.Streams;
 using Windows.UI;
 
 namespace Notivelo.Windows.Controls;
 
-/// <summary>The print layout (the web's print.css on paper): a job's pages laid out in a flow of rows, the way printDoc.ts and print.css do, and drawn with Win2D onto
+/// <summary>The print layout (the web's print.css on paper): a job's pages laid out in a flow of rows, the way printDoc.ts and print.css do, and drawn through the drawing seam (Win2D on Windows) onto
 /// sheets. Colours are the light theme's whatever the app's theme; the page's own colour prints only with "Print page colour" (the job's Paper), rule lines never. Each sheet comes out as a JPEG (for the print dialog's
 /// preview and for the PDF file).</summary>
 internal static class PrintRender
@@ -35,7 +31,7 @@ internal static class PrintRender
         public float H;
         /// <summary>Margins collapse with the neighbour's: the gap between two items is the larger of the one's Below and the other's Above.</summary>
         public float Above, Below;
-        public Action<CanvasDrawingSession, float, float> Draw = (_, _, _) => { };
+        public Action<IDrawSurface, float, float> Draw = (_, _, _) => { };
     }
 
     private sealed record Ctx(double Size, double Line, int Weight = 400, bool Muted = false)
@@ -49,7 +45,7 @@ internal static class PrintRender
     private static string MonoFamily => _mono ??= PickMono();
     private static string PickMono()
     {
-        try { if (CanvasTextFormat.GetSystemFontFamilies().Contains("Cascadia Mono")) return "Cascadia Mono"; } catch { }
+        try { if (Gfx.Current.SystemFontFamilies().Contains("Cascadia Mono")) return "Cascadia Mono"; } catch { }
         return "Consolas";
     }
 
@@ -59,19 +55,18 @@ internal static class PrintRender
         return (pitch - (a + d) * size) / 2 + a * size;
     }
 
-    private static CanvasTextFormat Format(double size, double pitch, int weight, bool mono = false, bool wrap = true) => new()
+    private static TextFormatSpec Format(double size, double pitch, int weight, bool mono = false, bool wrap = true) => new()
     {
-        FontFamily = mono ? MonoFamily : "Segoe UI",
-        FontSize = (float)size,
-        FontWeight = new FontWeight((ushort)weight),
-        WordWrapping = wrap ? CanvasWordWrapping.Wrap : CanvasWordWrapping.NoWrap,
-        LineSpacingMode = CanvasLineSpacingMode.Uniform,
-        LineSpacing = (float)pitch,
-        LineSpacingBaseline = (float)Baseline(pitch, size, mono),
-        HorizontalAlignment = CanvasHorizontalAlignment.Left,
-        VerticalAlignment = CanvasVerticalAlignment.Top,
-        TrimmingGranularity = CanvasTextTrimmingGranularity.None,
-        Options = CanvasDrawTextOptions.EnableColorFont,
+        Family = mono ? MonoFamily : "Segoe UI",
+        Size = size,
+        Weight = weight,
+        Wrap = wrap ? TextWrap.Wrap : TextWrap.NoWrap,
+        UniformPitch = pitch,
+        Baseline = Baseline(pitch, size, mono),
+        Align = TextAlign.Left,
+        VAlign = TextVAlign.Top,
+        Trim = TextTrim.None,
+        ColorFont = true,
     };
 
     private static Color NamedText(string? name) => name is null ? Ink : name.StartsWith('#') && name.Length == 7 ? Hex(name) : TextColors.Text(name, false) is { } h ? Hex(h) : Ink;
@@ -80,16 +75,16 @@ internal static class PrintRender
     /// <summary>A text layout of spans: marks as ranges, plus the backgrounds (highlights and inline code) to fill under it.</summary>
     private sealed class Run
     {
-        public CanvasTextLayout Layout = null!;
+        public ILineLayout Layout = null!;
         public List<(int Start, int Len, Color Fill)> Fills = new();
         public float W => (float)Layout.LayoutBounds.Width;
         public float H(double pitch) => (float)Math.Max(pitch, Layout.LayoutBounds.Height);
-        public void Draw(CanvasDrawingSession ds, float x, float y, Color c)
+        public void Draw(IDrawSurface ds, float x, float y, Color c)
         {
             foreach (var (s, l, fill) in Fills)
-                foreach (var r in Layout.GetCharacterRegions(s, l))
-                    ds.FillRectangle((float)(x + r.LayoutBounds.X), (float)(y + r.LayoutBounds.Y), (float)r.LayoutBounds.Width, (float)r.LayoutBounds.Height, fill);
-            ds.DrawTextLayout(Layout, x, y, c);
+                foreach (var r in Layout.CharacterRegions(s, l))
+                    ds.FillRect((float)(x + r.Bounds.X), (float)(y + r.Bounds.Y), (float)r.Bounds.Width, (float)r.Bounds.Height, fill);
+            ds.DrawLayout(Layout, x, y, c);
         }
     }
 
@@ -105,8 +100,8 @@ internal static class PrintRender
             var len = s.Text.Length;
             if (len > 0)
             {
-                if (s.Bold && cx.Weight < 700 && !bold) tl.SetFontWeight(at, len, new FontWeight(700));
-                if (s.Italic) tl.SetFontStyle(at, len, global::Windows.UI.Text.FontStyle.Italic);
+                if (s.Bold && cx.Weight < 700 && !bold) tl.SetFontWeight(at, len, 700);
+                if (s.Italic) tl.SetItalic(at, len);
                 if (s.Underline || s.Href is not null) tl.SetUnderline(at, len, true);
                 if (s.Strike) tl.SetStrikethrough(at, len, true);
                 if (s.Href is not null) tl.SetColor(at, len, Link);
@@ -116,7 +111,7 @@ internal static class PrintRender
             }
             at += len;
         }
-        if (italicAll && text.Length > 0) tl.SetFontStyle(0, text.Length, global::Windows.UI.Text.FontStyle.Italic);
+        if (italicAll && text.Length > 0) tl.SetItalic(0, text.Length);
         if (strikeAll && text.Length > 0) tl.SetStrikethrough(0, text.Length, true);
         return run;
     }
@@ -128,19 +123,16 @@ internal static class PrintRender
     /// would otherwise hold thousands of native layouts until the garbage collector got round to them).</summary>
     [ThreadStatic] private static List<IDisposable>? _made;
 
-    private static CanvasTextLayout Track(CanvasTextLayout l) { _made?.Add(l); return l; }
+    private static ILineLayout Track(ILineLayout l) { _made?.Add(l); return l; }
 
     /// <summary>A layout of <paramref name="text"/>; the format is only needed while it is made, so it goes at once.</summary>
-    private static CanvasTextLayout Layout(string text, CanvasTextFormat format, double w)
-    {
-        using (format) return new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, format, (float)w, float.MaxValue);
-    }
+    private static ILineLayout Layout(string text, TextFormatSpec format, double w) => Gfx.Current.CreateLayout(text, format, (float)w, float.MaxValue);
 
     // ---- the layout of blocks ----
 
     private sealed class Lay
     {
-        public Dictionary<string, CanvasBitmap?> Images = new();
+        public Dictionary<string, IBitmap?> Images = new();
     }
 
     private static List<Item> Items(Lay lay, IReadOnlyList<PBlock> blocks, float w, Ctx cx)
@@ -198,22 +190,22 @@ internal static class PrintRender
             Draw = (ds, x, y) =>
             {
                 var tx = x + left + indent;
-                if (marker is not null) ds.DrawTextLayout(marker.Layout, tx - 6 - marker.W, y, Ink);
+                if (marker is not null) ds.DrawLayout(marker.Layout, tx - 6 - marker.W, y, Ink);
                 if (t.Check is { } on) DrawBox(ds, x + left + 2, y + (float)((pitch - 11) / 2) + 1, 11, on, round: false);
                 run.Draw(ds, tx, y, t.Check == true ? Muted : color);
             },
         };
     }
 
-    private static void DrawBox(CanvasDrawingSession ds, float x, float y, float s, bool done, bool round)
+    private static void DrawBox(IDrawSurface ds, float x, float y, float s, bool done, bool round)
     {
         if (round)
         {
-            if (done) ds.FillCircle(x + s / 2, y + s / 2, s / 2, Check); else ds.DrawCircle(x + s / 2, y + s / 2, s / 2 - 0.5f, Check, 1.06f);
+            if (done) ds.FillCircle(x + s / 2, y + s / 2, s / 2, Check); else ds.StrokeCircle(x + s / 2, y + s / 2, s / 2 - 0.5f, Check, 1.06f);
         }
         else
         {
-            if (done) ds.FillRoundedRectangle(x, y, s, s, 2, 2, Check); else ds.DrawRoundedRectangle(x + 0.5f, y + 0.5f, s - 1, s - 1, 2, 2, Check, 1.06f);
+            if (done) ds.FillRoundRect(x, y, s, s, 2, 2, Check); else ds.StrokeRoundRect(x + 0.5f, y + 0.5f, s - 1, s - 1, 2, 2, Check, 1.06f);
         }
         if (done) ds.DrawLine(x + s * 0.27f, y + s * 0.52f, x + s * 0.44f, y + s * 0.70f, White, 1.4f); if (done) ds.DrawLine(x + s * 0.44f, y + s * 0.70f, x + s * 0.76f, y + s * 0.32f, White, 1.4f);
     }
@@ -225,7 +217,7 @@ internal static class PrintRender
         var run = MakeRun(new[] { new PSpan(title) }, cx, inner, strikeAll: k.Done && !k.Missing);
         var metaSize = cx.Size * 0.773; // 8.5 pt
         var meta = k.Meta.Length == 0 || k.Missing ? null : Plain(k.Meta, metaSize, metaSize * 1.5);
-        var single = run.Layout.LineMetrics.Length <= 1;
+        var single = run.Layout.LineCount <= 1;
         var side = meta is not null && single && run.W + 8 + meta.W <= inner;
         var h = run.H(cx.Pitch) + (meta is not null && !side ? (float)(metaSize * 1.5) : 0);
         var gap = (float)(3.8);
@@ -239,8 +231,8 @@ internal static class PrintRender
                 run.Draw(ds, tx, y, k.Done || k.Missing ? Muted : Ink);
                 if (meta is not null)
                 {
-                    if (side) ds.DrawTextLayout(meta.Layout, tx + run.W + 8, y + (float)((cx.Pitch - metaSize * 1.5) / 2), Muted);
-                    else ds.DrawTextLayout(meta.Layout, tx, y + run.H(cx.Pitch), Muted);
+                    if (side) ds.DrawLayout(meta.Layout, tx + run.W + 8, y + (float)((cx.Pitch - metaSize * 1.5) / 2), Muted);
+                    else ds.DrawLayout(meta.Layout, tx, y + run.H(cx.Pitch), Muted);
                 }
             },
         };
@@ -258,9 +250,9 @@ internal static class PrintRender
             H = h, Above = m, Below = m,
             Draw = (ds, x, y) =>
             {
-                ds.FillRoundedRectangle(x + left, y, avail, h, 3, 3, CodeBg);
-                ds.DrawRoundedRectangle(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 3, 3, Border, 0.8f);
-                ds.DrawTextLayout(run.Layout, x + left + padX, y + padY, Ink);
+                ds.FillRoundRect(x + left, y, avail, h, 3, 3, CodeBg);
+                ds.StrokeRoundRect(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 3, 3, Border, 0.8f);
+                ds.DrawLayout(run.Layout, x + left + padX, y + padY, Ink);
             },
         };
     }
@@ -277,8 +269,8 @@ internal static class PrintRender
                 H = 56, Above = m, Below = m,
                 Draw = (ds, x, y) =>
                 {
-                    ds.FillRoundedRectangle(x + left, y, avail, 56, 4, 4, CodeBg);
-                    ds.DrawTextLayout(label.Layout, x + left + 10, y + (56 - label.H(cx.Size * 1.4)) / 2, Muted);
+                    ds.FillRoundRect(x + left, y, avail, 56, 4, 4, CodeBg);
+                    ds.DrawLayout(label.Layout, x + left + 10, y + (56 - label.H(cx.Size * 1.4)) / 2, Muted);
                 },
             };
         }
@@ -299,8 +291,8 @@ internal static class PrintRender
             H = h, Above = m, Below = m,
             Draw = (ds, x, y) =>
             {
-                ds.DrawRoundedRectangle(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 4, 4, Border, 0.8f);
-                ds.DrawTextLayout(run.Layout, x + left + 10, y + 5, Link);
+                ds.StrokeRoundRect(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 4, 4, Border, 0.8f);
+                ds.DrawLayout(run.Layout, x + left + 10, y + 5, Link);
             },
         };
     }
@@ -328,7 +320,7 @@ internal static class PrintRender
         return new Item
         {
             H = inner.H, Above = m, Below = m,
-            Draw = (ds, x, y) => { ds.FillRectangle(x + left, y, 3, inner.H, Border); inner.Draw(ds, x + left + 19, y); },
+            Draw = (ds, x, y) => { ds.FillRect(x + left, y, 3, inner.H, Border); inner.Draw(ds, x + left + 19, y); },
         };
     }
 
@@ -344,8 +336,8 @@ internal static class PrintRender
             H = h, Above = m, Below = m,
             Draw = (ds, x, y) =>
             {
-                ds.DrawRoundedRectangle(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 7.5f, 7.5f, Border, 0.8f);
-                ds.DrawTextLayout(em, x + left + padX, y + padY, Ink);
+                ds.StrokeRoundRect(x + left + 0.4f, y + 0.4f, avail - 0.8f, h - 0.8f, 7.5f, 7.5f, Border, 0.8f);
+                ds.DrawLayout(em, x + left + padX, y + padY, Ink);
                 inner.Draw(ds, x + left + padX + emoji, y + padY);
             },
         };
@@ -430,8 +422,8 @@ internal static class PrintRender
                     {
                         var rx = x + left + colX[p.Col]; var ry = y + offs[p.R] - offs[from];
                         var rw = colX[p.Col + p.Cs] - colX[p.Col]; var rh = offs[p.R + p.Rs] - offs[p.R];
-                        if (p.C.Header) ds.FillRectangle(rx, ry, rw, rh, HeadBg);
-                        ds.DrawRectangle(rx + 0.4f, ry + 0.4f, rw - 0.8f, rh - 0.8f, CellBorder, 0.8f);
+                        if (p.C.Header) ds.FillRect(rx, ry, rw, rh, HeadBg);
+                        ds.StrokeRect(rx + 0.4f, ry + 0.4f, rw - 0.8f, rh - 0.8f, CellBorder, 0.8f);
                         stacks[p.C].Draw(ds, rx + padX, ry + padY);
                     }
                 },
@@ -454,8 +446,8 @@ internal static class PrintRender
             H = h, Below = 22.7f,
             Draw = (ds, x, y) =>
             {
-                ds.DrawTextLayout(t.Layout, x, y, Ink);
-                if (s is not null) ds.DrawTextLayout(s.Layout, x, y + th + 5.7f, Muted);
+                ds.DrawLayout(t.Layout, x, y, Ink);
+                if (s is not null) ds.DrawLayout(s.Layout, x, y + th + 5.7f, Muted);
                 ds.DrawLine(x, y + h - 0.5f, x + w, y + h - 0.5f, Border, 0.8f);
             },
         };
@@ -499,7 +491,7 @@ internal static class PrintRender
                 {
                     var old = ds.Transform;
                     ds.Transform = Matrix3x2.CreateTranslation(-minX, -minY) * Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(x, y) * old;
-                    foreach (var s in ink) { using var g = InkGeometry.Build(ds, s.Ops); ds.FillGeometry(g, InkGeometry.Color(s.Color, false)); }
+                    foreach (var s in ink) { using var g = InkGeometry.Build(ds, s.Ops); ds.FillPath(g, InkGeometry.Color(s.Color, false)); }
                     ds.Transform = old;
                 },
             });
@@ -530,7 +522,7 @@ internal static class PrintRender
                     {
                         for (var g = 0; g < d1; g++) ds.DrawLine(x + g * 28f + 12, y - (section ? 7.5f : 0), x + g * 28f + 12, y + h, Border, 0.7f);
                         if (!section && !hasIcon) ds.FillCircle(x + left + 2.5f, y + h / 2, 2.4f, Muted);
-                        ds.DrawTextLayout(run.Layout, x + left + (section || hasIcon ? 0 : 14), y + 1.15f, n.Kind == ContentsKind.Page && n.Title.Length == 0 ? Muted : Ink);
+                        ds.DrawLayout(run.Layout, x + left + (section || hasIcon ? 0 : 14), y + 1.15f, n.Kind == ContentsKind.Page && n.Title.Length == 0 ? Muted : Ink);
                     },
                 });
                 Walk(n.Children, depth + 1);
@@ -576,7 +568,7 @@ internal static class PrintRender
         return sheets;
     }
 
-    /// <summary>The CanvasBitmaps of every picture the job holds, loaded through the app's media cache (a picture that doesn't load prints as a grey placeholder).</summary>
+    /// <summary>The bitmaps of every picture the job holds, loaded through the app's media cache (a picture that doesn't load prints as a grey placeholder).</summary>
     private static async Task<Lay> LoadImagesAsync(PrintJob job, INotesSource source)
     {
         var lay = new Lay();
@@ -625,34 +617,29 @@ internal static class PrintRender
         }
         finally { _made = null; }
         var sheets = Paginate(docs, contentH);
-        var dev = CanvasDevice.GetSharedDevice();
         var pxW = (int)Math.Round(sheetW * scale); var pxH = (int)Math.Round(sheetH * scale);
         var o = new List<SheetImage>();
         for (var n = 0; n < sheets.Count; n++)
         {
-            using var rt = new CanvasRenderTarget(dev, (float)sheetW, (float)sheetH, (float)(96 * scale));
-            using (var ds = rt.CreateDrawingSession())
+            using var rt = Gfx.Current.CreateRenderTarget((float)sheetW, (float)sheetH, (float)(96 * scale));
+            using (var ds = rt.BeginDraw())
             {
                 ds.Clear(job.Paper is { Length: 7 } paper ? Hex(paper) : White);
-                ds.TextAntialiasing = CanvasTextAntialiasing.Grayscale;
+                ds.GrayscaleText = true;
                 var area = new Rect(SideMargin, TopMargin, w, contentH);
                 foreach (var p in sheets[n])
                 {
                     if (p.Skip > 0 || p.Item.H > contentH - p.Y + 0.5f)
                     {
-                        using var layer = ds.CreateLayer(1f, area);
+                        using var layer = ds.PushClip(area, 1f);
                         p.Item.Draw(ds, (float)SideMargin, (float)TopMargin + p.Y - p.Skip);
                     }
                     else p.Item.Draw(ds, (float)SideMargin, (float)TopMargin + p.Y);
                 }
                 using var foot = Plain($"{n + 1} / {sheets.Count}", 11.33, 17).Layout;
-                ds.DrawTextLayout(foot, (float)(sheetW - SideMargin - foot.LayoutBounds.Width), (float)(sheetH - BottomMargin + 24), Footer);
+                ds.DrawLayout(foot, (float)(sheetW - SideMargin - foot.LayoutBounds.Width), (float)(sheetH - BottomMargin + 24), Footer);
             }
-            using var stream = new InMemoryRandomAccessStream();
-            await rt.SaveAsync(stream, CanvasBitmapFileFormat.Jpeg, 0.9f);
-            stream.Seek(0);
-            var buf = new byte[stream.Size];
-            await stream.ReadAsync(buf.AsBuffer(), (uint)stream.Size, InputStreamOptions.None);
+            var buf = await rt.EncodeAsync(ImageFileFormat.Jpeg, 0.9f);
             o.Add(new SheetImage(buf, pxW, pxH));
         }
         return o;
@@ -668,11 +655,7 @@ internal static class PrintRender
             if (bmp is null) continue;
             try
             {
-                using var stream = new InMemoryRandomAccessStream();
-                await bmp.SaveAsync(stream, CanvasBitmapFileFormat.Png);
-                stream.Seek(0);
-                var buf = new byte[stream.Size];
-                await stream.ReadAsync(buf.AsBuffer(), (uint)stream.Size, InputStreamOptions.None);
+                var buf = await bmp.EncodeAsync(ImageFileFormat.Png);
                 o[src] = "data:image/png;base64," + Convert.ToBase64String(buf);
             }
             catch (Exception) { }

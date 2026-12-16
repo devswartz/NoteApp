@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Graphics.Canvas;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
@@ -475,7 +474,7 @@ internal sealed partial class BoxTextView
             if (part is null) continue;
             if (b.Text is null || !b.Line.IsText) { res.Add(new Rect(b.X, b.Y, Math.Max(20, _width - b.X), Math.Max(1, b.H))); continue; }
             var (from, to) = part.Value;
-            if (to > from) foreach (var reg in b.Text.GetCharacterRegions(from, to - from)) res.Add(new Rect(b.X + reg.LayoutBounds.X, b.Y + reg.LayoutBounds.Y, reg.LayoutBounds.Width, reg.LayoutBounds.Height));
+            if (to > from) foreach (var reg in b.Text.CharacterRegions(from, to - from)) res.Add(new Rect(b.X + reg.Bounds.X, b.Y + reg.Bounds.Y, reg.Bounds.Width, reg.Bounds.Height));
             else { var c = CaretRect((int)b.Line.Offset + from); if (c is { } cr) res.Add(new Rect(cr.X, cr.Y, 1, cr.Height)); }
         }
         return res;
@@ -489,7 +488,7 @@ internal sealed partial class BoxTextView
         if (li < 0 || li >= _boxes.Count) return null;
         var b = _boxes[li];
         if (b.Text is null) return new Rect(b.X, b.Y, 0, Math.Max(1, b.H));
-        var cp = b.Text.GetCaretPosition(col, false);
+        var cp = b.Text.CaretPosition(col, false);
         return new Rect(b.X + cp.X, b.Y + cp.Y, 0, b.M.Pitch);
     }
 
@@ -512,7 +511,7 @@ internal sealed partial class BoxTextView
         else if (box.Text.HitTest((float)x, (float)y, out var reg))
         {
             col = reg.CharacterIndex;
-            if (x > reg.LayoutBounds.X + reg.LayoutBounds.Width / 2) col += Math.Max(1, reg.CharacterCount);
+            if (x > reg.Bounds.X + reg.Bounds.Width / 2) col += Math.Max(1, reg.CharacterCount);
         }
         else
         {
@@ -1271,7 +1270,7 @@ internal sealed partial class BoxTextView
     // ---- drawing helpers used by Draw --------------------------------------------------------------------------------------------
 
     /// <summary>The composition's underline (single, dotted, or thick for the clause being converted), from the text services' format spans, else under the marked range.</summary>
-    private void DrawIme(CanvasDrawingSession ds, N.ViewRender r)
+    private void DrawIme(Notivelo.Windows.Platform.IDrawSurface ds, N.ViewRender r)
     {
         if (r.View.Marked is not { } m) return;
         var text = C("Text");
@@ -1282,7 +1281,7 @@ internal sealed partial class BoxTextView
             {
                 if (rc.Width <= 0) continue;
                 var y = rc.Bottom - 3;
-                var style = new Microsoft.Graphics.Canvas.Geometry.CanvasStrokeStyle { DashStyle = s.Type == UnderlineType.Dotted ? Microsoft.Graphics.Canvas.Geometry.CanvasDashStyle.Dot : Microsoft.Graphics.Canvas.Geometry.CanvasDashStyle.Solid };
+                var style = new Notivelo.Windows.Platform.StrokeSpec { Dash = s.Type == UnderlineType.Dotted ? Notivelo.Windows.Platform.DashStyle.Dot : Notivelo.Windows.Platform.DashStyle.Solid };
                 ds.DrawLine((float)rc.X, (float)y, (float)rc.Right, (float)y, text, s.Thick ? 2f : 1f, style);
             }
         }
