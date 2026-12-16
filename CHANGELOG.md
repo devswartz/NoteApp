@@ -8,7 +8,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Changed
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
-- Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
 - Suite modules: Slides 0.1.7.
 
 ## v1.5.99
@@ -37,7 +37,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Suite modules: Docs 0.1.5, Sheets 0.1.3 and Files 0.1.5 (theme fixes: Docs hybrid is a light page with dark chrome, Sheets menus and dialogs are opaque and themed, Files nav items are styled).
 - Suite modules: Docs 0.1.7 and Slides 0.1.3: portaled menus, dialogs and tooltips keep the module CSS (Docs Share dialog and context menus were unstyled and transparent).
 - Suite modules: Docs 0.1.10, Sheets 0.1.5, Files 0.3.1 and Slides 0.1.5: Docs cold-loads `#/doc/<id>` (and `?comment=`), Sheets cold-loads `#/doc/<workbookId>`.
-- Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
 - Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
 - Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
 
