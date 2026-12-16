@@ -41,15 +41,21 @@ test('Files module: shown only where /api/health lists module:files, and only on
     assert.equal(moduleAvailable(shell, on, 'files'), false);
     assert.deepEqual(routedModules(shell), []);
   }
-  assert.deepEqual(routedModules('web').map((m) => m.id), ['files', 'docs', 'sheets', 'slides']);
+  assert.deepEqual(routedModules('web').map((m) => m.id), ['docs', 'sheets', 'slides', 'files']);
+});
+
+test('the sidebar order is fixed whatever order the server lists the modules in', () => {
+  const shuffled = ['module:files', 'module:slides', 'module:docs', 'module:sheets'];
+  assert.deepEqual(enabledModules('web', shuffled).map((m) => m.id), ['docs', 'sheets', 'slides', 'files']);
+  assert.deepEqual(enabledModules('web', ['module:files', 'module:docs']).map((m) => m.id), ['docs', 'files'], 'disabled ones are skipped');
 });
 
 test('Files, Docs, Sheets and Slides are all pinned; each shows only where the server lists it', () => {
-  assert.deepEqual(KNOWN_MODULE_IDS, ['files', 'docs', 'sheets', 'slides']);
+  assert.deepEqual(KNOWN_MODULE_IDS, ['docs', 'sheets', 'slides', 'files']);
   assert.deepEqual(ALL_MODULES.map((m) => m.id), KNOWN_MODULE_IDS);
   const all = ['module:files', 'module:docs', 'module:sheets', 'module:slides'];
-  // SUITE_MODULES=files,docs,sheets,slides: all four, in registry order.
-  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['files', 'docs', 'sheets', 'slides']);
+  // SUITE_MODULES=files,docs,sheets,slides: all four, in registry order (the sidebar order: Docs, Sheets, Slides, Files).
+  assert.deepEqual(enabledModules('web', all).map((m) => m.id), ['docs', 'sheets', 'slides', 'files']);
   for (const id of ['docs', 'sheets', 'slides']) assert.deepEqual(enabledModules('web', [`module:${id}`]).map((m) => m.id), [id]);
   // SUITE_MODULES=files (staging today): only Files.
   assert.deepEqual(enabledModules('web', ['module:files']).map((m) => m.id), ['files']);
