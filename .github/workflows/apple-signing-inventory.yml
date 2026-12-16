@@ -1,0 +1,30 @@
+name: Apple signing inventory
+# Read-only: lists the team's certificates, provisioning profiles and bundle ids through the App Store Connect API
+# (scripts/ci/apple-signing-inventory.mjs, docs/APPLE-SIGNING-CI.md). Never creates, revokes or deletes anything.
+#   gh workflow run apple-signing-inventory.yml --ref <branch>
+# A push that changes the script or this file runs it once, so a branch can prove it without a dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['scripts/ci/apple-signing-inventory.mjs', '.github/workflows/apple-signing-inventory.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: List certificates, profiles and bundle ids
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/ci/apple-signing-inventory.mjs
