@@ -37,7 +37,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 
 /* Dashboard rows */
 .task-title-input { width: 100%; font: inherit; }
-.task-title-btn { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.task-title-btn { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .task-title-btn:focus-visible { outline: none; }
 .task-row:has(.task-title-btn:focus-visible) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .task-row:focus-within .task-meta .chip-empty { display: inline-flex; opacity: 1; }
@@ -53,6 +53,9 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-open-btn:hover { background: var(--bg-hover, var(--accent-soft)); color: var(--text); }
 .task-side { display: flex; align-items: center; gap: 4px; }
 .task-title-btn { cursor: text; }
+/* A click on the row's empty space opens the task panel (docs/design/task-row-click.md). */
+.task-row.is-openable { cursor: pointer; }
+.task-row.is-openable:not(.is-selected):hover { background: var(--bg-hover, var(--accent-soft)); }
 .task-tags-btn { display: inline-flex; gap: 4px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 9px; }
 .task-tags-btn:hover .tag-chip { filter: brightness(0.95); box-shadow: 0 0 0 1px var(--border-strong) inset; }
 /* "Select tasks" mode (or rows picked): a click anywhere on a row toggles it; its items don't act, its text isn't selected. */
