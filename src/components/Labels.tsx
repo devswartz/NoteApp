@@ -5,6 +5,7 @@ import { post } from '../api.ts';
 import { errorToast, loadTags, updateTask, useStore } from '../store.ts';
 import { orderedTeams, teamLabel } from '../lib/taskViews.ts';
 import type { Tag, Task } from '../../shared/types.ts';
+import { lineTags } from '../lib/taskTagChips.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from './ui.tsx';
 
 export function LabelDot({ color }: { color: string }) {
@@ -150,5 +151,38 @@ export function TeamMenu({ value, onChange }: { value: string | null; onChange: 
         </MenuItem>
       )}
     </div>
+  );
+}
+
+/** The tags on a task line on a page: up to three chips, then "+N" (all names in its tooltip). Clicking opens the tag
+ *  picker, as on a Tasks view row; read-only (or another workspace's task) it is plain chips. Not part of the text. */
+export function TaskLineTags({ task, editable }: { task: Task; editable?: boolean }) {
+  const tags = useStore((s) => s.tags);
+  const sameWs = useStore((s) => s.wsId === task.workspaceId);
+  const { shown, more, title } = lineTags(task.tagIds, tags);
+  if (!shown.length) return null;
+  const chips = (
+    <>
+      {shown.map((t) => (
+        <TagChip key={t.id} tag={t} />
+      ))}
+      {more > 0 && (
+        <span className="chip tag-chip tag-more" title={title}>
+          +{more}
+        </span>
+      )}
+    </>
+  );
+  if (!editable || !sameWs) {
+    return (
+      <span className="task-tags task-line-tags" contentEditable={false} title={title}>
+        {chips}
+      </span>
+    );
+  }
+  return (
+    <Dropdown trigger={chips} buttonClass="task-tags task-tags-btn task-line-tags" title={`Change tags: ${title}`}>
+      <TagMenu value={task.tagIds ?? []} onChange={(tagIds) => void updateTask(task.id, { tagIds })} />
+    </Dropdown>
   );
 }
