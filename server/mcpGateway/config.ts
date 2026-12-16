@@ -12,8 +12,9 @@
 //   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
 //   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
 //
-// An app without both its RESOURCE and URL is left out (and logged once). The scopes asked for are <app>:read and
-// <app>:write for every app; the user picks per app at the core's consent screen.
+// An app without both its RESOURCE and URL is left out (and logged once). The scope asked for is <app>:write for every
+// app (the core's write implies read; core D′ spec §9); the user picks per app at the core's consent screen. Notivelo's
+// own /mcp (MCP_RESOURCE, <PUBLIC_URL>/mcp, app.notiveloapp.com/mcp) is never requested as a resource.
 import { PUBLIC_URL } from '../config.ts';
 import { oidcSettings, isAbsoluteUri } from '../identity/config.ts';
 import { log } from '../log.ts';
@@ -74,7 +75,8 @@ export function gatewayProblem(env: NodeJS.ProcessEnv = process.env): string | n
 
 function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   if (!isOn(env.MCP_GATEWAY)) return 'off';
-  if (!oidcSettings(env)) return 'the Universal Core is not configured (CORE_ISSUER, OIDC_CLIENT_ID)';
+  const oidc = oidcSettings(env);
+  if (!oidc) return 'the Universal Core is not configured (CORE_ISSUER, OIDC_CLIENT_ID)';
   const clientId = (env.MCP_GATEWAY_CLIENT_ID ?? '').trim();
   const kid = (env.MCP_GATEWAY_KEY_ID ?? '').trim();
   if (!clientId) return 'MCP_GATEWAY_CLIENT_ID is not set';
@@ -82,6 +84,7 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   const redirectUri = (env.MCP_GATEWAY_REDIRECT_URI ?? '').trim() || `${PUBLIC_URL}/api/mcp-gateway/callback`;
   if (!isAbsoluteUri(redirectUri)) return `MCP_GATEWAY_REDIRECT_URI ${redirectUri} is not an absolute URI`;
   const ids = (env.MCP_GATEWAY_APPS ?? '').trim() ? env.MCP_GATEWAY_APPS!.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : DEFAULT_GATEWAY_APPS;
+  const own = new Set([oidc.mcpResource, `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/mcp`, 'https://app.notiveloapp.com/mcp'].map((u) => u.replace(/\/+$/, '').toLowerCase()));
   const apps: GatewayAppConfig[] = [];
   for (const id of [...new Set(ids)]) {
     if (!/^[a-z][a-z0-9]{1,19}$/.test(id)) {
@@ -99,6 +102,10 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
       warnOnce(`${id} left out: MCP_GATEWAY_RESOURCE_${key} must be an absolute URI without a trailing slash`);
       continue;
     }
+    if (own.has(resource.toLowerCase())) {
+      warnOnce(`${id} left out: MCP_GATEWAY_RESOURCE_${key} is Notivelo's own /mcp`);
+      continue;
+    }
     if (!isHttpUrl(url)) {
       warnOnce(`${id} left out: MCP_GATEWAY_URL_${key} is not an http(s) URL`);
       continue;
@@ -107,7 +114,7 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   }
   if (!apps.length) return 'no app has both MCP_GATEWAY_RESOURCE_<APP> and MCP_GATEWAY_URL_<APP>';
   const extra = (env.MCP_GATEWAY_EXTRA_SCOPES ?? '').split(/\s+/).filter(Boolean);
-  const scope = [...new Set([...apps.flatMap((a) => [`${a.id}:read`, `${a.id}:write`]), ...extra])].join(' ');
+  const scope = [...new Set([...apps.map((a) => `${a.id}:write`), ...extra])].join(' ');
   return { clientId, keyFile: (env.MCP_GATEWAY_KEY_FILE ?? '').trim() || DEFAULT_GATEWAY_KEY_FILE, kid, redirectUri, apps, scope };
 }
 

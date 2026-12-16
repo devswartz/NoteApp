@@ -37,6 +37,8 @@ import { VERSION } from '../config.ts';
 import { APP_NAME, APP_SLUG } from '../../shared/config.ts';
 import { MAX_WRITE_CHARS, READ_DEFAULT_CHARS, READ_MAX_CHARS } from './content.ts';
 import * as tools from './tools.ts';
+import { gatewayConfig } from '../mcpGateway/config.ts';
+import { attachGateway } from '../mcpGateway/tools.ts';
 import type { McpCtx } from './tools.ts';
 import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, RawResult, registerFlowTools } from './flowTools.ts';
 
@@ -630,6 +632,9 @@ mcpRoutes.all('/', async (req, res) => {
     );
   }
   const server = buildServer(authed);
+  // MCP gateway D′: the Suite apps' tools next to ours (server/mcpGateway/tools.ts; off unless MCP_GATEWAY=on).
+  const gateway = gatewayConfig();
+  if (gateway) attachGateway(server, { userId: ctx.userId, clientId: ctx.clientId, clientName: ctx.clientName, canWrite: scopes.has('notes:write') }, gateway);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();

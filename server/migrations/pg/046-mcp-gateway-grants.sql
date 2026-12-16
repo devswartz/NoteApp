@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS mcp_gateway_grants (
   created_at text COLLATE "C" NOT NULL,
   updated_at text COLLATE "C" NOT NULL,
   refreshed_at text COLLATE "C",
+  refresh_lock_id text COLLATE "C",
+  refresh_lock_until text COLLATE "C",
   PRIMARY KEY (user_id)
 );
 CREATE INDEX IF NOT EXISTS mcp_gateway_grants_sub ON mcp_gateway_grants(sub);

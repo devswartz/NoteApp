@@ -3,7 +3,8 @@
 //   1. startConnect(userId) → a link <PUBLIC_URL>/api/mcp-gateway/authorize?ticket=… (from Settings, or returned by a
 //      suite tool call when the user hasn't connected). The ticket is single use and expires after 15 minutes.
 //   2. authorize: consumes the ticket, binds the flow to an HttpOnly cookie, 302 to the core's /auth with PKCE (S256),
-//      every app's `resource` and <app>:read <app>:write scopes. The user picks per app at the core's consent.
+//      every app's `resource` (one /auth, repeated resource=) and <app>:write scopes (write implies read at the core).
+//      The user picks per app at the core's consent.
 //   3. callback: state + cookie checked, the code exchanged (private_key_jwt, resource = the first app), the access
 //      token's `sub` checked against the user's linked core account (users.external_sub), the refresh token sealed.
 // Flows live in memory (one server process); a restart only means starting again.
@@ -106,7 +107,7 @@ export async function completeConnect(q: { state?: unknown; code?: unknown; erro
       log.warn('mcp gateway code exchange refused', { userId: f.userId, status: r.status, error: typeof r.body?.error === 'string' ? r.body.error : undefined, refreshToken: typeof r.body?.refresh_token === 'string' });
       return { ok: false, reason: 'core_error' };
     }
-    body = r.body;
+    body = r.body as Record<string, unknown>;
   } catch (err) {
     log.warn('mcp gateway code exchange failed', { userId: f.userId, err: err instanceof Error ? err.message : String(err) });
     return { ok: false, reason: 'core_error' };
@@ -127,7 +128,7 @@ export async function completeConnect(q: { state?: unknown; code?: unknown; erro
   const apps: Record<string, Access> = {};
   const access = accessFromScope(body.scope, first.id);
   if (access) apps[first.id] = access;
-  await saveGrant(f.userId, sub, body.refresh_token as string, apps);
+  await saveGrant(f.userId, sub, body.refresh_token as string, apps, cfg);
   if (access) primeAccessToken(f.userId, first.id, accessToken, access, body.expires_in);
   log.info('mcp gateway connected', { action: 'mcp.gateway_connected', userId: f.userId });
   return { ok: true, userId: f.userId, apps };

@@ -1,13 +1,19 @@
-// The gateway's tokens (docs/design/mcp-gateway.md §Tokens). One core grant per user covers every Suite app; the core
-// allows one `resource` per token request, so each app gets its own access token from a refresh with resource=<app>.
+// The gateway's tokens (docs/design/mcp-gateway.md §Tokens; core D′ spec §9). One core grant per user covers every
+// Suite app; the core allows one `resource` per token request, so each app gets its own access token from a refresh
+// with resource=<app>.
 //
-// - The refresh token is stored sealed (sealSecret 'mcp-gateway-refresh'; migration 046). The core rotates it on
-//   every use and revokes the grant when an old one is replayed outside its short grace: refreshes of one user run
-//   one at a time (a per-user chain), and the rotated token is stored before the next refresh starts.
-// - Access tokens are cached in memory per (user, app) for min(expires_in, 300 s) minus 30 s.
+// The core rotates the refresh token (RT) on every use and, for this client, has NO replay grace and revokes the
+// grant on a parallel use (refreshParallelPolicy revoke). So:
+// - Refreshes of one user never overlap: an in-process chain per user, plus a lease on the grant row
+//   (refresh_lock_*, 30 s, expires by itself) that also holds across a restart and two containers during a deploy.
+// - The rotated RT is stored (sealed, sealSecret 'mcp-gateway-refresh') before the access token is used.
+// - An RT is never sent twice: when a refresh's outcome is unknown (timeout, connection lost after sending, 5xx,
+//   unreadable answer), the core may have consumed it, so the grant is dropped (best-effort revocation) and the user
+//   reconnects. A failure before anything was sent (connection refused, DNS) keeps it.
+// - Access tokens are cached in memory per (user, app) until 60 s before they expire (the core's are 900 s).
 // - invalid_grant (revoked, expired, replayed): the stored grant is deleted, the caches cleared, an alert raised; the
-//   user reconnects. invalid_target / invalid_scope / access_denied: that app wasn't granted (cached for 5 min).
-// - One server process (CT115 runs one per environment). Several processes would need a DB lock around the refresh.
+//   user reconnects. invalid_target / invalid_scope / access_denied: that app wasn't granted (remembered 5 min).
+import crypto from 'node:crypto';
 import { sealSecret, openSecret } from '../auth.ts';
 import { now } from '../db.ts';
 import { withSystemScope } from '../data/db.ts';
@@ -18,9 +24,12 @@ import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { gatewayCore } from './core.ts';
 
 export const SEAL_LABEL = 'mcp-gateway-refresh';
-const MAX_TTL_S = 300;
-const MARGIN_S = 30;
+const MAX_TTL_S = 900;
+const MARGIN_S = 60;
 const NOT_GRANTED_TTL_MS = 5 * 60_000;
+export const LEASE_MS = 30_000;
+/** How long a caller waits for another process's lease before giving up ("unavailable"). */
+export const lease = { waitMs: 15_000, pollMs: 250 };
 
 export type Access = 'read' | 'write';
 export type TokenFailure = 'not_connected' | 'not_granted' | 'revoked' | 'unavailable';
@@ -31,8 +40,9 @@ const notGranted = new Map<string, number>();
 const chains = new Map<string, Promise<unknown>>();
 
 const key = (userId: string, app: string) => `${userId}\u0000${app}`;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Run `fn` after every earlier call for the same user (a per-user single flight for refreshes). */
+/** Run `fn` after every earlier call for the same user (in this process). */
 function serialized<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   const prev = chains.get(userId) ?? Promise.resolve();
   const next = prev.then(fn, fn);
@@ -63,9 +73,18 @@ export const parseApps = (json: string | null | undefined): Record<string, Acces
 };
 
 const ttlMs = (expiresIn: unknown) => {
-  const s = typeof expiresIn === 'number' && expiresIn > 0 ? Math.min(expiresIn, MAX_TTL_S) : MAX_TTL_S;
+  const s = typeof expiresIn === 'number' && expiresIn > 0 ? Math.min(expiresIn, MAX_TTL_S) : 300;
   return Math.max(0, s - MARGIN_S) * 1000;
 };
+
+/** Network errors raised before the request left this machine: the core never saw the RT. */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL']);
+export function neverSent(err: unknown): boolean {
+  for (let e = err as { code?: unknown; cause?: unknown } | undefined, i = 0; e && i < 4; e = e.cause as typeof e, i++) {
+    if (typeof e.code === 'string' && NOT_SENT.has(e.code)) return true;
+  }
+  return false;
+}
 
 /** Forget a user's cached access tokens and "not granted" answers (after a connect, disconnect or revocation). */
 export function forgetUser(userId: string) {
@@ -98,17 +117,45 @@ export async function accessToken(userId: string, app: GatewayAppConfig, cfg: Ga
   if (hit && hit.exp > Date.now()) return { ok: true, token: hit.token, access: hit.access };
   const ng = notGranted.get(k);
   if (ng && ng > Date.now()) return { ok: false, error: 'not_granted' };
-  return serialized(userId, async () => {
+  return serialized(userId, async (): Promise<TokenResult> => {
     // Another caller may have refreshed while this one waited.
     const again = cache.get(k);
-    if (again && again.exp > Date.now()) return { ok: true, token: again.token, access: again.access } as TokenResult;
-    return refresh(userId, app, cfg);
+    if (again && again.exp > Date.now()) return { ok: true, token: again.token, access: again.access };
+    const lockId = crypto.randomUUID();
+    const got = await takeLease(userId, lockId);
+    if (got !== 'held') return { ok: false, error: got };
+    try {
+      return await refresh(userId, app, cfg, lockId);
+    } finally {
+      // A no-op when rotateGrant already gave it back or the row is gone.
+      await withSystemScope('mcp gateway token', (db) => repo.releaseRefreshLease(db, userId, lockId)).catch(() => undefined);
+    }
   });
 }
 
-async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig): Promise<TokenResult> {
+/** Wait for the user's refresh lease (another process may hold it). */
+async function takeLease(userId: string, lockId: string): Promise<'held' | 'not_connected' | 'unavailable'> {
+  const end = Date.now() + lease.waitMs;
+  for (;;) {
+    const t = Date.now();
+    const ok = await withSystemScope('mcp gateway token', async (db) => {
+      if (!(await repo.grantFor(db, userId))) return null;
+      return repo.takeRefreshLease(db, userId, lockId, new Date(t + LEASE_MS).toISOString(), new Date(t).toISOString());
+    });
+    if (ok === null) return 'not_connected';
+    if (ok) return 'held';
+    if (Date.now() >= end) {
+      log.warn('mcp gateway refresh lease busy', { userId });
+      return 'unavailable';
+    }
+    await sleep(lease.pollMs);
+  }
+}
+
+async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig, lockId: string): Promise<TokenResult> {
+  // Read after taking the lease: another process may just have rotated the RT.
   const row = await withSystemScope('mcp gateway token', (db) => repo.grantFor(db, userId));
-  if (!row) return { ok: false, error: 'not_connected' };
+  if (!row || row.refresh_lock_id !== lockId) return { ok: false, error: row ? 'unavailable' : 'not_connected' };
   const refreshToken = openSecret(SEAL_LABEL, row.refresh_enc);
   if (!refreshToken) {
     // JWT_SECRET changed (or the row was tampered with): the token is unusable.
@@ -118,31 +165,45 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
     return { ok: false, error: 'not_connected' };
   }
   const core = gatewayCore();
+  let tokenEndpoint: string;
+  try {
+    tokenEndpoint = (await core.endpoints()).token_endpoint;
+  } catch (err) {
+    log.warn('mcp gateway refresh failed', { userId, app: app.id, stage: 'discovery', err: err instanceof Error ? err.message : String(err) });
+    return { ok: false, error: 'unavailable' };
+  }
   let reply;
   try {
-    const { token_endpoint } = await core.endpoints();
-    reply = await core.post(token_endpoint, { grant_type: 'refresh_token', refresh_token: refreshToken, resource: app.resource }, cfg);
+    reply = await core.post(tokenEndpoint, { grant_type: 'refresh_token', refresh_token: refreshToken, resource: app.resource }, cfg);
   } catch (err) {
-    log.warn('mcp gateway refresh failed', { userId, app: app.id, err: err instanceof Error ? err.message : String(err) });
-    return { ok: false, error: 'unavailable' };
+    if (neverSent(err)) {
+      log.warn('mcp gateway refresh failed', { userId, app: app.id, stage: 'connect', err: err instanceof Error ? err.message : String(err) });
+      return { ok: false, error: 'unavailable' };
+    }
+    return uncertain(userId, row.refresh_enc, refreshToken, cfg, `request: ${err instanceof Error ? err.message : String(err)}`);
   }
   const body = reply.body ?? {};
   const apps = parseApps(row.apps);
-  if (reply.status === 200 && typeof body.access_token === 'string') {
+  if (reply.status === 200) {
+    if (typeof body.access_token !== 'string') return uncertain(userId, row.refresh_enc, refreshToken, cfg, 'no access_token in the answer');
+    const accessTokenValue = body.access_token;
     const access = accessFromScope(body.scope, app.id);
-    const ts = now();
+    if (access) apps[app.id] = access;
+    else delete apps[app.id];
+    // Durable before use: the RT the core just issued replaces the one it consumed.
+    const nextEnc = typeof body.refresh_token === 'string' && body.refresh_token ? sealSecret(SEAL_LABEL, body.refresh_token) : row.refresh_enc;
+    const stored = await withSystemScope('mcp gateway token', (db) => repo.rotateGrant(db, userId, lockId, row.refresh_enc, nextEnc, JSON.stringify(apps), now()));
+    if (!stored) {
+      // Disconnected or reconnected meanwhile: that newer state wins; this token isn't used.
+      log.info('mcp gateway refresh discarded', { userId, app: app.id });
+      return { ok: false, error: 'not_connected' };
+    }
     if (!access) {
-      // A token without this app's scopes: not granted. The refresh token may still have rotated: keep it.
-      delete apps[app.id];
-      await store(userId, row.refresh_enc, body.refresh_token, apps, ts);
       notGranted.set(key(userId, app.id), Date.now() + NOT_GRANTED_TTL_MS);
       return { ok: false, error: 'not_granted' };
     }
-    apps[app.id] = access;
-    const stored = await store(userId, row.refresh_enc, body.refresh_token, apps, ts);
-    // A disconnect or a new connect replaced the row meanwhile: use the token once, don't cache it.
-    if (stored) cache.set(key(userId, app.id), { token: body.access_token, access, exp: Date.now() + ttlMs(body.expires_in) });
-    return { ok: true, token: body.access_token, access };
+    cache.set(key(userId, app.id), { token: accessTokenValue, access, exp: Date.now() + ttlMs(body.expires_in) });
+    return { ok: true, token: accessTokenValue, access };
   }
   const code = typeof body.error === 'string' ? body.error : '';
   if (code === 'invalid_grant') {
@@ -151,23 +212,43 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
     alert('mcp_gateway_grant_dropped', { userId, app: app.id, reason: 'invalid_grant', deleted: n });
     return { ok: false, error: 'revoked' };
   }
-  if (code === 'invalid_target' || code === 'invalid_scope' || code === 'access_denied' || code === 'unauthorized_client') {
-    if (apps[app.id]) {
-      delete apps[app.id];
-      await withSystemScope('mcp gateway token', (db) => repo.setApps(db, userId, JSON.stringify(apps), now()));
+  if (reply.status >= 400 && reply.status < 500 && code) {
+    // A definite refusal: the core didn't consume the RT.
+    if (code === 'invalid_target' || code === 'invalid_scope' || code === 'access_denied' || code === 'unauthorized_client') {
+      if (apps[app.id]) {
+        delete apps[app.id];
+        await withSystemScope('mcp gateway token', (db) => repo.setApps(db, userId, JSON.stringify(apps), now()));
+      }
+      notGranted.set(key(userId, app.id), Date.now() + NOT_GRANTED_TTL_MS);
+      return { ok: false, error: 'not_granted' };
     }
-    notGranted.set(key(userId, app.id), Date.now() + NOT_GRANTED_TTL_MS);
-    return { ok: false, error: 'not_granted' };
+    log.warn('mcp gateway refresh refused', { userId, app: app.id, status: reply.status, error: code });
+    if (code === 'invalid_client') alert('mcp_gateway_client_refused', { status: reply.status });
+    return { ok: false, error: 'unavailable' };
   }
-  log.warn('mcp gateway refresh refused', { userId, app: app.id, status: reply.status, error: code || undefined });
-  if (code === 'invalid_client') alert('mcp_gateway_client_refused', { status: reply.status });
-  return { ok: false, error: 'unavailable' };
+  return uncertain(userId, row.refresh_enc, refreshToken, cfg, `status ${reply.status}${code ? ` ${code}` : ''}`);
 }
 
-/** Store the rotated refresh token (if the core sent one) and the per-app grants. False when the row changed. */
-async function store(userId: string, prevEnc: string, next: unknown, apps: Record<string, Access>, ts: string): Promise<boolean> {
-  const nextEnc = typeof next === 'string' && next ? sealSecret(SEAL_LABEL, next) : prevEnc;
-  return withSystemScope('mcp gateway token', (db) => repo.rotateGrant(db, userId, prevEnc, nextEnc, JSON.stringify(apps), ts));
+/**
+ * The core may or may not have consumed the RT. Sending it again could revoke the grant (no replay grace for this
+ * client), and the core may hold a successor we never saw: drop ours, revoke it best effort, and let the user reconnect.
+ */
+async function uncertain(userId: string, refreshEnc: string, refreshToken: string, cfg: GatewayConfig, why: string): Promise<TokenResult> {
+  await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, refreshEnc));
+  forgetUser(userId);
+  alert('mcp_gateway_grant_dropped', { userId, reason: 'refresh_outcome_unknown', detail: why });
+  void revokeAtCore(refreshToken, cfg, userId);
+  return { ok: false, error: 'revoked' };
+}
+
+async function revokeAtCore(token: string, cfg: GatewayConfig, userId: string): Promise<void> {
+  try {
+    const core = gatewayCore();
+    const { revocation_endpoint } = await core.endpoints();
+    if (revocation_endpoint) await core.post(revocation_endpoint, { token, token_type_hint: 'refresh_token' }, cfg);
+  } catch (err) {
+    log.warn('mcp gateway revocation failed', { userId, err: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 // ── The grant itself ──
@@ -177,28 +258,29 @@ export async function grantStatus(userId: string): Promise<{ connected: boolean;
   return { connected: !!row, apps: parseApps(row?.apps), connectedAt: row?.created_at ?? null, refreshedAt: row?.refreshed_at ?? null };
 }
 
-export async function saveGrant(userId: string, sub: string, refreshToken: string, apps: Record<string, Access>): Promise<void> {
-  await withSystemScope('mcp gateway connect', (db) => repo.putGrant(db, { userId, sub, refreshEnc: sealSecret(SEAL_LABEL, refreshToken), apps: JSON.stringify(apps) }, now()));
-  forgetUser(userId);
+/** Store a new grant (a reconnect replaces the old one, which is revoked at the core best effort). */
+export async function saveGrant(userId: string, sub: string, refreshToken: string, apps: Record<string, Access>, cfg: GatewayConfig): Promise<void> {
+  await serialized(userId, async () => {
+    const old = await withSystemScope('mcp gateway connect', (db) => repo.grantFor(db, userId));
+    await withSystemScope('mcp gateway connect', (db) => repo.putGrant(db, { userId, sub, refreshEnc: sealSecret(SEAL_LABEL, refreshToken), apps: JSON.stringify(apps) }, now()));
+    forgetUser(userId);
+    const oldToken = old ? openSecret(SEAL_LABEL, old.refresh_enc) : null;
+    // Usually the same core grant (the core keeps one grant per client and account); revoking its old RT would then
+    // end the new one too, so only a different account's grant is revoked.
+    if (oldToken && old!.sub !== sub) void revokeAtCore(oldToken, cfg, userId);
+  });
 }
 
-/** Disconnect: revoke at the core (best effort), then delete the row. True when there was a grant. */
+/** Disconnect: revoke at the core (/token/revocation, which destroys the grant), then delete the row. True when there was a grant. */
 export async function disconnect(userId: string, cfg: GatewayConfig): Promise<boolean> {
   return serialized(userId, async () => {
     const row = await withSystemScope('mcp gateway disconnect', (db) => repo.grantFor(db, userId));
     if (!row) return false;
     const token = openSecret(SEAL_LABEL, row.refresh_enc);
-    if (token) {
-      try {
-        const core = gatewayCore();
-        const { revocation_endpoint } = await core.endpoints();
-        if (revocation_endpoint) await core.post(revocation_endpoint, { token, token_type_hint: 'refresh_token' }, cfg);
-      } catch (err) {
-        log.warn('mcp gateway revocation failed', { userId, err: err instanceof Error ? err.message : String(err) });
-      }
-    }
+    if (token) await revokeAtCore(token, cfg, userId);
     await withSystemScope('mcp gateway disconnect', (db) => repo.deleteGrant(db, userId));
     forgetUser(userId);
+    log.info('mcp gateway disconnected', { action: 'mcp.gateway_disconnected', userId });
     return true;
   });
 }

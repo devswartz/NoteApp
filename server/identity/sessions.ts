@@ -15,6 +15,7 @@ import { CoreError, revokeAtCore, tokenRequest, verifyCoreJwt, type CoreClaims, 
 import { oidcSettings } from './config.ts';
 import { inTx } from '../platform/db/index.ts';
 import { HttpError } from '../http.ts';
+import { dropGrantsForSub } from '../mcpGateway/tokens.ts';
 
 /** Absolute limit of a web session; the core's refresh token usually ends it first (60 d sliding / 90 d absolute). */
 export const BFF_SESSION_DAYS = 90;
@@ -388,6 +389,8 @@ export async function revokeCore(sub: string, sid: string | null, reason: string
     }),
   );
   if (userId) closeUserSockets(userId, 'Signed out');
+  // Account-wide (account.suspended): the MCP gateway's grant for the Suite apps goes too (docs/design/mcp-gateway.md).
+  if (sid === null) await dropGrantsForSub(sub).catch((err) => log.error('mcp gateway grant drop failed', { err }));
   log.info('core revocation', { reason, sessions: ids.length, hasSid: !!sid });
   return { userId, sessions: ids.length };
 }

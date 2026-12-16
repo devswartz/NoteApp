@@ -229,6 +229,8 @@ export interface McpGatewayGrantsTable {
   created_at: Iso;
   updated_at: Iso;
   refreshed_at: Iso | null;
+  refresh_lock_id: string | null;
+  refresh_lock_until: Iso | null;
 }
 
 export interface CoreAccountDeletionsTable {
