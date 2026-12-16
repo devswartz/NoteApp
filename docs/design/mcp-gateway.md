@@ -103,7 +103,8 @@ are logged as `mcp gateway config`.
 - LAN URL: `http://192.168.12.68:<port>/mcp` **at the root** (files 8086, docs 8087, slides 8088, sheets 8089).
   **Never** `/x/<app>/mcp` (the combined path is not served).
 - Scopes: `<app>:read`, `<app>:write`. The gateway asks `<app>:write`; the user can lower it to read at consent.
-- None of the apps' `/mcp` is live yet. Configured apps that aren't up yet simply answer "can't be reached right now"
+- Live on staging (2026-12-16): **Sheets** at `http://192.168.12.68:8089/mcp` (26 tools; 401 with WWW-Authenticate
+  without a token): the first target of the staging test. Docs, Slides and Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now"
   (and contribute no tools to `tools/list`).
 
 ### LAN hop
@@ -145,7 +146,7 @@ No scopes on the client entry: the connector gets the resources' scopes through 
 
 ## Staging test plan (synthetic accounts only; spec §10 step 5)
 Preconditions: core v1.16.3 on staging with the client above; the key on CT115; Notivelo staging with the env above
-and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN.
+and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is first).
 1. `GET /api/mcp-gateway` (signed in) → `enabled: true`, `connected: false`, the four apps under `available`.
 2. In Claude (connector = `https://staging.notiveloapp.com/mcp`): `tools/list` shows Notivelo's tools plus
    `connect_suite_apps`, no `docs_*`. Calling `docs_*` by name answers "isn't connected" with a link.
