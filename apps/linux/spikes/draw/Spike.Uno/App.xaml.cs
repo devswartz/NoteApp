@@ -11,8 +11,10 @@ public sealed class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         _window = new Window { Title = "Notivelo draw spike" };
-        var grid = new Grid();
-        grid.Children.Add(new SpikeCanvas());
+        var grid = new Grid { Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        var canvas = new SpikeCanvas();
+        grid.Children.Add(canvas);
+        canvas.AttachInput(grid);
         _window.Content = grid;
         _window.Activate();
     }

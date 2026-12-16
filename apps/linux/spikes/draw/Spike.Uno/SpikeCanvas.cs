@@ -43,6 +43,15 @@ public sealed class SpikeCanvas : SKCanvasElement
         }
     }
 
+    public void AttachInput(UIElement host)
+    {
+        host.PointerPressed += OnPressed;
+        host.PointerEntered += (_, e) => _events.AppendLine("host: pointer entered");
+        host.PointerMoved += (_, e) => { if (++_moves <= 3) _events.AppendLine("host: pointer moved " + e.GetCurrentPoint(this).Position); };
+        host.PointerReleased += (_, e) => _events.AppendLine("host: pointer released");
+        host.KeyDown += (_, e) => _events.AppendLine("host: key down " + e.Key);
+    }
+
     void OnPressed(object sender, PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(this).Position;
