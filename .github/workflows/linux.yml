@@ -198,7 +198,7 @@ jobs:
         run: |
           app=$(dirname "$(find apps/linux/Notivelo.Linux/bin/Release -name Notivelo.dll | head -n1)")
           ls "$app" | head -n 50
-          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          Xvfb :99 -screen 0 1280x900x24 -nolisten tcp &
           export DISPLAY=:99
           for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
           dbus-run-session -- bash apps/linux/ci/drive.sh "$app" out/run
@@ -208,7 +208,7 @@ jobs:
           app=$(dirname "$(find apps/linux/Notivelo.Linux/bin/Release -name Notivelo.dll | head -n1)")
           pkill -f 'Notivelo.dll' || true
           export DISPLAY=:99
-          xdpyinfo >/dev/null 2>&1 || { Xvfb :99 -screen 0 1280x800x24 -nolisten tcp & for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done; }
+          xdpyinfo >/dev/null 2>&1 || { Xvfb :99 -screen 0 1280x900x24 -nolisten tcp & for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done; }
           dbus-run-session -- bash apps/linux/ci/parity.sh "$app" out/parity
           mkdir -p parity-shots && cp out/parity/*-light.png parity-shots/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
