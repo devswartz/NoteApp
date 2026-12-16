@@ -90,7 +90,11 @@ class TaskBucketsTest {
         assertEquals("Tomorrow", Due.words(day(1), null, today))
         assertEquals("Yesterday", Due.words(day(-1), null, today))
         assertEquals("Monday", Due.words(day(2), null, today))
-        assertEquals("Friday 09:30", Due.words(day(6), "09:30", today))
+        assertEquals("Friday 09:30", Due.words(day(6), "09:30", today, java.util.Locale.UK))
+        // Times follow the locale (the web's formatTime): 12-hour in the US.
+        assertEquals("Friday 3:00 PM", Due.words(day(6), "15:00", today, java.util.Locale.US)?.replace(' ', ' '))
+        assertEquals("15:00", Due.time("15:00", java.util.Locale.UK))
+        assertNull(Due.time(null))
         assertEquals("30 Nov", Due.words(day(9), null, today))
         assertEquals("1 Mar 2027", Due.words("2027-03-01", null, today))
         assertNull(Due.words(null, null, today))

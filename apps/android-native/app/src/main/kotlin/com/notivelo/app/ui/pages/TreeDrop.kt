@@ -1,0 +1,91 @@
+package com.notivelo.app.ui.pages
+
+import com.notivelo.app.data.TreeIndex
+
+/** Where on a row a drop lands: above it, onto it (into a section), below it. */
+enum class DropZone { Before, Into, After }
+
+/** What a drop asks the core for: the same calls as the Move dialog, with the place among the new siblings. */
+sealed interface TreeMove {
+    data class Page(val id: String, val sectionId: String, val index: Int?) : TreeMove
+    data class Section(val id: String, val notebookId: String, val parentId: String?, val index: Int?) : TreeMove
+}
+
+/**
+ * Drag to reorder in the sections tree (the web's `treeDnd.ts`): the zone under the finger, and the move a drop makes. Pure, for the JVM tests.
+ * A page can go before or after another page, or onto a section (its end). A section goes before or after another section, or onto one (inside it, last);
+ * onto a page it goes inside that page's section. Moves the server would refuse (into itself, past three levels) and moves that change nothing give null.
+ */
+object TreeDrop {
+    /** Sections take three bands (top quarter, middle, bottom quarter); pages two halves. */
+    fun zone(kind: NodeKind, y: Float, top: Float, bottom: Float): DropZone {
+        val h = (bottom - top).coerceAtLeast(1f)
+        val f = ((y - top) / h).coerceIn(0f, 1f)
+        return if (kind == NodeKind.Section) when {
+            f < 0.25f -> DropZone.Before
+            f > 0.75f -> DropZone.After
+            else -> DropZone.Into
+        } else if (f < 0.5f) DropZone.Before else DropZone.After
+    }
+
+    fun resolve(index: TreeIndex, dragKind: NodeKind, dragId: String, targetKind: NodeKind, targetId: String, zone: DropZone): TreeMove? {
+        if (dragKind == targetKind && dragId == targetId) return null
+        return when (dragKind) {
+            NodeKind.Page -> page(index, dragId, targetKind, targetId, zone)
+            NodeKind.Section -> section(index, dragId, targetKind, targetId, zone)
+            NodeKind.Notebook -> null
+        }
+    }
+
+    private fun page(index: TreeIndex, id: String, targetKind: NodeKind, targetId: String, zone: DropZone): TreeMove? {
+        val moving = index.page(id) ?: return null
+        when (targetKind) {
+            NodeKind.Page -> {
+                val target = index.page(targetId) ?: return null
+                val section = index.section(target.sectionId) ?: return null
+                val before = index.pages(section).map { it.id }
+                val others = before.filter { it != id }
+                val at = others.indexOf(targetId)
+                if (at < 0) return null
+                val to = if (zone == DropZone.After) at + 1 else at
+                val after = others.toMutableList().apply { add(to, id) }
+                return if (moving.sectionId == section.id && after == before) null else TreeMove.Page(id, section.id, to)
+            }
+            NodeKind.Section -> {
+                val section = index.section(targetId) ?: return null
+                val before = index.pages(section).map { it.id }
+                if (moving.sectionId == section.id && before.lastOrNull() == id) return null
+                return TreeMove.Page(id, section.id, null)
+            }
+            NodeKind.Notebook -> return null
+        }
+    }
+
+    private fun section(index: TreeIndex, id: String, targetKind: NodeKind, targetId: String, zone: DropZone): TreeMove? {
+        val moving = index.section(id) ?: return null
+        val targetSection = when (targetKind) {
+            NodeKind.Section -> index.section(targetId)
+            NodeKind.Page -> index.section(index.page(targetId)?.sectionId)
+            NodeKind.Notebook -> null
+        } ?: return null
+        if (targetSection.id == id || TreeRules.isInside(index, targetSection, moving)) return null
+        val height = TreeRules.subtreeHeight(index, moving)
+        // Into a section (or onto a page of it): last among its subsections, one level down.
+        if (targetKind == NodeKind.Page || zone == DropZone.Into) {
+            if (TreeRules.sectionDepth(index, targetSection) + 1 + height > TreeRules.MAX_SECTION_DEPTH) return null
+            if (moving.parentId == targetSection.id && index.sections(targetSection).lastOrNull()?.id == id) return null
+            return TreeMove.Section(id, targetSection.notebookId, targetSection.id, null)
+        }
+        val parent = index.section(targetSection.parentId)
+        if (parent != null && TreeRules.sectionDepth(index, parent) + 1 + height > TreeRules.MAX_SECTION_DEPTH) return null
+        val siblings = if (parent != null) index.sections(parent) else index.notebook(targetSection.notebookId)?.let { index.sections(it) } ?: return null
+        val before = siblings.map { it.id }
+        val others = before.filter { it != id }
+        val at = others.indexOf(targetSection.id)
+        if (at < 0) return null
+        val to = if (zone == DropZone.After) at + 1 else at
+        val after = others.toMutableList().apply { add(to, id) }
+        val sameParent = moving.parentId == targetSection.parentId && moving.notebookId == targetSection.notebookId
+        return if (sameParent && after == before) null else TreeMove.Section(id, targetSection.notebookId, parent?.id, to)
+    }
+}

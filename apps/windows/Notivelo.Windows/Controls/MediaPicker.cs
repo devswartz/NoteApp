@@ -20,6 +20,10 @@ internal static class MediaPicker
     private static bool TestMode =>
         Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { } s && s.Equals("offline", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>BDD mode (NV_BDD_PICKS): the next queued fixture file instead of a dialog; nothing (as a cancelled dialog) when the queue is empty.</summary>
+    private static List<PickedFile> BddPick() =>
+        Data.BddHooks.NextPick() is { } p && File.Exists(p) ? new List<PickedFile> { FromPath(p) } : new List<PickedFile>();
+
     public static PickedFile FromPath(string path) =>
         new(Path.GetFileName(path), new FileInfo(path).Length, () => File.ReadAllBytesAsync(path));
 
@@ -38,6 +42,7 @@ internal static class MediaPicker
     public static async Task<List<PickedFile>> PickAsync(bool picture)
     {
         var res = new List<PickedFile>();
+        if (Data.BddHooks.On) return BddPick();
         if (TestMode && Environment.GetEnvironmentVariable("NOTIVELO_TEST_PICK") is { Length: > 0 } hook)
         {
             foreach (var p in hook.Split('|', StringSplitOptions.RemoveEmptyEntries)) if (File.Exists(p)) res.Add(FromPath(p));
@@ -55,6 +60,7 @@ internal static class MediaPicker
     public static async Task<List<PickedFile>> PickMarkdownAsync()
     {
         var res = new List<PickedFile>();
+        if (Data.BddHooks.On) return BddPick();
         if (TestMode && Environment.GetEnvironmentVariable("NOTIVELO_TEST_PICK") is { Length: > 0 } hook)
         {
             foreach (var p in hook.Split('|', StringSplitOptions.RemoveEmptyEntries)) if (File.Exists(p)) res.Add(FromPath(p));
@@ -66,6 +72,19 @@ internal static class MediaPicker
         var files = await picker.PickMultipleFilesAsync();
         foreach (var f in files) res.Add(await FromStorageFile(f));
         return res;
+    }
+
+    /// <summary>The open dialog for one PDF (Import PDF…). Null when cancelled; the same test hook as <see cref="PickAsync"/> (its first path).</summary>
+    public static async Task<PickedFile?> PickPdfAsync()
+    {
+        if (Data.BddHooks.On) return BddPick().FirstOrDefault();
+        if (TestMode && Environment.GetEnvironmentVariable("NOTIVELO_TEST_PICK") is { Length: > 0 } hook)
+            return hook.Split('|', StringSplitOptions.RemoveEmptyEntries).Where(File.Exists).Select(FromPath).FirstOrDefault();
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        picker.FileTypeFilter.Add(".pdf");
+        InitializeWithWindow.Initialize(picker, BoxTextView.WindowHandle);
+        var f = await picker.PickSingleFileAsync();
+        return f is null ? null : await FromStorageFile(f);
     }
 
     /// <summary>The files (or a bitmap, as image.png) in a clipboard or drag payload. A bitmap counts only when <paramref name="bitmapOnly"/> says the payload has no

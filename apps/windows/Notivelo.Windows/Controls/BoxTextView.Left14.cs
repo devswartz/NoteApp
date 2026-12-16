@@ -20,6 +20,15 @@ internal sealed partial class BoxTextView
         Render();
     }
 
+    /// <summary>Take the keyboard with the caret before the first character (Tab from the box before; Mac audit #25).</summary>
+    public void FocusAtStart()
+    {
+        try { _session.SetViewSelection(0, 0); }
+        catch (Exception e) { Log("focus at start", e); }
+        Focus(FocusState.Programmatic);
+        Render();
+    }
+
     // ---- toggles: a click on the arrow (or the block menu) opens or closes one; the state is the reader's, never saved (the web's Toggle is persist: false) ----
 
     private HashSet<int> _toggleFlips = new();
@@ -61,5 +70,25 @@ internal sealed partial class BoxTextView
         foreach (var d in _decos)
             if (d.Kind == DecoKind.ToggleArrow && d.Line >= 0 && d.Rect.Contains(p)) return ToggleOfLine(d.Line);
         return -1;
+    }
+
+    /// <summary>The line of the checklist item whose box is under the point (a little wider than drawn), or -1.</summary>
+    private int CheckboxAt(Point p)
+    {
+        foreach (var d in _decos)
+        {
+            if (d.Kind != DecoKind.Checkbox || d.Line < 0) continue;
+            var r = d.Rect;
+            if (p.X >= r.X - 4 && p.X <= r.Right + 4 && p.Y >= r.Y - 4 && p.Y <= r.Bottom + 4) return d.Line;
+        }
+        return -1;
+    }
+
+    /// <summary>Tick or untick the checklist item on that line (its `checked` attribute; saved and synced like any edit).</summary>
+    private void ToggleChecked(int line)
+    {
+        if (_r is not { } r || line < 0 || line >= r.View.Lines.Length) return;
+        try { if (_session.ToggleChecked(r.View.Lines[line].Offset)) Render(); }
+        catch (Exception e) { Log("toggle checked", e); }
     }
 }

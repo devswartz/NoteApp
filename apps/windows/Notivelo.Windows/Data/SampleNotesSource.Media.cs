@@ -26,11 +26,19 @@ public sealed partial class SampleNotesSource
 
     public System.Threading.Tasks.Task<string?> FileUrl(string stored) => System.Threading.Tasks.Task.FromResult<string?>(stored.StartsWith("/uploads/") ? "sample:" + stored : stored);
 
-    public System.Threading.Tasks.Task<MediaResult<MediaBytes>> DownloadFile(string stored)
+    public async System.Threading.Tasks.Task<MediaResult<MediaBytes>> DownloadFile(string stored)
+    {
+        // the sample printout's pages are drawn on first use; its "PDF" is the first page's picture
+        if (stored is "/uploads/sample-printout-1.png" or "/uploads/sample-printout-2.png" or "/uploads/sample-lease.pdf")
+            return new MediaResult<MediaBytes>(new MediaBytes(await Notivelo.Windows.Views.PrintoutLayer.SamplePagePng(stored.Contains("-2") ? 2 : 1), "image/png"));
+        return DownloadUpload(stored);
+    }
+
+    private MediaResult<MediaBytes> DownloadUpload(string stored)
     {
         lock (_uploads)
-            return System.Threading.Tasks.Task.FromResult(_uploads.TryGetValue(stored, out var f)
+            return _uploads.TryGetValue(stored, out var f)
                 ? new MediaResult<MediaBytes>(new MediaBytes(f.Bytes, f.Mime))
-                : MediaResult<MediaBytes>.Fail("This file isn't available."));
+                : MediaResult<MediaBytes>.Fail("This file isn't available.");
     }
 }

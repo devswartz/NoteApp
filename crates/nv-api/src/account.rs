@@ -98,6 +98,24 @@ impl Client {
         self.call("POST", "/auth/resend-verification", Some(&json!({})))
     }
 
+    /// Confirm the signed-in account's email with the 6-digit code from the confirmation email
+    /// (POST /auth/verify-code; 30 minutes, 5 tries). A wrong, used-up or expired code is a 400
+    /// whose `code` is `code_wrong`, `code_too_many` or `code_expired`.
+    pub fn verify_code(&self, code: &str) -> Result<EmailVerified, ApiError> {
+        self.call("POST", "/auth/verify-code", Some(&json!({ "code": code })))
+    }
+
+    /// A signed-in, unconfirmed account opened the emailed invite link: when its proof is good for
+    /// this address the email is confirmed and the workspace joined in one step (POST
+    /// /auth/verify-invite; `workspace_id` is the joined one). Anything else is a 400.
+    pub fn verify_invite(&self, token: &str, proof: &str) -> Result<EmailVerified, ApiError> {
+        self.call(
+            "POST",
+            "/auth/verify-invite",
+            Some(&json!({ "token": token, "proof": proof })),
+        )
+    }
+
     /// Send feedback to the instance's admins (POST /feedback), with the body the web sends:
     /// `message` (1 to 4000 characters), `page` (an in-app path such as `/w/<id>`, no query),
     /// and `client` {version, platform}.
@@ -154,9 +172,10 @@ impl Client {
                 })
                 .map_err(ApiError::Network)
         };
-        let res = send(self.access_token()?)?;
+        let used = self.access_token()?;
+        let res = send(used.clone())?;
         if res.status == 401 {
-            let token = self.refresh()?.access_token;
+            let token = self.access_token_replacing(&used)?;
             return Self::decode(send(token)?);
         }
         Self::decode(res)
@@ -180,9 +199,10 @@ impl Client {
                 })
                 .map_err(ApiError::Network)
         };
-        let mut res = send(self.access_token()?)?;
+        let used = self.access_token()?;
+        let mut res = send(used.clone())?;
         if res.status == 401 {
-            let token = self.refresh()?.access_token;
+            let token = self.access_token_replacing(&used)?;
             res = send(token)?;
         }
         if !(200..300).contains(&res.status) {

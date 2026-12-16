@@ -8,17 +8,24 @@
 //! The client is blocking: the core calls it from its own threads, never the UI thread.
 
 mod account;
+mod admin;
+mod catchup;
+pub mod core_orgs;
 mod files;
 mod inbox;
 mod locks;
+pub mod oidc;
+mod placement;
 mod saved_views;
 mod share;
 mod templates;
 mod tree;
 pub mod types;
+mod unified;
 mod versions;
 mod workspace_admin;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,8 +33,19 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use admin::*;
+pub use core_orgs::{
+    core_role, notivelo_role, CoreInvitation, CoreReply, CoreRequest, MemberOrgInfo, Roster,
+    WorkspaceOrg,
+};
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
+pub use oidc::{
+    callback_params, native_platform, pkce_challenge, AuthConfig, OidcInfo, OidcStart, OIDC_PREFIX,
+};
+pub use placement::*;
+pub use saved_views::legacy_view_query;
 pub use types::*;
+pub use unified::*;
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,10 +200,29 @@ pub trait Transport: Send + Sync {
     /// Err only when no response arrived (network error).
     fn send(&self, req: &Request) -> Result<Response, String>;
 
+    /// As `send`, giving up after `timeout` (none: the transport's own limit). Transports that
+    /// script calls leave this alone.
+    fn send_within(&self, req: &Request, _timeout: Option<Duration>) -> Result<Response, String> {
+        self.send(req)
+    }
+
     /// Upload raw bytes (the answer is JSON, as for `send`). Transports that only script JSON
     /// calls leave this alone.
     fn upload(&self, _req: &UploadRequest<'_>) -> Result<Response, String> {
         Err("this transport cannot upload files".into())
+    }
+
+    /// POST `application/x-www-form-urlencoded` to an absolute URL (the Universal Core's token and
+    /// revocation endpoints, `oidc.rs`). Err only when no response arrived.
+    fn send_form(&self, _url: &str, _form: &str) -> Result<Response, String> {
+        Err("this transport cannot post forms".into())
+    }
+
+    /// A call to the identity core's `/v1` (membership writes, `core_orgs.rs`): any method, extra
+    /// headers (`Idempotency-Key`, `If-Match`), the `Retry-After` header back. Err only when no
+    /// response arrived.
+    fn send_core(&self, _req: &CoreRequest) -> Result<CoreReply, String> {
+        Err("this transport cannot call the identity core".into())
     }
 
     /// GET bytes. Err only when no response arrived.
@@ -208,6 +245,21 @@ const MAX_DOWNLOAD_BYTES: u64 = 26 * 1024 * 1024;
 const MAX_EXPORT_BYTES: u64 = 512 * 1024 * 1024;
 /// Uploads and downloads of up to 25 MB get longer than JSON calls.
 const FILE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Resolving the host and opening the connection, each.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A whole request while the device says it has no network (`Client::set_reachable(false)`).
+const UNREACHABLE_TIMEOUT: Duration = Duration::from_secs(8);
+/// A whole `/auth/refresh` (the apps wait on it at launch, in the background).
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
+/// The Universal Core's token endpoint: a refresh answer is waited for, not abandoned. The core has
+/// no reuse grace, so an abandoned answer whose rotation went through signs the user out at the next
+/// refresh (docs/design/core-contract-review.md R1).
+const CORE_FORM_TIMEOUT: Duration = Duration::from_secs(30);
+/// A failed try that took longer than this was a stalled network: not tried again.
+const STALLED: Duration = Duration::from_secs(5);
+
+/// Told the new refresh token each time it changes (`Client::set_on_rotated`).
+pub type OnRotated = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// HTTP over ureq with rustls (ring), certificates checked by the system's verifier.
 pub struct UreqTransport {
@@ -225,6 +277,9 @@ impl Default for UreqTransport {
             .tls_config(tls)
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
+            // A network that resolves or connects this slowly is as good as down: say so early.
+            .timeout_resolve(Some(CONNECT_TIMEOUT))
+            .timeout_connect(Some(CONNECT_TIMEOUT))
             .user_agent(concat!("notivelo-core/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
@@ -232,12 +287,24 @@ impl Default for UreqTransport {
     }
 }
 
+/// A request with its own time limit (none: the agent's).
+fn within<B>(r: ureq::RequestBuilder<B>, timeout: Option<Duration>) -> ureq::RequestBuilder<B> {
+    match timeout {
+        Some(t) => r.config().timeout_global(Some(t)).build(),
+        None => r,
+    }
+}
+
 impl Transport for UreqTransport {
     fn send(&self, req: &Request) -> Result<Response, String> {
+        self.send_within(req, None)
+    }
+
+    fn send_within(&self, req: &Request, timeout: Option<Duration>) -> Result<Response, String> {
         let auth = req.bearer.as_ref().map(|t| format!("Bearer {t}"));
         let res = match (req.method, &req.body) {
             ("GET", _) => {
-                let mut r = self.agent.get(&req.url);
+                let mut r = within(self.agent.get(&req.url), timeout);
                 if let Some(a) = &auth {
                     r = r.header("Authorization", a);
                 }
@@ -245,11 +312,11 @@ impl Transport for UreqTransport {
             }
             (m, body) => {
                 let mut r = match m {
-                    "POST" => self.agent.post(&req.url),
-                    "PATCH" => self.agent.patch(&req.url),
-                    "PUT" => self.agent.put(&req.url),
+                    "POST" => within(self.agent.post(&req.url), timeout),
+                    "PATCH" => within(self.agent.patch(&req.url), timeout),
+                    "PUT" => within(self.agent.put(&req.url), timeout),
                     _ => {
-                        let mut r = self.agent.delete(&req.url);
+                        let mut r = within(self.agent.delete(&req.url), timeout);
                         if let Some(a) = &auth {
                             r = r.header("Authorization", a);
                         }
@@ -272,6 +339,69 @@ impl Transport for UreqTransport {
             }
         };
         finish(res)
+    }
+
+    fn send_form(&self, url: &str, form: &str) -> Result<Response, String> {
+        finish(
+            within(self.agent.post(url), Some(CORE_FORM_TIMEOUT))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
+                .send(form),
+        )
+    }
+
+    fn send_core(&self, req: &CoreRequest) -> Result<CoreReply, String> {
+        let auth = format!("Bearer {}", req.bearer);
+        let res = if req.method == "GET" {
+            let mut r = within(self.agent.get(&req.url), Some(CORE_FORM_TIMEOUT))
+                .header("Authorization", &auth)
+                .header("Accept", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.call()
+        } else if req.method == "DELETE" && req.body.is_none() {
+            let mut r = within(self.agent.delete(&req.url), Some(CORE_FORM_TIMEOUT))
+                .header("Authorization", &auth)
+                .header("Accept", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.call()
+        } else {
+            let mut r = match req.method {
+                "PATCH" => within(self.agent.patch(&req.url), Some(CORE_FORM_TIMEOUT)),
+                "PUT" => within(self.agent.put(&req.url), Some(CORE_FORM_TIMEOUT)),
+                "DELETE" => {
+                    within(self.agent.delete(&req.url), Some(CORE_FORM_TIMEOUT)).force_send_body()
+                }
+                _ => within(self.agent.post(&req.url), Some(CORE_FORM_TIMEOUT)),
+            }
+            .header("Authorization", &auth)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json");
+            for (k, v) in &req.headers {
+                r = r.header(k.as_str(), v.as_str());
+            }
+            r.send(req.body.as_deref().unwrap_or("{}"))
+        };
+        let mut res = res.map_err(|e| e.to_string())?;
+        let header = |h: &str| {
+            res.headers()
+                .get(h)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from)
+        };
+        let retry_after = header("retry-after").and_then(|v| v.trim().parse().ok());
+        let request_id = header("x-request-id");
+        let status = res.status().as_u16();
+        let body = res.body_mut().read_to_string().map_err(|e| e.to_string())?;
+        Ok(CoreReply {
+            status,
+            body,
+            retry_after,
+            request_id,
+        })
     }
 
     fn upload(&self, req: &UploadRequest<'_>) -> Result<Response, String> {
@@ -387,6 +517,12 @@ pub struct Client {
     refreshing: Mutex<()>,
     /// Keys for signing file links (`files.rs`).
     file_keys: Mutex<files::FileKeys>,
+    /// Hears every new refresh token, at once (sign-in, restore, every refresh on any thread).
+    on_rotated: Mutex<Option<OnRotated>>,
+    /// The device says it has a network path (`set_reachable`). False: one short try per request.
+    reachable: AtomicBool,
+    /// Universal Core sign-in in progress, and the core's endpoints (`oidc.rs`).
+    oidc: oidc::OidcState,
 }
 
 const RETRYABLE: [u16; 3] = [502, 503, 504];
@@ -408,6 +544,40 @@ impl Client {
             }),
             refreshing: Mutex::new(()),
             file_keys: Default::default(),
+            on_rotated: Mutex::new(None),
+            reachable: AtomicBool::new(true),
+            oidc: Default::default(),
+        }
+    }
+
+    /// Hear every new refresh token the moment it arrives (none: stop). Called on the thread
+    /// that refreshed (a live page's own thread too), possibly while other refreshes wait: keep
+    /// it short (write the token to secure storage) and don't call back into this client.
+    pub fn set_on_rotated(&self, f: Option<OnRotated>) {
+        *self.on_rotated.lock().unwrap() = f;
+    }
+
+    /// What the device says about its network (Apple's `NWPathMonitor`, Windows'
+    /// `NetworkInformation`). While false, every request is tried once with a short time limit,
+    /// so callers learn "offline" in seconds, not minutes. True by default.
+    pub fn set_reachable(&self, reachable: bool) {
+        self.reachable.store(reachable, Ordering::SeqCst);
+    }
+
+    pub fn is_reachable(&self) -> bool {
+        self.reachable.load(Ordering::SeqCst)
+    }
+
+    /// Take a kept sign-in without asking the server (offline at launch): the refresh token and
+    /// the user as last seen. Nothing is checked; the first call that needs the server refreshes
+    /// the session (`SignedOut` if the token no longer works). A session already held is kept.
+    pub fn resume_unchecked(&self, refresh_token: &str, user: User) {
+        let mut t = self.tokens.lock().unwrap();
+        if t.refresh.is_none() {
+            t.refresh = Some(refresh_token.to_string());
+        }
+        if t.user.is_none() {
+            t.user = Some(user);
         }
     }
 
@@ -415,19 +585,40 @@ impl Client {
         &self.base
     }
 
-    /// The collab socket's URL for a page (`ws(s)://…/collab/<page id>`).
-    pub fn collab_url(&self, page_id: &str) -> String {
-        let ws = if let Some(rest) = self.base.strip_prefix("https://") {
+    fn ws_base(&self) -> String {
+        if let Some(rest) = self.base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = self.base.strip_prefix("http://") {
             format!("ws://{rest}")
         } else {
             self.base.clone()
-        };
-        format!("{ws}/collab/{}", encode_component(page_id))
+        }
     }
 
+    /// The collab socket's URL for a page (`ws(s)://…/collab/<page id>`).
+    pub fn collab_url(&self, page_id: &str) -> String {
+        format!("{}/collab/{}", self.ws_base(), encode_component(page_id))
+    }
+
+    /// The live events socket's URL (`ws(s)://…/api/events`, server/events.ts).
+    pub fn events_url(&self) -> String {
+        format!("{}/api/events", self.ws_base())
+    }
+
+    /// Take a new session. The app hears a rotated refresh token *before* the session is
+    /// installed: nothing (no request, no other thread waiting on `refreshing`) can use the new
+    /// access token until the new refresh token is in secure storage. Otherwise an app killed
+    /// right after a refresh keeps the spent token, and the server's 60 s reuse check revokes
+    /// the whole sign-in at the next launch.
     fn adopt(&self, s: &AuthSession) {
+        let rotated =
+            self.tokens.lock().unwrap().refresh.as_deref() != Some(s.refresh_token.as_str());
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(&s.refresh_token);
+            }
+        }
         let mut t = self.tokens.lock().unwrap();
         t.access = Some((
             s.access_token.clone(),
@@ -435,6 +626,44 @@ impl Client {
         ));
         t.refresh = Some(s.refresh_token.clone());
         t.user = Some(s.user.clone());
+    }
+
+    /// Take new tokens (keeping the user) and hand a rotated refresh token to `on_rotated` at once:
+    /// the "persist before use" step of a core refresh (`oidc.rs`).
+    pub(crate) fn adopt_tokens(&self, access: &str, expires_in: u64, refresh: &str) {
+        let rotated = {
+            let mut t = self.tokens.lock().unwrap();
+            let rotated = t.refresh.as_deref() != Some(refresh);
+            t.refresh = Some(refresh.to_string());
+            t.access = Some((
+                access.to_string(),
+                Instant::now() + Duration::from_secs(expires_in),
+            ));
+            rotated
+        };
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(refresh);
+            }
+        }
+    }
+
+    /// Take a rotated refresh token (a refresh for another resource, `core_orgs.rs`): memory and
+    /// `on_rotated` (secure storage) at once; the access token for our API stays as it is.
+    pub(crate) fn adopt_refresh(&self, refresh: &str) {
+        let rotated = {
+            let mut t = self.tokens.lock().unwrap();
+            let rotated = t.refresh.as_deref() != Some(refresh);
+            t.refresh = Some(refresh.to_string());
+            rotated
+        };
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(refresh);
+            }
+        }
     }
 
     fn set_user(&self, u: &User) {
@@ -464,13 +693,25 @@ impl Client {
             bearer,
             body: body.map(|b| b.to_string()),
         };
-        let tries = if method == "GET" { 3 } else { 1 };
+        let reachable = self.is_reachable();
+        let tries = if method == "GET" && reachable { 3 } else { 1 };
+        let timeout = if !reachable {
+            Some(UNREACHABLE_TIMEOUT)
+        } else if path == "/auth/refresh" || path == "/auth/fork" {
+            Some(REFRESH_TIMEOUT)
+        } else {
+            None
+        };
         let mut i = 0;
         loop {
-            match self.transport.send(&req) {
+            let started = Instant::now();
+            match self.transport.send_within(&req, timeout) {
                 Ok(r) if i + 1 < tries && RETRYABLE.contains(&r.status) => {}
                 Ok(r) => return Ok(r),
-                Err(e) if i + 1 >= tries => return Err(ApiError::Network(e)),
+                // A stalled network: trying again would only stall again.
+                Err(e) if i + 1 >= tries || started.elapsed() > STALLED => {
+                    return Err(ApiError::Network(e));
+                }
                 Err(_) => {}
             }
             std::thread::sleep(Duration::from_millis(400 * 3u64.pow(i)));
@@ -522,16 +763,60 @@ impl Client {
         email: &str,
         password: &str,
     ) -> Result<AuthSession, ApiError> {
-        self.auth_call(
-            "/auth/register",
-            json!({ "name": name, "email": email, "password": password }),
-        )
+        self.register_invited(name, email, password, None)
     }
 
-    /// Resume a stored sign-in: exchange its refresh token for a session.
+    /// Create an account, sending the emailed invite link's `{ token, proof }` (`/invite/<token>#e=<proof>`)
+    /// when there is one: for the invited address the account then starts confirmed and has joined the
+    /// workspace (`user.email_verified` is true). Any other address is confirmed by email as usual.
+    pub fn register_invited(
+        &self,
+        name: &str,
+        email: &str,
+        password: &str,
+        invite: Option<(&str, &str)>,
+    ) -> Result<AuthSession, ApiError> {
+        let mut body = json!({ "name": name, "email": email, "password": password });
+        if let Some((token, proof)) = invite {
+            body["invite"] = json!({ "token": token, "proof": proof });
+        }
+        self.auth_call("/auth/register", body)
+    }
+
+    /// Resume a stored sign-in: exchange its refresh token for a session. Under the refresh lock:
+    /// if this client already holds a refresh token (`resume_unchecked`, or a refresh on another
+    /// thread rotated it), that one is used, never the stored one, which may be the rotated-away
+    /// token. Spending it again would be a reuse, and the core revokes the whole grant on reuse.
     pub fn restore(&self, refresh_token: &str) -> Result<AuthSession, ApiError> {
-        self.tokens.lock().unwrap().refresh = Some(refresh_token.to_string());
-        self.refresh()
+        let _one = self.refreshing.lock().unwrap();
+        {
+            let mut t = self.tokens.lock().unwrap();
+            if t.refresh.is_none() {
+                t.refresh = Some(refresh_token.to_string());
+            }
+        }
+        self.refresh_locked()
+    }
+
+    /// Import another app's sign-in (POST /auth/fork): `old_refresh_token` is exchanged for a
+    /// session on a NEW token family, and the old app's family is left alone, so both apps can
+    /// keep refreshing. The old token is never held or spent by this client. `SignedOut` when our
+    /// server rejects it (invalid, expired, revoked, or rotated over 60 s ago); a 429 is an
+    /// ordinary `Http` error. Nothing this client already holds is cleared on a refusal.
+    pub fn fork(&self, old_refresh_token: &str) -> Result<AuthSession, ApiError> {
+        let _one = self.refreshing.lock().unwrap();
+        let res = self.send(
+            "POST",
+            "/auth/fork",
+            None,
+            Some(&json!({ "refreshToken": old_refresh_token })),
+        )?;
+        if res.status == 401 && is_json_error(&res) {
+            return Err(ApiError::SignedOut);
+        }
+        let s: AuthSession = Self::decode(res)?;
+        self.adopt(&s);
+        Ok(s)
     }
 
     /// Exchange the refresh token for a new session. `SignedOut` when it is rejected.
@@ -545,26 +830,39 @@ impl Client {
         let Some(token) = self.tokens.lock().unwrap().refresh.clone() else {
             return Err(ApiError::SignedOut);
         };
+        // A Universal Core sign-in refreshes at the core (oidc.rs).
+        if token.starts_with(OIDC_PREFIX) {
+            return self.oidc_refresh_locked(&token);
+        }
         let res = self.send(
             "POST",
             "/auth/refresh",
             None,
             Some(&json!({ "refreshToken": token })),
         )?;
-        if res.status == 401 {
-            let mut t = self.tokens.lock().unwrap();
-            if t.refresh.as_deref() == Some(&token) {
-                *t = Tokens {
-                    access: None,
-                    refresh: None,
-                    user: None,
-                };
-            }
+        // Only our server's answer ends the sign-in: a 401 with its JSON error. A 401 page from
+        // a proxy or captive portal is an ordinary `Http` error (the token is kept).
+        if res.status == 401 && is_json_error(&res) {
+            self.forget_if_current(&token);
             return Err(ApiError::SignedOut);
         }
         let s: AuthSession = Self::decode(res)?;
         self.adopt(&s);
         Ok(s)
+    }
+
+    /// Drop the session if `token` is still its refresh token (another thread may have rotated it).
+    pub(crate) fn forget_if_current(&self, token: &str) {
+        let mut t = self.tokens.lock().unwrap();
+        if t.refresh.as_deref() == Some(token) {
+            *t = Tokens {
+                access: None,
+                refresh: None,
+                user: None,
+            };
+            drop(t);
+            self.forget_core_token();
+        }
     }
 
     /// Forget the session and revoke it on the server (best effort).
@@ -580,6 +878,11 @@ impl Client {
             r
         };
         *self.file_keys.lock().unwrap() = Default::default();
+        self.forget_core_token();
+        if let Some(r) = refresh.as_deref().filter(|r| r.starts_with(OIDC_PREFIX)) {
+            self.oidc_logout(r);
+            return;
+        }
         if let Some(r) = refresh {
             let _ = self.send(
                 "POST",
@@ -590,12 +893,27 @@ impl Client {
         }
     }
 
-    /// The access token if it has over 30 s left (and isn't `except`).
+    /// The access token if it has enough time left (and isn't `except`): 30 s for our own tokens,
+    /// 2 minutes for a core sign-in, so a refresh that fails on a bad network is tried again while the
+    /// old token still works rather than at the moment it is needed (core-contract-review.md R1).
     fn fresh_access(&self, except: Option<&str>) -> Option<String> {
         let t = self.tokens.lock().unwrap();
         let (tok, exp) = t.access.as_ref()?;
-        (exp.saturating_duration_since(Instant::now()) > Duration::from_secs(30)
-            && Some(tok.as_str()) != except)
+        let core = t
+            .refresh
+            .as_deref()
+            .is_some_and(|r| r.starts_with(OIDC_PREFIX));
+        let margin = Duration::from_secs(if core { 120 } else { 30 });
+        (exp.saturating_duration_since(Instant::now()) > margin && Some(tok.as_str()) != except)
+            .then(|| tok.clone())
+    }
+
+    /// The access token as held, however close to expiry (a core sign-in that can't refresh right
+    /// now keeps using it until it really lapses).
+    pub(crate) fn held_access(&self) -> Option<String> {
+        let t = self.tokens.lock().unwrap();
+        let (tok, exp) = t.access.as_ref()?;
+        (exp.saturating_duration_since(Instant::now()) > Duration::from_secs(5))
             .then(|| tok.clone())
     }
 
@@ -609,7 +927,13 @@ impl Client {
         if let Some(t) = self.fresh_access(None) {
             return Ok(t);
         }
-        Ok(self.refresh_locked()?.access_token)
+        match self.refresh_locked() {
+            Ok(s) => Ok(s.access_token),
+            // Offline (or the core is slow): an early refresh failed, but the token we hold still
+            // works for a while. Use it; the next call tries again.
+            Err(ApiError::Network(e)) => self.held_access().ok_or(ApiError::Network(e)),
+            Err(e) => Err(e),
+        }
     }
 
     /// A token to replace `rejected`, which the server refused (a collab socket closed with
@@ -629,12 +953,14 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<T, ApiError> {
-        let res = self.send(method, path, Some(self.access_token()?), body)?;
+        let used = self.access_token()?;
+        let res = self.send(method, path, Some(used.clone()), body)?;
         // 401 means "refresh the token", except a device secret the server no longer accepts
         // (`device_revoked`): that is an answer, and sending it again would count as another
-        // wrong try against the lockout.
+        // wrong try against the lockout. Single flight: if another thread refreshed meanwhile,
+        // its token is used and nothing is refreshed twice.
         if res.status == 401 && !is_device_revoked(&res) {
-            let token = self.refresh()?.access_token;
+            let token = self.access_token_replacing(&used)?;
             return Self::decode(self.send(method, path, Some(token), body)?);
         }
         Self::decode(res)
@@ -763,7 +1089,11 @@ impl Client {
             &format!("/workspaces/{}/members", encode_component(workspace_id)),
             None,
         )?;
-        serde_json::from_value(v["members"].clone()).map_err(|e| ApiError::Decode(e.to_string()))
+        let all: Vec<Member> = serde_json::from_value(v["members"].clone())
+            .map_err(|e| ApiError::Decode(e.to_string()))?;
+        // Members the identity core lists who have no Notivelo account yet (id null) can't be
+        // assigned or shared with: left out here (`member_roster` has them).
+        Ok(all.into_iter().filter(|m| !m.id.is_empty()).collect())
     }
 
     /// The caller's reminders on a task (GET /tasks/:id/reminders), oldest first.
@@ -936,6 +1266,13 @@ impl Client {
             .decode(b64)
             .map_err(|e| ApiError::Decode(e.to_string()))
     }
+}
+
+/// A JSON body with an `error` string, as our server answers every refusal.
+fn is_json_error(res: &Response) -> bool {
+    serde_json::from_str::<Value>(&res.body)
+        .map(|v| v["error"].is_string())
+        .unwrap_or(false)
 }
 
 fn is_device_revoked(res: &Response) -> bool {

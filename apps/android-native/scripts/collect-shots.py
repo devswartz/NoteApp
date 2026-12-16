@@ -17,6 +17,10 @@ VIEWPORTS = {
     "TabletPortraitShots": "ipad-portrait",
     "TabletLandscapeShots": "ipad-landscape",
 }
+# Shots of features with no web reference yet, collected into their own folder (the side-by-sides show them alone).
+EXTRA = {
+    "CatchUpShots": "catch-up",
+}
 # `sidebar` reference width in CSS px (rail 64 + sidebar 217 + 1) and the viewports' heights in CSS px
 # (Paparazzi caps a snapshot at 1000 px high, so crop in proportion).
 SIDEBAR_CROP = 282
@@ -27,11 +31,12 @@ def main():
     src, out = sys.argv[1:3]
     count = 0
     for name in sorted(os.listdir(src)):
-        m = re.match(r".*_(PhoneShots|TabletPortraitShots|TabletLandscapeShots)_(.+)\.png$", name, re.I)
+        m = re.match(r".*_(PhoneShots|TabletPortraitShots|TabletLandscapeShots|" + "|".join(EXTRA) + r")_(.+)\.png$", name, re.I)
         if not m:
             continue
-        klass = next(k for k in VIEWPORTS if k.lower() == m.group(1).lower())
-        viewport = VIEWPORTS[klass]
+        both = {**VIEWPORTS, **EXTRA}
+        klass = next(k for k in both if k.lower() == m.group(1).lower())
+        viewport = both[klass]
         state = m.group(2).replace("_", "-").lower()
         img = Image.open(os.path.join(src, name)).convert("RGB")
         if state == "sidebar" and viewport != "iphone":

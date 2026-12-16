@@ -125,24 +125,36 @@ internal sealed partial class BoxTextView
 
     // ---- paste and drop ------------------------------------------------------------------------------------------------------------
 
-    /// <summary>A clipboard with files, or only a bitmap, adds them instead of pasting text. True when it did (or tried to).</summary>
-    private async Task<bool> PasteMediaAsync(DataPackageView v)
+    /// <summary>A clipboard with files, or a picture that wins over the text beside it (<paramref name="picture"/>, <see cref="PasteRules.PastePicture"/>), adds them
+    /// instead of pasting text. True when it did (or tried to).</summary>
+    private async Task<bool> PasteMediaAsync(DataPackageView v, bool picture)
     {
-        if (!v.Contains(StandardDataFormats.StorageItems) && !v.Contains(StandardDataFormats.Bitmap)) return false;
+        if (!v.Contains(StandardDataFormats.StorageItems) && !(picture && v.Contains(StandardDataFormats.Bitmap))) return false;
         List<PickedFile> files;
-        try { files = await MediaPicker.FromDataView(v, bitmapOnly: true); }
+        try { files = await MediaPicker.FromDataView(v, bitmapOnly: !picture); }
         catch (Exception e) { Log("paste media", e); return false; }
         if (files.Count == 0) return false;
         await AddFilesAsync(files);
         return true;
     }
 
+    private static bool HasDropMedia(DataPackageView v) =>
+        v.Contains(StandardDataFormats.StorageItems) || (v.Contains(StandardDataFormats.Bitmap) && !v.Contains(StandardDataFormats.Html));
+
+    /// <summary>Text, HTML or a web address from another app (Mac audit #30): pasted where it is dropped. The app's own drags (sidebar rows, calendar tasks:
+    /// a move-only package of "notivelo:…" text) are not.</summary>
+    private static bool HasDropText(DataPackageView v) =>
+        v.RequestedOperation != DataPackageOperation.Move
+        && (v.Contains(StandardDataFormats.Text) || v.Contains(StandardDataFormats.Html) || v.Contains(StandardDataFormats.WebLink));
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         var v = e.DataView;
-        if (!Interactive || !(v.Contains(StandardDataFormats.StorageItems) || (v.Contains(StandardDataFormats.Bitmap) && !v.Contains(StandardDataFormats.Html)))) return;
+        if (!Interactive) return;
+        var media = HasDropMedia(v);
+        if (!media && !HasDropText(v)) return;
         e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "Add to page";
+        if (media) e.DragUIOverride.Caption = "Add to page";
         e.DragUIOverride.IsGlyphVisible = true;
         e.Handled = true;
     }
@@ -151,21 +163,41 @@ internal sealed partial class BoxTextView
     {
         if (!Interactive) return;
         var def = e.GetDeferral();
-        List<PickedFile> files;
+        List<PickedFile> files = new();
+        (string Html, string Text)? dropped = null;
         try
         {
-            files = await MediaPicker.FromDataView(e.DataView, bitmapOnly: true);
-            e.Handled = files.Count > 0;
-            // the caret goes where it was dropped
-            if (files.Count > 0 && _r is not null)
+            var v = e.DataView;
+            if (HasDropMedia(v)) files = await MediaPicker.FromDataView(v, bitmapOnly: true);
+            else if (HasDropText(v))
             {
+                var html = v.Contains(StandardDataFormats.Html) ? CfHtml.Fragment(await v.GetHtmlFormatAsync()) : "";
+                var text = v.Contains(StandardDataFormats.Text) ? await v.GetTextAsync() : "";
+                var uri = v.Contains(StandardDataFormats.WebLink) ? (await v.GetWebLinkAsync())?.AbsoluteUri : null;
+                dropped = PasteRules.DroppedText(html, text, uri);
+            }
+            e.Handled = files.Count > 0 || dropped is not null;
+            // the caret goes where it was dropped (the box takes the keyboard for a text drop, as a paste there would)
+            if (e.Handled && Interactive && _r is not null)
+            {
+                if (dropped is not null && !_focused) Focus(FocusState.Pointer);
                 var off = HitOffset(e.GetPosition(_root));
                 _session.SetViewSelection((uint)off, (uint)off);
                 Render();
             }
         }
-        catch (Exception ex) { Log("drop", ex); files = new(); }
+        catch (Exception ex) { Log("drop", ex); files = new(); dropped = null; }
         finally { def.Complete(); }
+        if (dropped is { } d && Interactive)
+        {
+            try
+            {
+                if (_composing || _r?.View.Marked is not null) { _session.FinishComposition(); _composing = false; _ime.Clear(); }
+                _session.Paste(d.Html, d.Text);
+                Render();
+            }
+            catch (Exception ex) { Log("drop text", ex); }
+        }
         if (files.Count > 0) await AddFilesAsync(files);
     }
 
@@ -223,7 +255,7 @@ internal sealed partial class BoxTextView
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The state of the box's pictures and cards for the UI tests' readout: <c>images=loaded,loading;files=a.pdf|b.zip;node=image</c>.</summary>
+    /// <summary>The state of the box's pictures and cards for the UI tests' readout: <c>alts=A cat;images=loaded,loading;files=a.pdf|b.zip;node=image</c>.</summary>
     internal string MediaState()
     {
         if (_r is not { } r) return "images=;files=;node=none";
@@ -251,7 +283,39 @@ internal sealed partial class BoxTextView
             }
             catch { }
         }
-        return $"images={string.Join(",", images)};files={string.Join("|", files)};sizes={string.Join(",", sizes)};corner={corner};node={node};upload={_uploading}";
+        var alts = new List<string>();
+        foreach (var l in r.View.Lines)
+            if (l.Kind == "image")
+                try { using var j = JsonDocument.Parse(string.IsNullOrEmpty(l.AttrsJson) ? "{}" : l.AttrsJson); alts.Add((Str(j.RootElement, "alt") ?? "").Replace(";", "%3B").Replace(",", "%2C")); }
+                catch (JsonException) { alts.Add(""); }
+        return $"alts={string.Join(",", alts)};images={string.Join(",", images)};files={string.Join("|", files)};sizes={string.Join(",", sizes)};corner={corner};node={node};upload={_uploading}";
+    }
+
+    // ---- alt text (Mac audit 61) ------------------------------------------------------------------------------------------------------
+
+    /// <summary>"Alt text…" in a picture's menu (the web's image bar): its description for screen readers, saved with the editor's setImageAlt on the picture
+    /// (selected again first: the selection may have moved while the dialog was up). An empty description clears it.</summary>
+    private void EditImageAlt(int lineIndex)
+    {
+        if (_r is not { } r || lineIndex < 0 || lineIndex >= r.View.Lines.Length || r.View.Lines[lineIndex].Kind != "image") return;
+        if (Notivelo.Windows.Views.PageView.Current?.Host?.Overlay is not { } overlay) return;
+        var offset = (int)r.View.Lines[lineIndex].Offset;
+        string current = "";
+        try
+        {
+            using var j = JsonDocument.Parse(string.IsNullOrEmpty(r.View.Lines[lineIndex].AttrsJson) ? "{}" : r.View.Lines[lineIndex].AttrsJson);
+            current = Str(j.RootElement, "alt") ?? "";
+        }
+        catch (JsonException) { }
+        Notivelo.Windows.Views.Dialogs.Prompt(overlay, L10n.ImageAltTitle, L10n.ImageAltHint, current, L10n.CommonSave, alt =>
+        {
+            if (_disposed || _r is not { } now) return Task.FromResult<string?>(null);
+            var line = Array.FindIndex(now.View.Lines, l => l.Kind == "image" && (int)l.Offset == offset);
+            if (line < 0) return Task.FromResult<string?>(null);
+            SetSelection(offset, offset + 1);
+            RunCommand("setImageAlt", JsonSerializer.Serialize(new { alt }));
+            return Task.FromResult<string?>(null);
+        }, allowEmpty: true, placeholder: L10n.ImageAltPlaceholder);
     }
 
     // ---- open and save ---------------------------------------------------------------------------------------------------------------
@@ -330,11 +394,24 @@ internal sealed partial class BoxTextView
 
     private void UpdateCursor(Point p)
     {
-        var want = HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast : InputSystemCursorShape.IBeam;
+        // selection mode: the whole task line is a pick target, so the pointer is the hand, never the I-beam (the task circle is a
+        // button with its own hand, TaskRow)
+        // a box that can't be edited only opens links: the hand over one, else the I-beam
+        var want = !Interactive ? (LinkUnder(p) is not null ? InputSystemCursorShape.Hand : InputSystemCursorShape.IBeam)
+            : Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && TaskLineAtPoint(p) ? InputSystemCursorShape.Hand
+            : HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast
+            // controls on the page, not text: a task line (its circle, chips and buttons; the title opens the task), a checklist box, a toggle's arrow,
+            // a picture or file card, a code block's copy and language buttons get the arrow (the box's I-beam would show through the row's buttons)
+            : OverControl(p) ? InputSystemCursorShape.Arrow
+            // a link opens on a click, so the pointing hand over it (Devon: links showed the I-beam)
+            : LinkUnder(p) is not null ? InputSystemCursorShape.Hand : InputSystemCursorShape.IBeam;
         if (want == _cursorShape) return;
         _cursorShape = want;
         try { ProtectedCursor = InputSystemCursor.Create(want); } catch { }
     }
+
+    private bool OverControl(Point p) =>
+        TaskLineAtPoint(p) || CheckboxAt(p) >= 0 || ToggleArrowAt(p) >= 0 || MediaAt(p) is not null || CodeCopyAt(p) is not null || CodeLanguageAt(p) is not null;
 
     private bool BeginResize(Point p, PointerRoutedEventArgs e)
     {

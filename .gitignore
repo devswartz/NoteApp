@@ -9,3 +9,8 @@ playwright-report
 
 # Rust (crates/)
 /target
+
+# Third-party notices, generated at build time (scripts/notices.mjs)
+apps/apple/Resources/third-party-notices.json
+apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+apps/android-native/app/src/main/assets/third-party-notices.json

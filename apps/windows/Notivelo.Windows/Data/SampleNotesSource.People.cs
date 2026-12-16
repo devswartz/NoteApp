@@ -15,6 +15,9 @@ public sealed partial class SampleNotesSource
 
     public Task<PageToolResult<PeopleInfo>> LoadPeople() => PDone(new PeopleInfo(_people.ToList(), _pending.ToList()));
 
+    /// <summary>Our own server's rules for the sample's role (a team workspace: invites, every role for an owner, leaving offered).</summary>
+    public Task<PageToolResult<MembershipPolicyInfo>> LoadMembershipPolicy() => PDone(PeopleRules.LocalPolicy(WorkspaceRole));
+
     public Task<PageToolResult<InviteOutcome>> InviteToWorkspace(string email, string role)
     {
         email = email.Trim();

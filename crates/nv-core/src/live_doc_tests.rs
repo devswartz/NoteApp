@@ -272,3 +272,49 @@ fn a_hook_holding_its_lock_and_local_edits_under_the_same_lock_do_not_deadlock()
     });
     live.close();
 }
+
+#[test]
+fn a_printout_is_inserted_moved_and_undone_as_one_step_each() {
+    let server = TestServer::start(&["acc"]);
+    let dir = TempDir::new("printout");
+    let (_core, live, ev) = open(&server, &dir);
+    wait_for("sync", || ev.synced());
+    let file = "/uploads/0123456789abcdef0123456789abcdef.pdf".to_string();
+    let sheet = |c: char| crate::printouts::PrintoutSheet {
+        src: format!("/uploads/{}.png", c.to_string().repeat(32)),
+        pw: 612.0,
+        ph: 792.0,
+    };
+    assert!(live
+        .insert_printout(file.clone(), "f.pdf".into(), vec![sheet('a')], 0.0)
+        .is_ok());
+    let bad = live.insert_printout(
+        "https://x/y.pdf".into(),
+        "f.pdf".into(),
+        vec![sheet('a')],
+        0.0,
+    );
+    assert!(matches!(bad, Err(crate::BoxError::Invalid { .. })));
+    let first = live.printouts();
+    assert_eq!(first.len(), 1);
+    // The server's page has text ("Hello" in box:main), so a second insert goes under the first.
+    let done = live
+        .insert_printout(file, "g.pdf".into(), vec![sheet('b'), sheet('c')], 100.0)
+        .unwrap();
+    assert!(!done.replaced_blank);
+    assert_eq!(done.top, (first[0].y + first[0].h + 24.0).round());
+    assert_eq!(live.printouts().len(), 3);
+    assert!(live.move_printout(done.set.clone(), 10.0, 0.0));
+    assert!(live
+        .printouts()
+        .iter()
+        .filter(|p| p.set == done.set)
+        .all(|p| p.x == 10.0));
+    assert!(live.undo().unwrap());
+    assert!(live.printouts().iter().all(|p| p.x == 0.0));
+    assert!(live.undo().unwrap());
+    assert_eq!(live.printouts().len(), 1);
+    assert!(live.remove_printout(first[0].set.clone()));
+    assert!(live.printouts().is_empty());
+    live.close();
+}

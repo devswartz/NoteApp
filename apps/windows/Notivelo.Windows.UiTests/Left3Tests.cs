@@ -45,8 +45,8 @@ public class Left3Tests
 
     private static void OpenWorkspaceSettings(AppHost h, string menuId = "menu-workspace-settings")
     {
-        Press(h, "rail-workspace");
-        Press(h, menuId);
+        if (menuId == "menu-activity") UnifiedNav.Activity(h);
+        else UnifiedNav.WorkspaceTab(h, "general");
     }
 
     // ---- tables ----
@@ -102,19 +102,18 @@ public class Left3Tests
     [Fact]
     public void A_new_workspace_is_made_from_the_workspace_menu() => AppHost.Run(nameof(A_new_workspace_is_made_from_the_workspace_menu), h =>
     {
-        Press(h, "rail-workspace");
-        Press(h, "menu-new-workspace");
+        UnifiedNav.WorkspacesList(h);
+        Press(h, "ws-new");
         Retry(() => Find(h, "prompt-input").AsTextBox().Text = "Youth group");
         Press(h, "prompt-ok");
-        OpenWorkspaceSettings(h);
+        UnifiedNav.WorkspaceTab(h, "general", "youth-group");
         AppHost.Wait(() => Find(h, "ws-name").AsTextBox().Text == "Youth group" ? "x" : null, "the new workspace open");
     });
 
     [Fact]
     public void A_team_is_created_and_renamed() => AppHost.Run(nameof(A_team_is_created_and_renamed), h =>
     {
-        OpenWorkspaceSettings(h);
-        Press(h, "settings-section-ws-teams");
+        UnifiedNav.WorkspaceTab(h, "teams");
         Find(h, "team-row-staff");
         Press(h, "team-new");
         Retry(() => Find(h, "prompt-input").AsTextBox().Text = "Choir");
@@ -130,8 +129,7 @@ public class Left3Tests
     [Fact]
     public void A_team_takes_a_member_from_its_Members_menu() => AppHost.Run(nameof(A_team_takes_a_member_from_its_Members_menu), h =>
     {
-        OpenWorkspaceSettings(h);
-        Press(h, "settings-section-ws-teams");
+        UnifiedNav.WorkspaceTab(h, "teams");
         Find(h, "team-row-design");
         Press(h, "team-members-design");
         Press(h, "team-member-design-priya-nair");
@@ -141,8 +139,7 @@ public class Left3Tests
     [Fact]
     public void A_tag_is_renamed_in_Settings() => AppHost.Run(nameof(A_tag_is_renamed_in_Settings), h =>
     {
-        OpenWorkspaceSettings(h);
-        Press(h, "settings-section-ws-tags");
+        UnifiedNav.WorkspaceTab(h, "tags");
         Find(h, "tag-row-launch");
         Press(h, "tag-rename-launch");
         Retry(() => Find(h, "prompt-input").AsTextBox().Text = "release");
@@ -154,8 +151,7 @@ public class Left3Tests
     [Fact]
     public void A_tag_changes_colour_and_is_deleted() => AppHost.Run(nameof(A_tag_changes_colour_and_is_deleted), h =>
     {
-        OpenWorkspaceSettings(h);
-        Press(h, "settings-section-ws-tags");
+        UnifiedNav.WorkspaceTab(h, "tags");
         Press(h, "tag-color-docs");
         Press(h, "tag-color-docs-22c55e");
         AppHost.Wait(() => (Find(h, "tag-row-docs").Properties.Name.ValueOrDefault ?? "").Contains("#22c55e") ? "x" : null, "the new colour");

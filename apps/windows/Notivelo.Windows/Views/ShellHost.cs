@@ -29,6 +29,10 @@ internal sealed class ShellHost
     public event Action? FavouritesChanged;
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
+    /// <summary>Catch up: the bell's second tab and the follow levels (never part of the bell's badge or the taskbar badge).</summary>
+    public CatchUpState CatchUp { get; }
+    /// <summary>Open the bell's panel on a tab (the return toast; Follow ▸ "Catch up on this notebook" passes the notebook as the scope).</summary>
+    public Action<BellTabKind, string?> OpenBell { get; set; } = (_, _) => { };
 
     /// <summary>The pages pinned in the workspace on screen, in order (kept on this device).</summary>
     public List<string> Favourites() => AppSettings.Favourites(Source.CurrentWorkspaceId ?? "");
@@ -44,6 +48,7 @@ internal sealed class ShellHost
         Source = source; Overlay = overlay;
         Tree = new TreeActions(this);
         Inbox = new InboxState(source);
+        CatchUp = new CatchUpState(source);
     }
 
     /// <summary>A short notice; with <paramref name="undo"/> it has an Undo button (the web's and Apple's toast with Undo) and stays a little longer.</summary>
@@ -53,8 +58,20 @@ internal sealed class ShellHost
         Overlay.Toast(text, error ? B("Danger") : B("Text"), B("BgElevated"), B("Border"), undo, B("Accent"));
     }
 
+    /// <summary>A notice with an action button other than Undo (the missed-mention notice's Open); with <paramref name="second"/> a second, quieter one (the return toast's "Don't show again").</summary>
+    public void Toast(string text, string actionLabel, Action action, (string Label, Action Run)? second = null)
+    {
+        Microsoft.UI.Xaml.Media.Brush B(string k) => ThemeBrushes.Get(k, Overlay);
+        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel, second, B("TextMuted"));
+    }
+
+    /// <summary>The bell's inbox was opened (the missed-mention notice's marker moves to now).</summary>
+    public Action InboxOpened { get; set; } = () => { };
+
     /// <summary>Open a saved task view: All tasks with its filters, sort and group.</summary>
     public Action<SavedView> OpenSavedView { get; set; } = _ => { };
+    /// <summary>The note's Task menu "Open in Tasks": All tasks filtered to this page (a removable Page filter).</summary>
+    public Action<string> OpenTasksForPage { get; set; } = _ => { };
     /// <summary>"New view": All tasks from a clean slate, to build the filters and save them.</summary>
     public Action NewTasksView { get; set; } = () => { };
     /// <summary>"Save view": name the filters of All tasks as a view.</summary>
@@ -87,27 +104,95 @@ internal sealed partial class TreeActions
 
     public void NotebookMenu(FrameworkElement anchor, Notebook nb)
     {
-        var items = new List<MenuEntry>
+        // unified workspaces: Share, Rename, colour and Delete need Manage on the notebook; View hides the editing entries
+        var manage = nb.Role == GrantLevel.Manage;
+        var items = new List<MenuEntry>();
+        if (nb.Role != GrantLevel.View) items.Add(new("New section", "folder-plus", () => NewSection(nb.Id, null)));
+        if (manage)
         {
-            new("New section", "folder-plus", () => NewSection(nb.Id, null)),
-            new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)),
-            new("Share with people…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"),
-            new(nb.IsPrivate ? "Share with workspace" : "Make private", "lock", () => SetPrivate(nb.Id, !nb.IsPrivate), Id: "menu-notebook-visibility"),
-        };
+            items.Add(new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)));
+            items.Add(new("Share…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"));
+        }
+        // Catch up: Follow ▸ only for a notebook you share with someone (the follow list has it); a notebook only you see, or a server without Catch up, keeps today's menu
+        if (CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) is not null)
+            items.Add(new("Follow", "bell", () => FollowMenu(anchor, nb), Hint: "›", Id: "menu-notebook-follow"));
+        if (_h.CatchUp.Follow is { Supported: true }) _ = _h.CatchUp.LoadFollow();   // fresh for the next time (a notebook shared since)
         items.Add(new("Print…", "printer", () => PrintNotebook(nb), Id: "menu-notebook-print"));
         AddMoveSteps(items, TreeKind.Notebook, nb.Id);
-        items.Add(MenuEntry.Colours(nb.ColorHex, c => Recolour(TreeKind.Notebook, nb.Id, c)));
-        items.Add(MenuEntry.Sep());
-        items.Add(new("Delete notebook", "trash", () => DeleteDialog(TreeKind.Notebook, nb.Id, nb.Name), Danger: true));
+        if (manage)
+        {
+            items.Add(MenuEntry.Colours(nb.ColorHex, c => Recolour(TreeKind.Notebook, nb.Id, c)));
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete notebook", "trash", () => DeleteDialog(TreeKind.Notebook, nb.Id, nb.Name), Danger: true));
+        }
         PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-notebook");
+    }
+
+    /// <summary>The notebook menu's Follow ▸ view (the web's FollowMenuItems): back to the menu, three radio items with a line under each
+    /// (All activity, Catch-up only, Muted), then "Catch up on this notebook" (the bell's panel on Catch up, filtered to it) while Catch up is on.</summary>
+    public void FollowMenu(FrameworkElement anchor, Notebook nb)
+    {
+        var current = CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) ?? FollowLevelKind.CatchUp;
+        var items = new List<MenuEntry>
+        {
+            new("Follow", "chevron-left", () => NotebookMenu(anchor, nb), Id: "menu-follow-back"),
+            MenuEntry.Sep(),
+        };
+        foreach (var (level, label, note) in CatchUpRules.Levels)
+        {
+            var lv = level;
+            items.Add(MenuEntry.Block((b, close) => FollowRow(b, close, label, note, lv == current, "menu-follow-" + lv.ToString().ToLowerInvariant(), () => SetLevel(nb.Id, lv)), 50));
+        }
+        if (_h.CatchUp.Shown)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Catch up on this notebook", "check-check", () => _h.OpenBell(BellTabKind.CatchUp, nb.Id), Id: "menu-follow-catch-up"));
+        }
+        PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-follow", width: 380);
+    }
+
+    private async void SetLevel(string id, FollowLevelKind level)
+    {
+        if (await _h.CatchUp.SetLevel(id, level) is { } err) _h.Toast(err, true);
+    }
+
+    /// <summary>A radio row of the Follow view: a check in the icon column when it is the level, the label, and its line in muted text under it.</summary>
+    private static UIElement FollowRow(Func<string, Microsoft.UI.Xaml.Media.Brush> b, Action close, string label, string note, bool on, string id, Action pick)
+    {
+        var g = new Microsoft.UI.Xaml.Controls.Grid { ColumnSpacing = 10 };
+        g.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition { Width = new GridLength(18) });
+        g.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (on) g.Children.Add(new Icon("check", 15, b("Accent")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) });
+        var col = new Microsoft.UI.Xaml.Controls.StackPanel { Spacing = 1 };
+        col.Children.Add(Ui.Text(label, 14, b("Text")));
+        col.Children.Add(Ui.Text(note, 12, b("TextMuted")));
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(col, 1);
+        g.Children.Add(col);
+        var btn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = 50, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Content = g,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, id);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, label + (on ? " (selected)" : ""));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, note);
+        btn.Click += (_, _) => { close(); if (!on) pick(); };
+        return btn;
     }
 
     public void SectionMenu(FrameworkElement? anchor, Notebook? nb, Section s, global::Windows.Foundation.Point? at = null)
     {
+        if (!CanEditNotebook(nb?.Id ?? NotebookOf(s.Id)))
+        {
+            // a viewer: nothing that changes the section (the web shows them no section menu); printing stays
+            PopupMenu.Show(O, new List<MenuEntry> { new("Print…", "printer", () => PrintSection(s), Id: "menu-section-print") }, anchor, endAlign: false, at: at, id: "menu-section");
+            return;
+        }
         var items = new List<MenuEntry>
         {
             new("New page", "file-plus", () => NewPage(s.Id)),
             new("New page from template…", "layout-template", () => TemplatePicker.Show(_h, s.Id, s.Name), Id: "menu-new-from-template"),
+            new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, s.Id), Id: "menu-import-pdf"),
             new("Default template…", "file-cog", () => TemplateManager.Default(_h, s.Id, s.Name), Id: "menu-default-template"),
             new("Manage templates…", "layout-template", () => TemplateManager.Manage(_h, s.Id, s.Name), Id: "menu-manage-templates"),
             new("New subsection", "folder-plus", () => NewSection(nb?.Id ?? NotebookOf(s.Id) ?? "", s.Id)),
@@ -125,6 +210,7 @@ internal sealed partial class TreeActions
 
     public void PageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at = null, bool current = false)
     {
+        if (current) { OpenPageMenu(anchor, p, at); return; }
         var favs = _h.Favourites();
         var isFav = favs.Contains(p.Id);
         var items = new List<MenuEntry>
@@ -137,14 +223,19 @@ internal sealed partial class TreeActions
             if (pos > 0) items.Add(new("Move up in favourites", "arrow-up", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, -1)), Id: "menu-favourite-up"));
             if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
         }
-        items.AddRange(new MenuEntry[]
+        // a viewer keeps the favourites, the history, printing and export; nothing that changes the page or where it is (the web's notesRows canEdit)
+        var edit = CanEditPage(p.Id);
+        if (edit)
         {
-            new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
-            new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
-        });
-        if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
-        items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
-        AddMoveSteps(items, TreeKind.Page, p.Id);
+            items.AddRange(new MenuEntry[]
+            {
+                new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
+                new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
+            });
+            if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
+            items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
+            AddMoveSteps(items, TreeKind.Page, p.Id);
+        }
         items.Add(MenuEntry.Sep());
         if (!p.Locked) items.Add(new("Share…", "user-plus", () => PageDialogs.Share(_h, p.Id, p.Title == "Untitled" ? "" : p.Title), Id: "menu-share"));
         items.Add(new("Version history", "rotate-ccw", () => PageDialogs.VersionHistory(_h, p.Id), Id: "menu-version-history"));
@@ -156,12 +247,67 @@ internal sealed partial class TreeActions
         if (current && !p.Locked && S.CanEditBoxes(p.Id)) items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
         if (p.Locked)
         {
-            items.Add(new("Remove lock", "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
-            if (S.LockState.Unlocked) items.Add(new("Lock pages now", "lock", async () => { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }, Id: "menu-lock-now"));
+            if (S.LockState.Unlocked) items.Add(new(L10n.PageMenuLockNow, "lock", LockNow, Id: "menu-lock-now"));
+            if (edit) items.Add(new(L10n.PageMenuRemoveLock, "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
         }
-        else items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
+        else if (edit) items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
+        if (edit)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        }
+        PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
+    }
+
+    private async void LockNow() { var e = await S.LockNow(); _h.Toast(e ?? "Locked pages are locked", e is not null); }
+
+    /// <summary>The open page's "…" menu, item for item the web's PageMenuItems (src/pages/PageView.tsx) as on the Mac: Share…; Lock page, or Lock now and Remove lock…
+    /// on a locked page; Duplicate and Save as template…; Version history; the exports, Print, "Print page colour" (kept on this device) and the imports (editors
+    /// only); then Move to… and Copy to… (the Move dialog, not the whole tree inside the menu) and Delete page. Change icon and Use a template… stay on Windows.</summary>
+    private void OpenPageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at)
+    {
+        var manage = CanEditPage(p.Id);                 // the web's canManage: may move, copy, duplicate and delete it
+        var edit = manage && S.CanEditBoxes(p.Id);      // canEdit: may change what is on it
+        var title = p.Title == "Untitled" ? "" : p.Title;
+        var items = new List<MenuEntry>();
+        if (!p.Locked)
+        {
+            items.Add(new("Share…", "user-plus", () => PageDialogs.Share(_h, p.Id, title), Id: "menu-share"));
+            items.Add(MenuEntry.Sep());
+        }
+        if (p.Locked)
+        {
+            items.Add(new(L10n.PageMenuLockNow, "lock", LockNow, Id: "menu-lock-now"));
+            items.Add(new(L10n.PageMenuRemoveLock, "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));
+        }
+        else if (edit) items.Add(new("Lock page", "lock", () => PageDialogs.Lock(_h, LockMode.LockPage, p.Id, p.Title), Id: "menu-lock-page"));
+        if (manage && !p.Locked)
+        {
+            items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
+            items.Add(new("Save as template…", "layout-template", () => TemplatePicker.Save(_h, p.Id, title), Id: "menu-save-template"));
+        }
+        items.Add(new("Version history", "rotate-ccw", () => PageDialogs.VersionHistory(_h, p.Id), Id: "menu-version-history"));
         items.Add(MenuEntry.Sep());
-        items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        items.Add(new("Export as Markdown", "file-down", () => PageDialogs.ExportMarkdown(_h, p.Id, title), Id: "menu-export-markdown"));
+        items.Add(new("Export as PDF…", "file-down", () => PageView.Current?.ExportPdf(), Id: "menu-export-pdf"));
+        items.Add(new("Print", "printer", () => PageView.Current?.Print(), Hint: "Ctrl+P", Id: "menu-print"));
+        var colour = AppSettings.PrintPageColour;
+        items.Add(new(L10n.PageMenuPrintPageColour, "palette", () => AppSettings.PrintPageColour = !colour, Check: colour, Id: "menu-print-colour"));
+        if (edit)
+        {
+            items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
+            items.Add(new(L10n.PageMenuImportPdf, "file-up", () => PrintoutImport.ImportAsPage(_h, SectionOfPage(p.Id)), Id: "menu-import-pdf"));
+            items.Add(new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"));
+            if (!p.Locked) items.Add(new("Use a template…", "layout-template", () => PageView.Current?.OpenTemplates(), Id: "menu-use-template"));
+        }
+        if (manage)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new(L10n.PageMenuMoveTo, "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title), Id: "menu-move-to"));
+            items.Add(new(L10n.PageMenuCopyTo, "copy", () => MoveDialog(TreeKind.Page, p.Id, p.Title, copy: true), Id: "menu-copy-to"));
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete page", "trash", () => DeleteDialog(TreeKind.Page, p.Id, p.Title), Danger: true));
+        }
         PopupMenu.Show(O, items, anchor, endAlign: true, at: at, id: "menu-page");
     }
 
@@ -287,12 +433,28 @@ internal sealed partial class TreeActions
     }
 
     internal string? SectionNotebook(string sectionId) => NotebookOf(sectionId);
+
+    /// <summary>Whether this person may change what is in the notebook (the web's canEdit): the tree is loaded and the notebook isn't View only for them (a workspace
+    /// viewer's notebooks are View). Viewers aren't offered New page, Rename, Duplicate, Move, Delete or drags (Mac audit 53).</summary>
+    internal bool CanEditNotebook(string? notebookId) =>
+        S.CanEditTree && (S.Notebooks.FirstOrDefault(n => n.Id == notebookId)?.Role ?? GrantLevel.Manage) != GrantLevel.View;
+    internal bool CanEditPage(string pageId) => SectionOfPage(pageId) is { } sec ? CanEditNotebook(NotebookOf(sec)) : S.CanEditTree;
     internal string? ParentOf(string sectionId) => Sections().FirstOrDefault(x => x.S.Id == sectionId).ParentId;
     internal string? SectionOfPage(string pageId) => Sections().FirstOrDefault(x => x.S.Pages.Any(p => p.Id == pageId)).S?.Id;
 
     // ---- actions ----
 
-    public void NewNotebook() => NewNotebookDialog.Show(_h);
+    /// <summary>"New notebook" under a workspace's header (the workspace is the one clicked; null: the one in hand).</summary>
+    public void NewNotebook(string? workspaceId = null) => NewNotebookDialog.Show(_h, workspaceId);
+
+    /// <summary>An owner/admin clicked a notebook they can't open (docs/design/screens/notebook-access-admin.png): it exists, who owns it, never what is in it.</summary>
+    public void OtherNotebookInfo(OtherNotebookInfo nb)
+    {
+        var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == nb.WorkspaceId)?.Name ?? "this workspace";
+        var owner = nb.OwnerName ?? "its owner";
+        Dialogs.Confirm(O, nb.Name, $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.",
+            "OK", false, () => Task.FromResult<string?>(null));
+    }
 
     public void NewSection(string notebookId, string? parentId) =>
         Dialogs.Prompt(O, parentId is null ? "New section" : "New subsection", "Name", "", "Create", name => Run(S.CreateSection(notebookId, parentId, name)));
@@ -330,7 +492,7 @@ internal sealed partial class TreeActions
         if (err is not null) _h.Toast(err, true);
     }
 
-    public void MoveDialog(TreeKind kind, string id, string name)
+    public void MoveDialog(TreeKind kind, string id, string name, bool copy = false)
     {
         var dests = new List<Dialogs.Dest>();
         string? currentSection = Sections().FirstOrDefault(x => kind == TreeKind.Page ? x.S.Pages.Any(p => p.Id == id) : x.S.Id == id).ParentId;
@@ -350,6 +512,10 @@ internal sealed partial class TreeActions
             dests.Add(new Dialogs.Dest(n.Name, 0, kind == TreeKind.Section, n.Id, null, Current: kind == TreeKind.Section && n.Id == currentNotebook && currentSection is null));
             Walk(n.Sections, n.Id, 1, false);
         }
-        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")));
+        // a page can also be copied anywhere, its own section included (the web's Move to / Copy to switch)
+        Func<Dialogs.Dest, Task<string?>>? copyTo = kind == TreeKind.Page
+            ? d => d.SectionId is { } sid ? Run(S.CopyPageTo(id, sid), _ => _h.Toast("Copied")) : Task.FromResult<string?>(null)
+            : null;
+        Dialogs.Pick(O, $"Move “{name}” to…", dests, d => Run(S.Move(kind, id, d.NotebookId, d.SectionId), _ => _h.Toast("Moved")), copyTo, $"Copy “{name}” to…", startCopying: copy);
     }
 }

@@ -55,6 +55,11 @@ impl Editor {
             if chord == "Escape" {
                 return self.dismiss_suggestion();
             }
+            // Any open menu (/, [[, @): Tab never indents and Shift+Tab never outdents. The apps
+            // pick their own menus' rows on Tab as on Enter before the key gets here.
+            if chord == "Tab" || chord == "Shift+Tab" {
+                return true;
+            }
         }
         // Escape drops the picks and turns the selection into a caret (linePicks.clear(pageId, true)).
         if chord == "Escape" && !self.picks().is_empty() {
@@ -64,7 +69,11 @@ impl Editor {
         let handled = match chord.as_str() {
             "Enter" => self.enter(),
             "Shift+Enter" => self.hard_break(),
-            "Backspace" => self.backspace(),
+            "Backspace" => match self.caret_at_task_start() {
+                // At a nested task line's start: one level out, never deleting it.
+                Some(p) if self.task_line_nested(p) => self.nest_task_line(p, false),
+                _ => self.backspace(),
+            },
             "Delete" => self.delete_forward(),
             "Tab" => self.tab(),
             "Shift+Tab" => self.shift_tab(),
@@ -101,18 +110,74 @@ impl Editor {
         if self.go_to_cell(true) {
             return true;
         }
-        if self.indent_into_task() {
+        if let Some(p) = self.caret_at_task_start() {
+            // The caret at a task line's start: the line goes one level in (or stays put).
+            self.nest_task_line(p, true);
+            return true;
+        }
+        if self.nest_selected_task(true) || self.indent_into_task() {
             return true;
         }
         if self.list_item_depth().is_some() {
             self.indent();
             return true;
         }
-        false
+        self.rejoin_list_above()
+    }
+
+    /// The list a plain paragraph could rejoin with Tab: the paragraph at the caret, when the block
+    /// just before it is a list (what is left after Shift+Tab or Enter took the line out of it).
+    /// The path of that list's parent, the paragraph's index and the list's item kind.
+    fn list_above(&self) -> Option<(Vec<usize>, usize, &'static str)> {
+        let (from, _) = self.range();
+        let r = self.resolve(from);
+        if !r.parent(&self.doc).is("paragraph") {
+            return None;
+        }
+        let d = r.depth();
+        if d < 1 || self.cell_at().is_some() {
+            return None;
+        }
+        let parent = r.path_to(d - 1);
+        let i = r.index_at(d - 1);
+        let prev = self.doc.at(&parent).content.get(i.checked_sub(1)?)?;
+        let item = match prev.kind.as_str() {
+            "bulletList" | "orderedList" => "listItem",
+            "taskList" => "taskItem",
+            _ => return None,
+        };
+        Some((parent, i, item))
+    }
+
+    /// Whether Tab would pull the line back into the list above it (`rejoin_list_above`).
+    pub fn can_rejoin_list_above(&self) -> bool {
+        self.list_above().is_some()
+    }
+
+    /// Tab on a paragraph that sits just after a list (it left the list by Shift+Tab, or Enter on
+    /// an empty item): it becomes the list's last top-level item again; Tab again nests it.
+    fn rejoin_list_above(&mut self) -> bool {
+        let Some((parent, i, item)) = self.list_above() else {
+            return false;
+        };
+        let kids = &mut self.doc.at_mut(&parent).content;
+        let para = kids.remove(i);
+        if let Some(list) = kids.get_mut(i - 1) {
+            list.content.push(crate::node::Node::el(item, vec![para]));
+        }
+        self.sel = crate::editor::shift_sel(&self.sel, 1);
+        true
     }
 
     pub fn shift_tab(&mut self) -> bool {
         if self.go_to_cell(false) {
+            return true;
+        }
+        if let Some(p) = self.caret_at_task_start() {
+            self.nest_task_line(p, false);
+            return true;
+        }
+        if self.nest_selected_task(false) {
             return true;
         }
         if self.list_item_depth().is_none() && self.lift_out_of_task() {
@@ -123,5 +188,99 @@ impl Editor {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notation::{parse, serialize};
+    use crate::selection::Selection;
+
+    fn show(ed: &Editor) -> String {
+        serialize(&ed.doc, None, &|_, v| v.clone())
+            .replace('\n', "")
+            .trim_end_matches("<paragraph></paragraph>")
+            .to_string()
+    }
+
+    fn editor(src: &str, caret_in: &str) -> Editor {
+        let (doc, _) = parse(src).unwrap();
+        let mut pos = None;
+        doc.descendants(&mut |n, p| {
+            if pos.is_none() && n.is_text() && n.text.contains(caret_in) {
+                pos = Some(p + n.text.find(caret_in).unwrap());
+            }
+            true
+        });
+        Editor::new(doc, Selection::caret(pos.unwrap()))
+    }
+
+    #[test]
+    fn tab_pulls_a_line_that_left_its_list_back_in() {
+        let mut ed = editor(
+            "<bulletList><listItem><paragraph>one</paragraph></listItem></bulletList><paragraph>two</paragraph>",
+            "two",
+        );
+        assert!(ed.can_indent_at(ed.sel.head().unwrap()));
+        assert!(ed.key("Tab"));
+        assert_eq!(
+            show(&ed),
+            "<bulletList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></bulletList>"
+        );
+        // The caret came along: Tab again nests it, Shift+Tab undoes that.
+        assert!(ed.key("Tab"));
+        assert!(
+            show(&ed).contains("<paragraph>one</paragraph><bulletList><listItem><paragraph>two")
+        );
+        assert!(ed.key("Shift+Tab"));
+        assert!(!show(&ed).contains("<bulletList><listItem><paragraph>two"));
+    }
+
+    #[test]
+    fn shift_tab_then_tab_round_trips_a_top_level_item() {
+        let src = "<orderedList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></orderedList>";
+        let mut ed = editor(src, "two");
+        assert!(ed.key("Shift+Tab"));
+        assert!(ed.can_indent_at(ed.sel.head().unwrap()));
+        assert!(ed.key("Tab"));
+        assert_eq!(show(&ed).matches("<listItem>").count(), 2);
+    }
+
+    #[test]
+    fn tab_leaves_other_lines_alone() {
+        // Not after a list: a heading, a plain paragraph, a blank line between.
+        for src in [
+            "<paragraph>one</paragraph><paragraph>two</paragraph>",
+            "<bulletList><listItem><paragraph>one</paragraph></listItem></bulletList><heading level=\"1\">two</heading>",
+            "<bulletList><listItem><paragraph>one</paragraph></listItem></bulletList><paragraph></paragraph><paragraph>two</paragraph>",
+        ] {
+            let mut ed = editor(src, "two");
+            assert!(!ed.can_indent_at(ed.sel.head().unwrap()), "{src}");
+            assert!(!ed.key("Tab"), "{src}");
+        }
+    }
+
+    #[test]
+    fn with_a_menu_open_tab_picks_and_never_nests_and_shift_tab_does_nothing() {
+        let src = "<bulletList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></bulletList>";
+        for trigger in ["/", "[[", "@"] {
+            let mut ed = editor(src, "two");
+            if let Some(h) = ed.sel.head() {
+                ed.sel = Selection::caret(h + 3);
+            }
+            ed.insert_text(" ");
+            ed.insert_text(trigger);
+            ed.finish();
+            assert!(ed.suggestion().is_some(), "{trigger} opens a menu");
+            let before = show(&ed);
+            assert!(ed.key("Shift+Tab"), "{trigger}");
+            assert_eq!(show(&ed), before, "{trigger}: Shift+Tab does nothing");
+            assert!(ed.key("Tab"), "{trigger}");
+            assert!(
+                !show(&ed).contains("</paragraph><bulletList>"),
+                "{trigger}: Tab never nests"
+            );
+        }
     }
 }

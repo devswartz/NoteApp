@@ -10,6 +10,9 @@ import Foundation
 //
 // It is inactive in the App Store and TestFlight builds (they have a store receipt and update through the store; `StoreVersion`
 // shows a banner there), in preview/look runs, and in a build that is not signed by a team (a development build).
+// App Store release builds (apple-release.yml compiles with APP_STORE) leave this file out entirely: App Review guideline 2.4.5
+// does not allow an own update mechanism in a Mac App Store app, even an inactive one.
+#if !APP_STORE
 
 // MARK: Blake2b
 
@@ -172,7 +175,7 @@ enum UpdateProcess {
 @MainActor
 final class SelfUpdater {
     static let shared = SelfUpdater()
-    static let feed = URL(string: "https://github.com/devswartz/NoteApp/releases/latest/download/latest.json")!
+    static let feed = URL(string: "https://downloads.notiveloapp.com/latest/latest.json")!
     /// The feed's platform key for this Mac (the universal bundle is listed under both).
     #if arch(arm64)
     private static let platform = "darwin-aarch64"
@@ -253,8 +256,8 @@ final class SelfUpdater {
         let feed = try JSONDecoder().decode(Feed.self, from: data)
         guard feed.version.allSatisfy({ $0.isNumber || $0 == "." }), StoreVersion.isNewer(feed.version, than: Self.currentVersion),
               let entry = feed.platforms[Self.platform] else { return nil }
-        // The archive comes from the release downloads of GitHub (https), nowhere else.
-        guard let url = URL(string: entry.url), url.scheme == "https", url.host == "github.com" else {
+        // The archive comes from our download host (https://downloads.notiveloapp.com/releases/<tag>/, docs/DOWNLOADS.md), nowhere else; its signature is checked against the compiled key as before.
+        guard let url = URL(string: entry.url), url.scheme == "https", url.host == "downloads.notiveloapp.com" else {
             throw Failure(message: "the update address isn’t trusted")
         }
         return Offer(version: feed.version, url: url, signature: entry.signature)
@@ -355,3 +358,4 @@ final class SelfUpdater {
         alert.runModal()
     }
 }
+#endif

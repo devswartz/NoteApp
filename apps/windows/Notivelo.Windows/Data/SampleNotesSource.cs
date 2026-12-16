@@ -6,7 +6,9 @@ public sealed partial class SampleNotesSource : INotesSource
     public event EventHandler? Changed;
 
     public Workspace Workspace { get; private set; } = new("Workspace", "D", "DU", "Demo User", "demo@example.com");
-    public IReadOnlyList<WorkspaceInfo> Workspaces { get; private set; } = new WorkspaceInfo[] { new("sample", "Workspace", "owner") };
+    public IReadOnlyList<WorkspaceInfo> Workspaces { get; private set; } = Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_WORKSPACES") == "2"
+        ? new WorkspaceInfo[] { new("sample", "Workspace", "owner"), new("side", "Side project", "viewer") }
+        : new WorkspaceInfo[] { new("sample", "Workspace", "owner") };
     private string _wsId = "sample";
     public string? CurrentWorkspaceId => _wsId;
     public void SelectWorkspace(string id) { if (Workspaces.Any(w => w.Id == id)) { _wsId = id; var w = Workspaces.First(x => x.Id == id); Workspace = Workspace with { Name = w.Name, Initial = w.Name[..1].ToUpperInvariant() }; Changed?.Invoke(this, EventArgs.Empty); } }
@@ -21,7 +23,7 @@ public sealed partial class SampleNotesSource : INotesSource
 
     public IReadOnlyList<Notebook> Notebooks { get; private set; }
 
-    public string? InitialPageId => Offline ? "uitest" : Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_PAGE") is { Length: > 0 } p && _pages.ContainsKey(p) ? p : "canvas";
+    public string? InitialPageId => Bdd ? Notebooks.FirstOrDefault()?.Sections.FirstOrDefault()?.Pages.FirstOrDefault()?.Id : Offline ? "uitest" : Environment.GetEnvironmentVariable("NOTIVELO_SAMPLE_PAGE") is { Length: > 0 } p && _pages.ContainsKey(p) ? p : "canvas";
 
     private readonly Dictionary<string, NotePage> _pages = new();
     private readonly Dictionary<TaskViewKind, IReadOnlyList<TaskGroup>> _groups;
@@ -35,6 +37,7 @@ public sealed partial class SampleNotesSource : INotesSource
     public Notivelo.Native.EditorSession? OpenOfflineBox(string pageId, string field, Notivelo.Native.TaskCallbacks tasks)
     {
         if (!Offline) return null;
+        if (Bdd) return OpenBddBox(pageId, field, tasks);
         // [0, 0] is the empty Yjs update; the "default" field needs no box record in the document
         var s = Notivelo.Native.EditorSession.Open(new byte[] { 0, 0 }, "default", tasks);
         if (field == "box:b") s.InsertText("Second box");
@@ -44,6 +47,7 @@ public sealed partial class SampleNotesSource : INotesSource
 
     private void Log(string line)
     {
+        if (_forcedOffline && !line.StartsWith("sync", StringComparison.Ordinal)) _queued++;   // offline: every change waits in the (pretend) queue
         try { if (Environment.GetEnvironmentVariable("NOTIVELO_OFFLINE_LOG") is { Length: > 0 } f) File.AppendAllText(f, line + Environment.NewLine); } catch { }
     }
 
@@ -72,6 +76,19 @@ public sealed partial class SampleNotesSource : INotesSource
                 new(20, 381, 240, false, new BoxBlock[] { new(BlockKind.Paragraph, "Box a") }),
                 new(500, 330, 260, false, new BoxBlock[] { new(BlockKind.Heading2, "Right lower"), new(BlockKind.Paragraph, "Box c") }),
             }, 1, 0);
+
+        // Narrow-window look shot (LookShots.NarrowWindow, NOTIVELO_SAMPLE_PAGE=narrow): a column of wide boxes as the AI connector makes them, each placed just under
+        // the one above at a wide window; a narrow window with Full width on wraps them taller and pushes the lower ones down (NarrowRules). Not in the page tree.
+        static BoxBlock P(string t) => new(BlockKind.Paragraph, t);
+        static BoxBlock N(string t, string m) => new(BlockKind.ListItem, t, Marker: m);
+        _pages["narrow"] = new NotePage("narrow", "Workspace Discussion", "Edited 5m ago by you", "Look reference", "#ec4899", new[] { "Corpus" },
+            PageColour.None, RuleLines.None, new CanvasBox[]
+            {
+                new(0, 0, 686, true, new[] { P("Just brainstorming a bit here, let me lay out how a shared workspace could work for a team that keeps notes together. Everything in a workspace is visible to its members, so it should never hold personal or unrelated information.") }),
+                new(0, 110, 686, true, new[] { new BoxBlock(BlockKind.Heading2, "QUESTIONS"), N("Who can see a page in a shared workspace, and can a notebook be kept private?", "1."), N("What happens to tasks assigned to someone who leaves?", "2."), N("Can a guest comment without editing?", "3.") }),
+                new(0, 270, 686, true, new[] { new BoxBlock(BlockKind.ListItem, "Members see every shared notebook; private ones stay private.", Marker: "•"), new BoxBlock(BlockKind.ListItem, "Their tasks stay, unassigned, for an admin to hand on.", Marker: "•") }),
+                new(0, 350, 686, true, new[] { new BoxBlock(BlockKind.Heading2, "ANSWERS"), P("Viewers can comment; only editors change the text.") }),
+            }, 0, 0);
 
         if (offline)
             _pages["uitest"] = new NotePage("uitest", "UI test", "Edited just now", "Look reference", "#ec4899", new[] { "Corpus" },
@@ -148,7 +165,7 @@ public sealed partial class SampleNotesSource : INotesSource
         if (i >= 0) l[i] = f(l[i]);
     }
 
-    public bool CanEditBoxes(string pageId) => Offline && pageId == "uitest";
+    public bool CanEditBoxes(string pageId) => Offline && (pageId == "uitest" || (Bdd && _pages.ContainsKey(pageId)));
 
     public string? CreateBox(string pageId, double x, double y, double w, double z)
     {
@@ -214,9 +231,12 @@ public sealed partial class SampleNotesSource : INotesSource
         _made[id] = Task(id, title, 0, null, DueTone.None, pageId is null ? null : PageTitleOf(pageId), null, done);
         if (pageId is not null) OnPage(pageId).Add(id);
         Log($"create {id} {title}");
+        // BDD mode behaves as the core source does: the new task is announced, so the line made by Task/Make task draws it (not "deleted")
+        if (Bdd) { _tasksVersion++; Raise(); }
     }
     public void DeleteTask(string id)
     {
+        TrashTask(id);
         var gone = RemoveTask(id);
         if (Offline) Log($"delete {id}");
         if (gone) { _tasksVersion++; Raise(); }
@@ -227,7 +247,7 @@ public sealed partial class SampleNotesSource : INotesSource
     public IReadOnlyList<(string Id, string Label, string Detail, string? ColorHex)> People(string query) =>
         new (string, string, string, string?)[] { ("u1", "Demo User", "demo@example.com", "#6366f1"), ("u2", "Sam Rivera", "sam@example.com", "#14b8a6"), ("u3", "Priya Nair", "priya@example.com", "#ec4899") }
             .Where(p => query.Length == 0 || p.Item2.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-    public NotePage? GetPage(string pageId) => Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId));
+    public NotePage? GetPage(string pageId) => BddCounts(Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId)));
 
     public TaskCounts GetTaskCounts() => new(3, true, 15, 7);
 
@@ -235,9 +255,9 @@ public sealed partial class SampleNotesSource : INotesSource
 
     public string TasksSubtitle(TaskViewKind view) => view switch
     {
-        TaskViewKind.Today => "Due today and overdue, assigned to you.",
-        TaskViewKind.MyTasks => "Everything assigned to you.",
-        TaskViewKind.Upcoming => "The next seven days.",
+        TaskViewKind.Today => "What to do now: overdue and due today, assigned to you.",
+        TaskViewKind.MyTasks => Workspaces.Count > 1 ? "Everything that’s yours, by workspace and page, dated or not." : "Everything that’s yours, by notebook and page, dated or not.",
+        TaskViewKind.Upcoming => "What’s coming: your tasks due from tomorrow through the next two weeks.",
         TaskViewKind.All => "Every task in this workspace.",
         _ => "Tasks assigned to your teams.",
     };

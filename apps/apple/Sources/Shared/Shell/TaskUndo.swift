@@ -37,8 +37,25 @@ extension SessionModel {
         return out
     }
 
-    /// Delete the tasks and say so with Undo, which makes them again.
+    /// Delete the tasks and say so with Undo. Task-model servers: one delete to Trash (`Core.trashTasks`), and Undo restores
+    /// them from Trash with their lines; older servers: Undo makes them again.
     func deleteWithUndo(_ ids: [String], say: @escaping (String, @escaping () -> Void) -> Void) {
+        if NoteTasks.shared.supported {
+            guard !ids.isEmpty else { return }
+            let n = ids.count
+            dropFromList(ids)
+            call({ try $0.trashTasks(taskIds: ids) }) { result in
+                switch result {
+                case let .success(r):
+                    let undo = r.undo
+                    say("\(n == 1 ? "Task" : "\(n) tasks") moved to Trash") { [weak self] in self?.undoTasks(undo) }
+                case let .failure(e):
+                    self.reportTaskError(e)
+                }
+                self.refreshTasks()
+            }
+            return
+        }
         let copies = taskCopies(ids)
         guard !copies.isEmpty else { return }
         for id in ids { delete(taskId: id) }

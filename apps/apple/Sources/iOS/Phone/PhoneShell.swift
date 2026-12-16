@@ -39,7 +39,8 @@ struct PhoneShell: View {
         return false
     }
 
-    private var isCalendar: Bool { shell.route == .calendar }
+    /// Tasks shown as a calendar: the + adds a task due on the day the calendar is on.
+    private var isCalendar: Bool { isTasks && shell.tv.presentation == .calendar }
 
     /// A page, or a page from the Trash: the top bar has Back instead of the menu.
     private var isPage: Bool {
@@ -52,7 +53,7 @@ struct PhoneShell: View {
     private var showsFab: Bool {
         switch shell.route {
         case .page, .trashedPage, .settings: return false
-        default: return true
+        default: return !shell.searchOpen
         }
     }
 
@@ -115,12 +116,17 @@ struct PhoneShell: View {
 
     private func tabBar(_ p: Palette) -> some View {
         HStack(spacing: 0) {
-            tab("Notes", "book-open", active: !isTasks && !isCalendar && !shell.searchOpen) {
-                shell.route = .notes
-                shell.phoneNotebook = nil
+            tab("Notes", "book-open", active: !isTasks && !shell.searchOpen) {
+                // From another area: back to the notebook, section or page last open. Within Notes: the top of Notes.
+                if isTasks || shell.route == .settings {
+                    shell.showNotes(session)
+                } else {
+                    shell.route = .notes
+                    shell.phoneNotebook = nil
+                }
             }
-            tab("Tasks", "list-checks", active: isTasks && !shell.searchOpen) { if !isTasks { shell.route = .tasks(.today) } }
-            tab("Calendar", "calendar-days", active: isCalendar && !shell.searchOpen) { shell.route = .calendar }
+            tab("Tasks", "list-checks", active: isTasks && !shell.searchOpen) { if !isTasks { shell.showTasks(session) } }
+
             tab("Search", "search", active: shell.searchOpen) { shell.openSearch() }
         }
         .frame(height: 60)
@@ -128,8 +134,29 @@ struct PhoneShell: View {
         .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
     }
 
+    /// The + follows the tab: Notes adds a page (to the open section; on a notebook's list, its first section; otherwise the first
+    /// section of the first notebook), Tasks adds a task (as a calendar: due today). The Search tab has no + (hidden).
+    private var fabAddsPage: Bool { !isTasks }
+
+    private func fabTapped() {
+        guard fabAddsPage else {
+            shell.openQuickAdd(session, due: isCalendar ? SessionModel.todayString : nil)
+            return
+        }
+        guard let tree = session.shownTree else { return }
+        let index = TreeIndex(tree)
+        var target: String?
+        if case let .section(id) = shell.route { target = id }
+        if target == nil, let id = shell.phoneNotebook, let nb = index.notebooks.first(where: { $0.id == id }) {
+            target = index.sections(in: nb).first?.id
+        }
+        if target == nil { target = index.notebooks.lazy.compactMap { index.sections(in: $0).first?.id }.first }
+        guard let target else { shell.say("Add a section first, then a page."); return }
+        shell.newPage(in: target, session)
+    }
+
     private func fab(_ p: Palette) -> some View {
-        Button { shell.openQuickAdd(session) } label: {
+        Button { fabTapped() } label: {
             Icon("plus", 26, .white)
                 .frame(width: 56, height: 56)
                 .background(p.accentSolid.color, in: Circle())
@@ -139,7 +166,7 @@ struct PhoneShell: View {
         .shadowMd(p)
         .padding(.trailing, 16)
         .padding(.bottom, 16)
-        .accessibilityLabel("Add task")
+        .accessibilityLabel(fabAddsPage ? "Add page" : "Add task")
     }
 
     private func tab(_ label: String, _ icon: String, active: Bool, _ action: @escaping () -> Void) -> some View {
@@ -157,7 +184,7 @@ struct PhoneShell: View {
     }
 }
 
-/// The drawer (the sidebar on phones): workspace switcher, the notes panel (or the task views),
+/// The drawer (the sidebar on phones): the notes panel (or the task views),
 /// the user row above a 1 pt border.
 struct PhoneDrawer: View {
     @Environment(Shell.self) private var shell
@@ -166,25 +193,9 @@ struct PhoneDrawer: View {
 
     var body: some View {
         let p = theme.chrome
-        let ws = session.shownWorkspace
         VStack(spacing: 0) {
-            Button { shell.menu = .workspace } label: {
-                HStack(spacing: 8) {
-                    LetterTile(letter: ws?.name ?? "W",
-                               fill: AnyShapeStyle(LinearGradient(colors: [Color(uiColor: UIColor(hex: 0x6366F1)), Color(uiColor: UIColor(hex: 0x8B5CF6))],
-                                                                  startPoint: .topLeading, endPoint: .bottomTrailing)),
-                               size: 24, radius: 7, fontSize: 13)
-                    Text(ws?.name ?? "").font(.web(15, 600)).foregroundStyle(p.text.color).lineLimit(1)
-                    Icon("chevron-down", 14, p.textMuted.color)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 36)
-            }
-            .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-            .background(shell.menu == .workspace ? p.bgPressed.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .anchor("drawer-workspace", shell)
-            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 6)
+            // No workspace switcher (unified workspaces): the notebook list groups every workspace's notebooks.
+            Color.clear.frame(height: 6)
 
             Sidebar()
                 .frame(maxHeight: .infinity)
@@ -262,21 +273,31 @@ private func groupTitle(_ text: String, _ p: Palette) -> some View {
 }
 
 /// A drill row: 44 high, gap 12, hairline under it.
-private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing,
-                                                     _ action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 12) {
-            leading()
-            Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .padding(.leading, 12).padding(.trailing, 6)
-        .frame(minHeight: 44)
-        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
-        .contentShape(Rectangle())
+/// `swipeable`: the row sits in a SwipeRow, so it opens with a tap gesture instead of being a Button (a Button's press lasts the
+/// whole horizontal drag and keeps SwipeRow's pan from starting; SwipeDeleteTests). VoiceOver still sees a button.
+@ViewBuilder
+private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, swipeable: Bool = false, @ViewBuilder leading: () -> Leading,
+                                                     @ViewBuilder trailing: () -> Trailing, _ action: @escaping () -> Void) -> some View {
+    let label = HStack(spacing: 12) {
+        leading()
+        Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
+        Spacer(minLength: 0)
+        trailing()
     }
-    .buttonStyle(.plain)
+    .padding(.leading, 12).padding(.trailing, 6)
+    .frame(minHeight: 44)
+    .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+    .contentShape(Rectangle())
+    if swipeable {
+        label
+            .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
+    } else {
+        Button(action: action) { label }
+            .buttonStyle(.plain)
+    }
 }
 
 /// Notes on a phone: all notebooks, a notebook's sections, or a section's pages, by the shell's state.
@@ -314,7 +335,7 @@ struct PhoneNotes: View {
                         }, trailing: {
                             if nb.visibility == "private" { Icon("lock", 13, p.textMuted.color) }
                             Icon("chevron-right", 17, p.textMuted.color)
-                        }) { shell.phoneNotebook = nb.id }
+                        }) { shell.openNotebook(nb.id, session, phone: true) }
                     }
                 } else if tree != nil {
                     Text("No notebooks yet.").font(.web(15)).foregroundStyle(p.textMuted.color)
@@ -334,7 +355,35 @@ struct PhoneNotes: View {
     }
 }
 
-/// A section on a phone: sub-sections and pages as rows; "No pages in this section yet." when empty.
+/// A page row on a section's phone screen.
+private struct PhonePageRow: View {
+    let page: PageMeta
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
+        // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
+        SwipeRow(
+            right: nil,
+            left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+            disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
+        ) {
+            drillRow(p, page.title.isEmpty ? "Untitled" : page.title, swipeable: true, leading: {
+                if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+            }, trailing: {
+                Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+            }) { shell.open(page: page.id) }
+            .accessibilityIdentifier("page-row:\(page.id)")
+        }
+    }
+}
+
+/// A section on a phone: its subsections as rows that drill into them, then its own pages ("No pages in this section yet."
+/// when it has none). A subsection's pages are on its own screen only, not repeated here (as in the sidebar's tree).
 struct PhoneSectionScreen: View {
     let sectionId: String
     @Environment(SessionModel.self) private var session
@@ -372,12 +421,7 @@ struct PhoneSectionScreen: View {
                 }) { shell.route = .section(s.id) }
             }
             ForEach(pages, id: \.id) { page in
-                drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
-                    if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
-                    else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
-                }, trailing: {
-                    Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                }) { shell.open(page: page.id) }
+                PhonePageRow(page: page)
             }
             if pages.isEmpty {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)

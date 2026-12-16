@@ -25,6 +25,10 @@
 //!   what keeps a locked page's task titles off the disk. `put_tree` and `mark_page_locked`
 //!   redact the already stored tasks of a page that has become locked.
 //! - `clear()` on sign-out drops everything; `set_account` clears too when another user signs in.
+//! - **Local-first sync state** (M7, `feed.rs`): each workspace's change-feed cursor, stored
+//!   together with the rows a feed page changes (`apply_changes`, `resync_workspace`), and tree
+//!   changes made offline (`queue_tree_op`, `tree_ops`, `unqueue_tree_op`, `remap_id`). The sync
+//!   itself is `nv_sync::FeedSync`.
 //!
 //! Records are JSON columns (the `nv-api` types) keyed by id and workspace. The schema has a
 //! version (`SCHEMA_VERSION`) and explicit upgrade steps (`UPGRADES`): a database from an older
@@ -39,17 +43,24 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nv_api::{NewTask, Notebook, PageMeta, Section, Task, TrashedPage, Tree, Workspace};
+use nv_api::{
+    BatchAction, NewTask, Notebook, PageMeta, PlaceTo, Section, Task, TrashedPage, Tree, Workspace,
+};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The schema version this build writes. Add an upgrade step to `UPGRADES` with every bump.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// One step per version: `UPGRADES[n]` takes a database from version `n` to `n + 1`.
-const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] =
-    &[upgrade_to_1, upgrade_to_2, upgrade_to_3];
+const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] = &[
+    upgrade_to_1,
+    upgrade_to_2,
+    upgrade_to_3,
+    upgrade_to_4,
+    upgrade_to_5,
+];
 
 /// Version 1: workspaces, tree nodes, tasks, page documents, and when each list was stored.
 fn upgrade_to_1(tx: &Transaction) -> rusqlite::Result<()> {
@@ -124,6 +135,38 @@ fn upgrade_to_3(tx: &Transaction) -> rusqlite::Result<()> {
     )
 }
 
+/// Version 5 (unified workspaces): what `GET /tree` says about each workspace beyond its tree
+/// (the caller's role on each notebook, "only me", the default workspace, admins' other
+/// notebooks), as a `nv_api::WorkspaceExtras` JSON.
+fn upgrade_to_5(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE ws_extras (
+             workspace_id TEXT PRIMARY KEY,
+             json TEXT NOT NULL
+         );",
+    )
+}
+
+/// Version 4 (M7 local-first): each workspace's change-feed cursor, and tree changes (notebooks,
+/// sections, pages) made offline, waiting to be sent (`op` is a `TreeOp` as JSON).
+fn upgrade_to_4(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE feed (
+             workspace_id TEXT PRIMARY KEY,
+             cursor TEXT NOT NULL,
+             synced_at INTEGER NOT NULL
+         );
+         CREATE TABLE tree_ops (
+             seq INTEGER PRIMARY KEY AUTOINCREMENT,
+             workspace_id TEXT NOT NULL,
+             kind TEXT NOT NULL,
+             node_id TEXT NOT NULL,
+             op TEXT NOT NULL,
+             queued_at INTEGER NOT NULL
+         );",
+    )
+}
+
 /// A task change waiting for the server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -132,8 +175,70 @@ pub enum TaskOp {
     Create { task: Box<NewTask> },
     /// PATCH /tasks/:id with these fields.
     Update { patch: serde_json::Value },
-    /// DELETE /tasks/:id.
+    /// DELETE /tasks/:id (to Trash on servers with task Trash).
     Delete,
+    /// POST /tasks/move (or /tasks/attach for tasks without a line, `attach`): paste after a cut,
+    /// drag, the bulk bar's "Move to page". The queue key is the first id.
+    Move {
+        ids: Vec<String>,
+        to: PlaceTo,
+        #[serde(default)]
+        attach: bool,
+    },
+    /// POST /tasks/detach ("Break free from page").
+    Detach { ids: Vec<String> },
+    /// POST /tasks/duplicate. The copies exist on this device under local ids (`copies`:
+    /// original → local id) until the server answers with its own; then `remap_id` renames them
+    /// in the store and in later queued changes.
+    Duplicate {
+        ids: Vec<String>,
+        #[serde(default)]
+        subtasks: bool,
+        #[serde(default)]
+        to: Option<PlaceTo>,
+        #[serde(default)]
+        copies: Vec<(String, String)>,
+    },
+    /// POST /tasks/batch with `complete`, `reopen`, `set` (`patch`) or `delete`. A queued bulk
+    /// delete has a local Trash id (`trash_ref`) that a queued restore may name; it is remapped
+    /// to the server's Trash id once sent.
+    Batch {
+        ids: Vec<String>,
+        action: BatchAction,
+        #[serde(default)]
+        patch: Option<serde_json::Value>,
+        #[serde(default)]
+        trash_ref: Option<String>,
+    },
+    /// POST /trash/task/:id/restore (Undo of a delete). `tasks` are the rows as they were, put
+    /// back on this device until the server's list has them again.
+    Restore {
+        trash_id: String,
+        #[serde(default = "yes")]
+        place_line: bool,
+        #[serde(default)]
+        tasks: Vec<Task>,
+    },
+    /// PUT /tasks/:id/notes (a task without a line).
+    Notes { notes: Vec<serde_json::Value> },
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl TaskOp {
+    /// Every task id the change is about (the queue key first).
+    pub fn ids(&self) -> Vec<String> {
+        match self {
+            TaskOp::Move { ids, .. }
+            | TaskOp::Detach { ids }
+            | TaskOp::Duplicate { ids, .. }
+            | TaskOp::Batch { ids, .. } => ids.clone(),
+            TaskOp::Restore { tasks, .. } => tasks.iter().map(|t| t.id.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// A queued task change, as `task_ops` lists it.
@@ -291,6 +396,166 @@ fn redact_stored_tasks(tx: &Transaction, workspace_id: Option<&str>) -> Result<(
     Ok(())
 }
 
+fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> {
+    tx.execute("DELETE FROM nodes WHERE workspace_id = ?1", [workspace_id])?;
+    let mut insert = tx.prepare(
+        "INSERT OR REPLACE INTO nodes (kind, id, workspace_id, ord, locked, json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (i, n) in tree.notebooks.iter().enumerate() {
+        insert.execute(params![
+            "notebook",
+            n.id,
+            workspace_id,
+            i as i64,
+            0,
+            to_json(n)?
+        ])?;
+    }
+    for (i, s) in tree.sections.iter().enumerate() {
+        insert.execute(params![
+            "section",
+            s.id,
+            workspace_id,
+            i as i64,
+            0,
+            to_json(s)?
+        ])?;
+    }
+    for (i, p) in tree.pages.iter().enumerate() {
+        insert.execute(params![
+            "page",
+            p.id,
+            workspace_id,
+            i as i64,
+            p.locked as i64,
+            to_json(p)?
+        ])?;
+    }
+    // Pages in the Trash keep their stored documents (the page may be restored; the
+    // rows only say so, `unlocked_page` and the locked-page rules look at `page` rows).
+    for (i, p) in tree.trashed_pages.iter().enumerate() {
+        insert.execute(params![
+            "trashed_page",
+            p.id,
+            workspace_id,
+            i as i64,
+            0,
+            to_json(p)?
+        ])?;
+    }
+    drop(insert);
+    // Documents stored before their page was in a tree now belong to this workspace.
+    tx.execute(
+        "UPDATE page_docs SET workspace_id = ?1 WHERE page_id IN
+                     (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
+        [workspace_id],
+    )?;
+    tx.execute(
+        "DELETE FROM page_docs WHERE page_id IN
+                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
+        [],
+    )?;
+    tx.execute(
+        "DELETE FROM outbox WHERE page_id IN
+                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
+        [],
+    )?;
+    tx.execute(
+        "DELETE FROM task_ops WHERE page_id IN
+                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
+        [],
+    )?;
+    tx.execute(
+        "DELETE FROM page_docs WHERE workspace_id = ?1 AND page_id NOT IN
+                     (SELECT id FROM nodes WHERE workspace_id = ?1
+                        AND ((kind = 'page' AND locked = 0) OR kind = 'trashed_page'))",
+        [workspace_id],
+    )?;
+    // A page that has become locked: its stored tasks hold full titles until now.
+    if tree.pages.iter().any(|p| p.locked) {
+        redact_stored_tasks(tx, Some(workspace_id))?;
+    }
+    mark_stored(tx, "tree", workspace_id)?;
+    Ok(())
+}
+
+fn put_tasks_in(tx: &Transaction, workspace_id: &str, tasks: &[Task]) -> Result<()> {
+    tx.execute("DELETE FROM tasks WHERE workspace_id = ?1", [workspace_id])?;
+    let mut insert = tx.prepare(
+        "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (i, t) in tasks.iter().enumerate() {
+        let json = match redacted_for_store(tx, t)? {
+            Some(r) => to_json(&r)?,
+            None => to_json(t)?,
+        };
+        insert.execute(params![workspace_id, t.id, i as i64, json])?;
+    }
+    drop(insert);
+    mark_stored(tx, "tasks", workspace_id)?;
+    Ok(())
+}
+
+fn put_task_in(tx: &Transaction, task: &Task) -> Result<()> {
+    let ord: i64 = tx
+        .query_row(
+            "SELECT ord FROM tasks WHERE workspace_id = ?1 AND id = ?2",
+            params![task.workspace_id, task.id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .map_or_else(
+            || {
+                tx.query_row(
+                    "SELECT COALESCE(MAX(ord) + 1, 0) FROM tasks WHERE workspace_id = ?1",
+                    [&task.workspace_id],
+                    |r| r.get(0),
+                )
+            },
+            Ok,
+        )?;
+    let json = match redacted_for_store(tx, task)? {
+        Some(r) => to_json(&r)?,
+        None => to_json(task)?,
+    };
+    tx.execute(
+        "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
+        params![task.workspace_id, task.id, ord, json],
+    )?;
+    Ok(())
+}
+
+fn remove_task_in(tx: &Transaction, task_id: &str) -> Result<Vec<Task>> {
+    let mut all: Vec<Task> = Vec::new();
+    {
+        let mut st = tx.prepare(
+            "SELECT json FROM tasks WHERE workspace_id IN
+                         (SELECT workspace_id FROM tasks WHERE id = ?1)",
+        )?;
+        for json in st.query_map([task_id], |r| r.get::<_, String>(0))? {
+            all.push(from_json(&json?)?);
+        }
+    }
+    let mut gone: Vec<Task> = all.iter().filter(|t| t.id == task_id).cloned().collect();
+    let mut i = 0;
+    while i < gone.len() {
+        let parent = gone[i].id.clone();
+        for t in &all {
+            if t.parent_id.as_deref() == Some(parent.as_str()) && !gone.iter().any(|g| g.id == t.id)
+            {
+                gone.push(t.clone());
+            }
+        }
+        i += 1;
+    }
+    let mut del = tx.prepare("DELETE FROM tasks WHERE workspace_id = ?1 AND id = ?2")?;
+    for t in &gone {
+        del.execute(params![t.workspace_id, t.id])?;
+    }
+    Ok(gone)
+}
+
 fn schema_version(conn: &Connection) -> rusqlite::Result<u32> {
     Ok(conn
         .query_row(
@@ -434,6 +699,34 @@ impl Store {
         Ok(cleared)
     }
 
+    /// A small value the core keeps for the account (`app:<name>`, e.g. the last Catch up
+    /// list or its queued "seen" pages). Cleared with everything else on sign-out.
+    pub fn app_value(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [format!("app:{name}")],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Store (Some) or forget (None) an `app_value`.
+    pub fn set_app_value(&self, name: &str, value: Option<&str>) -> Result<()> {
+        let key = format!("app:{name}");
+        self.write(|tx| {
+            match value {
+                Some(v) => tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    [key.as_str(), v],
+                )?,
+                None => tx.execute("DELETE FROM meta WHERE key = ?1", [key.as_str()])?,
+            };
+            Ok(())
+        })
+    }
+
     /// When a list was last stored (ms since the epoch): `scope` is `workspaces` (with
     /// `workspace_id` ""), `tree` or `tasks`.
     pub fn stored_at(&self, scope: &str, workspace_id: &str) -> Result<Option<i64>> {
@@ -449,8 +742,35 @@ impl Store {
 
     /// Replace the workspace list. Everything stored for a workspace that is no longer listed
     /// (its tree, tasks and page documents) is deleted.
+    ///
+    /// A workspace stored before and missing now (this account left it, was removed, or it was
+    /// deleted; change spec §5) is purged first: its tree, tasks, page documents, feed cursor and
+    /// every queued change (page edits included), with a notice for `take_removed_workspaces`.
     pub fn put_workspaces(&self, workspaces: &[Workspace]) -> Result<()> {
         self.write(|tx| {
+            let keep: std::collections::HashSet<&str> =
+                workspaces.iter().map(|w| w.id.as_str()).collect();
+            let mut gone: Vec<String> = Vec::new();
+            {
+                let mut st = tx.prepare(
+                    "SELECT id FROM workspaces
+                     UNION SELECT workspace_id FROM nodes
+                     UNION SELECT workspace_id FROM tasks
+                     UNION SELECT workspace_id FROM task_ops
+                     UNION SELECT workspace_id FROM tree_ops
+                     UNION SELECT workspace_id FROM feed",
+                )?;
+                let ids = st.query_map([], |r| r.get::<_, String>(0))?;
+                for id in ids {
+                    let id = id?;
+                    if !id.is_empty() && !keep.contains(id.as_str()) {
+                        gone.push(id);
+                    }
+                }
+            }
+            for id in &gone {
+                feed::forget_in(tx, id)?;
+            }
             tx.execute("DELETE FROM workspaces", [])?;
             for (i, w) in workspaces.iter().enumerate() {
                 tx.execute(
@@ -462,6 +782,9 @@ impl Store {
                 "DELETE FROM nodes WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM tasks WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM task_ops WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+                 DELETE FROM tree_ops WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+                 DELETE FROM feed WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+                 DELETE FROM ws_extras WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM page_docs WHERE workspace_id IS NOT NULL
                      AND workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM stored WHERE workspace_id <> ''
@@ -490,89 +813,7 @@ impl Store {
     /// Replace a workspace's tree. Drops the stored documents of every page it marks locked, and
     /// of pages stored for this workspace that it no longer shows (as `prunePageCaches` does).
     pub fn put_tree(&self, workspace_id: &str, tree: &Tree) -> Result<()> {
-        self.write(|tx| {
-            tx.execute("DELETE FROM nodes WHERE workspace_id = ?1", [workspace_id])?;
-            let mut insert = tx.prepare(
-                "INSERT OR REPLACE INTO nodes (kind, id, workspace_id, ord, locked, json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?;
-            for (i, n) in tree.notebooks.iter().enumerate() {
-                insert.execute(params![
-                    "notebook",
-                    n.id,
-                    workspace_id,
-                    i as i64,
-                    0,
-                    to_json(n)?
-                ])?;
-            }
-            for (i, s) in tree.sections.iter().enumerate() {
-                insert.execute(params![
-                    "section",
-                    s.id,
-                    workspace_id,
-                    i as i64,
-                    0,
-                    to_json(s)?
-                ])?;
-            }
-            for (i, p) in tree.pages.iter().enumerate() {
-                insert.execute(params![
-                    "page",
-                    p.id,
-                    workspace_id,
-                    i as i64,
-                    p.locked as i64,
-                    to_json(p)?
-                ])?;
-            }
-            // Pages in the Trash keep their stored documents (the page may be restored; the
-            // rows only say so, `unlocked_page` and the locked-page rules look at `page` rows).
-            for (i, p) in tree.trashed_pages.iter().enumerate() {
-                insert.execute(params![
-                    "trashed_page",
-                    p.id,
-                    workspace_id,
-                    i as i64,
-                    0,
-                    to_json(p)?
-                ])?;
-            }
-            drop(insert);
-            // Documents stored before their page was in a tree now belong to this workspace.
-            tx.execute(
-                "UPDATE page_docs SET workspace_id = ?1 WHERE page_id IN
-                     (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
-                [workspace_id],
-            )?;
-            tx.execute(
-                "DELETE FROM page_docs WHERE page_id IN
-                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
-                [],
-            )?;
-            tx.execute(
-                "DELETE FROM outbox WHERE page_id IN
-                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
-                [],
-            )?;
-            tx.execute(
-                "DELETE FROM task_ops WHERE page_id IN
-                     (SELECT id FROM nodes WHERE kind = 'page' AND locked = 1)",
-                [],
-            )?;
-            tx.execute(
-                "DELETE FROM page_docs WHERE workspace_id = ?1 AND page_id NOT IN
-                     (SELECT id FROM nodes WHERE workspace_id = ?1
-                        AND ((kind = 'page' AND locked = 0) OR kind = 'trashed_page'))",
-                [workspace_id],
-            )?;
-            // A page that has become locked: its stored tasks hold full titles until now.
-            if tree.pages.iter().any(|p| p.locked) {
-                redact_stored_tasks(tx, Some(workspace_id))?;
-            }
-            mark_stored(tx, "tree", workspace_id)?;
-            Ok(())
-        })
+        self.write(|tx| put_tree_in(tx, workspace_id, tree))
     }
 
     /// A page was just locked (by this device, or the server said so): mark it locked in the
@@ -679,57 +920,45 @@ impl Store {
             == Some(1))
     }
 
-    /// Replace a workspace's tasks. Locked tasks are stored as sent (already redacted).
-    pub fn put_tasks(&self, workspace_id: &str, tasks: &[Task]) -> Result<()> {
+    /// Keep what `GET /tree` said about a workspace beyond its tree (replaces what was kept).
+    pub fn put_workspace_extras(
+        &self,
+        workspace_id: &str,
+        extras: &nv_api::WorkspaceExtras,
+    ) -> Result<()> {
+        let json = to_json(extras)?;
         self.write(|tx| {
-            tx.execute("DELETE FROM tasks WHERE workspace_id = ?1", [workspace_id])?;
-            let mut insert = tx.prepare(
-                "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
+            tx.execute(
+                "INSERT OR REPLACE INTO ws_extras (workspace_id, json) VALUES (?1, ?2)",
+                params![workspace_id, json],
             )?;
-            for (i, t) in tasks.iter().enumerate() {
-                let json = match redacted_for_store(tx, t)? {
-                    Some(r) => to_json(&r)?,
-                    None => to_json(t)?,
-                };
-                insert.execute(params![workspace_id, t.id, i as i64, json])?;
-            }
-            drop(insert);
-            mark_stored(tx, "tasks", workspace_id)?;
             Ok(())
         })
+    }
+
+    /// What `GET /tree` last said about a workspace beyond its tree; None if never stored (a
+    /// server without unified workspaces, or no account-wide read yet).
+    pub fn workspace_extras(&self, workspace_id: &str) -> Result<Option<nv_api::WorkspaceExtras>> {
+        let json: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT json FROM ws_extras WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        json.map(|j| from_json(&j)).transpose()
+    }
+
+    /// Replace a workspace's tasks. Locked tasks are stored as sent (already redacted).
+    pub fn put_tasks(&self, workspace_id: &str, tasks: &[Task]) -> Result<()> {
+        self.write(|tx| put_tasks_in(tx, workspace_id, tasks))
     }
 
     /// Store one task the server returned (after a create or an edit): replaced in place, or
     /// added at the end of its workspace's list.
     pub fn put_task(&self, task: &Task) -> Result<()> {
-        self.write(|tx| {
-            let ord: i64 = tx
-                .query_row(
-                    "SELECT ord FROM tasks WHERE workspace_id = ?1 AND id = ?2",
-                    params![task.workspace_id, task.id],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .map_or_else(
-                    || {
-                        tx.query_row(
-                            "SELECT COALESCE(MAX(ord) + 1, 0) FROM tasks WHERE workspace_id = ?1",
-                            [&task.workspace_id],
-                            |r| r.get(0),
-                        )
-                    },
-                    Ok,
-                )?;
-            let json = match redacted_for_store(tx, task)? {
-                Some(r) => to_json(&r)?,
-                None => to_json(task)?,
-            };
-            tx.execute(
-                "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
-                params![task.workspace_id, task.id, ord, json],
-            )?;
-            Ok(())
-        })
+        self.write(|tx| put_task_in(tx, task))
     }
 
     /// The stored tasks of a workspace, in the server's order; None if they were never stored.
@@ -761,36 +990,7 @@ impl Store {
     /// Delete a stored task and its subtasks, all levels (the server deletes them together);
     /// returns what was removed, the task first.
     pub fn remove_task(&self, task_id: &str) -> Result<Vec<Task>> {
-        self.write(|tx| {
-            let mut all: Vec<Task> = Vec::new();
-            {
-                let mut st = tx.prepare(
-                    "SELECT json FROM tasks WHERE workspace_id IN
-                         (SELECT workspace_id FROM tasks WHERE id = ?1)",
-                )?;
-                for json in st.query_map([task_id], |r| r.get::<_, String>(0))? {
-                    all.push(from_json(&json?)?);
-                }
-            }
-            let mut gone: Vec<Task> = all.iter().filter(|t| t.id == task_id).cloned().collect();
-            let mut i = 0;
-            while i < gone.len() {
-                let parent = gone[i].id.clone();
-                for t in &all {
-                    if t.parent_id.as_deref() == Some(parent.as_str())
-                        && !gone.iter().any(|g| g.id == t.id)
-                    {
-                        gone.push(t.clone());
-                    }
-                }
-                i += 1;
-            }
-            let mut del = tx.prepare("DELETE FROM tasks WHERE workspace_id = ?1 AND id = ?2")?;
-            for t in &gone {
-                del.execute(params![t.workspace_id, t.id])?;
-            }
-            Ok(gone)
-        })
+        self.write(|tx| remove_task_in(tx, task_id))
     }
 
     /// Keep a task change until the server has it; returns its key. A change to a task on a
@@ -844,6 +1044,12 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Forget a queued change that hasn't been sent (an Undo that cancels it: a delete and its
+    /// restore both still waiting). True when it was there.
+    pub fn cancel_task_op(&self, seq: i64) -> Result<bool> {
+        self.write(|tx| Ok(tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])? > 0))
     }
 
     /// The server has this task change (or refused it for good): forget it.
@@ -954,8 +1160,11 @@ impl Store {
                  DELETE FROM page_docs;
                  DELETE FROM outbox;
                  DELETE FROM task_ops;
+                 DELETE FROM tree_ops;
+                 DELETE FROM feed;
                  DELETE FROM stored;
-                 DELETE FROM meta WHERE key = 'account';",
+                 DELETE FROM ws_extras;
+                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';",
             )?;
             Ok(())
         })?;
@@ -966,6 +1175,108 @@ impl Store {
         Ok(())
     }
 }
+
+/// A workspace this device stopped storing because the server no longer lists it for this
+/// account (left, removed, or deleted): for the notice the apps show (`take_removed_workspaces`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovedWorkspace {
+    pub id: String,
+    /// Its name as last stored ("" when only its rows were stored).
+    pub name: String,
+    /// Changes made on this device that never reached the server and were discarded with it:
+    /// page edits, task changes and notebook/section/page changes.
+    pub dropped_changes: u32,
+}
+
+const REMOVED_KEY: &str = "removed_workspaces";
+
+fn removed_list(tx: &Transaction) -> Result<Vec<RemovedWorkspace>> {
+    let json: Option<String> = tx
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [REMOVED_KEY],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
+fn put_removed_list(tx: &Transaction, list: &[RemovedWorkspace]) -> Result<()> {
+    if list.is_empty() {
+        tx.execute("DELETE FROM meta WHERE key = ?1", [REMOVED_KEY])?;
+    } else {
+        tx.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![REMOVED_KEY, to_json(&list)?],
+        )?;
+    }
+    Ok(())
+}
+
+/// Before a workspace's rows are purged: note it (name, unsent changes) for the apps' notice.
+pub(crate) fn note_removed_workspace(tx: &Transaction, workspace_id: &str) -> Result<()> {
+    let name: Option<String> = tx
+        .query_row(
+            "SELECT json FROM workspaces WHERE id = ?1",
+            [workspace_id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|j| serde_json::from_str::<Workspace>(&j).ok())
+        .map(|w| w.name);
+    let dropped: i64 = tx.query_row(
+        "SELECT (SELECT COUNT(*) FROM outbox WHERE page_id IN
+                    (SELECT page_id FROM page_docs WHERE workspace_id = ?1)
+                 OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1))
+              + (SELECT COUNT(*) FROM task_ops WHERE workspace_id = ?1)
+              + (SELECT COUNT(*) FROM tree_ops WHERE workspace_id = ?1)",
+        [workspace_id],
+        |r| r.get(0),
+    )?;
+    if name.is_none() && dropped == 0 {
+        return Ok(());
+    }
+    let mut list = removed_list(tx)?;
+    list.retain(|r| r.id != workspace_id);
+    list.push(RemovedWorkspace {
+        id: workspace_id.to_string(),
+        name: name.unwrap_or_default(),
+        dropped_changes: dropped.clamp(0, u32::MAX as i64) as u32,
+    });
+    // A bounded list: the newest 50.
+    let excess = list.len().saturating_sub(50);
+    let list = list.split_off(excess);
+    put_removed_list(tx, &list)
+}
+
+impl Store {
+    /// The workspaces dropped from the store since the last call (oldest first), then forgets
+    /// them: show "You no longer have access to …" (and how many unsent changes were discarded).
+    pub fn take_removed_workspaces(&self) -> Result<Vec<RemovedWorkspace>> {
+        self.write(|tx| {
+            let list = removed_list(tx)?;
+            put_removed_list(tx, &[])?;
+            Ok(list)
+        })
+    }
+
+    /// Drop the notice for a workspace this device itself left or deleted (nothing to tell).
+    pub fn dismiss_removed_workspace(&self, workspace_id: &str) -> Result<()> {
+        self.write(|tx| {
+            let mut list = removed_list(tx)?;
+            list.retain(|r| r.id != workspace_id);
+            put_removed_list(tx, &list)
+        })
+    }
+}
+
+mod feed;
+pub use feed::{
+    AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
+    FeedPage, NodeKind, QueuedTreeOp, TreeOp,
+};
 
 #[cfg(test)]
 mod tests;

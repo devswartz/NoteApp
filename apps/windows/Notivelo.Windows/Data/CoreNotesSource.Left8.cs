@@ -74,7 +74,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<AccountResult<ExportedData>> ExportWorkspace()
     {
-        if (_wsId is not { } ws) return new AccountResult<ExportedData>(Error: "Open a workspace first.");
+        if (AdminWs is not { } ws) return new AccountResult<ExportedData>(Error: "Open a workspace first.");
         try
         {
             var f = await _session.CallAsync(c => c.ExportWorkspace(ws));

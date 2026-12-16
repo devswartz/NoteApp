@@ -30,7 +30,11 @@ public sealed record PTask(string Title, bool Done, string Meta, bool Missing = 
 
 public sealed record PCode(string Text) : PBlock;
 public sealed record PRule : PBlock;
-public sealed record PImage(string Src, string? Alt, double Width, double Height) : PBlock;
+public sealed record PImage(string Src, string? Alt, double Width, double Height) : PBlock
+{
+    /// <summary>A width wider than any paper: the picture fills the line (a PDF printout's page).</summary>
+    public const double PaperWide = 100000;
+}
 public sealed record PFile(string Name) : PBlock;
 public sealed record PQuote(IReadOnlyList<PBlock> Blocks) : PBlock;
 public sealed record PCallout(string Emoji, IReadOnlyList<PBlock> Blocks) : PBlock;
@@ -56,7 +60,8 @@ public sealed record ContentsNode(ContentsKind Kind, string Id, string Title, st
 public sealed record PrintContentsDoc(ContentsNode Root) : PrintDoc;
 
 /// <summary>What goes to the printer: the name of the job (the PDF's file name) and its documents, each starting a new sheet.</summary>
-public sealed record PrintJob(string Name, IReadOnlyList<PrintDoc> Docs);
+/// <summary>A print job. <see cref="Paper"/>: the sheets' colour (#rrggbb, "Print page colour"); null is white.</summary>
+public sealed record PrintJob(string Name, IReadOnlyList<PrintDoc> Docs, string? Paper = null);
 
 /// <summary>A row of the page's print flow: the boxes left to right and the share of the width each takes.</summary>
 public sealed record PRow(IReadOnlyList<string> Ids, IReadOnlyList<double> Widths);
@@ -156,7 +161,7 @@ public static class PrintFormat
         culture ??= CultureInfo.CurrentCulture;
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return date;
         var day = d.Year == today.Year ? d.ToString("d MMM", culture) : d.ToString("d MMM yyyy", culture);
-        return string.IsNullOrEmpty(time) ? day : day + " " + time;
+        return string.IsNullOrEmpty(time) ? day : day + " " + Notivelo.Windows.Data.TaskLogic.FormatTime(time, culture);
     }
 
     /// <summary>due · assignee · P1 (priority only above "none", which is 4 in the core; 0 is none too).</summary>

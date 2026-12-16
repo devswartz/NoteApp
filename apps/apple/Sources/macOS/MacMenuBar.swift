@@ -6,7 +6,24 @@ import Carbon.HIToolbox
 /// work; a click on the Dock icon, or Open Notivelo, brings the window back. The shortcut is a Carbon hot key
 /// (`RegisterEventHotKey`): it needs no Accessibility permission and works inside the App Sandbox.
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
+    /// Push categories and the notification delegate before launch finishes, so a tapped push that launched the app is
+    /// handled (Push.swift). Not in the CI screenshots.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // One window: File > New Window is gone, and no window tabs either (their "+" opened a second window).
+        NSWindow.allowsAutomaticWindowTabbing = false
+        guard !UserDefaults.standard.bool(forKey: "previewSignedIn") else { return }
+        Push.start()
+    }
+
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Push.didRegister(deviceToken)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // One window (File ▸ New Window is gone): no window tabs either, whose "+" opened a second window (Mac audit 41).
+        NSWindow.allowsAutomaticWindowTabbing = false
         // The CI screenshots (corpus preview) have no menu bar icon or global shortcut.
         guard !UserDefaults.standard.bool(forKey: "previewSignedIn") else { return }
         MacMenuBar.shared.start()

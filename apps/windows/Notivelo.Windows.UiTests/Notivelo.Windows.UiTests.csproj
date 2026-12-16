@@ -16,5 +16,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="FlaUI.Core" Version="4.0.0" />
     <PackageReference Include="FlaUI.UIA3" Version="4.0.0" />
+    <!-- BDD (Bdd/, docs/testing/bdd.md): runtime skips with a reason (pending / known gap) and JUnit XML for the summary. -->
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
+    <PackageReference Include="JunitXml.TestLogger" Version="6.1.0" />
   </ItemGroup>
 </Project>

@@ -60,12 +60,22 @@ internal sealed partial class CoreNotesSource
                     var blocks = content.Blocks(info.Content.FirstOrDefault(c => c.BoxId == b.Id)?.Nodes ?? Array.Empty<N.ContentNode>());
                     if (!Empty(blocks)) boxes.Add(new PBox(b.Id, b.X, b.Y, b.W, b.Wide, PrintFlow.EstimateHeight(blocks), blocks));
                 }
+            // PDF printouts (docs/design/pdf-printout.md): each printed page's image at the paper's width, where it sits on the canvas among the boxes
+            foreach (var po in await Task.Run(() => N.NvCore.ReadPrintouts(bytes)))
+                if (po.Src.Length > 0) boxes.Add(PrintoutBox(po));
             List<PInk>? ink = null;
             if (pageId == _openId && InkOf(pageId) is { Count: > 0 } strokes)
                 ink = strokes.Select(s => new PInk(s.Ops, s.Color, s.MinX, s.MinY, s.MaxX, s.MaxY)).ToList();
             return new PrintPageDoc(pageId, title, icon, sub, boxes, false, ink);
         }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>A printed PDF page as a wide box of one picture, as wide as the paper allows (<see cref="PImage.Width"/> beyond any paper), named for its file and page.</summary>
+    internal static PBox PrintoutBox(N.PagePrintout po)
+    {
+        var alt = po.Pages > 1 ? $"{po.Name} ({po.Page} / {po.Pages})" : po.Name;
+        return new PBox("printout:" + po.Id, po.X, po.Y, Math.Max(1, po.W), true, Math.Max(1, po.H), new PBlock[] { new PImage(po.Src, alt, PImage.PaperWide, po.H > 0 && po.W > 0 ? PImage.PaperWide * po.H / po.W : 0) });
     }
 
     /// <summary>A box with nothing in it (no text, no object) prints nothing.</summary>

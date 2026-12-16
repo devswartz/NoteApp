@@ -21,6 +21,18 @@ public class AuditRulesTests
     }
 
     [Fact]
+    public void Dismiss_removes_one_and_clear_read_keeps_the_unread()
+    {
+        var items = new[] { N("a", false), N("b", true), N("c", false) };
+        var (after, unread) = AuditRules.Dismiss(items, 2, "a");
+        Assert.Equal(new[] { "b", "c" }, after.Select(x => x.Id).ToArray()); Assert.Equal(1, unread);
+        var (same, u2) = AuditRules.Dismiss(after, unread, "zz");          // unknown: nothing changes
+        Assert.Same(after, same); Assert.Equal(1, u2);
+        Assert.Equal(2, AuditRules.Dismiss(items, 2, "b").Unread);          // a read one: count stays
+        Assert.Equal(new[] { "a", "c" }, AuditRules.ClearRead(items).Select(x => x.Id).ToArray());
+    }
+
+    [Fact]
     public void Mark_all_clears_the_count_and_load_more_adds_each_once()
     {
         var items = new[] { N("a", false), N("b", false) };
@@ -28,6 +40,18 @@ public class AuditRulesTests
         Assert.All(all, n => Assert.True(n.IsRead)); Assert.Equal(0, unread);
         var more = AuditRules.Append(items, new[] { N("b", false), N("c", true) });
         Assert.Equal(new[] { "a", "b", "c" }, more.Select(x => x.Id).ToArray());
+    }
+
+    [Fact]
+    public void Read_notifications_are_hidden_unless_shown()
+    {
+        var items = new[] { N("a", false), N("b", true), N("c", true) };
+        Assert.Equal(new[] { "a" }, AuditRules.Visible(items, false).Select(x => x.Id).ToArray());
+        Assert.Same(items, AuditRules.Visible(items, true));
+        Assert.Equal(2, AuditRules.ReadCount(items));
+        var (after, _) = AuditRules.MarkRead(items, 1, "a");             // the row's ×: it leaves the list
+        Assert.Empty(AuditRules.Visible(after, false));
+        Assert.Equal(3, AuditRules.ReadCount(after));
     }
 
     [Fact]

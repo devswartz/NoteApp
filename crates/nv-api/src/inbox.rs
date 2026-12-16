@@ -42,6 +42,23 @@ impl Client {
         Ok(())
     }
 
+    /// POST /notifications/:id/dismiss: removes it from the inbox on every device (one that isn't
+    /// yours is ignored).
+    pub fn dismiss_notification(&self, id: &str) -> Result<(), ApiError> {
+        let _: Value = self.call(
+            "POST",
+            &format!("/notifications/{}/dismiss", encode_component(id)),
+            Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
+    /// POST /notifications/clear-read: dismisses every read notification.
+    pub fn clear_read_notifications(&self) -> Result<(), ApiError> {
+        let _: Value = self.call("POST", "/notifications/clear-read", Some(&json!({})))?;
+        Ok(())
+    }
+
     fn link_url(v: Value) -> Option<String> {
         v.get("url").and_then(|u| u.as_str()).map(String::from)
     }

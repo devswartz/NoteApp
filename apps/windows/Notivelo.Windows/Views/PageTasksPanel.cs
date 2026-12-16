@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -173,6 +174,7 @@ internal sealed class PageTasksPanel : ThemedControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sub = B("BgSubtle");
         row.PointerEntered += (_, _) => row.Background = sub;
         row.PointerExited += (_, _) => row.Background = normal;
@@ -190,7 +192,7 @@ internal sealed class PageTasksPanel : ThemedControl
         row.Children.Add(circle);
         AutomationProperties.SetAutomationId(row, "page-task-row-" + t.Id);
         AutomationProperties.SetName(row, t.Title);
-        row.Tapped += (_, _) => Host?.OpenTask(t.Id);
+        // only the open button opens the task's panel (Devon's task-row spec, 2026-12-10: a click on the row does not)
 
         var body = new StackPanel();
         var title = Ui.Text(t.Title.Length == 0 ? "Untitled" : t.Title, 13.5, t.Done ? B("TextMuted") : B("Text"), lineHeight: 19);
@@ -221,6 +223,14 @@ internal sealed class PageTasksPanel : ThemedControl
             Grid.SetColumn(av, 2);
             row.Children.Add(av);
         }
+        var open = Ui.IconButton("chevron-right", 15, 24, 24, L10n.TaskRowOpenDetails);
+        open.VerticalAlignment = VerticalAlignment.Top;
+        open.Margin = new Thickness(-4, -1, -4, 0);
+        AutomationProperties.SetAutomationId(open, "page-task-open-" + t.Id);
+        AutomationProperties.SetName(open, L10n.TaskRowOpenNamed(t.Title));
+        open.Click += (_, _) => Host?.OpenTask(t.Id);
+        Grid.SetColumn(open, 3);
+        row.Children.Add(open);
         return row;
     }
 }

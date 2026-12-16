@@ -6,41 +6,88 @@ struct ShellRouting: ViewModifier {
     let shell: Shell
     let session: SessionModel
 
+    /// What `followInvite` depends on: the kept invite, the workspace list, and whether the server's list is still coming.
+    private var inviteWatch: [String] {
+        guard let invite = session.pendingInvite else { return [] }
+        return [invite.token, invite.workspaceId ?? "", invite.pageId ?? "", session.loading ? "loading" : ""] + session.workspaces.map(\.id)
+    }
+
     func body(content: Content) -> some View {
         content
+            // Page-link pills in the canvases: Open goes to the page here; Copy link takes its web address.
+            .onAppear {
+                PageLinkActions.open = { [weak shell] id in shell?.open(page: id) }
+                // notivelo://… and this server's own page / list addresses in a note open here, as from outside the app.
+                PageLinkActions.openInApp = { [weak session] url in
+                    guard let session else { return false }
+                    let scheme = url.scheme?.lowercased()
+                    if scheme == "http" || scheme == "https" {
+                        guard let host = url.host?.lowercased(), host == session.host.lowercased() else { return false }
+                    } else if scheme != "notivelo" {
+                        return false
+                    }
+                    guard let link = DeepLink.parse(url) else { return false }
+                    session.pendingLink = link
+                    return true
+                }
+                PageLinkActions.address = { [weak shell, weak session] id in
+                    guard let shell, let session else { return nil }
+                    return shell.pageLink(id, session)
+                }
+            }
             // A link into the app (notivelo://…, or the web address of a page): to its workspace, then the page or list.
             .onChange(of: session.pendingLink, initial: true) { _, link in
                 guard let link, session.phase == .signedIn else { return }
-                if shell.follow(link, session) { session.pendingLink = nil }
+                if shell.follow(link, session) { session.pendingLink = nil; ShotArgs.afterLink(shell, session) }
             }
             .onChange(of: session.tree?.pages.count) {
                 guard let link = session.pendingLink, session.phase == .signedIn else { return }
-                if shell.follow(link, session) { session.pendingLink = nil }
+                if shell.follow(link, session) { session.pendingLink = nil; ShotArgs.afterLink(shell, session) }
             }
-            // An invite link opened in the app (NotiveloApp.onOpenURL): the join dialog, with the link looked up.
-            .onChange(of: session.pendingInvite, initial: true) { _, token in
-                guard let token, session.phase == .signedIn else { return }
-                session.pendingInvite = nil
-                shell.menu = nil
-                shell.sheet = .joinInvite(token)
+            // An invite link opened in the app (NotiveloApp.onOpenURL), kept through sign-up and the email check: its workspace
+            // opens when joined already (at sign-up, on confirming), else the Join dialog (`SessionModel.followInvite`).
+            .onChange(of: inviteWatch, initial: true) { session.followInvite(shell) }
+            // The open workspace (where members, tags, templates, trash come from) follows what is open: no switcher, every
+            // workspace's notebooks and tasks show together. Saved views belong to the person, above workspaces: they are read
+            // again when the server says they changed (`SavedViewsHub`), and start over for another person.
+            .onChange(of: session.viewsVersion) {
+                if shell.views.loaded { shell.views.load(session, force: true) }
             }
-            .onChange(of: session.workspaceId) {
-                switch shell.route {
-                case .page, .trashedPage: if !session.preview { shell.route = .notes }
-                default: break
-                }
-                shell.calStatus = .open
-                shell.calTags = []
-                shell.calWho = .mine
-                shell.tv.reset()
+            .onChange(of: session.user?.id) {
                 shell.views.reset()
                 if case .tasks = shell.route { shell.views.load(session) }
             }
-            // Status is Open each time a task view is opened.
+            .onChange(of: shell.notebookId, initial: true) { _, nb in
+                session.focusNotebook(nb)
+            }
+            .onChange(of: shell.route) { _, route in
+                switch route {
+                case let .page(id): if let ws = session.workspaceOf(page: id) { session.focusWorkspace(ws) }
+                case let .section(id): if let ws = session.workspaceOf(section: id) { session.focusWorkspace(ws) }
+                default: break
+                }
+            }
+            // Where things reopen next time (`NavMemory.swift`): the area, the Notes place, each notebook's last page.
+            .onChange(of: shell.route, initial: true) { _, route in
+                NavMemory.record(route, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session)
+            }
+            .onChange(of: shell.phoneNotebook) {
+                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+            }
+            .onChange(of: shell.notebookId) {
+                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+            }
+            // Launched into last time's page or section: still there once the tree is known?
+            .onChange(of: session.tree == nil, initial: true) { shell.checkLaunchRoute(session) }
+            // Each task view opens clean (its own defaults); a saved view opens as stored. Leaving a view drops its filters.
             .onChange(of: shell.route) { old, new in
-                shell.bulk.clear()
-                if case .tasks = new, old != new {
-                    if shell.views.keepStatus { shell.views.keepStatus = false } else { shell.tv.status = .open }
+                shell.bulk.end()
+                if case let .tasks(list) = new, old != new {
+                    if shell.views.opening {
+                        shell.views.opening = false
+                    } else {
+                        shell.openTaskView(list, session)
+                    }
                     shell.views.load(session)
                 }
             }

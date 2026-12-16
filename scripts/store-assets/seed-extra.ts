@@ -140,14 +140,13 @@ db.transaction(() => {
       h(3, 'Notes'),
       p('The current site is hard to use on a phone and the pricing is buried. Goal: a clear homepage, a simple menu and a contact form that works.'),
       h(3, 'Decisions'),
-      bullets(['Launch in six weeks'], ['Keep the existing logo and colours'], ['Photos before copy']),
+      bullets(['Launch in six weeks'], ['Keep the existing logo and colors'], ['Photos before copy']),
     ]],
     [0, 380, 690, [
       h(3, 'Action items'),
       taskRef(copy.id),
       taskRef(mock.id),
       taskRef(photos.id),
-      callout('✅', p('Action items are real tasks: they show on everyone’s dashboard and stay linked to this page.')),
     ]],
   ]);
 

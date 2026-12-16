@@ -4,6 +4,11 @@ name: Android native
 # (crates/nv-core/build-android.sh, the Gradle module target/android/NotiveloCore), then the app against it:
 # debug APK, JVM unit tests, and the look screenshots (Paparazzi, no emulator) with side-by-sides against
 # docs/rewrite/look/reference/. No signing, no Play Store upload: the APK is an artifact.
+# Test policy (docs/ci/test-policy.md): an ordinary push runs the build, the JVM unit tests and the licence check only.
+# The slow suites (Paparazzi look shots + side-by-sides, emulator UI tests) run ONLY by hand (workflow_dispatch, run_ui_tests,
+# default on). A [testflight] push does not run them (TestFlight is the fast dev loop), and the old [checks] tag no longer starts
+# them. There is no Android store release/upload job yet; when one is added it must run the slow suites and `needs: [android,
+# ui-tests]` (plus `bdd`, see the hook at the end of this file).
 on:
   push:
     branches: ['rewrite/**']
@@ -13,8 +18,16 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'docs/rewrite/look/side-by-side.py'
+      - 'scripts/notices.mjs'
+      - 'scripts/licence-policy.json'
+      - 'scripts/licence-texts/**'
       - '.github/workflows/android-native.yml'
   workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: Run the slow suites (Paparazzi look shots + side-by-sides, emulator UI tests)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -63,6 +76,16 @@ jobs:
       - name: Build the core (libnv_core.so, the Kotlin bindings, the NotiveloCore module)
         run: bash crates/nv-core/build-android.sh
 
+      # Third-party notices (Settings > About), bundled from app/src/main/assets, so written before the APK is built;
+      # scripts/notices.mjs also fails on a disallowed licence in the Gradle dependencies (scripts/licence-policy.json).
+      - name: List the release runtime dependencies
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
+
       - name: Debug APK and JVM unit tests
         working-directory: apps/android-native
         run: |
@@ -70,12 +93,14 @@ jobs:
           echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" assembleDebug testDebugUnitTest
 
+      # The look shots and the emulator UI tests run only by hand (run_ui_tests); every push (incl. [testflight]) is build + JVM tests.
       - name: Look screenshots (Paparazzi)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         working-directory: apps/android-native
         run: ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VERIFIER_VERSION" -Pshots recordPaparazziDebug
 
       - name: Name the shots like the references, side-by-sides
-        if: always()
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         run: |
           pip install --quiet pillow
           if [ -d apps/android-native/app/src/test/snapshots/images ]; then
@@ -118,6 +143,8 @@ jobs:
   # real core editor sessions, driven by key events, an input connection, taps and the Compose test rule. x86_64 core only.
   ui-tests:
     name: emulator UI tests
+    # On demand only (docs/ci/test-policy.md); a future store release job runs them as its gate.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -149,6 +176,15 @@ jobs:
 
       - name: Build the core (x86_64)
         run: bash crates/nv-core/build-android.sh
+
+      # Third-party notices (Settings > About), bundled from app/src/main/assets, before scripts/run-ui-tests.sh builds the app.
+      - name: List the release runtime dependencies
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
 
       # Hardware acceleration for the emulator on the hosted Linux runner (the action's README).
       - name: Enable KVM
@@ -207,3 +243,9 @@ jobs:
             apps/android-native/ui-test-out
           if-no-files-found: ignore
           retention-days: 14
+
+  # Release hook (none yet): a future Android STORE release/upload job (Play Store; a release input or a call from release.yml,
+  # never a [testflight] push) goes here with
+  #   needs: [android, ui-tests, bdd]     # bdd: uses ./.github/workflows/bdd.yml with platforms: android (as windows.yml windows-store)
+  # and `ui-tests` (and the look step) must then also run when that release input is set, so the upload never runs unless the
+  # slow suites passed. A test-track upload for dev testing (the Android TestFlight equivalent) stays ungated.

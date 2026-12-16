@@ -11,6 +11,59 @@ interface SessionStore {
     var refreshToken: String?
     var workspaceId: String?
     var theme: String?
+    /** The accent colour id (Settings > Appearance), per device. */
+    var accent: String?
+        get() = null
+        set(value) {}
+
+    /** The key for fingerprint unlock of locked notes ([UnlockKey.encode]), encrypted, per device. */
+    var unlockDevice: String?
+        get() = null
+        set(value) {}
+
+    /** The version whose "new version available" toast was closed, so it is not offered again until a newer one comes out. */
+    var dismissedUpdate: String?
+        get() = null
+        set(value) {}
+
+    /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
+    var favourites: String?
+        get() = null
+        set(value) {}
+
+    /** Where you were (NavMemory JSON): main area, notebook / section / page, Tasks view, each notebook's last page. Per device. */
+    var navMemory: String?
+        get() = null
+        set(value) {}
+
+    /** Settings › "When opening a notebook" (NotebookOpen key), per device. */
+    var notebookOpen: String?
+        get() = null
+        set(value) {}
+
+    /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
+    fun mentionMarker(userId: String): String? = null
+    fun setMentionMarker(userId: String, iso: String) {}
+
+    /** An invite link waiting to be finished ([PendingInvite.encode]): kept through sign-out, restarts and the email confirmation. */
+    var pendingInvite: String?
+        get() = null
+        set(value) {}
+
+    /** Page options › "Print page colour" (the web's `printPageColour`): Print keeps the page colour. Off by default, per device. */
+    var printPageColour: Boolean
+        get() = false
+        set(value) {}
+
+    /** The workspace quick add last put a task in (it starts there when several are selected), per device. */
+    var lastQuickAddWs: String?
+        get() = null
+        set(value) {}
+
+    /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
+    var leftAt: Long?
+        get() = null
+        set(value) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -33,6 +86,38 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var theme: String?
         get() = prefs.getString("theme", null)
         set(v) = put("theme", v)
+    override var accent: String?
+        get() = prefs.getString("accent", null)
+        set(v) = put("accent", v)
+    override var favourites: String?
+        get() = prefs.getString("favourites", null)
+        set(v) = put("favourites", v)
+    override var unlockDevice: String?
+        get() = prefs.getString("unlockDevice", null)
+        set(v) = put("unlockDevice", v)
+    override var dismissedUpdate: String?
+        get() = prefs.getString("dismissedUpdate", null)
+        set(v) = put("dismissedUpdate", v)
+    override var navMemory: String?
+        get() = prefs.getString("navMemory", null)
+        set(v) = put("navMemory", v)
+    override var notebookOpen: String?
+        get() = prefs.getString("notebookOpen", null)
+        set(v) = put("notebookOpen", v)
+    override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
+    override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
+    override var pendingInvite: String?
+        get() = prefs.getString("pendingInvite", null)
+        set(v) = put("pendingInvite", v)
+    override var printPageColour: Boolean
+        get() = prefs.getString("printPageColour", null) == "1"
+        set(v) = put("printPageColour", if (v) "1" else null)
+    override var lastQuickAddWs: String?
+        get() = prefs.getString("lastQuickAddWs", null)
+        set(v) = put("lastQuickAddWs", v)
+    override var leftAt: Long?
+        get() = prefs.getString("leftAt", null)?.toLongOrNull()
+        set(v) = put("leftAt", v?.toString())
 
     private companion object {
         const val FILE = "notivelo_session"

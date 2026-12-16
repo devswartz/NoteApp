@@ -13,16 +13,22 @@ namespace Notivelo.Windows;
 /// <summary>The app shell (LOOK 3.1 / 3.3): ribbon, rail, resizable sidebar, main (page, Tasks views). Wide layout only.</summary>
 public sealed partial class ShellView : UserControl
 {
+    /// <summary>The web's sidebarState.ts: SIDEBAR_DEFAULT / MIN / MAX and PAGES_DEFAULT / MIN / MAX.</summary>
     private const double SidebarDefault = 216, SidebarMin = 180, SidebarMax = 420;
+    private const double PagesDefault = 200, PagesMin = 160, PagesMax = 380;
 
     private readonly INotesSource _source;
     private readonly RailView _rail;
     private readonly SidebarView _sidebar;
+    /// <summary>The pages panel (a SidebarView listing the open section's pages) and whether it is showing: the tree then lists sections only.</summary>
+    private readonly SidebarView _pagesPanel;
+    private bool _split;
+    /// <summary>The section clicked last (it may have no pages) and the page open at that moment: once another page opens, the open section is that page's.</summary>
+    private string? _openSection, _openSectionAt;
     private readonly RibbonView _ribbon = new();
     private readonly InkBar _inkBar = new() { Visibility = Visibility.Collapsed };
     private readonly PageView _page;
     private readonly TasksView _tasks;
-    private readonly CalendarMonthView _calendar;
     private readonly SettingsView _settings;
     private AppRoute _before = AppRoute.Tasks;
     private readonly OverlayHost _overlay = new();
@@ -30,7 +36,9 @@ public sealed partial class ShellView : UserControl
     private AppRoute _route = AppRoute.Notes;
     private string? _pageId;
     private TaskViewKind _taskView = TaskViewKind.Today;
-    private double _sidebarWidth = SidebarDefault;
+    /// <summary>The panels' widths, dragged on their right edges and kept on this device (AppSettings).</summary>
+    private double _sidebarWidth = Math.Clamp(AppSettings.SidebarWidth ?? SidebarDefault, SidebarMin, SidebarMax);
+    private double _pagesWidth = Math.Clamp(AppSettings.PagesWidth ?? PagesDefault, PagesMin, PagesMax);
     private bool _sidebarOpen = true;
     private ThemeMode _theme = ShellRules.ParseTheme(AppSettings.Theme, ThemeMode.Hybrid);
     private readonly global::Windows.UI.ViewManagement.UISettings _ui = new();
@@ -46,19 +54,25 @@ public sealed partial class ShellView : UserControl
     private static bool _toldHotkey;
     private static readonly bool ForceOffline = Environment.GetEnvironmentVariable("NOTIVELO_FORCE_OFFLINE") == "1";
 
+    private readonly string? _server;
+
     public ShellView(INotesSource source, Action? signOut = null, string? server = null)
     {
+        _server = server;
         _source = source;
         ThemeBrushes.ApplyAccent(AppSettings.Accent);
         InitializeComponent();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_trayProbe, "tray-state");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_trayProbe, "Tray");
         _pageId = source.InitialPageId;
+        AppSettings.Account = source.UserId ?? "";   // where this account left off (AppSettings.Place)
+        RestoreStart();   // the last area, Tasks view and page on this device (ShellView.Opening)
         _rail = new RailView(source, signOut);
         _sidebar = new SidebarView(source);
+        _pagesPanel = new SidebarView(source, pagesOnly: true);
         _page = new PageView(source);
         _tasks = new TasksView(source);
-        _calendar = new CalendarMonthView(source);
+        if (_startCalendar) { _tasks.StartAsCalendar(_taskView); _startCalendar = false; }   // a last area of "calendar" (before Calendar moved into Tasks)
         _settings = new SettingsView(source, () => _theme, m => SetTheme(m), signOut, server);
         Root.Children.Add(BuildOfflinePill());
         Root.Children.Add(_overlay);
@@ -67,7 +81,7 @@ public sealed partial class ShellView : UserControl
         Grid.SetRowSpan(_overlay, 2);
         _host = new ShellHost(source, _overlay)
         {
-            OpenPage = id => { _overlay.CloseAll(); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
+            OpenPage = id => { _overlay.CloseAll(); _source.FollowPage(id); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
             OpenTask = id => TaskSheet.Show(_host!, id),
             OpenSearch = () => { if (!_overlay.IsOpen) SearchPalette.Show(_host!); },
             OpenTrash = () => TrashDialog.Show(_host!),
@@ -79,16 +93,22 @@ public sealed partial class ShellView : UserControl
             OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             NewTasksView = () => { _overlay.CloseAll(); _tasks.NewView(); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             SaveTasksView = () => _tasks.SaveView(),
+            OpenTasksForPage = id => { _overlay.CloseAll(); _tasks.ShowPage(id); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
         WireLeft9();
-        _rail.Host = _host; _sidebar.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
+        _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
+        PreviewKeyDown += OnShellPreviewKey;
         // pictures and files added in a box (upload errors, saved files) report through the shell's toasts
         Action<string, bool> notice = (t, err) => _host.Toast(t, err);
         Action<string> sourceNotice = t => DispatcherQueue.TryEnqueue(() => _host.Toast(t));
         Loaded += (_, _) => _source.Notice += sourceNotice;
         Unloaded += (_, _) => _source.Notice -= sourceNotice;
+        // M7: a page made offline got the server's id; the shown page follows (before the tree redraw drops the old id)
+        Action<string, string> remapped = (from, to) => { if (_pageId == from) _pageId = to; if (_shownTrashed == from) _shownTrashed = to; };
+        Loaded += (_, _) => _source.PageIdRemapped += remapped;
+        Unloaded += (_, _) => _source.PageIdRemapped -= remapped;
         Loaded += (_, _) => BoxTextView.Notice += notice;
         Unloaded += (_, _) => BoxTextView.Notice -= notice;
 
@@ -99,29 +119,37 @@ public sealed partial class ShellView : UserControl
         InkTool.Shared.Changed += UpdateInkBar;
         RailHost.Child = _rail;
         SidebarHost.Child = _sidebar;
+        PagesHost.Child = _pagesPanel;
         PageCard.Child = _page;
         TasksHost.Child = _tasks;
-        CalendarHost.Child = _calendar;
         SettingsHost.Child = _settings;
-        SidebarCell.Children.Add(MakeGrip());
+        SidebarCell.Children.Add(new PanelResizer(Notivelo.Windows.Text.L10n.PanelResizeSidebar, "sidebar-resizer", SidebarMin, SidebarMax, SidebarDefault,
+            () => _sidebarWidth, (w, keep) => { _sidebarWidth = w; ApplySidebar(); if (keep) AppSettings.SidebarWidth = w; }));
+        PagesCell.Children.Add(new PanelResizer(Notivelo.Windows.Text.L10n.PanelResizePages, "pages-resizer", PagesMin, PagesMax, PagesDefault,
+            () => _pagesWidth, (w, keep) => { _pagesWidth = w; ApplySidebar(); if (keep) AppSettings.PagesWidth = w; }));
 
-        _rail.RouteChanged += r => GoTo(r);
+        // a view button on the rail also brings a hidden sidebar back (the web's Rail.tsx)
+        _rail.RouteChanged += r => { if (!_sidebarOpen) { _sidebarOpen = true; ApplySidebar(); _rail.SetSidebarOpen(true); } GoTo(r); };
         _ribbon.Invoked += OnRibbon;
         _ribbon.TaskState = () => _tasks.State;
+        _ribbon.TasksSelecting = () => _tasks.Selecting;
+        _ribbon.TasksDirty = () => _tasks.Dirty;
+        _sidebar.NotebookOpened += OpenNotebook;
         _ribbon.MenuRequested += (tip, anchor) =>
         {
-            if (_route == AppRoute.Calendar) _calendar.ShowMenu(tip, anchor, _ribbon.Refresh);
-            else if (tip == "Saved views") _tasks.ShowSavedViews(anchor);
+            if (tip == "Saved views") _tasks.ShowSavedViews(anchor);
             else _tasks.ShowMenu(tip, anchor);
         };
         _tasks.StateChanged += () => { _ribbon.Refresh(); if (_route == AppRoute.Tasks) _sidebar.Refresh(); };
         _ribbon.PageSettingChosen += OnPageSetting;
         _ribbon.OutlineRequested += anchor => _page.ShowOutline(anchor);
         // the bell: the unread count on sign-in, when the window comes to the front and every minute
-        Action activated = () => DispatcherQueue.TryEnqueue(() => _host.Inbox.Refresh(false));
+        Action activated = () => DispatcherQueue.TryEnqueue(() => { _host.Inbox.Refresh(false); _ = _source.SyncNow(false); });   // M7: pull the change feed on activation
         Loaded += (_, _) => { MainWindow.WindowActivated += activated; _inboxTimer.Start(); _host.Inbox.Refresh(false); };
         Unloaded += (_, _) => { MainWindow.WindowActivated -= activated; _inboxTimer.Stop(); TaskbarBadge.Set(0); MainWindow.SetTodayCount(0); };
         _inboxTimer.Tick += (_, _) => _host.Inbox.Refresh(false);
+        // missed @mentions: a notice on sign-in or restore and when the window comes to the front
+        WireMentionCatchUp();
         // reminder toasts: planned from the core's reminders on sign-in, every 5 minutes and when the task list changed
         _reminderTimer.Tick += (_, _) => _ = ReminderToasts.SyncAsync(_source);
         Action<Dictionary<string, string>, IDictionary<string, string>> toastTapped = (a, input) => DispatcherQueue.TryEnqueue(() => OnReminderToast(a, input));
@@ -131,13 +159,20 @@ public sealed partial class ShellView : UserControl
         _rail.CurrentTheme = () => _theme;
         _rail.ThemeSelected += m => SetTheme(m);
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        _pagesPanel.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        // a click on a section (the web's sectionTarget): it is the open section; its last page opens through PageSelected
+        Action<string> sectionOpened = id => { _openSection = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
+        _sidebar.SectionOpened += sectionOpened;
+        _pagesPanel.SectionOpened += sectionOpened;
+        Action pagesPanel = () => DispatcherQueue.TryEnqueue(ApplySidebar);
+        Loaded += (_, _) => AppSettings.PagesPanelChanged += pagesPanel;
+        Unloaded += (_, _) => AppSettings.PagesPanelChanged -= pagesPanel;
         _page.TaskOpened += id => _host.OpenTask(id);
         _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
-        _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
         Unloaded += (_, _) => _source.OpenPage(null);
-        _sidebar.TaskViewSelected += v => { _taskView = v; Refresh(); };
+        _sidebar.TaskViewSelected += v => { _tasks.LeaveSavedView(); _taskView = v; Refresh(); };
 
         // System follows Windows' light / dark setting live
         _ui.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_theme == ThemeMode.System) ApplyTheme(); });
@@ -157,6 +192,10 @@ public sealed partial class ShellView : UserControl
         });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
         Loaded += (_, _) => StartUpdateCheck();
+        // after the sign-in import from the old Tauri app (SignInImport): its one-time hint
+        Loaded += (_, _) => { if (_source is CoreNotesSource && AppSettings.ImportHintPending) { AppSettings.ImportHintPending = false; _host.Toast(SignInImport.Hint); } };
+        // the one-time "Welcome to the new Notivelo" sheet (2.0), after the first layout so it sits over the loaded shell
+        Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => WelcomeDialog.Offer(_host!));
         Unloaded += (_, _) => _offlineTimer.Stop();
         SizeChanged += (_, e) => ApplyBreakpoints(e.NewSize.Width);
         ApplyTheme();
@@ -196,7 +235,10 @@ public sealed partial class ShellView : UserControl
     /// <summary>Show a route. Settings keeps the sidebar of the route it was opened from and the ribbon's back arrow returns to it.</summary>
     private void GoTo(AppRoute route)
     {
-        if (route == AppRoute.Settings && _route != AppRoute.Settings) _before = _route;
+        // Calendar is the Tasks view shown as a calendar now (design §5): the old route lands there
+        if (route == AppRoute.Calendar) { route = AppRoute.Tasks; if (_taskView == TaskViewKind.Team) _taskView = TaskViewKind.MyTasks; _tasks.StartAsCalendar(_taskView); }
+        if (route == AppRoute.Settings && _route != AppRoute.Settings) { _before = _route; _settings.CheckServerAdmin(); }
+        if (route != AppRoute.Settings) _source.FocusWorkspace(null);   // Settings › Workspaces' workspace only while Settings is open
         _route = route;
         Refresh();
     }
@@ -246,16 +288,20 @@ public sealed partial class ShellView : UserControl
             case "New notebook" when _route == AppRoute.Notes && _pageId is null: _host.Tree.NewNotebook(); break;
             case "Full width" when _route == AppRoute.Notes: SetFullWidth(!AppSettings.FullWidth); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
+                _tasks.LeaveSavedView();
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
                 Refresh(); break;
-            case "Today" when _route == AppRoute.Calendar: _calendar.GoToday(); break;
-            case "Previous" when _route == AppRoute.Calendar: _calendar.Step(-1); break;
-            case "Next" when _route == AppRoute.Calendar: _calendar.Step(1); break;
-            case "Week" or "Month" when _route == AppRoute.Calendar: _calendar.SetWeek(tip == "Week"); _ribbon.Refresh(); break;
-            case "Mine" or "Everyone" when _route == AppRoute.Calendar: _calendar.SetEveryone(tip == "Everyone"); _ribbon.Refresh(); break;
-            case "Clear filters" when _route == AppRoute.Tasks: _tasks.ClearFilters(); break;
+            // Calendar inside Tasks: List | Calendar, and the calendar's own group
+            case "List" or "Calendar" when _route == AppRoute.Tasks: _tasks.SetPresentation(tip == "Calendar"); _ribbon.Refresh(); break;
+            case "Previous" when _route == AppRoute.Tasks: _tasks.CalendarStep(-1); break;
+            case "Next" when _route == AppRoute.Tasks: _tasks.CalendarStep(1); break;
+            case "Week" or "Month" when _route == AppRoute.Tasks: _tasks.CalendarWeek(tip == "Week"); _ribbon.Refresh(); break;
+            case "Clear filters" or "Reset" when _route == AppRoute.Tasks: _tasks.Reset(); break;
+            case "Completed" when _route == AppRoute.Tasks: _tasks.ToggleCompleted(); break;
+            case "Select tasks" or "Done selecting" when _route == AppRoute.Tasks: _tasks.ToggleSelectMode(); break;
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;
+            default: if (tip == Notivelo.Windows.Text.L10n.WindowsTasksGoToToday && _route == AppRoute.Tasks) _tasks.CalendarToday(); break;
         }
     }
 
@@ -310,13 +356,15 @@ public sealed partial class ShellView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = ThemeBrushes.Get("Warn", ElementTheme.Dark), VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        _offlineText = Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center);
+        row.Children.Add(_offlineText);
         var x = Ui.IconButton("x", 12, 22, 22, "Dismiss");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(x, "offline-pill-x");
         x.Click += (_, _) => { _pillDismissed = true; UpdateOffline(); };
         row.Children.Add(x);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "offline-pill");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, ShellRules.OfflineText);
+        _offlineRow = row;
         _offlinePill.Child = row;
         _offlinePill.Padding = new Thickness(12, 4, 4, 4);
         _offlinePill.CornerRadius = new CornerRadius(16);
@@ -338,7 +386,17 @@ public sealed partial class ShellView : UserControl
         if (off && _offlineSince is null) _offlineSince = DateTime.UtcNow;
         if (!off) { _offlineSince = null; _pillDismissed = false; }
         _offlinePill.Visibility = ShellRules.ShowOfflinePill(_offlineSince, DateTime.UtcNow, _pillDismissed, ForceOffline) ? Visibility.Visible : Visibility.Collapsed;
+        // M7: how many changes wait for the connection
+        var text = OfflineRules.PillText(_source.PendingChanges);
+        if (_offlineText is { } tb && tb.Text != text)
+        {
+            tb.Text = text;
+            if (_offlineRow is { } r) Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(r, text);
+        }
     }
+
+    private TextBlock? _offlineText;
+    private StackPanel? _offlineRow;
 
     // Dev hook (NOTIVELO_PAGE=<part of a title>): open that page as soon as the tree has loaded.
     /// <summary>The page the person opened from the Trash (or from a task): it stays shown, read-only, though it is no longer in the tree.</summary>
@@ -348,6 +406,7 @@ public sealed partial class ShellView : UserControl
 
     private void Refresh()
     {
+        if (_restorePending) RestoreNotes();
         if (_devPage is not null && _pageId is null)
         {
             var hit = _source.RecentPages(500).FirstOrDefault(r => r.Page.Title.Contains(_devPage, StringComparison.OrdinalIgnoreCase));
@@ -359,7 +418,7 @@ public sealed partial class ShellView : UserControl
         // The page is open (a live page) only while it is shown; leaving the Notes view closes it.
         _source.OpenPage(_route == AppRoute.Notes ? _pageId : null);
         _rail.SetRoute(_route);
-        _sidebar.Update(_route == AppRoute.Settings ? _before : _route, _pageId, _taskView);
+        UpdateSidebars();
         UpdateOffline();
         var due = _source.GetTaskCounts().Today;
         TaskbarBadge.Set(due);
@@ -370,10 +429,10 @@ public sealed partial class ShellView : UserControl
         _tasks.SetView(_taskView);
         PageCard.Visibility = _route == AppRoute.Notes ? Visibility.Visible : Visibility.Collapsed;
         TasksHost.Visibility = _route == AppRoute.Tasks ? Visibility.Visible : Visibility.Collapsed;
-        CalendarHost.Visibility = _route == AppRoute.Calendar ? Visibility.Visible : Visibility.Collapsed;
+        CalendarHost.Visibility = Visibility.Collapsed;   // the Calendar is inside Tasks (TasksView hosts it)
         SettingsHost.Visibility = _route == AppRoute.Settings ? Visibility.Visible : Visibility.Collapsed;
-        if (_route == AppRoute.Calendar) _calendar.Refresh();
         ApplyBreakpoints(ActualWidth);
+        RememberPlace();
     }
 
     /// <summary>Ctrl+K (and Ctrl+Shift+F, Apple's Search shortcut) open the search palette. A focused box handles Ctrl+K itself (the link editor) and never lets it get here.</summary>
@@ -387,18 +446,22 @@ public sealed partial class ShellView : UserControl
         }
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-        // Q opens quick add when no text box has the keyboard (Apple's shortcut shown on the sidebar's Add task)
-        if (!ctrl && e.Key == global::Windows.System.VirtualKey.Q && e.OriginalSource is not TextBox && e.OriginalSource is not RichEditBox
-            && !_overlay.IsOpen && BoxTextView.Focused is null && _route != AppRoute.Settings)
+        var alt = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var typing = Typing(e);
+        // the web's plain keys (commands.tsx), only while nothing is being typed and no dialog is open: Q new task, N new page, G starts "G then letter"
+        if (!typing && !_overlay.IsOpen)
         {
-            e.Handled = true;
-            _host.OpenQuickAdd(null);
-            return;
+            if (ShellKeys.StartsGoTo(ctrl, shift, alt, (int)e.Key)) { _goToAt = Environment.TickCount64; e.Handled = true; return; }
+            if (ShellKeys.Plain(ctrl, shift, alt, (int)e.Key) is var plain and not ShellKey.None)
+            {
+                e.Handled = true;
+                RunShellKey(plain);
+                return;
+            }
         }
         // Ctrl+/ opens the keyboard-shortcut sheet anywhere; a bare ? (Shift+/) does when no text field has the keyboard
         if ((int)e.Key == 191)
         {
-            var typing = e.OriginalSource is TextBox || e.OriginalSource is RichEditBox || e.OriginalSource is PasswordBox || BoxTextView.Focused is not null;
             if (ShellRules.OpensShortcuts(ctrl, shift, typing, ctrl ? "/" : shift ? "?" : "/"))
             {
                 e.Handled = true;
@@ -406,11 +469,31 @@ public sealed partial class ShellView : UserControl
                 return;
             }
         }
-        if (!ctrl) return;
-        if (ShellKeys.Of(ctrl, shift, InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Menu).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down), (int)e.Key) is var act and not ShellKey.None && !_overlay.IsOpen)
+        if (ShellKeys.Of(ctrl, shift, alt, (int)e.Key) is var act and not ShellKey.None)
+        {
+            // Ctrl+1 in a box being edited is the editor's (the line becomes a task), never Today, even when the engine had nothing to do
+            if (act == ShellKey.Today && BoxTextView.Focused is not null) { e.Handled = true; return; }
+            // Ctrl+F1 (the ribbon) and F11 (full screen) work over a dialog too, as on the web; the rest wait for it to close
+            if (act is ShellKey.ToggleRibbon or ShellKey.FullScreen || !_overlay.IsOpen)
+            {
+                e.Handled = true;
+                RunShellKey(act);
+                return;
+            }
+        }
+        // F3 / Shift+F3: the next or previous match of find in page (it opens the bar when it is shut)
+        if (e.Key == global::Windows.System.VirtualKey.F3 && !ctrl && !alt && _route == AppRoute.Notes && _pageId is not null && !_overlay.IsOpen)
         {
             e.Handled = true;
-            RunShellKey(act);
+            _page.FindStep(shift ? -1 : 1);
+            return;
+        }
+        if (!ctrl) return;
+        // Ctrl+F: find in the open page (the Mac's Edit > Find); Ctrl+K and Ctrl+Shift+F stay the search over every page
+        if (e.Key == global::Windows.System.VirtualKey.F && !shift && !alt && _route == AppRoute.Notes && _pageId is not null && !_overlay.IsOpen)
+        {
+            e.Handled = true;
+            _page.ShowFind();
             return;
         }
         // no box has the keyboard: undo/redo still reach the live page (a box's own key handling marks the key handled first)
@@ -436,8 +519,34 @@ public sealed partial class ShellView : UserControl
         if ((e.Key == global::Windows.System.VirtualKey.K && !shift) || (e.Key == global::Windows.System.VirtualKey.F && shift))
         {
             e.Handled = true;
+            // Ctrl+K toggles the palette (the web's app.palette): a second press closes it
+            if (e.Key == global::Windows.System.VirtualKey.K && SearchPalette.CloseIfOpen()) return;
             _host.OpenSearch();
         }
+    }
+
+    /// <summary>When a plain G was pressed (Environment.TickCount64), while the "G then letter" sequence waits for its letter; 0 when none waits.</summary>
+    private long _goToAt;
+
+    /// <summary>Whether a text field or a box being edited has the keyboard (the web's isTyping: plain keys are text there).</summary>
+    private static bool Typing(KeyRoutedEventArgs e) =>
+        e.OriginalSource is TextBox or RichEditBox or PasswordBox || BoxTextView.Focused is not null;
+
+    /// <summary>The letter of a "G then letter" sequence (the web's nav.* commands). Read on the way down, before a focused task row takes A, R, S... as its own keys.</summary>
+    private void OnShellPreviewKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (_goToAt == 0) return;
+        if (e.Key is global::Windows.System.VirtualKey.Shift or global::Windows.System.VirtualKey.Control or global::Windows.System.VirtualKey.Menu
+            or global::Windows.System.VirtualKey.LeftShift or global::Windows.System.VirtualKey.RightShift or global::Windows.System.VirtualKey.LeftControl
+            or global::Windows.System.VirtualKey.RightControl or global::Windows.System.VirtualKey.LeftMenu or global::Windows.System.VirtualKey.RightMenu) return;
+        var waited = Environment.TickCount64 - _goToAt;
+        _goToAt = 0;
+        if (waited >= ShellKeys.SequenceTimeoutMs || Typing(e) || _overlay.IsOpen) return;
+        bool Down(global::Windows.System.VirtualKey k) => InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var to = ShellKeys.GoTo(Down(global::Windows.System.VirtualKey.Control), Down(global::Windows.System.VirtualKey.Shift), Down(global::Windows.System.VirtualKey.Menu), (int)e.Key);
+        if (to == ShellKey.None) return;
+        e.Handled = true;
+        RunShellKey(to);
     }
 
     /// <summary>A page the quick-capture window just made: open it (the main window is already shown).</summary>
@@ -456,10 +565,20 @@ public sealed partial class ShellView : UserControl
                 if (ShellKeys.SectionForNewPage(_source.Notebooks, _source.CurrentNotebookId, _route == AppRoute.Notes ? _pageId : null) is { } sec) _host.Tree.NewPage(sec);
                 else _host.Toast("Create a notebook first");
                 break;
-            case ShellKey.NewTask: _host.OpenQuickAdd(null); break;
+            // on an open page the new task goes on that page (the web's tasks.new)
+            case ShellKey.NewTask: _host.OpenQuickAdd(_route == AppRoute.Notes && _pageId is { } onPage && _shownTrashed is null ? new QuickAddDialog.Seed(PageId: onPage) : null); break;
             case ShellKey.QuickCapture: MainWindow.Instance?.ToggleQuickCapture(); break;
             case ShellKey.Settings: if (_route != AppRoute.Settings) _host.OpenSettings(); break;
-            case ShellKey.Calendar: GoTo(AppRoute.Calendar); break;
+            case ShellKey.Activity: _host.OpenSettingsAt("ws-activity"); break;
+            case ShellKey.Trash: _host.OpenTrash(); break;
+            case ShellKey.ToggleSidebar: RunCommand("app.sidebar"); break;
+            case ShellKey.ToggleRibbon: _ribbon.ToggleCollapsed(); break;
+            case ShellKey.FullScreen: MainWindow.Instance?.ToggleFullScreen(); break;
+            // Ctrl+6 / G C: List | Calendar of the Tasks view (design §5: the shortcut toggles the presentation)
+            case ShellKey.Calendar:
+                if (_route == AppRoute.Tasks && _taskView != TaskViewKind.Team) _tasks.TogglePresentation();
+                else GoTo(AppRoute.Calendar);
+                break;
             case ShellKey.Notes: GoTo(AppRoute.Notes); break;
             default:
                 _taskView = k switch { ShellKey.Today => TaskViewKind.Today, ShellKey.Upcoming => TaskViewKind.Upcoming, ShellKey.MyTasks => TaskViewKind.MyTasks, ShellKey.Team => TaskViewKind.Team, _ => TaskViewKind.All };
@@ -474,8 +593,9 @@ public sealed partial class ShellView : UserControl
     private void ApplyBreakpoints(double width)
     {
         var mode = width >= 1280 ? RibbonMode.Full : width > 1023 ? RibbonMode.Compact : RibbonMode.Smallest;
-        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null);
+        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null, width, _host.Tree.CanEditNotebook(_source.CurrentNotebookId));
         UpdateInkBar();
+        ApplySidebar();
     }
 
     private void ApplyTheme()
@@ -487,6 +607,7 @@ public sealed partial class ShellView : UserControl
         RibbonHost.RequestedTheme = chrome;
         RailHost.RequestedTheme = chrome;
         SidebarHost.RequestedTheme = chrome;
+        PagesHost.RequestedTheme = chrome;
         // The main area: Hybrid shows the note page in the Light palette inset in dark chrome; other routes follow the chrome.
         MainHost.RequestedTheme = chrome;
         TasksHost.RequestedTheme = chrome;
@@ -505,33 +626,34 @@ public sealed partial class ShellView : UserControl
 
     // ---- sidebar open/close and resize (6 pt grabber on its right edge, accent 2 pt line on hover/drag) ------------
 
+    /// <summary>Below this width Settings hides the notes sidebar so its sections keep their room (the web's settings page shows no tree; Mac audit 87).</summary>
+    private const double SettingsTreeMin = 1100;
+
+    /// <summary>The window width from which the pages panel shows (the web's FOLD_QUERY, max-width 1199px).</summary>
+    private const double PagesMinWindow = 1200;
+
     private void ApplySidebar()
     {
-        SidebarColumn.Width = _sidebarOpen ? new GridLength(_sidebarWidth + 1) : new GridLength(0);
-        SidebarCell.Visibility = _sidebarOpen ? Visibility.Visible : Visibility.Collapsed;
+        var shown = _sidebarOpen && !(_route == AppRoute.Settings && ActualWidth > 0 && ActualWidth < SettingsTreeMin);
+        SidebarColumn.Width = shown ? new GridLength(_sidebarWidth + 1) : new GridLength(0);
+        SidebarCell.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        var split = shown && _route == AppRoute.Notes && AppSettings.PagesPanel && ActualWidth >= PagesMinWindow;
+        PagesColumn.Width = split ? new GridLength(_pagesWidth + 1) : new GridLength(0);
+        PagesCell.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+        if (split != _split) { _split = split; UpdateSidebars(); }
     }
 
-    private UIElement MakeGrip()
+    /// <summary>The open section: the one clicked last while its page (or none) stays open, else the open page's.</summary>
+    private string? OpenSectionNow()
     {
-        var grip = new CursorBorder(InputSystemCursorShape.SizeWestEast)
-        {
-            Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Background = new SolidColorBrush(Colors.Transparent), Margin = new Thickness(0, 0, -3, 0),
-        };
-        var line = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
-        line.Background = ThemeBrushes.Get("Accent", ElementTheme.Dark);
-        grip.Children.Add(line);
-        var dragging = false;
-        grip.PointerEntered += (_, _) => line.Visibility = Visibility.Visible;
-        grip.PointerExited += (_, _) => { if (!dragging) line.Visibility = Visibility.Collapsed; };
-        grip.PointerPressed += (s, e) => { dragging = true; grip.CapturePointer(e.Pointer); line.Visibility = Visibility.Visible; };
-        grip.PointerMoved += (s, e) =>
-        {
-            if (!dragging) return;
-            var x = e.GetCurrentPoint(Body).Position.X - 64;
-            _sidebarWidth = Math.Clamp(x, SidebarMin, SidebarMax);
-            ApplySidebar();
-        };
-        grip.PointerReleased += (s, e) => { dragging = false; grip.ReleasePointerCapture(e.Pointer); line.Visibility = Visibility.Collapsed; };
-        return grip;
+        if (_openSection is not null && _pageId != _openSectionAt) _openSection = null;
+        return _openSection ?? (_pageId is { } p ? _host.Tree.SectionOfPage(p) : null);
+    }
+
+    private void UpdateSidebars()
+    {
+        var open = OpenSectionNow();
+        _sidebar.Update(_route == AppRoute.Settings ? _before : _route, _pageId, _taskView, open, _split);
+        if (_split) _pagesPanel.Update(AppRoute.Notes, _pageId, _taskView, open, true);
     }
 }

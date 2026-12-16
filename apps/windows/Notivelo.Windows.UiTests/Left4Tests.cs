@@ -42,7 +42,8 @@ public class Left4Tests
     /// <summary>Invoke, or click where the element has no Invoke pattern (a toggle button, a tree row).</summary>
     private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
-    private static void PressName(AppHost h, string name) => Retry(() => { var e = FindName(h, name); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
+    /// <summary>The first element of that name that can be invoked (a row's button over its label), else the first one, clicked.</summary>
+    private static void PressName(AppHost h, string name) => Retry(() => { var e = h.Window.FindAllDescendants(h.Window.ConditionFactory.ByName(name)).FirstOrDefault(x => x.Patterns.Invoke.IsSupported) ?? FindName(h, name); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
     private static string Status(AppHost h, string id) => Find(h, id).Properties.ItemStatus.ValueOrDefault ?? "";
     private static string NameOf(AppHost h, string id) => Find(h, id).Properties.Name.ValueOrDefault ?? "";
@@ -74,8 +75,13 @@ public class Left4Tests
         FindName(h, "Only urgent");                                      // a row in the Tasks panel
         AppHost.Wait(() => NameOf(h, "tasks-view-name") == "Saved view: Only urgent" ? "x" : null, "the list says which view it is");
 
-        Press(h, "ribbon-clear-filters");
-        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the whole list after Clear filters");
+        Press(h, "ribbon-sort");                                        // a change to the open view: "modified", and Reset puts the view back
+        Press(h, "menu-sort-title");
+        AppHost.Wait(() => Status(h, "tasks-title") == "modified=1" ? "x" : null, "the saved view reads modified");
+        Press(h, "ribbon-reset");
+        AppHost.Wait(() => Count(h) == 1 ? "x" : null, "the view's own filter after Reset");
+        Press(h, "sidebar-new-view");                                   // New view: a clean All tasks
+        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the whole list in a new view");
         Assert.True(Gone(h, "tasks-view-name"));
 
         PressName(h, "Only urgent");                                     // open it again from the sidebar
@@ -120,13 +126,13 @@ public class Left4Tests
         Find(h, "bulk-bar");
         h.Press(DOWN); h.Press(SPACE);                                  // the first row (Review the launch checklist)
         h.Press(DOWN); h.Press(SPACE);                                  // the second (Try checking off this task)
-        AppHost.Wait(() => NameOf(h, "bulk-count") == "2 selected" ? "x" : null, "two tasks picked by the keyboard");
-        Assert.Equal("selected=1", Status(h, "task-select-t-launch"));
-        Assert.Equal("selected=1", Status(h, "task-select-t-welcome"));
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "2 tasks" ? "x" : null, "two tasks picked by the keyboard");
+        Assert.Equal("selected=1", Status(h, "task-row-t-launch"));
+        Assert.Equal("selected=1", Status(h, "task-row-t-welcome"));
         Press(h, "bulk-complete");
         AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" && Status(h, "task-circle-t-welcome") == "done=1" ? "x" : null, "both tasks done");
         Assert.Equal("done=0", Status(h, "task-circle-t-notes"));        // the third was not picked
-        Assert.True(Gone(h, "bulk-bar"));                                // the selection ended
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "Click tasks to select them" ? "x" : null, "the picks let go, Select tasks still on");
         Press(h, "toast-undo");
         AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=0" && Status(h, "task-circle-t-welcome") == "done=0" ? "x" : null, "Undo reopened both");
     });
@@ -136,15 +142,14 @@ public class Left4Tests
     {
         OpenAllTasks(h);
         Press(h, "tasks-select");
-        Press(h, "task-select-t-notes");
+        Press(h, "task-row-t-notes");
         h.Press(DOWN);                                                  // the keyboard's row moves on from the one just picked
         h.Chord(SHIFT, DOWN);                                           // and Shift extends the pick down
         AppHost.Wait(() => Status(h, "bulk-bar").StartsWith("selected=") && int.Parse(Status(h, "bulk-bar")[9..]) >= 2 ? "x" : null, "a range picked");
         Press(h, "bulk-priority");
-        Press(h, "bulk-priority-1");
-        AppHost.Wait(() => Gone(h, "bulk-bar") ? "x" : null, "the bar closed after the change");
-        Press(h, "tasks-select");
-        Press(h, "task-select-t-nodate");
+        Press(h, "pick-priority-1");
+        AppHost.Wait(() => Status(h, "bulk-bar") == "selected=0" ? "x" : null, "the picks let go after the change (the mode stays)");
+        Press(h, "task-row-t-nodate");
         Press(h, "bulk-delete");
         Press(h, "confirm-ok");
         Assert.True(Gone(h, "task-row-t-nodate", 8000), "the deleted task left the list");

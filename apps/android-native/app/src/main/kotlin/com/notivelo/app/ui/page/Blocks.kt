@@ -1,16 +1,16 @@
 package com.notivelo.app.ui.page
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +26,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +55,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,7 +80,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.text.TextLayoutResult
+import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
+import com.notivelo.app.edit.TitlePress
 import com.notivelo.app.media.MediaSizing
 import com.notivelo.app.ui.tappable
 import com.notivelo.core.AttrValue
@@ -81,6 +97,7 @@ import com.notivelo.core.Mark
 import com.notivelo.core.NodeKind
 import com.notivelo.core.Task
 import java.time.LocalDate
+import androidx.compose.ui.platform.testTag
 
 /** What the blocks need besides their content: the page's palette, the layout (phone sizes), and who and what they refer to. */
 @Immutable
@@ -96,7 +113,19 @@ class PageEnv(
     val today: LocalDate = LocalDate.now(),
     /** Pictures of the page; null in the look scenes (images stay placeholders). */
     val media: com.notivelo.app.media.MediaCache? = null,
+    /** Task model: the pending cut (drawn faded, dashed) and the note's picked task lines (accent wash). */
+    val cut: Set<String> = emptySet(),
+    val picked: Set<String> = emptySet(),
+    /** The page these blocks are on (the line menu's Select, Copy's source); null in the look scenes. */
+    val pageId: String? = null,
+    /** The task model's calls are on (the server has `tasks2`) and the page can be edited here. */
+    val taskModel: Boolean = false,
+    /** The Task menu's "Select tasks" mode is on: select boxes in place of the ticks, a tap on a line picks it. */
+    val selecting: Boolean = false,
+    /** The Task menu's "Show completed tasks" is off for this page: completed task lines and their notes are not drawn. */
+    val hideDone: Boolean = false,
 ) {
+    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone)
     /** 16, phones 16.5 (LOOK.md 2.3); headings are em-based and scale with it. */
     val body: Float get() = if (phone) 16.5f else 16f
 }
@@ -203,6 +232,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                     var bg: Color = Color.Unspecified
                     var underline = false
                     var strike = false
+                    var href: String? = null
                     if (ctx.checked) {
                         color = p.textMuted
                         strike = true
@@ -218,6 +248,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                         is Mark.Link -> {
                             color = p.accent
                             underline = true
+                            href = m.href
                         }
                         is Mark.Comment -> {
                             bg = Color(250 / 255f, 204 / 255f, 21 / 255f, 0.28f)
@@ -232,6 +263,8 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                         strike -> TextDecoration.LineThrough
                         else -> null
                     }
+                    // A link's address on its text, for a tap or long-press on it (NoteLinks.kt).
+                    if (href != null) pushStringAnnotation(LINK_HREF, href)
                     withStyle(
                         SpanStyle(
                             color = color,
@@ -243,6 +276,7 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                             textDecoration = deco,
                         ),
                     ) { append(run.text) }
+                    if (href != null) pop()
                 }
                 NodeKind.HardBreak -> append("\n")
                 NodeKind.Mention -> {
@@ -256,10 +290,21 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                     ) { append(" @" + (node.str("label") ?: "") + " ") }
                 }
                 NodeKind.PageLink -> {
+                    val target = node.str("pageId")
+                    if (target != null) pushStringAnnotation(LINK_PAGE, target)
                     appendInlineContent(PAGE_LINK_ICON, "□")
                     withStyle(SpanStyle(color = p.text, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) {
-                        append(" " + (env.pageTitles[node.str("pageId") ?: ""] ?: "Page"))
+                        append(" " + (env.pageTitles[target ?: ""] ?: "Page"))
                     }
+                    if (target != null) pop()
+                }
+                is NodeKind.Unknown -> if ((node.kind as NodeKind.Unknown).name == "taskLink") {
+                    // "Copy link" chip (task model): the task's tick and live title (the web's TaskLink.tsx).
+                    val t = env.tasks[node.str("taskId") ?: ""]
+                    val label = if (t == null) "☐ Task" else (if (t.done) "☑ " else "☐ ") + t.title.ifEmpty { "Untitled task" }
+                    withStyle(SpanStyle(color = if (t?.done == true) p.textMuted else p.text, background = p.bgSubtle)) { append(" $label ") }
+                } else {
+                    withStyle(SpanStyle(color = p.textMuted)) { append("◻") }
                 }
                 else -> withStyle(SpanStyle(color = p.textMuted)) { append("◻") }
             }
@@ -278,6 +323,7 @@ fun InlineText(
     tracking: Float = 0f,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
+    codeLanguage: String? = null,
 ) {
     val p = env.palette
     if (children.isEmpty()) {
@@ -285,18 +331,29 @@ fun InlineText(
         Spacer(modifier.height((size * lineHeight).dp))
         return
     }
-    val text = inlineString(children, env, ctx, size, weight, mono)
+    val plain = inlineString(children, env, ctx, size, weight, mono)
+    val text = if (codeLanguage.isNullOrEmpty()) plain else highlightCode(plain, codeLanguage, p.dark)
     val icon = mapOf(
         PAGE_LINK_ICON to InlineTextContent(Placeholder((size * 0.95f).sp, (size * 0.95f).sp, PlaceholderVerticalAlign.TextCenter)) {
             LIcon(Ic.fileText, (size * 0.95f).dp, p.textMuted)
         },
     )
+    // Find in page: the query marked, the current match scrolled into view (PageFind.kt).
+    val found = findMarked(text)
+    // Links: a tap opens, a long-press shows the link menu (NoteLinks.kt); the text's layout and place are kept for that.
+    val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val links = Modifier.noteLinkPresses(found.text, { laidOut[0] }, { placed[0] })
     Text(
-        text = text,
-        modifier = modifier,
+        text = found.text,
+        modifier = modifier.then(found.modifier).then(if (NoteLinks.has(found.text)) Modifier.onGloballyPositioned { placed[0] = it } else Modifier).then(links),
         color = ctx.color ?: p.text,
         style = WebType.style(size, weight, lineHeight, tracking).let { if (mono) it.copy(fontFamily = WebType.mono) else it },
         inlineContent = icon,
+        onTextLayout = { r ->
+            laidOut[0] = r
+            found.onLayout(r)
+        },
     )
 }
 
@@ -326,7 +383,21 @@ private fun CodeBlock(n: ContentNode, env: PageEnv) {
             WText(if (lang.isEmpty()) "Plain text" else (codeNames[lang.lowercase()] ?: lang), 12f, p.text2, lineHeight = 1.3f)
             WText("Copy", 12f, p.text2, lineHeight = 1.3f)
         }
-        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp))
+        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp), codeLanguage = lang)
+    }
+}
+
+/** A code block's text in the web's highlight.js colours (LOOK 1.6) for its language; plain when the language has none. */
+internal fun highlightCode(s: AnnotatedString, language: String, dark: Boolean): AnnotatedString {
+    val spans = CodeHighlight.spans(s.text, language.lowercase())
+    if (spans.isEmpty()) return s
+    return buildAnnotatedString {
+        append(s)
+        for (sp in spans) {
+            if (sp.start < 0 || sp.end > s.length || sp.end <= sp.start) continue
+            val italic = if (CodeHighlight.italic(sp.kind)) FontStyle.Italic else null
+            addStyle(SpanStyle(color = Color(CodeHighlight.color(sp.kind, dark)), fontStyle = italic), sp.start, sp.end)
+        }
     }
 }
 
@@ -449,29 +520,54 @@ private fun CheckList(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
 @Composable
 private fun TableBlock(n: ContentNode, env: PageEnv) {
     val p = env.palette
-    val rows = n.children
-    Column(Modifier.fillMaxWidth().border(1.dp, p.border)) {
-        rows.forEachIndexed { r, row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                row.children.forEachIndexed { c, cell ->
-                    val header = cell.kind == NodeKind.TableHeader
-                    val last = c == row.children.lastIndex
-                    val lastRow = r == rows.lastIndex
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (header) p.bgSubtle else Color.Transparent)
-                            .drawBehind {
-                                if (!last) drawRect(p.border, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
-                                if (!lastRow) drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
-                    ) {
-                        BlockList(cell.children, env, BlockCtx(weight = if (header) 600 else 400))
-                    }
+    // Merged cells (colspan / rowspan) take their slots of the grid; columns share the width equally.
+    val cells = remember(n) { n.children.map { row -> row.children } }
+    val flat = remember(cells) { cells.flatten() }
+    val slots = remember(cells) {
+        TableGrid.slots(cells.map { row -> row.map { (it.num("colspan")?.toInt() ?: 1) to (it.num("rowspan")?.toInt() ?: 1) } })
+    }
+    val cols = TableGrid.columns(slots)
+    val rowCount = TableGrid.rows(slots)
+    // Where the grid lines fell in the last layout, for the header tint and the inner borders.
+    val xs = remember(n) { IntArray(cols + 1) }
+    val ys = remember(n) { IntArray(rowCount + 1) }
+    Layout(
+        content = {
+            for (cell in flat) {
+                val header = cell.kind == NodeKind.TableHeader
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 6.5.dp)) {
+                    BlockList(cell.children, env, BlockCtx(weight = if (header) 600 else 400))
                 }
             }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, p.border)
+            .drawBehind {
+                val line = 1.dp.toPx()
+                slots.forEachIndexed { i, s ->
+                    val l = xs[s.col].toFloat()
+                    val t = ys[s.row].toFloat()
+                    val r = xs[s.col + s.colspan].toFloat()
+                    val b = ys[s.row + s.rowspan].toFloat()
+                    if (flat[i].kind == NodeKind.TableHeader) drawRect(p.bgSubtle, Offset(l, t), Size(r - l, b - t))
+                    if (s.col + s.colspan < cols) drawRect(p.border, Offset(r - line, t), Size(line, b - t))
+                    if (s.row + s.rowspan < rowCount) drawRect(p.border, Offset(l, b - line), Size(r - l, line))
+                }
+            },
+    ) { measurables, constraints ->
+        val total = constraints.maxWidth
+        if (cols == 0 || total == Constraints.Infinity) return@Layout layout(0, 0) {}
+        for (c in 0..cols) xs[c] = total * c / cols
+        val placeables = measurables.mapIndexed { i, m ->
+            val s = slots[i]
+            m.measure(Constraints.fixedWidth(xs[s.col + s.colspan] - xs[s.col]))
+        }
+        val heights = TableGrid.rowHeights(slots, placeables.map { it.height }, rowCount)
+        ys[0] = 0
+        for (r in 0 until rowCount) ys[r + 1] = ys[r] + heights[r]
+        layout(total, ys[rowCount]) {
+            placeables.forEachIndexed { i, pl -> pl.place(xs[slots[i].col], ys[slots[i].row]) }
         }
     }
 }
@@ -503,13 +599,22 @@ private fun ImageBlock(n: ContentNode, env: PageEnv) {
         }
     }
     val shape = RoundedCornerShape(8.dp)
+    // Where the picture is drawn, for a tap beside it on the tablet canvas (ImageBeside.kt).
+    val spots = LocalPictureSpots.current
+    val spot = remember { PictureSpot() }
+    spot.node = n
+    androidx.compose.runtime.DisposableEffect(spots) {
+        spots?.spots?.add(spot)
+        onDispose { spots?.spots?.remove(spot) }
+    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val avail = maxWidth.value
         val img = image
         if (img != null) {
             val (w, h) = MediaSizing.imageSize(aw, ah, img.naturalW, img.naturalH, avail)
             val bitmap = remember(img) { img.bitmap.asImageBitmap() }
-            Image(bitmap, alt, Modifier.size(w.dp, h.dp).clip(shape), contentScale = ContentScale.FillBounds)
+            val at = if (spots != null) Modifier.onGloballyPositioned { spot.coords = it } else Modifier
+            Image(bitmap, alt, Modifier.size(w.dp, h.dp).clip(shape).then(at), contentScale = ContentScale.FillBounds)
         } else {
             val (w, h) = MediaSizing.placeholderSize(aw, ah, avail)
             Column(
@@ -602,6 +707,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
     val p = env.palette
     val id = n.str("taskId") ?: ""
     val task = env.tasks[id]
+    if (task != null && task.done && env.hideDone) return
     Column {
         if (task == null) {
             MissingTask(env)
@@ -609,23 +715,101 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
         }
         val done = task.done
         val priority = task.priority.toInt()
+        val cut = id in env.cut
+        val picked = id in env.picked
         Box {
             if (n.children.isNotEmpty()) {
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted, Modifier.offset(x = (-20).dp, y = 10.dp))
             }
-            Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                TaskCircle(priority, done, p, 18.dp)
+            // Task model marks: picked for the note's bar (accent wash, 3 dp bar), cut (45 %, dashed outline) until pasted.
+            val marks = Modifier
+                .then(if (env.pageId != null) with(TaskLinePress) { Modifier.marksTaskLine(id) } else Modifier)
+                .drawBehind {
+                    if (picked) {
+                        drawRoundRect(p.accentSoft, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()))
+                        drawRect(p.accent, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(3.dp.toPx(), size.height - 2.dp.toPx()))
+                    }
+                    if (cut) {
+                        drawRoundRect(
+                            p.textMuted, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()),
+                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                        )
+                    }
+                }
+                .alpha(if (cut) 0.45f else 1f)
+            // Select mode: the hand over the whole line (a mouse), showing it can be picked; the line is read-only. An unpicked line under
+            // the pointer gets the hover wash (`--bg-hover`, where the picked wash goes; no change to the line's size or padding).
+            val hoverSource = remember(id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val hovered by hoverSource.collectIsHoveredAsState()
+            val hover = if (env.selecting) {
+                Modifier.hoverable(hoverSource)
+                    .drawBehind {
+                        if (hovered && !picked) drawRoundRect(p.bgHover, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()))
+                    }
+                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand, overrideDescendants = true)
+            } else Modifier
+            // A box too narrow for every chip (Mac audit 85): Add subtask goes first, then the "Add checklist" word (its icon stays),
+            // so the open and ⋯ chips stay inside the box.
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            var lineW by remember(id) { mutableStateOf(Float.MAX_VALUE) }
+            val dueWords = Due.words(task.dueDate, task.dueTime, env.today)
+            val canSubtask = env.pageId != null && task.parentId == null && !task.locked && !env.phone
+            var meta = 0f
+            if ((task.checklistTotal?.toInt() ?: 0) > 0) meta += 44f + 4f
+            if (!env.phone || priority < 4) meta += 26f + 4f
+            meta += (if (dueWords == null) 26f else 30f + dueWords.length * 6.5f) + 4f
+            if (!env.phone) meta += 20f + 4f + 96f + 4f else meta += 25f + 4f
+            meta += 24f + 4f
+            if (env.pageId != null) meta += 24f + (if (canSubtask) 28f else 0f)
+            val dropSubtask = canSubtask && 34f + meta > lineW - 6f
+            if (dropSubtask) meta -= 28f
+            val compactChecklist = !env.phone && 34f + meta > lineW - 6f
+            // A press on the line (not the circle or the chips) notes the title's character under it, or its end when right of the
+            // text (not consumed: the box still takes the tap), so the editor that tap opens puts the title's caret there on the first
+            // tap (TitlePress, BoxEditor). Anywhere else, or in select mode, a pending press is dropped.
+            val titleLayout = remember(id) { arrayOfNulls<TextLayoutResult>(1) }
+            val titleX = remember(id) { floatArrayOf(-1f, Float.MAX_VALUE) } // the title's left, the chips' left (in the line)
+            Row(
+                Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover).testTag("task:$id")
+                    .onSizeChanged { lineW = it.width / density }
+                    .pointerInput(id, env.selecting) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val l = titleLayout[0]
+                            val x = down.position.x
+                            if (env.selecting || l == null || titleX[0] < 0f || x < titleX[0] - 8.dp.toPx() || x >= titleX[1]) TitlePress.clear()
+                            else TitlePress.press(id, l.getOffsetForPosition(Offset((x - titleX[0]).coerceAtLeast(0f), l.size.height / 2f)))
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
+                val actions = LocalPageActions.current
+                if (env.selecting && env.pageId != null) {
+                    // Selection mode (the Task menu's "Select tasks"): the round tick stays as it is (no select box) and has no tap of
+                    // its own: a tap anywhere on the line picks it (Shift+click: a range) and never starts editing (PageScreen.kt
+                    // BoxView); a picked line shows the accent wash.
+                    TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-select-$id"))
+                } else {
+                    // The hand over it (a mouse): a button, ticked on the click (`tappable` fires on release, not on the press).
+                    TaskCircle(
+                        priority, done, p, 18.dp,
+                        Modifier.testTag("task-circle-$id").semantics { stateDescription = if (done) "done" else "open" }.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand).tappable { actions.toggleTask(id) },
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
+                val found = findMarked(AnnotatedString(task.title))
                 Text(
-                    text = task.title,
-                    modifier = Modifier.weight(1f),
+                    text = found.text,
+                    modifier = Modifier.onGloballyPositioned { titleX[0] = it.positionInParent().x }.weight(1f).then(found.modifier).testTag("task-title:$id"),
+                    onTextLayout = { l -> titleLayout[0] = l; found.onLayout(l) },
                     color = if (done) p.textMuted else p.text,
                     style = WebType.style(env.body, 400, 1.7f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.onGloballyPositioned { titleX[1] = it.positionInParent().x }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     val total = task.checklistTotal?.toInt() ?: 0
                     if (total > 0) {
                         val d = task.checklistDone?.toInt() ?: 0
@@ -661,15 +845,36 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                                 )
                             })
                         }
-                        Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                            LIcon(Ic.listPlus, 13.dp, p.text2, Modifier.padding(start = 4.dp))
-                            Spacer(Modifier.width(4.dp))
-                            WText("Add checklist", 11.5f, p.text2, weight = 500, lineHeight = 1f)
+                        if (compactChecklist) {
+                            Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
+                        } else {
+                            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LIcon(Ic.listPlus, 13.dp, p.text2, Modifier.padding(start = 4.dp))
+                                Spacer(Modifier.width(4.dp))
+                                WText("Add checklist", 11.5f, p.text2, weight = 500, lineHeight = 1f)
+                            }
                         }
                     } else {
                         Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
                     }
                     Box(Modifier.size(24.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.maximize2, 13.dp, p.text2) }
+                    if (env.pageId != null) {
+                        // "Add subtask" (top-level tasks) and the line menu (the web's TaskRef: list-tree, ellipsis).
+                        // Select mode: neither takes a tap (the line's tap picks it).
+                        // Phones leave it out (the task panel has Subtasks; the web hides it below 760 px).
+                        if (canSubtask && !dropSubtask) {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-add-subtask-$id").then(if (env.selecting) Modifier else Modifier.tappable { actions.taskModel.addSubtask(id) }), contentAlignment = Alignment.Center) {
+                                LIcon(Ic.listTree, 13.dp, p.text2)
+                            }
+                        }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-line-menu-$id").then(if (env.selecting) Modifier else Modifier.tappable { menu = true }), contentAlignment = Alignment.Center) {
+                                LIcon(Ic.ellipsis, 13.dp, p.text2)
+                            }
+                            TaskLineMenu(task, env, actions, menu) { menu = false }
+                        }
+                    }
                 }
             }
         }

@@ -31,7 +31,15 @@ ICONS = {
     "sliders-horizontal": [], "funnel-x": [], "bookmark": [], "bookmark-plus": [], "list-todo": [],
     "message-square": [], "user-plus": [], "face-slightly-smiling-plus": [], "square-check": [], "list-plus": [],
     "maximize-2": [], "file-x-corner": [], "image": [], "download": [], "trash": [], "repeat": [], "arrow-left": [],
-    "type": [], "heading-1": [], "heading-2": [], "heading-3": [], "square-check-big": [], "quote": [], "message-square-quote": [], "code-xml": [], "at-sign": [], "pen": [], "eraser": [], "hand": [],
+    "info": [], "text-align-start": [],
+    "type": [], "heading-1": [], "heading-2": [], "heading-3": [], "square-check-big": [], "quote": [], "message-square-quote": [], "code-xml": [], "at-sign": [], "pen": [], "eraser": [], "hand": [], "pilcrow": [], "link-2-off": [], "external-link": [],
+    "copy": [], "mail": [], "rotate-cw": [], "user-minus": [],
+    "moon": [], "contrast": [], "monitor": [], "palette": [], "plug": [], "keyboard": [], "send": [], "building-complex": [], "activity": [], "check-check": [], "globe": [], "star": [], "rotate-ccw": [],
+    "between-horizontal-start": [], "between-horizontal-end": [], "between-vertical-start": [], "between-vertical-end": [],
+    "panel-top": [], "table-cells-merge": [], "table-cells-split": [], "columns-3": [],
+    "scissors": [], "copy-plus": [], "clipboard-paste": [], "grid-3x3": [],
+    "folder-input": [], "corner-down-right": [],
+    "sunrise": [], "calendar-clock": [], "ban": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

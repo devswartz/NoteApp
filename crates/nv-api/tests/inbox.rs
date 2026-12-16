@@ -88,6 +88,13 @@ fn inbox_list_paging_and_read() {
     s.reply(200, json!({ "ok": true }));
     c.mark_all_notifications_read().unwrap();
     assert_eq!(s.last().1, "/notifications/read-all");
+    s.reply(200, json!({ "ok": true }));
+    c.dismiss_notification("n 1").unwrap();
+    assert_eq!(s.last().0, "POST");
+    assert_eq!(s.last().1, "/notifications/n%201/dismiss");
+    s.reply(200, json!({ "ok": true }));
+    c.clear_read_notifications().unwrap();
+    assert_eq!(s.last().1, "/notifications/clear-read");
 }
 
 #[test]

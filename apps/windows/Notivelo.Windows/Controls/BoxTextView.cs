@@ -64,6 +64,12 @@ internal sealed partial class BoxTextView : UserControl
 
     public double LaidOutHeight => _height;
 
+    /// <summary>The session's revision (moves with every change of its text or selection): the page's undo finds the box it changed by it.</summary>
+    public ulong SessionRevision
+    {
+        get { try { return _disposed ? 0 : _session.Revision(); } catch (Exception) { return 0; } }
+    }
+
     /// <summary>Lay the box out for a content width (the box minus padding and border).</summary>
     public void SetWidth(double w)
     {
@@ -133,6 +139,8 @@ internal sealed partial class BoxTextView : UserControl
         if (_disposed) return;
         _disposed = true;
         Trace("dispose");
+        // BDD mode keeps the offline box's document for when the page opens again (no-op for every other source)
+        if (PageId is { } pg && BoxId is { } bx) { try { _source.KeepOfflineBox(pg, bx, _session); } catch (Exception) { } }
         _session.Dispose();
     }
 
@@ -285,6 +293,7 @@ internal sealed partial class BoxTextView : UserControl
         _decos.Clear();
         _colEdges.Clear();
         _chrome.Children.Clear();
+        _taskRowEls.Clear();
 
         double y = 0;
         N.ViewLine? prev = null;
@@ -316,9 +325,19 @@ internal sealed partial class BoxTextView : UserControl
             guideTop = -1;
         }
 
+        // "Show completed tasks" off for this page (the Task menu): a completed task line and every line of its notes are hidden
+        var hideDone = HideDoneTasks.IsOn(PageId);
+        var hideDepth = -1;
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
+            if (hideDone)
+            {
+                var depth = line.Containers.Count(c => c == "taskRef");
+                if (hideDepth >= 0 && depth > hideDepth) { _boxes[i].Hidden = true; continue; }
+                hideDepth = -1;
+                if (line.Kind == "taskRef" && line.TaskId is { } doneId && _source.FindTask(doneId)?.Done == true) { hideDepth = depth; _boxes[i].Hidden = true; continue; }
+            }
             if (guideTop >= 0 && (line.Kind == "taskRef" || !line.Containers.Contains("taskRef"))) CloseGuide();
             Trace($"line {i} {line.Kind} {string.Join('/', line.Containers)}");
             var box = _boxes[i];
@@ -379,7 +398,7 @@ internal sealed partial class BoxTextView : UserControl
                 codes++;
                 var top = y;
                 y += Ruled ? RuleUnit : ind.TopPad;                       // the bar with the language is one unit on a ruled page
-                BuildText(box, text, dev, w, doc);
+                SafeBuildText(box, text, dev, w, doc);
                 box.Y = y;
                 y += box.H + (Ruled ? 0 : ind.BottomPad);
                 if (Ruled) y = PadRuled(y);
@@ -390,7 +409,7 @@ internal sealed partial class BoxTextView : UserControl
             }
 
             if (Ruled && line.Kind == "heading") y += RuleUnit;     // a heading takes two units on a ruled page, its text on the second
-            BuildText(box, text, dev, w, doc);
+            SafeBuildText(box, text, dev, w, doc);
             box.Y = y;
             y += box.H;
 
@@ -431,6 +450,22 @@ internal sealed partial class BoxTextView : UserControl
     }
 
     /// <summary>The line's text layout: type scale, marks as ranges, atoms as spacing, and the backgrounds the marks ask for.</summary>
+    /// <summary>BuildText, or, when the line can't be laid out with its formatting, its plain text (logged): one line never blanks the box.</summary>
+    private void SafeBuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
+    {
+        try { BuildText(box, text, dev, w, doc); }
+        catch (Exception e)
+        {
+            Log("line " + box.Index + " (" + box.Line.Kind + ") shown as plain text", e);
+            box.Text?.Dispose();
+            box.Backs.Clear(); box.Atoms.Clear();
+            string s;
+            try { s = RunMap.TextOf(text, box.Line); } catch { s = ""; }
+            box.Text = new CanvasTextLayout(dev, s, Format(box.M, w), (float)w, float.MaxValue);
+            box.H = Math.Max(box.M.Pitch, box.Text.LayoutBounds.Height);
+        }
+    }
+
     private void BuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
     {
         var line = box.Line;
@@ -495,6 +530,17 @@ internal sealed partial class BoxTextView : UserControl
                     d.Label = title is { Length: > 0 } ? title : d.Missing ? "Missing page" : "Untitled";
                     d.Emoji = Get("emoji");
                     cw = TextWidth(d.Label, m.Size, d.Missing ? 400 : 500) + 6 + (d.Emoji is { Length: > 0 } ? TextWidth(d.Emoji, m.Size * 0.95, 400) + 3 : 0);
+                }
+                else if (a.Kind == "taskLink")
+                {
+                    // "Copy link" chip (task model): the task's tick and title, no placement (the web's TaskLink.tsx)
+                    var tid = Get("taskId") ?? a.Label;
+                    var task = _source.FindTask(tid);
+                    d.PageId = tid;
+                    d.Missing = task is null;
+                    d.Me = task?.Done ?? false;
+                    d.Label = (d.Me ? "☑ " : "☐ ") + (task is null ? "Task" : task.Title.Length == 0 ? "Untitled task" : task.Title);
+                    cw = TextWidth(d.Label, m.Size * 0.95, 400) + 12;
                 }
                 else
                 {
@@ -628,46 +674,112 @@ internal sealed partial class BoxTextView : UserControl
             g.Children.Add(sp);
             return g;
         }
-        // the circle ticks the task (written through the core's update_task); the open icon and a click on the title open the detail sheet
+        // the circle ticks the task (written through the core's update_task); the date, flag and avatar open their menus in place; only the open icon
+        // opens the detail sheet (Devon's task-row spec, 2026-12-10)
         var taskId = t.Id; var wasDone = t.Done;
-        var circle = new Button
+        // the pointing hand over it (the web's cursor: pointer); it ticks on the click (press and release over it), never on the press
+        var circle = new CursorButton
         {
+            Cursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand),
             Style = (Style)Application.Current.Resources["GhostButtonStyle"], Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 1, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done),
+            // the tick doesn't take the keyboard: the focused circle went with the row the tick redraws, and focus landing elsewhere made
+            // the page's scroll viewer bring that into view (a tick scrolled the page, Devon 1.99.615)
+            AllowFocusOnInteraction = false,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-line-circle-" + taskId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, wasDone ? "Mark not done" : "Mark done");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, wasDone ? "done=1" : "done=0");
-        circle.Click += (_, _) => _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone));
+        // Ctrl-click on the circle, or any click while task lines are picked on this page, picks the line for the bulk bar (task model)
+        circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
+        if (NoteTasks.SelectMode(PageId))
+        {
+            // selection mode (the Task menu's "Select tasks"): the round tick stays as it is (no select box); the whole line picks
+            // (TaskSelectRow) and a picked line shows the accent wash
+            var picked = PageId is { } pg && NoteTasks.IsPicked(pg, taskId);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, picked ? "Selected" : "Select");
+        }
         g.Children.Add(circle);
         var title = Ui.Text(t.Title.Length == 0 ? "Untitled task" : t.Title, 16, t.Done ? B("TextMuted") : B("Text"), lineHeight: 24);
         title.TextWrapping = TextWrapping.Wrap;
         title.Padding = new Thickness(0, 2, 0, 2);
         if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
-        Grid.SetColumn(title, 1);
-        g.Children.Add(title);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(title, "task-line-text-" + taskId);
+        if (Notivelo.Windows.Data.BddHooks.On) BddTextWidth(title);
+        // a press on the title's side of the line edits it in place, the caret where it was pressed (the box's press: TitlePressAt in
+        // BoxTextView.TitleEdit.cs); the line isn't selected
+        var editTitle = t.Editable && !ReadOnly && !NoteTasks.SelectMode(PageId);
+        if (editTitle) HookTitleEdit(title, taskId);
+        FrameworkElement titleEl = editTitle && _titleEditId == taskId ? TitleEditor(taskId, B("Text")) : title;
+        Grid.SetColumn(titleEl, 1);
+        g.Children.Add(titleEl);
         var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0) };
         Border Chip(UIElement content) => new()
         {
             Height = 22, Padding = new Thickness(7, 0, 7, 0), CornerRadius = new CornerRadius(6), Background = B("BgHover"), Child = content,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // where the task may be changed, the date, flag and avatar are buttons that open their menu at the chip (as on a Tasks row)
+        var edit = t.Editable && !ReadOnly;
+        var overlay = Notivelo.Windows.Views.PageView.Current?.Host?.Overlay;
+        UIElement Act(UIElement content, string autoId, string name, Action<FrameworkElement> act, bool plain = false)
+        {
+            if (!edit || overlay is null) return plain ? content : Chip(content);
+            var b = new Button
+            {
+                Style = Ui.Style("GhostButtonStyle"), Height = 22, MinWidth = 0, Padding = plain ? new Thickness(0) : new Thickness(7, 0, 7, 0),
+                CornerRadius = new CornerRadius(plain ? 10 : 6), Background = plain ? null : B("BgHover"), Content = content, VerticalAlignment = VerticalAlignment.Center,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, autoId + taskId);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
+            b.Tapped += (_, e) => e.Handled = true;
+            b.Click += (_, _) => act(b);
+            return b;
+        }
         if (t.ChecklistTotal > 0)
             meta.Children.Add(Chip(TaskParts.IconText("square-check", 12, $"{t.ChecklistDone}/{t.ChecklistTotal}", 11.5, B("Text2"), t.ChecklistDone == t.ChecklistTotal ? B("Success") : B("Text2"), 400)));
         if (t.Priority is >= 1 and <= 3)
-            meta.Children.Add(Chip(new Icon("flag", 13, TaskParts.PriorityBrush(B, t.Priority))));
+            meta.Children.Add(Act(new Icon("flag", 13, TaskParts.PriorityBrush(B, t.Priority)), "task-line-priority-", L10n.TaskRowPriorityNamed(t.Priority.ToString()),
+                a => Notivelo.Windows.Views.TaskPickers.PriorityMenu(overlay!, a, t.Priority, p => _source.UpdateTask(taskId, new TaskPatch(Priority: p)))));
         if (t.DueLabel is { } due)
-            meta.Children.Add(Chip(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400)));
-        if (t.Assignee is { } who) meta.Children.Add(Ui.Avatar(who, 20));
+            meta.Children.Add(Act(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400), "task-line-due-", L10n.TaskRowDueNamed(due),
+                a => Notivelo.Windows.Views.TaskPickers.DueMenu(overlay!, a, _source.GetTaskDetail(taskId)?.DueDate, day => _source.UpdateTask(taskId, day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)))));
+        if (t.Assignee is { } who)
+            meta.Children.Add(Act(Ui.Avatar(who, 20), "task-line-assignee-", L10n.TaskRowAssignedNamed(who), a =>
+            {
+                var d = _source.GetTaskDetail(taskId);
+                Notivelo.Windows.Views.TaskPickers.AssigneeMenu(overlay!, _source, a, d?.AssigneeId, w => _source.UpdateTask(taskId, w is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: w)), d?.TeamId, endAlign: true);
+            }, plain: true));
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
+        // the line menu (cut, copy, link, select, break free …), as the web's TaskRef ⋯
+        var more = Ui.IconButton("ellipsis", 13, 24, 24, "Task actions", 6);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "task-line-more-" + taskId);
+        more.Click += (_, _) => Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, more, null);
+        meta.Children.Add(more);
         var open = Ui.IconButton("maximize-2", 13, 24, 24, "Open task details", 6);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(open, "task-line-open-" + taskId);
         open.Click += (_, _) => TaskOpened?.Invoke(taskId);
         meta.Children.Add(open);
-        title.Tapped += (_, _) => TaskOpened?.Invoke(taskId);
+        // "Add subtask" on top-level tasks (subtasks are one level deep): a new empty subtask line at the end of the task's notes
+        if (t.ParentId is null && t.Editable && !ReadOnly)
+        {
+            var addSub = Ui.IconButton("list-tree", 13, 24, 24, "Add subtask", 6);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(addSub, "task-line-add-subtask-" + taskId);
+            addSub.Click += (_, _) => AddSubtaskLine(taskId);
+            meta.Children.Add(addSub);
+            // a box too narrow for every chip: Add subtask gives way first, so the open and ⋯ chips stay inside the box (Mac audit 85)
+            meta.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (_width > 0 && 34 + meta.DesiredSize.Width > _width - 6) meta.Children.Remove(addSub);
+        }
+        // a click on the title picks the line while lines are picked (Ctrl / Shift, or picks on the page); it doesn't open the task
+        title.Tapped += (_, _) => TaskPickClick(taskId, always: false);
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
-        return g;
+        g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };
+        TaskSelectRow(g, taskId);
+        _taskRowEls[taskId] = g;
+        TaskFlash.Decorate(g, taskId);
+        return DecorateTaskRow(g, taskId, B);
     }
 
     /// <summary>A table as a unit: equal columns, a row as tall as its tallest cell, header row shaded. A merged cell (colspan, rowspan) covers its slots.</summary>
@@ -691,7 +803,7 @@ internal sealed partial class BoxTextView : UserControl
             lb.M = m;
             var cw = Math.Max(10, edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col] - 2 * Metrics.CellPadX);
             lb.X = edge[c.Col] + Metrics.CellPadX; lb.W = cw;
-            if (line.IsText) BuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
+            if (line.IsText) SafeBuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
             var key = (c.Row, c.Col);
             spanOf.TryAdd(key, c);
             if (!perCell.TryGetValue(key, out var lst)) perCell[key] = lst = new List<LineBox>();
@@ -743,9 +855,11 @@ internal sealed partial class BoxTextView : UserControl
         try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss.fff} {m}{Environment.NewLine}"); } catch { }
     }
 
-    internal static void Log(string where, Exception e)
+    internal static void Log(string where, Exception e) => LogText(where, e.ToString());
+
+    internal static void LogText(string where, string what)
     {
-        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {e}{Environment.NewLine}"); } catch { }
+        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {what}{Environment.NewLine}"); } catch { }
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
@@ -770,7 +884,7 @@ internal sealed partial class BoxTextView : UserControl
                 {
                     ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
                     ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
-                    DrawEmoji(ds, d.Text ?? "", new Rect(d.Rect.X + 12, d.Rect.Y + 12, 28, 28));
+                    DrawEmoji(ds, d.Text ?? "", new Rect(d.Rect.X + 12, d.Rect.Y + CalloutPad, 28, 28)); // CalloutPad: 0 on rule lines, so the emoji stays inside the one-line callout
                     break;
                 }
                 case DecoKind.Quote: ds.FillRectangle(d.Rect, C("BorderStrong")); break;
@@ -813,6 +927,7 @@ internal sealed partial class BoxTextView : UserControl
             foreach (var back in b.Backs) DrawBack(ds, b, back);
         }
         DrawPicks(ds);
+        DrawFind(ds);
         if (ShowSelection || _focused) DrawSelection(ds, r);
 
         foreach (var b in _boxes)
@@ -871,8 +986,9 @@ internal sealed partial class BoxTextView : UserControl
             }
         }
 
+        DrawSpell(ds);
         DrawIme(ds, r);
-        if (ShowSelection || (_focused && _caretOn)) DrawCaret(ds, r);
+        if ((ShowSelection || (_focused && _caretOn)) && !TaskLinesLocked()) DrawCaret(ds, r);   // selection mode: no caret on a task line
         DrawRemoteCarets(ds, r);
     }
 
@@ -970,6 +1086,18 @@ internal sealed partial class BoxTextView : UserControl
                 ds.FillRectangle(new Rect(rc.X, b.Y + a.Rect.Y + a.Rect.Height - 5, rc.Width, 1), C("BorderStrong"));
                 break;
             }
+            case "taskLink":
+            {
+                ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
+                using var tf = new CanvasTextFormat
+                {
+                    FontFamily = "Segoe UI", FontSize = (float)(size * 0.95), FontWeight = new FontWeight(400), WordWrapping = CanvasWordWrapping.NoWrap,
+                    LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch, LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false),
+                };
+                using var l = new CanvasTextLayout(ds, a.Label, tf, 1000, 100);
+                ds.DrawTextLayout(l, (float)(rc.X + 6), (float)b.Y + (float)a.Rect.Y, a.Me || a.Missing ? C("TextMuted") : C("Text"));
+                break;
+            }
             default:
                 ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
                 ds.DrawRoundedRectangle(Inset(rc, 0.5), 4, 4, C("Border"), 1);
@@ -1026,6 +1154,7 @@ internal sealed partial class BoxTextView : UserControl
             if (!line.IsText || b.Text is null)
             {
                 if (line.Kind is "image" or "fileAttachment" && IsSelectedNode(b.Index)) continue;   // the outline and handles show it
+                if (line.Kind == "taskRef" && NoteTasks.SelectMode(PageId)) continue;   // selection mode: task lines are never shown selected (their select box shows the pick)
                 var rc = new Rect(b.X, b.Y, Math.Max(20, _width - b.X), Math.Max(1, b.H));
                 ds.FillRoundedRectangle(rc, 2, 2, fill);
                 continue;

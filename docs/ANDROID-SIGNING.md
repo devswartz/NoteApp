@@ -1,7 +1,7 @@
 # Android signing
 
-The Mobile workflow (`.github/workflows/mobile.yml`) builds a signed release APK on every version tag (`vX.Y.Z`) and attaches it to that tag's GitHub release as **`Notivelo.apk`**. That file is what the README's Android download link points to:
-`https://github.com/devswartz/NoteApp/releases/latest/download/Notivelo.apk`
+The Mobile workflow (`.github/workflows/mobile.yml`) builds a signed release APK on every version tag (`vX.Y.Z`) and attaches it to that tag's GitHub release as **`Notivelo.apk`**; when the release is published, Release results copies it to the download host (docs/DOWNLOADS.md). That copy is what the README's Android download link points to:
+`https://downloads.notiveloapp.com/latest/Notivelo.apk`
 
 The same step also builds the signed `.aab` for Google Play. Without the four secrets below, the workflow skips both with a warning and does not fail. Nothing secret is in the repo: `apps/mobile/android/app/build.gradle` reads the keystore location and passwords from environment variables that the workflow sets.
 

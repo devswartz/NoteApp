@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -21,45 +22,63 @@ internal sealed partial class TasksView : ThemedControl
         // the list keeps the keyboard for bulk selecting (Down/Up, Space, Shift, Ctrl+A, Esc): the view itself is the focus stop, so a rebuild never loses it
         IsTabStop = true; UseSystemFocusVisuals = false;
         KeyDown += OnTasksKey;
+        // a pending cut or the server's task model draws the rows again (task model)
+        Loaded += (_, _) => NoteTasks.Changed += OnNoteTasks;
+        Unloaded += (_, _) => NoteTasks.Changed -= OnNoteTasks;
     }
 
-    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); Rebuild(); }
+    private void OnNoteTasks() { if (_list is not null) FillList(); }
 
-    private static string Title(TaskViewKind v) => v switch
-    {
-        TaskViewKind.Today => "Today",
-        TaskViewKind.MyTasks => "My Tasks",
-        TaskViewKind.Upcoming => "Upcoming",
-        TaskViewKind.All => "All tasks",
-        _ => "Team",
-    };
+    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); _source.LoadTaskFacets(); _source.CheckTaskModel(); Rebuild(); }
 
     protected override UIElement Build()
     {
         var root = new StackPanel { Padding = new Thickness(40, 36, 40, 120) };
-        var heading = Ui.Text(Title(View), 26, B("Text"), 700, lineHeight: 34, tracking: -0.02);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "tasks-title");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(heading, Title(View));
-        root.Children.Add(heading);
+        _head = new Border();   // a fresh one each build: an element can't be moved into the new tree while the old one still holds it
+        UpdateHead();
+        root.Children.Add(_head);
         var sub = Ui.Text(_source.TasksSubtitle(View), 14, B("TextMuted"), lineHeight: 21);
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
-        if (View == TaskViewKind.Today) root.Children.Add(StatsCard());
+        // the workspace filter (design §5): All, or pick several; shown with two workspaces or more
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, SetWorkspaces, B, "tasks-ws") is { } chips)
+        {
+            chips.Margin = new Thickness(0, -6, 0, 18);
+            root.Children.Add(chips);
+        }
+        if (ScopeGoneBanner() is { } gone) root.Children.Add(gone);
+        var calendar = ShowsCalendar;
+        if (View == TaskViewKind.Today && !calendar) root.Children.Add(StatsCard());
 
         _bulkHost = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 18), Visibility = Visibility.Collapsed };
         root.Children.Add(ControlsRow());
+        if (calendar)
+        {
+            // Calendar inside Tasks: the same filtered tasks on a month or a week (the ribbon has Go to today, Previous, Next, Week | Month)
+            _list = null;
+            root.Children.Add(CalendarBody());
+            var shown = CalendarFeed();
+            if (_count is not null) { _count.Text = $"{shown.Count} task{(shown.Count == 1 ? "" : "s")}"; AutomationPropertiesCount(shown.Count); }
+            if (_reset is not null) _reset.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
+            UpdateHead();
+            var csv = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            _scrollView = csv;
+            var cframe = new Grid();
+            cframe.Children.Add(csv);
+            cframe.Children.Add(_bulkHost);
+            UpdateBulkBar();
+            return cframe;
+        }
         _list = new StackPanel();
-        root.Children.Add(_list);
+        // the manual-order drag draws its drop line over the list (TasksView.Order)
+        _dragLayer = new Canvas { IsHitTestVisible = false };
+        var listHost = new Grid();
+        listHost.Children.Add(_list);
+        listHost.Children.Add(_dragLayer);
+        root.Children.Add(listHost);
         FillList();
 
-        var add = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(6, 8, 6, 8), Margin = new Thickness(0, 0, 0, 0) };
-        add.Children.Add(new Icon("plus", 15, B("TextMuted")));
-        add.Children.Add(Ui.Text("Add task", 13.5, B("TextMuted")));
-        add.Background = new SolidColorBrush(Colors.Transparent);
-        add.Tapped += (_, _) => Host?.OpenQuickAdd(null);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(add, "tasks-add-task");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(add, "Add task");
-        root.Children.Add(add);
+        // no list-level "Add task": the web has only each group's inline row (TasksView.GroupAdd); the panel/Q/FAB open quick add
         var sv = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         _scrollView = sv;
         var frame = new Grid();
@@ -67,6 +86,13 @@ internal sealed partial class TasksView : ThemedControl
         frame.Children.Add(_bulkHost);
         UpdateBulkBar();
         return frame;
+    }
+
+    private void AutomationPropertiesCount(int n)
+    {
+        if (_count is null) return;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_count, _count.Text);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(_count, "count=" + n);
     }
 
     /// <summary>LOOK 4.14: Today has the sun and "You're all caught up"; the others a muted line.</summary>
@@ -81,8 +107,9 @@ internal sealed partial class TasksView : ThemedControl
         }
         else
         {
-            var text = View switch { TaskViewKind.MyTasks => "No tasks assigned to you.", TaskViewKind.Upcoming => "Nothing scheduled.", TaskViewKind.Team => "No tasks for your teams.", _ => "No tasks match these filters." };
-            sp.Children.Add(Ui.Text(text, 14, B("TextMuted")).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            var text = View switch { TaskViewKind.MyTasks => "No tasks assigned to you.", TaskViewKind.Upcoming => L10n.TasksUpcomingEmpty, TaskViewKind.Team => "No tasks for your teams.", _ => "No tasks match these filters." };
+            if (View == TaskViewKind.Upcoming) sp.Children.Add(Ui.Text(L10n.TasksNothingScheduled, 15, B("Text"), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            sp.Children.Add(Ui.Text(text, 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextAlignment = TextAlignment.Center; }));
         }
         return sp;
     }
@@ -135,10 +162,19 @@ internal sealed partial class TasksView : ThemedControl
         var head = new Grid { Padding = new Thickness(0, 8, 0, 6), BorderBrush = B("Border"), BorderThickness = new Thickness(0, 0, 0, 1) };
         var hs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         hs.Children.Add(Ui.Text(g.Title, 13.5, g.IsOverdue ? B("Danger") : B("Text"), 650));
-        hs.Children.Add(Ui.Text(g.Count.ToString(), 12, B("TextMuted"), 500));
+        // task model: an undated subtask whose parent is listed shows only under its parent; a dated one keeps its row, with "↳ Parent"
+        var rows = g.Tasks.Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).ToList();
+        hs.Children.Add(Ui.Text((rows.Count == g.Tasks.Count ? g.Count : rows.Count).ToString(), 12, B("TextMuted"), 500));
         head.Children.Add(hs);
         if (g.Title.Length > 0) panel.Children.Add(head);
-        foreach (var t in g.Tasks) panel.Children.Add(Row(t));
+        NoteGroup(rows.Select(t => t.Id));
+        foreach (var t in rows)
+        {
+            panel.Children.Add(Row(t));
+            if (t.ParentId is { } pid && t.ParentTitle is { } ptitle) panel.Children.Add(ParentLink(pid, ptitle));
+            if (NoteTasks.Supported && t.ParentId is null) Subtasks(panel, t);
+        }
+        if (GroupAddable(g)) panel.Children.Add(GroupAdd(g));   // the group's own Add task (TasksView.GroupAdd)
         return panel;
     }
 
@@ -146,93 +182,98 @@ internal sealed partial class TasksView : ThemedControl
     {
         var normal = new SolidColorBrush(Colors.Transparent);
         var picked = _sel.Contains(t.Id);
-        var cursor = _sel.Active && _sel.Cursor == t.Id;
-        var rest = picked ? B("AccentSoft") : normal;
-        var row = new Grid
+        var selecting = _sel.Active;
+        var cursor = selecting && _sel.Cursor == t.Id;
+        // the row's items act in place, except while selecting: then a click anywhere on the row picks it (TasksView.Inline)
+        var live = !selecting;
+        // the row's padding, border thickness and margin are the same in every state (Devon, Mac 1.99.615: rows must not move when selecting starts or ends or
+        // a row is picked); selecting only hides the divider (its 1 px stays) and draws the card behind the content
+        var row = new CursorGrid
         {
-            Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = rest,
-            BorderBrush = cursor ? B("Accent") : B("Border"), BorderThickness = cursor ? new Thickness(2, 0, 0, 1) : new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = normal,
+            BorderBrush = selecting ? normal : B("Border"), BorderThickness = new Thickness(0, 0, 0, 1),
         };
-        var o = _sel.Active ? 1 : 0;   // a check box column while tasks are being selected
-        if (o == 1) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var sub = B("BgSubtle");
-        row.PointerEntered += (_, _) => { if (!picked) row.Background = sub; };
-        row.PointerExited += (_, _) => row.Background = rest;
-
-        if (o == 1)
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // selecting (Devon's task-row spec, 2026-12-10): every row is a card to pick, a rounded 2 px accent outline round the whole row (the keyboard's row a
+        // thicker left edge), a picked one tinted inside it, the hover wash on an unpicked one. The card is an overlay reaching out over the row's padding (2 in
+        // from its top and bottom, so cards stand 4 apart): it moves nothing. The hand pointer: a click anywhere on the row picks it.
+        Border? card = null;
+        var cardRest = picked ? B("AccentSoft") : normal;
+        if (selecting)
         {
-            var box = new Button
+            card = new Border
             {
-                Style = Ui.Style("GhostButtonStyle"), Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(-4, -3, 0, 0), Content = CheckBox(picked),
+                BorderBrush = B("Accent"), BorderThickness = cursor ? new Thickness(4, 2, 2, 2) : new Thickness(2), CornerRadius = new CornerRadius(8),
+                Background = cardRest, Margin = new Thickness(-12, -9, -12, -10), IsHitTestVisible = false,
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(box, "task-select-" + t.Id);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, (picked ? "Deselect: " : "Select: ") + t.Title);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(box, picked ? "selected=1" : "selected=0");
-            box.Tapped += (_, e) => e.Handled = true;
-            box.Click += (_, _) => { _sel.Toggle(t.Id); RefreshSelection(); };
-            row.Children.Add(box);
+            Grid.SetColumnSpan(card, 4);
+            row.Children.Add(card);
+            row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
         }
+        else row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;   // the whole row opens the task
+        // while selecting there is no select box: the round tick stays where it is, the whole row is the target and a picked row shows the accent wash
+        const int o = 0;
+        var hover = new HoverParts();
+        var sub = B("BgSubtle");
+        var hoverWash = B("BgHover");
+        var over = false; var focused = false;
+        row.PointerEntered += (_, _) =>
+        {
+            over = true;
+            if (card is not null) { if (!picked) card.Background = hoverWash; return; }
+            row.Background = sub; hover.Set(true);
+        };
+        row.PointerExited += (_, _) =>
+        {
+            over = false;
+            if (card is not null) { card.Background = cardRest; return; }
+            row.Background = normal; hover.Unpin(); hover.Set(focused);
+        };
+        row.GotFocus += (_, _) => { focused = true; if (live) hover.Set(true); };
+        row.LostFocus += (_, _) => { focused = false; if (live) hover.Set(over); };
 
-        // the check circle ticks the task (written through the core's update_task); a click elsewhere on the row opens the detail sheet (or, while selecting, picks it)
+        // the check circle ticks the task (written through the core's update_task); while selecting it is inert and the click picks the row
         var circle = new Button
         {
             Style = Ui.Style("GhostButtonStyle"), Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(-4, -3, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done),
+            Margin = new Thickness(-4, -3, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done), IsHitTestVisible = live && t.Editable,
         };
         Grid.SetColumn(circle, o);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-circle-" + t.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, (t.Done ? "Mark not done: " : "Mark done: ") + t.Title);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, t.Done ? "done=1" : "done=0");
         circle.Tapped += (_, e) => e.Handled = true;
-        circle.Click += (_, _) => ToggleDone(t);
+        circle.Click += (_, _) => { if (t.Editable) ToggleDone(t); };
         row.Children.Add(circle);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "task-row-" + t.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, t.Title);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, picked ? "selected=1" : "selected=0");
+        // one handler: the row's empty space opens the task; while selecting a click picks the row (it must not also open the task)
         row.Tapped += (_, _) => RowTapped(t.Id);
+        row.RightTapped += (_, e) => { if (!CanOrder && !CanTag(t)) return; e.Handled = true; RowMenu(t.Id, row, e.GetPosition(row)); };
         _rows[t.Id] = row;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, t.Title);
-        row.Tapped += (_, _) => Host?.OpenTask(t.Id);
 
-        var body = new StackPanel();
+        var body = new StackPanel { IsHitTestVisible = live };
         if (_renameId == t.Id) body.Children.Add(RenameBox(t));
-        else
-        {
-            var title = Ui.Text(t.Title, 14, t.Done ? B("TextMuted") : B("Text"), lineHeight: 19.6);
-            title.TextWrapping = TextWrapping.Wrap;
-            if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
-            body.Children.Add(title);
-        }
-
-        var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 3, 0, 0), MinHeight = 22 };
-        if (t.DueLabel is not null)
-        {
-            var tone = TaskParts.ToneBrush(B, t.Tone);
-            meta.Children.Add(TaskParts.IconText("calendar-days", 13, t.DueLabel, 12, tone, tone));
-        }
-        if (t.Priority > 0)
-        {
-            var pb = TaskParts.PriorityBrush(B, t.Priority);
-            meta.Children.Add(new Icon("flag", 13, pb) { Fill = pb, VerticalAlignment = VerticalAlignment.Center });
-        }
-        if (t.PageTitle is not null) meta.Children.Add(TaskParts.IconText("file-text", 13, t.PageTitle, 12, B("TextMuted"), B("TextMuted")));
-        if (t.Team is not null) meta.Children.Add(TaskParts.IconText("users-round", 13, t.Team, 12, Ui.Hex("#0ea5e9"), B("TextMuted")));
-        body.Children.Add(meta);
+        else body.Children.Add(TitlePart(t, live));
+        body.Children.Add(MetaLine(t, live, hover));
         Grid.SetColumn(body, o + 1);
         row.Children.Add(body);
 
-        if (t.Assignee is not null)
+        if (AssigneeChip(t, live, hover) is { } av)
         {
-            var av = Ui.Avatar(t.Assignee, 20);
-            av.VerticalAlignment = VerticalAlignment.Top;
-            av.Margin = new Thickness(0, 2, 0, 0);
+            av.IsHitTestVisible = live;
             Grid.SetColumn(av, o + 2);
             row.Children.Add(av);
         }
-        return row;
+        // "Open details" (shown on hover) keeps its room while selecting too, so the avatar and the title's wrap don't move
+        FrameworkElement open = live ? OpenButton(t, hover) : new Border { Width = 24, Height = 24, Margin = new Thickness(-4, -1, -6, 0), VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        Grid.SetColumn(open, o + 3);
+        row.Children.Add(open);
+        AddGrip(row, t);
+        return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;
     }
 }

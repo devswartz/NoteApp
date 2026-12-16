@@ -7,6 +7,7 @@ using Notivelo.Windows.Data;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using static Notivelo.Windows.Views.PageDialogs;
+using L10n = Notivelo.Windows.Text.L10n;
 
 namespace Notivelo.Windows.Views;
 
@@ -32,17 +33,22 @@ internal static class PeopleDialogs
 
     // ---------------------------------------------------------------- Members
 
-    public static void Members(ShellHost h)
+    public static void Members(ShellHost h) => MembersPanel(h, false);
+
+    /// <summary>The members panel: a dialog, or (<paramref name="embedded"/>) the People tab of Settings › Workspaces › a workspace (no header, no Done; the focused workspace).</summary>
+    public static StackPanel MembersPanel(ShellHost h, bool embedded)
     {
         var o = h.Overlay; var src = h.Source;
         var myRole = src.WorkspaceRole ?? "member";
         var canManage = PeopleRules.CanManage(myRole);
-        var wsName = src.Workspace.Name;
+        var wsName = src.Workspaces.FirstOrDefault(w => w.Id == src.FocusedWorkspaceId)?.Name ?? src.Workspace.Name;
         var panel = Named("members-dialog", "Members");
         OverlayHost.Layer? layer = null;
-        panel.Children.Add(Header(o, "Members", $"People in “{wsName}”." + (canManage ? " Invite someone by email, or change what a member can do." : ""), () => layer?.Close(), "members-x"));
+        if (!embedded) panel.Children.Add(Header(o, "Members", $"People in “{wsName}”." + (canManage ? " Invite someone by email, or change what a member can do." : ""), () => layer?.Close(), "members-x"));
 
         PeopleInfo? data = null; var busy = false; string? inviteUrl = null; var inviteRole = "member"; var confirmLeave = false;
+        // The core's membership policy (who manages members, which roles you may give, personal, blocked); null until read or when it can't be (then your role decides).
+        MembershipPolicyInfo? policy = null; var reauth = false;
         var inviteRow = new Grid { ColumnSpacing = 8, Visibility = canManage ? Visibility.Visible : Visibility.Collapsed };
         inviteRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         inviteRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -55,27 +61,50 @@ internal static class PeopleDialogs
         var invite = Dialogs.Btn(o, "Invite", true, id: "members-invite-submit");
         Grid.SetColumn(invite, 2); inviteRow.Children.Add(invite);
         panel.Children.Add(inviteRow);
+        var policyNote = new StackPanel();   // the personal-workspace note, or why membership changes can't be made from this sign-in
+        panel.Children.Add(policyNote);
 
         var linkBox = new StackPanel(); var error = Note(o, "", true, "members-error"); error.Visibility = Visibility.Collapsed; var list = new StackPanel();
-        panel.Children.Add(linkBox); panel.Children.Add(error);
-        panel.Children.Add(new ScrollViewer { MaxHeight = 320, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var signInAgain = Dialogs.Btn(o, L10n.MembersSignInAgain, false, id: "members-sign-in-again");
+        signInAgain.HorizontalAlignment = HorizontalAlignment.Left; signInAgain.Visibility = Visibility.Collapsed;
+        panel.Children.Add(linkBox); panel.Children.Add(error); panel.Children.Add(signInAgain);
+        panel.Children.Add(embedded ? list : new ScrollViewer { MaxHeight = 320, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var foot = new Grid(); foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var footL = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }; var footR = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foot.Children.Add(footL); Grid.SetColumn(footR, 1); foot.Children.Add(footR);
         foot.Margin = new Thickness(0, 6, 0, 0);
         panel.Children.Add(foot);
-        layer = Open(o, 520, panel, 80);
+        if (!embedded) layer = Open(o, 520, panel, 80);
 
-        void Fail(string e) { busy = false; error.Text = e; error.Visibility = Visibility.Visible; DrawAll(); }
-        void ClearError() => error.Visibility = Visibility.Collapsed;
-        bool CanInvite() => !busy && canManage && PageToolRules.LooksLikeEmail(email.Text.Trim());
+        void Fail(string e, string? code = null)
+        {
+            busy = false; reauth = code == PeopleRules.ReauthCode;
+            error.Text = e; AutomationProperties.SetName(error, e); error.Visibility = Visibility.Visible; DrawAll();
+        }
+        void ClearError() { error.Visibility = Visibility.Collapsed; reauth = false; signInAgain.Visibility = Visibility.Collapsed; }
+        bool Blocked() => policy?.BlockedReason is { Length: > 0 };
+        bool InviteAllowed() => !Blocked() && (policy?.CanInvite ?? canManage);
+        IReadOnlyList<string> Roles() => PeopleRules.AssignableRoles(policy, myRole);
+        bool Editable(MemberInfo m, bool me) => !Blocked() && Roles().Count > 0 && PeopleRules.CanEditMember(myRole, m.Role, me);
+        bool CanInvite() => !busy && InviteAllowed() && PageToolRules.LooksLikeEmail(email.Text.Trim());
 
         void DrawInvite()
         {
+            var roles = Roles();
+            if (roles.Count > 0 && !roles.Contains(inviteRole)) inviteRole = roles.Contains("member") ? "member" : roles[0];
+            inviteRow.Visibility = InviteAllowed() ? Visibility.Visible : Visibility.Collapsed;
             ((TextBlock)((StackPanel)roleBtn.Content).Children[0]).Text = PeopleRules.RoleLabel(inviteRole);
             AutomationProperties.SetItemStatus(roleBtn, "role=" + inviteRole);
             invite.IsEnabled = CanInvite();
+        }
+        void DrawPolicy()
+        {
+            policyNote.Children.Clear();
+            if (Blocked()) policyNote.Children.Add(Note(o, policy!.BlockedReason!, false, "members-blocked"));
+            else if (policy is { Personal: true }) policyNote.Children.Add(Note(o, L10n.MembersPersonalNote, false, "members-personal"));
+            signInAgain.Visibility = reauth && error.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+            signInAgain.IsEnabled = !busy;
         }
         void DrawLink()
         {
@@ -111,14 +140,14 @@ internal static class PeopleDialogs
             {
                 var member = m;
                 var me = m.Id == src.UserId;
-                var editable = PeopleRules.CanEditMember(myRole, m.Role, me);
+                var editable = Editable(m, me);
                 var g = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, 4, 0, 4) };
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.Children.Add(Person(o, m.Name, m.Email, m.Color, me ? "you" : null));
+                g.Children.Add(Person(o, m.Name, m.Email.Length == 0 ? L10n.MembersNoAccount : m.Email, m.Color, me ? "you" : null));   // no Notivelo account yet: listed by the identity core only
                 var rb = Ghost(o, PeopleRules.RoleLabel(m.Role), "member-role-" + m.Id, $"{m.Name}: {PeopleRules.RoleLabel(m.Role)}", chevron: editable, bordered: true, enabled: editable);
                 AutomationProperties.SetItemStatus(rb, "role=" + m.Role);
-                rb.Click += (_, _) => PopupMenu.Show(o, PeopleRules.RolesFor(myRole).Select(r =>
+                rb.Click += (_, _) => PopupMenu.Show(o, Roles().Select(r =>
                     new MenuEntry(PeopleRules.RoleLabel(r), Check: r == member.Role, Id: $"member-role-opt-{r}", Click: () => _ = SetRole(member, r))).ToList(), rb, endAlign: true, width: 160);
                 Grid.SetColumn(rb, 1); g.Children.Add(rb);
                 if (editable)
@@ -144,6 +173,7 @@ internal static class PeopleDialogs
                     col.Children.Add(Ui.Text(i.Email, 14, Br(o, "Text")));
                     col.Children.Add(Ui.Text("Invited as " + i.Role, 12, Br(o, "TextMuted")));
                     Grid.SetColumn(col, 1); g.Children.Add(col);
+                    if (Blocked()) { list.Children.Add(g); continue; }   // no invite changes from this sign-in
                     var slug = Slug(i.Email);
                     var resend = Ghost(o, "Resend", "invite-resend-" + slug, "Resend the invite for " + i.Email);
                     resend.Click += (_, _) => _ = Resend(inv);
@@ -167,26 +197,42 @@ internal static class PeopleDialogs
             }
             else
             {
-                var leave = Dialogs.Btn(o, "Leave workspace", false, id: "members-leave"); leave.Click += (_, _) => { confirmLeave = true; ClearError(); DrawFoot(); };
-                var done = Dialogs.Btn(o, "Done", true, id: "members-done"); done.Click += (_, _) => layer.Close();
-                footL.Children.Add(leave); footR.Children.Add(done);
+                if (policy?.CanLeave ?? true)   // not a personal workspace
+                {
+                    var leave = Dialogs.Btn(o, "Leave workspace", false, id: "members-leave"); leave.Click += (_, _) => { confirmLeave = true; ClearError(); DrawFoot(); };
+                    footL.Children.Add(leave);
+                }
+                if (!embedded) { var done = Dialogs.Btn(o, "Done", true, id: "members-done"); done.Click += (_, _) => layer?.Close(); footR.Children.Add(done); }
             }
         }
-        void DrawAll() { DrawInvite(); DrawLink(); DrawList(); DrawFoot(); }
+        void DrawAll() { DrawInvite(); DrawPolicy(); DrawLink(); DrawList(); DrawFoot(); }
 
         async Task Reload()
         {
+            var pending = src.LoadMembershipPolicy();
             var r = await src.LoadPeople();
+            var p = await pending;
+            if (p.Ok && p.Value is { } got) { policy = got; if (got.MyRole.Length > 0) myRole = got.MyRole; }   // else the role-based fallback (Q7)
             busy = false;
             if (r.Ok) { data = r.Value; DrawAll(); }
-            else { data ??= new PeopleInfo(Array.Empty<MemberInfo>(), Array.Empty<PendingInviteInfo>()); Fail(r.Error!); }
+            else { data ??= new PeopleInfo(Array.Empty<MemberInfo>(), Array.Empty<PendingInviteInfo>()); Fail(r.Error!, r.Code); }
+        }
+        async Task SignInAgain()
+        {
+            if (busy) return;
+            busy = true; DrawPolicy();
+            var said = await src.SignInAgainWithCore();   // the browser sign-in with the identity core; the session stays the same user
+            busy = false;
+            if (said is null) { ClearError(); await Reload(); return; }
+            if (said.Length > 0) Fail(said, PeopleRules.ReauthCode);   // keep "Sign in again" offered
+            else DrawPolicy();                                         // cancelled in the browser
         }
         async Task Invite()
         {
             if (!CanInvite()) return;
             var to = email.Text.Trim(); busy = true; ClearError(); DrawInvite();
             var r = await src.InviteToWorkspace(to, inviteRole);
-            if (!r.Ok) { Fail(r.Error!); return; }
+            if (!r.Ok) { Fail(r.Error!, r.Code); return; }
             email.Text = "";
             inviteUrl = r.Value!.Status == "invited" ? r.Value.InviteUrl : null;   // always offered, in case the email lands in spam or the server sends none
             h.Toast(PeopleRules.InvitedToast(r.Value, to));
@@ -196,7 +242,7 @@ internal static class PeopleDialogs
         {
             ClearError();
             var r = await src.ResendWorkspaceInvite(i.Email);
-            if (!r.Ok) { Fail(r.Error!); return; }
+            if (!r.Ok) { Fail(r.Error!, r.Code); return; }
             inviteUrl = r.Value!.InviteUrl;
             h.Toast(PeopleRules.ResentToast(r.Value, i.Email));
             await Reload();
@@ -205,7 +251,7 @@ internal static class PeopleDialogs
         {
             ClearError();
             var r = await src.RevokeWorkspaceInvite(i.Email);
-            if (!r.Ok) { Fail(r.Error!); return; }
+            if (!r.Ok) { Fail(r.Error!, r.Code); return; }
             await Reload();
         }
         async Task SetRole(MemberInfo m, string role)
@@ -213,7 +259,7 @@ internal static class PeopleDialogs
             if (role == m.Role) return;
             ClearError();
             var r = await src.SetMemberRole(m.Id, role);
-            if (!r.Ok) { Fail(r.Error!); return; }
+            if (!r.Ok) { Fail(r.Error!, r.Code); return; }
             h.Toast($"{m.Name} is {role} now");
             await Reload();
         }
@@ -221,7 +267,7 @@ internal static class PeopleDialogs
         {
             ClearError();
             var r = await src.RemoveMember(m.Id);
-            if (!r.Ok) { Fail(r.Error!); return; }
+            if (!r.Ok) { Fail(r.Error!, r.Code); return; }
             h.Toast("Removed " + m.Name);
             await Reload();
         }
@@ -229,19 +275,22 @@ internal static class PeopleDialogs
         {
             busy = true; ClearError(); DrawFoot();
             var r = await src.LeaveWorkspace();
-            if (!r.Ok) { confirmLeave = false; Fail(r.Error!); return; }
-            layer.Close();
+            if (!r.Ok) { confirmLeave = false; Fail(r.Error!, r.Code); return; }
+            layer?.Close();
             h.Toast("You left the workspace");
+            if (embedded) h.OpenSettingsAt("workspaces");
         }
 
-        roleBtn.Click += (_, _) => PopupMenu.Show(o, PeopleRules.RolesFor(myRole).Select(r =>
+        roleBtn.Click += (_, _) => PopupMenu.Show(o, Roles().Select(r =>
             new MenuEntry(PeopleRules.RoleLabel(r), Check: r == inviteRole, Id: $"members-invite-role-{r}", Click: () => { inviteRole = r; DrawInvite(); })).ToList(), roleBtn, endAlign: true, width: 160);
         email.TextChanged += (_, _) => DrawInvite();
         email.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; _ = Invite(); } };
         invite.Click += (_, _) => _ = Invite();
-        email.Loaded += (_, _) => { if (canManage) email.Focus(FocusState.Programmatic); };
+        signInAgain.Click += (_, _) => _ = SignInAgain();
+        email.Loaded += (_, _) => { if (canManage && !embedded) email.Focus(FocusState.Programmatic); };
         DrawAll();
         _ = Reload();
+        return panel;
     }
 
     // ---------------------------------------------------------------- Join with an invite link

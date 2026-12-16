@@ -125,7 +125,14 @@ internal static class TaskLogic
             >= 2 and <= 6 => d.ToString("dddd", CultureInfo.CurrentCulture),
             _ => d.Year == today.Year ? d.ToString("d MMM", CultureInfo.CurrentCulture) : d.ToString("d MMM yyyy", CultureInfo.CurrentCulture),
         };
-        return time is { Length: > 0 } ? w + " " + time : w;
+        return time is { Length: > 0 } ? w + " " + FormatTime(time) : w;
+    }
+
+    /// <summary>A task's time ("15:00", as stored) in the locale's short format, as the web's formatTime: "3:00 PM" in en-US, "15:00" in en-GB. Unreadable text comes back as it is.</summary>
+    public static string FormatTime(string? time, CultureInfo? culture = null)
+    {
+        if (string.IsNullOrEmpty(time)) return "";
+        return TimeOnly.TryParseExact(time, new[] { "H:mm", "HH:mm", "HH:mm:ss" }, Inv, DateTimeStyles.None, out var t) ? t.ToString("t", culture ?? CultureInfo.CurrentCulture) : time;
     }
 
     /// <summary>The first day a rule falls on, on or after <paramref name="from"/> (the core's <c>first_occurrence</c>); <paramref name="from"/> where the core library is not loaded.</summary>

@@ -42,6 +42,7 @@ private struct SettingsButton: View {
 // MARK: General
 
 struct WorkspaceGeneralSettings: View {
+    @Environment(\.phoneLayout) private var phone
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @State private var name = ""
@@ -73,6 +74,12 @@ struct WorkspaceGeneralSettings: View {
         .onAppear { name = ws?.name ?? "" }
         .onChange(of: ws?.name) { _, new in name = new ?? "" }
         WorkspaceBackupCard(admin: admin)
+        if phone {
+            // The iPhone has no ribbon (Import > From OneNote…), so Settings carries the entry to the web importer.
+            SettingsCard(title: "Import from OneNote", detail: "Sign in with Microsoft and pick notebooks in the web app. It opens in your browser and finishes there.") {
+                SettingsButton(title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) }
+            }
+        }
         if role == "owner" {
             SettingsCard(title: "Danger zone", detail: "Deleting a workspace removes every notebook, page and task in it for everyone. This can’t be undone.") {
                 SettingsButton(title: "Delete workspace", icon: "trash", danger: true) { shell.openSheet(.workspaceDialog(.deleteWorkspace), session, "Deleting a workspace") }

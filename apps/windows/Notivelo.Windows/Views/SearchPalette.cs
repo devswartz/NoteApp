@@ -28,10 +28,24 @@ internal sealed class SearchPalette
     private readonly List<Button> _rows = new();
     private readonly DispatcherTimerLite _timer;
     private string _query = "";
+    /// <summary>The workspace chips (empty: all workspaces).</summary>
+    private IReadOnlyList<string> _ws = Array.Empty<string>();
+    private readonly Border _chipsHost = new();
     private int _active;
     private OverlayHost.Layer? _layer;
 
     public static void Show(ShellHost host, string initial = "") => new SearchPalette(host) { _initial = initial }.Open();
+
+    /// <summary>The palette on screen, if any (Ctrl+K closes it again, as the web's app.palette toggles).</summary>
+    private static SearchPalette? _showing;
+
+    /// <summary>Closes the palette when it is open; false when it was not.</summary>
+    public static bool CloseIfOpen()
+    {
+        if (_showing?._layer is not { } l) return false;
+        l.Close();
+        return true;
+    }
     private string _initial = "";
 
     private Brush B(string k) => ThemeBrushes.Get(k, _o);
@@ -55,6 +69,7 @@ internal sealed class SearchPalette
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var head = new Grid { Padding = new Thickness(18, 0, 18, 0), ColumnSpacing = 12, BorderBrush = B("Border"), BorderThickness = new Thickness(0, 0, 0, 1) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -62,27 +77,42 @@ internal sealed class SearchPalette
         Grid.SetColumn(_input, 1);
         head.Children.Add(_input);
         root.Children.Add(head);
+        DrawChips();
+        Grid.SetRow(_chipsHost, 1);
+        root.Children.Add(_chipsHost);
         var sv = new ScrollViewer { MaxHeight = 380, Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(6) };
-        Grid.SetRow(sv, 1);
+        Grid.SetRow(sv, 2);
         root.Children.Add(sv);
         var foot = new Border
         {
             BorderBrush = B("Border"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 9, 16, 9),
             Child = Ui.Text("↑↓ navigate · ↵ open · esc close", 12, B("TextMuted")),
         };
-        Grid.SetRow(foot, 2);
+        Grid.SetRow(foot, 3);
         root.Children.Add(foot);
         var card = new Border
         {
             Width = 620, Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = root,
         };
         AutomationProperties.SetAutomationId(card, "search-palette");
-        _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, Math.Max(40, _o.XamlRoot.Size.Height * 0.12), 0, 0), closed: () => _timer.Stop());
+        _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, Math.Max(40, _o.XamlRoot.Size.Height * 0.12), 0, 0), closed: () => { _timer.Stop(); if (_showing == this) _showing = null; });
+        _showing = this;
         _input.TextChanged += (_, _) => OnText();
         _input.KeyDown += OnKey;
         _input.Loaded += (_, _) => _input.Focus(FocusState.Programmatic);
         Show("");
         if (_initial.Length > 0) _input.Text = _initial;
+    }
+
+    /// <summary>The workspace chips under the search box (more than one workspace only): a change searches again.</summary>
+    private void DrawChips()
+    {
+        var row = WorkspaceChips.Row(_h.Source.Workspaces, _ws, ids => { _ws = ids.Count == _h.Source.Workspaces.Count ? Array.Empty<string>() : ids; DrawChips(); if (_query.Length > 0) _ = SearchCore(); }, B, "search-ws");
+        _chipsHost.Child = row;
+        _chipsHost.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
+        _chipsHost.Padding = new Thickness(12, 8, 12, 8);
+        _chipsHost.BorderBrush = B("Border");
+        _chipsHost.BorderThickness = new Thickness(0, 0, 0, 1);
     }
 
     private void OnKey(object sender, KeyRoutedEventArgs e)
@@ -92,6 +122,11 @@ internal sealed class SearchPalette
             case VirtualKey.Down: e.Handled = true; Move(1); break;
             case VirtualKey.Up: e.Handled = true; Move(-1); break;
             case VirtualKey.Enter: e.Handled = true; if (_active >= 0 && _active < _hits.Count) Choose(_hits[_active]); break;
+            // Ctrl+K again closes it (the web's app.palette toggles)
+            case VirtualKey.K when Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down):
+                e.Handled = true;
+                _layer?.Close();
+                break;
         }
     }
 
@@ -128,11 +163,12 @@ internal sealed class SearchPalette
     private async Task SearchCore()
     {
         var q = _query;
-        var r = await _h.Source.SearchAsync(q);
-        if (r is null || q != _query) return;
+        var ws = _ws;
+        var r = await _h.Source.SearchAllAsync(q, ws);
+        if (r is null || q != _query || ws != _ws) return;
         var hits = new List<Hit>();
-        foreach (var p in r.Pages) hits.Add(new Hit(false, p.PageId, p.Title, p.Path, p.Snippet));
-        foreach (var t in r.Tasks) hits.Add(new Hit(true, t.TaskId, t.Title, t.DueLabel ?? "", null, t.Done));
+        foreach (var p in r.Pages) hits.Add(new Hit(false, p.PageId, p.Title, p.WorkspaceName is { } wn ? wn + " · " + p.Path : p.Path, p.Snippet));
+        foreach (var t in r.Tasks) hits.Add(new Hit(true, t.TaskId, t.Title, string.Join(" · ", new[] { t.WorkspaceName, t.DueLabel }.Where(x => !string.IsNullOrEmpty(x))), null, t.Done));
         SetHits(WithActions(hits));
     }
 

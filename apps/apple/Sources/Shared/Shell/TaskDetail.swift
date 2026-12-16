@@ -20,6 +20,7 @@ struct TaskDetailLayer: View {
                     .id(task.id)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 }
@@ -33,8 +34,13 @@ struct TaskSheet: View {
     @State private var title: String
     @State private var desc: String
     @State private var subtask = ""
+    /// The time being picked in an empty Time field (nil: the field shows "--:-- --"); nothing is saved until a pick.
+    @State private var timeDraft: Date?
     @State private var picker: TaskPick?
     @State private var frames: [TaskPick: CGRect] = [:]
+    @State private var pickDetent: PresentationDetent = .medium
+    /// Place on page… / Move to page… or Make subtask of…, picked from the sheet's placement row.
+    @State private var placing: TaskListPick?
     @FocusState private var titleFocused: Bool
     @FocusState private var descFocused: Bool
     let theme = Theme.shared
@@ -51,7 +57,7 @@ struct TaskSheet: View {
     private func soon(_ what: String) { shell.notYet(what) }
     /// The task with every field (nil until the core has answered, and in corpus mode).
     private var full: TaskDetail? { session.details[task.id] }
-    private var canEdit: Bool { !task.locked && session.workspace?.role != "viewer" }
+    private var canEdit: Bool { !task.locked && session.canEdit(task: task) }
 
     private func change(_ c: TaskChanges) {
         guard canEdit else { return }
@@ -62,7 +68,14 @@ struct TaskSheet: View {
         guard canEdit else { return }
         titleFocused = false
         descFocused = false
+        pickDetent = pick == .due ? .large : .medium
         picker = picker == pick ? nil : pick
+    }
+
+    /// On a phone the due date, priority and assignee pickers are one bottom sheet of their own, not a menu card floating
+    /// over this sheet (the due card, with its month calendar, ran past the bottom of the screen).
+    private func inBottomSheet(_ pick: TaskPick) -> Bool {
+        phone && (pick == .due || pick == .priority || pick == .assignee)
     }
 
     var body: some View {
@@ -75,6 +88,7 @@ struct TaskSheet: View {
                     titleRow(p)
                     props(p).padding(.top, 18)
                     descriptionBox(p).padding(.top, 18)
+                    if canEdit && NoteTasks.shared.supported && !session.preview { placeRow(p).padding(.top, 12) }
                     if task.pageId != nil { TaskNotesSection(task: task, palette: p) }
                     subtasks(p)
                     foot(p)
@@ -96,20 +110,48 @@ struct TaskSheet: View {
             if phone { Rectangle().fill(p.border.color).frame(height: 1) } else { Rectangle().fill(p.border.color).frame(width: 1) }
         }
         .shadowLg(p)
-        .onAppear { session.loadDetail(task.id) }
+        .sheet(isPresented: Binding(get: { picker.map { inBottomSheet($0) } ?? false }, set: { if !$0 { picker = nil } })) {
+            bottomPicker(p)
+        }
+        .onAppear {
+            shell.closeTaskPicker = {
+                guard picker != nil else { return false }
+                picker = nil
+                return true
+            }
+            // The task's workspace gives the pickers their people, tags and teams (loaded; the open workspace stays).
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
+            session.loadDetail(task.id)
+            // Opened from a chip on a page's task line: on that chip's picker.
+            if let pick = shell.taskDetailPick {
+                shell.taskDetailPick = nil
+                open(pick)
+            }
+        }
         .onDisappear { commitDesc() }
-        .onChange(of: task.id) { picker = nil }
+        .onChange(of: task.id) {
+            picker = nil
+            if !task.workspaceId.isEmpty { session.ensureLookups(task.workspaceId) }
+        }
+        .onChange(of: shell.taskDetailPick) { _, pick in
+            guard let pick else { return }
+            shell.taskDetailPick = nil
+            picker = nil
+            open(pick)
+        }
     }
 
     // MARK: Pickers
 
     @ViewBuilder
     private func pickerLayer(_ p: Palette) -> some View {
-        if let pick = picker, let f = frames[pick] {
+        if let pick = picker, !inBottomSheet(pick), let f = frames[pick] {
             let wide = pick == .due || pick == .repeatRule || pick == .reminder
             let cardW = min(wide ? 340 : 280, size.width - 24)
             let x = min(max(f.minX + (phone ? 100 : 110), 12), size.width - cardW - 12)
-            let y = min(f.maxY + 2, size.height - 240)
+            // Room for the card under its row; else it moves up (the due card's calendar is about 470 tall), never off the sheet.
+            let want: CGFloat = pick == .due ? 470 : 240
+            let y = max(12, min(f.maxY + 2, size.height - want - 12))
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { picker = nil }
                 pickCard(pick, p, width: cardW, maxHeight: size.height - y - 12).offset(x: x, y: y)
@@ -118,22 +160,58 @@ struct TaskSheet: View {
         }
     }
 
+    /// A phone's picker sheet: a drag indicator, then the picker (the due date's quick choices, calendar, Clear and Done).
+    @ViewBuilder
+    private func bottomPicker(_ p: Palette) -> some View {
+        Group {
+            switch picker {
+            case .due?:
+                DueSheet(palette: p, value: task.dueDate, onPick: { day in
+                    change(TaskChanges(dueDate: day, clearDueDate: day == nil))
+                    picker = nil
+                }, onCancel: { picker = nil })
+            case .priority?:
+                PickSheet(palette: p, title: "Priority", onDone: { picker = nil }) {
+                    PriorityPick(palette: p, value: task.priority) { n in
+                        change(TaskChanges(priority: n))
+                        picker = nil
+                    }
+                }
+            case .assignee?:
+                PickSheet(palette: p, title: "Assignee", onDone: { picker = nil }) {
+                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
+                        change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
+                        picker = nil
+                    }
+                }
+            default:
+                EmptyView()
+            }
+        }
+        .environment(session)
+        .environment(shell)
+        .environment(\.phoneLayout, true)
+        .presentationDetents([.medium, .large], selection: $pickDetent)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(p.bgElevated.color)
+    }
+
     @ViewBuilder
     private func pickCard(_ pick: TaskPick, _ p: Palette, width: CGFloat, maxHeight: CGFloat) -> some View {
         PickCard(palette: p, width: width, maxHeight: maxHeight) {
             switch pick {
             case .assignee:
-                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
                     picker = nil
                 }
             case .team:
-                TeamPick(palette: p, value: full?.teamId) { id in
+                TeamPick(palette: p, value: full?.teamId, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { id in
                     change(TaskChanges(teamId: id, clearTeam: id == nil))
                     picker = nil
                 }
             case .tags:
-                TagsPick(palette: p, value: task.tagIds) { ids in change(TaskChanges(tagIds: ids)) }
+                TagsPick(palette: p, value: task.tagIds, workspace: task.workspaceId.isEmpty ? nil : task.workspaceId) { ids in change(TaskChanges(tagIds: ids)) }
             case .due:
                 DuePick(palette: p, value: task.dueDate, width: width) { day in
                     change(TaskChanges(dueDate: day, clearDueDate: day == nil))
@@ -183,6 +261,7 @@ struct TaskSheet: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .accessibilityLabel(label)
+        .help(label)
     }
 
     @ViewBuilder
@@ -197,7 +276,7 @@ struct TaskSheet: View {
                 chip("file-text", name.isEmpty ? "Untitled" : name, p) {
                     if page != nil {
                         shell.taskDetailId = nil
-                        shell.open(page: pid)
+                        shell.open(page: pid, task: task.id)
                     } else {
                         soon("Opening that page")
                     }
@@ -316,17 +395,43 @@ struct TaskSheet: View {
                     Text("No team").foregroundStyle(p.textMuted.color)
                 }
             }
+            // Only on a standalone top-level task; changed by its creator or a workspace admin (TaskDetail.tsx).
+            if task.pageId == nil && task.parentId == nil && !session.preview {
+                let ws = session.workspaces.first { $0.id == task.workspaceId }
+                let admin = ws?.role == "owner" || ws?.role == "admin"
+                let mine = full?.createdBy == session.shownUser?.id
+                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit && (mine || admin)) }
+            }
             prop("tag", "Tags", p, pick: .tags) {
-                if ownTags.isEmpty {
-                    Text("No tags").foregroundStyle(p.textMuted.color)
-                } else {
-                    FlowLayout(spacing: 4, lineSpacing: 4) {
-                        ForEach(ownTags, id: \.id) { t in
-                            Text(t.name).font(.web(12, 500)).lineLimit(1)
-                                .foregroundStyle(PlatformColor.mix(PlatformColor(css: t.color), 0.7, p.text).color)
-                                .padding(.horizontal, 7).frame(height: 22)
-                                .background(PlatformColor(css: t.color).withAlphaComponent(0.16).color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                // Chips with an x that removes just that tag, then "Add tag" (the picker); plain chips or "No tags" when read-only.
+                FlowLayout(spacing: 4, lineSpacing: 4) {
+                    ForEach(ownTags, id: \.id) { t in
+                        let tint = PlatformColor.mix(PlatformColor(css: t.color), 0.7, p.text).color
+                        HStack(spacing: 2) {
+                            Text(t.name).font(.web(12, 500)).lineLimit(1).foregroundStyle(tint)
+                            if canEdit {
+                                Button { change(TaskChanges(tagIds: task.tagIds.filter { $0 != t.id })) } label: {
+                                    Icon("x", 11, tint).frame(width: 16, height: 16).contentShape(Circle())
+                                }
+                                .buttonStyle(.plain).opacity(0.7)
+                                .accessibilityLabel("Remove tag \(t.name)")
+                            }
                         }
+                        .padding(.leading, 7).padding(.trailing, canEdit ? 2 : 7).frame(height: 22)
+                        .background(PlatformColor(css: t.color).withAlphaComponent(0.16).color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    if canEdit {
+                        Button { open(.tags) } label: {
+                            HStack(spacing: 4) {
+                                Icon("plus", 12, p.textMuted.color)
+                                Text("Add tag").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+                            }
+                            .padding(.horizontal, 7).frame(height: 22)
+                            .background(p.textMuted.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Add tag")
+                    } else if ownTags.isEmpty {
+                        Text("No tags").foregroundStyle(p.textMuted.color)
                     }
                 }
             }
@@ -391,12 +496,32 @@ struct TaskSheet: View {
                         .buttonStyle(.plain).accessibilityLabel("Clear time")
                 }
             }
+        } else if timeDraft != nil {
+            // Opened but nothing saved yet (as the web's empty time input): the time is written only once the user picks
+            // one (changes the picker) or confirms the shown one with the tick. Clicking the empty field never saves.
+            HStack(spacing: 10) {
+                DatePicker("Time", selection: Binding(
+                    get: { timeDraft ?? Date() },
+                    set: { d in timeDraft = nil; setTime(Self.clock.string(from: d)) }
+                ), displayedComponents: .hourAndMinute)
+                    .labelsHidden().tint(p.accent.color)
+                Button { if let d = timeDraft { timeDraft = nil; setTime(Self.clock.string(from: d)) } } label: {
+                    Icon("check", 14, p.accent.color).frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain).accessibilityLabel(L10n.taskDetailSetTime).help(L10n.taskDetailSetTime)
+                Button { timeDraft = nil } label: { Icon("x", 14, p.textMuted.color).frame(width: 30, height: 30) }
+                    .buttonStyle(.plain).accessibilityLabel(L10n.commonCancel).help(L10n.commonCancel)
+            }
         } else {
             HStack(spacing: 30) {
                 Text("--:-- --").foregroundStyle(p.textMuted.color)
                 Icon("clock", 14, p.textMuted.color)
             }
-            .onTapGesture { if canEdit { setTime("09:00") } }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard canEdit else { return }
+                timeDraft = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
+            }
         }
     }
 
@@ -455,6 +580,58 @@ struct TaskSheet: View {
         if canEdit && desc != task.description { change(TaskChanges(description: desc)) }
     }
 
+    /// Where the task lives (the web's `detail-place`, task-model §4): one placement, changed in one step with Undo.
+    private func placeRow(_ p: Palette) -> some View {
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+            if task.pageId == nil && task.parentId == nil {
+                placeButton(p, "folder-input", L10n.taskDetailPlaceOnPage) { placing = .move([task.id]) }
+            }
+            if task.pageId != nil {
+                placeButton(p, "folder-input", L10n.taskDetailMoveToPage) { placing = .move([task.id]) }
+            }
+            if task.pageId != nil || task.parentId != nil {
+                placeButton(p, "link-2-off", L10n.taskDetailBreakFree, help: L10n.taskDetailBreakFreeHint) {
+                    session.detachTasks([task.id], shell: shell)
+                }
+            }
+            if task.parentId != nil {
+                placeButton(p, "list-indent-decrease", L10n.taskDetailPromote) { session.promoteTasks([task.id], shell: shell) }
+            } else {
+                placeButton(p, "list-indent-increase", L10n.taskBulkMakeSubtaskOf) { placing = .parent([task.id]) }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .sheet(isPresented: Binding(get: { placing != nil }, set: { if !$0 { placing = nil } })) {
+            switch placing {
+            case let .move(ids):
+                TaskMovePicker(palette: p, exclude: task.pageId) { page in
+                    placing = nil
+                    if let page { session.moveTasks(ids, toPage: page, shell: shell) }
+                }
+            case let .parent(ids):
+                TaskParentPicker(palette: p, ids: ids) { parent in
+                    placing = nil
+                    if let parent { TaskActions.makeSubtasks(ids, of: parent, shell, session) }
+                }
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    private func placeButton(_ p: Palette, _ icon: String, _ title: String, help: String? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Icon(icon, 14, p.text2.color)
+                Text(title).font(.web(12.5, 500)).foregroundStyle(p.text2.color).lineLimit(1)
+            }
+            .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+        .help(help ?? title)
+    }
+
     private func descriptionBox(_ p: Palette) -> some View {
         TextField("", text: $desc, prompt: Text(canEdit ? "Add details…" : "No details").foregroundStyle(p.textPlaceholder.color), axis: .vertical)
             .font(.web(phone ? 15 : 14))
@@ -508,6 +685,8 @@ struct TaskSheet: View {
                     .padding(.horizontal, 2)
                     .frame(minHeight: phone ? 44 : 36)
                 }
+                // Viewers get no add field (TaskDetail.tsx: `canEdit`).
+                if canEdit {
                 HStack(spacing: 10) {
                     Icon("plus", 15, p.textMuted.color).frame(width: 18)
                     TextField("", text: $subtask, prompt: Text("Add a subtask…").foregroundStyle(p.textPlaceholder.color))
@@ -523,6 +702,7 @@ struct TaskSheet: View {
                 .padding(.horizontal, 2)
                 .frame(height: 44)
                 .padding(.top, subs.isEmpty ? 10 : 2)
+                }
             }
         }
     }
@@ -537,5 +717,66 @@ struct TaskSheet: View {
         .font(.web(12.5)).foregroundStyle(p.textMuted.color)
         .lineSpacing(4.5)
         .padding(.top, task.parentId == nil ? 21 : 18)
+    }
+}
+
+/// "Who sees it" on a standalone task (unified workspaces): you and the assignee, a Team, or everyone in the workspace
+/// (`set_task_audience`). Tasks on a page follow the page, so they have no such row.
+private struct AudienceMenu: View {
+    let task: CoreTask
+    let teamId: String?
+    let enabled: Bool
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    @State private var shown: UWAudience?
+    let theme = Theme.shared
+
+    private var audience: UWAudience {
+        if let shown { return shown }
+        let id = task.id
+        let stored: UWAudience?? = session.local({ core in core.uwTaskAudience(id) })
+        return (stored ?? nil) ?? .workspace
+    }
+    private var teams: [TaskTeam] { session.teams(in: task.workspaceId.isEmpty ? session.workspaceId : task.workspaceId) }
+    private var wsName: String { session.workspaceNamed(task.workspaceId)?.name ?? "the workspace" }
+
+    private var label: String {
+        switch audience {
+        case .private: return "Only me and the assignee"
+        case .team: return "Team: " + (teams.first { $0.id == teamId }?.name ?? "a Team")
+        case .workspace: return "Everyone in \(wsName)"
+        }
+    }
+
+    var body: some View {
+        let p = theme.chrome
+        Menu {
+            Button("Only me and the assignee") { set(.private, team: nil) }
+            ForEach(teams, id: \.id) { t in
+                Button("Team: \(t.name)") { set(.team, team: t.id) }
+            }
+            Button("Everyone in \(wsName)") { set(.workspace, team: nil) }
+        } label: {
+            Text(label).foregroundStyle(p.text.color).lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(!enabled)
+    }
+
+    private func set(_ a: UWAudience, team: String?) {
+        let before = audience
+        shown = a
+        let id = task.id
+        session.call({ try $0.uwSetTaskAudience(id, a, teamId: team) }) { result in
+            switch result {
+            case .success:
+                session.loadDetail(id)
+            case let .failure(e):
+                shown = before
+                if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
+            }
+        }
     }
 }

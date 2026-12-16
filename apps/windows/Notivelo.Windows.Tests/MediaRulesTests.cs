@@ -92,4 +92,40 @@ public class MediaRulesTests
         Assert.Equal("file", MediaRules.SafeFileName(null));
         Assert.Equal(120, MediaRules.SafeFileName(new string('x', 300)).Length);
     }
+
+    // ---- pastes and drops from other apps (Mac audit #30, #62) ----
+
+    [Theory]
+    [InlineData(true, false, "", true)]                                          // a picture alone
+    [InlineData(true, false, "<img src=\"https://x/y.png\">", true)]           // a browser's Copy image
+    [InlineData(true, false, "<p>Hello <img src=\"a.png\"></p>", false)]        // text with a picture in it: the HTML
+    [InlineData(true, true, "", false)]                                          // Word or WordPad: RTF beside a picture of the text
+    [InlineData(false, false, "", false)]
+    public void A_picture_wins_only_without_text_of_its_own(bool bitmap, bool rtf, string html, bool picture) =>
+        Assert.Equal(picture, PasteRules.PastePicture(bitmap, rtf, html));
+
+    [Fact]
+    public void Dropped_text_takes_html_text_or_the_address()
+    {
+        Assert.Equal(("<b>x</b>", "x"), PasteRules.DroppedText("<b>x</b>", "x", null));
+        Assert.Equal(("", "https://example.com/"), PasteRules.DroppedText(null, "", "https://example.com/"));
+        Assert.Null(PasteRules.DroppedText("", "", null));
+        Assert.Null(PasteRules.DroppedText("", "notivelo:page:abc", null));   // the app's own drag of a sidebar row
+    }
+
+    [Fact]
+    public void Rtf_becomes_paragraphs_with_marks()
+    {
+        const string rtf = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}}{\\colortbl;\\red0\\green0\\blue0;}{\\*\\generator Riched20;}"
+            + "\\pard Plain \\b bold\\b0  and \\i italic\\i0\\par\n\\ul under\\ulnone\\line next \\'e9t\\'e9 \\u8364?\\par\n}";
+        Assert.Equal("<p>Plain <strong>bold</strong> and <em>italic</em></p><p><u>under</u><br>next été €</p>", PasteRules.RtfToHtml(rtf));
+    }
+
+    [Fact]
+    public void Not_rtf_is_no_html()
+    {
+        Assert.Equal("", PasteRules.RtfToHtml("plain text"));
+        Assert.Equal("", PasteRules.RtfToHtml(null));
+        Assert.Equal("<p>a &lt;b&gt; &amp; c</p>", PasteRules.RtfToHtml("{\\rtf1 a <b> & c}"));
+    }
 }

@@ -61,13 +61,19 @@ pub struct Editor {
     pub tasks: Box<dyn crate::tasks::TaskHost>,
     /// Task ids in the doc after the last change (to see which lines went or came back).
     pub known_tasks: Vec<String>,
+    /// Each task line's parent task after the last change (to see what Tab or Shift+Tab moved).
+    pub known_parents: std::collections::HashMap<String, Option<String>>,
+    /// Task lines the view shows folded (`setFoldedTasks`): Enter in one's title adds the new
+    /// task after its subtree, not as its first subtask.
+    pub folded_tasks: Vec<String>,
     /// The box's fragment in the page doc, with its undo history (none for a detached editor).
     pub binding: Option<crate::bind::Binding>,
     /// IME composition in progress (provisional text, not written to yrs until commit).
     pub composition: Option<crate::compose::Composition>,
     /// Other people's carets in this box (kept across remote changes, `remote.rs`).
     pub remote_cursors: Vec<crate::remote::RemoteCursor>,
-    /// The selection after the last change: what undo puts back.
+    /// The selection before the next change (after the last change, or where the caret was moved
+    /// to since, `note_selection`): what undo of that change puts back.
     pub(crate) last_sel: Selection,
     /// The input rule that just ran, so Backspace right after it can take it back (TipTap's
     /// undoInputRule): the state before it and the state it left.
@@ -95,6 +101,8 @@ impl Editor {
             highlight: None,
             tasks: Box::new(crate::tasks::NoTasks::default()),
             known_tasks: Vec::new(),
+            known_parents: Default::default(),
+            folded_tasks: Vec::new(),
             binding: None,
             composition: None,
             remote_cursors: Vec::new(),
@@ -105,6 +113,7 @@ impl Editor {
         };
         ed.last_sel = ed.sel.clone();
         ed.known_tasks = crate::tasks::task_ids(&ed.doc);
+        ed.known_parents = crate::tasks::task_parents(&ed.doc);
         ed.finish();
         ed
     }
@@ -281,6 +290,37 @@ impl Editor {
         self.sel = Selection::caret(pos + 1);
     }
 
+    /// Whether `pos` is a caret spot between blocks next to an image, a rule or a file card. The
+    /// views put the caret there for a click right of a picture (the end of its object line in
+    /// `text_for_view`), or left of it; typing and Enter there make a line (`gap_to_line`).
+    pub fn at_leaf_gap(&self, pos: usize) -> bool {
+        if pos > self.doc.content_size() || self.resolve(pos).parent(&self.doc).is_textblock() {
+            return false;
+        }
+        node_before(&self.doc, pos).is_some_and(is_block_leaf)
+            || node_after(&self.doc, pos).is_some_and(is_block_leaf)
+    }
+
+    /// A caret between blocks next to a leaf (`at_leaf_gap`): an empty paragraph at that spot
+    /// takes it, so what is typed lands after the picture (or before it, from its left). True
+    /// when a line was made.
+    pub(crate) fn gap_to_line(&mut self) -> bool {
+        let Selection::Text { anchor, head } = self.sel else {
+            return false;
+        };
+        if anchor != head || self.focus != Focus::Doc || !self.at_leaf_gap(head) {
+            return false;
+        }
+        let r = self.resolve(head);
+        let parent = r.path.clone();
+        self.doc
+            .at_mut(&parent)
+            .content
+            .insert(r.index, Node::el("paragraph", vec![]));
+        self.sel = Selection::caret(head + 1);
+        true
+    }
+
     // ───────────── Typing ─────────────
 
     /// Typed text: replaces the selection, takes the stored or surrounding marks, runs input rules.
@@ -292,6 +332,7 @@ impl Editor {
         self.node_selection_to_line();
         let had_range = !self.sel.is_empty();
         self.delete_selection();
+        self.gap_to_line();
         let Some(pos) = self.sel.head() else { return };
         let r = self.resolve(pos);
         if !r.parent(&self.doc).is_textblock() {
@@ -329,6 +370,7 @@ impl Editor {
 
     pub fn insert_inline(&mut self, node: Node) {
         self.delete_selection();
+        self.gap_to_line();
         let Some(pos) = self.sel.head() else { return };
         let r = self.resolve(pos);
         if !r.parent(&self.doc).is_textblock() {
@@ -533,6 +575,21 @@ impl Editor {
                 return true;
             }
         }
+        // The caret right of a picture, a rule or a file card (between blocks): a new line under
+        // it takes the caret; left of it, a new line above it and the caret stays by the leaf.
+        if let Selection::Text { anchor, head } = self.sel {
+            if anchor == head && self.focus == Focus::Doc && self.at_leaf_gap(head) {
+                let after_leaf = node_before(&self.doc, head).is_some_and(is_block_leaf);
+                let r = self.resolve(head);
+                let parent = r.path.clone();
+                self.doc
+                    .at_mut(&parent)
+                    .content
+                    .insert(r.index, Node::el("paragraph", vec![]));
+                self.sel = Selection::caret(if after_leaf { head + 1 } else { head + 2 });
+                return true;
+            }
+        }
         let Some(pos) = self.sel.head() else {
             return self.split_block();
         };
@@ -612,6 +669,11 @@ impl Editor {
         let Some(pos) = self.sel.head() else {
             return false;
         };
+        // The caret right of a picture, a rule or a file card: it goes (as a character would);
+        // left of one, the caret goes to the end of the line above.
+        if self.at_leaf_gap(pos) {
+            return self.backspace_at_gap(pos);
+        }
         let r = self.resolve(pos);
         let parent = r.parent(&self.doc);
         // At the start of a toggle's summary the toggle comes apart: the summary becomes a line
@@ -694,6 +756,22 @@ impl Editor {
         }
         let parent_path = r.path_to(d - 1);
         let idx = r.index_at(d - 1);
+        // An empty line goes and the caret goes to the end of the line drawn above it: a text
+        // line's end, a task's title (its own field), or right of a picture, rule or file card.
+        let line = r.parent(&self.doc);
+        if line.is_textblock() && line.content.is_empty() {
+            if let Some(end) = self.line_end_before(&parent_path, idx - 1, r.before(d)) {
+                self.doc.at_mut(&parent_path).content.remove(idx);
+                match end {
+                    LineEnd::Text(p) | LineEnd::Gap(p) => self.sel = Selection::caret(p),
+                    LineEnd::Title(id) => {
+                        self.sel = Selection::caret(r.before(d));
+                        self.focus = Focus::TaskTitle(id);
+                    }
+                }
+                return true;
+            }
+        }
         let prev = &self.doc.at(&parent_path).content[idx - 1];
         if prev.is(crate::tasks::TASK) && prev.content.is_empty()
             || prev.is_leaf() && !prev.is_inline()
@@ -740,6 +818,9 @@ impl Editor {
         let Some(pos) = self.sel.head() else {
             return false;
         };
+        if self.at_leaf_gap(pos) {
+            return self.delete_at_gap(pos);
+        }
         let r = self.resolve(pos);
         if !r.at_end(&self.doc) {
             let fwd = char_after_len(&self.doc, &r);
@@ -1014,6 +1095,50 @@ impl Editor {
             }
         }
         changed
+    }
+
+    /// Set the `emoji` of the callout around the caret (the web's icon picker). False outside
+    /// callouts, for an empty emoji, or when nothing changes.
+    pub fn set_callout_emoji(&mut self, emoji: &str) -> bool {
+        let emoji = emoji.trim();
+        if emoji.is_empty() {
+            return false;
+        }
+        let (from, _) = self.range();
+        let r = self.resolve(from);
+        let Some(d) = r.find(&self.doc, |n| n.is("callout")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let want = json!(emoji);
+        if n.attrs.get("emoji") == Some(&want) {
+            return false;
+        }
+        n.attrs.insert("emoji".into(), want);
+        true
+    }
+
+    /// Tick or untick the checklist item (`taskItem`) around `pos` (the innermost one; the web's
+    /// TaskItem checkbox, which sets the item's `checked` attribute). `checked` None flips it.
+    /// The caret stays where it is. False outside checklist items or when nothing changes.
+    pub fn set_checked(&mut self, pos: usize, checked: Option<bool>) -> bool {
+        if pos > self.doc.content_size() {
+            return false;
+        }
+        let r = self.resolve(pos);
+        let Some(d) = r.find(&self.doc, |n| n.is("taskItem")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let now = n.attrs.get("checked") == Some(&json!(true));
+        let want = checked.unwrap_or(!now);
+        if want == now && n.attrs.contains_key("checked") {
+            return false;
+        }
+        n.attrs.insert("checked".into(), json!(want));
+        true
     }
 
     pub fn toggle_code_block(&mut self) -> bool {
@@ -1517,6 +1642,17 @@ impl Editor {
         self.binding = Some(crate::bind::Binding::new(doc, field, &self.doc, clock));
     }
 
+    /// The selection now is where the next change starts: its undo puts the caret back here. Call
+    /// before each change (`EditorSession` does on every call): the caret may have moved since
+    /// the last change (a click, an arrow key, the platform's own moves), and without this undo
+    /// would put it back where the last change left it, or at the box's start after opening.
+    /// Not during a composition (its text began where the composition started).
+    pub fn note_selection(&mut self) {
+        if self.composition.is_none() {
+            self.last_sel = self.sel.clone();
+        }
+    }
+
     /// Record the current state as its own undo step: what comes next starts a new one.
     pub fn checkpoint(&mut self) {
         if self.composition.is_some() {
@@ -1811,6 +1947,92 @@ pub fn remove_between(node: &mut Node, start: usize, a: usize, b: usize) {
     }
 }
 
+/// The end of the line drawn last in a block (`Editor::line_end_before`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LineEnd {
+    /// The end of a text line.
+    Text(usize),
+    /// A task line's title (its notes folded or none).
+    Title(String),
+    /// Right of a picture, a rule or a file card (between blocks).
+    Gap(usize),
+}
+
+impl Editor {
+    /// The end of the last line drawn for the block at `parent[idx]`, which ends at `end_of_node`:
+    /// the deepest last text line, a task line whose notes aren't shown, or a leaf block.
+    pub(crate) fn line_end_before(
+        &self,
+        parent: &[usize],
+        idx: usize,
+        end_of_node: usize,
+    ) -> Option<LineEnd> {
+        let mut path = parent.to_vec();
+        path.push(idx);
+        let mut end = end_of_node;
+        loop {
+            let n = self.doc.at(&path);
+            if n.is_textblock() {
+                return Some(LineEnd::Text(end - 1));
+            }
+            if n.is(crate::tasks::TASK) {
+                let id = n.attr("taskId").as_str().unwrap_or("").to_string();
+                if n.content.is_empty() || self.folded_tasks.contains(&id) {
+                    return Some(LineEnd::Title(id));
+                }
+            } else if n.is_leaf() {
+                return (!n.is_inline()).then_some(LineEnd::Gap(end));
+            }
+            if n.content.is_empty() {
+                return None;
+            }
+            end -= 1;
+            path.push(n.content.len() - 1);
+        }
+    }
+
+    /// Backspace with the caret between blocks next to a leaf (`at_leaf_gap`): right of a leaf,
+    /// the leaf goes (right of the leaf before it, if any, the caret stays; else it goes to the
+    /// end of the text above); left of one, the caret goes to the end of the text above.
+    fn backspace_at_gap(&mut self, pos: usize) -> bool {
+        let Some(size) = node_before(&self.doc, pos)
+            .filter(|n| is_block_leaf(n))
+            .map(Node::node_size)
+        else {
+            let to = near_text(&self.doc, pos, -1);
+            self.sel = Selection::caret(to);
+            return to != pos;
+        };
+        let r = self.resolve(pos);
+        let parent = r.path.clone();
+        self.doc.at_mut(&parent).content.remove(r.index - 1);
+        let at = pos - size;
+        self.sel = if node_before(&self.doc, at).is_some_and(is_block_leaf) {
+            Selection::caret(at)
+        } else {
+            Selection::caret(near_text(&self.doc, at, -1))
+        };
+        true
+    }
+
+    /// Delete with the caret between blocks next to a leaf: a leaf right of the caret goes (the
+    /// caret stays); otherwise the caret goes to the start of the text below.
+    fn delete_at_gap(&mut self, pos: usize) -> bool {
+        if node_after(&self.doc, pos).is_some_and(is_block_leaf) {
+            let r = self.resolve(pos);
+            let parent = r.path.clone();
+            self.doc.at_mut(&parent).content.remove(r.index);
+            if !self.at_leaf_gap(pos) {
+                self.sel = Selection::caret(near_text(&self.doc, pos, 1));
+            }
+            return true;
+        }
+        let to = near_text(&self.doc, pos, 1);
+        self.sel = Selection::caret(to);
+        to != pos
+    }
+}
+
 /// The deepest last text block inside `parent.content[idx]` (path, and the position at its content's end).
 fn last_textblock(
     doc: &Node,
@@ -1914,8 +2136,10 @@ fn tokens(n: &Node, out: &mut Vec<String>) {
     }
 }
 
-/// A selection restored by undo whose ends fall in content the undo put back resolves to the
-/// start of that content, as yrs relative positions on deleted items do in today's editor.
+/// A selection restored by undo whose ends fall inside content the undo put back resolves to the
+/// start of that content, as yrs relative positions on deleted items do in today's editor. A caret
+/// right after it stays there: undoing a Backspace puts the caret back at the end of the text it
+/// brings back, where it was (a range still collapses to the start, as today's editor does).
 fn collapse_into_restored(before: &Node, after: &Node, sel: Selection) -> Selection {
     let (mut a, mut b) = (Vec::new(), Vec::new());
     tokens(before, &mut a);
@@ -1934,6 +2158,7 @@ fn collapse_into_restored(before: &Node, after: &Node, sel: Selection) -> Select
     let end = b.len() - suf;
     let m = |p: usize| if p >= pre && p <= end { pre } else { p };
     match sel {
+        Selection::Text { anchor, head } if anchor == head && head == end && end > pre => sel,
         Selection::Text { anchor, head } => Selection::Text {
             anchor: m(anchor),
             head: m(head),
@@ -2019,5 +2244,244 @@ mod clear_formatting_tests {
             !out.contains("blockquote") && !out.contains("heading") && out.contains("h|i"),
             "{out}"
         );
+    }
+}
+
+#[cfg(test)]
+mod gap_and_blank_line_tests {
+    //! The caret right of a picture (typing and Enter there) and Backspace on an empty line
+    //! (Devon's Mac reports, TestFlight 1.99.615).
+    use super::*;
+    use crate::notation::{canonical, parse, serialize};
+
+    const IMG: &str = "<image src=\"/u/x.png\"/>";
+
+    fn editor(src: &str) -> Editor {
+        let (doc, sel) = parse(src).unwrap();
+        Editor::new(doc, sel.unwrap_or(Selection::caret(1)))
+    }
+
+    fn at(src: &str, caret: usize) -> Editor {
+        let mut ed = editor(src);
+        ed.sel = Selection::caret(caret);
+        ed
+    }
+
+    fn doc_is(ed: &Editor, want: &str) {
+        assert_eq!(
+            serialize(&ed.doc, None, &|_, v| v.clone()),
+            canonical(want, false).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_click_right_of_a_picture_is_the_spot_after_it() {
+        let ed = editor(&format!(
+            "<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"
+        ));
+        // "a\n\u{fffc}\nb": the end of the picture's line is offset 3, the position after it 4.
+        assert_eq!(ed.view_offset_to_pos(3), 4);
+        assert_eq!(ed.pos_to_view_offset(4), 3);
+        assert!(ed.at_leaf_gap(4));
+        assert!(ed.at_leaf_gap(3));
+        assert!(!ed.at_leaf_gap(2));
+    }
+
+    #[test]
+    fn typing_right_of_a_picture_makes_a_line_after_it() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
+        ed.insert_text("x");
+        ed.insert_text("y");
+        ed.finish();
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>xy</paragraph><paragraph>b</paragraph>"
+            ),
+        );
+        assert_eq!(ed.sel, Selection::caret(7));
+    }
+
+    #[test]
+    fn typing_right_of_the_last_picture() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph></paragraph>"),
+            4,
+        );
+        ed.insert_text("x");
+        ed.finish();
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>x</paragraph><paragraph></paragraph>"
+            ),
+        );
+    }
+
+    #[test]
+    fn composing_right_of_a_picture_makes_a_line_after_it() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
+        ed.set_composition("k", None);
+        ed.commit_composition("k");
+        ed.finish();
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>k</paragraph><paragraph>b</paragraph>"
+            ),
+        );
+    }
+
+    #[test]
+    fn enter_right_of_a_picture_makes_a_line_below_it() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
+        assert!(ed.key("Enter"));
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph></paragraph><paragraph>b</paragraph>"
+            ),
+        );
+        assert_eq!(ed.sel, Selection::caret(5));
+        ed.insert_text("z");
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph>{IMG}<paragraph>z</paragraph><paragraph>b</paragraph>"
+            ),
+        );
+    }
+
+    #[test]
+    fn enter_left_of_a_picture_makes_a_line_above_it() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            3,
+        );
+        assert!(ed.key("Enter"));
+        doc_is(
+            &ed,
+            &format!(
+                "<paragraph>a</paragraph><paragraph></paragraph>{IMG}<paragraph>b</paragraph>"
+            ),
+        );
+        assert_eq!(ed.sel, Selection::caret(5));
+        assert!(node_after(&ed.doc, 5).is_some_and(|n| n.is("image")));
+    }
+
+    #[test]
+    fn backspace_right_of_a_picture_deletes_it() {
+        let mut ed = at(
+            &format!("<paragraph>a</paragraph>{IMG}<paragraph>b</paragraph>"),
+            4,
+        );
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, "<paragraph>a</paragraph><paragraph>b</paragraph>");
+        assert_eq!(ed.sel, Selection::caret(2));
+    }
+
+    #[test]
+    fn backspace_on_an_empty_line_after_a_picture_leaves_the_caret_right_of_it() {
+        let mut ed = at(
+            &format!("{IMG}<paragraph></paragraph><paragraph>b</paragraph>"),
+            2,
+        );
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, &format!("{IMG}<paragraph>b</paragraph>"));
+        assert_eq!(ed.sel, Selection::caret(1));
+        // And typing there makes a line after the picture again.
+        ed.insert_text("x");
+        doc_is(
+            &ed,
+            &format!("{IMG}<paragraph>x</paragraph><paragraph>b</paragraph>"),
+        );
+    }
+
+    #[test]
+    fn backspace_on_an_empty_line_joins_up_to_the_line_above() {
+        let mut ed = at(
+            "<heading level=1>h</heading><paragraph></paragraph><paragraph>b</paragraph>",
+            4,
+        );
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, "<heading level=1>h</heading><paragraph>b</paragraph>");
+        assert_eq!(ed.sel, Selection::caret(2));
+
+        let mut ed = at("<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><paragraph></paragraph><paragraph>b</paragraph>", 8);
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, "<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><paragraph>b</paragraph>");
+        assert_eq!(ed.sel, Selection::caret(4));
+
+        let mut ed = at(
+            "<paragraph>a</paragraph><paragraph></paragraph><paragraph>b</paragraph>",
+            4,
+        );
+        assert!(ed.key("Backspace"));
+        doc_is(&ed, "<paragraph>a</paragraph><paragraph>b</paragraph>");
+        assert_eq!(ed.sel, Selection::caret(2));
+    }
+
+    #[test]
+    fn backspace_on_an_empty_line_after_a_task_goes_to_its_title() {
+        let mut ed = at("<paragraph>a</paragraph><taskRef taskId=\"t1\"/><paragraph></paragraph><paragraph>b</paragraph>", 6);
+        assert!(ed.key("Backspace"));
+        doc_is(
+            &ed,
+            "<paragraph>a</paragraph><taskRef taskId=\"t1\"/><paragraph>b</paragraph>",
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+    }
+
+    #[test]
+    fn backspace_on_an_empty_line_after_a_task_with_notes_goes_to_its_last_note() {
+        let src = "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph></paragraph><paragraph>b</paragraph>";
+        let mut ed = at(src, 6);
+        assert!(ed.key("Backspace"));
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>",
+        );
+        assert_eq!(ed.sel, Selection::caret(3));
+        assert_eq!(ed.focus, Focus::Doc);
+        // Folded, its notes aren't shown: the title.
+        let mut ed = at(src, 6);
+        ed.folded_tasks = vec!["t1".into()];
+        assert!(ed.key("Backspace"));
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>n</paragraph></taskRef><paragraph>b</paragraph>",
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+    }
+
+    #[test]
+    fn backspace_on_an_empty_first_note_line_goes_to_the_title() {
+        let mut ed = at("<taskRef taskId=\"t1\"><paragraph></paragraph><paragraph>m</paragraph></taskRef><paragraph></paragraph>", 2);
+        assert!(ed.key("Backspace"));
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("t1".into()));
+        // A first note line with text stays.
+        let mut ed = at(
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+            2,
+        );
+        ed.key("Backspace");
+        doc_is(
+            &ed,
+            "<taskRef taskId=\"t1\"><paragraph>m</paragraph></taskRef><paragraph></paragraph>",
+        );
+        assert_eq!(ed.focus, Focus::Doc);
     }
 }

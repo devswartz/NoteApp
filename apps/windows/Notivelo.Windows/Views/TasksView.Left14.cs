@@ -16,13 +16,14 @@ internal sealed partial class TasksView
         {
             case "Tags":
             {
-                var tags = _source.Tags();
+                // tasks across workspaces: one row per tag name; a tick stores every id with that name in the selected workspaces (design §4)
+                var tags = TasksAcrossRules.MergeByName(_source.TaskTags().Select(x => (x.Id, x.Name, x.Color)));
                 if (tags.Count == 0) return false;
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-tags",
-                    Options = tags.Select(t => new PopOption(t.Id, t.Name, Id: "menu-tag-" + t.Id)).ToList(),
-                    Get = () => s.Tags, Set = v => { s.Tags = v.ToHashSet(); Apply(); },
+                    Options = tags.Select(t => new PopOption(t.Key, t.Name, Id: "menu-tag-" + t.Ids[0])).ToList(),
+                    Get = () => KeysOf(tags, s.Tags), Set = v => { s.Tags = IdsOf(tags, v); Apply(); },
                 });
                 return true;
             }
@@ -43,28 +44,35 @@ internal sealed partial class TasksView
                 return true;
             case "Without tags":
             {
-                var tags = _source.Tags();
+                var tags = TasksAcrossRules.MergeByName(_source.TaskTags().Select(x => (x.Id, x.Name, x.Color)));
                 if (tags.Count == 0) return false;
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-notags",
-                    Options = tags.Select(t => new PopOption(t.Id, t.Name, Id: "menu-notag-" + t.Id)).ToList(),
-                    Get = () => s.TagsNone, Set = v => { s.TagsNone = v.ToHashSet(); Apply(); },
+                    Options = tags.Select(t => new PopOption(t.Key, t.Name, Id: "menu-notag-" + t.Ids[0])).ToList(),
+                    Get = () => KeysOf(tags, s.TagsNone), Set = v => { s.TagsNone = IdsOf(tags, v); Apply(); },
                 });
                 return true;
             }
             case "Team":
             {
                 EnsureTeams();
-                var teams = _source.Teams();
+                // tasks across workspaces: teams merged by name (their path, "Parent › Team"); a tick stores every id with that name
+                var teams = _source.TaskTeams();
+                var merged = TasksAcrossRules.MergeByName(teams.Select(x => (x.Id, x.Label, x.Color)));
                 var opts = new List<PopOption> { new("none", "No team", Id: "menu-team-none") };
                 var members = (_teamDetails ?? Array.Empty<TeamDetail>()).ToDictionary(d => d.Id, d => d.MemberIds.Count);
-                opts.InsertRange(0, teams.Select(t => new PopOption(t.Id, t.Name, Sub: t.Depth > 0 ? t.Label : null, Depth: t.Depth, Parent: t.Depth > 0 ? t.ParentId : null,
-                    Hint: members.GetValueOrDefault(t.Id) is > 0 and var n ? n.ToString() : null, Id: "menu-team-" + t.Id)));
+                opts.InsertRange(0, merged.Select(m =>
+                {
+                    var t = teams.First(x => x.Id == m.Ids[0]);
+                    var parent = t.ParentId is { } pid && teams.FirstOrDefault(x => x.Id == pid) is { } pt ? TasksAcrossRules.NameKey(pt.Label) : null;
+                    return new PopOption(m.Key, t.Name, Sub: t.Depth > 0 ? t.Label : null, Depth: t.Depth, Parent: t.Depth > 0 ? parent : null,
+                        Hint: members.GetValueOrDefault(t.Id) is > 0 and var n ? n.ToString() : null, Id: "menu-team-" + t.Id);
+                }));
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-team", Options = opts,
-                    Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); }, Not = () => s.TeamNot, SetNot = v => { s.TeamNot = v; if (s.Teams.Count > 0) Apply(); },
+                    Get = () => KeysOf(merged, s.Teams), Set = v => { s.Teams = IdsOf(merged, v); Apply(); }, Not = () => s.TeamNot, SetNot = v => { s.TeamNot = v; if (s.Teams.Count > 0) Apply(); },
                     CoverParents = () => s.IncludeSubteams,
                     SubteamsOffered = () => FilterPopoverRules.OffersSubteams(s.Teams, teams.Select(t => (t.Id, t.ParentId))),
                     Subteams = () => s.IncludeSubteams, SetSubteams = on => { s.IncludeSubteams = on; Apply(); },
@@ -90,7 +98,7 @@ internal sealed partial class TasksView
             case "Assigned by":
             {
                 var opts = new List<PopOption> { new("me", "Me", Id: "menu-assignedby-me") };
-                foreach (var m in _source.Members()) opts.Add(new PopOption(m.Id, m.Name.Length > 0 ? m.Name : m.Email, Id: "menu-assignedby-" + m.Id));
+                foreach (var m in _source.TaskMembers()) opts.Add(new PopOption(m.Id, m.Name.Length > 0 ? m.Name : m.Email, Id: "menu-assignedby-" + m.Id));
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-assignedby", Options = opts,
@@ -104,6 +112,18 @@ internal sealed partial class TasksView
         }
         return false;
     }
+
+    /// <summary>The ticked names of a merged list: the keys whose ids are stored, plus stored values no name covers ("none", a workspace not selected now).</summary>
+    private static List<string> KeysOf(IReadOnlyList<MergedName> names, HashSet<string> ids)
+    {
+        var keys = names.Where(m => m.Ids.Any(ids.Contains)).Select(m => m.Key).ToList();
+        keys.AddRange(ids.Where(id => !names.Any(m => m.Ids.Contains(id))));
+        return keys;
+    }
+
+    /// <summary>The ids to store for ticked names: every id of each name; a value that is no name's key is kept as it is.</summary>
+    private static HashSet<string> IdsOf(IReadOnlyList<MergedName> names, IReadOnlyList<string> keys) =>
+        keys.SelectMany(k => names.FirstOrDefault(m => m.Key == k)?.Ids ?? (IReadOnlyList<string>)new[] { k }).ToHashSet();
 
     /// <summary>The Assignee filter: Me / Someone else / Unassigned, then everyone under their teams (see <see cref="Left12Rules.FilterGroups"/>), the open-task counts as hints.
     /// The teams are read first, so it opens a moment after the click.</summary>
@@ -124,7 +144,7 @@ internal sealed partial class TasksView
         var teams = _teamDetails ?? (_teamDetails = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>());
         if (Host is null) return;
         Host.Overlay.CloseAll();
-        var members = _source.Members();
+        var members = _source.TaskMembers();   // the people of every selected workspace (ids are global)
         var people = members.Select(m => (m.Id, m.Name.Length > 0 ? m.Name : m.Email)).ToList();
         var names = people.ToDictionary(p => p.Id, p => p.Item2);
         var openBy = AssigneeCountRules.OpenByAssignee(_source.TaskFacts().Select(t => (t.AssigneeId, t.Done)));

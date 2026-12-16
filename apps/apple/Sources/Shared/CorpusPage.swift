@@ -42,6 +42,11 @@ struct CorpusPage: PageSource {
             // Pictures and file cards (`-lookState page-media`): built below, two boxes.
             tasks = [:]
             nodes = []
+        case "wide-column", "wide-column-before":
+            // The AI connector's page: a column of wide boxes laid out for a wide window (`-lookState page-wide-column`). Narrow
+            // windows push the boxes down (`PushDown`); "-before" draws them at their stored y, as before the fix.
+            tasks = [:]
+            nodes = []
         case "long":
             // Thirty short boxes down the page (taller than any screen): the scroll test (CI) swipes it.
             tasks = [:]
@@ -60,6 +65,18 @@ struct CorpusPage: PageSource {
                 let text = ContentNode(kind: .text, attrs: [], runs: [TextRun(text: "Box \(i + 1): a few words so the page is long enough to scroll.", marks: [])], children: [], markers: [])
                 return BoxContent(boxId: "b\(i)", nodes: [ContentNode(kind: .paragraph, attrs: [], runs: [], children: [text], markers: [])])
             }
+        } else if name.hasPrefix("wide-column") {
+            let texts = [
+                "Summary. The team agreed to move the release to the second week of January so the new sync engine gets two full weeks of testing on real devices, and the store listing, screenshots and privacy answers are updated in the same week.",
+                "Decisions. Offline editing ships behind a setting first. Shared notebooks keep their current roles. The old desktop app gets one last update that points people to the new one, and the import from OneNote stays in the web app for now.",
+                "Next steps. Devon checks the TestFlight build on the iPad in split view and on the Mac in a narrow window, the web gets the same layout rule, and the release notes mention that pages written by the assistant now read well on small screens.",
+            ]
+            func para(_ text: String) -> ContentNode {
+                let run = ContentNode(kind: .text, attrs: [], runs: [TextRun(text: text, marks: [])], children: [], markers: [])
+                return ContentNode(kind: .paragraph, attrs: [], runs: [], children: [run], markers: [])
+            }
+            info.boxes = texts.indices.map { PageBox(id: "w\($0)", x: 20, y: 20 + Double($0) * 72, w: 1100, z: Double($0), wide: true) }
+            info.content = texts.enumerated().map { BoxContent(boxId: "w\($0.offset)", nodes: [para($0.element)]) }
         } else if name == "media" {
             func para(_ text: String) -> ContentNode {
                 let run = ContentNode(kind: .text, attrs: [], runs: [TextRun(text: text, marks: [])], children: [], markers: [])

@@ -52,10 +52,10 @@ public class AuditBatchTests
         Find(h, "task-row-t-launch");
         Assert.True(Gone(h, "task-row-t-welcome"));
         Assert.Contains("Priority", NameOf(h, "tasks-filter-summary"));
-        Press(h, "ribbon-clear-filters");
-        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the list back after Clear filters");
+        Press(h, "ribbon-reset");
+        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the list back after Reset");
         Find(h, "task-row-t-welcome");
-        Assert.True(Gone(h, "tasks-clear-filters"));
+        Assert.True(Gone(h, "tasks-reset"));
     });
 
     [Fact]
@@ -76,7 +76,7 @@ public class AuditBatchTests
         Press(h, "menu-status-done");
         Find(h, "task-row-t-slow");                              // the done sample task
         AppHost.Wait(() => Gone(h, "task-row-t-welcome") ? "x" : null, "open tasks hidden while the status is Completed");
-        Press(h, "ribbon-clear-filters");
+        Press(h, "ribbon-reset");
     });
 
     [Fact]
@@ -104,10 +104,20 @@ public class AuditBatchTests
         Find(h, "inbox-popover");
         Find(h, "inbox-item-n1");
         Assert.Equal("unread", Status(h, "inbox-item-n1"));
+        Assert.True(Gone(h, "inbox-item-n4"));                                   // read ones hidden by default
+        Assert.Equal("Show read (2)", NameOf(h, "inbox-show-read"));
+        Press(h, "inbox-read-n1");                                               // the row's ×: just that one, and it leaves the list
+        AppHost.Wait(() => Gone(h, "inbox-item-n1") ? "x" : null, "the cleared row left the list");
+        AppHost.Wait(() => NameOf(h, "rail-bell") == "Notifications, 2 unread" ? "x" : null, "the badge follows");
+        Assert.Equal("Show read (3)", NameOf(h, "inbox-show-read"));
         Press(h, "inbox-mark-all");
         AppHost.Wait(() => Gone(h, "inbox-mark-all") ? "x" : null, "Mark all read gone once nothing is unread");
-        Assert.Equal("read", Status(h, "inbox-item-n1"));
+        Find(h, "inbox-caught-up");
         AppHost.Wait(() => NameOf(h, "rail-bell") == "Notifications" ? "x" : null, "the badge cleared");
+        Press(h, "inbox-show-read");
+        Assert.Equal("read", Status(h, "inbox-item-n1"));
+        Assert.Equal("Hide read", NameOf(h, "inbox-show-read"));
+        Assert.True(Gone(h, "inbox-read-n1"));                                   // no × on a read row
     });
 
     [Fact]

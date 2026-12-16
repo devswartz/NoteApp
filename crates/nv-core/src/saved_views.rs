@@ -50,7 +50,7 @@ fn view(v: api::TaskView) -> TaskViewInfo {
     }
 }
 
-fn query(json: &str) -> Result<serde_json::Value, CoreError> {
+pub(crate) fn query(json: &str) -> Result<serde_json::Value, CoreError> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| CoreError::InvalidPage {
         message: format!("query_json: {e}"),
     })?;

@@ -9,33 +9,28 @@ struct Rail: View {
     var body: some View {
         let p = theme.chrome
         VStack(spacing: 4) {
+            // A view button also brings a hidden sidebar back (Rail.tsx).
             view("Notes", "book-open", active: isNotes) {
-                if !isNotes { shell.route = .notes }
+                if !isNotes { shell.showNotes(session) }
+                showSidebar()
             }
             view("Tasks", "list-checks", active: isTasks) {
-                if !isTasks { shell.route = .tasks(.today) }
-            }
-            view("Calendar", "calendar-days", active: isCalendar) {
-                shell.route = .calendar
+                if !isTasks { shell.showTasks(session) }
+                showSidebar()
             }
             Spacer(minLength: 0)
-            foot((shell.sidebarOpen ?? true) ? "panel-left-close" : "panel-left-open") { shell.toggleSidebar() }
-            foot("search") { shell.openSearch() }
-            BellButton(size: 19, box: 40, color: p.textMuted.color, ring: p.bgSidebar.color, anchorId: "rail-bell")
-            Button { shell.menu = .workspace } label: {
-                LetterTile(letter: session.shownWorkspace?.name ?? "W",
-                           fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                              startPoint: .topLeading, endPoint: .bottomTrailing)),
-                           size: 28, radius: 8, fontSize: 14)
-                    .frame(width: 40, height: 40)
+            let open = shell.sidebarOpen ?? true
+            foot(open ? "panel-left-close" : "panel-left-open", (open ? L10n.railHideSidebar : L10n.railShowSidebar) + ribbonKey(mac: "⌘\\")) {
+                shell.toggleSidebar()
             }
-            .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
-            .anchor("rail-workspace", shell)
+            foot("search", L10n.railSearch + ribbonKey(mac: "⌘K")) { shell.openSearch() }
+            BellButton(size: 19, box: 40, color: p.textMuted.color, ring: p.bgSidebar.color, anchorId: "rail-bell")
             Button { shell.menu = .account } label: {
                 AvatarView(name: session.shownUser?.name ?? "?", color: PlatformColor(css: session.shownUser?.color ?? "#6366f1"), size: 26)
                     .frame(width: 40, height: 40)
             }
             .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
+            .help(L10n.railAccount).accessibilityLabel(L10n.railAccount)
             .anchor("rail-account", shell)
         }
         .padding(.vertical, 10)
@@ -45,12 +40,15 @@ struct Rail: View {
         .overlay(alignment: .trailing) { Rectangle().fill(p.border.color).frame(width: 1) }
     }
 
+    private func showSidebar() {
+        if shell.sidebarOpen == false { shell.toggleSidebar() }
+    }
+
     private var isTasks: Bool {
         if case .tasks = shell.route { return true }
         return false
     }
 
-    private var isCalendar: Bool { shell.route == .calendar }
 
     private var isNotes: Bool {
         switch shell.route {
@@ -85,11 +83,12 @@ struct Rail: View {
         .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
     }
 
-    private func foot(_ icon: String, _ action: @escaping () -> Void) -> some View {
+    private func foot(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         let p = theme.chrome
         return Button(action: action) {
             Icon(icon, 19, p.textMuted.color).frame(width: 40, height: 40)
         }
         .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
+        .help(label).accessibilityLabel(label)
     }
 }

@@ -73,8 +73,6 @@ internal static class ResendRules
 
     public static bool Enabled(int cooldown, bool sending) => cooldown <= 0 && !sending;
 
-    public static string Sent(string email) => $"We sent a new link to {email}. Older links no longer work.";
-
     /// <summary>A refusal with status 429 starts the wait too (the web does the same).</summary>
     public static int CooldownAfterError(int? status) => status == 429 ? CooldownSeconds : 0;
 }

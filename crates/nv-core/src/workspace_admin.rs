@@ -52,9 +52,7 @@ fn tag(t: api::Tag) -> TaskTag {
 
 impl Core {
     fn refresh_workspace_list(&self) {
-        if let (Some(store), Ok(ws)) = (&self.store, self.api.workspaces()) {
-            let _ = store.put_workspaces(&ws);
-        }
+        self.store_fresh_workspaces();
     }
 
     fn team_member_ids(&self, workspace_id: &str, team_id: &str) -> Result<Vec<String>, CoreError> {
@@ -86,8 +84,14 @@ impl Core {
 
     /// Rename a workspace (owners and admins, else 403; 1 to 100 characters). The stored list is
     /// refreshed.
+    ///
+    /// When the identity core manages workspaces (`membership_policy`), the name is changed there
+    /// (with the org's version; a 412 asks to reload).
     pub fn rename_workspace(&self, workspace_id: String, name: String) -> Result<(), CoreError> {
-        self.api.rename_workspace(&workspace_id, &name)?;
+        self.route_write(
+            || self.api.rename_workspace(&workspace_id, &name),
+            || self.core_rename(&workspace_id, &name),
+        )?;
         self.refresh_workspace_list();
         Ok(())
     }
@@ -98,6 +102,7 @@ impl Core {
     /// dropped. Close its open pages first.
     pub fn delete_workspace(&self, workspace_id: String) -> Result<(), CoreError> {
         self.api.delete_workspace(&workspace_id)?;
+        self.dismiss_removed(&workspace_id);
         self.refresh_workspace_list();
         Ok(())
     }

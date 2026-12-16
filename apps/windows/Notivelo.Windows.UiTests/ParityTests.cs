@@ -53,10 +53,10 @@ public class ParityTests
         Invoke(h, "menu-delete-page");
         Invoke(h, "confirm-ok");
         AppHost.Wait(() => Gone(h, "page-more-lists") ? "x" : null, "the page gone from the tree");
-        Invoke(h, "rail-workspace");
-        Invoke(h, "menu-trash");
+        UnifiedNav.Trash(h);
         Invoke(h, "trash-restore-lists");
         Invoke(h, "trash-close");
+        Invoke(h, "ribbon-back");                            // the Trash is in Settings › Workspaces now
         Find(h, "page-more-lists");
     });
 
@@ -162,7 +162,7 @@ public class ParityTests
         SetText(h, "quickadd-input", "Buy oat milk p1");
         AppHost.Wait(() => NameOf(h, "quickadd-priority") == "P1" ? "x" : null, "the P1 chip from the line (the core's parse)");
         Invoke(h, "quickadd-due");
-        Invoke(h, "quickadd-due-today");
+        Invoke(h, "pick-due-today");
         AppHost.Wait(() => NameOf(h, "quickadd-due") == "Today" ? "x" : null, "the due chip set to Today");
         Invoke(h, "quickadd-ok");
         AppHost.Wait(() => Gone(h, "quickadd-card") ? "x" : null, "the dialog closed");
@@ -173,7 +173,11 @@ public class ParityTests
     [Fact]
     public void Calendar_shows_a_month_and_navigates() => AppHost.Run(nameof(Calendar_shows_a_month_and_navigates), h =>
     {
-        Retry(() => Find(h, "rail-calendar").Click());
+        // Calendar inside Tasks (design §5): no rail entry; the Tasks header's List | Calendar
+        Assert.True(Gone(h, "rail-calendar"));
+        Retry(() => Find(h, "rail-tasks").Click());
+        Invoke(h, "ribbon-my-tasks");
+        Invoke(h, "tasks-show-calendar");
         Find(h, "calendar-grid");
         var now = DateTime.Now;
         var month = now.ToString("MMMM yyyy");
@@ -183,8 +187,11 @@ public class ParityTests
         Invoke(h, "ribbon-next");
         var next = new DateTime(now.Year, now.Month, 1).AddMonths(1).ToString("MMMM yyyy");
         AppHost.Wait(() => NameOf(h, "calendar-title") == next ? "x" : null, "next month");
-        Invoke(h, "ribbon-today");
+        Invoke(h, "ribbon-go-to-today");
         AppHost.Wait(() => NameOf(h, "calendar-title") == month ? "x" : null, "back to this month");
+        Invoke(h, "tasks-show-list");
+        Find(h, "tasks-count");
+        AppHost.Wait(() => Gone(h, "calendar-grid") ? "x" : null, "the list again");
     });
 
 
@@ -279,7 +286,7 @@ public class ParityTests
         Invoke(h, "pick-assignee-u2");
         AppHost.Wait(() => NameOf(h, "quickadd-assignee") == "Sam Rivera" ? "x" : null, "the assignee chip set by its picker");
         Invoke(h, "quickadd-due");
-        Invoke(h, "quickadd-due-today");
+        Invoke(h, "pick-due-today");
         Invoke(h, "quickadd-ok");
         AppHost.Wait(() => Gone(h, "quickadd-card") ? "x" : null, "the dialog closed");
         AppHost.Wait(() => h.Window.FindAllDescendants().Any(e => e.Properties.AutomationId.ValueOrDefault?.StartsWith("task-row-") == true
@@ -315,26 +322,29 @@ public class ParityTests
     });
 
     [Fact]
-    public void Calendar_week_everyone_and_status_filter() => AppHost.Run(nameof(Calendar_week_everyone_and_status_filter), h =>
+    public void Calendar_in_tasks_follows_the_view_its_completed_toggle_and_week() => AppHost.Run(nameof(Calendar_in_tasks_follows_the_view_its_completed_toggle_and_week), h =>
     {
-        Retry(() => Find(h, "rail-calendar").Click());
+        Retry(() => Find(h, "rail-tasks").Click());
+        Invoke(h, "ribbon-my-tasks");
+        Invoke(h, "tasks-show-calendar");
         Find(h, "calendar-grid");
         Find(h, "cal-task-t-welcome");                           // mine, open
-        Assert.True(Gone(h, "cal-task-t-other"));                // Sam's task is not in Mine
-        Press(h, "ribbon-everyone");
-        Find(h, "cal-task-t-other");
+        Assert.True(Gone(h, "cal-task-t-other"));                // Sam's task is not in My Tasks
+        Invoke(h, "ribbon-all-tasks");                           // each view keeps list | calendar: All tasks is a list until switched
+        Find(h, "tasks-count");
+        Invoke(h, "tasks-show-calendar");
+        Find(h, "cal-task-t-other");                             // everyone's
         Press(h, "ribbon-week");
         AppHost.Wait(() => NameOf(h, "calendar-title").Contains("–") ? "x" : null, "the week's title (a range of days)");
         Find(h, "cal-task-t-welcome");
-        Find(h, "cal-task-t-other");
-        Assert.True(Gone(h, "cal-task-t-slow"));                 // done: hidden while the status is Open
-        Invoke(h, "calendar-status");
-        Invoke(h, "calendar-status-completed");
+        Assert.True(Gone(h, "cal-task-t-slow"));                 // done: hidden until Completed is on
+        Press(h, "ribbon-completed");
         Find(h, "cal-task-t-slow");
-        AppHost.Wait(() => Gone(h, "cal-task-t-welcome") ? "x" : null, "open tasks hidden while the status is Completed");
-        Assert.Equal("status=completed", Status(h, "calendar-status"));
         Invoke(h, "ribbon-next");                                // a week later
         AppHost.Wait(() => Gone(h, "cal-task-t-slow") ? "x" : null, "next week has no tasks");
+        Invoke(h, "ribbon-my-tasks");                            // My Tasks is still a calendar
+        Find(h, "calendar-grid");
+        Assert.Equal("show=calendar", Status(h, "tasks-presentation"));
     });
 
     [Fact]

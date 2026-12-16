@@ -256,6 +256,63 @@ fn no_access_ends_the_page_and_forgets_its_queued_edits() {
     assert_eq!(core.cached_page_document("page-1".into()), None);
 }
 
+/// A core that also knows section s1 (so a page made offline goes to the queue).
+fn core_with_section(server: &TestServer, dir: &TempDir, s: &Script) -> Arc<Core> {
+    let core = core(server, dir, s, false);
+    s.reply(
+        200,
+        json!({ "notebooks": [], "sections": [
+            { "id": "s1", "notebookId": "n1", "parentId": null, "name": "S", "color": "#996633", "position": 1.0 }
+        ], "pages": tree(false)["pages"] }),
+    );
+    core.tree("w1".into()).unwrap();
+    core
+}
+
+/// The race the Android offline worker found: a page made offline, open in the editor, must not
+/// reach the server (which doesn't know its local id and answers 4403) and so must keep its
+/// stored copy and unsent edits.
+#[test]
+fn a_page_made_offline_is_not_connected_and_keeps_its_edits() {
+    let server = TestServer::start(&["acc"]);
+    // The server doesn't know the local id: any connection to it ends with 4403.
+    server.set_forbidden(true);
+    let dir = TempDir::new("local-page");
+    let s = Script::default();
+    let core = core_with_section(&server, &dir, &s);
+    let local = core.queue_create_page("s1".into(), "Draft".into()).unwrap();
+    assert!(core.is_local_node(local.clone()));
+
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page(local.clone(), ev.clone()).unwrap();
+    edit(&live, "box:new", "typed offline");
+    wait_for("the edit to be kept", || {
+        core.unsent_pages().contains(&local)
+    });
+    // Longer than several reconnect delays (20-100 ms).
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(server.connections(), 0, "a local page must not connect");
+    assert!(
+        !matches!(ev.last(), Some(LiveStatus::Ended { .. })),
+        "{:?}",
+        ev.all()
+    );
+    assert!(core.unsent_pages().contains(&local));
+    // More edits are kept too.
+    edit(&live, "box:more", "and more");
+    assert_eq!(text_of(&live, "box:more"), "and more");
+    live.close();
+    assert!(core.unsent_pages().contains(&local));
+    assert!(core.cached_page_document(local.clone()).is_some());
+    // Reopened (as after a restart): the edits come back, still without connecting.
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page(local.clone(), ev.clone()).unwrap();
+    assert_eq!(text_of(&live, "box:new"), "typed offline");
+    assert_eq!(text_of(&live, "box:more"), "and more");
+    live.close();
+    assert_eq!(server.connections(), 0);
+}
+
 #[test]
 fn a_locked_page_keeps_its_edits_in_memory_only() {
     let server = TestServer::start(&["acc"]);

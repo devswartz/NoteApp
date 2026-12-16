@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -93,15 +94,26 @@ fun PickerRow(label: String, selected: Boolean, onClick: () -> Unit, muted: Bool
 }
 
 @Composable
-fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
-    val people: List<User> = remember(state.members, state.user) {
-        val list = state.members.map { it.asUser() }
+fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit, workspaceId: String? = null) {
+    // A task's people are its workspace's (unified workspaces: [AppState.members] is every workspace's).
+    val members = state.membersIn(workspaceId)
+    val teams = state.teamsIn(workspaceId)
+    val people: List<User> = remember(members, state.user) {
+        val list = members.map { it.asUser() }
         val me = state.user
         if (me != null && list.none { it.id == me.id }) listOf(me) + list else list
     }
     PickerDialog("Assignee", onDismiss) {
-        for (u in people) {
-            PickerRow(if (u.id == state.user?.id) "${u.name} (you)" else u.name, current == u.id, { onPick(u.id) }) { Avatar(u, 22.dp) }
+        val byId = people.associateBy { it.id }
+        val groups = remember(teams, people) { AssigneeGroups.group(teams, people.map { PersonRef(it.id, it.name) }) }
+        for (g in groups) {
+            if (g.name.isNotEmpty()) {
+                WText(g.name, 11.5f, pal().textMuted, Modifier.padding(start = (16 + 12 * g.depth).dp, end = 16.dp, top = 8.dp, bottom = 2.dp), weight = 600, lineHeight = 1.3f)
+            }
+            for (id in g.direct) {
+                val u = byId[id] ?: continue
+                PickerRow(if (u.id == state.user?.id) "${u.name} (you)" else u.name, current == u.id, { onPick(u.id) }) { Avatar(u, 22.dp) }
+            }
         }
         PickerRow("Unassigned", current == null, { onPick(null) }, muted = true) { LIcon(Ic.user, 20.dp, pal().textMuted) }
     }
@@ -127,15 +139,55 @@ fun TeamPicker(teams: List<TaskTeam>, current: String?, onPick: (String?) -> Uni
 }
 
 @Composable
-fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit, onCreate: ((String) -> Unit)? = null, workspaceId: String? = null) {
     val p = pal()
+    val tags = state.tagsIn(workspaceId)
+    // Several can be ticked; the field filters the list and, when no tag has that name, offers to create it (the web's TagMenu).
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().removePrefix("#").trim()
+    val shown = if (q.isEmpty()) tags else tags.filter { it.name.contains(q, ignoreCase = true) }
+    val exact = tags.any { it.name.equals(q, ignoreCase = true) }
     PickerDialog("Tags", onDismiss) {
-        if (state.tags.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
-        for (t in state.tags) {
+        if (tags.isNotEmpty() || onCreate != null) {
+            val shape = RoundedCornerShape(8.dp)
+            BasicTextField(
+                value = query, onValueChange = { query = it.take(40) },
+                singleLine = true,
+                textStyle = WebType.style(15f, 400, 1.3f).copy(color = p.text),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    val hit = tags.firstOrNull { it.name.equals(q, ignoreCase = true) } ?: shown.singleOrNull()
+                    if (hit != null) {
+                        if (hit.id !in current) onChange(current + hit.id)
+                        query = ""
+                    } else if (q.isNotEmpty() && onCreate != null) {
+                        onCreate(q)
+                        query = ""
+                    }
+                }),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("tag-filter")
+                    .background(p.bgSubtle, shape).border(1.dp, p.border, shape).padding(horizontal = 10.dp, vertical = 9.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) WText(if (onCreate != null) "Filter or create a tag" else "Filter tags", 15f, p.textPlaceholder, lineHeight = 1.3f)
+                        inner()
+                    }
+                },
+            )
+        }
+        if (tags.isEmpty() && q.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
+        for (t in shown) {
             val on = t.id in current
             PickerRow(t.name, on, { onChange(if (on) current - t.id else current + t.id) }) {
                 Box(Modifier.size(9.dp).background(parseHex(t.color), CircleShape))
             }
+        }
+        if (onCreate != null && q.isNotEmpty() && !exact) {
+            PickerRow("Create “$q”", false, {
+                onCreate(q)
+                query = ""
+            }) { LIcon(Ic.plus, 16.dp, p.text2) }
         }
     }
 }
@@ -153,15 +205,16 @@ fun PriorityPicker(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit) {
+fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit, onCustom: (() -> Unit)? = null) {
     val p = pal()
     val now = TaskEdit.describeRepeat(current)
     PickerDialog("Repeat", onDismiss) {
         for ((label, rule) in TaskEdit.repeatPresets) {
             PickerRow(label, label == now, { onPick(rule) }, muted = rule == null) { LIcon(Ic.repeat, 16.dp, p.text2) }
         }
+        if (onCustom != null) PickerRow("Custom…", current != null && TaskEdit.repeatPresets.none { it.first == now }, onCustom) { LIcon(Ic.repeat, 16.dp, p.text2) }
         // A rule made elsewhere (every 3 days, on Mondays...) stays as it is until another is picked.
-        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(now, true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
+        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(repeatLabel(current, null), true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
     }
 }
 
@@ -212,12 +265,13 @@ fun PickerButton(label: String, primary: Boolean, enabled: Boolean = true, onCli
 
 /** The due-date menu: Today, Tomorrow, Next week, a month grid, No date (the web's `DueMenu`). */
 @Composable
-fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, onDismiss: () -> Unit) {
+fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, onDismiss: () -> Unit, weekend: Boolean = false) {
     val p = pal()
     val selected = Due.date(current)
     var month by remember { mutableStateOf(YearMonth.from(selected ?: today)) }
     PickerDialog("Due date", onDismiss) {
-        for ((label, d) in TaskEdit.dueShortcuts(today)) {
+        // [weekend]: Quick Add's due menu (the web's `DueMenu`) also offers This weekend.
+        for ((label, d) in if (weekend) TaskEdit.dueMenu(today) else TaskEdit.dueShortcuts(today)) {
             PickerRow(label, selected == d, { onPick(d) }) {
                 LIcon(Ic.calendarDays, 16.dp, p.text2)
             }
@@ -256,9 +310,9 @@ fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, 
 
 /** The quick-add dialog (the web's QuickAdd: one line of natural language; `@`, `#`, `+`, `p1`, dates and repeats are read by the core). */
 @Composable
-fun QuickAddDialog(dueDate: String?, today: LocalDate, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+fun QuickAddDialog(dueDate: String?, today: LocalDate, onAdd: (String) -> Unit, onDismiss: () -> Unit, initialText: String = "") {
     val p = pal()
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { } }
     PickerDialog("Quick add task", onDismiss) {

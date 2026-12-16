@@ -128,4 +128,38 @@ public class ShellRulesTests
         Assert.False(ShellRules.OpensShortcuts(false, true, true, "?"));   // typing a question mark in a text field
         Assert.False(ShellRules.OpensShortcuts(false, false, false, "/"));   // the slash menu
     }
+
+    // ---- ported from Apple's rewrite/mac-audit-rest: find in page, Import PDF, the shortcut sheet's filter ----
+
+    [Fact]
+    public void Find_in_page_matches_ignore_case_and_accents_and_do_not_overlap()
+    {
+        Assert.Equal(new[] { (0, 4), (9, 13) }, Notivelo.Windows.Text.FindRules.Matches("Café and cafe", "cafe"));
+        Assert.Equal(new[] { (0, 2), (2, 4) }, Notivelo.Windows.Text.FindRules.Matches("aaaa", "aa"));
+        Assert.Empty(Notivelo.Windows.Text.FindRules.Matches("text", ""));
+        Assert.Empty(Notivelo.Windows.Text.FindRules.Matches("", "x"));
+    }
+
+    [Fact]
+    public void Import_PDF_titles_the_page_after_the_file_and_renders_at_two_pixels_per_page_px()
+    {
+        Assert.Equal("Form v2.final", Notivelo.Windows.Text.PrintoutRules.TitleFrom("Form v2.final.pdf"));
+        Assert.Equal("Untitled", Notivelo.Windows.Text.PrintoutRules.TitleFrom(" .pdf"));
+        Assert.Equal(((uint)1587, (uint)2245), Notivelo.Windows.Text.PrintoutRules.PixelSize(595.28, 841.89));   // A4: 96/72 x 2
+        var (w, h) = Notivelo.Windows.Text.PrintoutRules.PixelSize(3000, 1000);                              // capped at 4096 a side
+        Assert.Equal(4096u, w);
+        Assert.Equal(1365u, h);
+    }
+
+    [Fact]
+    public void The_shortcut_sheet_filter_keeps_matching_shortcuts_and_whole_groups()
+    {
+        Assert.Same(ShellRules.Shortcuts, ShellRules.FilterShortcuts("  "));
+        var find = ShellRules.FilterShortcuts("find").SelectMany(g => g.Items).Select(i => i.Title).ToList();
+        Assert.Contains("Find in page", find);
+        Assert.DoesNotContain("New page", find);
+        var general = ShellRules.FilterShortcuts("general");
+        Assert.Equal(ShellRules.Shortcuts.First(g => g.Title == "General").Items.Count, general.Single().Items.Count);
+        Assert.Empty(ShellRules.FilterShortcuts("zzzz-no-such"));
+    }
 }

@@ -14,7 +14,7 @@ public enum RibbonMode { Smallest, Compact, Full }
 /// <summary>Ribbon (LOOK 4.1): one per route, no tabs, buttons are placeholders. Smallest (&lt;= 1023), compact (&lt;= 1279) and full (&gt;= 1280, with group names and words).</summary>
 internal sealed class RibbonView : ThemedControl
 {
-    public RibbonView() { BoxTextView.FocusedStateChanged += RefreshStates; PageView.UndoStateChanged += RefreshStates; Loaded += (_, _) => InkTool.Shared.Changed += OnInkChanged; Unloaded += (_, _) => InkTool.Shared.Changed -= OnInkChanged; }
+    public RibbonView() { BoxTextView.FocusedStateChanged += RefreshStates; PageView.UndoStateChanged += RefreshStates; PageView.MissingChanged += () => { if (Route == AppRoute.Notes) Rebuild(); }; Loaded += (_, _) => InkTool.Shared.Changed += OnInkChanged; Unloaded += (_, _) => InkTool.Shared.Changed -= OnInkChanged; }
 
     private bool _drawShown;
     /// <summary>The Draw button shows pressed while the pen row is open.</summary>
@@ -69,6 +69,8 @@ internal sealed class RibbonView : ThemedControl
             // a live page undoes through the core's page undo (boxes, ink, text); an offline page through the focused box
             if (tip == "Undo") { b.IsEnabled = PageView.Current?.CanUndo(true) ?? box?.CanUndo ?? false; continue; }
             if (tip == "Redo") { b.IsEnabled = PageView.Current?.CanUndo(false) ?? box?.CanRedo ?? false; continue; }
+            // Picture and File also work with no box being edited: what is picked goes into a new box (PageView.PickMediaIntoNewBoxAsync)
+            if (tip is "Picture" or "File" && box is null) { b.IsEnabled = PageView.Current?.CanAddBox ?? false; continue; }
             b.IsEnabled = box is not null && (tip != "Split cell" || _tableSplit);
             if (b is ToggleButton t && spec?.Active is { } f) t.IsChecked = act is not null && f(act);
         }
@@ -206,17 +208,50 @@ internal sealed class RibbonView : ThemedControl
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
     public bool Collapsed { get; private set; }
 
+    /// <summary>Ctrl+F1: collapse the ribbon to its strip, or bring it back (the web's Toolbar.tsx, as in Office).</summary>
+    public void ToggleCollapsed()
+    {
+        Collapsed = !Collapsed;
+        Rebuild();
+    }
+
     /// <summary>Draw the buttons again (the Calendar's Week / Month and Mine / Everyone changed).</summary>
     public void Refresh() => Rebuild();
 
     /// <summary>False on the Notes route while no page is open: the section ribbon (New, Import) shows instead of the page ribbon.</summary>
     public bool HasPage { get; private set; } = true;
 
-    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true)
+    /// <summary>The open page shows "Page not found": the page ribbon's buttons are all off (Mac audit #72).</summary>
+    private bool PageMissing => Route == AppRoute.Notes && HasPage && PageView.Current?.ShowsMissing == true;
+
+    /// <summary>The open notebook can be changed by this person: a viewer's section ribbon has its New and Import buttons greyed (Mac audit 53).</summary>
+    public bool NotesEditable { get; private set; } = true;
+
+    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true, double width = 0, bool notesEditable = true)
     {
-        if (route == Route && mode == Mode && view == TaskView && hasPage == HasPage) return;
-        Route = route; Mode = mode; TaskView = view; HasPage = hasPage; Rebuild();
+        var same = route == Route && mode == Mode && view == TaskView && hasPage == HasPage && notesEditable == NotesEditable;
+        Route = route; Mode = mode; TaskView = view; HasPage = hasPage; NotesEditable = notesEditable;
+        if (width > 0) _width = width;
+        if (same && FitNow() == _tight) return;   // a resize builds again only when the buttons' tightness changes
+        Rebuild();
     }
+
+    /// <summary>The ribbon's width (the shell's) and the tightness the buttons were built at (<see cref="Notivelo.Windows.Text.RibbonRules"/>).</summary>
+    private double _width;
+    private Notivelo.Windows.Text.RibbonTight _tight;
+    /// <summary>Whether the group being built shows its buttons' words.</summary>
+    private bool _groupWords = true;
+
+    private static Notivelo.Windows.Text.RibbonShape Shape(Item it) => new(it.BlockType, it.Bar is not null, it.Menu, it.Word);
+
+    private Notivelo.Windows.Text.RibbonTight FitNow()
+    {
+        if (Collapsed) return _tight;
+        var left = Left().Select(g => new Notivelo.Windows.Text.RibbonGroupShape(g.Items.Select(Shape).ToList(), IsContext(g))).ToList();
+        return Notivelo.Windows.Text.RibbonRules.Fit(left, Right().Select(Shape).ToList(), Mode == RibbonMode.Full, Mode == RibbonMode.Smallest, _width);
+    }
+
+    private bool IsContext(Group g) => _inTable && Route == AppRoute.Notes && HasPage && g.Name == "Table";
 
     private sealed record Item(string Icon, string Tip, bool Disabled = false, string? Word = null, bool Menu = false, bool Pressed = false, string? Bar = null, bool BlockType = false, string? Id = null);
     private sealed record Group(string Name, IReadOnlyList<Item> Items);
@@ -240,8 +275,8 @@ internal sealed class RibbonView : ThemedControl
     /// The web's page ribbon has no Import; there it is in the page menu.</summary>
     private IReadOnlyList<Group> SectionGroups() => new Group[]
     {
-        new("New", new Item[] { new("file-plus", "New page", Word: "New page"), new("layout-template", "New page from template", Word: "From template"), new("folder-plus", "New section", Word: "New section"), new("book-plus", "New notebook", Word: "New notebook") }),
-        new("Import", new Item[] { new("upload", "Import", Word: "Import", Menu: true) }),
+        new("New", new Item[] { new("file-plus", "New page", !NotesEditable, Word: "New page"), new("layout-template", "New page from template", !NotesEditable, Word: "From template"), new("folder-plus", "New section", !NotesEditable, Word: "New section"), new("book-plus", "New notebook", !NotesEditable, Word: "New notebook") }),
+        new("Import", new Item[] { new("upload", "Import", !NotesEditable, Word: "Import", Menu: true) }),
     };
 
     /// <summary>The caret is in a table: the contextual Table group shows and the Insert group's Table button goes (the web's Toolbar.tsx). The header row's pressed state
@@ -295,33 +330,57 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>The Outline button was pressed (the button, to open the heading list under).</summary>
     public event Action<FrameworkElement>? OutlineRequested;
 
+    /// <summary>The Tasks view differs from how it opens (Reset is then offered).</summary>
+    public Func<bool>? TasksDirty { get; set; }
+
+    /// <summary>The Tasks view's "Select tasks" mode is on (the New group's Select tasks then reads Done selecting, pressed).</summary>
+    public Func<bool>? TasksSelecting { get; set; }
+
     private Group[] TasksGroups()
     {
         var st = TaskState?.Invoke();
         bool On(string k) => st is not null && st.IsOn(k);
+        var selecting = TasksSelecting?.Invoke() == true;
+        var select = selecting ? "Done selecting" : "Select tasks";
         return new Group[]
         {
-            new("New", new Item[] { new("plus", "New task", Word: "New task") }),
+            new("New", new Item[] { new("plus", "New task", Word: "New task"), new("square-check-big", select, TaskView == TaskViewKind.Team, Word: select, Pressed: selecting) }),
             new("Show", new Item[]
             {
                 new("sun", "Today", Pressed: TaskView == TaskViewKind.Today), new("calendar-range", "Upcoming", Pressed: TaskView == TaskViewKind.Upcoming),
                 new("inbox", "My Tasks", Pressed: TaskView == TaskViewKind.MyTasks), new("list-checks", "All tasks", Pressed: TaskView == TaskViewKind.All),
             }),
+            // Calendar inside Tasks (design §5): List | Calendar, and while it is a calendar its group (Go to today, Previous, Next, Week | Month)
+            new(Notivelo.Windows.Text.L10n.TasksPresentationToggle, new Item[]
+            {
+                new("list-checks", "List", TaskView == TaskViewKind.Team, Pressed: st is not { Calendar: true } || TaskView == TaskViewKind.Team, Id: "ribbon-show-list"),
+                new("calendar-days", "Calendar", TaskView == TaskViewKind.Team, Pressed: st is { Calendar: true } && TaskView != TaskViewKind.Team, Id: "ribbon-show-calendar"),
+            }),
+        }.Concat(st is { Calendar: true } && TaskView != TaskViewKind.Team ? new Group[]
+        {
+            new(Notivelo.Windows.Text.L10n.TasksPresentationCalendar, new Item[]
+            {
+                new("calendar-clock", Notivelo.Windows.Text.L10n.WindowsTasksGoToToday, Id: "ribbon-go-to-today"), new("chevron-left", "Previous"), new("chevron-right", "Next"),
+                new("calendar-range", "Week", Pressed: st.CalendarWeek), new("calendar-days", "Month", Pressed: !st.CalendarWeek),
+            }),
+        } : Array.Empty<Group>()).Concat(new Group[]
+        {
             new("Organise", new Item[]
             {
-                new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskGrouping.Due),
+                new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskViewState.Defaults(TaskView).Group),
                 new("arrow-up-down", "Sort", Menu: true, Pressed: st is not null && st.Sort != TaskSort.Due),
+                new("eye", "Completed", TaskView == TaskViewKind.Team, Pressed: st is { ShowCompleted: true }),
             }),
             new("Filter", new Item[]
             {
-                new("eye", "Status", TaskView != TaskViewKind.All, Menu: true, Pressed: On("status")), new("user", "Assignee", Menu: true, Pressed: On("assignee")),
+                new("eye", "Status", TaskView != TaskViewKind.All, Menu: true, Pressed: On("status")), new("user", "Assignee", TaskViewState.LockedMe(TaskView), Menu: true, Pressed: On("assignee") || TaskViewState.LockedMe(TaskView)),
                 new("tag", "Tags", Menu: true, Pressed: On("tags")), new("users-round", "Team", Menu: true, Pressed: On("team")),
                 new("flag", "Priority", Menu: true, Pressed: On("priority")), new("sliders-horizontal", "More filters", Menu: true, Pressed: On("due") || On("source") || On("notags") || On("notebook") || On("section") || On("assignedby")),
-                new("funnel-x", "Clear filters", st is null || !st.AnyFilter),
+                new("funnel-x", "Reset", TasksDirty?.Invoke() != true),
             }),
-            new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is { IsDefault: false }), Word: "Save view") }),
+            new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is not null && !st.IsDefaultFor(TaskViewKind.All)), Word: "Save view") }),
             new("Print", new Item[] { new("printer", "Print") }),
-        };
+        }).ToArray();
     }
 
     private IReadOnlyList<Item> Right() => Route == AppRoute.Notes && HasPage
@@ -340,20 +399,28 @@ internal sealed class RibbonView : ThemedControl
     {
         var full = Mode == RibbonMode.Full;
         var small = Mode == RibbonMode.Smallest;
+        _tight = FitNow();
+        var anyContext = _inTable && Route == AppRoute.Notes && HasPage;
         var host = new Grid { Padding = Collapsed ? new Thickness(16, 0, 10, 0) : full ? new Thickness(12, 6, 10, 3) : small ? new Thickness(6, 5, 4, 5) : new Thickness(12, 5, 10, 5) };
         if (Collapsed) return BuildCollapsed(host);
 
+        // the right side (History, the chevron) keeps its place; a ribbon too wide even at its tightest is cut at the end of the left groups (the web clips the row)
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Stretch };
         var groups = Left();
         for (var i = 0; i < groups.Count; i++)
         {
             if (i > 0) left.Children.Add(Separator(full));
-            left.Children.Add(BuildGroup(groups[i], full));
+            _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width, anyContext, IsContext(groups[i]));
+            left.Children.Add(IsContext(groups[i]) ? ContextFrame(BuildGroup(groups[i], full), full) : BuildGroup(groups[i], full));
         }
-        host.Children.Add(left);
+        host.Children.Add(new Border { Child = left, Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Stretch });
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        Grid.SetColumn(right, 1);
         var rItems = Right();
+        _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width, anyContext, false);
         if (rItems.Count > 0) right.Children.Add(BuildGroup(new Group("History", rItems), full));
         var chev = Ui.IconButton("chevron-up", 16, 28, 28, "Hide ribbon");
         chev.Margin = new Thickness(small ? 2 : 8, full ? 4 : 4, 0, 0);
@@ -389,6 +456,23 @@ internal sealed class RibbonView : ThemedControl
         return s;
     }
 
+    /// <summary>The contextual group's frame (toolbar.css <c>.rb-context</c>): accent-soft tint, a 2 pt accent top border, radius 0 0 6 6 (square below 1280),
+    /// reaching the ribbon's top and bottom edges.</summary>
+    private UIElement ContextFrame(UIElement group, bool full)
+    {
+        var side = _tight == Notivelo.Windows.Text.RibbonTight.Tightest ? 2 : full ? 6 : 4;
+        var frame = new Border
+        {
+            Background = B("AccentSoft"), BorderBrush = B("Accent"), BorderThickness = new Thickness(0, 2, 0, 0),
+            CornerRadius = full ? new CornerRadius(0, 0, 6, 6) : new CornerRadius(0), Child = group,
+            Margin = full ? new Thickness(0, -6, 0, -3) : new Thickness(0, -5, 0, -5),
+            Padding = full ? new Thickness(side, 4, side, 3) : new Thickness(side, 3, side, 5),
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(frame, "ribbon-context-table");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(frame, "Table");
+        return frame;
+    }
+
     private UIElement BuildGroup(Group g, bool full)
     {
         var col = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Top };
@@ -397,7 +481,7 @@ internal sealed class RibbonView : ThemedControl
         col.Children.Add(row);
         if (full)
         {
-            var name = Ui.Text(g.Name, 10.5, B("TextMuted"), lineHeight: 14);
+            var name = Ui.Text(g.Name, 10.5, IsContext(g) ? B("Accent") : B("TextMuted"), IsContext(g) ? 600 : 400, lineHeight: 14);
             name.HorizontalAlignment = HorizontalAlignment.Center;
             col.Children.Add(name);
         }
@@ -408,10 +492,11 @@ internal sealed class RibbonView : ThemedControl
     {
         var small = Mode == RibbonMode.Smallest;
         var full = Mode == RibbonMode.Full;
-        var iconSize = small ? 16 : 18;
-        var h = small ? 30 : 36;
-        var minW = small ? 25 : 36;
-        var pad = small ? new Thickness(3, 0, 3, 0) : new Thickness(8, 0, 8, 0);
+        var size = Notivelo.Windows.Text.RibbonRules.Sizing(small, _tight);
+        var iconSize = size.Icon;
+        var h = size.Height;
+        var minW = size.MinWidth;
+        var pad = new Thickness(size.Pad, 0, size.Pad, 0);
 
         if (it.BlockType)
         {
@@ -421,11 +506,11 @@ internal sealed class RibbonView : ThemedControl
             sp0.Children.Add(new Icon("chevron-down", 14));
             var bt = new Button
             {
-                Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = small ? 84 : 124, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6),
+                Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = size.Block, Padding = size.Block < 124 ? new Thickness(6, 0, 4, 0) : new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6),
                 Background = B("Bg"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), Foreground = B("Text"), Content = sp0,
                 IsEnabled = !it.Disabled, Margin = new Thickness(0, 0, small ? 2 : 4, 0),
             };
-            ToolTipService.SetToolTip(bt, it.Tip);
+            ToolTipService.SetToolTip(bt, HoverTip(it.Tip));
             if (Route == AppRoute.Notes) { bt.AllowFocusOnInteraction = false; bt.IsTabStop = false; _blockButton = bt; BlockTypeMenu(bt); Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(bt, "ribbon-block-type"); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bt, "Text style"); }
             return bt;
         }
@@ -444,9 +529,10 @@ internal sealed class RibbonView : ThemedControl
             icon = g;
         }
         content.Children.Add(icon);
-        if (full && it.Word is not null)
+        if (full && _groupWords && it.Word is not null)
             content.Children.Add(new TextBlock { Text = it.Word, FontSize = 13, FontWeight = new FontWeight(500), VerticalAlignment = VerticalAlignment.Center, FontFamily = Ui.Font });
-        if (it.Menu)
+        var split = it.Tip == "Task" && Route == AppRoute.Notes;   // the Task split button: the arrow is a button of its own (the Task menu)
+        if (it.Menu && !split)
             content.Children.Add(new Icon("chevron-down", it.Word is not null && !full ? 14 : 12) { Opacity = 0.7, Margin = new Thickness(it.Word is not null ? 0 : -2, 0, 0, 0) });
 
         ButtonBase b;
@@ -459,8 +545,8 @@ internal sealed class RibbonView : ThemedControl
             b = new Button { Style = Ui.Style("GhostButtonStyle") };
         b.Height = h; b.MinWidth = minW; b.Padding = pad; b.CornerRadius = new CornerRadius(6);
         b.Content = content;
-        b.IsEnabled = !it.Disabled;
-        ToolTipService.SetToolTip(b, it.Tip);
+        b.IsEnabled = !it.Disabled && !PageMissing;
+        ToolTipService.SetToolTip(b, HoverTip(it.Tip));
         if (editing)
         {
             // the box keeps the keyboard (and the IME): these buttons never take the focus
@@ -473,7 +559,11 @@ internal sealed class RibbonView : ThemedControl
                 // the dialog opens at the focused box's caret; the box is held now because the dialog takes the window's focus
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 var picture = it.Tip == "Picture";
-                b.Click += (_, _) => { if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture); };
+                b.Click += (_, _) =>
+                {
+                    if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture);
+                    else if (PageView.Current is { CanAddBox: true } page) _ = page.PickMediaIntoNewBoxAsync(picture);
+                };
             }
             else if (spec is not null)
             {
@@ -498,7 +588,7 @@ internal sealed class RibbonView : ThemedControl
         else if (!it.Disabled)
         {
             var tip = it.Tip;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "ribbon-" + PopupMenu.Slug(tip));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(tip));
             if (tip == "Draw") { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => InkTool.Shared.ToggleBar(); }
             else if (tip == "Outline" && Route == AppRoute.Notes) { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => OutlineRequested?.Invoke(b); }
             else if (Route == AppRoute.Notes && tip is "Page colour" or "Rule lines") ((Button)b).Flyout = PageMenu(tip);
@@ -506,6 +596,39 @@ internal sealed class RibbonView : ThemedControl
             else if (it.Menu && Route is AppRoute.Tasks or AppRoute.Calendar) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
             else b.Click += (_, _) => Invoked?.Invoke(tip);
         }
+        if (split) return TaskSplit(b, h);
         return b;
+    }
+
+    /// <summary>The shortcuts shown in a ribbon button's tooltip, as the web's titles have them ("Bold (Ctrl+B)"). The tip text itself stays the button's
+    /// identity (commands, automation ids), so only the tooltip carries the keys.</summary>
+    private static readonly Dictionary<string, string> TipKeys = new()
+    {
+        ["Bold"] = "Ctrl+B", ["Italic"] = "Ctrl+I", ["Underline"] = "Ctrl+U", ["Strikethrough"] = "Ctrl+Shift+X", ["Link"] = "Ctrl+K",
+        ["Bulleted list"] = "Ctrl+.", ["Numbered list"] = "Ctrl+Shift+7", ["Decrease indent"] = "Shift+Tab", ["Increase indent"] = "Tab",
+        ["Task"] = "Ctrl+Enter", ["Undo"] = "Ctrl+Z", ["Redo"] = "Ctrl+Y", ["Print"] = "Ctrl+P",
+    };
+
+    private string HoverTip(string tip) =>
+        tip == "Task" && Route == AppRoute.Notes ? "Task: make this line a tracked task, or start a new one (Ctrl+Enter)"
+        : tip == "New task" ? "New task (Q)"
+        : tip == "New page" && Route == AppRoute.Notes ? "New page (Ctrl+N)"
+        : TipKeys.TryGetValue(tip, out var k) && (Route == AppRoute.Notes || tip == "Print") ? $"{tip} ({k})" : tip;
+
+    /// <summary>The Task split button (the web's Lists group): Task makes the line a task; the arrow beside it ("Task menu") opens the note's Task menu
+    /// (PageView.TaskMenu.cs). The arrow works without a box being edited (Select tasks, Show completed tasks, Open in Tasks need none).</summary>
+    private UIElement TaskSplit(ButtonBase task, double h)
+    {
+        var arrow = new Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = 18, Padding = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(6),
+            Content = new Icon("chevron-down", 14) { Opacity = 0.7 }, AllowFocusOnInteraction = false, IsTabStop = false,
+        };
+        ToolTipService.SetToolTip(arrow, "Task menu");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(arrow, "ribbon-task-menu");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(arrow, "Task menu");
+        arrow.IsEnabled = !PageMissing;
+        arrow.Click += (_, _) => PageView.Current?.ShowTaskMenu(arrow);
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { task, arrow } };
     }
 }

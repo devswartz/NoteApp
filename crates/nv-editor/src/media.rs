@@ -63,7 +63,16 @@ impl Editor {
     /// Resize an image: `pos` (the position before it) or, without one, the selected image.
     /// `width` is clamped to the web's minimum; `height` is kept only when given (an old height
     /// would distort the picture), so a missing one is cleared and the view keeps the aspect ratio.
-    pub fn set_image_size(&mut self, pos: Option<usize>, width: f64, height: Option<f64>) -> bool {
+    /// A resize is one undo step of its own: with `more` (a view sending the width live while a
+    /// handle is dragged), it joins the step of the resize just before it on the same image when
+    /// nothing else was written in between, however long the drag pauses.
+    pub fn set_image_size(
+        &mut self,
+        pos: Option<usize>,
+        width: f64,
+        height: Option<f64>,
+        more: bool,
+    ) -> bool {
         let pos = match (pos, &self.sel) {
             (Some(p), _) => p,
             (None, Selection::Node { pos }) => *pos,
@@ -75,6 +84,16 @@ impl Editor {
         if !node_after(&self.doc, pos).is_some_and(|n| n.is("image")) {
             return false;
         }
+        let joins = more && self.binding.as_ref().and_then(|b| b.held()) == Some(pos);
+        if !joins {
+            self.checkpoint();
+            if let Some(b) = &mut self.binding {
+                b.hold(pos);
+            }
+        }
+        if let Some(b) = &mut self.binding {
+            b.keep_hold = true;
+        }
         let r = self.resolve(pos);
         let path = r.path.clone();
         let w = width.max(MIN_IMAGE_WIDTH).round();
@@ -83,6 +102,29 @@ impl Editor {
         n.attrs.insert("width".into(), json!(w));
         n.attrs
             .insert("height".into(), h.map_or(Value::Null, |h| json!(h)));
+        true
+    }
+
+    /// Set an image's description (alt text, trimmed) for screen readers, as the web's image bar
+    /// does: `pos` (the position before it) or, without one, the selected image. False when there
+    /// is no image there or the text is unchanged.
+    pub fn set_image_alt(&mut self, pos: Option<usize>, alt: &str) -> bool {
+        let pos = match (pos, &self.sel) {
+            (Some(p), _) => p,
+            (None, Selection::Node { pos }) => *pos,
+            _ => return false,
+        };
+        if !node_after(&self.doc, pos).is_some_and(|n| n.is("image")) {
+            return false;
+        }
+        let alt = alt.trim();
+        let r = self.resolve(pos);
+        let path = r.path.clone();
+        let n = &mut self.doc.at_mut(&path).content[r.index];
+        if n.attrs.get("alt").and_then(Value::as_str) == Some(alt) {
+            return false;
+        }
+        n.attrs.insert("alt".into(), json!(alt));
         true
     }
 }
@@ -136,6 +178,31 @@ mod tests {
     }
 
     #[test]
+    fn image_alt_text_is_set_on_the_image() {
+        let mut ed = editor("<paragraph>|</paragraph>");
+        assert!(ed
+            .command(
+                "insertImage",
+                &json!({ "src": "/uploads/0123456789abcdef0123456789abcdef.png", "alt": "Cat" })
+            )
+            .unwrap());
+        ed.finish();
+        assert!(ed
+            .command("setImageAlt", &json!({ "pos": 0, "alt": "  A grey cat  " }))
+            .unwrap());
+        ed.finish();
+        let s = show(&ed);
+        assert!(s.contains("alt=\"A grey cat\""), "{s}");
+        // Unchanged text, or no image there: nothing to do.
+        assert!(!ed
+            .command("setImageAlt", &json!({ "pos": 0, "alt": "A grey cat" }))
+            .unwrap());
+        assert!(!ed
+            .command("setImageAlt", &json!({ "pos": 1, "alt": "x" }))
+            .unwrap());
+    }
+
+    #[test]
     fn unsafe_links_are_refused() {
         let mut ed = editor("<paragraph>|</paragraph>");
         assert!(!ed
@@ -176,5 +243,50 @@ mod tests {
             .command("setImageWidth", &json!({ "pos": 3, "width": 150 }))
             .unwrap());
         ed.finish();
+    }
+
+    #[test]
+    fn a_dragged_resize_is_one_undo_step_however_slow() {
+        let width = |ed: &Editor| ed.doc.content[0].attr("width").as_f64().unwrap();
+        let mut ed = editor("<image src=\"/uploads/0123456789abcdef0123456789abcdef.png\" width=300/><paragraph>|</paragraph>");
+        ed.finish();
+        let clock = ed.binding.as_ref().unwrap().clock.clone();
+        clock.advance(1000);
+        ed.insert_text("hi");
+        ed.finish();
+        // Right after typing (inside the 500 ms grouping), then slowly: one step of its own.
+        for (i, w) in [250, 200, 160].iter().enumerate() {
+            let more = i > 0;
+            assert!(ed
+                .command(
+                    "setImageWidth",
+                    &json!({ "pos": 0, "width": w, "more": more })
+                )
+                .unwrap());
+            ed.finish();
+            clock.advance(2000);
+        }
+        assert_eq!(width(&ed), 160.0);
+        assert!(ed.undo());
+        assert_eq!(width(&ed), 300.0);
+        assert!(show(&ed).contains("hi"), "{}", show(&ed));
+        assert!(ed.redo());
+        assert_eq!(width(&ed), 160.0);
+        // Typing right after the resize is a step of its own too.
+        ed.insert_text("!");
+        ed.finish();
+        assert!(ed.undo());
+        assert_eq!(width(&ed), 160.0);
+        // A new drag without `more` is a new step, even straight after the last one.
+        assert!(ed
+            .command("setImageWidth", &json!({ "pos": 0, "width": 120 }))
+            .unwrap());
+        ed.finish();
+        assert!(ed
+            .command("setImageWidth", &json!({ "pos": 0, "width": 100 }))
+            .unwrap());
+        ed.finish();
+        assert!(ed.undo());
+        assert_eq!(width(&ed), 120.0);
     }
 }

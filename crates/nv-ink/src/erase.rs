@@ -191,4 +191,38 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert!((out[0].points[0].x - 5.0).abs() < 0.05);
     }
+
+    #[test]
+    fn pieces_keep_style_and_pressure_and_cut_many_times() {
+        let mut s = line();
+        for (i, p) in s.points.iter_mut().enumerate() {
+            p.pressure = i as f32 / 10.0;
+        }
+        let track = [
+            [20.0, -20.0],
+            [20.0, 20.0],
+            [50.0, 20.0],
+            [50.0, -20.0],
+            [80.0, -20.0],
+            [80.0, 20.0],
+        ];
+        let out = erase_split(&s, &track, 2.0).unwrap();
+        assert_eq!(out.len(), 4);
+        for piece in &out {
+            assert_eq!(
+                (piece.tool, piece.color, piece.width),
+                (s.tool, s.color, s.width)
+            );
+            assert!(piece.points.windows(2).all(|w| w[1].x > w[0].x));
+            for p in &piece.points {
+                // Pressure follows x as it did on the whole stroke.
+                assert!(
+                    (p.pressure - p.x / 100.0).abs() < 0.01,
+                    "{} at {}",
+                    p.pressure,
+                    p.x
+                );
+            }
+        }
+    }
 }

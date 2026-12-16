@@ -32,6 +32,16 @@ struct BoxTaskTitle {
     let id: String
     let x: CGFloat
     let width: CGFloat
+    /// The meta chips drawn on the row (x from the row's left, the circle's; the row is 34 pt tall from the line's top + 11).
+    var chips: [BoxTaskChip] = []
+}
+
+/// A chip on a task line (the row is one picture, so the box views hit-test these to make them buttons).
+struct BoxTaskChip {
+    enum Kind { case open, addChecklist, assignee, due, priority, checklist, more, addSubtask }
+    let kind: Kind
+    let x: CGFloat
+    let width: CGFloat
 }
 
 /// A block drawn behind its lines (from the first line at `from` to the line ending before `to`).
@@ -56,6 +66,8 @@ struct BoxDecoration {
     /// Space between the block's edge and its first / last line's text.
     var topPad: CGFloat = 0
     var bottomPad: CGFloat = 0
+    /// A table on rule lines: rows of whole units, each cell line one unit, no padding (`BoxTextRenderer.cellTextTop`).
+    var ruled = false
 }
 
 /// An image or a file card drawn on its own line (the view draws its selection, handles and answers taps from this).
@@ -80,6 +92,8 @@ extension NSAttributedString.Key {
     static let nvHref = NSAttributedString.Key("nvHref")
     /// A comment mark's thread id, on the text it covers.
     static let nvThread = NSAttributedString.Key("nvThread")
+    /// A page-link pill's page id (taps open the page).
+    static let nvPageLink = NSAttributedString.Key("nvPageLink")
 }
 
 struct BoxRendering {
@@ -121,6 +135,13 @@ struct BoxTextRenderer {
     var width: CGFloat = 600
     var palette: Palette = .light
     var decor: [String: TaskDecor] = [:]
+    /// The page has rule lines or a grid on (the web's `.has-rules`, src/styles/canvas.css and src/editor/ruleGrid.ts): every
+    /// line of text is one `unit` high, block margins are zeroed, headings take two units (one at the top of the box), and
+    /// blocks that aren't text (dividers, pictures, files, tables, code blocks, callouts) are rounded up to whole units, so the
+    /// text stays on the lines all the way down.
+    var ruled = false
+    /// The rule lines' spacing (the web's `--rule`), the surface's `MacSurfaceView.rule` / `PageSurfaceView.rule`.
+    static let unit: CGFloat = 28
 
     /// Tasks whose notes are folded away (the arrow left of the task; kept on this device, as the web does).
     static var collapsedTasks: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedTasks") ?? [])
@@ -168,6 +189,10 @@ struct BoxTextRenderer {
         var base: CGFloat = 0
         /// The previous line's half-leading (CSS puts it below the text).
         var prevHalf: CGFloat = 0
+        /// The last line's space above its text in its line (CSS) and from its text's bottom to its line's bottom, for
+        /// block backgrounds drawn around the text.
+        var lastHalf: CGFloat = 0
+        var below: CGFloat = 0
         var topMargin: CGFloat = 0
         /// The spacing above the next line, inside a just-opened padded block (for its background).
         var capture = false
@@ -209,6 +234,7 @@ struct BoxTextRenderer {
 
     /// CSS margins (top, bottom) of a block at 16 pt.
     private func margins(_ c: BoxNode) -> (CGFloat, CGFloat) {
+        if ruled { return (0, 0) }
         switch c.type {
         case "heading":
             switch Int(c.number("level") ?? 1) {
@@ -300,21 +326,23 @@ struct BoxTextRenderer {
             cx.left += 1 + 12 + 28 + 10
             cx.right += 1 + 14
             let from = out.string.length + (out.lines > 0 ? 1 : 0)
+            // On rule lines its padding takes no room (the web draws its border as an inset shadow), so its text stays on them.
+            let pad: CGFloat = ruled ? 0 : 13
             if !ctx.hidden {
-                out.flush(pad: 13)
+                out.flush(pad: pad)
                 out.capture = true
             }
             blocks(c, cx, out)
-            var bottomPad: CGFloat = 13
+            var bottomPad: CGFloat = pad
             if !ctx.hidden {
                 let tail = out.pendingBottom + out.addAfter
-                bottomPad = 13 + tail + out.prevHalf
-                out.addAfter = tail + 13
+                bottomPad = pad + tail + out.below
+                out.addAfter = tail + pad
                 out.pendingBottom = 0
             }
             var d = BoxDecoration(kind: .callout(emoji: c.string("emoji").flatMap { $0.isEmpty ? nil : $0 } ?? "💡"),
                                   from: from, to: out.string.length, left: ctx.left, right: ctx.right)
-            d.topPad = 13 + out.captured
+            d.topPad = pad + out.captured
             d.bottomPad = bottomPad
             out.decorations.append(d)
         case "details":
@@ -354,9 +382,11 @@ struct BoxTextRenderer {
                     let h = a.boundingRect(with: CGSize(width: max(colW - 20, 10), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil).height
                     lines = max(lines, Int(((h + Self.cellLeading) / 27.2).rounded()))
                 }
-                return 40.2 + CGFloat(lines - 1) * 27.2
+                // On rule lines one unit per line, no cell padding (the web's `.has-rules` td).
+                return ruled ? CGFloat(lines) * Self.unit : 40.2 + CGFloat(lines - 1) * 27.2
             }
-            let height = heights.reduce(0, +) + 1
+            // The bottom border takes no room on rule lines (drawn over the last row), so the rows stay whole units.
+            let height = heights.reduce(0, +) + (ruled ? 0 : 1)
             out.flush(pad: height)
             var cx = inner
             cx.hidden = true
@@ -364,11 +394,19 @@ struct BoxTextRenderer {
             blocks(c, cx, out)
             var d = BoxDecoration(kind: .table(rows: rows, heights: heights, fixed: fixed), from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = height
+            d.ruled = ruled
             out.decorations.append(d)
         default:
             // table, rows, unknown nodes: their blocks, one line each.
             blocks(c, inner, out)
         }
+    }
+
+    /// Where a cell's text starts below the top of its row: the cell padding (6.5) and half the leading of a 27.2 line, or
+    /// on rule lines (no padding) half the leading of a unit, so the text sits on the page's lines.
+    static func cellTextTop(header: Bool, ruled: Bool) -> CGFloat {
+        let natural = WebType.ui(16, header ? 600 : 400).lineHeight
+        return ruled ? (unit - natural) / 2 : 6.5 + (27.2 - natural) / 2
     }
 
     /// The extra leading that makes wrapped cell lines 27.2 apart (16 pt text, line-height 1.7).
@@ -400,14 +438,14 @@ struct BoxTextRenderer {
                 palette.border.setFill()
                 platformFill(CGRect(x: 0, y: 22.4, width: avail, height: 1))
             }
-            line(attachment(image, height: h), ctx, out, lineHeight: h, raise: false)
+            leafLine(attachment(image, height: h), ctx, out, height: h)
         case "image":
             let (image, size, src) = imageNode(c, avail: avail)
             let offset = out.string.length + (out.lines > 0 ? 1 : 0)
             if !ctx.hidden {
                 out.media.append(BoxMedia(kind: .image, offset: offset, x: ctx.left, size: size, src: src, name: c.string("alt") ?? "", mime: "", bytes: 0))
             }
-            line(attachment(image, height: size.height), ctx, out, lineHeight: size.height, raise: false)
+            leafLine(attachment(image, height: size.height), ctx, out, height: size.height)
         default:
             let width = min(avail, 520)
             let image = fileCard(c, width: width)
@@ -416,8 +454,21 @@ struct BoxTextRenderer {
                 out.media.append(BoxMedia(kind: .file, offset: offset, x: ctx.left, size: image.size, src: c.string("url") ?? "", name: c.string("name") ?? "file",
                                           mime: c.string("mime") ?? "", bytes: c.number("size") ?? 0))
             }
-            line(attachment(image, height: image.size.height), ctx, out, lineHeight: image.size.height, raise: false)
+            leafLine(attachment(image, height: image.size.height), ctx, out, height: image.size.height)
         }
+    }
+
+    /// A line of 16 pt text: 1.7 em, or one unit on rule lines.
+    private var bodyLine: CGFloat { ruled ? Self.unit : bodySize * 1.7 }
+
+    /// `h` rounded up to whole units.
+    static func toUnit(_ h: CGFloat) -> CGFloat { (h / unit - 0.02).rounded(.up) * unit }
+
+    /// A divider, picture or file card: its own height, and on rule lines the space below it that rounds it up to whole
+    /// units (the web's `ruleGrid.ts` bottom margin), so the text after it lands back on the lines.
+    private func leafLine(_ text: NSAttributedString, _ ctx: Context, _ out: Output, height: CGFloat) {
+        line(text, ctx, out, lineHeight: height, raise: false)
+        if ruled, !ctx.hidden { out.addAfter += Self.toUnit(height) - height }
     }
 
     /// An image node as the web draws it (`img` with max-width 100%, height auto, radius 8): its own width (or its natural
@@ -470,6 +521,7 @@ struct BoxTextRenderer {
         let avail = max(width - ctx.left - ctx.right, 60)
         let image: PlatformImage
         var titleWidth: CGFloat?
+        var chips: [BoxTaskChip] = []
         var done = false
         switch tasks[id] {
         case let .shown(title, isDone, due)?:
@@ -477,20 +529,27 @@ struct BoxTextRenderer {
             let row = taskRow(title: title, done: isDone, due: due, decor: decor[id], width: avail)
             image = row.image
             titleWidth = row.titleWidth
+            chips = row.chips
         default:
             image = missingTask(width: avail)
         }
         var lineCtx = ctx
+        // "Show completed tasks" off for the page (the Task menu): a completed line and its notes are hidden.
+        let hideLine = decor[id]?.hiddenDone ?? false
+        if hideLine { lineCtx.hidden = true }
         let folded = Self.collapsedTasks.contains(id)
         if !c.content.isEmpty && tasks[id] != nil && tasks[id] != .hidden { lineCtx.marker = .fold(collapsed: folded, taskId: id) }
         // Task rows sat about 11 pt higher in their line than the web's (chips over the heading above).
-        line(attachment(image, height: image.size.height, drop: titleWidth == nil ? 0 : 11), lineCtx, out, lineHeight: image.size.height, raise: false)
-        if let titleWidth, !ctx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth)) }
+        // On rule lines the row takes one unit (the web's `.task-ref-inner` min-height), drawn centred on it.
+        let rowLine = ruled ? Self.unit : image.size.height
+        let drop = (titleWidth == nil ? 0 : 11) + (image.size.height - rowLine) / 2
+        line(attachment(image, height: image.size.height, drop: drop), lineCtx, out, lineHeight: rowLine, raise: false)
+        if let titleWidth, !lineCtx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth, chips: chips)) }
         guard !c.content.isEmpty else { return }
         var notes = ctx
         notes.marker = nil
         notes.left += 38
-        if tasks[id] == nil || tasks[id] == .hidden || folded { notes.hidden = true }
+        if tasks[id] == nil || tasks[id] == .hidden || folded || hideLine { notes.hidden = true }
         let from = out.string.length + 1
         blocks(c, notes, out)
         // Hidden notes (missing task, folded) draw no guide line (it showed as a dot in the gutter).
@@ -508,26 +567,38 @@ struct BoxTextRenderer {
             let text = NSMutableAttributedString(attributedString: inline(c.content, size: size, weight: 700, ctx: ctx))
             let kern: CGFloat = level == 1 ? -0.02 * size : level == 2 ? -0.01 * size : 0
             if kern != 0 { text.addAttribute(.kern, value: kern, range: NSRange(location: 0, length: text.length)) }
+            if ruled {
+                // One unit of line; the web's padding (h1 24, h2 26, h3 28; at the top of the box h1 −4, h2 −2) sets the text
+                // on the second unit, and the rest of the unit goes below it.
+                let lift: CGFloat = level == 1 ? 4 : level == 2 ? 2 : 0
+                if !ctx.hidden { out.base += out.lines == 0 ? -lift : Self.unit - lift }
+                line(text, ctx, out, lineHeight: Self.unit, font: font(size, weight: 700))
+                if !ctx.hidden { out.addAfter += lift }
+                return
+            }
             line(text, ctx, out, lineHeight: size * lh, font: font(size, weight: 700))
         case "codeBlock":
             var cx = ctx
             let from = out.string.length + (out.lines > 0 ? 1 : 0)
             cx.left += 15
             cx.right += 15
-            if !ctx.hidden { out.flush(pad: 35) }
+            // On rule lines: its bar takes one unit and its lines one unit each, no padding below (the web's `pre` there).
+            let topPad: CGFloat = ruled ? Self.unit : 35
+            let bottomPad: CGFloat = ruled ? 0 : 13
+            if !ctx.hidden { out.flush(pad: topPad) }
             let code = NSMutableAttributedString(attributedString: inline(c.content, size: 13.5, mono: true, ctx: cx))
             CodeHighlight.apply(code, language: c.string("language"), dark: palette.isDark)
-            line(code, cx, out, lineHeight: 13.5 * 1.7, font: WebType.mono(13.5))
-            if !ctx.hidden { out.addAfter += 13 }
+            line(code, cx, out, lineHeight: ruled ? Self.unit : 13.5 * 1.7, font: WebType.mono(13.5))
+            if !ctx.hidden { out.addAfter += bottomPad }
             var d = BoxDecoration(kind: .code(language: c.string("language") ?? ""), from: from, to: out.string.length,
                                   left: ctx.left, right: ctx.right)
-            d.topPad = 35 + out.prevHalf
-            d.bottomPad = 13 + out.prevHalf
+            d.topPad = topPad + out.lastHalf
+            d.bottomPad = bottomPad + out.below
             out.decorations.append(d)
         case "detailsSummary":
-            line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodySize * 1.7)
+            line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodyLine)
         default:
-            line(inline(c.content, size: bodySize, ctx: ctx), ctx, out, lineHeight: bodySize * 1.7)
+            line(inline(c.content, size: bodySize, ctx: ctx), ctx, out, lineHeight: bodyLine)
         }
     }
 
@@ -543,10 +614,33 @@ struct BoxTextRenderer {
     /// paragraph style (fixed line height, indents, the collapsed spacing above it).
     private func line(_ text: NSAttributedString, _ ctx: Context, _ out: Output, lineHeight: CGFloat, font lineFont: PlatformFont? = nil, raise: Bool = true) {
         let style = NSMutableParagraphStyle()
+        var lowered: CGFloat = 0
         let f = lineFont ?? font(bodySize)
         // CSS line-height: the leading is split above and below the text. TextKit gets the natural
         // line height, the half-leading as spacing before/after, and the full leading between wrapped lines.
-        let half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        // On rule lines (`fixed`) every line must be exactly `lineHeight` apart, and TextKit 2's own height of a line is not
+        // the font's `lineHeight` (the lines came out 27.2 apart instead of 28 and drifted off the rules), so the space above
+        // and between lines comes from what TextKit itself does with this font (`TextKitLine`): the baseline lands where CSS
+        // puts it (half the leading above the font's ascent) and the next line one `lineHeight` further down.
+        // TextKit 2 puts a paragraph's lineSpacing (and its spacing before) above each of its lines, never below, and none
+        // above the container's first line: so the gap is part of the space above this line, and nothing of it sits below.
+        let fixed = ruled && raise && !ctx.hidden
+        var half: CGFloat = (raise && !ctx.hidden) ? max(lineHeight - f.lineHeight, 0) / 2 : 0
+        var gap = half * 2
+        var carry = half
+        var below = half
+        var above: CGFloat = 0
+        if fixed {
+            let m = TextKitLine.metrics(f)
+            let baseline = (lineHeight - f.lineHeight) / 2 + f.ascender
+            // The text's top (TextKit's line top) below the top of its band, the gap that makes wrapped lines one band apart,
+            // and how far the text reaches past the bottom of its band (negative: it ends above it).
+            half = baseline - m.ascent
+            gap = max((lineHeight - m.pitch) / m.gain, 0)
+            carry = half + m.pitch - lineHeight
+            below = -carry
+            if out.lines > 0 { above = gap * m.gain }
+        }
         let inner = out.addAfter + max(out.pendingTop, out.pendingBottom) + out.addBefore
         if out.capture {
             out.captured = inner + half
@@ -556,6 +650,11 @@ struct BoxTextRenderer {
         if out.lines == 0 {
             out.topMargin = spacing + half
             spacing = 0
+        } else if fixed {
+            // From the previous text's bottom (`prevHalf` past its band) to this text's top (`half` into its band), less the
+            // gap TextKit adds above the line itself. It may be negative (a heading's descender reaches further down than a
+            // body line's gap reaches up): TextKit adds it to the gap, which stays larger.
+            spacing = max(spacing + half - out.prevHalf - above, -above)
         } else {
             // The previous line's lineSpacing (its full leading) already sits below it: CSS wants
             // half of it there and this line's half above, so the difference goes before this line.
@@ -572,8 +671,16 @@ struct BoxTextRenderer {
         } else if !raise {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
+        } else if fixed {
+            // Laid out at its own height (above).
+        } else if lineHeight < f.lineHeight {
+            // Text taller than its line (an h1 on rule lines): CSS centres it, overflowing both ways; TextKit keeps the
+            // descender in the line, so the text is lowered by half the overflow.
+            style.minimumLineHeight = lineHeight
+            style.maximumLineHeight = lineHeight
+            lowered = (f.lineHeight - lineHeight) / 2
         }
-        style.lineSpacing = half * 2
+        style.lineSpacing = gap
         style.paragraphSpacingBefore = spacing
         style.firstLineHeadIndent = ctx.left
         style.headIndent = ctx.left
@@ -587,6 +694,7 @@ struct BoxTextRenderer {
         let line = NSMutableAttributedString(attributedString: text)
         let all = NSRange(location: 0, length: line.length)
         line.addAttribute(.paragraphStyle, value: style, range: all)
+        if lowered > 0 { line.addAttribute(.baselineOffset, value: -lowered, range: all) }
         if ctx.hidden {
             line.addAttribute(.foregroundColor, value: PlatformColor.clear, range: all)
             line.addAttribute(.font, value: font(1), range: all)
@@ -596,7 +704,9 @@ struct BoxTextRenderer {
         if let marker = ctx.marker, !ctx.hidden {
             out.markers.append(BoxMarker(offset: start, kind: marker, x: ctx.left))
         }
-        out.prevHalf = half
+        out.prevHalf = carry
+        out.lastHalf = half
+        out.below = below
         out.lastStyle = style
         out.lastLineEmpty = line.length == 0
         out.lines += 1
@@ -628,38 +738,49 @@ struct BoxTextRenderer {
 
     // MARK: Task rows (TaskRef.tsx, LOOK.md 2.4)
 
-    private func taskRow(title: String, done: Bool, due: String?, decor d: TaskDecor?, width: CGFloat) -> (image: PlatformImage, titleWidth: CGFloat) {
+    private func taskRow(title: String, done: Bool, due: String?, decor d: TaskDecor?, width: CGFloat) -> (image: PlatformImage, titleWidth: CGFloat, chips: [BoxTaskChip]) {
         let p = palette
         let rowHeight: CGFloat = 34
-        let chipFont = WebType.ui(11.5, 500)
+        let phone = Self.phoneChips
+        // Phones draw the chips a little larger (28 pt, not 22) so they are easier to hit; Mac and iPad stay as the web.
+        let k: CGFloat = phone ? 28.0 / 22.0 : 1
+        let ch: CGFloat = 22 * k
+        let icon: CGFloat = 13 * k
+        let chipFont = WebType.ui(phone ? 12.5 : 11.5, 500)
         // Meta chips, right to left: open, Add checklist, assignee, due, priority, checklist count.
-        var items: [(width: CGFloat, draw: (CGFloat) -> Void)] = []
-        let chipY: CGFloat = 6
+        var items: [(width: CGFloat, kind: BoxTaskChip.Kind, draw: (CGFloat) -> Void)] = []
+        let chipY: CGFloat = (rowHeight - ch) / 2
+        let iconY: CGFloat = chipY + 4.5 * k
         func chip(_ w: CGFloat, _ x: CGFloat) {
             p.bgHover.setFill()
-            PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: 22), cornerRadius: 6).fill()
+            PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: ch), cornerRadius: 6).fill()
         }
-        items.append((24, { x in PlatformImage.lucide("maximize-2", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 5.5, y: chipY + 4.5)) }))
-        let phone = Self.phoneChips
+        // The line menu (cut, copy, link, select, break free …) and "Add subtask" (top-level tasks), as the web's TaskRef.
+        items.append((24 * k, .more, { x in PlatformImage.lucide("ellipsis", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
+        items.append((24 * k, .open, { x in PlatformImage.lucide("maximize-2", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
+        // Phones leave it out (the task panel has Subtasks; the web hides it below 760 px).
+        if !(d?.subtask ?? false) && !phone {
+            items.append((24 * k, .addSubtask, { x in PlatformImage.lucide("list-tree", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
+        }
         let add = NSAttributedString(string: phone ? "" : "Add checklist", attributes: [.font: chipFont, .foregroundColor: p.text2])
         let addTextWidth: CGFloat = add.size().width
-        let addW: CGFloat = 25 + addTextWidth
-        items.append((addW, { x in
-            PlatformImage.lucide("list-plus", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 4, y: chipY + 4.5))
-            add.draw(at: CGPoint(x: x + 21, y: chipY + (22 - chipFont.lineHeight) / 2))
+        let addW: CGFloat = 25 * k + addTextWidth
+        items.append((addW, .addChecklist, { x in
+            PlatformImage.lucide("list-plus", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 4 * k, y: iconY))
+            add.draw(at: CGPoint(x: x + 21, y: chipY + (ch - chipFont.lineHeight) / 2))
         }))
         if phone {
             // no assignee on phones
         } else if let name = d?.assignee, let color = d?.assigneeColor {
             let ini = NSAttributedString(string: initials(name), attributes: [.font: WebType.ui(8.4, 600), .foregroundColor: color.initialsColor])
-            items.append((20, { x in
+            items.append((20, .assignee, { x in
                 color.setFill()
                 PlatformPath(ovalIn: CGRect(x: x, y: chipY + 1, width: 20, height: 20)).fill()
                 let s = ini.size()
                 ini.draw(at: CGPoint(x: x + (20 - s.width) / 2, y: chipY + 1 + (20 - s.height) / 2))
             }))
         } else {
-            items.append((20, { x in
+            items.append((20, .assignee, { x in
                 p.borderStrong.setStroke()
                 let path = PlatformPath(ovalIn: CGRect(x: x + 0.75, y: chipY + 1.75, width: 18.5, height: 18.5))
                 path.lineWidth = 1.5
@@ -669,43 +790,98 @@ struct BoxTextRenderer {
         }
         let dueText = Due.words(due).map { NSAttributedString(string: $0, attributes: [.font: chipFont, .foregroundColor: Due.tone(due, p)]) }
         let dueTextWidth: CGFloat = dueText?.size().width ?? 0
-        let dueW: CGFloat = dueText == nil ? 26 : 31 + dueTextWidth
-        items.append((dueW, { x in
+        let dueW: CGFloat = dueText == nil ? 26 * k : 31 * k + dueTextWidth
+        items.append((dueW, .due, { x in
             chip(dueW, x)
             let tone = dueText == nil ? p.text2 : Due.tone(due, p)
-            PlatformImage.lucide("calendar-days", size: 13, color: tone)?.paint(at: CGPoint(x: x + (dueText == nil ? 6.5 : 7), y: chipY + 4.5))
-            dueText?.draw(at: CGPoint(x: x + 24, y: chipY + (22 - chipFont.lineHeight) / 2))
+            PlatformImage.lucide("calendar-days", size: icon, color: tone)?.paint(at: CGPoint(x: x + (dueText == nil ? 6.5 : 7) * k, y: iconY))
+            dueText?.draw(at: CGPoint(x: x + 24 * k, y: chipY + (ch - chipFont.lineHeight) / 2))
         }))
         let priority = d?.priority ?? 4
-        if !phone || priority < 4 { items.append((26, { x in
-            chip(26, x)
+        if !phone || priority < 4 { items.append((26 * k, .priority, { x in
+            chip(26 * k, x)
             if priority < 4 {
-                PlatformImage.lucide("flag-filled", size: 13, color: priorityColor(priority, p))?.paint(at: CGPoint(x: x + 6.5, y: chipY + 4.5))
+                PlatformImage.lucide("flag-filled", size: icon, color: priorityColor(priority, p))?.paint(at: CGPoint(x: x + 6.5 * k, y: iconY))
             } else {
-                PlatformImage.lucide("flag", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 6.5, y: chipY + 4.5))
+                PlatformImage.lucide("flag", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 6.5 * k, y: iconY))
             }
         })) }
         if let list = d?.checklist {
             let complete = list.done >= list.total
             let t = NSAttributedString(string: "\(list.done)/\(list.total)", attributes: [.font: chipFont, .foregroundColor: complete ? p.success : p.text2])
             let tWidth: CGFloat = t.size().width
-            let w: CGFloat = 30 + tWidth
-            items.append((w, { x in
+            let w: CGFloat = 30 * k + tWidth
+            items.append((w, .checklist, { x in
                 chip(w, x)
-                PlatformImage.lucide("square-check", size: 12, color: complete ? p.success : p.text2)?.paint(at: CGPoint(x: x + 7, y: chipY + 5))
-                t.draw(at: CGPoint(x: x + 23, y: chipY + (22 - chipFont.lineHeight) / 2))
+                PlatformImage.lucide("square-check", size: 12 * k, color: complete ? p.success : p.text2)?.paint(at: CGPoint(x: x + 7 * k, y: chipY + 5 * k))
+                t.draw(at: CGPoint(x: x + 23 * k, y: chipY + (ch - chipFont.lineHeight) / 2))
             }))
         }
         var metaWidth: CGFloat = CGFloat(items.count - 1) * 4
         for item in items { metaWidth += item.width }
+        // A box too narrow for every chip: Add subtask goes first, then the "Add checklist" word (its icon stays), so the
+        // open and ⋯ chips stay inside the box (Mac audit 85).
+        if 34 + metaWidth > width - 6, let i = items.firstIndex(where: { $0.kind == .addSubtask }) {
+            metaWidth -= items[i].width + 4
+            items.remove(at: i)
+        }
+        if 34 + metaWidth > width - 6, !phone, let i = items.firstIndex(where: { $0.kind == .addChecklist }) {
+            let w: CGFloat = 24 * k
+            metaWidth -= items[i].width - w
+            items[i] = (w, .addChecklist, { x in
+                PlatformImage.lucide("list-plus", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY))
+            })
+        }
         let titleX: CGFloat = 26
         let titleWidth: CGFloat = width - 14 - metaWidth - titleX
         // A box too narrow for the chips lets them run past its edge, 34 pt from the circle's left, as the web does.
         let rowStart = max(width - 6, 34 + metaWidth)
-        let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { _ in
+        var chips: [BoxTaskChip] = []
+        var cx = rowStart
+        for item in items {
+            cx -= item.width
+            chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
+            cx -= 4
+        }
+        let cut = d?.cut ?? false, picked = d?.picked ?? false, flash = d?.flash ?? 0, selecting = d?.selecting ?? false
+        let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
+            // Gone to from the Tasks view: a yellow wash that fades (`.task-ref.flash`, rgba(250, 204, 21, 0.35)).
+            if flash > 0 {
+                PlatformColor(red: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.35 * flash).setFill()
+                PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
+            }
+            // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`); in select mode the wash
+            // inside the card's outline.
+            if picked {
+                p.accentSoft.setFill()
+                PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
+                if !selecting {
+                    p.accent.setFill()
+                    PlatformPath(rect: CGRect(x: 0, y: 1, width: 3, height: rowHeight - 2)).fill()
+                }
+            }
+            // Select mode (Devon's task-row spec, 2026-12-10): every line is a selectable card, a rounded 2 pt accent outline
+            // around the whole line.
+            if selecting {
+                p.accent.setStroke()
+                let outline = PlatformPath(roundedRect: CGRect(x: 1, y: 2, width: rowStart + 4, height: rowHeight - 4), cornerRadius: 7)
+                outline.lineWidth = 2
+                outline.stroke()
+            }
+            // Cut: faded with a dashed outline until pasted (`.task-ref.is-cut`).
+            if cut {
+                p.textMuted.setStroke()
+                let outline = PlatformPath(roundedRect: CGRect(x: 0.75, y: 1.75, width: rowStart + 4.5, height: rowHeight - 3.5), cornerRadius: 6)
+                outline.lineWidth = 1.5
+                outline.dash(4, 3)
+                outline.stroke()
+                ctx.setAlpha(0.45)
+            }
             // The circle: 18, 1.6 ring; done: filled with a white check.
             let ring = priorityColor(priority, p)
             let circle = CGRect(x: 0.8, y: 8.8, width: 16.4, height: 16.4)
+            // Selection mode (the Task menu's "Select tasks") draws the tick as it is: no select box; a picked line shows the
+            // accent wash above, and a click anywhere on the line picks it.
             if done {
                 (priority < 4 ? ring : p.textMuted).setFill()
                 PlatformPath(ovalIn: circle.insetBy(dx: -0.8, dy: -0.8)).fill()
@@ -735,7 +911,7 @@ struct BoxTextRenderer {
                 x -= 4
             }
         }
-        return (image, titleWidth)
+        return (image, titleWidth, chips)
     }
 
     private func missingTask(width: CGFloat) -> PlatformImage {
@@ -754,7 +930,8 @@ struct BoxTextRenderer {
         return Self.image(CGSize(width: width, height: 40)) { _ in
             PlatformImage.lucide("file-x-corner", size: 15, color: p.textMuted)?.paint(at: CGPoint(x: 0, y: 6))
             text.draw(at: CGPoint(x: 23, y: 6 + (15 - WebType.ui(12.5).lineHeight) / 2 + 1))
-            remove.draw(at: CGPoint(x: 23 + text.size().width + 18, y: 12 + (15 - WebType.ui(13).lineHeight) / 2 + 1))
+            // On the text's line, as the web's flex row centres them (Mac audit 80).
+            remove.draw(at: CGPoint(x: 23 + text.size().width + 18, y: 6 + (15 - WebType.ui(13).lineHeight) / 2 + 1))
         }
     }
 
@@ -826,7 +1003,19 @@ struct BoxTextRenderer {
                                                  underline: false), size: size))
             case "pageLink":
                 let id = node.string("pageId") ?? ""
-                out.append(inlineAttachment(pill(pageTitles[id] ?? "Page", size: size, fg: palette.text, bg: .clear, underline: true, icon: "file-text"), size: size))
+                let pillText = NSMutableAttributedString(attributedString: inlineAttachment(pill(pageTitles[id] ?? "Page", size: size, fg: palette.text, bg: .clear, underline: true, icon: "file-text"), size: size))
+                if !id.isEmpty { pillText.addAttribute(.nvPageLink, value: id, range: NSRange(location: 0, length: pillText.length)) }
+                out.append(pillText)
+            case "taskLink":
+                // "Copy link" chip (task model): the task's tick and title, no placement (TaskLink.tsx).
+                let id = node.string("taskId") ?? ""
+                var label = "☐ Task"
+                var done = false
+                if case let .shown(title, isDone, _)? = tasks[id] {
+                    done = isDone
+                    label = (isDone ? "☑ " : "☐ ") + (title.isEmpty ? "Untitled task" : title)
+                }
+                out.append(inlineAttachment(pill(label, size: size * 0.95, fg: done ? palette.textMuted : palette.text, bg: palette.bgSubtle, underline: false), size: size))
             default:
                 // Any other inline atom is one U+FFFC in the engine's text.
                 out.append(inlineAttachment(pill("◻︎", size: size, fg: palette.textMuted, bg: .clear, underline: false), size: size))
@@ -908,5 +1097,58 @@ struct BoxTextRenderer {
     func font(_ size: CGFloat, weight: Int = 400, italic: Bool = false, mono: Bool = false) -> PlatformFont {
         let base: PlatformFont = mono ? WebType.mono(size, weight) : WebType.ui(size, weight)
         return italic ? base.italicVariant(size) : base
+    }
+}
+
+/// How TextKit 2 itself lays out lines of one font, measured once per font: where the first baseline sits below the top
+/// (`ascent`), how far apart two paragraphs' baselines are with no spacing (`pitch`), and how much of a paragraph style's
+/// `lineSpacing` that distance gains (`gain`, 1 when TextKit adds it in full). They need not match the font's own metrics
+/// (on the Mac, 16 pt lines set from `lineHeight` came out 27.2 apart instead of 28), so text set on the page's rule lines
+/// uses these to land exactly one rule apart.
+enum TextKitLine {
+    struct Metrics {
+        var ascent: CGFloat
+        var pitch: CGFloat
+        var gain: CGFloat
+    }
+
+    private static var cache: [String: Metrics] = [:]
+
+    static func metrics(_ font: PlatformFont) -> Metrics {
+        let key = "\(font.fontName) \(font.pointSize)"
+        if let m = cache[key] { return m }
+        let plain = baselines(font, spacing: 0)
+        let spaced = baselines(font, spacing: 10)
+        var m = Metrics(ascent: font.ascender, pitch: font.lineHeight, gain: 1)
+        if plain.count >= 2, spaced.count >= 2 {
+            m.ascent = plain[0]
+            m.pitch = plain[1] - plain[0]
+            let gain = ((spaced[1] - spaced[0]) - m.pitch) / 10
+            if gain > 0.1 { m.gain = gain }
+        }
+        cache[key] = m
+        return m
+    }
+
+    /// The baselines of two one-line paragraphs in `font`, from the top of the container.
+    private static func baselines(_ font: PlatformFont, spacing: CGFloat) -> [CGFloat] {
+        let storage = NSTextContentStorage()
+        let layout = NSTextLayoutManager()
+        storage.addTextLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: 2000, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.textContainer = container
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = spacing
+        storage.attributedString = NSAttributedString(string: "Hg\nHg", attributes: [.font: font, .paragraphStyle: style])
+        layout.ensureLayout(for: layout.documentRange)
+        var ys: [CGFloat] = []
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+            for line in fragment.textLineFragments {
+                ys.append(fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.glyphOrigin.y)
+            }
+            return true
+        }
+        return ys
     }
 }

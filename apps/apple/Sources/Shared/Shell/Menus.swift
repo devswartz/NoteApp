@@ -32,12 +32,24 @@ struct MenuCard<Content: View>: View {
     var padding: CGFloat = 6
     /// Taller than this, the content is cut off (a phone's popover can't scroll here).
     var maxHeight: CGFloat? = nil
+    /// With a `maxHeight`: the content scrolls inside it instead of being cut off (the phone's long page menu, whose last item is Delete page).
+    var scrolls = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
+        Group {
+            if scrolls, maxHeight != nil {
+                ScrollView(.vertical, showsIndicators: false) { VStack(alignment: .leading, spacing: 0) { content() } }
+            } else {
+                VStack(alignment: .leading, spacing: 0) { content() }
+            }
+        }
             .fixedSize(horizontal: false, vertical: true)
-            .frame(height: maxHeight, alignment: .top)
+            // A scrolling card fills its height; any other card is as tall as its items, cut at `maxHeight` (the saved views
+            // menu had empty space under Delete view, Mac audit 90).
+            .frame(height: scrolls ? maxHeight : nil, alignment: .top)
+            .frame(maxHeight: scrolls ? nil : maxHeight, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
             .clipped()
             .padding(padding)
             .frame(width: width, alignment: .leading)
@@ -166,13 +178,15 @@ struct MenuLayer: View {
     @Environment(\.phoneLayout) private var phone
     let theme = Theme.shared
     let focus = EditorFocus.shared
+    @AppStorage(PrintPrefs.key) private var printColour = false
 
     /// Phones open the notebook, section and page-row menus as bottom sheets over a dimmed screen.
     private func isSheet(_ menu: Shell.Menu) -> Bool {
         guard phone else { return false }
         switch menu {
-        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews: return true
+        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit, .taskRow: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions: return true
         default: return false
         }
     }
@@ -186,6 +200,7 @@ struct MenuLayer: View {
                 placed(menu)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 
@@ -230,13 +245,8 @@ struct MenuLayer: View {
                 at(CGPoint(x: f.maxX + 8, y: min(f.maxY + 5, height - 8)), .bottomLeading, accountMenu(p))
             }
         case .workspace:
-            if phone {
-                let f = anchorFrame("drawer-workspace")
-                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, workspaceMenu(p))
-            } else {
-                let f = anchorFrame("rail-workspace")
-                at(CGPoint(x: f.maxX + 8, y: min(f.maxY + 5, height - 8)), .bottomLeading, workspaceMenu(p))
-            }
+            // The workspace switcher is gone (unified workspaces): Settings > Workspaces has what it reached.
+            EmptyView()
         case .notebookPicker:
             let f = anchorFrame("notebook-picker")
             at(CGPoint(x: f.minX + (phone ? 6 : 0), y: f.maxY + 6), .topLeading, notebookPicker(p))
@@ -284,8 +294,12 @@ struct MenuLayer: View {
             let f = anchorFrame("rb-highlight")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, colorMenu(theme.page, highlight: true))
         case .taskSplit:
-            let f = anchorFrame("rb-task")
-            at(CGPoint(x: f.minX - 30, y: f.maxY + 6), .topLeading, taskMenu(p))
+            if phone {
+                sheet(TaskMenuCard(palette: p, pageId: openPageId))
+            } else {
+                let f = anchorFrame("rb-task")
+                at(CGPoint(x: f.minX - 30, y: f.maxY + 6), .topLeading, TaskMenuCard(palette: p, pageId: openPageId))
+            }
         case .pageColor:
             let f = anchorFrame("rb-page-colour")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, pageColorMenu(p))
@@ -306,12 +320,24 @@ struct MenuLayer: View {
                 let f = anchorFrame("rb-codeLang")
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, CodeLanguageMenu(palette: p, width: width))
             }
-        case .calTags:
-            let f = anchorFrame("rb-cal-tags")
-            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calTagsMenu(p))
-        case .calPeople:
-            let f = anchorFrame("rb-cal-people")
-            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calPeopleMenu(p))
+        case let .taskLine(id, page):
+            // On the page's palette (Hybrid: light), as the web's line menu sits in the note.
+            if phone {
+                sheet(TaskLineMenu(palette: theme.page, taskId: id, pageId: page))
+            } else {
+                let f = anchorFrame("task-line-menu")
+                at(CGPoint(x: f.maxX, y: f.maxY + 4), .topTrailing, TaskLineMenu(palette: theme.page, taskId: id, pageId: page))
+            }
+        case let .taskRow(id, pick):
+            if phone {
+                sheet(TaskRowPickCard(taskId: id, pick: pick, width: width - 16, maxHeight: height * 0.75))
+            } else {
+                let place = rowPickPlacement(id, pick, phone: false, frame: anchorFrame(Shell.rowAnchor(id, pick)))
+                at(place.point, place.alignment, TaskRowPickCard(taskId: id, pick: pick, width: place.width, maxHeight: place.maxHeight))
+            }
+        case .notesImport:
+            let f = anchorFrame("rb-notes-import")
+            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, notesImportMenu(p))
         case .savedViews:
             if phone {
                 sheet(SavedViewsMenu(palette: p))
@@ -323,8 +349,16 @@ struct MenuLayer: View {
             if phone {
                 sheet(TaskFilterMenu(menu: menu, palette: p))
             } else {
-                let f = anchorFrame(TaskFilterMenu.anchor(menu))
+                // From a filter chip or "+ Filter" when one opened it; else the ribbon button.
+                let f = shell.taskMenuAnchor.flatMap { shell.frames[$0] } ?? anchorFrame(TaskFilterMenu.anchor(menu))
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskFilterMenu(menu: menu, palette: p))
+            }
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions:
+            if phone {
+                sheet(TaskActionMenu(menu: menu, palette: p))
+            } else {
+                let f = anchorFrame("rb-" + String(describing: menu))
+                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskActionMenu(menu: menu, palette: p))
             }
         }
     }
@@ -371,8 +405,8 @@ struct MenuLayer: View {
             .padding(.horizontal, 4).padding(.bottom, 2)
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Settings", icon: "settings") { shell.openSettings() }
+            MenuItem(palette: p, title: "Workspaces", icon: "building-complex") { shell.openSettings("workspaces") }
             MenuItem(palette: p, title: "Keyboard shortcuts", icon: "keyboard", hint: "?") { shell.openSettings("shortcuts") }
-            MenuItem(palette: p, title: "Get the apps", icon: "download") { shell.notYet("The app downloads") }
             if !session.preview {
                 MenuItem(palette: p, title: session.lockStatus?.hasPassword == true ? "Change locked pages password…" : "Set a locked pages password…", icon: "lock") {
                     shell.openSheet(.lock(session.lockStatus?.hasPassword == true ? .changePassword : .setPassword), session, "Locked pages")
@@ -395,66 +429,128 @@ struct MenuLayer: View {
         }
     }
 
-    private func workspaceMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: phone ? 252 : 240) {
-            ForEach(session.shownWorkspaces, id: \.id) { ws in
-                MenuItem(palette: p, title: ws.name, hint: ws.role, tile: ws.name,
-                         checked: ws.id == (session.shownWorkspace?.id)) {
-                    shell.menu = nil
-                    if !session.preview { session.selectWorkspace(ws.id) }
-                }
-            }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "New workspace", icon: "plus") { shell.openSheet(.workspaceDialog(.newWorkspace), session, "New workspace") }
-            MenuItem(palette: p, title: "Workspace settings", icon: "settings") { shell.openSettings("workspace", workspace: true) }
-            MenuItem(palette: p, title: "Members", icon: "users") { shell.openSheet(.members, session, "Members") }
-            MenuItem(palette: p, title: "Join with invite link", icon: "link-2") { shell.openSheet(.joinInvite(nil), session, "Joining a workspace") }
-            MenuItem(palette: p, title: "Activity", icon: "activity") { shell.openSettings("activity", workspace: true) }
-            MenuItem(palette: p, title: "Trash", icon: "trash") { shell.openSheet(.trash, session, "Trash") }
-        }
-    }
+    /// How far a workspace's rows indent under its header in the notebook dropdown (16, as on the web and the other apps).
+    static let workspaceRowLead: CGFloat = 16
 
+    /// Every notebook you can see, under a header per workspace (collapsible), "New notebook" at the end of each group: the
+    /// web's unified notebook dropdown (docs/design/screens/unified-dropdown.png).
     private func notebookPicker(_ p: Palette) -> some View {
         let tree = session.shownTree
         let current = currentNotebook(tree, shell)
-        let notebooks = tree.map { TreeIndex($0).notebooks } ?? []
-        return MenuCard(palette: p, width: phone ? 274 : 260) {
-            MenuLabel(palette: p, text: "My notebooks")
-            ForEach(notebooks, id: \.id) { nb in
+        let groups = session.notebookGroups
+        return MenuCard(palette: p, width: phone ? 274 : 260, maxHeight: phone ? height * 0.7 : height - 120, scrolls: true) {
+            ForEach(Array(groups.enumerated()), id: \.element.workspace.id) { i, group in
+                let ws = group.workspace
+                let collapsed = shell.collapsedWorkspaces.contains(ws.id)
+                if i > 0 { MenuSeparator(palette: p) }
                 Button {
-                    shell.menu = nil
-                    shell.notebookId = nb.id
-                    if !phone { shell.route = .notes }
+                    if collapsed { shell.collapsedWorkspaces.remove(ws.id) } else { shell.collapsedWorkspaces.insert(ws.id) }
                 } label: {
-                    HStack(spacing: 10) {
-                        LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
-                        Text(nb.name).font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color).lineLimit(1)
-                        if nb.id == current?.id { Icon("check", 14, p.accent.color).padding(.leading, 2) }
-                        if nb.visibility == "private" { Icon("lock", 13, p.textMuted.color).padding(.leading, 6) }
+                    HStack(spacing: 8) {
+                        LetterTile(letter: ws.name,
+                                   fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
+                                                                      startPoint: .topLeading, endPoint: .bottomTrailing)),
+                                   size: 18, radius: 5, fontSize: 10)
+                        Text(ws.name.uppercased()).font(.web(phone ? 13 : 12, 600)).tracking(0.35).foregroundStyle(p.textMuted.color).lineLimit(1)
+                        Icon(collapsed ? "chevron-right" : "chevron-down", 12, p.textMuted.color)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                    .padding(.horizontal, 10).frame(height: phone ? 40 : 30)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(ws.name), \(collapsed ? "collapsed" : "expanded")")
+                // The header sits at the left edge; its notebooks and "New notebook" indent under it (web: .nb-ws-body).
+                if !collapsed {
+                    ForEach(group.notebooks, id: \.id) { nb in
+                        Button {
+                            // Open it as the desktop does (its last or first page, else its own screen). Only setting
+                            // `notebookId` (the phone did) changed nothing while a page or section was open, as the
+                            // drawer's notebook follows the route, and since Notes reopens the last page (place memory) one
+                            // nearly always is: the pick didn't take (iPhone, 1.99.6xx).
+                            shell.openNotebook(nb.id, session, phone: phone)
+                        } label: {
+                            HStack(spacing: 10) {
+                                LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
+                                Text(nb.name).font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color).lineLimit(1)
+                                Spacer(minLength: 0)
+                                if session.onlyMe(notebook: nb.id) {
+                                    Icon("lock", 13, p.textMuted.color).accessibilityLabel("Only you")
+                                }
+                                if nb.id == current?.id { Icon("check", 14, p.accent.color).padding(.leading, 2) }
+                            }
+                            .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                        }
+                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                        .padding(.leading, Self.workspaceRowLead)
+                    }
+                    if ws.role != "viewer" {
+                        Button { shell.newNotebook(session, in: ws.id) } label: {
+                            HStack(spacing: 10) {
+                                Icon("book-plus", 15, p.textMuted.color).frame(width: 18)
+                                Text("New notebook").font(.web(phone ? 15 : 14)).foregroundStyle(p.textMuted.color)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                        }
+                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                        .padding(.leading, Self.workspaceRowLead)
+                    }
+                }
             }
+            // Pages shared with me, in the notebook dropdown as on the web (NotesPanel.tsx `SharedWithMe`; Mac audit 81).
+            if !session.preview && !session.sharedPages.isEmpty {
+                MenuSeparator(palette: p)
+                MenuLabel(palette: p, text: L10n.catchUpSharedWithMe)
+                ForEach(session.sharedPages, id: \.id) { entry in SharedPageMenuRow(entry: entry, palette: p) }
+            }
+            // The web's "Manage workspaces…" at the foot of the dropdown: Settings → Workspaces (the list).
             MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "New notebook", icon: "book-plus") { shell.newNotebook(session) }
+            Button { shell.openSettings("workspaces") } label: {
+                HStack(spacing: 10) {
+                    Icon("building-complex", 15, p.textMuted.color).frame(width: 18)
+                    Text("Manage workspaces…").font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+            }
+            .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
     }
 
-    private func notebookOptions(_ p: Palette) -> some View {
+    /// The notebook menu, or its Follow sub-view (Catch up, `CatchUpFollow.swift`).
+    @ViewBuilder private func notebookOptions(_ p: Palette) -> some View {
         let nb = currentNotebook(session.shownTree, shell)
+        if let nb, shell.catchUp.followOpen == nb.id {
+            MenuCard(palette: p, width: phone ? width - 16 : 300, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
+                FollowMenuItems(palette: p, notebook: nb)
+            }
+        } else {
+            notebookMain(p, nb)
+        }
+    }
+
+    private func notebookMain(_ p: Palette, _ nb: Notebook?) -> some View {
+        // Rename, Share and Delete need Manage on the notebook (unified workspaces).
+        let manages = session.role(notebook: nb?.id) == .manage
         return MenuCard(palette: p, width: phone ? width - 16 : 230, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
             MenuItem(palette: p, title: "New section", icon: "folder-plus") { if let nb { shell.newSection(in: nb.id, parent: nil, session) } }
-            MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
-            MenuItem(palette: p, title: "Share with people…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
-            MenuItem(palette: p, title: nb?.visibility == "private" ? "Share with workspace" : "Make private", icon: "lock") {
-                if let nb { if session.preview { shell.notYet("Changing who sees a notebook") } else { shell.setVisibility(nb.id, private: nb.visibility != "private", session) } }
+            if manages {
+                MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
+                MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
+                // Another workspace you can add notebooks to (the web's notesRows.tsx `canMoveWorkspace`).
+                if let nb, !moveNotebookTargets(session.workspaces, from: session.workspaceOf(notebook: nb.id)).isEmpty {
+                    MenuItem(palette: p, title: L10n.moveNotebookMenu, icon: "folder-input") { shell.openSheet(.moveNotebookWorkspace(nb.id), session, L10n.moveNotebookMenu) }
+                }
             }
+            if let nb { FollowMenuRow(palette: p, notebookId: nb.id) }
             MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }
+            if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             ColorRow(palette: p, selected: nb?.color) { c in if let nb { if session.preview { shell.notYet("Notebook colours") } else { shell.recolour(.notebook, nb.id, c, session) } } }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
+            if manages {
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
+            }
         }
     }
 
@@ -464,6 +560,7 @@ struct MenuLayer: View {
             Group {
             MenuItem(palette: p, title: "New page", icon: "file-plus") { shell.newPage(in: id, session) }
             MenuItem(palette: p, title: "New page from template", icon: "layout-template", trailingChevron: true) { shell.openSheet(.newFromTemplate(id), session, "Templates") }
+            MenuItem(palette: p, title: L10n.pageMenuImportPdf, icon: "file-up") { PrintoutImport.shared.importAsPage(sectionId: id, session, shell) }
             MenuItem(palette: p, title: "Default template…", icon: "file-cog") { shell.openSheet(.defaultTemplate(id), session, "Templates") }
             MenuItem(palette: p, title: "New subsection", icon: "folder-plus") { shell.newSection(in: section?.notebookId ?? "", parent: section, session) }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.section, id, session) }
@@ -480,71 +577,95 @@ struct MenuLayer: View {
     private func pageRowMenu(_ p: Palette, _ id: String) -> some View {
         MenuCard(palette: p, width: phone ? width - 16 : 236, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
             MenuItem(palette: p, title: shell.isFavourite(id, session) ? "Remove from favourites" : "Add to favourites", icon: shell.isFavourite(id, session) ? "star-off" : "star") { shell.toggleFavourite(id, session) }
-            MenuItem(palette: p, title: "Copy link", icon: "link-2") { shell.copyPageLink(id, session) }
+            MenuItem(palette: p, title: L10n.taskBulkCopyLink, icon: "link-2") { shell.copyPageLink(id, session) }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.page, id, session) }
-            lockItem(p, id)
-            MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }
+            lockItem(p, id, canEdit: session.preview || session.canEdit(page: id))
+            if !isLockedPage(id) {
+                MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }
+            }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.page, id, session) }
+            if session.preview || session.canEditTree {
+                MenuItem(palette: p, title: shell.selectingPages ? "Stop selecting pages" : "Select pages", icon: "list-checks") {
+                    shell.togglePageSelectMode(starting: id)
+                }
+            }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { shell.delete(.page, id, session) }
         }
     }
 
+    /// The page's ⋯ menu, item for item the web's `PageMenuItems` (src/pages/PageView.tsx). Move to… and Copy to… open the Move
+    /// dialog (a filter and every section) rather than listing the whole tree inside the menu (Devon, 2026-12-11).
     private func pageOptions(_ p: Palette) -> some View {
-        let tree = session.shownTree
-        let index = tree.map(TreeIndex.init)
-        return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil) {
+        let id = openPageId
+        let locked = id.map(isLockedPage) ?? false
+        let canEdit = session.preview || (id.map { session.canEdit(page: $0) } ?? false)
+        let canManage = session.preview || session.canEditTree
+        let sectionId = id.flatMap { pid in session.shownTree?.pages.first { $0.id == pid }?.sectionId }
+        return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil, scrolls: true) {
+            // Phones: the Task menu's items come first, under "Tasks" (docs/design/notes-task-dropdown.md; no shortcuts).
+            if phone, id != nil {
+                TaskMenuList(palette: p, pageId: id, heading: true)
+                MenuSeparator(palette: p)
+            }
             Group {
-            MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let id = openPageId { shell.openSheet(.sharePage(id), session, "Sharing") } }
+            MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let id { shell.openSheet(.sharePage(id), session, "Sharing") } }
             MenuSeparator(palette: p)
-            if let id = openPageId { lockItem(p, id) }
-            MenuItem(palette: p, title: "Duplicate", icon: "copy") { if let id = openPageId { shell.duplicate(.page, id, session) } }
-            MenuItem(palette: p, title: "Save as template…", icon: "layout-template") { if let id = openPageId { shell.openSheet(.saveTemplate(id), session, "Templates") } }
-            MenuItem(palette: p, title: "Version history", icon: "rotate-ccw-clock") { if let id = openPageId { shell.openSheet(.history(id), session, "Version history") } }
+            if let id { lockItem(p, id, canEdit: canEdit) }
+            if canManage && !locked {
+                MenuItem(palette: p, title: "Duplicate", icon: "copy") { if let id { shell.duplicate(.page, id, session) } }
+                MenuItem(palette: p, title: "Save as template…", icon: "layout-template") { if let id { shell.openSheet(.saveTemplate(id), session, "Templates") } }
+            }
+            MenuItem(palette: p, title: "Version history", icon: "rotate-ccw-clock") { if let id { shell.openSheet(.history(id), session, "Version history") } }
             MenuSeparator(palette: p)
             }
             Group {
             MenuItem(palette: p, title: "Export as Markdown", icon: "file-down") { shell.exportMarkdown(session) }
             MenuItem(palette: p, title: "Export as PDF…", icon: "file-down") { shell.exportPDF(session) }
-            MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
-            MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
-            MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.notYet("Import") }
-            if !phone { MenuItem(palette: p, title: FullWidth.shared.on ? "Full width: on" : "Full width: off", icon: "maximize-2") { shell.menu = nil; FullWidth.shared.on.toggle() } }
-            MenuSeparator(palette: p)
+            MenuItem(palette: p, title: "Print", icon: "printer", hint: "⌘P") { shell.printPage(session) }
+            MenuItem(palette: p, title: "Print page colour", checked: printColour) { printColour.toggle() }
+            if canEdit {
+                MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
+                MenuItem(palette: p, title: L10n.pageMenuImportPdf, icon: "file-up") { PrintoutImport.shared.importAsPage(sectionId: sectionId, session, shell) }
             }
-            HStack(spacing: 2) {
-                segment(p, "Move to", "folder-input", active: true)
-                segment(p, "Copy to", "copy", active: false)
-            }
-            .padding(2)
-            .background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, 4).padding(.bottom, 4)
-            if let index {
-                ForEach(index.notebooks.prefix(2), id: \.id) { nb in
-                    Text(nb.name).font(.web(11.5, 600)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.top, 6)
-                    ForEach(index.sections(in: nb).prefix(3), id: \.id) { s in
-                        MenuItem(palette: p, title: s.name) { shell.menu = nil; if let id = openPageId { shell.run(.move(.page, id), session, to: s.id) } }
-                            .overlay(alignment: .leading) { Circle().fill(PlatformColor(css: s.color).color).frame(width: 8, height: 8).padding(.leading, 15) }
-                    }
+            if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
+            #if canImport(UIKit)
+            // Native only: the web picks lines with Ctrl-click, which a tablet without a keyboard can't do (iPad, not the look states).
+            if !phone && !session.preview {
+                MenuItem(palette: p, title: PickMode.on ? "Stop selecting lines" : "Select lines", icon: "list-checks") {
+                    shell.menu = nil
+                    PickMode.set(!PickMode.on)
                 }
             }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { if let id = openPageId { shell.delete(.page, id, session) } }
+            #endif
+            if !phone { MenuItem(palette: p, title: FullWidth.shared.on ? "Full width: on" : "Full width: off", icon: "maximize-2") { shell.menu = nil; FullWidth.shared.on.toggle() } }
+            }
+            if canManage {
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: L10n.pageMenuMoveTo, icon: "folder-input") { if let id { shell.move(.page, id, session) } }
+                MenuItem(palette: p, title: L10n.pageMenuCopyTo, icon: "copy") { if let id { shell.copyTo(id, session) } }
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Delete page", icon: "trash", danger: true) { if let id { shell.delete(.page, id, session) } }
+            }
         }
     }
 
-    /// "Lock page" (a private notebook's page, once there is a locked pages password or one is chosen here), or "Remove lock".
-    @ViewBuilder private func lockItem(_ p: Palette, _ id: String) -> some View {
+    /// Locked pages offer neither Duplicate nor Save as template (as on the web).
+    private func isLockedPage(_ id: String) -> Bool { session.shownTree?.pages.first { $0.id == id }?.locked == true }
+
+    /// "Lock page" (a private notebook's page, once there is a locked pages password or one is chosen here); on a locked page
+    /// "Lock now" and "Remove lock…" (the web's page menu).
+    @ViewBuilder private func lockItem(_ p: Palette, _ id: String, canEdit: Bool) -> some View {
         let tree = session.shownTree
         let meta = tree?.pages.first { $0.id == id }
         let section = tree?.sections.first { $0.id == meta?.sectionId }
         let notebook = tree?.notebooks.first { $0.id == section?.notebookId }
-        if session.preview || meta == nil {
-            MenuItem(palette: p, title: "Lock page", icon: "lock",
-                     note: "Only pages only you can see can be locked. Move it to a private notebook first.", disabled: true) {}
-        } else if meta?.locked == true {
-            MenuItem(palette: p, title: "Remove lock", icon: "lock-open") { shell.openSheet(.lock(.removeLock(id)), session, "Locked pages") }
-        } else if notebook?.visibility == "private" {
+        if meta?.locked == true {
+            MenuItem(palette: p, title: L10n.pageMenuLockNow, icon: "lock") { shell.menu = nil; session.lockNow() }
+            MenuItem(palette: p, title: L10n.pageMenuRemoveLock, icon: "lock-open") { shell.openSheet(.lock(.removeLock(id)), session, "Locked pages") }
+        } else if !canEdit {
+            EmptyView()
+        } else if !session.preview, meta != nil, notebook?.visibility == "private" {
             MenuItem(palette: p, title: "Lock page", icon: "lock") { shell.openSheet(.lock(.lockPage(id)), session, "Locked pages") }
         } else {
             MenuItem(palette: p, title: "Lock page", icon: "lock",
@@ -556,15 +677,6 @@ struct MenuLayer: View {
     private var openPageId: String? {
         if case let .page(id) = shell.route { return id }
         return nil
-    }
-
-    private func segment(_ p: Palette, _ title: String, _ icon: String, active: Bool) -> some View {
-        HStack(spacing: 6) {
-            Icon(icon, 13, (active ? p.text : p.text2).color)
-            Text(title).font(.web(12.5, 500)).foregroundStyle((active ? p.text : p.text2).color)
-        }
-        .frame(maxWidth: .infinity).frame(height: 28)
-        .background(active ? p.bgElevated.color : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     // MARK: Ribbon menus
@@ -633,68 +745,14 @@ struct MenuLayer: View {
         }
     }
 
-    // MARK: Calendar filters
-
-    /// The Calendar ribbon's Tags menu (`RibbonMenu` "Tags filter"): tasks with any of the ticked tags; it stays open while
-    /// ticking.
-    private func calTagsMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: 220, maxHeight: 380) {
-            if session.tags.isEmpty {
-                Text("No tags yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
+    /// The Notes ribbon's Import menu (the web's NotesRibbon: From OneNote… opens the workspace settings, where the
+    /// OneNote importer lives; native: in the browser, as the Microsoft sign-in ends there).
+    private func notesImportMenu(_ p: Palette) -> some View {
+        MenuCard(palette: p, width: 200) {
+            MenuItem(palette: p, title: "From OneNote…") { shell.importFromOneNote(session) }
+            MenuItem(palette: p, title: "Markdown files…") {
+                shell.importMarkdownToNewPage(in: notesRibbonSection(session.shownTree, shell), session)
             }
-            ForEach(session.tags, id: \.id) { t in
-                MenuItem(palette: p, title: t.name, dot: t.color, checked: shell.calTags.contains(t.id)) {
-                    if shell.calTags.contains(t.id) { shell.calTags.remove(t.id) } else { shell.calTags.insert(t.id) }
-                }
-            }
-            if !shell.calTags.isEmpty {
-                MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "Remove Tags filter", icon: "filter-x") {
-                    shell.calTags = []
-                    shell.menu = nil
-                }
-            }
-        }
-    }
-
-    /// The Calendar's person filter: tasks nobody has, or one person's (the web's assignee select, in the ribbon here).
-    private func calPeopleMenu(_ p: Palette) -> some View {
-        let me = session.shownUser?.id
-        return MenuCard(palette: p, width: 220, maxHeight: 380) {
-            MenuItem(palette: p, title: "Unassigned", icon: "user-minus", checked: shell.calWho == .unassigned) {
-                shell.calWho = .unassigned
-                shell.menu = nil
-            }
-            ForEach(session.members.filter { $0.id != me }, id: \.id) { m in
-                MenuItem(palette: p, title: m.name, dot: m.color, checked: shell.calWho == .person(m.id)) {
-                    shell.calWho = .person(m.id)
-                    shell.menu = nil
-                }
-            }
-            if shell.calWho != .mine && shell.calWho != .everyone {
-                MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "Remove person filter", icon: "filter-x") {
-                    shell.calWho = .mine
-                    shell.menu = nil
-                }
-            }
-        }
-    }
-
-    private func taskMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: 220, radius: 10, padding: 4) {
-            Button {
-                shell.menu = nil
-                focus.run("toggleChecklist")
-            } label: {
-                HStack(spacing: 8) {
-                    Icon("list-checks", 16, p.text2.color)
-                    Text("Plain checkbox").font(.web(14)).foregroundStyle(p.text.color)
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 6).padding(.horizontal, 10)
-            }
-            .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
     }
 

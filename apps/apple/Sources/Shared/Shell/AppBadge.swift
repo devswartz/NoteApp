@@ -5,16 +5,14 @@ import AppKit
 #endif
 
 /// The app icon's badge: how many of my open tasks are due today or overdue (what today's app counts, capacitor.ts
-/// `dueTodayCount`). iOS needs the badge permission, asked once at the first sign-in; the Mac's Dock tile needs none.
+/// `dueTodayCount`). The notification permission (alerts, sounds, badge) is asked at the first sign-in; the Mac's Dock tile needs none.
 enum AppBadge {
     private static var last = -1
 
     /// Ask for the badge permission the first time the signed-in app opens (never on every launch).
     static func askOnce() {
-        #if os(iOS)
-        // One prompt for alerts, sounds and the badge; once allowed, the device registers for reminder pushes.
+        // One prompt for alerts, sounds and the badge; once allowed, the device registers for pushes (iOS and Mac).
         Push.askAndRegister()
-        #endif
     }
 
     static func set(_ count: Int) {

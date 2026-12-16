@@ -2,16 +2,15 @@ import Foundation
 import NotiveloCore
 import Security
 import SwiftUI
-#if os(iOS)
 import LocalAuthentication
-#endif
 
 // Locked pages: the unlock prompt that stands in for a locked page, and Face ID for it.
 // Core: `unlockLockedNotes`, `registerUnlockDevice`, `unlockLockedNotesWithDevice`, `keepLockedNotesUnlocked`, `lockLockedNotes`
 // (docs/rewrite/status/core.md, "For apple: locked pages").
 
 /// Face ID for the locked pages. After a password unlock the core hands out a device id and secret once; they are kept in the
-/// keychain behind the biometric check (this device only) with a random install id. iPad/iPhone only.
+/// keychain behind the biometric check (this device only) with a random install id. iPad, iPhone and the Mac (Touch ID; the
+/// Mac needs the data protection keychain for an item behind biometrics).
 enum DeviceUnlock {
     struct Credential {
         let id: String
@@ -22,13 +21,29 @@ enum DeviceUnlock {
 
     /// This device can check a face or finger.
     static var available: Bool {
-        #if os(iOS)
         var error: NSError?
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        #else
-        return false
-        #endif
     }
+
+    /// What the device checks with: "Face ID", "Touch ID" or "Optic ID".
+    static var name: String {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        switch context.biometryType {
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default:
+            #if os(macOS)
+            return "Touch ID"
+            #else
+            return "Face ID"
+            #endif
+        }
+    }
+
+    /// The Lucide icon for `name`.
+    static var icon: String { name == "Touch ID" ? "fingerprint-pattern" : "scan-face" }
 
     /// Made once per install (at least 16 characters, as the server asks).
     static var installId: String {
@@ -45,9 +60,13 @@ enum DeviceUnlock {
     static func has(account: String) -> Bool { available && UserDefaults.standard.bool(forKey: flag(account)) }
 
     private static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        #if os(macOS)
+        q[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return q
     }
 
     static func forget(account: String) {
@@ -56,7 +75,6 @@ enum DeviceUnlock {
     }
 
     static func store(id: String, secret: String, account: String) {
-        #if os(iOS)
         forget(account: account)
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet, nil) else { return }
         var add = query(account)
@@ -65,12 +83,10 @@ enum DeviceUnlock {
         if SecItemAdd(add as CFDictionary, nil) == errSecSuccess {
             UserDefaults.standard.set(true, forKey: flag(account))
         }
-        #endif
     }
 
     /// Reads the secret: the system asks for Face ID. `done` runs on the main thread, with nil when it was cancelled or is gone.
     static func read(account: String, done: @escaping (Credential?) -> Void) {
-        #if os(iOS)
         DispatchQueue.global(qos: .userInitiated).async {
             let context = LAContext()
             context.localizedReason = "Unlock your locked pages"
@@ -90,16 +106,23 @@ enum DeviceUnlock {
             }
             DispatchQueue.main.async { done(credential) }
         }
-        #else
-        done(nil)
-        #endif
     }
 }
 
 /// A locked page, until this sign-in unlocks the locked pages: the password (and Face ID when this device has it).
 struct UnlockPrompt: View {
     let palette: Palette
+    /// The page's title (the web heads the screen with it); nil: "Locked page".
+    var title: String?
+    /// "Forgot the password?": Settings ▸ Security (nil: the link isn't shown).
+    var forgot: (() -> Void)?
     @Environment(SessionModel.self) private var session
+    @State private var now = Date()
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("jmm")
+        return f
+    }()
     @State private var password = ""
     @State private var error: String?
     @State private var busy = false
@@ -110,24 +133,38 @@ struct UnlockPrompt: View {
     var body: some View {
         let p = palette
         let face = DeviceUnlock.has(account: session.serverURL)
+        let status = session.lockStatus
+        let blockedUntil = status?.blockedUntil.flatMap { Due.instant($0) }
+        let blocked = blockedUntil.map { $0 > now } ?? false
         VStack(spacing: 8) {
             Icon("lock", 28, p.textMuted.color)
-            Text("Locked page").font(.web(22, 700)).foregroundStyle(p.text.color)
-            Text("Enter your locked pages password to open it.")
+            Text(title.map { $0.isEmpty ? "Untitled" : $0 } ?? "Locked page").font(.web(22, 700)).foregroundStyle(p.text.color)
+                .multilineTextAlignment(.center)
+            Text("This page is locked. Enter your locked-notes password to open it.")
                 .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
-            DialogField(label: nil, placeholder: "Password", text: $password, secure: true, focused: $focused) { send() }
+            DialogField(label: nil, placeholder: "Locked-notes password", text: $password, secure: true, focused: $focused) { send() }
                 .frame(width: 280)
                 .padding(.top, 8)
+                .disabled(blocked || status?.hasPassword == false)
             if let error {
                 Text(error).font(.web(12.5)).foregroundStyle(p.danger.color).multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
+            }
+            // The tries left, or the pause after too many wrong ones (LockedNotes.tsx).
+            if blocked, let until = blockedUntil {
+                Text("Too many wrong tries. You can try again at \(Self.clock.string(from: until)).")
+                    .font(.web(12.5)).foregroundStyle(p.danger.color).multilineTextAlignment(.center).frame(maxWidth: 300)
+            } else if let status, status.failures > 0 {
+                let left = status.triesBeforeLockout
+                Text("\(left) \(left == 1 ? "try" : "tries") left before unlocking is paused for 15 minutes.")
+                    .font(.web(12.5)).foregroundStyle(p.warn.color).multilineTextAlignment(.center).frame(maxWidth: 300)
             }
             HStack(spacing: 8) {
                 if face {
                     Button { useFace() } label: {
                         HStack(spacing: 6) {
-                            Icon("scan-face", 15, p.text.color)
-                            Text("Face ID").font(.web(14, 500)).foregroundStyle(p.text.color)
+                            Icon(DeviceUnlock.icon, 15, p.text.color)
+                            Text(DeviceUnlock.name).font(.web(14, 500)).foregroundStyle(p.text.color)
                         }
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(theme.chrome.bgElevated.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -136,13 +173,26 @@ struct UnlockPrompt: View {
                     .buttonStyle(.plain)
                     .disabled(busy)
                 }
-                DialogButton(title: "Unlock", style: .primary, enabled: !password.isEmpty && !busy) { send() }
+                DialogButton(title: "Unlock", style: .primary, enabled: !password.isEmpty && !busy && !blocked) { send() }
             }
             .padding(.top, 4)
+            HStack(spacing: 0) {
+                Text("Unlocking opens all your locked pages until they lock again (after 5 minutes without activity). ")
+                    .foregroundStyle(p.textMuted.color)
+                + Text(forgot == nil ? "" : "Forgot the password?").foregroundStyle(p.accent.color)
+            }
+            .font(.web(12.5))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+            .padding(.top, 8)
+            .onTapGesture { forgot?() }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The pause ends on its own: check again every 15 seconds while it lasts.
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { now = $0 }
         .onAppear {
+            session.loadLockStatus()
             if face && !triedFace {
                 triedFace = true
                 useFace()

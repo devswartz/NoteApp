@@ -7,9 +7,23 @@ struct TaskDecor: Equatable {
     var assignee: String?
     var assigneeColor: PlatformColor?
     var checklist: (done: UInt32, total: UInt32)?
+    /// Cut (Excel-style): drawn faded with a dashed outline until pasted (task model, `NoteTasks.cut`).
+    var cut = false
+    /// Picked for the note's bulk bar.
+    var picked = false
+    /// A subtask: no "Add subtask" chip (subtasks are one level deep).
+    var subtask = false
+    /// Selection mode is on (the Task menu's "Select tasks"): the line is drawn as a card to pick (an accent outline).
+    var selecting = false
+    /// Completed, on a page whose "Show completed tasks" is off: the line and its notes are hidden.
+    var hiddenDone = false
+    /// Flashed after going to the line from the Tasks view (`TaskFlash`): how strong the yellow wash is, 0 for none.
+    var flash: CGFloat = 0
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
+            && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
+            && a.flash == b.flash
     }
 }
 
@@ -50,6 +64,31 @@ struct PageScreen: View {
         .onAppear {
             MediaHub.shared.configure(session: session, shell: shell, pageId: pageId)
             openPage()
+            session.checkTaskModel()
+        }
+        .modifier(PageFindLayer(pageId: pageId))
+        // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
+        .overlay(alignment: .bottom) {
+            let nt = NoteTasks.shared
+            if !nt.picks(on: pageId).isEmpty || (nt.sticky && nt.pickPage == pageId) { NoteBulkBar(palette: theme.chrome, pageId: pageId).coversCanvas() }
+        }
+        // The Task menu's "Move to page…" (the bulk bar has its own).
+        .background {
+            Color.clear.sheet(isPresented: Binding(get: { NoteTasks.shared.moving != nil }, set: { if !$0 { NoteTasks.shared.moving = nil } })) {
+                TaskMovePicker(palette: theme.chrome, exclude: pageId) { page in
+                    let ids = NoteTasks.shared.moving ?? []
+                    NoteTasks.shared.moving = nil
+                    if let page, !ids.isEmpty { session.moveTasks(ids, toPage: page, shell: shell) }
+                }
+            }
+        }
+        // ⇧⌘A: every task line on the page (the Task menu's "Select all tasks on page").
+        .background {
+            Button("") {
+                if let all = TaskLineHub.pageTaskIds?(), !all.isEmpty { NoteTasks.shared.selectAll(all, page: pageId) }
+            }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .opacity(0).accessibilityHidden(true)
         }
         .onChange(of: pageId) { _, id in MediaHub.shared.pageId = id }
         // Following someone who left the page ends.
@@ -57,10 +96,15 @@ struct PageScreen: View {
             if let f = CanvasNav.shared.following, !ids.contains(f.id), !session.preview { CanvasNav.shared.stopFollowing() }
         }
         // A page just made from a template or a section default is filled once it is open and in sync.
-        .onChange(of: live?.state == .live && live?.info != nil, initial: true) { _, ready in
-            if ready, let live { TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell) }
+        .onChange(of: (live?.state == .live || Bdd.on) && live?.info != nil, initial: true) { _, ready in
+            if ready, let live {
+                TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell)
+                PrintoutImport.shared.consume(pageId: pageId, host: live, shell)
+            }
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
+        // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
+        .onChange(of: meta != nil) { _, known in if known, live == nil { openPage() } }
         // While a locked page is open, ask the server about once a minute so it stays unlocked.
         .task(id: session.locksOpen && meta?.locked == true) {
             guard session.locksOpen, meta?.locked == true else { return }
@@ -78,8 +122,11 @@ struct PageScreen: View {
     private func pageColumns(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                PageTopBar(meta: meta, palette: palette, status: status, taskCount: taskCount, phone: phone,
-                           people: session.preview ? shell.presenceList(session) : (live?.people ?? []))
+                // "Page not found" shows only its message, not Saved, Tasks, Comments and Share (audit #72).
+                if !pageMissing(snapshot) {
+                    PageTopBar(meta: meta, palette: palette, status: status, taskCount: taskCount, phone: phone,
+                               people: session.preview ? shell.presenceList(session) : (live?.people ?? []))
+                }
                 canvasLayers(snapshot, palette)
             }
             if comments.open && !phone { CommentsPanel(palette: theme.chrome, phone: false) }
@@ -87,6 +134,14 @@ struct PageScreen: View {
         .overlay(alignment: .bottom) {
             if comments.open && phone { CommentsPanel(palette: theme.chrome, phone: true, maxHeight: mainScreenSize.height * 0.55) }
         }
+    }
+
+    /// The page can't be shown: gone, or a share that ended (the same cases as `content`'s "not found").
+    private func pageMissing(_ snapshot: PageSnapshot?) -> Bool {
+        guard snapshot == nil else { return false }
+        if let sample, case .failure = sample.page { return true }
+        if let live, case .ended = live.state { return true }
+        return false
     }
 
     private func locksChanged(_ open: Bool) {
@@ -115,12 +170,12 @@ struct PageScreen: View {
     private func canvasLayers(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         ZStack(alignment: .topTrailing) {
             content(snapshot, palette)
-            FollowChip().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            FollowChip().coversCanvas().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             if showsBacklinks(snapshot) {
-                BacklinksBar(pageId: pageId, palette: palette).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                BacklinksBar(pageId: pageId, palette: palette).coversCanvas().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             if let snapshot, showsOutline(snapshot) {
-                PageOutline(headings: snapshot.info.headings, palette: palette, live: live).padding(.top, 33).padding(.trailing, 18)
+                PageOutline(headings: snapshot.info.headings, palette: palette, live: live).coversCanvas().padding(.top, 33).padding(.trailing, 18)
             }
         }
     }
@@ -142,11 +197,16 @@ struct PageScreen: View {
         return live?.snapshot
     }
 
-    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page).
+    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page). Empty means
+    /// nothing in any box, no ink, no task, as the box editors hold it now (`BoxFill`, set on every keystroke), not only the page as
+    /// last read: local typing doesn't come back as a page change, so the snapshot alone kept the picker over typed text.
     private func showsTemplatePicker(_ snapshot: PageSnapshot) -> Bool {
-        if LookData.state == "templates" { return snapshot.info.boxes.isEmpty }
+        // Drawing mode keeps the page clean; the picker comes back after it if the page is still empty.
+        if InkTool.shared.barOpen { return false }
+        let typed = editHost?.fill.hasContent ?? [:]
+        if LookData.state == "templates" { return snapshot.isBlank(typed: typed) }
         guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }
-        return snapshot.info.boxes.isEmpty
+        return snapshot.isBlank(typed: typed)
     }
 
     private var editHost: PageEditHost? {
@@ -154,8 +214,10 @@ struct PageScreen: View {
         return live
     }
 
+    /// Open tasks on this page (the web's count: tasks whose page is this one). A live page's snapshot holds the task lines
+    /// of the whole workspace (any task can be written on it), so only a bundled corpus page counts its own lines.
     private var taskCount: Int {
-        if let s = currentSnapshot {
+        if sample != nil, let s = currentSnapshot {
             return s.tasks.values.filter { line in
                 if case let .shown(_, done, _) = line { return !done }
                 return false
@@ -167,11 +229,14 @@ struct PageScreen: View {
     private var status: String {
         if LookData.state == "offline-banner" { return "Offline" }
         guard let live else { return "Saved" }
+        // BDD mode: pages are kept on the device (no server), which is "saved" for the scenarios.
+        if Bdd.on { return "Saved" }
         switch live.state {
         case .live: return "Saved"
         case .connecting: return "Connecting…"
         case .offline: return "Offline"
         case .ended: return "Offline"
+        case .waiting: return session.isOffline ? "Offline" : "Connecting…"
         }
     }
 
@@ -192,9 +257,14 @@ struct PageScreen: View {
         if !session.preview { comments.attach(session, pageId: pageId) }
     }
 
-    private var decor: [String: TaskDecor] {
+    private func decor(_ snapshot: PageSnapshot) -> [String: TaskDecor] {
         var out: [String: TaskDecor] = [:]
         let me = session.shownUser
+        let nt = NoteTasks.shared
+        let picks = Set(nt.picks(on: pageId))
+        let selecting = nt.selectMode(on: pageId)
+        let hideDone = HideDoneTasks.shared.isOn(pageId)
+        let flash = TaskFlash.shared.flashing
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
             if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
@@ -202,7 +272,23 @@ struct PageScreen: View {
                 d.assigneeColor = me.map { PlatformColor(css: $0.color) }
             }
             if let total = t.checklistTotal, total > 0 { d.checklist = (t.checklistDone ?? 0, total) }
+            d.cut = nt.cut.contains(t.id)
+            d.picked = picks.contains(t.id)
+            d.subtask = t.parentId != nil
+            d.selecting = selecting
+            d.hiddenDone = hideDone && session.isDone(t)
+            if flash?.id == t.id { d.flash = flash?.level ?? 0 }
             out[t.id] = d
+        }
+        // The page's task lines whose task is not in the task list (another workspace's, a shared notebook's, or not loaded
+        // yet) still fade while cut, show picks and the select box: Windows and Android read the cut set for every line.
+        for id in snapshot.tasks.keys where out[id] == nil {
+            var d = TaskDecor()
+            d.cut = nt.cut.contains(id)
+            d.picked = picks.contains(id)
+            d.selecting = selecting
+            if flash?.id == id { d.flash = flash?.level ?? 0 }
+            out[id] = d
         }
         if session.preview {
             // Corpus task ids (t1, tb …) aren't the demo tasks: the look seed assigns them all to the demo user.
@@ -217,18 +303,36 @@ struct PageScreen: View {
     @ViewBuilder
     private func content(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         if let meta, meta.locked, !session.locksOpen {
-            UnlockPrompt(palette: palette)
+            UnlockPrompt(palette: palette, title: meta.title) { shell.openSettings("security") }
         } else if let snapshot {
             let title = meta?.title ?? snapshot.title
             let edited = meta.map { "Edited \(Due.ago($0.updatedAt))" + (session.preview ? " by you" : "") } ?? "Edited just now by you"
             // "Add icon" above the title: for a page of the tree that can be edited (the look states keep their own).
-            let canEditIcon = meta != nil && sample == nil && LookData.state == nil && !session.preview && session.canEditTree && (editHost?.savesBoxes ?? false)
+            // The web's `canEdit` (audit #2): a viewer, a View only notebook or a view-only page share gets a read-only canvas.
+            let pageEditable = sample != nil || session.canEdit(page: pageId)
+            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && (!session.preview || Bdd.on) && session.canEditTree && (editHost?.savesBoxes ?? false)
             let onIcon: ((CGRect) -> Void)? = canEditIcon ? { iconTapped($0) } : nil
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
-            let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
+            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && (!session.preview || Bdd.on) && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
-                       decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
-                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle)
+                       decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
+                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
+                       onTaskChip: session.preview ? nil : { (id: String, kind: BoxTaskChip.Kind, rect: CGRect) in
+                           // The line's date, flag and avatar act in place (their picker at the chip, as on a Tasks row);
+                           // only the expand icon opens the task's panel (Devon's task-row spec, 2026-12-10).
+                           if let pick = TaskPick(chip: kind) {
+                               // A viewer's chips show, they don't change anything.
+                               guard onTaskToggle != nil, let task = session.shownTasks.first(where: { $0.id == id }), !task.locked else { return }
+                               shell.frames[Shell.rowAnchor(id, pick)] = rect
+                               shell.openRowPick(task, pick, session)
+                           } else if kind == .open {
+                               shell.openTask(id)
+                           }
+                       },
+                       onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
+                           shell.frames["task-line-menu"] = rect
+                           shell.menu = .taskLine(id, pageId)
+                       }, canEdit: pageEditable)
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }
@@ -237,8 +341,10 @@ struct PageScreen: View {
             notFound(palette)
         } else if let live, case .ended = live.state {
             notFound(palette)
+        } else if let live, live.state == .waiting {
+            message("Not synced yet", "This page was made offline. You can write on it once it has synced.", palette)
         } else if let live, case let .offline(text) = live.state {
-            message("Offline", "\(text)\nTrying again…", palette)
+            message("Offline", (text.isEmpty ? "This page hasn’t been opened on this device yet." : text) + "\nTrying again…", palette)
         } else {
             // `.page-loading`: an empty page until the document is there.
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -247,7 +353,7 @@ struct PageScreen: View {
 
     /// A tap on a task's circle on the page: ticks or unticks it, unless the task is locked.
     private func toggleTask(_ id: String) {
-        guard let task = session.tasks.first(where: { $0.id == id }), !task.locked else { return }
+        guard let task = session.shownTasks.first(where: { $0.id == id }), !task.locked else { return }
         shell.toggleDone(task, session)
     }
 
@@ -339,7 +445,7 @@ struct PageTopBar: View {
                 .foregroundStyle(statusColor.color)
                 .padding(.horizontal, 6)
                 }
-                iconButton("list-todo", badge: taskCount, active: CommentsModel.shared.open && shell.pageTasksTab) {
+                iconButton("list-todo", badge: taskCount, active: CommentsModel.shared.open && shell.pageTasksTab, id: "page-tasks-button") {
                     let model = CommentsModel.shared
                     if model.open && shell.pageTasksTab {
                         model.cancel()
@@ -379,6 +485,8 @@ struct PageTopBar: View {
                     Icon("ellipsis", 18, p.text2.color).frame(width: 32, height: 32)
                 }
                 .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+                .accessibilityLabel("Page options")
+                .accessibilityIdentifier("page-options")
                 .anchor("page-options", shell)
             }
         }
@@ -391,7 +499,7 @@ struct PageTopBar: View {
         status == "Offline" ? PlatformColor.mix(palette.warn, 0.65, palette.text) : palette.text2
     }
 
-    private func iconButton(_ icon: String, badge: Int, active: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, badge: Int, active: Bool = false, id: String? = nil, _ action: @escaping () -> Void) -> some View {
         let p = palette
         return Button(action: action) {
             Icon(icon, 18, (active ? p.accent : p.text2).color)
@@ -407,6 +515,8 @@ struct PageTopBar: View {
                 }
         }
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
+        .optionalIdentifier(id)
+        .accessibilityValue(id == nil ? "" : "\(badge)")
     }
 }
 
@@ -539,7 +649,10 @@ struct SectionScreen: View {
         VStack(spacing: 8) {
             Icon("file-text", 28, p.textMuted.color)
             Text(section?.name ?? "Section").font(.web(22, 700)).foregroundStyle(p.text.color)
-            Text("This section has no pages yet.").font(.web(14)).foregroundStyle(p.textMuted.color)
+            // Web EmptySection: say where the pages are when only its subsections (in the sidebar) have some.
+            let subPages = section.flatMap { s in session.shownTree.map { TreeIndex($0).subtreeHasPages(s) } } ?? false
+            Text(subPages ? "This section has no pages of its own. Its subsections, in the sidebar under it, have pages." : "This section has no pages yet.")
+                .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
             Button { shell.newPage(in: sectionId, session) } label: {
                 HStack(spacing: 6) {
                     Icon("file-plus", 15, .white)
@@ -552,5 +665,23 @@ struct SectionScreen: View {
             .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Find in page (⌘F, Mac): the find bar over the page's top right; it closes when another page opens. Nothing elsewhere.
+private struct PageFindLayer: ViewModifier {
+    let pageId: String
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .overlay(alignment: .topTrailing) {
+                if PageFind.shared.open { PageFindBar().coversCanvas() }
+            }
+            .onChange(of: pageId) { _, _ in PageFind.shared.close() }
+            .onDisappear { PageFind.shared.close() }
+        #else
+        content
+        #endif
     }
 }

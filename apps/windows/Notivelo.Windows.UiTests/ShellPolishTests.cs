@@ -112,6 +112,8 @@ public class ShellPolishTests
         Invoke(h, "menu-move-to");
         Invoke(h, "dest-empty-section");
         AppHost.Wait(() => Gone(h, "dest-empty-section") ? "x" : null, "the picker closed");
+        // a wide window shows pages in their own panel, for the open section only: open the destination to see the page there
+        Invoke(h, "section-row-empty");
         Find(h, "page-row-lists");
     });
 
@@ -123,19 +125,17 @@ public class ShellPolishTests
         Invoke(h, "notebook-more");
         Invoke(h, "menu-notebook-share");
         Find(h, "notebook-share-dialog");
-        AppHost.Wait(() => Status(h, "notebook-share-dialog").Contains("visibility=shared") ? "x" : null, "the dialog to load");
-        Assert.True(Gone(h, "nbshare-member-u2"));          // the list shows once the notebook is private
-        Invoke(h, "nbshare-private");
-        AppHost.Wait(() => Status(h, "notebook-share-dialog").Contains("visibility=private") ? "x" : null, "the notebook private");
-        WaitLog(h, "notebook private look");
-        Assert.Equal("Sam Rivera", NameOf(h, "nbshare-member-u2"));
-        Invoke(h, "nbshare-member-u2");
-        WaitName(h, "nbshare-member-u2", "Sam Rivera (shared)");
-        WaitLog(h, "notebook shares look u2");
+        AppHost.Wait(() => Status(h, "notebook-share-dialog").Contains("grants=2") ? "x" : null, "the dialog to load (you + everyone)");
+        Assert.Contains("Workspace:", Status(h, "notebook-share-dialog"));
+        Find(h, "nbshare-everyone");
+        Retry(() => Find(h, "nbshare-input").AsTextBox().Text = "Sam");
+        Invoke(h, "nbshare-suggest-u2");
+        AppHost.Wait(() => Status(h, "notebook-share-dialog").Contains("User:u2:Edit") ? "x" : null, "Sam granted Edit");
+        Find(h, "nbshare-user-u2");
+        Invoke(h, "nbshare-user-u2-remove");
+        AppHost.Wait(() => !Status(h, "notebook-share-dialog").Contains("User:u2") ? "x" : null, "Sam removed");
         Invoke(h, "nbshare-done");
         AppHost.Wait(() => Gone(h, "notebook-share-dialog") ? "x" : null, "the dialog closed");
-        Invoke(h, "notebook-more");                          // the menu now offers the way back
-        Assert.Equal("Share with workspace", NameOf(h, "menu-notebook-visibility"));
     });
 
     // ---- appearance ----

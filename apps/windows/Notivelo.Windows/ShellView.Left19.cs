@@ -49,10 +49,13 @@ public sealed partial class ShellView
         _host.Tree.NewSection(nb.Id, null);
     }
 
-    private void ImportFromOneNote()
+    private async void ImportFromOneNote()
     {
-        // the web: a toast when the server has no OneNote import, else the workspace settings where it lives
+        // the web link-out is the design (Devon, 2026-12-06): the Microsoft sign-in and the picker finish in the browser, the same link as Settings
         if (!OneNoteLinkRules.Offered(_source.WorkspaceRole)) { _host.Toast("Only owners, admins and members can import from OneNote"); return; }
-        _host.OpenSettingsAt("ws-general");
+        var id = _source.CurrentWorkspaceId;
+        if (id is null) { _host.Toast("Open a workspace first"); return; }
+        try { await global::Windows.System.Launcher.LaunchUriAsync(new Uri(OneNoteLinkRules.Url(_server, id))); }
+        catch (Exception) { _host.Toast("Couldn’t open the browser"); }
     }
 }

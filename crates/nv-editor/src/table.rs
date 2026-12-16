@@ -39,7 +39,7 @@ impl Editor {
     }
 
     /// (depth of the table, row index, cell index) around the caret.
-    fn cell_at(&self) -> Option<(ResolvedPos, usize)> {
+    pub(crate) fn cell_at(&self) -> Option<(ResolvedPos, usize)> {
         let (from, _) = self.range();
         let r = self.resolve(from);
         let d = r.find(&self.doc, |n| n.is("tableCell") || n.is("tableHeader"))?;

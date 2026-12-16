@@ -15,11 +15,13 @@ function walk(dir) {
   });
 }
 
+export const DOWNLOADS_BASE = 'https://downloads.notiveloapp.com';
+
 /** GitHub stores asset names with spaces (and other odd characters) as dots. */
 const assetName = (file) => basename(file).replace(/[^\w.+-]/g, '.');
 
-export function manifest(files, repo, tag, now = new Date()) {
-  const url = (f) => `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName(f))}`;
+export function manifest(files, repo, tag, now = new Date(), base = DOWNLOADS_BASE) {
+  const url = (f) => `${base.replace(/\/+$/, '')}/releases/${encodeURIComponent(tag)}/${encodeURIComponent(assetName(f))}`;
   const signed = (suffix) => files.filter((f) => f.endsWith(suffix) && files.includes(`${f}.sig`));
   const entry = (f) => ({ signature: readFileSync(`${f}.sig`, 'utf8').trim(), url: url(f) });
   const platforms = {};
@@ -30,7 +32,7 @@ export function manifest(files, repo, tag, now = new Date()) {
   if (win) platforms['windows-x86_64'] = entry(win);
   return {
     version: tag.replace(/^v/, ''),
-    notes: `See https://github.com/${repo}/releases/tag/${tag}`,
+    notes: `Notivelo ${tag.replace(/^v/, '')}`,
     pub_date: now.toISOString(),
     platforms,
   };
@@ -42,5 +44,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: latest-json.mjs <bundles dir> <owner/repo> <tag>');
     process.exit(2);
   }
-  process.stdout.write(JSON.stringify(manifest(walk(dir), repo, tag), null, 2) + '\n');
+  process.stdout.write(JSON.stringify(manifest(walk(dir), repo, tag, new Date(), process.env.DOWNLOADS_BASE_URL || DOWNLOADS_BASE), null, 2) + '\n');
 }

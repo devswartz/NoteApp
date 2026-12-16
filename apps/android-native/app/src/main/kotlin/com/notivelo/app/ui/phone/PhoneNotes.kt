@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.phone
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
+import com.notivelo.app.ui.pages.canEditNotebook
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.look.Ic
@@ -47,8 +49,8 @@ fun NotesContent(state: AppState, index: TreeIndex?, actions: ShellActions, onNo
     when {
         page != null && index != null -> com.notivelo.app.ui.page.PageScreen(state, page, index, phone = true, scrollPx = scrollPx)
         section != null && index != null -> SectionScreen(index, section, state, actions, onNotYet)
-        notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet)
-        else -> NotebooksScreen(index, state.treeLoading, actions)
+        notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet, state.canEditNotebook(notebook.id))
+        else -> NotebooksScreen(state, index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
     }
 }
 
@@ -64,26 +66,33 @@ private fun Screen(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellActions) {
+private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIndex?, loading: Boolean, actions: ShellActions, shared: @Composable () -> Unit) {
     val p = pal()
     Screen {
         WText("Notes", 24f, p.text, weight = 700, lineHeight = 1.25f, tracking = -0.02f)
         Spacer(Modifier.height(22.dp))
         val notebooks = index?.notebooks.orEmpty()
-        if (notebooks.isEmpty()) {
+        if (notebooks.isEmpty() && state.workspaceTrees.isEmpty()) {
             if (!loading) WText("No notebooks yet.", 15f, p.textMuted, lineHeight = 1.5f)
         } else {
-            WText("My notebooks", 15f, p.text, weight = 700, lineHeight = 1.45f)
-            Spacer(Modifier.height(4.dp))
-            Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
-                for (nb in notebooks) NotebookRow(nb) { actions.openPhoneNotebook(nb.id) }
+            // Unified workspaces: one group per workspace, "New notebook" at the bottom of each (the workspace is the one tapped).
+            val groups = state.workspaceTrees.ifEmpty { listOf(com.notivelo.app.data.WsTree(state.workspace ?: com.notivelo.core.Workspace("", "My notebooks", "member", ""), state.tree ?: com.notivelo.core.Tree(emptyList(), emptyList(), emptyList()))) }
+            groups.forEachIndexed { i, g ->
+                if (i > 0) Spacer(Modifier.height(22.dp))
+                WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                Spacer(Modifier.height(4.dp))
+                Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
+                    for (nb in com.notivelo.app.ui.sortedNotebooks(g)) NotebookRow(nb, nb.id in g.onlyMe) { actions.openPhoneNotebook(nb.id) }
+                    if (g.workspace.role != "viewer" && g.workspace.id.isNotEmpty()) NewNotebookRow { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(g.workspace.id)) }
+                }
             }
         }
+        shared()
     }
 }
 
 @Composable
-private fun NotebookRow(nb: Notebook, onClick: () -> Unit) {
+private fun NewNotebookRow(onClick: () -> Unit) {
     val p = pal()
     Row(
         Modifier
@@ -94,10 +103,29 @@ private fun NotebookRow(nb: Notebook, onClick: () -> Unit) {
             .padding(start = 12.dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        LIcon(Ic.bookPlus, 18.dp, p.text2)
+        Spacer(Modifier.width(14.dp))
+        WText("New notebook", 16f, p.text2, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun NotebookRow(nb: Notebook, onlyMe: Boolean, onClick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .hairline(p.border)
+            .tappable(onClick)
+            .testTag("notebook-${nb.id}")
+            .padding(start = 12.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         InitialTile(nb.name, parseHex(nb.color), 22.dp, 6.dp, 12f)
         Spacer(Modifier.width(12.dp))
         WText(nb.name, 16f, p.text, Modifier.weight(1f))
-        if (nb.visibility == "private") {
+        if (onlyMe) {
             LIcon(Ic.lock, 14.dp, p.textMuted)
             Spacer(Modifier.width(12.dp))
         }
@@ -109,7 +137,7 @@ private fun NotebookRow(nb: Notebook, onClick: () -> Unit) {
 private fun BackLink(onClick: () -> Unit) {
     val p = pal()
     Row(
-        Modifier.height(36.dp).tappable(onClick),
+        Modifier.height(36.dp).tappable(onClick).testTag("phone-back-link"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -119,7 +147,7 @@ private fun BackLink(onClick: () -> Unit) {
 }
 
 @Composable
-private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit, canEdit: Boolean) {
     val p = pal()
     Column(Modifier.fillMaxSize().padding(top = 20.dp).padding(horizontal = 16.dp)) {
         BackLink { actions.back() }
@@ -128,7 +156,8 @@ private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellA
             InitialTile(notebook.name, parseHex(notebook.color), 28.dp, 7.dp, 14f)
             Spacer(Modifier.width(10.dp))
             WText(notebook.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New section", Ic.plus, { onNotYet("New section") })
+            // Viewers can't add sections or pages (notesRows.tsx).
+            if (canEdit) SecondaryButton("New section", Ic.plus, { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) })
         }
         Spacer(Modifier.height(18.dp))
         val sections = index.sections(notebook)
@@ -151,6 +180,7 @@ private fun SectionRow(section: Section, index: TreeIndex, depth: Int, onClick: 
             .height(44.dp)
             .hairline(p.border)
             .tappable { onClick(section) }
+            .testTag("section-row-${section.id}")
             .padding(start = (12 + 16 * depth).dp, end = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -175,7 +205,7 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Box(Modifier.size(width = 4.dp, height = 22.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(8.dp))
             WText(section.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New page", Ic.plus, { onNotYet("New page") })
+            if (state.canEditNotebook(section.notebookId)) SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) }, Modifier.testTag("page-add"))
         }
         Spacer(Modifier.height(18.dp))
         if (pages.isEmpty() && children.isEmpty()) {
@@ -184,6 +214,9 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Column(Modifier.fillMaxWidth().hairline(p.border, top = true).verticalScroll(rememberScrollState())) {
                 for (child in children) SectionRow(child, index, 0) { actions.openSection(it.id) }
                 for (page in pages) PageListRow(page, state.taskCounts[page.id] ?: 0, relativeTime(page.updatedAt, now)) { actions.openPage(page.id) }
+                if (pages.isEmpty()) {
+                    WText("No pages in this section yet.", 15f, p.textMuted, Modifier.padding(top = 12.dp), lineHeight = 1.5f)
+                }
             }
         }
     }
@@ -198,6 +231,7 @@ private fun PageListRow(page: PageMeta, openTasks: Int, edited: String, onClick:
             .height(44.dp)
             .hairline(p.border)
             .tappable(onClick)
+            .testTag("page-row-${page.id}")
             .padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

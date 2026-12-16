@@ -1,5 +1,45 @@
+import CoreGraphics
 import Foundation
 import NotiveloCore
+import Observation
+
+/// What the box editors on a page hold right now, ahead of the page's `PageInfo`: a box being typed in says after every local
+/// change whether it has anything in it (box id, or `default` for an old single-column page → has content). The page's `info`
+/// is only read again on a box call, a remote change or a sync (the core does not report local edits back), so without this
+/// "is the page empty?" would answer from the page as it was opened ("Start with a template" stayed over typed text).
+@Observable
+final class BoxFill {
+    private(set) var hasContent: [String: Bool] = [:]
+
+    /// A local edit in `boxId` left it with (`true`) or without (`false`) content. Changes only when the answer changes.
+    func set(_ boxId: String, hasContent value: Bool) {
+        if hasContent[boxId] != value { hasContent[boxId] = value }
+    }
+
+    /// The page was read again (a remote change, a sync, a restore): its `info` is the truth now.
+    func reset() {
+        if !hasContent.isEmpty { hasContent = [:] }
+    }
+}
+
+/// Where the page's own content ends, in the canvas view's coordinates (scroll and zoom applied), so the template picker sits
+/// under it and never over it. Set by the iPad/iPhone canvas as it lays out and scrolls; nil: not known (the picker's own top).
+@Observable
+final class TemplateSpot {
+    static let shared = TemplateSpot()
+    private(set) var pageId: String?
+    private(set) var contentBottom: CGFloat?
+
+    func set(pageId: String, bottom: CGFloat) {
+        let b = bottom.rounded()
+        guard self.pageId != pageId || contentBottom != b else { return }
+        self.pageId = pageId
+        contentBottom = b
+    }
+
+    /// Where the content ends on `pageId` (nil when another page reported last).
+    func bottom(of pageId: String) -> CGFloat? { self.pageId == pageId ? contentBottom : nil }
+}
 
 /// Where a page's box editors get the page document from and send their edits to: a live page
 /// (`LivePageModel`) or a bundled corpus page (`CorpusEditHost`, local only). Main thread only.
@@ -37,6 +77,8 @@ protocol PageEditHost: AnyObject {
     /// Our caret or selection in a box (view offsets), for the others' screens; throttled by the host. `clearLocalCursor`: editing stopped.
     func setLocalCursor(boxId: String, anchor: UInt32, head: UInt32)
     func clearLocalCursor()
+    /// What the box editors hold now (whether each box typed in has content), ahead of the page's info.
+    var fill: BoxFill { get }
 }
 
 enum BoxEditorError: Error {
@@ -106,6 +148,10 @@ final class BoxEditor {
     /// change anywhere drops every redo step).
     func edited() {
         if pageToken != nil { PageHistory.shared.set(undo: true, redo: false) }
+        // Whether the box has anything in it now (text, a task line, an image … each an object character in the view text),
+        // for "is the page empty?" (the template picker) without waiting for the page to be read again.
+        let text = session.textForView().trimmingCharacters(in: .whitespacesAndNewlines)
+        host?.fill.set(boxId, hasContent: !text.isEmpty)
     }
 }
 
@@ -169,6 +215,7 @@ final class CorpusEditHost: PageEditHost {
     var onRemoteChange: (() -> Void)?
     var onSynced: (() -> Void)?
     let savesBoxes = false
+    let fill = BoxFill()
 
     func openLiveSession(field: String, _ done: @escaping (Result<EditorSession?, Error>) -> Void) { done(.success(nil)) }
     var pageToken: ObjectIdentifier? { nil }

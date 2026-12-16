@@ -62,6 +62,44 @@ public class LookShots
         catch (Exception e) { Log($"[auth] {e.GetType().Name}: {e.Message}"); }
     }
 
+    /// <summary>Narrow windows: the sample's "Workspace Discussion" page (a column of wide boxes, NOTIVELO_SAMPLE_PAGE=narrow) with View > Full width on, at 1180 wide
+    /// (narrow-wide) and then 640 wide (narrow-narrow), where the wide boxes wrap taller and the ones under them are drawn pushed down instead of overlapping.</summary>
+    [Fact]
+    public void NarrowWindow()
+    {
+        AppHost host;
+        try { host = AppHost.Launch(new Dictionary<string, string> { ["NOTIVELO_SOURCE"] = "sample", ["NOTIVELO_SAMPLE_PAGE"] = "narrow", ["NOTIVELO_THEME"] = "light" }, 1196, 859); }
+        catch (Exception e) { Log($"[narrow] launch failed: {e.Message}"); return; }
+        using var h = host;
+        var w = h.Window;
+        void Snap(string name)
+        {
+            Thread.Sleep(1200);
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                var file = Path.Combine(Dir, $"{name}-light.png");
+                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
+                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
+                else Capture.Element(w).ToFile(file);
+            }
+            catch (Exception e) { Log($"[narrow] {name}: capture failed: {e.Message}"); }
+        }
+        var on = false;
+        try
+        {
+            var fw = AppHost.Wait(() => w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")), "ribbon-full-width", 15000);
+            if (fw.Patterns.Invoke.IsSupported) fw.Patterns.Invoke.Pattern.Invoke(); else fw.Click();
+            on = true;
+            Snap("narrow-wide");
+            w.Patterns.Transform.Pattern.Resize(640, 859);
+            Snap("narrow-narrow");
+        }
+        catch (Exception e) { Log($"[narrow] {e.GetType().Name}: {e.Message}"); }
+        // Full width back off (sample mode keeps settings on disk)
+        if (on) try { w.Patterns.Transform.Pattern.Resize(1196, 859); Thread.Sleep(400); var fw = w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")); if (fw?.Patterns.Invoke.IsSupported == true) fw.Patterns.Invoke.Pattern.Invoke(); else fw?.Click(); Thread.Sleep(400); } catch { }
+    }
+
     /// <summary>The offline pill: the sample reports a lost connection from the start (NOTIVELO_FORCE_OFFLINE), so the page's top bar says Offline and the pill shows at the bottom.</summary>
     [Fact]
     public void OfflinePill()
@@ -84,13 +122,39 @@ public class LookShots
         catch (Exception e) { Log($"[offline] {e.GetType().Name}: {e.Message}"); }
     }
 
+    /// <summary>Catch up's merged return toast (the sample shows it with NOTIVELO_SAMPLE_RETURN=1): "2 mentions · 14 changes in 2 notebooks" with Open and Don't show again.</summary>
+    [Fact]
+    public void ReturnToast()
+    {
+        AppHost host;
+        try { host = AppHost.Launch(new Dictionary<string, string> { ["NOTIVELO_SAMPLE_RETURN"] = "1", ["NOTIVELO_THEME"] = "hybrid" }, 1196, 859); }
+        catch (Exception e) { Log($"[return] launch failed: {e.Message}"); return; }
+        using var h = host;
+        var w = h.Window;
+        try
+        {
+            AppHost.Wait(() => w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("toast-action-2")), "toast-action-2", 15000);
+            Thread.Sleep(600);
+            Directory.CreateDirectory(Dir);
+            var file = Path.Combine(Dir, "catchup-return-toast-hybrid.png");
+            if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
+                Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
+            else Capture.Element(w).ToFile(file);
+        }
+        catch (Exception e) { Log($"[return] {e.GetType().Name}: {e.Message}"); }
+    }
+
     private static void Run(string theme)
     {
         AppHost host;
         // the open dialog is replaced by these files in the offline test mode: a picture and a document (the media step picks both)
         var pick = new Dictionary<string, string> { ["NOTIVELO_THEME"] = theme };
         try { foreach (var kv in TestMedia.Pick(TestMedia.WritePng("Team offsite.png", 320, 180), TestMedia.WriteFile("Quarterly report.pdf", 1_258_291))) pick[kv.Key] = kv.Value; } catch { }
-        try { host = AppHost.Launch(pick, 1196, 859); }   // outer size: the visible frame is then 1180 wide and 851 high (31 of it the title bar, so the client is 1180x820)
+        // NV_SHOT_CLIENT_W / NV_SHOT_CLIENT_H: the client size (default 1180x820); the Store-screenshots job sets 1920x1000 (window shown at x = -8: the 8 px invisible border is off screen)
+        static int Env(string k, int d) => int.TryParse(Environment.GetEnvironmentVariable(k), out var v) && v > 0 ? v : d;
+        var cw = Env("NV_SHOT_CLIENT_W", 1180); var ch = Env("NV_SHOT_CLIENT_H", 820);
+        if (cw != 1180 || ch != 820) pick["NV_SHOT_X"] = "-8";
+        try { host = AppHost.Launch(pick, cw + 16, ch + 39); }   // outer size: the visible frame is then 1180 wide and 851 high (31 of it the title bar, so the client is 1180x820)
         catch (Exception e) { Log($"[{theme}] launch failed: {e.Message}"); return; }
         using var h = host;
         var w = h.Window;
@@ -133,7 +197,7 @@ public class LookShots
                 var r = w.BoundingRectangle;       // a click on the scrim at the window's bottom right closes what Escape didn't
                 if (Exists("menu-account") || Exists("menu-workspace") || Exists("menu-section") || Exists("menu-notebook-picker") || Exists("prompt-input")
                     || Exists("search-input") || Exists("quickadd-card") || Exists("task-sheet") || Exists("trash-dialog") || Exists("confirm-ok")
-                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
+                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu") || Exists("menu-pick-due") || Exists("menu-pick-tags") || Exists("menu-pick-priority") || Exists("menu-pick-assignee") || Exists("bulk-more-menu") || Exists("menu-follow"))
                     FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)r.Right - 12, (int)r.Bottom - 12));
             }
             catch { }
@@ -159,17 +223,23 @@ public class LookShots
             if (Exists("box-box-a")) return;
             throw new InvalidOperationException("box a and b are not on screen (a page was opened before this step); on screen: " + Diag());
         }
+        // LOOK_STEPS (comma-separated step names): only those steps, for a quick local look at a few screens
+        var only = Environment.GetEnvironmentVariable("LOOK_STEPS") is { Length: > 0 } ls ? ls.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null;
         void Step(string name, Action body, bool canvas = false)
         {
+            if (only is not null && !only.Contains(name)) return;
             try { if (canvas) OpenCanvas(); body(); }
             catch (Exception e) { Log($"[{theme}] {name}: {e.GetType().Name}: {e.Message}"); }
             try { Reset(); } catch (Exception e) { Log($"[{theme}] {name}: reset: {e.Message}"); }
         }
         // Settings on a section, waiting for the section's nav row (the view can be a moment behind its root). null opens Profile.
+        void WsList() { Invoke("rail-account"); Find("menu-account"); Invoke("menu-workspaces"); Find("workspaces-list"); Settle(700); }
+        void WsTab(string key) { WsList(); Invoke("ws-open-workspace"); Find("ws-back"); Invoke("ws-tab-" + key[3..]); Settle(900); }
         void OpenSettings(string? section, bool workspaceMenu = false)
         {
-            if (workspaceMenu) { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); }
-            else { Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings"); }
+            // unified workspaces: a workspace's tabs are reached through Settings › Workspaces › the workspace (no workspace button on the rail)
+            if (workspaceMenu || (section?.StartsWith("ws-") ?? false)) { WsTab(section ?? "ws-general"); return; }
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings");
             Find("settings-root");
             var key = section ?? "profile";
             if (Find("settings-section-" + key, 8000) is null) throw new InvalidOperationException("no settings section " + key + "; on screen: " + Diag());
@@ -253,7 +323,7 @@ public class LookShots
             Invoke("page-row-settings-ink"); Settle(900); Invoke("ribbon-draw"); Find("ink-tool-pen"); Settle(700); Snap("ink-toolbar");
             try { Invoke("ink-close"); } catch (Exception) { }
         });
-        Step("workspace-menu", () => { Invoke("rail-workspace"); Find("menu-workspace"); Snap("workspace-menu"); });
+        Step("workspaces-list", () => { WsList(); Snap("workspaces-list"); });
         Step("notebook-picker", () => { Invoke("notebook-picker"); Find("menu-notebook-picker"); Snap("notebook-picker"); });
         Step("account-menu", () => { Invoke("rail-account"); Find("menu-account"); Snap("account-menu"); });
         Step("section-menu", () => { Invoke("section-more-corpus"); Find("menu-section"); Snap("section-menu"); });   // with the colour row
@@ -261,14 +331,14 @@ public class LookShots
         Step("workspace-settings", () => { OpenSettings("ws-general", true); Snap("workspace-settings"); });
         Step("workspace-teams", () => { OpenSettings("ws-teams", true); Find("team-row-staff"); Settle(700); Snap("workspace-teams"); });
         Step("workspace-tags", () => { OpenSettings("ws-tags", true); Find("tag-row-launch"); Settle(700); Snap("workspace-tags"); });
-        Step("activity", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-activity"); Find("activity-list"); Settle(900); Snap("activity"); });
+        Step("activity", () => { WsTab("ws-people"); Invoke("ws-activity-btn"); Find("activity-list"); Settle(900); Snap("activity"); });
         Step("presence-list", () => { Invoke("page-presence"); Find("menu-presence"); Find("presence-sample-viewer"); Settle(500); Snap("presence-list"); });
         Step("notebook-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Snap("notebook-menu"); });
         Step("shortcut-sheet", () => { Invoke("rail-account"); Find("menu-account"); Invoke("menu-shortcuts"); Find("shortcuts-sheet"); Settle(500); Snap("shortcut-sheet"); });
         Step("notebook-share", () =>
         {
             Invoke("notebook-more"); Invoke("menu-notebook-share"); Find("notebook-share-dialog");
-            Invoke("nbshare-private"); Find("nbshare-member-u2"); Invoke("nbshare-member-u2"); Settle(700); Snap("notebook-share");
+            Find("nbshare-everyone"); Find("nbshare-input")!.AsTextBox().Text = "Sam"; Invoke("nbshare-suggest-u2"); Find("nbshare-user-u2"); Settle(700); Snap("notebook-share");
         });
         Step("quick-add", () => {   // the Add task row is in the Tasks panel
             Find("rail-tasks")!.Click(); Settle(700); Invoke("sidebar-add-task"); Find("quickadd-card"); Snap("quick-add"); });
@@ -314,7 +384,7 @@ public class LookShots
             Invoke("page-row-tasks"); Settle(900); Invoke("page-tasks-button"); Find("page-tasks-panel"); Settle(500); Snap("page-tasks-panel");
             try { Invoke("page-tasks-close"); } catch (Exception) { }
         });
-        Step("trash-dialog", () => { Invoke("rail-workspace"); Invoke("menu-trash"); Find("trash-dialog"); Snap("trash-dialog"); });
+        Step("trash-dialog", () => { WsTab("ws-people"); Invoke("ws-trash-btn"); Find("trash-dialog"); Snap("trash-dialog"); });
         Step("name-dialog", () => { Invoke("page-more-blocks"); Invoke("menu-rename"); Find("prompt-input"); Snap("name-dialog"); });
         // page tools (PARITY batch 2): the comments panel, version history, share, the page menu, the icon picker, the lock dialog and the locked page
         Step("page-comments", () =>
@@ -335,22 +405,22 @@ public class LookShots
             Invoke("page-options"); Invoke("menu-lock-now"); Find("locked-page"); Settle(700); Snap("locked-page");
         });
         // people (PARITY batch 3): the workspace menu with Members and Join with invite link, the Members dialog (roles, pending invites, a link made) and the join dialog
-        Step("members", () => { Invoke("rail-workspace"); Invoke("menu-members"); Find("members-dialog"); Settle(900); Snap("members"); });
+        Step("members", () => { WsTab("ws-people"); Find("members-dialog"); Settle(900); Snap("members"); });
         Step("members-invite", () =>
         {
-            Invoke("rail-workspace"); Invoke("menu-members"); Find("members-dialog"); Settle(500);
+            WsTab("ws-people"); Find("members-dialog"); Settle(500);
             Find("members-invite-email")!.AsTextBox().Text = "casey@example.com"; Settle(300); Invoke("members-invite-submit"); Find("members-invite-url"); Settle(700); Snap("members-invite");
         });
         Step("join-invite", () =>
         {
-            Invoke("rail-workspace"); Invoke("menu-join-invite"); Find("join-dialog");
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-join-invite"); Find("join-dialog");
             Find("join-input")!.AsTextBox().Text = "https://app.example.com/invite/sample-invite"; Settle(300); Invoke("join-continue"); Find("join-info"); Settle(700); Snap("join-invite");
         });
         Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-more-filters"); Invoke("menu-more-assignedby"); Find("menu-assignedby"); Invoke("menu-assignedby-me"); Settle(600); Snap("assigned-by");
-            h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+            h.Press(ESCAPE); Settle(300); Invoke("ribbon-reset"); Settle(300);
         });
         Step("tasks", () => { Find("rail-tasks")!.Click(); Settle(900); Snap("tasks"); });
         Step("tasks-filters", () =>   // All tasks with a priority and an assignee filter on: the count, the conditions in words and the pressed ribbon buttons
@@ -358,20 +428,39 @@ public class LookShots
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-priority"); Find("menu-priority"); Snap("tasks-filter-menu"); Invoke("menu-priority-2"); Settle(500);
             Invoke("ribbon-assignee"); Invoke("menu-assignee-me"); h.Press(ESCAPE); Settle(800); Snap("tasks-filters");
-            Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("ribbon-reset"); Settle(300);
         });
         Step("assignee-filter", () =>   // the Tasks ribbon's Assignee filter with open-task counts (left13)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-assignee"); Find("menu-assignee-team-staff"); Settle(300); Snap("assignee-filter");
-            Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-reset"); Settle(300);
         });
         Step("workspace-general", () => { OpenSettings("ws-general", true); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
         Step("workspace-teams-colour", () => { OpenSettings("ws-teams", true); Find("team-color-staff"); Settle(500); Snap("workspace-teams-colour"); });
         Step("notifications", () => { Invoke("rail-bell"); Find("inbox-popover"); Find("inbox-item-n1"); Settle(700); Snap("notifications"); });
+        // Catch up (the sample has it on): the bell on its Catch up tab, a row hovered (its ×), the notebook menu's Follow ▸ view, the settings group
+        Step("catchup", () => { Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup"); Find("catchup-row-lists"); Settle(700); Snap("catchup"); });
+        Step("catchup-hover", () =>
+        {
+            Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup");
+            var row = Find("catchup-row-lists") ?? throw new InvalidOperationException("no row");
+            var rr = row.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(rr.X + rr.Width / 2, rr.Y + rr.Height / 2));
+            // CI's session doesn't always deliver the injected move as a hover: also give the × keyboard focus, which shows it the same way.
+            Find("catchup-read-lists")?.Focus(); Settle(600); Snap("catchup-hover");
+        });
+        Step("catchup-follow-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Invoke("menu-notebook-follow"); Find("menu-follow"); Settle(500); Snap("catchup-follow-menu"); });
+        Step("catchup-settings", () =>
+        {
+            OpenSettings("notifications");
+            var card = Find("settings-catchup-card", 8000) ?? throw new InvalidOperationException("no Catch up group");
+            var wr = w.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(wr.X + wr.Width * 3 / 4, wr.Y + wr.Height / 2));   // over the settings page (the card itself is below the fold)
+            for (var i = 0; i < 12; i++) { FlaUI.Core.Input.Mouse.Scroll(-3); Thread.Sleep(60); }
+            Settle(700); Snap("catchup-settings");
+        });
         Step("share-link", () => { Invoke("page-row-canvas"); Settle(700); Invoke("page-share"); Find("share-dialog"); Invoke("share-link-create"); Find("share-link-url"); Settle(700); Snap("share-link"); });
         Step("delete-account", () => { OpenSettings("password"); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
-        Step("calendar", () => { Find("rail-calendar")!.Click(); Settle(900); Snap("calendar"); });
+        Step("calendar", () => { Find("rail-tasks")!.Click(); Invoke("ribbon-my-tasks"); Invoke("tasks-show-calendar"); Settle(900); Snap("calendar"); Invoke("tasks-show-list"); });
         Step("settings", () => { OpenSettings(null); Snap("settings"); });
         Step("settings-password", () => { OpenSettings("password"); Snap("settings-password"); });
         Step("settings-notifications", () => { OpenSettings("notifications"); Snap("settings-notifications"); });
@@ -391,7 +480,7 @@ public class LookShots
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-saved-views"); Find("menu-saved-views"); Settle(400); Snap("saved-views-menu");
             Invoke("menu-view-view-urgent"); Find("tasks-view-name"); Settle(800); Snap("saved-views");
-            Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("ribbon-saved-views"); Find("menu-saved-views"); Invoke("menu-views-new"); Settle(300);
         });
         // left8: Send feedback (from the shortcut sheet's Help group, with a draft) and a page in the Trash opened read-only (restored again after the shot)
         Step("feedback-dialog", () =>
@@ -402,17 +491,49 @@ public class LookShots
         Step("trashed-page", () =>
         {
             Invoke("page-more-lists"); Invoke("menu-delete-page"); Invoke("confirm-ok"); Settle(700);
-            Invoke("rail-workspace"); Invoke("menu-trash"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-workspaces"); Invoke("ws-open-workspace"); Invoke("ws-trash-btn"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
             Invoke("trash-open-lists"); Find("trash-banner"); Settle(900); Snap("trashed-page");
             Invoke("trash-banner-restore"); Settle(700);
         });
         Step("bulk-bar", () =>
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
-            Invoke("tasks-select"); Find("bulk-bar"); Invoke("task-select-t-launch"); Invoke("task-select-t-welcome"); Settle(700); Snap("bulk-bar");
-            Invoke("bulk-date"); Find("bulk-date-menu"); Settle(400); Snap("bulk-date-menu");
+            Invoke("tasks-select"); Find("bulk-bar"); Invoke("task-row-t-launch"); Invoke("task-row-t-welcome"); Settle(700); Snap("bulk-bar");
+            Invoke("bulk-due"); Find("menu-pick-due"); Settle(400); Snap("bulk-date-menu");
             h.Press(ESCAPE); Settle(300);
             try { Invoke("bulk-done"); } catch (Exception) { }
         });
+        // tasks-inline-persist: a task row's chips open their menus in place; the ribbon's Select tasks mode (empty bar, then two picked); Settings › Opening
+        Step("task-row-due", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("task-due-t-launch"); Find("menu-pick-due"); Settle(500); Snap("task-row-due-menu");
+        });
+        Step("task-row-tags", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Find("task-priority-t-launch")!.Focus(); Settle(400);   // the keyboard on the row shows its empty chips (no tags yet: the faint tag chip)
+            Invoke("task-tags-t-launch"); Find("menu-pick-tags"); Settle(500); Snap("task-row-tags-menu");
+        });
+        Step("task-row-priority", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("task-priority-t-launch"); Find("menu-pick-priority"); Settle(500); Snap("task-row-priority-menu");
+        });
+        Step("task-row-rename", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Find("task-title-t-welcome")!.Click(); Find("task-rename-input"); Settle(500); Snap("task-row-rename");
+            h.Press(ESCAPE); Settle(300);
+        });
+        Step("tasks-select-mode", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("ribbon-select-tasks"); Find("bulk-bar"); Settle(600); Snap("tasks-select-empty");
+            Find("task-row-t-launch")!.Click(); Settle(300); Find("task-row-t-welcome")!.Click(); Settle(600); Snap("tasks-select-picked");
+            if (Exists("bulk-more")) { Invoke("bulk-more"); Find("bulk-more-menu"); Settle(400); Snap("tasks-select-more"); h.Press(ESCAPE); Settle(300); }   // task-model servers only (not the sample)
+            try { Invoke("bulk-done"); } catch (Exception) { }
+        });
+        Step("settings-opening", () => { OpenSettings("opening"); Snap("settings-opening"); });
     }
 }

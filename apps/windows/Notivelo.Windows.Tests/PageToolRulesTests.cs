@@ -17,6 +17,18 @@ public class PageToolRulesTests
     [Fact]
     public void Export_file_names_stop_at_80_characters() => Assert.Equal(80 + 3, PageToolRules.ExportFileName(new string('x', 200)).Length);
 
+    [Fact]
+    public void The_lock_screen_shows_tries_left_after_a_wrong_try_and_the_pause_until_it_ends()
+    {
+        var now = new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.Zero);
+        Assert.Null(PageToolRules.TriesLeftShown(new LockInfo(true, false, TriesLeft: 5), now));                  // no wrong try yet
+        Assert.Equal(3, PageToolRules.TriesLeftShown(new LockInfo(true, false, Failures: 2, TriesLeft: 3), now));
+        var paused = new LockInfo(true, false, Failures: 5, BlockedUntil: "2026-12-11T10:15:00Z", TriesLeft: 0);
+        Assert.Equal(now.AddMinutes(15), PageToolRules.PausedUntil(paused, now));
+        Assert.Null(PageToolRules.TriesLeftShown(paused, now));                                                    // the pause line instead
+        Assert.Null(PageToolRules.PausedUntil(paused, now.AddMinutes(16)));                                        // over: unlocking again
+    }
+
     [Theory]
     [InlineData("sam@example.com", true)]
     [InlineData(" sam@example.com ", true)]

@@ -24,8 +24,51 @@ internal sealed partial class CoreNotesSource
     public PageToolResult<IReadOnlyList<string>> PasteBoxes(string pageId, string clipJson, double? x, double? y) =>
         BoxCall<IReadOnlyList<string>>(pageId, l => l.PasteBoxes(clipJson, x, y, new Dictionary<string, string>()));
 
+    public PageToolResult<IReadOnlyList<string>> PasteBoxes(string pageId, string clipJson, double? x, double? y, IReadOnlyDictionary<string, string> taskMap) =>
+        BoxCall<IReadOnlyList<string>>(pageId, l => l.PasteBoxes(clipJson, x, y, new Dictionary<string, string>(taskMap)));
+
     public PageToolResult<IReadOnlyList<string>> DuplicateBoxes(string pageId, IReadOnlyList<string> boxIds) =>
         BoxCall<IReadOnlyList<string>>(pageId, l => l.DuplicateBoxes(boxIds.ToArray()));
+
+    // Copies of boxes get their own tasks and a deleted box's tasks go to the Trash, as on the web (Mac audit #3, #4).
+    public async Task<IReadOnlyDictionary<string, string>> CloneClipTasks(string pageId, string clipJson)
+    {
+        var ids = N.NvCore.BoxClipTaskIds(clipJson);
+        if (ids.Length == 0) return new Dictionary<string, string>();
+        try
+        {
+            var map = await _session.CallAsync(c => c.CloneTasksForPage(pageId, ids));
+            if (map.Count > 0) _ = SyncNow(false);
+            return map;
+        }
+        catch (Exception) { return new Dictionary<string, string>(); }
+    }
+
+    public async void TrashBoxTasks(IReadOnlyList<string> taskIds)
+    {
+        if (taskIds.Count == 0) return;
+        var parent = _tasks.ToDictionary(t => t.Id, t => t.ParentId);
+        var roots = taskIds.Where(id =>
+        {
+            for (var p = parent.GetValueOrDefault(id); p is not null; p = parent.GetValueOrDefault(p)) if (taskIds.Contains(p)) return false;
+            return true;
+        }).ToArray();
+        try
+        {
+            await _session.CallAsync(c => { foreach (var id in roots) { try { c.DeleteTask(id); } catch (Exception) { } } return 0; });
+            if (_disposed) return;
+            _tasks = _tasks.Where(t => !taskIds.Contains(t.Id)).ToArray(); _tasksVersion++;
+            Raise();
+        }
+        catch (Exception) { }
+    }
+
+    public async void RestoreBoxTasks(IReadOnlyList<string> taskIds)
+    {
+        if (taskIds.Count == 0) return;
+        try { await _session.CallAsync(c => c.RestoreTasksKeepLines(taskIds.ToArray())); _ = SyncNow(false); }
+        catch (Exception) { }
+    }
 
     public PageToolResult<bool> DeleteBoxesWithContent(string pageId, IReadOnlyList<string> boxIds) =>
         BoxCall(pageId, l => { foreach (var id in boxIds) l.DeleteBoxWithContent(id); return true; });

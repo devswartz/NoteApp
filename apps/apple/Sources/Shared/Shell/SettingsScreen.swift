@@ -4,7 +4,8 @@ import SwiftUI
 /// Settings (src/pages/Settings.tsx, LOOK.md 3.2, `settings.png`): a section list (a side list on wide screens, a grouped
 /// list then a section on phones) and the open section's cards. Built here: Profile (name, avatar colour; Sign out),
 /// Appearance (theme and accent colour, per device), Notifications, Security (locked pages), Connected apps,
-/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`). The workspace sections are not built.
+/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`), and Admin stats for the server's admins
+/// (`SettingsAdminStats.swift`). The workspace sections are not built.
 struct SettingsSection: Identifiable {
     let id: String
     let title: String
@@ -14,7 +15,9 @@ struct SettingsSection: Identifiable {
 
     static let all: [SettingsSection] = [
         SettingsSection(id: "profile", title: "Profile", description: "How you appear to your team, and how you sign in.", icon: "user", group: "Account"),
+        SettingsSection(id: "workspaces", title: "Workspaces", description: "Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.", icon: "building-complex", group: "Account"),
         SettingsSection(id: "appearance", title: "Appearance", description: "How the app looks on this device.", icon: "palette", group: "Account"),
+        SettingsSection(id: "opening", title: L10n.openingTitle, description: L10n.openingDescription, icon: "book-open", group: "Account"),
         SettingsSection(id: "security", title: "Security", description: "Locked notes, and locking the app on this device.", icon: "lock", group: "Account"),
         SettingsSection(id: "notifications", title: "Notifications", description: "How and when you hear about due tasks.", icon: "bell", group: "Account"),
         SettingsSection(id: "connected", title: "Connected apps", description: "AI assistants and other apps you’ve allowed to use your notes.", icon: "plug", group: "Account"),
@@ -24,6 +27,7 @@ struct SettingsSection: Identifiable {
         SettingsSection(id: "tags", title: "Tags", description: "Labels for tasks, shared across the workspace.", icon: "tag", group: "Workspace"),
         SettingsSection(id: "activity", title: "Activity", description: "Who changed what in this workspace, newest first.", icon: "activity", group: "Workspace"),
         SettingsSection(id: "shortcuts", title: "Keyboard shortcuts", description: "For a keyboard, and the Mac’s menus.", icon: "keyboard", group: "App"),
+        SettingsSection(id: "admin", title: "Admin stats", description: "How this server is doing. Only the server’s admins see this.", icon: "layout-dashboard", group: "App"),
         SettingsSection(id: "about", title: "About", description: "", icon: "info", group: "App"),
     ]
 }
@@ -32,15 +36,21 @@ struct SettingsScreen: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @Environment(\.phoneLayout) private var phone
+    @State private var serverAdmin = false
     let theme = Theme.shared
 
-    private var workspaceScope: Bool { shell.settingsWorkspace }
-    private var groups: [String] { workspaceScope ? ["Workspace"] : ["Account", "App"] }
-    private var sections: [SettingsSection] { SettingsSection.all.filter { groups.contains($0.group) } }
-    private var pageTitle: String { workspaceScope ? "\(session.shownWorkspace?.name ?? "Workspace") settings" : "Settings" }
+    /// The workspace sections moved into Settings > Workspaces (unified workspaces): only the person's and the app's are listed.
+    private var workspaceScope: Bool { false }
+    private var groups: [String] { ["Account", "App"] }
+    private var sections: [SettingsSection] {
+        SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) }
+    }
+    private var pageTitle: String { "Settings" }
 
     private var current: SettingsSection? {
-        let id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        var id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        // Old workspace section ids (links, look states) open Settings > Workspaces.
+        if let old = id, ["workspace", "members", "teams", "tags", "activity"].contains(old) { id = "workspaces" }
         return sections.first { $0.id == id }
     }
 
@@ -89,6 +99,14 @@ struct SettingsScreen: View {
             }
         }
         .noEdgeEffect()
+        .onAppear(perform: checkServerAdmin)
+    }
+
+    /// Admin stats shows only when the server says this user runs it; any error hides it.
+    private func checkServerAdmin() {
+        session.call({ try $0.isServerAdmin() }) { result in
+            if case let .success(yes) = result { serverAdmin = yes } else { serverAdmin = false }
+        }
     }
 
     // MARK: List
@@ -126,6 +144,7 @@ struct SettingsScreen: View {
 
     private func content(_ section: SettingsSection, _ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if section.id != "workspaces" || shell.wsDetail == nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text(section.title).font(.web(phone ? 24 : 20, 700)).tracking(-0.4).foregroundStyle(p.text.color)
                 if !section.description.isEmpty {
@@ -133,9 +152,12 @@ struct SettingsScreen: View {
                 }
             }
             .padding(.bottom, 24).padding(.top, phone ? 4 : 0)
+            }
             switch section.id {
+            case "workspaces": WorkspacesSettings()
             case "profile": ProfileSettings()
             case "appearance": AppearanceSettings()
+            case "opening": OpeningSettings()
             case "notifications": NotificationSettingsSection()
             case "security": SecuritySettings()
             case "connected": ConnectedAppsSection()
@@ -145,6 +167,7 @@ struct SettingsScreen: View {
             case "teams": TeamsSettings()
             case "tags": TagsSettings()
             case "activity": ActivitySettings()
+            case "admin": AdminStatsSettings()
             default: AboutSettings()
             }
         }
@@ -205,6 +228,7 @@ struct SettingsRow<Control: View>: View {
 
 struct AppearanceSettings: View {
     @Environment(\.phoneLayout) private var phone
+    @AppStorage(PagesPanel.settingKey) private var pagesPanel = true
     let theme = Theme.shared
 
     var body: some View {
@@ -234,6 +258,12 @@ struct AppearanceSettings: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
                 }
                 if !phone {
+                    // Phones always list pages under their section (AppearanceSettings.tsx).
+                    SettingsRow(title: L10n.appearancePagesPanel, detail: L10n.appearancePagesPanelDetail) {
+                        Toggle(L10n.appearancePagesPanel, isOn: $pagesPanel).labelsHidden()
+                    }
+                }
+                if !phone {
                     SettingsRow(title: "Full width pages", detail: "Let a page use the whole window width. Off keeps boxes at their own width. Saved on this device only.") {
                         Toggle("Full width pages", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 })).labelsHidden()
                     }
@@ -257,6 +287,45 @@ struct AppearanceSettings: View {
                             .accessibilityLabel(a.label)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Settings → Opening: "When opening a notebook" (per device, `NavMemory.swift`).
+struct OpeningSettings: View {
+    @State private var choice = NotebookOpening.current
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        SettingsCard(title: L10n.openingNotebookTitle, detail: L10n.openingSavedOnDevice) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(NotebookOpening.allCases, id: \.self) { option in
+                    let on = choice == option
+                    Button {
+                        choice = option
+                        NotebookOpening.current = option
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            ZStack {
+                                Circle().stroke((on ? p.accent : p.borderStrong).color, lineWidth: 1.5).frame(width: 16, height: 16)
+                                if on { Circle().fill(p.accent.color).frame(width: 8, height: 8) }
+                            }
+                            .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label + (option == .last ? " " + L10n.openingDefault : "")).font(.web(14, 500)).foregroundStyle(p.text.color)
+                                Text(option.detail).font(.web(13)).foregroundStyle(p.textMuted.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 8).padding(.horizontal, 8)
+                        .background(on ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }
@@ -304,31 +373,35 @@ struct SecuritySettings: View {
                         button("Lock pages now", p) { session.lockNow() }
                     }
                 }
-                #if os(iOS)
                 if DeviceUnlock.available, has { faceRow(p) }
-                #endif
             }
         }
-        #if os(iOS)
         SettingsCard(title: "This device") {
-            SettingsRow(title: "Lock with \(lockMethod)",
-                        detail: AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
-                            : "Asks to unlock when the app opens or has been in the background for more than a minute.") {
+            SettingsRow(title: "Lock with \(lockMethod)", detail: lockDetail) {
                 Toggle("Lock with \(lockMethod)", isOn: Binding(get: { appLock.enabled }, set: { setAppLock($0) }))
                     .labelsHidden().tint(p.accentSolid.color)
                     .disabled(AppLock.method == nil || lockBusy)
             }
             if let lockError { Text(lockError).font(.web(12.5)).foregroundStyle(p.danger.color).padding(.top, 8) }
         }
-        #endif
     }
 
-    #if os(iOS)
     @State private var appLock = AppLock.shared
     @State private var lockBusy = false
     @State private var lockError: String?
-    @State private var faceOn = false
+    #if os(macOS)
+    private var lockMethod: String { AppLock.method ?? "Touch ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Touch ID or a password on this Mac to use this."
+            : "Asks to unlock when the app opens, when the Mac sleeps or locks, and when the app has been hidden for more than a minute."
+    }
+    #else
     private var lockMethod: String { AppLock.method ?? "Face ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
+            : "Asks to unlock when the app opens or has been in the background for more than a minute."
+    }
+    #endif
 
     private func setAppLock(_ on: Bool) {
         lockBusy = true
@@ -339,14 +412,17 @@ struct SecuritySettings: View {
         }
     }
 
+    @State private var faceOn = false
+
     /// "Use Face ID for locked notes": on after the password unlock has made a device secret, off removes it here and on the server.
     private func faceRow(_ p: Palette) -> some View {
         let account = session.serverURL
         let on = faceOn || DeviceUnlock.has(account: account)
-        return SettingsRow(title: "Use Face ID for locked notes",
+        let title = "Use \(DeviceUnlock.name) for locked notes"
+        return SettingsRow(title: title,
                            detail: on || session.locksOpen ? "Open locked pages on this device without typing the password. Ends after 30 days, on sign-out, and when either password changes."
                                : "Unlock your locked notes with the password first.") {
-            Toggle("Use Face ID for locked notes", isOn: Binding(get: { on }, set: { want in
+            Toggle(title, isOn: Binding(get: { on }, set: { want in
                 if want {
                     session.registerDevice()
                     faceOn = true
@@ -362,7 +438,6 @@ struct SecuritySettings: View {
             .disabled(!on && !session.locksOpen)
         }
     }
-    #endif
 
     private func button(_ title: String, _ p: Palette, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -398,6 +473,14 @@ struct AboutSettings: View {
 
     var body: some View {
         let p = theme.chrome
+        VStack(alignment: .leading, spacing: 0) {
+            about(p)
+            // The web's second About card (Settings.tsx): the open-source licences, as App Review expects.
+            ThirdPartyNoticesCard()
+        }
+    }
+
+    private func about(_ p: Palette) -> some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -459,12 +542,16 @@ struct AboutSettings: View {
     }
 }
 
-/// The Settings ribbon (`ribbon-settings.png`): Back to notes.
+/// The Settings ribbon (`ribbon-settings.png`): Navigate · Back to notes, which goes to Notes as the web's does (the last
+/// notes place, `showNotes`).
 struct SettingsRibbon: View {
     let m: RibbonMetrics
     @Environment(Shell.self) private var shell
+    @Environment(SessionModel.self) private var session
 
     var body: some View {
-        RibbonButton(icon: "arrow-left", m: m) { shell.route = shell.routeBeforeSettings }
+        RibbonGroup(label: "Navigate", m: m) {
+            RibbonButton(icon: "arrow-left", m: m, help: "Back to notes", text: "Back to notes") { shell.showNotes(session) }
+        }
     }
 }

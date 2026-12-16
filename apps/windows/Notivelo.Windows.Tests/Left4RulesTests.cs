@@ -315,4 +315,32 @@ public class Left4RulesTests
         Assert.False(BulkRules.AllDone(new[] { t, t with { Done = false } }));
         Assert.False(BulkRules.AllDone(Array.Empty<TaskItem>()));
     }
+    [Fact]
+    public void Sticky_select_mode_survives_actions_and_ends_on_clear()
+    {
+        var sel = new TaskSelection();
+        sel.BeginSticky();
+        Assert.True(sel.Active && sel.Sticky && sel.Count == 0);
+        sel.Toggle("a"); sel.ExtendTo("c", new[] { "a", "b", "c", "d" });
+        Assert.Equal(3, sel.Count);
+        sel.AfterAction();                       // the picks go, the mode stays
+        Assert.True(sel.Active && sel.Sticky && sel.Count == 0);
+        sel.Clear();                             // Done / Esc
+        Assert.False(sel.Active || sel.Sticky);
+
+        var oneShot = new TaskSelection();       // a Ctrl click: selecting ends after an action
+        oneShot.Toggle("a");
+        oneShot.AfterAction();
+        Assert.False(oneShot.Active);
+    }
+
+    [Fact]
+    public void Bulk_count_and_tag_changes()
+    {
+        Assert.Equal("1 task", BulkRules.Count(1));
+        Assert.Equal("3 tasks", BulkRules.Count(3));
+        Assert.Equal(new[] { "x" }, BulkRules.CommonTags(new[] { new[] { "x", "y" }, new[] { "z", "x" } }));
+        Assert.Empty(BulkRules.CommonTags(Array.Empty<IReadOnlyList<string>>()));
+        Assert.Equal(new[] { "a", "c", "d" }, BulkRules.ChangeTags(new[] { "a", "b", "c" }, new[] { "d", "a" }, new[] { "b" }));
+    }
 }

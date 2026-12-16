@@ -11,10 +11,23 @@ internal sealed class ContentMapper
 
     public ContentMapper(Func<string, TaskItem?> task, Func<string, string> pageTitle) { _task = task; _pageTitle = pageTitle; }
 
+    /// <summary>Hears each node kind shown as plain text because this app doesn't draw it (the app logs them).</summary>
+    public static Action<string>? Unknown;
+
     public List<BoxBlock> Blocks(IEnumerable<N.ContentNode> nodes)
     {
         var list = new List<BoxBlock>();
-        foreach (var n in nodes) Walk(n, list, 0, false);
+        foreach (var n in nodes)
+        {
+            // one node that fails to map is shown as its plain text: the rest of the box (and the page) still shows
+            try { Walk(n, list, 0, false); }
+            catch (Exception e)
+            {
+                Unknown?.Invoke(n.Kind + ": " + e.Message);
+                var text = PlainText(n);
+                if (text.Length > 0) list.Add(new BoxBlock(BlockKind.Paragraph, text));
+            }
+        }
         if (list.Count == 0) list.Add(new BoxBlock(BlockKind.Paragraph, ""));
         return list;
     }
@@ -72,8 +85,15 @@ internal sealed class ContentMapper
                 var spans = Spans(new[] { node });
                 o.Add(new BoxBlock(BlockKind.Paragraph, string.Concat(spans.Select(s => s.Text)), Spans: spans));
                 break;
-            default: // details, details content, table, cells, unknown: their children in order
+            case N.NodeKind.Details or N.NodeKind.DetailsContent or N.NodeKind.Table or N.NodeKind.TableCell or N.NodeKind.TableHeader:
                 foreach (var c in node.Children) Walk(c, o, depth, quote);
+                break;
+            default: // a node this app doesn't know: its text, never nothing (and never the whole page)
+                Unknown?.Invoke(node.Kind.ToString());
+                if (node.Children.Any(c => c.Kind is not (N.NodeKind.Text or N.NodeKind.HardBreak or N.NodeKind.Mention or N.NodeKind.PageLink)))
+                    foreach (var c in node.Children) Walk(c, o, depth, quote);   // blocks inside: each shown as it is
+                else if (PlainText(node) is { Length: > 0 } text)
+                    o.Add(new BoxBlock(quote ? BlockKind.Quote : BlockKind.Paragraph, text, Indent: depth));
                 break;
         }
     }

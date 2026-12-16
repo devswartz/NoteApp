@@ -13,6 +13,18 @@ protocol PickBox: AnyObject {
     var pickPeers: [PickBox] { get }
     /// Run `work` on the session and draw the box again; `edits`: the work changes the text (the page gets an undo step).
     @discardableResult func pickRun(edits: Bool, _ work: (EditorSession) -> Bool) -> Bool
+    /// The blocks of the picked lines taken out of this box (`EditorSession.takePicks`); one undo step. Nil: nothing picked.
+    func takePicks() -> BlockSlice?
+    /// Undo this box's newest change: a block taken for a drop that was then refused.
+    func undoEdit()
+}
+
+/// Blocks taken out of the boxes that held picks, for one drop.
+struct TakenPicks {
+    /// The boxes the blocks came from, in the order they were taken (reading order).
+    let boxes: [PickBox]
+    /// All their blocks as one slice (`mergeBlockSlices`).
+    let slice: BlockSlice
 }
 
 enum PagePicks {
@@ -20,6 +32,40 @@ enum PagePicks {
 
     /// Is anything on the page picked?
     static func active(_ box: PickBox) -> Bool { box.pickPeers.contains { hasPicks($0) } }
+
+    /// Does any box of the page other than `target` hold picks?
+    static func picked(_ box: PickBox, besides target: PickBox) -> Bool {
+        box.pickPeers.contains { $0 !== target && hasPicks($0) }
+    }
+
+    /// Take the picked blocks out of every box except `target` (one undo step in each) and join them for one drop. Nil: nothing
+    /// was taken; a failed join puts everything back.
+    static func takeAll(_ box: PickBox, except target: PickBox) -> TakenPicks? {
+        var boxes: [PickBox] = []
+        var slices: [BlockSlice] = []
+        for b in box.pickPeers where b !== target && hasPicks(b) {
+            if let s = b.takePicks() {
+                boxes.append(b)
+                slices.append(s)
+            }
+        }
+        guard let first = slices.first else { return nil }
+        if slices.count == 1 { return TakenPicks(boxes: boxes, slice: first) }
+        do {
+            return TakenPicks(boxes: boxes, slice: try mergeBlockSlices(slices: slices))
+        } catch {
+            for b in boxes.reversed() { b.undoEdit() }
+            return nil
+        }
+    }
+
+    /// After a block or picks went from boxes into `target`: make the take(s) and the insert one undo step of the page
+    /// (`LivePage.linkUndoSteps`, sessions in the order of the edits). Call only after the insert worked.
+    static func linkMove(_ host: PageEditHost?, from sources: [PickBox], into target: PickBox) {
+        let sessions = (sources + [target]).compactMap { $0.pickSession }
+        guard sessions.count >= 2 else { return }
+        host?.boxCall({ page in _ = page.linkUndoSteps(sessions: sessions) }, { _ in PageHistory.shared.refresh() })
+    }
 
     /// The boxes the operations act on: those with picks, and this one (its own selection counts as a pick once anything is picked).
     private static func participants(_ box: PickBox) -> [PickBox] {

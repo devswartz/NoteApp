@@ -1,34 +1,78 @@
 import NotiveloCore
 import SwiftUI
+import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
 #endif
 
-/// Drag in the sidebar tree (the Mac): a page onto another page goes just before it (also in another section), a page onto a
-/// section goes to its end, a section onto a section nests inside it, a section onto the notebook name moves it to that notebook's
-/// top level. Core: `movePage`, `moveSection`. The payload is "page:<id>" or "section:<id>". The iPad and iPhone keep the
+/// Drag in the sidebar tree (the Mac): a page onto the top or bottom half of another page goes before or after it (also in
+/// another section), a page onto a section goes to its end, a section onto a section's top or bottom quarter goes before or
+/// after it and onto its middle nests inside it, a section onto the notebook name moves it to that notebook's top level, and a
+/// page onto FAVOURITES (or a favourite) pins it there. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone also keep the
 /// "Move to…" dialog (a touch drag would take the long press that opens a row's menu).
 enum DropTarget: Equatable {
     case page(String)
     case section(String)
     case notebook(String)
+    /// The FAVOURITES heading: a page dropped there is pinned (kept on this device).
+    case favourites
+    /// A favourite row: pins the page and puts it before / after this one.
+    case favourite(String)
+}
+
+/// Where on a row a drop lands (treeDnd.ts `where`).
+enum DropPlace: Equatable {
+    case before, inside, after
 }
 
 extension Shell {
-    func dropped(_ items: [String], on target: DropTarget, _ session: SessionModel) -> Bool {
-        guard let item = items.first, session.canEditTree, !session.preview, let tree = session.tree else { return false }
+    func dropped(_ items: [String], on target: DropTarget, place: DropPlace = .inside, _ session: SessionModel) -> Bool {
+        guard let item = items.first else { return false }
         let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return false }
         let kind = parts[0], id = parts[1]
+        if kind == "pages" {
+            return droppedPages(id.split(separator: ",").map(String.init), on: target, place: place, session)
+        }
+        // Favourites live on this device: viewers may pin and reorder them too.
+        if kind == "page" {
+            switch target {
+            case .favourites:
+                if !isFavourite(id, session) { toggleFavourite(id, session) }
+                return true
+            case let .favourite(over):
+                if !isFavourite(id, session) { toggleFavourite(id, session) }
+                if over != id { moveFavourite(id, next: over, after: place == .after, session) }
+                return true
+            default:
+                break
+            }
+        }
+        guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
         switch (kind, target) {
         case let ("page", .page(over)):
             guard id != over, let dest = tree.pages.first(where: { $0.id == over }) else { return false }
             let siblings = tree.pages.filter { $0.sectionId == dest.sectionId && $0.id != id }.sorted { $0.position < $1.position }
-            let at = UInt32(siblings.firstIndex { $0.id == over } ?? siblings.count)
-            treeMove(session, "Page moved", expand: dest.sectionId) { _ = try $0.movePage(pageId: id, sectionId: dest.sectionId, index: at) }
+            let i = siblings.firstIndex { $0.id == over } ?? siblings.count
+            let at = UInt32(place == .after ? min(i + 1, siblings.count) : i)
+            treeMove(session, "Page moved", expand: dest.sectionId) { try $0.queueMovePage(pageId: id, sectionId: dest.sectionId, index: at) }
         case let ("page", .section(section)):
             guard tree.pages.first(where: { $0.id == id })?.sectionId != section else { return false }
-            treeMove(session, "Page moved", expand: section) { _ = try $0.movePage(pageId: id, sectionId: section, index: nil) }
+            treeMove(session, "Page moved", expand: section) { try $0.queueMovePage(pageId: id, sectionId: section, index: nil) }
+        case let ("section", .section(over)) where place != .inside:
+            // Before or after a section: a sibling of it, in its parent (treeDnd.ts).
+            guard id != over, let dest = tree.sections.first(where: { $0.id == over }) else { return false }
+            if let parent = dest.parentId, !SectionRules.canNest(id, under: parent, tree) {
+                say("A section can’t go there.")
+                return false
+            }
+            let siblings = tree.sections.filter { $0.notebookId == dest.notebookId && $0.parentId == dest.parentId && $0.id != id }
+                .sorted { ($0.position, $0.name) < ($1.position, $1.name) }
+            let i = siblings.firstIndex { $0.id == over } ?? siblings.count
+            let at = UInt32(place == .after ? min(i + 1, siblings.count) : i)
+            treeMove(session, "Section moved", expand: nil) {
+                try $0.queueMoveSection(sectionId: id, notebookId: dest.notebookId, parentId: dest.parentId, index: at)
+            }
         case let ("section", .section(parent)):
             guard id != parent, SectionRules.canNest(id, under: parent, tree),
                   let dest = tree.sections.first(where: { $0.id == parent }) else {
@@ -36,10 +80,10 @@ extension Shell {
                 return false
             }
             treeMove(session, "Section moved", expand: parent) {
-                _ = try $0.moveSection(sectionId: id, notebookId: dest.notebookId, parentId: parent, index: nil)
+                try $0.queueMoveSection(sectionId: id, notebookId: dest.notebookId, parentId: parent, index: nil)
             }
         case let ("section", .notebook(notebook)):
-            treeMove(session, "Section moved", expand: nil) { _ = try $0.moveSection(sectionId: id, notebookId: notebook, parentId: nil, index: nil) }
+            treeMove(session, "Section moved", expand: nil) { try $0.queueMoveSection(sectionId: id, notebookId: notebook, parentId: nil, index: nil) }
         default:
             return false
         }
@@ -59,25 +103,61 @@ extension Shell {
     }
 }
 
+/// How a row splits a drop (treeDnd.ts): a section row has before / inside / after (top quarter, middle, bottom quarter), a
+/// page row before / after (top and bottom half). Other targets take the whole drop as "inside".
+enum DropZones {
+    case whole, sectionRow, pageRow
+
+    func place(_ y: CGFloat, height: CGFloat) -> DropPlace {
+        guard height > 0 else { return .inside }
+        switch self {
+        case .whole: return .inside
+        case .pageRow: return y < height / 2 ? .before : .after
+        case .sectionRow: return y < height * 0.25 ? .before : (y > height * 0.75 ? .after : .inside)
+        }
+    }
+}
+
 /// Makes a sidebar row draggable (Mac) and a place to drop (`drag` nil: a drop target only).
 struct TreeDnD: ViewModifier {
     let drag: String?
     let target: DropTarget?
+    var zones: DropZones = .whole
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @State private var place: DropPlace?
+    @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
         #if os(macOS)
         Group {
             if let drag {
-                content.draggable(drag)
+                if drag.hasPrefix("pages:") {
+                    content.draggable(drag) { PageDragBadge(count: shell.draggedCount(drag)) }
+                } else {
+                    content.draggable(drag)
+                }
             } else {
                 content
             }
         }
-        .dropDestination(for: String.self) { items, _ in
-            guard let target else { return false }
-            return shell.dropped(items, on: target, session)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .onDrop(of: [.utf8PlainText, .plainText], delegate: TreeDropDelegate(target: target, zones: zones, height: height, place: $place) { item, at in
+            guard let target else { return }
+            _ = shell.dropped([item], on: target, place: at, session)
+        })
+        // Where a drop would land (the iPad's `dropRing` follows its own touch drag): a ring for "inside", a line for before/after.
+        .overlay(alignment: place == .after ? .bottom : .top) {
+            let accent = Theme.shared.chrome.accent.color
+            switch place {
+            case .inside?:
+                RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            case .before?, .after?:
+                Rectangle().fill(accent).frame(height: 2).allowsHitTesting(false)
+            case nil:
+                EmptyView()
+            }
         }
         #else
         content
@@ -85,13 +165,61 @@ struct TreeDnD: ViewModifier {
     }
 }
 
+#if os(macOS)
+private struct TreeDropDelegate: DropDelegate {
+    let target: DropTarget?
+    let zones: DropZones
+    let height: CGFloat
+    @Binding var place: DropPlace?
+    let perform: (String, DropPlace) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { target != nil && info.hasItemsConforming(to: [.utf8PlainText, .plainText]) }
+    func dropEntered(info: DropInfo) { place = zones.place(info.location.y, height: height) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        place = zones.place(info.location.y, height: height)
+        return DropProposal(operation: .move)
+    }
+    func dropExited(info: DropInfo) { place = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let at = zones.place(info.location.y, height: height)
+        place = nil
+        guard let provider = info.itemProviders(for: [.utf8PlainText, .plainText]).first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let s = (obj as? NSString).map({ String($0) }) else { return }
+            DispatchQueue.main.async { perform(s, at) }
+        }
+        return true
+    }
+}
+#endif
+
 extension View {
-    func treeDnD(drag: String?, target: DropTarget?) -> some View { modifier(TreeDnD(drag: drag, target: target)) }
+    func treeDnD(drag: String?, target: DropTarget?, zones: DropZones = .whole) -> some View {
+        modifier(TreeDnD(drag: drag, target: target, zones: zones))
+    }
+
+    /// A tree row that takes keyboard focus on the Mac (Up/Down, Return … in `NotesPanel`); nil: not part of the keyboard tree.
+    @ViewBuilder func treeRowFocus(_ focus: FocusState<String?>.Binding?, _ key: String, label: String) -> some View {
+        #if os(macOS)
+        if let focus {
+            self.focusable()
+                .focusEffectDisabled()
+                .focused(focus, equals: key)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
 }
 
 /// The tree drag on the iPad (the Mac has `draggable`): press and hold, then move to drag a row; press, hold and let go opens
 /// the row's menu (as the long press did before). Targets come from the rows' frames (`Shell.frames`), the drops are the
-/// Mac's (`Shell.dropped`). The iPhone keeps "Move to…" (the web's phone has no drag).
+/// Mac's (`Shell.dropped`). The iPhone drags the same way, and keeps "Move to…".
 struct TreeDragState: Equatable {
     var payload: String
     var label: String
@@ -99,22 +227,23 @@ struct TreeDragState: Equatable {
     var over: DropTarget?
 }
 
-/// Long press on a tree row: the row's menu, and on the iPad also the drag (`drag`: "page:<id>" or "section:<id>").
+/// Long press on a tree row: the row's menu, and on the iPad and iPhone also the drag (`drag`: "page:<id>" or "section:<id>").
 struct TreeRowPress: ViewModifier {
     let drag: String?
     let label: String
     let menu: () -> Void
-    @Environment(\.phoneLayout) private var phone
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if phone || drag == nil {
+        if drag == nil {
             content.onLongPressGesture(minimumDuration: 0.5) { menu() }
         } else if let drag {
             content.modifier(TouchTreeDrag(drag: drag, label: label, menu: menu))
         }
         #else
-        content.onLongPressGesture(minimumDuration: 0.5) { menu() }
+        // The Mac: the row's menu is a right-click (`onSecondaryClick`); a long press here held the mouse while `draggable`
+        // waited for it, so a drag was hard to start.
+        content
         #endif
     }
 }
@@ -155,12 +284,13 @@ struct TouchTreeDrag: ViewModifier {
 
     /// The row under the finger that takes this drag.
     private func target(at p: CGPoint) -> DropTarget? {
-        let isPage = drag.hasPrefix("page:")
+        let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
+        let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
         for (id, f) in shell.frames where f.contains(p) {
             if id.hasPrefix("section:") { return .section(String(id.dropFirst("section:".count))) }
             if id.hasPrefix("page:"), isPage {
                 let over = String(id.dropFirst("page:".count))
-                if "page:" + over != drag { return .page(over) }
+                if !dragged.contains(over) { return .page(over) }
             }
             if id == "notebook-picker", !isPage, let nb = currentNotebook(session.shownTree, shell) { return .notebook(nb.id) }
         }
@@ -169,7 +299,7 @@ struct TouchTreeDrag: ViewModifier {
 }
 #endif
 
-/// The row being dragged, under the finger.
+/// The row being dragged, under the finger (iPad and iPhone).
 struct TreeDragPreview: View {
     @Environment(Shell.self) private var shell
     let theme = Theme.shared
@@ -177,6 +307,12 @@ struct TreeDragPreview: View {
     var body: some View {
         if let d = shell.treeDrag {
             let p = theme.chrome
+            if d.payload.hasPrefix("pages:") {
+                PageDragBadge(count: shell.draggedCount(d.payload))
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    .position(x: d.point.x + 70, y: d.point.y - 24)
+                    .allowsHitTesting(false)
+            } else {
             HStack(spacing: 6) {
                 Icon(d.payload.hasPrefix("page:") ? "file-text" : "folder", 14, p.text2.color)
                 Text(d.label).font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
@@ -187,6 +323,7 @@ struct TreeDragPreview: View {
             .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
             .position(x: d.point.x + 70, y: d.point.y - 24)
             .allowsHitTesting(false)
+            }
         }
     }
 }

@@ -10,12 +10,24 @@ name: Rust
 #             ones: copy them into src/ink/generated/ and commit.
 #   apple     builds the core for iOS and macOS as the NotiveloCore Swift package (an XCFramework plus
 #             the uniffi Swift bindings; crates/nv-core/build-xcframework.sh), runs its Swift tests
-#             against the page corpus, and uploads it as the `NotiveloCore` artifact. macOS minutes
+#             against the page corpus, and uploads it as the `NotiveloCore` artifact; on a push it also
+#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). macOS minutes
 #             are dear, so on pull requests it runs only for the rewrite (branches rewrite/*).
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
-# Pull requests, and any push (a branch before it has a PR, main after a merge) that touches the Rust core or its build.
+# Pull requests and pushes that touch the Rust core or its build (hosted-minute budget: a web- or app-only PR skips it).
 on:
   pull_request:
+    paths:
+      - 'crates/**'
+      - 'tests/editor/**'
+      - 'tests/corpus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/ink/generated/**'
+      - 'scripts/build-ink-wasm.sh'
+      - 'scripts/ci/apple-core*'
+      - '.github/workflows/rust.yml'
+      - '.github/workflows/apple-core.yml'
   push:
     paths:
       - 'crates/**'
@@ -25,7 +37,9 @@ on:
       - 'Cargo.lock'
       - 'src/ink/generated/**'
       - 'scripts/build-ink-wasm.sh'
+      - 'scripts/ci/apple-core*'
       - '.github/workflows/rust.yml'
+      - '.github/workflows/apple-core.yml'
   workflow_dispatch:
 
 permissions:
@@ -46,7 +60,7 @@ env:
 jobs:
   rust:
     name: rust
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +77,7 @@ jobs:
     name: ink wasm
     # The rewrite doesn't touch the ink engine: skip it on rewrite feature branches (it still runs on PRs, main and rewrite/native).
     if: github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -104,33 +118,19 @@ jobs:
           path: src/ink/generated/
           retention-days: 7
 
+  # The NotiveloCore Swift package: built (once per key) and published by the reusable apple-core.yml, which also runs its Swift
+  # tests on the page corpus and uploads it as the `NotiveloCore` artifact. On a push it publishes the prebuilt core that the
+  # Apple app builds and Xcode Cloud download (docs/ci/apple-core-prebuilt.md); on a pull request it only builds and tests.
   apple:
     name: apple core
-    # Rewrite feature branches skip it: the Apple native workflow builds the same package on every apple push.
-    # It runs on rewrite/native (after a merge), on main and on PRs to or from rewrite/*.
+    # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself when it builds ([apple]/[testflight] pushes
+    # there), and a key nobody needs is not worth macOS minutes.
+    # It runs on rewrite/native (after a merge), on main, other branches and on PRs to or from rewrite/*.
     if: (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/')))
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: apple
-
-      - name: Build the NotiveloCore Swift package
-        run: bash crates/nv-core/build-xcframework.sh
-
-      - name: Swift tests (the bindings on the page corpus)
-        working-directory: target/apple/NotiveloCore
-        run: NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus" swift test
-
-      - name: Upload the package
-        uses: actions/upload-artifact@v4
-        with:
-          name: NotiveloCore
-          path: target/apple/NotiveloCore/
-          retention-days: 14
+    permissions:
+      contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
+    uses: ./.github/workflows/apple-core.yml
+    with:
+      swift_tests: true
+    secrets:
+      APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}
