@@ -176,6 +176,9 @@ struct MenuLayer: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @Environment(\.phoneLayout) private var phone
+    /// Notebook dropdown drag and drop: the notebook being dragged and the workspace group it is over.
+    @State private var draggedNotebook: String?
+    @State private var dropWorkspace: String?
     let theme = Theme.shared
     let focus = EditorFocus.shared
     @AppStorage(PrintPrefs.key) private var printColour = false
@@ -443,6 +446,7 @@ struct MenuLayer: View {
                 let ws = group.workspace
                 let collapsed = shell.collapsedWorkspaces.contains(ws.id)
                 if i > 0 { MenuSeparator(palette: p) }
+                let dropOn = dropWorkspace == ws.id
                 Button {
                     if collapsed { shell.collapsedWorkspaces.remove(ws.id) } else { shell.collapsedWorkspaces.insert(ws.id) }
                 } label: {
@@ -460,6 +464,24 @@ struct MenuLayer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(ws.name), \(collapsed ? "collapsed" : "expanded")")
+                .background(dropOn ? p.accent.color.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(dropOn ? p.accent.color : Color.clear, lineWidth: 1.5))
+                .dropDestination(for: String.self) { items, _ in
+                    defer { draggedNotebook = nil; dropWorkspace = nil }
+                    guard let id = items.compactMap(notebookDragId).first,
+                          canDropNotebook(manages: session.role(notebook: id) == .manage, from: session.workspaceOf(notebook: id),
+                                          onto: ws.id, session.workspaces) else { return false }
+                    // Never moves here: the sheet runs the dry run and asks first.
+                    shell.openSheet(.moveNotebookDrop(id, ws.id), session, L10n.moveNotebookMenu)
+                    return true
+                } isTargeted: { on in
+                    if on {
+                        // Only light the group up when this notebook could go there.
+                        if let id = draggedNotebook,
+                           canDropNotebook(manages: session.role(notebook: id) == .manage, from: session.workspaceOf(notebook: id),
+                                           onto: ws.id, session.workspaces) { dropWorkspace = ws.id }
+                    } else if dropWorkspace == ws.id { dropWorkspace = nil }
+                }
                 // The header sits at the left edge; its notebooks and "New notebook" indent under it (web: .nb-ws-body).
                 if !collapsed {
                     ForEach(group.notebooks, id: \.id) { nb in
@@ -483,6 +505,8 @@ struct MenuLayer: View {
                         }
                         .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
                         .padding(.leading, Self.workspaceRowLead)
+                        .modifier(NotebookDragSource(id: nb.id, enabled: !session.preview && session.role(notebook: nb.id) == .manage && session.workspaces.count > 1,
+                                                     dragged: $draggedNotebook))
                     }
                     if ws.role != "viewer" {
                         Button { shell.newNotebook(session, in: ws.id) } label: {
@@ -805,6 +829,23 @@ struct MenuLayer: View {
                 }
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
             }
+        }
+    }
+}
+
+/// Makes a notebook row in the dropdown draggable onto another workspace group (only where you Manage it).
+private struct NotebookDragSource: ViewModifier {
+    let id: String
+    let enabled: Bool
+    @Binding var dragged: String?
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrag {
+                dragged = id
+                return NSItemProvider(object: notebookDragPayload(id) as NSString)
+            }
+        } else {
+            content
         }
     }
 }

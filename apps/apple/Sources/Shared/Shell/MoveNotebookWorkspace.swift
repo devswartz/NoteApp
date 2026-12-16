@@ -12,6 +12,20 @@ func moveNotebookTargets(_ workspaces: [Workspace], from: String?) -> [Workspace
     workspaces.filter { $0.id != from && $0.role != "viewer" }
 }
 
+/// Drag and drop in the notebook dropdown: the payload a dragged notebook carries (prefixed so a task or other text dropped
+/// there is ignored).
+private let notebookDragPrefix = "notivelo-notebook:"
+func notebookDragPayload(_ id: String) -> String { notebookDragPrefix + id }
+func notebookDragId(_ payload: String) -> String? {
+    payload.hasPrefix(notebookDragPrefix) ? String(payload.dropFirst(notebookDragPrefix.count)) : nil
+}
+
+/// Whether a dragged notebook may land on a workspace group: you Manage it, it's another workspace, and you're member or
+/// above there (the same rule as the menu's "Move to workspace…"). Dropping on its own workspace does nothing.
+func canDropNotebook(manages: Bool, from: String?, onto: String, _ workspaces: [Workspace]) -> Bool {
+    manages && moveNotebookTargets(workspaces, from: from).contains { $0.id == onto }
+}
+
 /// The indigo→violet workspace tile (as Settings > Workspaces and the web's `WorkspaceIcon`).
 private func moveWorkspaceTile(_ name: String) -> some View {
     LetterTile(letter: name,
@@ -22,6 +36,8 @@ private func moveWorkspaceTile(_ name: String) -> some View {
 
 struct MoveNotebookWorkspaceCard: View {
     let notebookId: String
+    /// Set when the notebook was dropped on a workspace group: skips the picker and goes straight to the dry run and confirm.
+    var dropTarget: String? = nil
     let width: CGFloat
     let listHeight: CGFloat
     @Environment(Shell.self) private var shell
@@ -45,7 +61,33 @@ struct MoveNotebookWorkspaceCard: View {
     }
 
     var body: some View {
-        if let target, let plan { confirm(target, plan) } else { picker }
+        if let target, let plan { confirm(target, plan) }
+        else if dropTarget != nil, !dropFailed { dropWait }
+        else { picker }
+    }
+
+    // MARK: Dropped on a workspace
+
+    @State private var dropFailed = false
+
+    /// While the dry run for a dropped notebook runs. Nothing moves until Move is pressed on the confirm step.
+    private var dropWait: some View {
+        let p = theme.chrome
+        return DialogCard(title: L10n.moveNotebookTitle(name: name), width: width, close: close, hasFoot: false) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(verbatim: "…").font(.web(13.5)).foregroundStyle(p.textMuted.color)
+            }
+        } foot: {
+            EmptyView()
+        }
+        .onAppear {
+            let from = session.workspaceOf(notebook: notebookId)
+            guard let w = moveNotebookTargets(session.workspaces, from: from).first(where: { $0.id == dropTarget }),
+                  session.role(notebook: notebookId) == .manage else { dropFailed = true; return }
+            pick(w)
+        }
+        .onChange(of: error) { _, e in if e != nil { dropFailed = true } }
     }
 
     // MARK: Pick a workspace
