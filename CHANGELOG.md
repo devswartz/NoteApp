@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- AI connector: new `create_tasks` tool creates up to 100 tasks in one call, all or nothing (every task is checked first; a refused one is named by position and nothing is created). It counts one write per ten tasks against the write limit.
+- AI connector: new `list_workspace_members` tool (id, name, role of the people in a workspace you belong to, no emails), so an assistant can choose an `assignee_id`.
+- AI connector: `list_tasks` and the other task tools now include `completed_at` (it was only in `get_task`).
+
 ## v1.5.97
 ### Fixed
 - Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).
