@@ -39,7 +39,7 @@ listener.Prefixes.Add($"http://127.0.0.1:{port}/");
 listener.Start();
 var pageDoc = Corpus("canvas-boxes");
 var seen = new List<string>();
-_ = Task.Run(async () =>
+_ = System.Threading.Tasks.Task.Run(async () =>
 {
     while (listener.IsListening)
     {
@@ -74,11 +74,11 @@ Step("store+signin+list+load", () =>
     if (!core.HasStore()) throw new Exception("no store: " + core.StoreError());
     core.SignIn("a@b.c", "pw");
     var ws = core.Workspaces();
-    var tree = core.Tree(ws[0].Id);
+    var tree = core.Tree(ws.First().Id);
     var doc = core.PageDocument("p1");
     var info = NvCore.ReadPage(doc);
-    if (core.CachedTree(ws[0].Id) is null) throw new Exception("tree was not stored");
-    return $"workspaces={ws.Count} notebooks={tree.Notebooks.Count} sections={tree.Sections.Count} pages={tree.Pages.Count} page1='{tree.Pages[0].Title}' boxes={info.Boxes.Count} sqlite store={File.Exists(db)}";
+    if (core.CachedTree(ws.First().Id) is null) throw new Exception("tree was not stored");
+    return $"workspaces={ws.Count()} notebooks={tree.Notebooks.Count()} sections={tree.Sections.Count()} pages={tree.Pages.Count()} page1='{tree.Pages.First().Title}' boxes={info.Boxes.Count()} sqlite store={File.Exists(db)}";
 });
 Step("store-reopen-offline", () =>
 {
@@ -86,9 +86,9 @@ Step("store-reopen-offline", () =>
     listener.Stop();
     using var core = Core.WithStore("http://127.0.0.1:9", db);
     var ws = core.CachedWorkspaces() ?? throw new Exception("no cached workspaces after reopen");
-    var tree = core.CachedTree(ws[0].Id) ?? throw new Exception("no cached tree");
+    var tree = core.CachedTree(ws.First().Id) ?? throw new Exception("no cached tree");
     var doc = core.CachedPageDocument("p1") ?? throw new Exception("no cached page");
-    return $"cached workspaces={ws.Count} pages={tree.Pages.Count} doc={doc.Length} bytes";
+    return $"cached workspaces={ws.Count()} pages={tree.Pages.Count()} doc={doc.Length} bytes";
 });
 
 // 3. Edit: an editor session on a corpus page (no server), type, read back, undo, redo.
