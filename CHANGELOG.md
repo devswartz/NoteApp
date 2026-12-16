@@ -3,6 +3,8 @@
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
 ## Unreleased
+### Added
+- Settings → Workspaces → Tags: a tag editor to rename, recolour and delete tags.
 ### Changed
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
