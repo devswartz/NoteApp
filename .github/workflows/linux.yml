@@ -5,7 +5,7 @@ name: Linux (Uno)
 #   core  - libnv_core.so + C# bindings on ubuntu-22.04 (glibc baseline: the .so then runs on 22.04 and newer)
 #   tests - Notivelo.Core.Tests and Notivelo.Windows.Tests on Linux against that .so
 #   app   - builds the app, starts it under Xvfb in the offline sample (NOTIVELO_SOURCE=offline), drives it with xdotool
-#           (apps/linux/ci/drive.sh) and uploads a screenshot per step
+#           (apps/linux/ci/drive.sh) and uploads a screenshot per step; then the IME phases (IBus anthy, dead key, libpinyin; Fcitx5 info)
 on:
   push:
     branches: ['rewrite/linux-uno*']
@@ -127,7 +127,7 @@ jobs:
     name: app (build + Xvfb run)
     needs: core
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -142,6 +142,13 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick x11-utils dbus-x11 libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
             libfontconfig1 libx11-6 libxi6 libxrandr2 libxcursor1 libxext6 libice6 libsm6 fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
             libsecret-tools unzip >/dev/null
+      - name: Input methods (IBus anthy/libpinyin, Fcitx5 pinyin, CJK fonts) for the IME phases
+        run: |
+          ime="xclip dconf-service dconf-gsettings-backend ibus ibus-gtk3 ibus-anthy ibus-libpinyin fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 fonts-noto-cjk"
+          if ! sudo apt-get install -y -qq --no-install-recommends $ime >/dev/null; then
+            for p in $ime; do sudo apt-get install -y -qq --no-install-recommends "$p" >/dev/null || echo "::warning::$p not installed"; done
+          fi
+          ibus version || true
       - name: Fonts (Selawik)
         run: bash apps/linux/fetch-fonts.sh
       - name: Build
@@ -177,6 +184,7 @@ jobs:
         run: |
           [ -f out/run/results.md ] && cat out/run/results.md >> "$GITHUB_STEP_SUMMARY"
           for f in out/run/events.log out/run/console.log out/run/tmp/notivelo-text.log; do [ -f "$f" ] && { echo "== $f"; tail -n 60 "$f"; }; done
+          for f in out/run/events-ime-*.log; do [ -f "$f" ] && { echo "== $f"; grep -E ' (IME|SINK_AT)' "$f" | tail -n 40; }; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
