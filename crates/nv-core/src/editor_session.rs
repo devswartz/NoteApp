@@ -103,6 +103,11 @@ impl TaskHost for Host {
             crate::tasks::set_parent_on_page(page, id, parent);
         }
     }
+    fn copy_settings(&mut self, from: &str, to: &str) {
+        if let Some(page) = &self.1 {
+            crate::tasks::copy_settings_on_page(page, from, to);
+        }
+    }
 }
 
 /// What a copy or cut puts on the clipboard (or what a paste brings).

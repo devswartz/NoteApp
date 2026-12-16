@@ -23,6 +23,10 @@ pub trait TaskHost: Send {
     /// The task line now sits in another task's notes (`Some(parent)`: Tab made it a subtask),
     /// or in none (`None`: Shift+Tab took it out). The store sets the task's `parent_id`.
     fn set_parent(&mut self, _id: &str, _parent: Option<&str>) {}
+    /// Enter on a task line made `to`: it takes the settings of `from` (assignee, tags, team,
+    /// priority, due date and time; never the title, done state, notes, reminders or repeat).
+    /// Called right after `create(to, ..)`.
+    fn copy_settings(&mut self, _from: &str, _to: &str) {}
 }
 
 /// A task store that does nothing: for boxes that can't hold tasks, and tests.
@@ -388,6 +392,7 @@ impl Editor {
                 if !node.content.is_empty() && !self.folded_tasks.contains(&id) {
                     let new_id = self.tasks.new_id();
                     self.tasks.create(&new_id, "", false);
+                    self.tasks.copy_settings(&id, &new_id);
                     self.known_tasks.push(new_id.clone());
                     let r = self.resolve(p);
                     let mut path = r.path.clone();
@@ -401,6 +406,7 @@ impl Editor {
                 }
                 let new_id = self.tasks.new_id();
                 self.tasks.create(&new_id, "", false);
+                self.tasks.copy_settings(&id, &new_id);
                 self.known_tasks.push(new_id.clone());
                 let r = self.resolve(p);
                 let parent = r.path.clone();
@@ -680,6 +686,12 @@ mod tests {
             Some(id.into())
         }
         fn set_title(&mut self, _: &str, _: &str) {}
+        fn copy_settings(&mut self, from: &str, to: &str) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((format!("copy {from}"), Some(to.into())));
+        }
         fn set_parent(&mut self, id: &str, parent: Option<&str>) {
             self.0
                 .lock()
@@ -760,7 +772,10 @@ mod tests {
         assert_eq!(ed.focus, Focus::TaskTitle("new".into()));
         assert_eq!(
             rec.0.lock().unwrap().clone(),
-            vec![("new".to_string(), Some("a".to_string()))]
+            vec![
+                ("copy a".to_string(), Some("new".to_string())),
+                ("new".to_string(), Some("a".to_string()))
+            ]
         );
         // Shift+Tab takes it out again; Tab puts it back under a.
         assert!(ed.key("Shift+Tab"));
@@ -777,6 +792,43 @@ mod tests {
             "folded: a sibling after the subtree"
         );
         assert_eq!(task_parents(&ed.doc)["new"], None);
+    }
+
+    #[test]
+    fn enter_on_a_task_copies_its_settings_but_an_empty_one_makes_a_plain_line() {
+        let (mut ed, rec) = editor("<taskRef taskId=\"a\"/><paragraph/>");
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Enter"));
+        assert_eq!(
+            rec.0.lock().unwrap().clone(),
+            vec![("copy a".to_string(), Some("new".to_string()))]
+        );
+        assert!(ed.doc.content[1].is(TASK), "a sibling task line");
+
+        // An empty title keeps today's behaviour: no new task, nothing copied.
+        struct Empty(Rec);
+        impl TaskHost for Empty {
+            fn new_id(&mut self) -> String {
+                "new".into()
+            }
+            fn create(&mut self, _: &str, _: &str, _: bool) {}
+            fn delete(&mut self, _: &str) {}
+            fn restore(&mut self, _: &str) -> bool {
+                false
+            }
+            fn title(&self, _: &str) -> Option<String> {
+                Some(String::new())
+            }
+            fn set_title(&mut self, _: &str, _: &str) {}
+            fn copy_settings(&mut self, f: &str, t: &str) {
+                self.0.copy_settings(f, t)
+            }
+        }
+        let (mut ed, rec) = editor("<taskRef taskId=\"a\"/><paragraph/>");
+        ed.tasks = Box::new(Empty(rec.clone()));
+        ed.focus = Focus::TaskTitle("a".into());
+        ed.key("Enter");
+        assert!(rec.0.lock().unwrap().is_empty());
     }
 
     fn shape(ed: &Editor) -> String {
