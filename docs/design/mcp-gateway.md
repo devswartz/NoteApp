@@ -114,6 +114,7 @@ unless all of this is set:
 | `MCP_GATEWAY_URL_SLIDES` | `http://192.168.12.68:8088/mcp` | per prod host |
 | `MCP_GATEWAY_URL_SHEETS` | `http://192.168.12.68:8089/mcp` | per prod host |
 | `MCP_GATEWAY_EXTRA_SCOPES` | unset | unset |
+| `MCP_GATEWAY_ONE_STEP` | `on` to test one-step consent (docs/design/one-step-suite-consent.md) | unset (off) |
 
 An app without both its `RESOURCE` and `URL` is left out (logged once); with none left the gateway is off. Problems
 are logged as `mcp gateway config`.

@@ -105,6 +105,9 @@ function ConsentForm({ requestId }: { requestId: string }) {
   const [info, setInfo] = useState<OAuthConsentInfo | null>(null);
   const [error, setError] = useState('');
   const [write, setWrite] = useState(true);
+  // One-step consent: the Suite apps the user leaves ticked (all of them to start with).
+  const [suiteOff, setSuiteOff] = useState<Set<string>>(new Set());
+  const [toSuite, setToSuite] = useState(false);
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const [leaving, setLeaving] = useState(false);
 
@@ -120,7 +123,9 @@ function ConsentForm({ requestId }: { requestId: string }) {
     setError('');
     try {
       const scopes = info.scopes.filter((s) => s !== 'notes:write' || write);
-      const r = await post<{ redirect: string }>(`/oauth/requests/${encodeURIComponent(requestId)}`, { allow, scopes });
+      const suiteApps = info.suite && !info.suite.connected ? info.suite.apps.map((a) => a.id).filter((id) => !suiteOff.has(id)) : [];
+      const r = await post<{ redirect: string; suite?: boolean }>(`/oauth/requests/${encodeURIComponent(requestId)}`, { allow, scopes, suiteApps });
+      setToSuite(!!r.suite);
       setLeaving(true);
       location.assign(r.redirect);
     } catch (e) {
@@ -140,8 +145,10 @@ function ConsentForm({ requestId }: { requestId: string }) {
   if (leaving)
     return (
       <>
-        <h1>Returning to the app</h1>
-        <p className="muted">Taking you back to {info.redirectHost}…</p>
+        <h1>{toSuite ? 'Connecting the apps' : 'Returning to the app'}</h1>
+        <p className="muted">
+          {toSuite ? `Confirm the apps on the next page; then you’ll go back to ${info.redirectHost}.` : `Taking you back to ${info.redirectHost}…`}
+        </p>
       </>
     );
 
@@ -174,6 +181,38 @@ function ConsentForm({ requestId }: { requestId: string }) {
           </label>
         )}
       </div>
+      {info.suite && (
+        <div className="oauth-scopes" role="group" aria-label={`Also connect the ${APP_NAME} apps`}>
+          <div className="setting-title">Also connect the {APP_NAME} apps</div>
+          {info.suite.connected ? (
+            <div className="muted small">Already connected to your AI apps.</div>
+          ) : (
+            <>
+              {info.suite.apps.map((a) => (
+                <label key={a.id} className="oauth-scope oauth-scope-toggle">
+                  <input
+                    type="checkbox"
+                    checked={!suiteOff.has(a.id)}
+                    onChange={(e) =>
+                      setSuiteOff((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.delete(a.id);
+                        else next.add(a.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="setting-title">{a.name}</span>
+                    <span className="muted small"> Let the app use your {a.name} too. Untick to leave it out.</span>
+                  </span>
+                </label>
+              ))}
+              <div className="muted small">Your account sign-in may ask you to confirm these on the next page.</div>
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <div className="form-error" role="alert">
           {error}
