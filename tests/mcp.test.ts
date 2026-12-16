@@ -500,8 +500,9 @@ test('create_tasks: all or nothing. One refused task (no access, bad parent, ass
   const ta = tokenFor(alice);
   const tb = tokenFor(bob);
   const alicePage = await json(ta, 'create_page', { section_id: await firstSection(alice), title: 'Alice only' });
-  const open = async (u: TestUser) => (await json(tokenFor(u), 'list_tasks', { workspace_id: u.wsId, status: 'all' })).tasks.length as number;
+  const open = async (u: TestUser) => (await json(tokenFor(u), 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length as number;
 
+  const [bob0, alice0] = [await open(bob), await open(alice)]; // new accounts may hold seeded tasks
   // Permission denied: Bob names Alice's workspace and page. Nothing is created in either.
   for (const args of [
     { tasks: [{ title: 'mine', workspace_id: bob.wsId }, { title: 'intrusion', workspace_id: alice.wsId }] },
@@ -513,8 +514,8 @@ test('create_tasks: all or nothing. One refused task (no access, bad parent, ass
     assert.match(r.text, /task 2 /);
     assert.doesNotMatch(r.text, /task 1 /, 'only the refused task is named');
   }
-  assert.equal(await open(bob), 0, 'Bob got none of them');
-  assert.equal(await open(alice), 0);
+  assert.equal(await open(bob), bob0, 'Bob got none of them');
+  assert.equal(await open(alice), alice0);
   assert.equal((await call(ta, 'read_page', { page_id: alicePage.page_id })).text.includes('intrusion'), false);
 
   // Failure late in the batch: the first 50 are fine, the 51st is not: still none.
@@ -524,19 +525,19 @@ test('create_tasks: all or nothing. One refused task (no access, bad parent, ass
   assert.match(late.text, /2 of 52 tasks were refused/);
   assert.match(late.text, /task 51 /);
   assert.match(late.text, /task 52 /);
-  assert.equal(await open(alice), 0, 'nothing from the failed batch was kept');
+  assert.equal(await open(alice), alice0, 'nothing from the failed batch was kept');
 
   // A viewer cannot create.
   await app.call('POST', `/workspaces/${alice.wsId}/members`, alice.token, { email: bob.user.email, role: 'viewer' });
   const viewer = await call(tb, 'create_tasks', { tasks: [{ title: 'v', workspace_id: alice.wsId }] });
   assert.equal(viewer.isError, true);
   assert.match(viewer.text, /permission/);
-  assert.equal(await open(alice), 0);
+  assert.equal(await open(alice), alice0);
 
   // The same batch without the bad item goes through.
   const good = await json(ta, 'create_tasks', { tasks: many });
   assert.equal(good.created, 50);
-  assert.equal(await open(alice), 50);
+  assert.equal(await open(alice), alice0 + 50);
 });
 
 test('create_tasks: more than 100 tasks, or none, is refused before anything is written; a read-only token is denied', async () => {
@@ -548,13 +549,13 @@ test('create_tasks: more than 100 tasks, or none, is refused before anything is 
     const refused = r.data.error || r.data.result?.isError;
     assert.ok(refused, `${n} tasks refused`);
   }
-  assert.equal((await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all' })).tasks.length, 0);
+  const base = (await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length as number;
   assert.equal((await json(t, 'create_tasks', { tasks: tasks(100) })).created, 100, 'exactly 100 is fine');
   const ro = tokenFor(u, ['notes:read']);
   const denied = await call(ro, 'create_tasks', { tasks: tasks(1) });
   assert.equal(denied.isError, true);
   assert.match(denied.text, /permission to change/);
-  assert.equal((await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length, 100);
+  assert.equal((await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length, base + 100);
 });
 
 test('create_tasks counts one write per ten tasks against the write limit', async () => {
