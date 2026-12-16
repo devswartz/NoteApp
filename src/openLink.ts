@@ -30,7 +30,7 @@ const session = (): Store | null => {
 
 /** Splits an in-app location ("/p?q#h") into what the server may carry (path+search) and the client-only hash. */
 export function splitReturn(from: unknown): { back: string; hash: string } | null {
-  if (typeof from !== 'string' || !/^\/(?!\/|\|login)/.test(from)) return null;
+  if (typeof from !== 'string' || !/^\/(?!\/|\\|login)/.test(from)) return null;
   const i = from.indexOf('#');
   return i < 0 ? { back: from, hash: '' } : { back: from.slice(0, i), hash: from.slice(i) };
 }

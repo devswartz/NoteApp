@@ -26,7 +26,7 @@ test('splitReturn keeps path+search for the server and the hash for the client',
   assert.deepEqual(splitReturn(`/open/docs/${ORG}#/doc/1`), { back: `/open/docs/${ORG}`, hash: '#/doc/1' });
   assert.deepEqual(splitReturn('/w/w1/files?a=1#/f/2'), { back: '/w/w1/files?a=1', hash: '#/f/2' });
   assert.deepEqual(splitReturn('/flow'), { back: '/flow', hash: '' });
-  for (const bad of [undefined, 5, '', 'https://evil.example', '//evil.example', '/\evil', '/login']) assert.equal(splitReturn(bad), null);
+  for (const bad of [undefined, 5, '', 'https://evil.example', '//evil.example', '/\\evil', '/login']) assert.equal(splitReturn(bad), null);
 });
 
 test('the stashed hash comes back once, for the same page only, and not when old', () => {
