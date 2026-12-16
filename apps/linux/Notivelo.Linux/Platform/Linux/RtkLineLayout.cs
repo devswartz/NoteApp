@@ -4,6 +4,7 @@ using Windows.Foundation;
 using Color = Windows.UI.Color;
 using RtkStyle = Topten.RichTextKit.Style;
 using RtkBlock = Topten.RichTextKit.TextBlock;
+using TextAlignment = Topten.RichTextKit.TextAlignment;   // not Microsoft.UI.Xaml's (global using in the Uno SDK)
 
 namespace Notivelo.Windows.Platform;
 

@@ -151,7 +151,7 @@ jobs:
           status=0
           dotnet build Notivelo.Linux/Notivelo.Linux.csproj -c Release -f net10.0-desktop -p:NvCoreDir="$GITHUB_WORKSPACE/target/linux/NotiveloCore/" \
             -bl:"$GITHUB_WORKSPACE/out/build.binlog" 2>&1 | tee "$GITHUB_WORKSPACE/out/build.txt" || status=$?
-          grep -E 'error [A-Z]+[0-9]+' "$GITHUB_WORKSPACE/out/build.txt" | sed -E 's#^.*/NoteApp/apps/##; s# \[/home.*##' | sort -u > "$GITHUB_WORKSPACE/out/build-errors.txt" || true
+          grep -E 'error [A-Z]+[0-9]+' "$GITHUB_WORKSPACE/out/build.txt" | sed -E 's# \[/home.*##; s#^.*/NoteApp/apps/##' | sort -u > "$GITHUB_WORKSPACE/out/build-errors.txt" || true
           echo "errors: $(wc -l < "$GITHUB_WORKSPACE/out/build-errors.txt")"; head -n 60 "$GITHUB_WORKSPACE/out/build-errors.txt"
           exit $status
       - name: Shared vs Linux-specific source counts
