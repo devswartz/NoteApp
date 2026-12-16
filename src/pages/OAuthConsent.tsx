@@ -105,12 +105,19 @@ function ConsentForm({ requestId }: { requestId: string }) {
   const [info, setInfo] = useState<OAuthConsentInfo | null>(null);
   const [error, setError] = useState('');
   const [write, setWrite] = useState(true);
+  // One-step consent: the Suite apps the user unticked. To start with every app is ticked, or, single screen with a
+  // connection already, the apps it covers (the ticked set replaces it).
+  const [suiteOff, setSuiteOff] = useState<Set<string>>(new Set());
+  const [toSuite, setToSuite] = useState(false);
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     get<OAuthConsentInfo>(`/oauth/requests/${encodeURIComponent(requestId)}`)
-      .then(setInfo)
+      .then((i) => {
+        setInfo(i);
+        if (i.suite?.mode === 'single' && i.suite.connected) setSuiteOff(new Set(i.suite.apps.filter((a) => a.granted === false).map((a) => a.id)));
+      })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load this request'));
   }, [requestId]);
 
@@ -120,7 +127,9 @@ function ConsentForm({ requestId }: { requestId: string }) {
     setError('');
     try {
       const scopes = info.scopes.filter((s) => s !== 'notes:write' || write);
-      const r = await post<{ redirect: string }>(`/oauth/requests/${encodeURIComponent(requestId)}`, { allow, scopes });
+      const suiteApps = info.suite && suiteChoosable(info.suite) ? info.suite.apps.map((a) => a.id).filter((id) => !suiteOff.has(id)) : [];
+      const r = await post<{ redirect: string; suite?: boolean }>(`/oauth/requests/${encodeURIComponent(requestId)}`, { allow, scopes, suiteApps });
+      setToSuite(!!r.suite);
       setLeaving(true);
       location.assign(r.redirect);
     } catch (e) {
@@ -140,8 +149,14 @@ function ConsentForm({ requestId }: { requestId: string }) {
   if (leaving)
     return (
       <>
-        <h1>Returning to the app</h1>
-        <p className="muted">Taking you back to {info.redirectHost}…</p>
+        <h1>{toSuite ? t('oauthConsent.suiteConnectingTitle') : t('oauthConsent.returningTitle')}</h1>
+        <p className="muted">
+          {toSuite
+            ? info.suite?.mode === 'single'
+              ? t('oauthConsent.suiteConnectingSingle', { host: info.redirectHost })
+              : t('oauthConsent.suiteConnectingTwoScreen', { host: info.redirectHost })
+            : t('oauthConsent.returningText', { host: info.redirectHost })}
+        </p>
       </>
     );
 
@@ -154,7 +169,8 @@ function ConsentForm({ requestId }: { requestId: string }) {
         {info.client.idHost ? ` The app is identified by ${info.client.idHost}.` : ''} After you choose, you’ll go back to <strong>{info.redirectHost}</strong>.
       </p>
       <p className="small">
-        Signed in as <strong>{user.email}</strong>.{' '}
+        Signed in as <strong>{user.name || user.email}</strong>
+        {user.name ? ` (${user.email})` : ''}.{' '}
         <button type="button" className="link small auth-inline-link" onClick={() => void signOut()}>
           Not you?
         </button>
@@ -174,6 +190,7 @@ function ConsentForm({ requestId }: { requestId: string }) {
           </label>
         )}
       </div>
+      {info.suite && <SuiteSection suite={info.suite} off={suiteOff} setOff={setSuiteOff} />}
       {error && (
         <div className="form-error" role="alert">
           {error}
@@ -189,5 +206,70 @@ function ConsentForm({ requestId }: { requestId: string }) {
       </div>
       <p className="muted small center">You can disconnect it at any time in Settings → Connected apps.</p>
     </>
+  );
+}
+
+type Suite = NonNullable<OAuthConsentInfo['suite']>;
+
+/** Whether the Suite apps can be chosen here: not connected yet, or single screen (the choice replaces the connection). */
+const suiteChoosable = (suite: Suite) => !suite.connected || suite.mode === 'single';
+
+function AccountAppsLink({ url }: { url: string | null }) {
+  const label = t('oauthConsent.suiteAccountApps', { appName: APP_NAME });
+  if (!url) return <>{label}</>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      {label}
+    </a>
+  );
+}
+
+/** One-step consent: the Suite apps (docs/design/one-step-suite-consent.md). */
+function SuiteSection({ suite, off, setOff }: { suite: Suite; off: Set<string>; setOff: (f: (prev: Set<string>) => Set<string>) => void }) {
+  const choosable = suiteChoosable(suite);
+  return (
+    <div className="oauth-scopes" role="group" aria-label={t('oauthConsent.suiteTitle', { appName: APP_NAME })}>
+      <div className="setting-title">{t('oauthConsent.suiteTitle', { appName: APP_NAME })}</div>
+      {!choosable ? (
+        <div className="muted small">
+          {t('oauthConsent.suiteAlreadyConnected')} <AccountAppsLink url={suite.accountAppsUrl} />.
+        </div>
+      ) : (
+        <>
+          {suite.apps.map((a) => (
+            <label key={a.id} className="oauth-scope oauth-scope-toggle">
+              <input
+                type="checkbox"
+                checked={!off.has(a.id)}
+                onChange={(e) =>
+                  setOff((prev) => {
+                    const next = new Set(prev);
+                    if (e.target.checked) next.delete(a.id);
+                    else next.add(a.id);
+                    return next;
+                  })
+                }
+              />
+              <span>
+                <span className="setting-title">{a.name}</span>
+                <span className="muted small">
+                  {' '}
+                  {a.access === 'write' ? t('oauthConsent.suiteAppWrite', { app: a.name }) : t('oauthConsent.suiteAppRead', { app: a.name })}
+                </span>
+              </span>
+            </label>
+          ))}
+          {suite.mode === 'single' ? (
+            <div className="muted small">
+              {suite.connected ? t('oauthConsent.suiteSingleHintConnected') : t('oauthConsent.suiteSingleHint')} <AccountAppsLink url={suite.accountAppsUrl} />.
+            </div>
+          ) : (
+            <div className="muted small">
+              {t('oauthConsent.suiteTwoScreenHint')} <AccountAppsLink url={suite.accountAppsUrl} />.
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

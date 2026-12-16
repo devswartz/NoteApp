@@ -12,6 +12,13 @@
 //                               no trailing slash: it is the `aud` the app checks)
 //   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
 //   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
+//   MCP_GATEWAY_ONE_STEP        off (default) | two-screen | single: the AI connector's own consent page (/oauth/consent)
+//                               also offers the Suite apps, one checkbox each, and chains into the core authorization
+//                               before going back to the AI app (docs/design/one-step-suite-consent.md).
+//                               two-screen (also `on`): today's core (v1.16.3) shows its own connector screen after ours;
+//                               the plain front-channel /auth as before; core grants extend, so unticking never revokes.
+//                               single: core v1.16.4 delegated consent: every gateway authorization is pushed (PAR) with
+//                               login_hint = the user's core sub, and the ticked set replaces the core grant.
 //
 // An app without both its RESOURCE and URL is left out (and logged once). The scope asked for is <app>:write for every
 // app (the core's write implies read; core D′ spec §9); the user picks per app at the core's consent screen. Notivelo's
@@ -66,6 +73,42 @@ function warnOnce(msg: string) {
 export function gatewayConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig | null {
   const r = resolve(env);
   return typeof r === 'string' ? null : r;
+}
+
+export type OneStepMode = 'off' | 'two-screen' | 'single';
+
+/**
+ * MCP_GATEWAY_ONE_STEP: off (unset, off, 0, false, no), two-screen (two-screen, on, 1, true, yes) or single. Anything
+ * else is off (logged once): a typo must never switch on the delegated single screen.
+ */
+export function oneStepMode(env: NodeJS.ProcessEnv = process.env): OneStepMode {
+  const v = (env.MCP_GATEWAY_ONE_STEP ?? '').trim().toLowerCase();
+  if (v === 'single') return 'single';
+  if (v === 'two-screen' || v === 'two_screen' || isOn(v)) return 'two-screen';
+  if (v && !/^(off|0|false|no)$/.test(v)) warnOnce(`MCP_GATEWAY_ONE_STEP: "${v}" is not off, two-screen or single (treated as off)`);
+  return 'off';
+}
+
+/** The one-step consent (MCP_GATEWAY_ONE_STEP) with its mode and gateway settings, or null when either is off. */
+export function oneStepConfig(env: NodeJS.ProcessEnv = process.env): (GatewayConfig & { mode: Exclude<OneStepMode, 'off'> }) | null {
+  const mode = oneStepMode(env);
+  if (mode === 'off') return null;
+  const cfg = gatewayConfig(env);
+  return cfg ? { ...cfg, mode } : null;
+}
+
+/**
+ * Whether gateway authorizations are pushed (PAR) with login_hint: in the single-screen mode, where the core (v1.16.4,
+ * delegated consent) refuses a plain /auth for this client. Two-screen and plain gateway connects keep today's flow.
+ */
+export const usesPar = (env: NodeJS.ProcessEnv = process.env) => oneStepMode(env) === 'single';
+
+/** The apps of `cfg` whose ids are in `ids`, in cfg's order (unknown ids are ignored). */
+export function pickApps(cfg: GatewayConfig, ids: readonly string[]): GatewayConfig {
+  const want = new Set(ids);
+  const apps = cfg.apps.filter((a) => want.has(a.id));
+  const extra = cfg.scope.split(' ').filter((s) => !/^[a-z]+:write$/.test(s) || !DEFAULT_GATEWAY_APPS.includes(s.split(':')[0]));
+  return { ...cfg, apps, scope: [...new Set([...apps.map((a) => `${a.id}:write`), ...extra])].join(' ') };
 }
 
 /** Null when the gateway is configured and on, else why not ("off" when MCP_GATEWAY isn't on). */
