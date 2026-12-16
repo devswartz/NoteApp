@@ -168,7 +168,7 @@ export function TaskDetail() {
             })()}
           </Prop>
           <Prop icon={<TagIcon size={15} />} label="Tags">
-            <TagsField task={task} canEdit={canEdit && !elsewhere} />
+            <TagsField task={task} canEdit={canEdit && !elsewhere} tags={tags} />
           </Prop>
           <Prop icon={<CalendarDays size={15} />} label="Due date">
             <Dropdown
