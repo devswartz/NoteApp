@@ -15,6 +15,12 @@ export interface ModuleWorkspace {
   current: boolean;
 }
 
+/** ModuleProps as the host passes them: contracts 0.1.0's plus the picker props, until `@suite/contracts` declares them. */
+export type HostModuleProps = import('@suite/contracts').ModuleProps & {
+  workspaces?: ModuleWorkspace[];
+  onSelectWorkspace?: (id: string) => void;
+};
+
 /** The part of the host's Workspace this file needs. */
 export interface WorkspaceLike {
   id: string;
