@@ -243,12 +243,13 @@ test('large and pathological files are read in linear time', async () => {
   // Warm up the JIT on a smaller input first, so the first case is not measured cold.
   await time(cases['one big note'](MB / 4));
   for (const [name, make] of Object.entries(cases)) {
-    const half = await time(make(2 * MB));
+    const small = await time(make(MB));
     const full = await time(make(4 * MB));
-    // Doubling the input about doubles the time when reading is linear, and quadruples it when it is quadratic.
-    // The 3.2× cut-off sits between those two, so it catches quadratic blowup without tripping on noise.
-    // Timings under ~50 ms are too noisy to compare, so the ratio is only checked above that.
-    if (half > 50) assert.ok(full < 3.2 * half, `${name}: ${Math.round(half)} ms at 2 MB → ${Math.round(full)} ms at 4 MB`);
+    // Quadrupling the input about quadruples the time when reading is linear, and sixteen-folds it when it is
+    // quadratic. The 8× cut-off leaves room for GC and runner noise (a 2 MB → 4 MB check flaked at 3.3× on CI,
+    // where linear growth is only 2×), yet still catches quadratic blowup. Timings under ~50 ms are too noisy
+    // to compare, so the ratio is only checked above that.
+    if (small > 50) assert.ok(full < 8 * small, `${name}: ${Math.round(small)} ms at 1 MB → ${Math.round(full)} ms at 4 MB`);
     // Generous absolute ceiling: catches a pathological case that is slow in itself, not just one that grows.
     assert.ok(full < 5000, `${name}: ${Math.round(full)} ms`);
   }
