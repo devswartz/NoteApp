@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Linux core spike (S4): a console app that links the SAME generated uniffi bindings the Windows app compiles
        (target/<os>/NotiveloCore/generated/nv_core.cs, made by scripts/build-linux.sh / build-windows.sh) and
-       exercises the core on Linux. Run: bash scripts/build-linux.sh; dotnet run --project apps/linux/spikes/core -c Release -->
+       exercises the core on Linux. Run: bash scripts/build-linux.sh; dotnet run (project apps/linux/spikes/core, Release configuration) -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
