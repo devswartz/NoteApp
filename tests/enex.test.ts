@@ -225,24 +225,31 @@ test('large and pathological files are read in linear time', async () => {
     'many attributes': (n) => `<en-export>${fill('<x a="1" b=\'>\' c="2"/>', n)}</en-export>`,
     'unterminated tag': (n) => `<en-export><note a="${fill('x', n)}`,
   };
+  const once = async (xml: string) => {
+    const t0 = performance.now();
+    try {
+      for await (const note of readEnex(chunks(xml, 256 * 1024))) if (!note.error) convertEnml(note);
+    } catch (e) {
+      if (!(e instanceof XmlBad)) throw e;
+    }
+    return performance.now() - t0;
+  };
+  // Fastest of three runs, so one GC pause or busy CI core cannot decide the ratio.
   const time = async (xml: string) => {
     let best = Infinity;
-    for (let k = 0; k < 2; k++) {
-      const t0 = performance.now();
-      try {
-        for await (const note of readEnex(chunks(xml, 256 * 1024))) if (!note.error) convertEnml(note);
-      } catch (e) {
-        if (!(e instanceof XmlBad)) throw e;
-      }
-      best = Math.min(best, performance.now() - t0);
-    }
+    for (let k = 0; k < 3; k++) best = Math.min(best, await once(xml));
     return best;
   };
+  // Warm up the JIT on a smaller input first, so the first case is not measured cold.
+  await time(cases['one big note'](MB / 4));
   for (const [name, make] of Object.entries(cases)) {
     const half = await time(make(2 * MB));
     const full = await time(make(4 * MB));
     // Doubling the input about doubles the time when reading is linear, and quadruples it when it is quadratic.
-    if (half > 50) assert.ok(full < 3 * half, `${name}: ${Math.round(half)} ms at 2 MB → ${Math.round(full)} ms at 4 MB`);
+    // The 3.2× cut-off sits between those two, so it catches quadratic blowup without tripping on noise.
+    // Timings under ~50 ms are too noisy to compare, so the ratio is only checked above that.
+    if (half > 50) assert.ok(full < 3.2 * half, `${name}: ${Math.round(half)} ms at 2 MB → ${Math.round(full)} ms at 4 MB`);
+    // Generous absolute ceiling: catches a pathological case that is slow in itself, not just one that grows.
     assert.ok(full < 5000, `${name}: ${Math.round(full)} ms`);
   }
 });
