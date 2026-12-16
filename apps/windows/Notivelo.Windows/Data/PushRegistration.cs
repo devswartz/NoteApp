@@ -1,6 +1,5 @@
 using System.Reflection;
 using Notivelo.Windows.Text;
-using Microsoft.Windows.PushNotifications;
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Data;
@@ -8,7 +7,7 @@ namespace Notivelo.Windows.Data;
 /// <summary>left18: WNS push for a packaged build. The channel is requested through the Windows App SDK (CreateChannelAsync with the Entra object id) and its URI is sent to the server
 /// on every launch after sign-in (channels expire after about 30 days); it is removed again on sign-out and account deletion. With no Entra object id configured, or without package
 /// identity, none of this runs. The server's toasts are shown by Windows itself; their buttons come back as app notification activations (see <see cref="Snooze"/> and ShellView).</summary>
-internal static class PushRegistration
+internal static partial class PushRegistration
 {
     /// <summary>The Entra object id (the service principal's, not the application id): the MSBuild property <c>WnsEntraObjectId</c> (Notivelo.Identity.props: set for the Store build, -p:NvStoreBuild=true, empty for test builds) or, for a trial, the
     /// environment variable <c>NOTIVELO_WNS_OBJECT_ID</c>.</summary>
@@ -35,8 +34,7 @@ internal static class PushRegistration
         if (_registered || !Enabled) return;
         try
         {
-            if (!PushNotificationManager.IsSupported()) return;
-            PushNotificationManager.Default.Register();
+            if (!RegisterPlatform()) return;
             _registered = true;
         }
         catch (Exception) { }
@@ -65,9 +63,7 @@ internal static class PushRegistration
     {
         try
         {
-            var result = await PushNotificationManager.Default.CreateChannelAsync(id);
-            if (result.Status != PushNotificationChannelStatus.CompletedSuccess) return false;
-            var uri = result.Channel.Uri.ToString();
+            if (await CreateChannelAsync(id) is not { } uri) return false;
             if (!PushRules.IsChannelUri(uri)) return false;
             await session.CallAsync(c => { c.RegisterPushDevice(uri, "windows"); return 0; });
             Uri = uri;
@@ -99,9 +95,7 @@ internal static class PushRegistration
     {
         try
         {
-            if (Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs() is { Kind: Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification } a
-                && a.Data is Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs n)
-                return PushRules.Parse(n.Argument);
+            if (LaunchNotificationArgument() is { } argument) return PushRules.Parse(argument);
         }
         catch (Exception) { }
         return null;
@@ -118,4 +112,15 @@ internal static class PushRegistration
         }
         catch (Exception e) { return ErrorText.Message(e); }
     }
+
+    // ---- platform seam (Windows: Platform/Windows/PushRegistration.Windows.cs; Linux: no push, so RegisterPlatform returns false) ----
+
+    /// <summary>Start the OS push platform; false when it isn't supported here. May throw.</summary>
+    private static partial bool RegisterPlatform();
+
+    /// <summary>A push channel URI for the Entra object id, or null when the OS didn't give one. May throw.</summary>
+    private static partial Task<string?> CreateChannelAsync(Guid objectId);
+
+    /// <summary>The argument of the notification this launch was activated by, or null. May throw.</summary>
+    private static partial string? LaunchNotificationArgument();
 }

@@ -1,11 +1,11 @@
-using Notivelo.Windows.Data;
 using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Controls;
 
 /// <summary>The taskbar badge: how many of my open tasks are due today or overdue (Apple's AppBadge; the web's dueTodayCount). A numeric badge needs package identity (the MSIX), so an unpackaged run
-/// does nothing. The shell sets it with the tray count and clears it when it goes away (sign-out).</summary>
-internal static class TaskbarBadge
+/// does nothing. The shell sets it with the tray count and clears it when it goes away (sign-out). Platform seam: <see cref="HasIdentity"/> and <see cref="ShowBadge"/>
+/// per head (Windows: Platform/Windows/TaskbarBadge.Windows.cs; Linux: no identity, so nothing is shown).</summary>
+internal static partial class TaskbarBadge
 {
     private static int _last = -1;
 
@@ -14,7 +14,7 @@ internal static class TaskbarBadge
     {
         get
         {
-            try { _ = global::Windows.ApplicationModel.Package.Current.Id; return true; }
+            try { return HasIdentity(); }
             catch (Exception) { return false; }
         }
     }
@@ -26,14 +26,13 @@ internal static class TaskbarBadge
         var value = BadgeRules.Value(count);
         if (value == _last || !Packaged.Value) return;
         _last = value;
-        try
-        {
-            var updater = global::Windows.UI.Notifications.BadgeUpdateManager.CreateBadgeUpdaterForApplication();
-            if (value == 0) { updater.Clear(); return; }
-            var doc = new global::Windows.Data.Xml.Dom.XmlDocument();
-            doc.LoadXml(AuditRules.BadgeXml(value));
-            updater.Update(new global::Windows.UI.Notifications.BadgeNotification(doc));
-        }
+        try { ShowBadge(value); }
         catch (Exception) { _last = -1; }
     }
+
+    /// <summary>True with package identity; may throw when there is none.</summary>
+    private static partial bool HasIdentity();
+
+    /// <summary>Show <paramref name="value"/> on the app's badge (0 clears it). Throws on failure.</summary>
+    private static partial void ShowBadge(int value);
 }
