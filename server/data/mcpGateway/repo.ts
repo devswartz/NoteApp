@@ -74,6 +74,9 @@ export function deleteGrant(exec: Db, userId: string, refreshEnc?: string): Prom
     : run(exec, 'DELETE FROM mcp_gateway_grants WHERE user_id = ? AND refresh_enc = ?', [userId, refreshEnc]);
 }
 
+/** Every grant of a core account (rows, to revoke their tokens before deleting). */
+export const grantsForSub = (exec: Db, sub: string) => all<GrantRow>(exec, 'SELECT * FROM mcp_gateway_grants WHERE sub = ?', [sub]);
+
 /** Every grant of a core account (account-wide revocation). Returns the user ids. */
 export async function deleteGrantsForSub(exec: Db, sub: string): Promise<string[]> {
   const rows = await all<{ user_id: string }>(exec, 'SELECT user_id FROM mcp_gateway_grants WHERE sub = ?', [sub]);
