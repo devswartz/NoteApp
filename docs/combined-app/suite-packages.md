@@ -8,9 +8,9 @@ of a private repo:
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
 | `@suite-app/files-web` 0.1.5 | devswartz/suite-files | `files-web-v0.1.5` | `suite-app-files-web-0.1.5.tgz` | Installed (sha256 `3a6e4a4f…9f7f`; styled nav items pinned; follows the host theme, never writes to `<html>`, themes its portaled dialogs and menus under `<body>`) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
-| `@suite-app/docs-web` 0.1.5 | devswartz/suite-docs | `docs-web-v0.1.5` | `suite-app-docs-web-0.1.5.tgz` | Installed (sha256 `5a5e788f…01ab` pinned; design-system 0.10.0; follows the host theme, the module root carries the resolved `data-theme`, never writes to `<html>`/`<body>`; hybrid = dark chrome, light page); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
+| `@suite-app/docs-web` 0.1.7 | devswartz/suite-docs | `docs-web-v0.1.7` | `suite-app-docs-web-0.1.7.tgz` | Installed (sha256 `bbd54178…d062`; portaled menus, dialogs and tooltips keep the module CSS pinned; design-system 0.10.0; follows the host theme, the module root carries the resolved `data-theme`, never writes to `<html>`/`<body>`; hybrid = dark chrome, light page); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
 | `@suite-app/sheets-web` 0.1.3 | devswartz/suite-sheets | `sheets-web-v0.1.3` | `suite-app-sheets-web-0.1.3.tgz` | Installed (sha256 `aa9cda29…69f3`; opaque themed menus pinned; theme fix, never writes to `<html>`); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
-| `@suite-app/slides-web` 0.1.2 | devswartz/suite-slides | `slides-web-v0.1.2` | `suite-app-slides-web-0.1.2.tgz` | Installed (sha256 `34424e75…9be5` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+| `@suite-app/slides-web` 0.1.3 | devswartz/suite-slides | `slides-web-v0.1.3` | `suite-app-slides-web-0.1.3.tgz` | Installed (sha256 `b2b41597…31c1`; portaled menus and dialogs themed pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
 
