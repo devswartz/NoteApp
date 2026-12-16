@@ -1,7 +1,9 @@
 // One-step Suite consent (MCP_GATEWAY_ONE_STEP, docs/design/one-step-suite-consent.md): the AI connector's own consent
 // page also offers the Suite apps (one pre-ticked checkbox each). Allow with apps ticked → the gateway's core
 // authorization for the ticked apps only → the callback answers the pending Notivelo request and goes back to the AI
-// app with Notivelo's code, whatever happened at the core. A fake core like tests/mcp-gateway.test.ts.
+// app with Notivelo's code, whatever happened at the core. A fake core like tests/mcp-gateway.test.ts, with PAR
+// (RFC 9126) for the single-screen mode and the per-app "Don't allow" (an exchange for an app it didn't grant is refused
+// with invalid_target, the code not spent).
 import { before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -19,6 +21,8 @@ const RES = (a: string) => `https://${a}-staging.notiveloapp.com/mcp`;
 const appOfResource = (r: string) => /^https:\/\/([a-z]+)-staging\./.exec(r)?.[1] ?? '';
 const REDIRECT = 'https://client.example/callback';
 const TOKEN = 'https://core.test/token';
+const PAR = 'https://core.test/request';
+const REVOKE = 'https://core.test/revoke';
 
 // ── The fake core (rotating refresh tokens) ──
 
@@ -28,6 +32,12 @@ const fake = {
   refreshed: [] as string[],
   subOverride: undefined as string | undefined,
   seq: 0,
+  /** Pushed authorization requests by request_uri (single use), and every push seen. */
+  pushed: new Map<string, URLSearchParams>(),
+  pushes: [] as URLSearchParams[],
+  parAdvertised: true,
+  parStatus: 201,
+  revoked: [] as string[],
 };
 function issue(sub: string, apps: Record<string, Access>, a: string): Reply {
   const rt = `rt-${++fake.seq}`;
@@ -36,13 +46,30 @@ function issue(sub: string, apps: Record<string, Access>, a: string): Reply {
 }
 const fakeCore = {
   async endpoints() {
-    return { authorization_endpoint: 'https://core.test/auth', token_endpoint: TOKEN, revocation_endpoint: 'https://core.test/revoke' };
+    return { authorization_endpoint: 'https://core.test/auth', token_endpoint: TOKEN, revocation_endpoint: REVOKE, ...(fake.parAdvertised ? { par_endpoint: PAR } : {}) };
   },
-  async post(url: string, form: Record<string, string>): Promise<Reply> {
+  async post(url: string, raw: Record<string, string | readonly string[]>): Promise<Reply> {
+    if (url === PAR) {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(raw)) for (const x of typeof v === 'string' ? [v] : v) q.append(k, x);
+      fake.pushes.push(q);
+      if (fake.parStatus !== 201) return { status: fake.parStatus, body: { error: 'invalid_request' } };
+      const uri = `urn:ietf:params:oauth:request_uri:${crypto.randomUUID()}`;
+      fake.pushed.set(uri, q);
+      return { status: 201, body: { request_uri: uri, expires_in: 60 } };
+    }
+    const form = raw as Record<string, string>;
+    if (url === REVOKE) {
+      fake.revoked.push(form.token);
+      fake.live.delete(form.token);
+      return { status: 200, body: null };
+    }
     if (url !== TOKEN) return { status: 200, body: null };
     const a = appOfResource(form.resource ?? '');
     if (form.grant_type === 'authorization_code') {
       const c = fake.codes.get(form.code);
+      // Ask 2: an app the user didn't allow at the core; the code is not spent.
+      if (c && !c.apps[a]) return { status: 400, body: { error: 'invalid_target' } };
       fake.codes.delete(form.code);
       if (!c || crypto.createHash('sha256').update(form.code_verifier).digest('base64url') !== c.challenge) return { status: 400, body: { error: 'invalid_grant' } };
       return issue(c.sub, c.apps, a);
@@ -124,6 +151,10 @@ beforeEach(() => {
   process.env.MCP_GATEWAY_ONE_STEP = 'on';
   fake.subOverride = undefined;
   fake.refreshed = [];
+  fake.pushes = [];
+  fake.revoked = [];
+  fake.parAdvertised = true;
+  fake.parStatus = 201;
   W.resetGatewayTools();
   T.resetGatewayTokens();
 });
@@ -175,8 +206,18 @@ async function throughCore(link: string, sub: string, coreApps: Record<string, A
   assert.equal(l.pathname, '/api/mcp-gateway/authorize');
   const a = await fetch(`${app.origin}${l.pathname}${l.search}`, { redirect: 'manual' });
   assert.equal(a.status, 302);
-  const core = new URL(a.headers.get('location')!);
+  const location = new URL(a.headers.get('location')!);
   const cookie = (a.headers.get('set-cookie') ?? '').split(';')[0];
+  // Single screen: the browser carries only client_id + request_uri; the parameters were pushed.
+  const requestUri = location.searchParams.get('request_uri');
+  const pushed = requestUri ? fake.pushed.get(requestUri) : undefined;
+  if (requestUri) {
+    assert.ok(pushed, 'a pushed request');
+    fake.pushed.delete(requestUri);
+    assert.deepEqual([...location.searchParams.keys()].sort(), ['client_id', 'request_uri'], 'no authorization parameters in the front channel');
+    assert.equal(location.searchParams.get('client_id'), pushed.get('client_id'));
+  }
+  const core = { searchParams: pushed ?? location.searchParams, location };
   const state = encodeURIComponent(core.searchParams.get('state')!);
   let qs: string;
   if (coreError === 'bad_code') qs = `code=unknown-code&state=${state}`;
@@ -235,12 +276,14 @@ test('one step: ticked apps only go to the core; then back to the AI app with a 
   const { clientId, verifier, requestId } = await aiAuthorize();
   const info = await app.call('GET', `/oauth/requests/${requestId}`, u.token);
   assert.deepEqual(info.data.suite, {
+    mode: 'two-screen',
     apps: [
-      { id: 'docs', name: 'Docs' },
-      { id: 'sheets', name: 'Sheets' },
-      { id: 'slides', name: 'Slides' },
+      { id: 'docs', name: 'Docs', access: 'write' },
+      { id: 'sheets', name: 'Sheets', access: 'write' },
+      { id: 'slides', name: 'Slides', access: 'write' },
     ],
     connected: false,
+    accountAppsUrl: `${process.env.CORE_ISSUER}/account/apps`,
   });
 
   // Slides unticked; "files" isn't configured and "evil" is no app: both ignored.
@@ -251,6 +294,11 @@ test('one step: ticked apps only go to the core; then back to the AI app with a 
   const r = await throughCore(d.data.redirect, sub, { docs: 'write', sheets: 'read', slides: 'write' });
   assert.deepEqual(r.core.searchParams.getAll('resource'), [RES('docs'), RES('sheets')]);
   assert.equal(r.core.searchParams.get('scope'), 'docs:write sheets:write');
+  // Two screens: today's plain /auth (no PAR), with the expected core account as login_hint.
+  assert.equal(r.core.location.searchParams.get('request_uri'), null);
+  assert.equal(fake.pushes.length, 0);
+  assert.equal(r.core.searchParams.get('login_hint'), sub);
+  assert.equal(r.core.searchParams.get('prompt'), null);
 
   assert.equal(r.status, 302, r.text);
   const back = new URL(r.location);
@@ -316,4 +364,200 @@ test('one step: Deny never goes to the core', async () => {
   const { requestId } = await aiAuthorize();
   const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: false, suiteApps: ['docs'] });
   assert.equal(new URL(d.data.redirect).searchParams.get('error'), 'access_denied');
+});
+
+test('MCP_GATEWAY_ONE_STEP: off by default; two-screen (also the old "on"); single; anything else is off', async () => {
+  const { oneStepMode, usesPar } = await import('../server/mcpGateway/config.ts');
+  const m = (v?: string) => oneStepMode({ MCP_GATEWAY_ONE_STEP: v } as NodeJS.ProcessEnv);
+  assert.equal(m(undefined), 'off');
+  assert.equal(m(''), 'off');
+  assert.equal(m('off'), 'off');
+  for (const v of ['on', 'two-screen', 'two_screen', 'true', '1']) assert.equal(m(v), 'two-screen', v);
+  assert.equal(m('single'), 'single');
+  assert.equal(m('SINGLE'), 'single');
+  assert.equal(m('sideways'), 'off');
+  assert.equal(usesPar({ MCP_GATEWAY_ONE_STEP: 'single' } as NodeJS.ProcessEnv), true);
+  assert.equal(usesPar({ MCP_GATEWAY_ONE_STEP: 'two-screen' } as NodeJS.ProcessEnv), false);
+});
+
+test('two screens: nothing ticked never calls the core; the Notivelo grant goes straight back', async () => {
+  const { u } = await user('Two None');
+  const { requestId } = await aiAuthorize();
+  const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: [] });
+  assert.equal(d.status, 200);
+  assert.equal(d.data.suite, undefined);
+  assert.ok(new URL(d.data.redirect).searchParams.get('code'));
+  assert.equal(fake.pushes.length, 0);
+  assert.equal(await grant(u.user.id), undefined);
+});
+
+test('single screen: PAR carries the ticked apps and login_hint; the browser sees only client_id + request_uri', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  const { u, sub } = await user('Single PAR');
+  const { clientId, verifier, requestId } = await aiAuthorize();
+  const info = await app.call('GET', `/oauth/requests/${requestId}`, u.token);
+  assert.equal(info.data.suite.mode, 'single');
+  assert.equal(info.data.suite.accountAppsUrl, `${process.env.CORE_ISSUER}/account/apps`);
+  const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs', 'slides'] });
+  assert.equal(d.data.suite, true);
+  const r = await throughCore(d.data.redirect, sub, { docs: 'write', slides: 'write' });
+  assert.equal(fake.pushes.length, 1);
+  const p = fake.pushes[0];
+  assert.deepEqual(p.getAll('resource'), [RES('docs'), RES('slides')]);
+  assert.equal(p.get('login_hint'), sub);
+  assert.equal(p.get('prompt'), null, 'from the consent page: the user already chose');
+  assert.equal(p.get('client_id'), 'notivelo-mcp-gateway-test');
+  assert.equal(r.core.location.origin + r.core.location.pathname, 'https://core.test/auth');
+  assert.equal(r.status, 302, r.text);
+  const t = await exchange(clientId, verifier, new URL(r.location));
+  assert.equal(t.status, 200);
+  const st = await app.call('GET', '/mcp-gateway', u.token);
+  assert.equal(st.data.connected, true);
+  assert.deepEqual(st.data.off, ['sheets']);
+});
+
+test('single screen: the core\'s per-app "Don\'t allow" turns those apps off (the first one too)', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  // A middle app refused.
+  {
+    const { u, sub } = await user('Single Ask2 a');
+    const { requestId } = await aiAuthorize();
+    const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs', 'sheets', 'slides'] });
+    const r = await throughCore(d.data.redirect, sub, { docs: 'write', slides: 'write' });
+    assert.equal(r.status, 302, r.text);
+    assert.deepEqual((await app.call('GET', '/mcp-gateway', u.token)).data.off, ['sheets']);
+  }
+  // The first app refused: the code is tried for the next ticked app.
+  {
+    const { u, sub } = await user('Single Ask2 b');
+    const { requestId } = await aiAuthorize();
+    const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs', 'sheets'] });
+    const r = await throughCore(d.data.redirect, sub, { sheets: 'write' });
+    assert.equal(r.status, 302, r.text);
+    const st = await app.call('GET', '/mcp-gateway', u.token);
+    assert.equal(st.data.connected, true);
+    assert.deepEqual([...st.data.off].sort(), ['docs', 'slides']);
+  }
+  // Every app refused: nothing stored, the AI app still gets its code.
+  {
+    const { u, sub } = await user('Single Ask2 c');
+    const { clientId, verifier, requestId } = await aiAuthorize();
+    const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs'] });
+    const r = await throughCore(d.data.redirect, sub, {});
+    assert.equal(r.status, 302, r.text);
+    assert.equal((await exchange(clientId, verifier, new URL(r.location))).status, 200);
+    assert.equal(await grant(u.user.id), undefined);
+  }
+});
+
+test('single screen, already connected: the boxes show the current apps; the new ticked set replaces it', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  const { u, sub } = await user('Single Replace');
+  let { requestId } = await aiAuthorize();
+  let d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs', 'sheets'] });
+  assert.equal((await throughCore(d.data.redirect, sub, { docs: 'write', sheets: 'write' })).status, 302);
+
+  ({ requestId } = await aiAuthorize());
+  const info = await app.call('GET', `/oauth/requests/${requestId}`, u.token);
+  assert.equal(info.data.suite.connected, true);
+  assert.deepEqual(
+    info.data.suite.apps.map((a: { id: string; granted?: boolean }) => [a.id, a.granted]),
+    [['docs', true], ['sheets', true], ['slides', false]],
+  );
+  fake.pushes = [];
+  fake.refreshed = [];
+  d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs'] });
+  const r = await throughCore(d.data.redirect, sub, { docs: 'write' });
+  assert.equal(r.status, 302, r.text);
+  assert.deepEqual(fake.pushes[0].getAll('resource'), [RES('docs')]);
+  assert.deepEqual([...(await app.call('GET', '/mcp-gateway', u.token)).data.off].sort(), ['sheets', 'slides']);
+  assert.ok(!fake.refreshed.includes('sheets'), 'no token for an unticked app');
+});
+
+test('single screen, already connected, everything unticked: the Suite connection is removed (revoked at the core)', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  const { u, sub } = await user('Single None');
+  let { requestId } = await aiAuthorize();
+  const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs'] });
+  assert.equal((await throughCore(d.data.redirect, sub, { docs: 'write' })).status, 302);
+  assert.ok(await grant(u.user.id));
+
+  ({ requestId } = await aiAuthorize());
+  const e = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: [] });
+  assert.equal(e.status, 200);
+  assert.ok(new URL(e.data.redirect).searchParams.get('code'));
+  assert.equal(await grant(u.user.id), undefined);
+  assert.equal(fake.revoked.length, 1);
+});
+
+test('single screen: no PAR endpoint, or PAR refused → the core is not asked; the AI app still gets its code', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  for (const how of ['unadvertised', 'refused'] as const) {
+    const { u } = await user(`Single NoPar ${how}`);
+    const { clientId, verifier, requestId } = await aiAuthorize();
+    const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true, suiteApps: ['docs'] });
+    if (how === 'unadvertised') fake.parAdvertised = false;
+    else fake.parStatus = 400;
+    const l = new URL(d.data.redirect);
+    const a = await fetch(`${app.origin}${l.pathname}${l.search}`, { redirect: 'manual' });
+    assert.equal(a.status, 302, how);
+    const back = new URL(a.headers.get('location')!);
+    assert.equal(back.origin + back.pathname, REDIRECT, how);
+    assert.equal((await exchange(clientId, verifier, back)).status, 200, how);
+    assert.equal(await grant(u.user.id), undefined, how);
+    fake.parAdvertised = true;
+    fake.parStatus = 201;
+  }
+});
+
+test('single screen: a connect from Settings goes through PAR with prompt=consent (the core shows its screen)', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  const { u, sub } = await user('Single Settings');
+  const s = await app.call('POST', '/mcp-gateway/start', u.token);
+  assert.equal(s.status, 200);
+  const r = await throughCore(s.data.url, sub, { docs: 'write', sheets: 'write', slides: 'read' });
+  assert.equal(fake.pushes[0].get('prompt'), 'consent');
+  assert.equal(fake.pushes[0].get('login_hint'), sub);
+  assert.deepEqual(fake.pushes[0].getAll('resource'), [RES('docs'), RES('sheets'), RES('slides')]);
+  assert.ok(r.status === 302 || r.status === 200, r.text);
+  assert.equal((await app.call('GET', '/mcp-gateway', u.token)).data.connected, true);
+});
+
+test('single screen, not linked to the core: no Suite section, plain grant', async () => {
+  process.env.MCP_GATEWAY_ONE_STEP = 'single';
+  const { u } = await user('Single Unlinked', false);
+  const { requestId } = await aiAuthorize();
+  assert.equal((await app.call('GET', `/oauth/requests/${requestId}`, u.token)).data.suite, undefined);
+});
+
+test('consent answer: a request naming another origin is refused (both modes)', async () => {
+  for (const mode of ['two-screen', 'single']) {
+    process.env.MCP_GATEWAY_ONE_STEP = mode;
+    const { u } = await user(`Csrf ${mode}`);
+    const { requestId } = await aiAuthorize();
+    for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' }] as Record<string, string>[]) {
+      const res = await fetch(`${app.origin}/api/oauth/requests/${requestId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${u.token}`, ...headers },
+        body: JSON.stringify({ allow: true, suiteApps: ['docs'] }),
+      });
+      assert.equal(res.status, 403, `${mode} ${JSON.stringify(headers)}`);
+    }
+    // The page's own origin is fine.
+    const ok = await fetch(`${app.origin}/api/oauth/requests/${requestId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${u.token}`, origin: app.origin, 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ allow: false }),
+    });
+    assert.equal(ok.status, 200, mode);
+  }
+});
+
+test('the consent page cannot be framed', async () => {
+  const res = await fetch(`${app.origin}/oauth/consent?request=x`, { redirect: 'manual' });
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  // Without a web build here the page is a 404, whose CSP (default-src 'none') is Express's own; served, it carries
+  // frame-ancestors 'none'.
+  if (res.status === 200) assert.match(res.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+  await res.arrayBuffer();
 });

@@ -105,7 +105,8 @@ function ConsentForm({ requestId }: { requestId: string }) {
   const [info, setInfo] = useState<OAuthConsentInfo | null>(null);
   const [error, setError] = useState('');
   const [write, setWrite] = useState(true);
-  // One-step consent: the Suite apps the user leaves ticked (all of them to start with).
+  // One-step consent: the Suite apps the user unticked. To start with every app is ticked, or, single screen with a
+  // connection already, the apps it covers (the ticked set replaces it).
   const [suiteOff, setSuiteOff] = useState<Set<string>>(new Set());
   const [toSuite, setToSuite] = useState(false);
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null);
@@ -113,7 +114,10 @@ function ConsentForm({ requestId }: { requestId: string }) {
 
   useEffect(() => {
     get<OAuthConsentInfo>(`/oauth/requests/${encodeURIComponent(requestId)}`)
-      .then(setInfo)
+      .then((i) => {
+        setInfo(i);
+        if (i.suite?.mode === 'single' && i.suite.connected) setSuiteOff(new Set(i.suite.apps.filter((a) => a.granted === false).map((a) => a.id)));
+      })
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Could not load this request'));
   }, [requestId]);
 
@@ -123,7 +127,7 @@ function ConsentForm({ requestId }: { requestId: string }) {
     setError('');
     try {
       const scopes = info.scopes.filter((s) => s !== 'notes:write' || write);
-      const suiteApps = info.suite && !info.suite.connected ? info.suite.apps.map((a) => a.id).filter((id) => !suiteOff.has(id)) : [];
+      const suiteApps = info.suite && suiteChoosable(info.suite) ? info.suite.apps.map((a) => a.id).filter((id) => !suiteOff.has(id)) : [];
       const r = await post<{ redirect: string; suite?: boolean }>(`/oauth/requests/${encodeURIComponent(requestId)}`, { allow, scopes, suiteApps });
       setToSuite(!!r.suite);
       setLeaving(true);
@@ -147,7 +151,11 @@ function ConsentForm({ requestId }: { requestId: string }) {
       <>
         <h1>{toSuite ? 'Connecting the apps' : 'Returning to the app'}</h1>
         <p className="muted">
-          {toSuite ? `Confirm the apps on the next page; then you’ll go back to ${info.redirectHost}.` : `Taking you back to ${info.redirectHost}…`}
+          {toSuite
+            ? info.suite?.mode === 'single'
+              ? `Connecting the apps you ticked; then you’ll go back to ${info.redirectHost}…`
+              : `Confirm the apps on the next page; then you’ll go back to ${info.redirectHost}.`
+            : `Taking you back to ${info.redirectHost}…`}
         </p>
       </>
     );
@@ -181,38 +189,7 @@ function ConsentForm({ requestId }: { requestId: string }) {
           </label>
         )}
       </div>
-      {info.suite && (
-        <div className="oauth-scopes" role="group" aria-label={`Also connect the ${APP_NAME} apps`}>
-          <div className="setting-title">Also connect the {APP_NAME} apps</div>
-          {info.suite.connected ? (
-            <div className="muted small">Already connected to your AI apps.</div>
-          ) : (
-            <>
-              {info.suite.apps.map((a) => (
-                <label key={a.id} className="oauth-scope oauth-scope-toggle">
-                  <input
-                    type="checkbox"
-                    checked={!suiteOff.has(a.id)}
-                    onChange={(e) =>
-                      setSuiteOff((prev) => {
-                        const next = new Set(prev);
-                        if (e.target.checked) next.delete(a.id);
-                        else next.add(a.id);
-                        return next;
-                      })
-                    }
-                  />
-                  <span>
-                    <span className="setting-title">{a.name}</span>
-                    <span className="muted small"> Let the app use your {a.name} too. Untick to leave it out.</span>
-                  </span>
-                </label>
-              ))}
-              <div className="muted small">Your account sign-in may ask you to confirm these on the next page.</div>
-            </>
-          )}
-        </div>
-      )}
+      {info.suite && <SuiteSection suite={info.suite} off={suiteOff} setOff={setSuiteOff} />}
       {error && (
         <div className="form-error" role="alert">
           {error}
@@ -228,5 +205,71 @@ function ConsentForm({ requestId }: { requestId: string }) {
       </div>
       <p className="muted small center">You can disconnect it at any time in Settings → Connected apps.</p>
     </>
+  );
+}
+
+type Suite = NonNullable<OAuthConsentInfo['suite']>;
+
+/** Whether the Suite apps can be chosen here: not connected yet, or single screen (the choice replaces the connection). */
+const suiteChoosable = (suite: Suite) => !suite.connected || suite.mode === 'single';
+
+function AccountAppsLink({ url }: { url: string | null }) {
+  if (!url) return <>Connected apps in your {APP_NAME} account</>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      Connected apps in your {APP_NAME} account
+    </a>
+  );
+}
+
+/** One-step consent: the Suite apps (docs/design/one-step-suite-consent.md). */
+function SuiteSection({ suite, off, setOff }: { suite: Suite; off: Set<string>; setOff: (f: (prev: Set<string>) => Set<string>) => void }) {
+  const choosable = suiteChoosable(suite);
+  return (
+    <div className="oauth-scopes" role="group" aria-label={`Also connect the ${APP_NAME} apps`}>
+      <div className="setting-title">Also connect the {APP_NAME} apps</div>
+      {!choosable ? (
+        <div className="muted small">
+          Already connected to your AI apps. To change or remove that access, use <AccountAppsLink url={suite.accountAppsUrl} />.
+        </div>
+      ) : (
+        <>
+          {suite.apps.map((a) => (
+            <label key={a.id} className="oauth-scope oauth-scope-toggle">
+              <input
+                type="checkbox"
+                checked={!off.has(a.id)}
+                onChange={(e) =>
+                  setOff((prev) => {
+                    const next = new Set(prev);
+                    if (e.target.checked) next.delete(a.id);
+                    else next.add(a.id);
+                    return next;
+                  })
+                }
+              />
+              <span>
+                <span className="setting-title">{a.name}</span>
+                <span className="muted small">
+                  {' '}
+                  {a.access === 'write' ? `Read and edit: let the app see and change your ${a.name} too.` : `Read: let the app see your ${a.name} too.`}
+                </span>
+              </span>
+            </label>
+          ))}
+          {suite.mode === 'single' ? (
+            <div className="muted small">
+              Only the ticked apps get access{suite.connected ? '; an app you untick loses the access it had' : ''}. You can see and remove it any time in{' '}
+              <AccountAppsLink url={suite.accountAppsUrl} />.
+            </div>
+          ) : (
+            <div className="muted small">
+              Your account sign-in will ask you to confirm these on the next page. Unticking an app here doesn’t take away access you gave it
+              before: to remove that, disconnect it in <AccountAppsLink url={suite.accountAppsUrl} />.
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

@@ -320,6 +320,18 @@ export async function saveGrant(userId: string, sub: string, refreshToken: strin
   });
 }
 
+/** Store `ids` as 'off' (the core didn't grant them): no token is asked for them again until the user connects again. */
+export async function markAppsOff(userId: string, ids: string[]): Promise<void> {
+  await serialized(userId, async () => {
+    const row = await withSystemScope('mcp gateway connect', (db) => repo.grantFor(db, userId));
+    if (!row) return;
+    const apps = parseApps(row.apps);
+    for (const id of ids) apps[id] = 'off';
+    await withSystemScope('mcp gateway connect', (db) => repo.setApps(db, userId, JSON.stringify(apps), now()));
+    forgetUser(userId);
+  });
+}
+
 /** Disconnect: revoke at the core (/token/revocation, which destroys the grant), then delete the row. True when there was a grant. */
 export async function disconnect(userId: string, cfg: GatewayConfig): Promise<boolean> {
   return serialized(userId, async () => {

@@ -32,7 +32,7 @@ import { coreAppsUrl, mcpAdvertisedScopes, mcpAs, mcpAsSetting, oauthEndDate, oa
 import { log } from '../log.ts';
 import { oneStepConfig } from '../mcpGateway/config.ts';
 import { startConnect, type OAuthContinuation } from '../mcpGateway/connect.ts';
-import { grantStatus } from '../mcpGateway/tokens.ts';
+import { disconnect, grantStatus } from '../mcpGateway/tokens.ts';
 import * as identity from '../data/identity/repo.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
 
@@ -161,6 +161,16 @@ export function oauthRoutes() {
   // The gate follows MCP_AS (oauthPhase), never AUTH_MODE on its own: with MCP_AS=own every AUTH_MODE, oidc included,
   // keeps /oauth fully open (owner decision 2026-12-13: published connectors stay on our AS). /oauth/consent is the web
   // app's page (it also explains connector_moved), so it is never answered here.
+  // The consent page (the web app's /oauth/consent, answered by the SPA after this router) is never framed: with the
+  // one-step consent it is the only consent surface for the Suite apps too (clickjacking). server/security.ts sends the
+  // same headers for every page; this keeps it so for this route whatever the mount order.
+  r.use('/consent', (_req, res, next) => {
+    res.setHeader('X-Frame-Options', 'DENY');
+    const csp = res.getHeader('Content-Security-Policy');
+    if (typeof csp !== 'string' || !/frame-ancestors 'none'/.test(csp)) res.setHeader('Content-Security-Policy', csp ? `${csp}; frame-ancestors 'none'` : "frame-ancestors 'none'");
+    next();
+  });
+
   r.use((req, res, next) => {
     if (oauthPhase() === 'open' || req.path === '/token' || req.path === '/revoke' || req.path === '/consent') return next();
     if (mcpAsSetting() !== 'core' || (req.path !== '/register' && req.path !== '/authorize')) return void res.status(404).json({ error: 'not_found' });
@@ -172,7 +182,7 @@ export function oauthRoutes() {
 
   // Browser-based clients (e.g. MCP inspectors) call these cross-origin. No cookies are involved.
   r.use((req, res, next) => {
-    if (req.path === '/authorize') return next();
+    if (req.path === '/authorize' || req.path === '/consent') return next();
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (req.method !== 'OPTIONS') return next();
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -310,14 +320,45 @@ async function requestInfo(db: Db, id: string, origin: string, userId: string): 
     }
   };
   const suite = await suiteFor(db, userId);
+  let suiteInfo: OAuthConsentInfo['suite'];
+  if (suite) {
+    const st = await grantStatus(userId);
+    suiteInfo = {
+      mode: suite.mode,
+      apps: suite.apps.map((a) => ({ id: a.id, name: a.label, access: 'write' as const, ...(st.connected ? { granted: !st.off.includes(a.id) } : {}) })),
+      connected: st.connected,
+      accountAppsUrl: coreAppsUrl(),
+    };
+  }
   return {
-    ...(suite ? { suite: { apps: suite.apps.map((a) => ({ id: a.id, name: a.label })), connected: (await grantStatus(userId)).connected } } : {}),
+    ...(suiteInfo ? { suite: suiteInfo } : {}),
     client: { id: client.id, name: client.name, kind: client.kind, uri: client.clientUri, idHost: client.kind === 'cimd' ? host(client.id) : null },
     redirectHost: host(r.redirect_uri) ?? '',
     scopes: scopeList(r.scopes),
     resource: r.resource,
     origin,
   };
+}
+
+/**
+ * CSRF for the consent decision. A web-session (cookie) request has already passed the exact-origin and double-submit
+ * token checks (server/identity/authenticate.ts csrfRefusal); a bearer request can't be forged cross-site. On top of
+ * that, any browser request that names another origin is refused here: the decision now also starts the Suite grant
+ * at the core (single screen: no core screen follows).
+ */
+function sameOriginOnly(req: Request) {
+  const refuse = () => new HttpError(403, 'Cross-site request refused', 'csrf');
+  if (req.headers['sec-fetch-site'] === 'cross-site') throw refuse();
+  const origin = req.headers.origin;
+  if (origin === undefined) return; // not a browser, or a browser that sends Origin only cross-origin (then Sec-Fetch-Site)
+  let host: string | null = null;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    host = null; // "null" (sandboxed frame, data: URL) and junk
+  }
+  // The page's own origin: PUBLIC_URL, or the host the request came to (the old hosts still serve the consent page).
+  if (!host || (origin !== originFor(req) && host !== req.get('host'))) throw refuse();
 }
 
 oauthApiRoutes.get(
@@ -332,6 +373,7 @@ oauthApiRoutes.post(
   h((req) =>
     withSystemScope('oauth consent', async (db) => {
       if (oauthPhase() !== 'open') throw new HttpError(410, movedDescription(originFor(req)), 'connector_moved');
+      sameOriginOnly(req);
       const id = param(req, 'id');
       const r = await openRequest(db, id);
       if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
@@ -347,12 +389,19 @@ oauthApiRoutes.post(
       const granted = chosen.filter((s) => asked.includes(s)) as Scope[];
       if (!granted.length) throw new HttpError(400, 'Choose at least one permission');
       // One-step consent: the ticked Suite apps go through the core first; the gateway callback answers this request
-      // afterwards (finishOAuthRequest), whatever happened at the core.
-      const suite = Array.isArray(body.suiteApps) && body.suiteApps.length ? await suiteFor(db, req.user.id) : null;
-      const ids = suite ? suite.apps.map((a) => a.id).filter((a) => (body.suiteApps as unknown[]).includes(a)) : [];
-      if (ids.length) {
-        const { url } = startConnect(req.user.id, { apps: ids, then: { requestId: r.id, scopes: granted, origin } });
+      // afterwards (finishOAuthRequest), whatever happened at the core. Nothing ticked: the core is not called.
+      const suite = await suiteFor(db, req.user.id);
+      const ticked = suite && Array.isArray(body.suiteApps) ? suite.apps.map((a) => a.id).filter((a) => (body.suiteApps as unknown[]).includes(a)) : [];
+      if (suite && ticked.length) {
+        // Single screen: the core grant is replaced by exactly this set (core v1.16.4). Two screens: only these are
+        // asked for; earlier core grants stay (unticking never revokes there), the others are stored 'off'.
+        const { url } = startConnect(req.user.id, { apps: ticked, then: { requestId: r.id, scopes: granted, origin } });
         return { redirect: url, suite: true };
+      }
+      if (suite?.mode === 'single' && Array.isArray(body.suiteApps) && (await grantStatus(req.user.id)).connected) {
+        // Single screen, every app unticked by someone already connected: the page showed their current apps ticked,
+        // so this takes the Suite access away (revoked at the core), as an unticked app there always does.
+        await disconnect(req.user.id, suite);
       }
       try {
         const code = await approveRequest(db, r, req.user.id, granted);
