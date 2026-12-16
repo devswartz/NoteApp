@@ -38,12 +38,13 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
+      # restore/save explicitly: rust-cache's post step prunes target/, and it runs before actions/cache's own post-save would
       - name: Cached core
         id: core-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: target/linux/NotiveloCore
-          key: linux-core-2204-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'scripts/build-linux.sh') }}
+          key: linux-core-v2-2204-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'scripts/build-linux.sh') }}
       - uses: dtolnay/rust-toolchain@master
         if: steps.core-cache.outputs.cache-hit != 'true'
         with:
@@ -65,6 +66,12 @@ jobs:
       - name: Build libnv_core.so and the C# bindings
         if: steps.core-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-linux.sh
+      - name: Save the core to the cache
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/linux/NotiveloCore
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
       - name: Library report
         run: |
           so=target/linux/NotiveloCore/runtimes/linux-x64/native/libnv_core.so
