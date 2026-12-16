@@ -8,7 +8,7 @@ before(async () => { app = await startTestApp(); });
 after(async () => { await app.close(); delete process.env.METRICS_EXCLUDE_SUBS; });
 
 test('excluded subs drop out of users totals and sign-ups', async () => {
-  const { withSystemScope } = await import('../server/db.ts');
+  const { withSystemScope } = await import('../server/data/db.ts');
   const { run } = await import('../server/platform/db/index.ts');
   const metrics = await import('../server/data/metrics/repo.ts');
   const admin = await import('../server/data/admin/repo.ts');
