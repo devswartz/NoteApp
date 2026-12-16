@@ -81,7 +81,7 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   const kid = (env.MCP_GATEWAY_KEY_ID ?? '').trim();
   if (!clientId) return 'MCP_GATEWAY_CLIENT_ID is not set';
   if (!kid) return 'MCP_GATEWAY_KEY_ID is not set';
-  const redirectUri = (env.MCP_GATEWAY_REDIRECT_URI ?? '').trim() || `${PUBLIC_URL}/api/mcp-gateway/callback`;
+  const redirectUri = (env.MCP_GATEWAY_REDIRECT_URI ?? '').trim() || `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/api/mcp-gateway/callback`;
   if (!isAbsoluteUri(redirectUri)) return `MCP_GATEWAY_REDIRECT_URI ${redirectUri} is not an absolute URI`;
   const ids = (env.MCP_GATEWAY_APPS ?? '').trim() ? env.MCP_GATEWAY_APPS!.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : DEFAULT_GATEWAY_APPS;
   const own = new Set([oidc.mcpResource, `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/mcp`, 'https://app.notiveloapp.com/mcp'].map((u) => u.replace(/\/+$/, '').toLowerCase()));

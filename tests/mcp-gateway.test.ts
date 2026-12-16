@@ -436,7 +436,7 @@ test('tools/call: proxied with the app’s token and a trace id; JSON and SSE an
   const c = await connectUser('Gw Call', { docs: 'write', sheets: 'read' });
   appCalls.length = 0;
   const r = await callTool(c.mcp, 'docs_create', { title: 'Plan' });
-  assert.equal(r.isError ?? false, false, r.content?.[0].text);
+  assert.equal(r.isError ?? false, false, r.content?.[0].text ?? '');
   assert.equal(r.content![0].text, 'docs:create:{"title":"Plan"}');
   const call = appCalls.find((x) => x.method === 'tools/call')!;
   assert.match(call.auth, new RegExp(`^Bearer at\\.docs\\.${c.sub}\\.`));
@@ -479,7 +479,7 @@ test('tools/call: 401 → one fresh token and one retry; 403 insufficient_scope;
   appMode.docs = '401once';
   const n0 = fake.refreshes;
   const r = await callTool(c.mcp, 'docs_create', { n: 1 });
-  assert.equal(r.isError ?? false, false, r.content?.[0].text);
+  assert.equal(r.isError ?? false, false, r.content?.[0].text ?? '');
   assert.equal(fake.refreshes, n0 + 1, 'one refresh after the 401');
   appMode.docs = '401';
   assert.match((await callTool(c.mcp, 'docs_create', {})).content![0].text, /didn't accept the connection/);
