@@ -44,6 +44,9 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
+/** Whether job `id` is still the current one and still running (a function, so TypeScript doesn't keep an earlier narrowing of `current`). */
+const stillRunning = (id: string) => current?.id === id && current.status === 'running';
+
 /** Let the user choose .enex files (several at once). */
 export function pickEnexFiles(): Promise<File[]> {
   return platform.pickFiles({ accept: '.enex', multiple: true });
@@ -74,7 +77,7 @@ export async function startEvernoteImport(wsId: string, files: File[]): Promise<
     for (let n = 0; n < files.length; n++) {
       const f = files[n];
       for (let offset = 0; offset < f.size; offset += CHUNK) {
-        if (current?.id !== job.id || current.status !== 'running') return;
+        if (!stillRunning(job.id)) return;
         const end = Math.min(f.size, offset + CHUNK);
         const j = await api<Job>(`/import/evernote/jobs/${job.id}/files/${n}?offset=${offset}${end === f.size ? '&last=1' : ''}`, {
           method: 'POST',
