@@ -18,6 +18,7 @@ public sealed class SpikeCanvas : SKCanvasElement
     readonly List<double> _frames = new();
     readonly StringBuilder _events = new();
     float _w = 1, _h = 1;
+    int _moves;
 
     public SpikeCanvas()
     {
@@ -26,6 +27,12 @@ public sealed class SpikeCanvas : SKCanvasElement
         _blink.Tick += (_, _) => { _state.CaretOn = !_state.CaretOn; Invalidate(); };
         _blink.Start();
         PointerPressed += OnPressed;
+        PointerEntered += (_, e) => _events.AppendLine("pointer entered");
+        PointerMoved += (_, e) => { if (++_moves <= 3) _events.AppendLine("pointer moved " + e.GetCurrentPoint(this).Position); };
+        PointerReleased += (_, e) => _events.AppendLine("pointer released");
+        IsTabStop = true;
+        Loaded += (_, _) => Focus(FocusState.Programmatic);
+        KeyDown += (_, e) => _events.AppendLine("key down " + e.Key);
 
         var secs = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_EXIT_SECONDS"), out var s) ? s : 0;
         if (secs > 0)

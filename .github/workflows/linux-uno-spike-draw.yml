@@ -91,7 +91,9 @@ jobs:
           sleep 15
           import -window root "$OUT/uno-window-1.png" || true
           xwininfo -root -tree > "$OUT/xwininfo.txt" 2>&1 || true
-          xdotool mousemove 180 190 click 1 || true
+          xdotool mousemove 260 100 || true; sleep 0.5; xdotool mousemove 278 117 || true; sleep 0.5
+          xdotool mousedown 1 || true; sleep 0.3; xdotool mouseup 1 || true; sleep 0.3
+          xdotool key a b || true
           sleep 1
           import -window root "$OUT/uno-window-2-after-click.png" || true
           sleep 1
