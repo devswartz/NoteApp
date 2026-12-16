@@ -513,6 +513,10 @@ pub struct Tag {
     pub created_by: String,
     #[serde(default)]
     pub created_at: String,
+    /// Live tasks carrying the tag (done included, Trash not); only the list answers it, and
+    /// older servers leave it out.
+    #[serde(default)]
+    pub task_count: Option<u32>,
 }
 
 /// A team, or (with `parent_id`) a subteam, one level deep (GET /workspaces/:id/teams).

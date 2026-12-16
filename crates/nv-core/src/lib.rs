@@ -45,6 +45,7 @@ mod rescue;
 mod saved_views;
 mod search;
 mod sharing;
+mod tag_editor;
 mod tag_picker;
 mod task_detail;
 mod task_model;
