@@ -19,8 +19,12 @@ pub fn register<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         })
         .build();
-    app.plugin(plugin)?;
-    // Another app may own the shortcut; the menu item still works then.
+    // Fails softly: on Linux, Wayland sessions and some X11 setups have no global hotkeys, and another
+    // app may own the shortcut. The tray item still opens quick capture then.
+    if let Err(e) = app.plugin(plugin) {
+        eprintln!("quick capture: global shortcuts unavailable: {e}");
+        return Ok(());
+    }
     if let Err(e) = app.global_shortcut().register(SHORTCUT) {
         eprintln!("quick capture: couldn't register {SHORTCUT}: {e}");
     }

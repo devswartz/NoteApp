@@ -136,6 +136,11 @@ fn updater_enabled(app: AppHandle) -> bool {
 fn updater_configured<R: Runtime>(app: &AppHandle<R>) -> bool {
     // CI adds plugins.updater (endpoint + public key) only when release signing
     // is set up; unsigned builds have no updater.
+    // Linux: only the AppImage can replace itself (the .deb is updated by the package manager).
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("APPIMAGE").is_none() {
+        return false;
+    }
     app.config().plugins.0.contains_key("updater")
 }
 
@@ -187,6 +192,14 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
+            // Linux: a tray icon may be invisible (GNOME without the AppIndicator extension) and gives no
+            // error, so closing the main window quits instead of leaving an app nobody can reach.
+            #[cfg(target_os = "linux")]
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if window.label() == MAIN {
+                    window.app_handle().exit(0);
+                }
+            }
             let _ = (window, event);
         })
         .setup(|app| {
@@ -207,7 +220,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             handle.set_menu(menu::build(&handle, &name)?)?;
             handle.on_menu_event(|app, e| menu::on_event(app, e.id().as_ref()));
-            tray::create(&handle, &name)?;
+            // No tray (Linux without an AppIndicator host) must not stop the app from starting.
+            if let Err(e) = tray::create(&handle, &name) {
+                eprintln!("tray unavailable: {e}");
+            }
             quick::register(&handle)?;
             create_main(&handle)?;
             Ok(())
