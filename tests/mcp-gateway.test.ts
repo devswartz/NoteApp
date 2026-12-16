@@ -630,8 +630,8 @@ test('refresh: a 200 without a rotated RT drops the grant instead of keeping the
   assert.equal(await grant(uid), undefined, 'the spent RT is not kept');
   fake.hook = undefined;
   const n = fake.refreshes;
-  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'not_connected' });
-  assert.equal(fake.refreshes, n, 'never sent again');
+  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'revoked' });
+  assert.equal(fake.refreshes, n, 'never sent again, and still reported as revoked (row 15)');
 });
 
 test('config: only docs, sheets, slides and files can be gateway apps (never another resource)', () => {
