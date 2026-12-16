@@ -32,9 +32,15 @@ on:
       - 'scripts/build-linux.sh'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
+    inputs:
+      windows_run_id:
+        description: 'Run id of a windows.yml run (artifact windows-look-screenshots): the parity job pairs its shots with the Linux ones'
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: linux-${{ github.ref }}
@@ -196,6 +202,22 @@ jobs:
           export DISPLAY=:99
           for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
           dbus-run-session -- bash apps/linux/ci/drive.sh "$app" out/run
+      - name: Look-parity shots (the Windows UI tests' screens, same size and theme)
+        if: always()
+        run: |
+          app=$(dirname "$(find apps/linux/Notivelo.Linux/bin/Release -name Notivelo.dll | head -n1)")
+          pkill -f 'Notivelo.dll' || true
+          export DISPLAY=:99
+          xdpyinfo >/dev/null 2>&1 || { Xvfb :99 -screen 0 1280x800x24 -nolisten tcp & for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done; }
+          dbus-run-session -- bash apps/linux/ci/parity.sh "$app" out/parity
+          mkdir -p parity-shots && cp out/parity/*-light.png parity-shots/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-look-screenshots
+          path: parity-shots/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Results
         if: always()
         run: |
@@ -216,4 +238,28 @@ jobs:
           path: |
             out/
             !out/run/*.png
+          retention-days: 14
+
+  parity:
+    name: look parity (Windows | Linux | difference)
+    needs: app
+    if: ${{ always() && needs.app.result != 'skipped' && inputs.windows_run_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux-look-screenshots, path: linux-shots }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-look-screenshots
+          path: windows-shots
+          run-id: ${{ inputs.windows_run_id }}
+          github-token: ${{ github.token }}
+      - run: pip install --quiet pillow && python3 apps/linux/ci/parity-compare.py windows-shots linux-shots parity-pairs
+      - run: cat parity-pairs/parity.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: look-parity-pairs
+          path: parity-pairs/
           retention-days: 14
