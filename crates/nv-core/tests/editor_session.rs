@@ -1854,3 +1854,41 @@ fn the_caret_lands_on_an_empty_paragraph_between_lines() {
     assert!(s.key("Backspace".into()));
     assert_eq!(s.view_state().text, "Line one\nLine two");
 }
+
+/// Copy (and the task clipboard's fragment) take exactly the selected range through the view
+/// offsets the apps use: a part of a line is that text, not its whole paragraph (the Mac bug:
+/// a few words copied, the whole paragraph pasted, in a box and in other apps).
+#[test]
+fn copy_takes_only_the_selected_range() {
+    let s = structured();
+    assert_eq!(s.view_state().text, "Title\none\ntwo\nfirst\n\n");
+    // "it" of the heading.
+    s.set_view_selection(1, 3);
+    let c = s.copy();
+    assert_eq!(c.text, "it");
+    assert_eq!(c.html, "<p>it</p>");
+    assert!(s.selection_json().contains("\"it\"") && !s.selection_json().contains("Title"));
+    // "ne" of the first item to "tw" of the second: the list cut at both ends.
+    s.set_view_selection(7, 12);
+    let c = s.copy();
+    assert_eq!(c.text, "ne\n\ntw");
+    assert_eq!(c.html, "<ul><li><p>ne</p></li><li><p>tw</p></li></ul>");
+    for whole in ["one", "two", "Title", "first"] {
+        assert!(!c.html.contains(whole), "{whole} in {}", c.html);
+        assert!(
+            !s.selection_json().contains(whole),
+            "{whole} in the fragment"
+        );
+    }
+    // "irs" of the numbered item: just the text.
+    s.set_view_selection(15, 18);
+    assert_eq!(s.copy().html, "<p>irs</p>");
+    // Pasted back at the end: only the copied text arrives.
+    let c = s.copy();
+    let end = s.view_state().len;
+    s.set_view_selection(end, end);
+    assert!(s.paste(c.html, c.text));
+    let t = s.view_state().text;
+    assert_eq!(t.matches("first").count(), 1, "{t:?}");
+    assert_eq!(t.matches("irs").count(), 2, "{t:?}");
+}
