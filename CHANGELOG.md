@@ -2,7 +2,7 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.99
 ### Added
 - Suite apps: a workspace picker inside each app. The host now passes `workspaces` (id, coreOrgId, name, kind, current; same order as the workspace switcher) and `onSelectWorkspace(id)` to every module (MODULE_PROPS_VERSION 2, src/modules/workspaces.ts). Switching keeps the app open when the other workspace has it and a core org, otherwise opens that workspace's home with a note. Notivelo's own workspace switcher does the same while an app is open, and apps' nav entries are hidden for a workspace without a core org. Modules that ignore the new props work as before.
 - Sidebar app icons are now always in the order Notes, Tasks, Docs, Sheets, Slides, Files (apps that are switched off are skipped), whatever order the server lists them in.
