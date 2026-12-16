@@ -7,9 +7,11 @@ struct TaskDecor: Equatable {
     var assignee: String?
     var assigneeColor: PlatformColor?
     var checklist: (done: UInt32, total: UInt32)?
+    /// The pills after the assignee (the first three tags and "+N"; `taskLineTags`).
+    var tags: LineTags?
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
-        a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
+        a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total && a.tags == b.tags
     }
 }
 
@@ -202,6 +204,8 @@ struct PageScreen: View {
                 d.assigneeColor = me.map { PlatformColor(css: $0.color) }
             }
             if let total = t.checklistTotal, total > 0 { d.checklist = (t.checklistDone ?? 0, total) }
+            // Tags of this workspace's tasks (the shared tag list; deleted ids are skipped by the core).
+            if !t.tagIds.isEmpty, !session.tags.isEmpty { d.tags = taskLineTags(tagIds: t.tagIds, tags: session.tags) }
             out[t.id] = d
         }
         if session.preview {

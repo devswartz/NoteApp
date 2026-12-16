@@ -4,6 +4,8 @@ Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
 ## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
 
+- **2026-12-15, native parity (task tags, remember page):** Task tags on page task lines (`BoxTextView.TagPills`, read-only) and last page per workspace (`ShellView.Memory.cs`, stored in settings.json `WsMem`). Difference from web: pills do not open the tag picker on the page line.
+
 Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.
 
 **Built** (one commit per row)

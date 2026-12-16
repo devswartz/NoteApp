@@ -32,6 +32,8 @@ internal static class AppSettings
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
         /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
         public bool FullWidth { get; set; }
+        /// <summary>The place last open per user and workspace (the web's wsMem JSON, kept by the core's ws_memory_* calls): view, page, section, notebook, task list.</summary>
+        public string? WsMem { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -72,6 +74,8 @@ internal static class AppSettings
     public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
 
     public static event Action? FullWidthChanged;
+
+    public static string? WsMem { get => Load().WsMem; set { Load().WsMem = value; Save(); } }
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
 

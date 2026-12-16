@@ -44,7 +44,7 @@ public enum DueTone { None, Overdue, Today, Soon, Later }
 
 public sealed record TaskItem(
     string Id, string Title, bool Done, int Priority, string? DueLabel, DueTone Tone, bool Recurring,
-    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal);
+    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, IReadOnlyList<string>? TagIds = null);
 
 public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks);
 

@@ -4,6 +4,8 @@ Progress, requests and handover for the **apple** workstream (`apps/apple/`, `.g
 
 ## Handover (2026-11-28, after round 35; read this first after a /clear)
 
+- **2026-12-15, native parity (task tags, remember page):** Task tags on page task lines (`BoxRender.tagsItem`, hidden on phones, read-only) and last page per workspace (`WorkspaceMemory.swift`, UserDefaults `noteapp.sidebar.wsMem`; page, else section's first page, else notebook; a deep link wins). Not yet checked on device.
+
 **Where things stand.** The native Apple app (`apps/apple`: iPad, iPhone and Mac from one SwiftUI shell, UIKit/AppKit editors, over the Rust core `crates/` via uniffi `NotiveloCore`) is at near parity with today's app for everything that needs no server change. Latest branch `rewrite/apple-left7` (TestFlight **1.99.209 (130.209)** iOS + Mac, run 46188829223), cut from `rewrite/native` a7eb249c; every earlier apple branch is merged into `rewrite/native`. The stream is **paused** until the manager session ("Notivelo manager", `local_08c3db79-45c2-4579-aa91-519f400afc9d`) sends the next round. **Nothing has been run on a real device or against the real server from Swift**: every TestFlight build since 1.99.109 is compiled, screenshotted in CI (corpus/look states, no network) and uploaded only. Devon's device testing is the main open risk; the "How Devon tests this build" section lists steps per build.
 
 **How a round runs (rules the manager set; keep them).**

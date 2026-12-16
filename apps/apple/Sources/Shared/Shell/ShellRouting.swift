@@ -34,10 +34,14 @@ struct ShellRouting: ViewModifier {
                 shell.calWho = .mine
                 shell.tv.reset()
                 shell.views.reset()
+                shell.workspaceEntered(session)
                 if case .tasks = shell.route { shell.views.load(session) }
             }
+            // The workspace's remembered place opens once its tree is there.
+            .onChange(of: session.tree?.pages.count) { shell.applyPendingPlace(session) }
             // Status is Open each time a task view is opened.
             .onChange(of: shell.route) { old, new in
+                shell.rememberPlace(session)
                 shell.bulk.clear()
                 if case .tasks = new, old != new {
                     if shell.views.keepStatus { shell.views.keepStatus = false } else { shell.tv.status = .open }

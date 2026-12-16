@@ -160,4 +160,17 @@ final class CoreTests: XCTestCase {
         let none = try core.search(workspaceId: "w1", query: "  ")
         XCTAssertTrue(none.pages.isEmpty && none.tasks.isEmpty)
     }
+    func testTaskTagsAndWorkspaceMemory() throws {
+        let tags = (1...5).map { TaskTag(id: "g\($0)", name: "Tag\($0)", color: "#336699") }
+        let line = taskLineTags(tagIds: ["g1", "nope", "g2", "g3", "g4", "g5"], tags: tags)
+        XCTAssertEqual(line.shown.map(\.name), ["Tag1", "Tag2", "Tag3"])
+        XCTAssertEqual(line.more, 2)
+        let key = wsMemoryKey(userId: "u1", workspaceId: "w1")
+        XCTAssertEqual(key, "u1:w1")
+        let patch = WsMemory(view: "notes", notes: wsPagePath(workspaceId: "w1", pageId: "p1"), tasks: nil, nb: nil, sec: nil)
+        let json = try XCTUnwrap(wsMemoryPatch(allJson: "{}", key: key, patch: patch))
+        let mem = try XCTUnwrap(wsMemoryLoad(allJson: json, key: key))
+        XCTAssertEqual(wsPathPage(path: try XCTUnwrap(mem.notes)), "p1")
+        XCTAssertNil(wsMemoryPatch(allJson: json, key: key, patch: patch))
+    }
 }

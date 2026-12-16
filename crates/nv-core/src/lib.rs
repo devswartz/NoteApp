@@ -34,11 +34,13 @@ mod saved_views;
 mod search;
 mod sharing;
 mod task_detail;
+mod task_tags;
 mod tasks;
 mod templates;
 mod tree_edit;
 mod versions;
 mod workspace_admin;
+mod ws_memory;
 pub use account::*;
 pub use boxes::*;
 pub use client::*;
@@ -58,11 +60,13 @@ pub use saved_views::*;
 pub use search::*;
 pub use sharing::*;
 pub use task_detail::*;
+pub use task_tags::*;
 pub use tasks::*;
 pub use templates::*;
 pub use tree_edit::*;
 pub use versions::*;
 pub use workspace_admin::*;
+pub use ws_memory::*;
 
 uniffi::setup_scaffolding!();
 

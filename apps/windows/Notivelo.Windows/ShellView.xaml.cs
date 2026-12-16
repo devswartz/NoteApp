@@ -54,6 +54,7 @@ public sealed partial class ShellView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_trayProbe, "tray-state");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_trayProbe, "Tray");
         _pageId = source.InitialPageId;
+        if (_pageId is null) BeginRestore();
         _rail = new RailView(source, signOut);
         _sidebar = new SidebarView(source);
         _page = new PageView(source);
@@ -133,7 +134,7 @@ public sealed partial class ShellView : UserControl
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         _page.TaskOpened += id => _host.OpenTask(id);
         _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
-        _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); Refresh(); };
+        _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); BeginRestore(); Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
         Unloaded += (_, _) => _source.OpenPage(null);
@@ -374,6 +375,8 @@ public sealed partial class ShellView : UserControl
         SettingsHost.Visibility = _route == AppRoute.Settings ? Visibility.Visible : Visibility.Collapsed;
         if (_route == AppRoute.Calendar) _calendar.Refresh();
         ApplyBreakpoints(ActualWidth);
+        RememberPlace();
+        TryRestore();
     }
 
     /// <summary>Ctrl+K (and Ctrl+Shift+F, Apple's Search shortcut) open the search palette. A focused box handles Ctrl+K itself (the link editor) and never lets it get here.</summary>

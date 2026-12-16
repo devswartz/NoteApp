@@ -162,6 +162,8 @@ final class Shell {
     var recents: [String] = []
     /// The notebook shown in the sidebar when no page says which.
     var notebookId: String?
+    /// A workspace was just entered: its remembered place, waiting for its tree (`WorkspaceMemory.swift`).
+    var pendingPlace: (workspace: String, memory: WsMemory?, device: String?)?
     /// Frames of anchors (menu buttons, rows) in the shell's coordinate space.
     @ObservationIgnored var frames: [String: CGRect] = [:]
     @ObservationIgnored private var toastToken = 0

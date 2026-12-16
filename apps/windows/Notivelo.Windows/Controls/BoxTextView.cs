@@ -659,6 +659,7 @@ internal sealed partial class BoxTextView : UserControl
         if (t.DueLabel is { } due)
             meta.Children.Add(Chip(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400)));
         if (t.Assignee is { } who) meta.Children.Add(Ui.Avatar(who, 20));
+        if (TagPills(t) is { } pills) meta.Children.Add(pills);
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
         var open = Ui.IconButton("maximize-2", 13, 24, 24, "Open task details", 6);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(open, "task-line-open-" + taskId);
@@ -668,6 +669,39 @@ internal sealed partial class BoxTextView : UserControl
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
         return g;
+    }
+
+    /// <summary>The task's tags as small pills (the web's task-line tags): up to 3, then a neutral +N; a name is cut at 90 px, the group at 260.
+    /// Same rules as the core's <c>task_line_tags</c> (the task's order, unknown ids skipped). Read-only, like the other chips on a native task line.</summary>
+    private UIElement? TagPills(TaskItem t)
+    {
+        if (t.TagIds is not { Count: > 0 } ids) return null;
+        var known = _source.Tags();
+        var tags = ids.Select(i => known.FirstOrDefault(k => k.Id == i)).Where(k => k is not null).Select(k => k!).ToList();
+        if (tags.Count == 0) return null;
+        Brush B(string k) => ThemeBrushes.Get(k, ActualTheme);
+        var text = (B("Text") as SolidColorBrush)?.Color ?? default;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260 };
+        Border Pill(string label, global::Windows.UI.Color fg, global::Windows.UI.Color bg, string tip, double max)
+        {
+            var tb = Ui.Text(label, 11.5, new SolidColorBrush(fg), 500);
+            tb.TextTrimming = TextTrimming.CharacterEllipsis; tb.MaxLines = 1; tb.VerticalAlignment = VerticalAlignment.Center;
+            var b = new Border { Height = 18, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 0, 6, 0), MaxWidth = max, Background = new SolidColorBrush(bg), Child = tb, VerticalAlignment = VerticalAlignment.Center };
+            ToolTipService.SetToolTip(b, tip);
+            return b;
+        }
+        foreach (var k in tags.Take(3))
+        {
+            var c = Ui.ColorOf(k.Color);
+            global::Windows.UI.Color Mix(double a) => global::Windows.UI.Color.FromArgb(255, (byte)(c.R * a + text.R * (1 - a)), (byte)(c.G * a + text.G * (1 - a)), (byte)(c.B * a + text.B * (1 - a)));
+            row.Children.Add(Pill(k.Name, Mix(0.7), global::Windows.UI.Color.FromArgb(41, c.R, c.G, c.B), tags.Count == 1 ? "Tag: " + k.Name : string.Join(", ", tags.Select(x => x.Name)), 90));
+        }
+        if (tags.Count > 3)
+        {
+            var m = (B("TextMuted") as SolidColorBrush)?.Color ?? default;
+            row.Children.Add(Pill("+" + (tags.Count - 3), m, global::Windows.UI.Color.FromArgb(36, m.R, m.G, m.B), string.Join(", ", tags.Select(x => x.Name)), 90));
+        }
+        return row;
     }
 
     /// <summary>A table as a unit: equal columns, a row as tall as its tallest cell, header row shaded. A merged cell (colspan, rowspan) covers its slots.</summary>
