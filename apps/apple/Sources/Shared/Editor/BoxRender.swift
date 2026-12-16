@@ -936,7 +936,7 @@ struct BoxTextRenderer {
         }
         if tags.more > 0 { pill("+\(tags.more)", p.textMuted, p.textMuted.withAlphaComponent(0.14)) }
         let total = min(260, pills.reduce(CGFloat(0)) { $0 + $1.width } + CGFloat(pills.count - 1) * 4)
-        return (total, .tags, { x in
+        return (total, BoxTaskChip.Kind.tags, { (x: CGFloat) in
             var px = x
             for pl in pills {
                 let w = min(pl.width, x + total - px)
