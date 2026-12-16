@@ -1,10 +1,8 @@
 using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Platform;
 
 namespace Notivelo.Windows.Views;
 
@@ -13,10 +11,10 @@ namespace Notivelo.Windows.Views;
 /// is drawn near-white. Strokes being dragged by the lasso follow <see cref="Shift"/>.</summary>
 internal sealed class InkLayer : Grid
 {
-    private readonly CanvasControl _c = new() { IsHitTestVisible = false };
+    private readonly IDrawCanvas _c = Gfx.Current.CreateCanvas();
     private readonly bool _highlighters;
     private List<InkStroke> _items = new();
-    private readonly Dictionary<string, CanvasGeometry> _geo = new();
+    private readonly Dictionary<string, IPathGeometry> _geo = new();
     private bool _dark;
     private HashSet<string> _moving = new();
     private Matrix3x2 _map = Matrix3x2.Identity;
@@ -26,9 +24,10 @@ internal sealed class InkLayer : Grid
         _highlighters = highlighters;
         IsHitTestVisible = false;
         HorizontalAlignment = HorizontalAlignment.Left; VerticalAlignment = VerticalAlignment.Top;
-        Children.Add(_c);
+        _c.Element.IsHitTestVisible = false;
+        Children.Add(_c.Element);
         _c.Draw += Draw;
-        _c.CreateResources += (_, _) => { foreach (var g in _geo.Values) g.Dispose(); _geo.Clear(); };
+        _c.ResourcesLost += () => { foreach (var g in _geo.Values) g.Dispose(); _geo.Clear(); };
     }
 
     public void Set(IReadOnlyList<InkStroke> all, bool dark)
@@ -38,7 +37,7 @@ internal sealed class InkLayer : Grid
         _dark = dark; _items = next;
         var live = next.Select(s => s.Id).ToHashSet();
         foreach (var k in _geo.Keys.Where(k => !live.Contains(k)).ToList()) { _geo[k].Dispose(); _geo.Remove(k); }
-        _c.Visibility = next.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _c.Element.Visibility = next.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _c.Invalidate();
     }
 
@@ -53,16 +52,15 @@ internal sealed class InkLayer : Grid
         _c.Invalidate();
     }
 
-    private void Draw(CanvasControl sender, CanvasDrawEventArgs args)
+    private void Draw(IDrawSurface ds)
     {
-        var ds = args.DrawingSession;
         foreach (var s in _items)
         {
             try
             {
                 if (!_geo.TryGetValue(s.Id, out var g)) _geo[s.Id] = g = InkGeometry.Build(ds, s.Ops);
                 ds.Transform = _moving.Contains(s.Id) ? _map : Matrix3x2.Identity;
-                ds.FillGeometry(g, InkGeometry.Color(s.Color, _dark));
+                ds.FillPath(g, InkGeometry.Color(s.Color, _dark));
             }
             catch (Exception) { }
         }

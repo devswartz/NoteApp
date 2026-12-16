@@ -6,14 +6,12 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Windows.Foundation;
 using Windows.System;
 using Notivelo.Native;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Platform;
 
 namespace Notivelo.Windows.Views;
 
@@ -31,7 +29,9 @@ internal sealed class InkOverlay : UserControl
     private readonly InkLayer _under, _over;
     private readonly Action _reload;
     private readonly InkTool _tool = InkTool.Shared;
-    private readonly CanvasControl _c = new() { IsHitTestVisible = false };
+    private readonly IDrawCanvas _c = NewCanvas();
+
+    private static IDrawCanvas NewCanvas() { var c = Gfx.Current.CreateCanvas(); c.Element.IsHitTestVisible = false; return c; }
 
     private List<InkStroke> _strokes = new();
     private HashSet<string> _selected = new();
@@ -61,7 +61,7 @@ internal sealed class InkOverlay : UserControl
         Background = new SolidColorBrush(Colors.Transparent);
         HorizontalAlignment = HorizontalAlignment.Left; VerticalAlignment = VerticalAlignment.Top;
         IsTabStop = true; UseSystemFocusVisuals = false;
-        Content = new Grid { Background = new SolidColorBrush(Colors.Transparent), Children = { _c } };   // a filled backdrop takes the pointer
+        Content = new Grid { Background = new SolidColorBrush(Colors.Transparent), Children = { _c.Element } };   // a filled backdrop takes the pointer
         AutomationProperties.SetAutomationId(this, "ink-overlay");
         AutomationProperties.SetName(this, "Ink");
         _c.Draw += Draw;
@@ -389,34 +389,33 @@ internal sealed class InkOverlay : UserControl
 
     // ---- drawing: the live stroke, the eraser's disc, the lasso loop and the selection frame ---------------------------------------
 
-    private void Draw(CanvasControl sender, CanvasDrawEventArgs args)
+    private void Draw(IDrawSurface ds)
     {
-        var ds = args.DrawingSession;
         var accent = ((SolidColorBrush)ThemeBrushes.Get("Accent", this)).Color;
         if (_liveOps is { Length: > 0 } ops)
         {
-            try { using var g = InkGeometry.Build(ds, ops); ds.FillGeometry(g, InkGeometry.Color(_style.Color, _dark)); } catch (Exception) { }
+            try { using var g = InkGeometry.Build(ds, ops); ds.FillPath(g, InkGeometry.Color(_style.Color, _dark)); } catch (Exception) { }
         }
-        using var dash = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash };
-        if (_disc is { } c) ds.DrawCircle(c, InkTool.EraserRadius, global::Windows.UI.Color.FromArgb(160, 128, 128, 128), 1);
+        var dash = new StrokeSpec { Dash = DashStyle.Dash };
+        if (_disc is { } c) ds.StrokeCircle(c.X, c.Y, InkTool.EraserRadius, global::Windows.UI.Color.FromArgb(160, 128, 128, 128), 1);
         if (_mode == Mode.Lasso && _poly.Count > 1)
-            for (var i = 1; i < _poly.Count; i++) ds.DrawLine(_poly[i - 1], _poly[i], accent, 1.5f, dash);
+            for (var i = 1; i < _poly.Count; i++) ds.DrawLine(_poly[i - 1].X, _poly[i - 1].Y, _poly[i].X, _poly[i].Y, accent, 1.5f, dash);
         if (_selected.Count > 0 && InkRules.Frame(_strokes, _selected) is { } fr)
         {
             var frame = FrameRect(fr);
             // while a handle is dragged the frame follows it (the box around the transformed frame)
             if (_mode == Mode.Move && NvCore.InkTransformedFrame(frame, _matrix) is { } tf) frame = tf;
             var o = Inflate(new Rect(frame.MinX, frame.MinY, frame.MaxX - frame.MinX, frame.MaxY - frame.MinY), 3);
-            ds.DrawRectangle(o, accent, 1.5f, dash);
+            ds.StrokeRect(o, accent, 1.5f, dash);
             var white = global::Windows.UI.Color.FromArgb(255, 255, 255, 255);
             var rot = NvCore.InkHandlePosition(frame, 8, 1);
-            if (rot.Length >= 2) { var top = NvCore.InkHandlePosition(frame, 1, 1); ds.DrawLine(top[0], top[1] - 3, rot[0], rot[1], accent, 1); ds.FillCircle(rot[0], rot[1], 5, white); ds.DrawCircle(rot[0], rot[1], 5, accent, 1.5f); }
+            if (rot.Length >= 2) { var top = NvCore.InkHandlePosition(frame, 1, 1); ds.DrawLine(top[0], top[1] - 3, rot[0], rot[1], accent, 1); ds.FillCircle(rot[0], rot[1], 5, white); ds.StrokeCircle(rot[0], rot[1], 5, accent, 1.5f); }
             for (byte h = 0; h < 8; h++)
             {
                 var p = NvCore.InkHandlePosition(frame, h, 1);
                 if (p.Length < 2) continue;
                 var sq = new Rect(p[0] - 4, p[1] - 4, 8, 8);
-                ds.FillRectangle(sq, white); ds.DrawRectangle(sq, accent, 1.5f);
+                ds.FillRect(sq, white); ds.StrokeRect(sq, accent, 1.5f);
             }
         }
     }

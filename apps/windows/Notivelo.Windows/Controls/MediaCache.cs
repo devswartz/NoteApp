@@ -1,18 +1,16 @@
-using System.Runtime.InteropServices.WindowsRuntime;
-using Microsoft.Graphics.Canvas;
 using Notivelo.Windows.Data;
-using Windows.Storage.Streams;
+using Notivelo.Windows.Platform;
 
 namespace Notivelo.Windows.Controls;
 
 /// <summary>The pictures the box views draw: a stored path is turned into a link with the source's <c>FileUrl</c> (signed, valid for hours, so it is asked for again
-/// rather than kept) or, for the offline sample, read from the source's bytes; the pixels are decoded once into a Win2D bitmap and kept for the page's lifetime
+/// rather than kept) or, for the offline sample, read from the source's bytes; the pixels are decoded once into a platform bitmap (Win2D on Windows) and kept for the page's lifetime
 /// (<see cref="Clear"/> when the page changes). A failed load is tried again after a short while. All of it runs on the UI thread.</summary>
 internal static class MediaCache
 {
     internal sealed class Entry
     {
-        public CanvasBitmap? Bitmap;
+        public IBitmap? Bitmap;
         public bool Loading, Failed;
         public DateTime FailedAt;
         public double W, H;
@@ -55,11 +53,8 @@ internal static class MediaCache
                 bytes = r.Value!.Bytes;
             }
             if (bytes.LongLength > MaxImageBytes) throw new InvalidOperationException("too big");
-            using var ms = new InMemoryRandomAccessStream();
-            await ms.WriteAsync(bytes.AsBuffer());
-            ms.Seek(0);
-            var bmp = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), ms);
-            e.Bitmap = bmp; e.W = bmp.Size.Width; e.H = bmp.Size.Height;
+            var bmp = await Gfx.Current.DecodeBitmapAsync(bytes);
+            e.Bitmap = bmp; e.W = bmp.Width; e.H = bmp.Height;
         }
         catch (Exception ex)
         {
