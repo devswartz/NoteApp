@@ -115,7 +115,7 @@ export const TaskRow = memo(function TaskRow({
         ref={rowRef}
         data-task-id={task.id}
         data-reorder-id={reorderable ? task.id : undefined}
-        className={`task-row ${selecting ? 'is-selecting' : ''} ${selectMode ? 'is-select-mode' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
+        className={`task-row ${selecting ? 'is-selecting' : ''} ${selectMode ? 'is-select-mode' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''} ${selectable ? 'is-openable' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
@@ -172,9 +172,12 @@ export const TaskRow = memo(function TaskRow({
             else selection.toggle(task.id);
             return;
           }
-          // The row's items act in place (tick, chips, page link, avatar); the title renames in place. Only the open
-          // (expand) button opens the task panel: a click on the row's empty space or a plain chip does nothing.
-          if (canEdit && (e.target as HTMLElement).closest('.task-title')) setEditing(true);
+          // The row's items act in place (tick, chips, page link, avatar); the title text renames in place. Any other
+          // click on the row (padding, gaps, empty space, the meta line's background) opens the task panel, like the
+          // open button (docs/design/task-row-click.md). Not after a text selection (drag-select, mouseup on the row).
+          const target = e.target as HTMLElement;
+          if (canEdit && target.closest('.task-title')) setEditing(true);
+          else if (selectable && !target.closest(ROW_CONTROLS) && !window.getSelection()?.toString()) ui.openTask(task.id);
         }}
         draggable={draggable && !selectMode}
         onDragStart={(e) => {
@@ -322,6 +325,9 @@ export const TaskRow = memo(function TaskRow({
     </>
   );
 });
+
+/** Row parts with their own click behaviour: a click on any of these never opens the task panel. */
+const ROW_CONTROLS = 'button, a, input, select, textarea, label, [role="button"], [role="menuitem"], .task-check, .task-reorder-grip, .avatar-btn, .chip-btn, .chip-link, [data-task-control]';
 
 /** Swipe-left action on touch screens: due tomorrow, with Undo. */
 function moveToTomorrow(task: Task) {
