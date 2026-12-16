@@ -187,11 +187,19 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
   if (reply.status === 200) {
     if (typeof body.access_token !== 'string') return uncertain(userId, row.refresh_enc, refreshToken, cfg, 'no access_token in the answer');
     const accessTokenValue = body.access_token;
+    if (typeof body.refresh_token !== 'string' || !body.refresh_token) {
+      // The core rotates the RT on every use: the one just sent is spent. Keeping it would send it again on the next
+      // refresh (a replay, which revokes the grant). Drop the grant; the user reconnects. This token isn't used.
+      await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, row.refresh_enc));
+      forgetUser(userId);
+      alert('mcp_gateway_grant_dropped', { userId, app: app.id, reason: 'no_rotated_refresh_token' });
+      return { ok: false, error: 'revoked' };
+    }
     const access = accessFromScope(body.scope, app.id);
     if (access) apps[app.id] = access;
     else delete apps[app.id];
     // Durable before use: the RT the core just issued replaces the one it consumed.
-    const nextEnc = typeof body.refresh_token === 'string' && body.refresh_token ? sealSecret(SEAL_LABEL, body.refresh_token) : row.refresh_enc;
+    const nextEnc = sealSecret(SEAL_LABEL, body.refresh_token);
     const stored = await withSystemScope('mcp gateway token', (db) => repo.rotateGrant(db, userId, lockId, row.refresh_enc, nextEnc, JSON.stringify(apps), now()));
     if (!stored) {
       // Disconnected or reconnected meanwhile: that newer state wins; this token isn't used.

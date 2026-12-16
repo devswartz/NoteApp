@@ -581,6 +581,26 @@ test('refresh: an unknown outcome never reuses the RT (grant dropped, revoked); 
   assert.equal(await grant(d.u.user.id), undefined);
 });
 
+test('refresh: a 200 without a rotated RT drops the grant instead of keeping the spent one', async () => {
+  const c = await connectUser('Gw No Rotation', { docs: 'write' });
+  const uid = c.u.user.id;
+  T.resetGatewayTokens();
+  fake.hook = (f) => (f.grant_type === 'refresh_token' ? { status: 200, body: { access_token: `at.docs.${c.sub}.x`, token_type: 'Bearer', expires_in: 900, scope: 'docs:write' } } : undefined);
+  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'revoked' });
+  assert.equal(await grant(uid), undefined, 'the spent RT is not kept');
+  fake.hook = undefined;
+  const n = fake.refreshes;
+  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'not_connected' });
+  assert.equal(fake.refreshes, n, 'never sent again');
+});
+
+test('config: only docs, sheets, slides and files can be gateway apps (never another resource)', () => {
+  const base = { ...process.env, MCP_GATEWAY_APPS: 'docs,crm', MCP_GATEWAY_RESOURCE_CRM: 'https://crm-staging.notiveloapp.com/mcp', MCP_GATEWAY_URL_CRM: 'http://127.0.0.1:1/crm/mcp' };
+  const g = G.gatewayConfig(base)!;
+  assert.deepEqual(g.apps.map((a) => a.id), ['docs']);
+  assert.equal(g.scope, 'docs:write');
+});
+
 test('refresh: invalid_target means not granted (RT kept, remembered)', async () => {
   const c = await connectUser('Gw Target', { docs: 'write' });
   const uid = c.u.user.id;

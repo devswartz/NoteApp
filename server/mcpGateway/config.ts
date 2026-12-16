@@ -6,7 +6,8 @@
 //                               scripts/core-key-gen.mjs makes it). Never logged or returned.
 //   MCP_GATEWAY_KEY_ID          the kid registered at the core for that key
 //   MCP_GATEWAY_REDIRECT_URI    default <PUBLIC_URL>/api/mcp-gateway/callback
-//   MCP_GATEWAY_APPS            which apps, comma-separated (default docs,sheets,slides,files)
+//   MCP_GATEWAY_APPS            which apps, comma-separated, a subset of docs,sheets,slides,files (the default; any
+//                               other id is left out: the core only allows these four resources for this client)
 //   MCP_GATEWAY_RESOURCE_<APP>  the app's resource indicator, e.g. https://docs-staging.notiveloapp.com/mcp (exact,
 //                               no trailing slash: it is the `aud` the app checks)
 //   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
@@ -87,8 +88,9 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   const own = new Set([oidc.mcpResource, `${(env.PUBLIC_URL || PUBLIC_URL).replace(/\/+$/, '')}/mcp`, 'https://app.notiveloapp.com/mcp'].map((u) => u.replace(/\/+$/, '').toLowerCase()));
   const apps: GatewayAppConfig[] = [];
   for (const id of [...new Set(ids)]) {
-    if (!/^[a-z][a-z0-9]{1,19}$/.test(id)) {
-      warnOnce(`MCP_GATEWAY_APPS: "${id}" is not an app id (lowercase letters and digits)`);
+    if (!DEFAULT_GATEWAY_APPS.includes(id)) {
+      // Core v1.16.3: the gateway client only ever asks for the four Suite app resources.
+      warnOnce(`MCP_GATEWAY_APPS: "${id}" is not one of ${DEFAULT_GATEWAY_APPS.join(', ')}`);
       continue;
     }
     const key = id.toUpperCase();
