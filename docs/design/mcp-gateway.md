@@ -129,6 +129,7 @@ unless all of this is set:
 | `MCP_GATEWAY_EXTRA_SCOPES` | unset | unset |
 | `MCP_GATEWAY_STATIC_TOOLS` | `on` to test the static listing | unset (off) until Devon's OK |
 | `MCP_GATEWAY_SNAPSHOT_DIR` | unset (`server/mcpGateway/schemas`) | unset |
+| `MCP_GATEWAY_ONE_STEP` | `on` to test one-step consent (docs/design/one-step-suite-consent.md) | unset (off) |
 
 An app without both its `RESOURCE` and `URL` is left out (logged once); with none left the gateway is off. Problems
 are logged as `mcp gateway config`.

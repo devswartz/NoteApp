@@ -3,7 +3,10 @@
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
 ## Unreleased
+### Added
+- Files: Open in Docs/Sheets action, hidden until enabled.
 ### Changed
+- Suite modules: Files 0.6.0 (shared workspace picker, member names).
 - Suite modules: Sheets 0.1.11: XLSX chart and picture import, Open-from-Files hand-off, connector fixes.
 
 ## v1.5.100
@@ -12,6 +15,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Settings → Workspaces → Tags: a tag editor to rename, recolour and delete tags.
 - AI connector (Suite gateway): `MCP_GATEWAY_STATIC_TOOLS=on` (default off) lists the Suite apps' tools (`docs_*`, `sheets_*`, `slides_*`, `files_*`) to every caller, granted or not, from checked-in snapshots (`server/mcpGateway/schemas/<app>.tools.json`, Suite's tools.json shape, pinned by sha256), so OpenAI's scan can see and approve them. Names, schemas and annotations are the apps' own. A call before connecting answers "Docs isn't connected yet; call connect_suite_apps to get a link…"; with a grant calls are proxied as before. 132 tools with all four apps on. docs/design/mcp-gateway.md §Static Suite tools.
 - Notebook switcher: drag a notebook onto another workspace's group to move it there. The target group highlights, groups that can't take it (you're a viewer there, or you can't Manage the notebook) show a not-allowed cursor, the same workspace does nothing, Esc cancels. Releasing opens the same confirm step as "Move to workspace…" (access lost, tasks unassigned, tags dropped); nothing moves without it. Spec: docs/design/drag-notebook-to-workspace.md.
+- AI connector, one-step Suite consent (behind `MCP_GATEWAY_ONE_STEP`, off by default): Notivelo's consent page also offers Docs, Sheets, Slides and Files as pre-ticked checkboxes, with each app's access and a link to Core's Connected apps. One Allow connects Notivelo and the ticked apps in the same browser trip. `two-screen` works with today's Core (Core shows its screen once; unticking doesn't revoke earlier Core access). `single` needs core-v1.16.4: the request goes by PAR with the user's Core account as `login_hint`, Core shows no screen, and the ticked set replaces the earlier grant. Apps Core doesn't allow are turned off. Unticked apps get no grant and no token. If the Core step fails, the Notivelo connection still completes. The consent answer refuses cross-site requests, and the consent page can't be framed. Spec and Core request: docs/design/one-step-suite-consent.md.
 ### Changed
 - AI connector: honest tool annotations after OpenAI held `move_task` (it can unassign, drop the team and tags across workspaces). Now `destructiveHint: true`: `move_task`, `detach_task`, `flow_arrange` (clear mode) and `flow_restore`; `idempotentHint: false`: `move_task`, `update_task`, `update_tasks`, `flow_restore`; `connect_suite_apps` is no longer read-only (it issues a single-use link) and is open-world. Tests pin them. Design for listing Suite tools to every user: docs/design/mcp-gateway.md.
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).

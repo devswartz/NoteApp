@@ -845,6 +845,21 @@ export interface OAuthConsentInfo {
   scopes: OAuthScope[];
   resource: string;
   origin: string;
+  /**
+   * One-step consent (MCP_GATEWAY_ONE_STEP, docs/design/one-step-suite-consent.md): the Suite apps offered on the same
+   * page, one checkbox each. Absent when not offered (off, or the account isn't linked to the core).
+   * - `mode`: 'two-screen' (the core's own screen follows; core grants only grow, so unticking never revokes) or
+   *   'single' (no core screen; the ticked set replaces the core grant, so an unticked app loses its access).
+   * - `connected`: the user already has a Suite connection; then `apps[].granted` says which apps it covers.
+   * - `access`: what a ticked app gets ('write' = read and edit).
+   * - `accountAppsUrl`: the core's Connected apps page, where Suite access can be seen and removed.
+   */
+  suite?: {
+    mode: 'two-screen' | 'single';
+    apps: { id: string; name: string; access: 'read' | 'write'; granted?: boolean }[];
+    connected: boolean;
+    accountAppsUrl: string | null;
+  };
 }
 
 /** Settings → Connected apps (GET /api/me/connected-apps). */
