@@ -67,7 +67,7 @@ Also: DOWNLOADS-doc step 7 asks for a **2 to 4 week soak** with the repo public 
 | 18d | Dependabot, CodeQL | OK | audit-B §7: no `dependabot.yml`, no CodeQL workflow. Dependabot alerts stay free on private if wanted. | None. | no |
 | 18e | Environments, Actions settings | OK | audit-B §8: `environments.total_count = 0`; default token read-only; fork approval moot. Fork PRs: sh-main/sh-rewrite add a same-repo guard on every job with a `pull_request` trigger and no workflow uses `pull_request_target`. | None. The guards only exist after the item 6 merges. | no |
 | 18f | Repo secrets referenced but not set | UNKNOWN (pre-existing, not caused by the flip) | audit-B §8: `APPLE_ARTIFACTS_DISPATCH_TOKEN`, `WINDOWS_CERT_*`, `TRUSTED_SIGNING_*`, `AZURE_*`, `ANDROID_*`, `FIREBASE_GOOGLE_SERVICES_JSON`, `APPLE_ID`, `APPLE_PASSWORD` are used by workflows but not in the secret list. Release jobs that need them were failing or skipped before. | Manager/CI: confirm none is needed for the next release; otherwise Devon adds them. Not a flip blocker by itself. | no |
-| 19a | Mac TCC and automation mode | PENDING-VERIFY | Enabled by homelab on 2026-12-15. sh-main "Software each runner needs" (Accessibility/Automation for the runner, no sleep or lock). BDD apple UI run 49582020613 still fails with "Timed out while enabling automation mode" on buildmac2014-ui; Homelab ask (automation mode / TCC, runner restart) open. | Manager: re-run after Homelab's fix and record the result in "Runner verification". | no for the flip; yes for a TestFlight/BDD gate that depends on UI tests |
+| 19a | Mac TCC and automation mode | OK (verified 2026-12-15, after killing the stale testmanagerd) | Enabled by homelab on 2026-12-15. sh-main "Software each runner needs" (Accessibility/Automation for the runner, no sleep or lock). BDD apple UI runs 49582020613 and 49632743594 failed with "Timed out while enabling automation mode" on buildmac2014-ui, even after a runner restart; a stale `testmanagerd` was the cause, killed by Homelab on 2026-12-15 21:50Z. Mac scenarios then ran: 49664631469, 10 passed, 0 failed. | None. If it recurs, kill `gui/501/com.apple.testmanagerd` while the Mac is idle (request via the manager). | no for the flip; yes for a TestFlight/BDD gate that depends on UI tests |
 | 19b | Windows UI-test, store-screenshot, bdd-windows jobs: dispatch-only, no `notivelo-win-ui` runner | OK (manager decision, not a blocker) | sh-rewrite "Windows UI jobs: manual only (manager decision, 2026-12-15)"; sh-main bdd.yml windows row. Inputs that route there default to off. | None. | no |
 | 19c | Microsoft Store packaging gated on `windows-uitest` and bdd windows | BREAKS→fix needed (for Store releases only) | sh-rewrite: `windows-store` needs `windows-uitest` and `bdd`; `store_package=true` runs both, which need a `notivelo-win-ui` runner that does not exist. | Manager decides before the next Store release: either a manual run with a win-ui runner on homepc (Devon logged in, homelab adds the label), or a gate decision to waive FlaUI for that release. | no for the flip |
 | 19d | VM132 memory and Android emulator limits | OK (in place) | sh-rewrite "Rules every job follows": memory raised to 22 GB (8 GB swap first; applies after the homelab restart), one emulator job at a time via concurrency group `nv-android-emulator`, Gradle capped (`-Xmx2g`, workers 2, `--no-daemon`). Caveat: one pending job per group; the older pending job is cancelled and needs a re-dispatch. | Manager: confirm the 22 GB restart happened (PENDING-VERIFY). | no |
@@ -115,8 +115,11 @@ Filled in 2026-12-15 from the manager's run list. Numbers are GitHub Actions run
 | android core | GREEN | 49556409440 | |
 | android native incl. emulator UI tests | GREEN | 49575456997 | |
 | apple core build (buildmac2014-build) | GREEN | — | |
-| BDD apple UI | FAILED / BLOCKED | 49582020613 | "Timed out while enabling automation mode" on buildmac2014-ui; no iPad test case started within 5100 s. A Homelab ask (automation mode / TCC, runner restart) is open. |
-| apple-native | RUNNING | 49603546268 | |
+| BDD apple UI (Mac, after the testmanagerd fix) | GREEN | 49664631469 | Mac scenarios step passed (2 min): 10 passed, 0 failed, 25 pending. Run started with `apple_targets=mac` (e64a427a); its final summary check was red only for the missing iPad result, fixed in 8ddd0beb (a skipped target is not expected). |
+| BDD apple UI (iPad) | GREEN | 49632743594 | iPad scenarios passed (87 min). Its Mac scenarios failed with "Timed out while enabling automation mode" (before the testmanagerd fix, see Incidents 3). |
+| BDD apple UI (earlier) | FAILED / BLOCKED | 49582020613 | "Timed out while enabling automation mode" on buildmac2014-ui; superseded by the two runs above. |
+| desktop (dry run, release=false store=false) at 8ba74cbd | GREEN | 49632775106 | All jobs green incl. macOS (universal) and windows-native; `CARGO_HOME` is `.../_work/_nv-rust/cargo` (`scripts/ci/rust-home.sh`); no "Cleaning cargo/bin" (only rust-cache's registry and git cache cleaning under that home). windows-native alone: 49623736292, green. |
+| apple-native checks (testflight=false) | PARTLY RED | 49632812727 | Mac build and Mac screenshots (20 min step limit hit, step still green), Look (50 min, green) passed. "Scroll test (iPhone, iPad)" failed, see Open items. |
 
 ### Incidents
 
@@ -126,13 +129,13 @@ Filled in 2026-12-15 from the manager's run list. Numbers are GitHub Actions run
    - Fixed on `ci/self-hosted` (e54d1065 + c01e3bfb) and `rewrite/ci-self-hosted` (75563470 + 88284fa2).
    - The fix: per-runner `CARGO_HOME`/`RUSTUP_HOME` under `_work/_nv-rust` via `scripts/ci/rust-home.sh`, `cache-bin: false` everywhere, and rustup never installed by CI.
 2. **CI installer smoke test left CI Notivelo 0.0.1.497 on homepc** under the release AppId. The smoke test is now opt-in and uses a CI-only AppId (0a3f61ce, 83deeb93). Homelab's manual removal, and the check that Devon's own install is intact, are still to be confirmed.
-3. **Mac UI tests need automation mode and TCC on buildmac2014-ui.** Still failing (see BDD apple UI above).
+3. **Mac UI tests: "Timed out while enabling automation mode" on buildmac2014-ui.** A stale `testmanagerd` held the automation-mode prompt, and a runner restart does not clear it (49632743594 still failed after the 19:52Z restart). Fix: Homelab kills `gui/501/com.apple.testmanagerd` while the Mac is idle, requested via the manager (done 2026-12-15 21:50Z). After it the Mac scenarios ran (49664631469, 10 passed, 0 failed). Next time: kill testmanagerd first, do not restart the runner.
 
 ### Open items from verification
 
-- Mac UI BDD on buildmac2014-ui: green, or accepted as not blocking the flip (Devon's call).
-- desktop windows-native (49623736292) and desktop macOS: green on the new Rust config.
-- apple-native (49603546268): finish.
+- ~~Mac UI BDD on buildmac2014-ui~~: green (49664631469, Mac 10 passed 0 failed 25 pending; iPad 49632743594). Whether the 25 pending scenarios matter is Devon's call.
+- ~~desktop windows-native and desktop macOS on the new Rust config~~: green (49623736292; 49632775106 at 8ba74cbd).
+- apple-native (49632812727): checks job red at "Scroll test (iPhone, iPad)". Error: `xcodebuild test on the iphone timed out after 20 minutes` (the UI-test target was still compiling, `** BUILD INTERRUPTED **`; no test ran), then the iPad half was cut off by the step's 35 min limit. Not an automation-mode error: the x86_64 Mac is too slow for the scroll test's build in its limits. Open until the limits are raised or the build is cached.
 - Homelab confirms 0.0.1.497 is removed from homepc and Devon's own install is intact.
 
 ## Go/no-go
@@ -145,8 +148,8 @@ Ordered. Each line: owner, and whether it is done as of 2026-12-15. "Open" means
 4. **Manager/CI**: confirm the site download page and `/download/<file>` redirect use the downloads host. **Open / PENDING-VERIFY.**
 5. **Manager**: merge `ci/self-hosted` into main and `rewrite/ci-self-hosted` into `rewrite/native`; then grep all workflows for hosted `runs-on` labels (expect none). **Open** (on hold for the go).
 6. **Manager/CI + homelab**: fill in "Runner verification" above, with at least one real green run per workflow family on VM132, buildmac2014 and homepc. **Partly done** (tables filled 2026-12-15; Mac UI BDD, desktop windows-native, desktop macOS and apple-native still open).
-   - 6a. **Devon (decision) / homelab**: Mac UI BDD green on buildmac2014-ui, or accepted as not blocking the flip (Devon's call). **Open.**
-   - 6b. **Manager/CI**: desktop windows-native + macOS green on the new Rust config. **Open** (windows-native 49623736292 pending; macOS not re-run).
+   - 6a. **Devon (decision) / homelab**: Mac UI BDD green on buildmac2014-ui, or accepted as not blocking the flip (Devon's call). **DONE**: Mac scenarios in 49664631469 had 10 passed, 0 failed, 25 pending; the iPad passed in 49632743594; e64a427a and 8ddd0beb (`apple_targets` and the summary fix on `rewrite/ci-self-hosted`).
+   - 6b. **Manager/CI**: desktop windows-native + macOS green on the new Rust config. **DONE**: desktop 49632775106 at 8ba74cbd fully green, incl. macOS universal with `CARGO_HOME` under `_work/_nv-rust`; windows-native 49623736292 green; fixes 49d0eee1, d2b22382, cb9fd65d, 8ba74cbd.
    - 6c. **Homelab**: confirms 0.0.1.497 removed from homepc (and Devon's own install intact). **Open.**
 7. **Devon (click)**: github.com/settings/billing: plan Free, no payment method (or $0 budgets with "stop usage" on Actions and Packages), no larger runners. **Open.**
 8. **Manager/CI**: delete the remaining artifacts and confirm total < 500 MB and the cache < 10 GB on flip day; confirm `retention-days` is on every upload on main and `rewrite/native` after the merges. **Partly done** (bulk cleanup done 2026-12-15; re-check needed).
