@@ -51,6 +51,8 @@
     <NvPendingSeams Include="$(NvWinDir)Controls\TaskFlash.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\AppSession.CoreSignIn.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\AppSession.cs" />
+    <!-- needs AppSession; its Linux half (Platform/Linux/Services.Linux.cs) is behind NV_LINUX_SHELL until then -->
+    <NvPendingSeams Include="$(NvWinDir)Data\PushRegistration.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Admin.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.Audit.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\CoreNotesSource.CatchUp.cs" />

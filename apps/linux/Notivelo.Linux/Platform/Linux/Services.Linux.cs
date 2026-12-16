@@ -41,6 +41,7 @@ namespace Notivelo.Windows.Data
             Tool("", "clear", "application", "notivelo", "server", server);
     }
 
+#if NV_LINUX_SHELL   // the shared PushRegistration.cs needs AppSession, which is linked with the shell
     /// <summary>Linux: no push service (WNS is Windows-only); reminders come from the local schedule (ReminderToasts) while the app runs.</summary>
     internal static partial class PushRegistration
     {
@@ -48,6 +49,7 @@ namespace Notivelo.Windows.Data
         private static partial Task<string?> CreateChannelAsync(Guid objectId) => Task.FromResult<string?>(null);
         private static partial string? LaunchNotificationArgument() => null;
     }
+#endif
 }
 
 namespace Notivelo.Windows.Controls
