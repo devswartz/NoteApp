@@ -14,6 +14,7 @@ DD="${1:?derived data dir}"
 OUTP="${2:?output prefix}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LIMIT="${NV_SCROLL_LIMIT:-1800}"
+START_LIMIT="${NV_SCROLL_START_LIMIT:-480}"   # seconds until the first test must have started (else one retry)
 
 XCTESTRUN="$(ls -t "$DD"/Build/Products/*iphonesimulator*.xctestrun 2>/dev/null | head -n 1)"
 if [ -z "$XCTESTRUN" ]; then
@@ -78,17 +79,40 @@ run() {
   sleep 10
   # -retry-tests-on-failure: the first launch on a freshly booted simulator can hang past XCTest's launch limit (run 49140586842);
   # a real failure fails twice and still fails the step.
-  TEST_RUNNER_SHOT_DIR="$OUTP-shots" xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
-    -destination "platform=iOS Simulator,id=$udid" "${TESTS[@]}" -retry-tests-on-failure -test-iterations 2 > "$log" 2>&1 &
-  local pid=$! waited=0
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 20; waited=$((waited + 20))
-    if [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
-    if [ "$waited" -ge "$LIMIT" ]; then
-      echo "::error::xcodebuild test-without-building on the $label timed out after $((LIMIT / 60)) minutes"
-      kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
-      break
-    fi
+  # Start watchdog: in run 49685748210 the iPad's xcodebuild printed nothing after the destination check for 30 minutes
+  # ("Testing started" never came). If no test has started within START_LIMIT, stop it, reboot the simulator and try once more.
+  local pid waited attempt started
+  for attempt in 1 2; do
+    TEST_RUNNER_SHOT_DIR="$OUTP-shots" xcodebuild test-without-building -xctestrun "$XCTESTRUN"       -destination "platform=iOS Simulator,id=$udid" "${TESTS[@]}" -retry-tests-on-failure -test-iterations 2 > "$log" 2>&1 &
+    pid=$! waited=0 started=0
+    while kill -0 "$pid" 2>/dev/null; do
+      sleep 20; waited=$((waited + 20))
+      if [ "$waited" -eq 20 ] || [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
+      if [ "$started" = 0 ] && grep -qE "Testing started|Test Suite .* started|Running tests" "$log"; then started=1; fi
+      if [ "$started" = 0 ] && [ "$waited" -ge "$START_LIMIT" ] && [ "$attempt" = 1 ]; then
+        echo "::warning::no test started on the $label after $((START_LIMIT / 60)) minutes; stopping xcodebuild, rebooting the simulator, one more try"
+        kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
+        cp "$log" "$OUTP-scroll-$label-attempt1.log" 2>/dev/null || true
+        waited=-1
+        break
+      fi
+      if [ "$waited" -ge "$LIMIT" ]; then
+        echo "::error::xcodebuild test-without-building on the $label timed out after $((LIMIT / 60)) minutes"
+        kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
+        break
+      fi
+    done
+    [ "$waited" != -1 ] && break
+    wait "$pid" 2>/dev/null || true
+    xcrun simctl shutdown "$udid" || true
+    xcrun simctl boot "$udid" 2>&1 || true
+    for i in $(seq 1 300); do
+      state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+      [ "$state" = Booted ] && break
+      sleep 3
+    done
+    echo "boot state of the $label simulator (second try): $state"
+    sleep 10
   done
   if [ "$waited" -ge "$LIMIT" ]; then
     tail -n 80 "$log"
