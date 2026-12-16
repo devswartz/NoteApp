@@ -153,8 +153,8 @@ public class Left3Tests
     {
         UnifiedNav.WorkspaceTab(h, "tags");
         Press(h, "tag-color-docs");
-        Press(h, "tag-color-docs-22c55e");
-        AppHost.Wait(() => (Find(h, "tag-row-docs").Properties.Name.ValueOrDefault ?? "").Contains("#22c55e") ? "x" : null, "the new colour");
+        Press(h, "tag-color-docs-10b981");
+        AppHost.Wait(() => (Find(h, "tag-row-docs").Properties.Name.ValueOrDefault ?? "").Contains("#10b981") ? "x" : null, "the new colour");
         Press(h, "tag-delete-docs");
         Press(h, "confirm-ok");
         Assert.True(Gone(h, "tag-row-docs"));
