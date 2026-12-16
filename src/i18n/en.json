@@ -298,5 +298,15 @@
   "moveNotebook.moved": "Moved “{name}” to {to}",
   "moveNotebook.movedLostOne": "Moved “{name}” to {to}; 1 person no longer has access",
   "moveNotebook.movedLost": "Moved “{name}” to {to}; {count} people no longer have access",
-  "moveNotebook.oldServer": "This server can’t move notebooks between workspaces yet."
+  "moveNotebook.oldServer": "This server can’t move notebooks between workspaces yet.",
+  "tags.findOrCreate": "Find or create a tag…",
+  "tags.create": "Create tag “{name}”",
+  "tags.noneYet": "No tags yet. Type a name to create one.",
+  "tags.add": "Add tag",
+  "tags.none": "No tags",
+  "tags.remove": "Remove tag {name}",
+  "tags.menu": "Tags…",
+  "tags.change": "Change tags",
+  "tags.tag": "Tag: {name}",
+  "tags.listLabel": "Tags"
 }

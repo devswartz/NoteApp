@@ -1,6 +1,6 @@
 import { Fragment, createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, AlignLeft, ArrowDown, ArrowUp, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, GripVertical, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { FileText, AlignLeft, ArrowDown, ArrowUp, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, GripVertical, ListChecks, Plus, RotateCcw, SquareCheck, Tag as TagIcon } from 'lucide-react';
 import { MenuItem, isMac, keyLabel, useContextMenu } from './ui.tsx';
 import { useListReorder, type ListReorder } from './shell/useListReorder.tsx';
 import { moveToGap } from '../lib/listOrder.ts';
@@ -16,7 +16,7 @@ import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
-import { TaskLabels } from './Labels.tsx';
+import { TaskLabels, TaskTagsPopover } from './Labels.tsx';
 import { subtasksUnder, type Group } from '../lib/taskViews.ts';
 import { subtaskFold, useSubtasksOpen } from '../pages/tasks/taskViewState.ts';
 import { useIsCut } from '../store/taskClipboard.ts';
@@ -70,6 +70,17 @@ export const TaskRow = memo(function TaskRow({
   const canEdit = memberCanEdit || !!sharedPage?.canEdit;
   const lingering = useStore((s) => !!s.lingering[task.id]);
   const [editing, setEditing] = useState(false);
+  // Right-click on a row of the current workspace: "Tags…" (docs/design/task-tag-picker.md).
+  const sameWsStore = useStore((s) => s.wsId === task.workspaceId);
+  const [tagsAt, setTagsAt] = useState<{ x: number; y: number } | null>(null);
+  const rowMenu = useContextMenu((close) => (
+    <div className="menu" role="menu" aria-label={t('tags.listLabel')}>
+      <MenuItem icon={<TagIcon size={15} />} onSelect={() => (close(), setTagsAt(menuPoint.current))}>
+        {t('tags.menu')}
+      </MenuItem>
+    </div>
+  ));
+  const menuPoint = useRef<{ x: number; y: number } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ start: { x: number; y: number } | null; fired: boolean; timer?: ReturnType<typeof setTimeout> }>({ start: null, fired: false });
   const selected = useSelection((s) => s.ids.has(task.id));
@@ -130,7 +141,11 @@ export const TaskRow = memo(function TaskRow({
         onPointerUp={() => clearTimeout(press.current.timer)}
         onPointerCancel={() => clearTimeout(press.current.timer)}
         onContextMenu={(e) => {
-          if (press.current.fired) e.preventDefault();
+          if (press.current.fired) return e.preventDefault();
+          if (!canEdit || editing || selecting || !sameWsStore) return;
+          e.preventDefault();
+          menuPoint.current = { x: e.clientX, y: e.clientY };
+          rowMenu.openAt(e.clientX, e.clientY);
         }}
         onClickCapture={(e) => {
           // The click that ends a long press already selected the row: it mustn't also reach the tick (the selection
@@ -295,6 +310,8 @@ export const TaskRow = memo(function TaskRow({
         </div>
       </div>
     </SwipeRow>
+    {rowMenu.menu}
+    <TaskTagsPopover task={task} open={!!tagsAt} point={tagsAt} onClose={() => setTagsAt(null)} />
     {subsOpen && !nested && selectable && subs && subs.length > 0 && (
       <div className="task-subrows" role="group" aria-label={`Subtasks of “${task.title || 'Untitled task'}”`}>
         {subtasksUnder(subs).map((s) => (

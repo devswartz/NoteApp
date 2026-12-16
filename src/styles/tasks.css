@@ -487,3 +487,11 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-ref-meta .task-line-tags { flex: none; max-width: 260px; user-select: none; }
 .task-ref-meta .chip.tag-chip { height: 18px; line-height: 18px; padding: 0 6px; border-radius: 9px; font-weight: 500; max-width: 90px; }
 .task-ref-meta .chip.tag-chip.tag-more { color: var(--text-muted); background: var(--surface-2, color-mix(in srgb, var(--text-muted) 14%, transparent)); }
+
+/* Tag picker (docs/design/task-tag-picker.md): removable chips and "Add tag" in task details, "+" on a page task line */
+.prop-tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 30px; }
+.tag-chip-removable { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.tag-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: 0.7; }
+.tag-chip-x:hover, .tag-chip-x:focus-visible { opacity: 1; background: color-mix(in srgb, var(--tag) 25%, transparent); }
+.tag-add-btn { display: inline-flex; align-items: center; gap: 4px; }
+.task-ref-meta .task-line-tag-add { width: 20px; padding: 0; justify-content: center; } /* hidden until hover/focus like the other empty chips (.chip-empty) */

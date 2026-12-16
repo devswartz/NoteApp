@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell, CalendarDays, Clock, CornerDownRight, FileText, Flag, ListChecks, Plus, Repeat, Tag as TagIcon, Trash2, UserRound, Users, X } from 'lucide-react';
-import { LabelDot, TagChip, TagMenu, TeamMenu } from './Labels.tsx';
+import { LabelDot, TagsField, TeamMenu } from './Labels.tsx';
 import { teamLabel } from '../lib/taskViews.ts';
 import { deleteTasksWithUndo } from '../store/tasks.ts';
 import { createTask, errorToast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
@@ -168,18 +168,7 @@ export function TaskDetail() {
             })()}
           </Prop>
           <Prop icon={<TagIcon size={15} />} label="Tags">
-            {(() => {
-              const own = (task.tagIds ?? []).map((id) => tags.find((t) => t.id === id)).filter((t) => !!t);
-              return (
-                <Dropdown
-                  disabled={!canEdit || elsewhere}
-                  buttonClass="prop-btn prop-tags"
-                  trigger={own.length ? <span className="prop-tag-list">{own.map((t) => <TagChip key={t!.id} tag={t!} />)}</span> : <span className="muted">No tags</span>}
-                >
-                  <TagMenu value={own.map((t) => t!.id)} onChange={(tagIds) => void updateTask(task.id, { tagIds })} />
-                </Dropdown>
-              );
-            })()}
+            <TagsField task={task} canEdit={canEdit && !elsewhere} />
           </Prop>
           <Prop icon={<CalendarDays size={15} />} label="Due date">
             <Dropdown
