@@ -22,6 +22,8 @@ public enum ImageFileFormat { Png, Jpeg }
 
 public enum ImageQuality { Linear, HighQualityCubic }
 
+public enum DashStyle { Solid, Dash, Dot }
+
 /// <summary>A text format. A null property keeps the platform's default (on Windows, CanvasTextFormat's default for it), so a format that sets
 /// only the family and size lays out exactly as before.</summary>
 public sealed class TextFormatSpec
@@ -110,7 +112,7 @@ public sealed class StrokeSpec
 {
     public bool RoundCaps { get; init; }
     public bool RoundJoin { get; init; }
-    public bool Dashed { get; init; }
+    public DashStyle Dash { get; init; }
 }
 
 /// <summary>A decoded picture held by the platform (Win2D CanvasBitmap on Windows).</summary>
@@ -121,8 +123,8 @@ public interface IBitmap : IDisposable
     double Height { get; }
     /// <summary>(0, 0, Width, Height).</summary>
     Rect Bounds { get; }
-    /// <summary>Encode it (print/export).</summary>
-    Task SaveAsync(Stream stream, ImageFileFormat format, float quality = 0.9f);
+    /// <summary>Encode it (print/export); <paramref name="quality"/> is for JPEG only.</summary>
+    Task<byte[]> EncodeAsync(ImageFileFormat format, float quality = 0.9f);
 }
 
 /// <summary>What shared code draws on (Win2D CanvasDrawingSession on Windows). The surface also creates text layouts and paths for itself.</summary>
@@ -133,10 +135,15 @@ public interface IDrawSurface
     bool GrayscaleText { get; set; }
 
     void Clear(Color color);
+    // Rect and float overloads both exist (as in Win2D) so a call keeps its exact float arithmetic.
     void FillRect(Rect rect, Color color);
-    void StrokeRect(Rect rect, Color color, float width);
+    void FillRect(float x, float y, float w, float h, Color color);
+    void StrokeRect(Rect rect, Color color, float width, StrokeSpec? stroke = null);
+    void StrokeRect(float x, float y, float w, float h, Color color, float width);
     void FillRoundRect(Rect rect, float rx, float ry, Color color);
+    void FillRoundRect(float x, float y, float w, float h, float rx, float ry, Color color);
     void StrokeRoundRect(Rect rect, float rx, float ry, Color color, float width);
+    void StrokeRoundRect(float x, float y, float w, float h, float rx, float ry, Color color, float width);
     void FillCircle(float cx, float cy, float r, Color color);
     void StrokeCircle(float cx, float cy, float r, Color color, float width);
     void FillEllipse(float cx, float cy, float rx, float ry, Color color);
@@ -161,15 +168,17 @@ public interface IDrawSurface
     IPathGeometry RoundRectPath(Rect rect, float rx, float ry);
 }
 
-/// <summary>An offscreen picture to draw into (print pages, PNG/JPEG export, cursors).</summary>
+/// <summary>A drawing into an offscreen target; dispose it to finish the drawing.</summary>
+public interface IDrawSession : IDrawSurface, IDisposable { }
+
+/// <summary>An offscreen picture to draw into (print pages, PNG/JPEG export).</summary>
 public interface IRenderTarget : IDisposable
 {
     double Width { get; }
     double Height { get; }
-    /// <summary>A surface drawing into it; dispose it to finish the drawing.</summary>
-    IDrawSurface BeginDraw(out IDisposable session);
-    IBitmap AsBitmap();
-    Task SaveAsync(Stream stream, ImageFileFormat format, float quality = 0.9f);
+    IDrawSession BeginDraw();
+    /// <summary>Encode what was drawn; <paramref name="quality"/> is for JPEG only.</summary>
+    Task<byte[]> EncodeAsync(ImageFileFormat format, float quality = 0.9f);
 }
 
 /// <summary>A XAML element that draws with an <see cref="IDrawSurface"/> (Win2D CanvasControl on Windows, an SKCanvasElement on Uno).</summary>
@@ -192,7 +201,9 @@ public interface IGraphics
     IReadOnlyCollection<string> SystemFontFamilies();
     Task<IBitmap> DecodeBitmapAsync(byte[] data);
     /// <summary>An offscreen target of width x height DIPs at a DPI (96 = 1:1).</summary>
-    IRenderTarget CreateRenderTarget(double width, double height, float dpi = 96f);
+    IRenderTarget CreateRenderTarget(float width, float height, float dpi = 96f);
+    /// <summary>Whether an exception's HRESULT means the graphics device was lost (a retry with a new device may succeed).</summary>
+    bool IsDeviceLost(int hresult);
     IDrawCanvas CreateCanvas();
 }
 
