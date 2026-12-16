@@ -1,0 +1,7 @@
+{
+  "reminders.digest.title": "Today: {count, plural, one {# task} other {# tasks}}{overdue, plural, =0 {} other { (# overdue)}}",
+  "reminders.digest.untitled": "Untitled task",
+  "reminders.digest.itemOverdue": "{title} (overdue, {date})",
+  "reminders.digest.itemTime": "{title} ({time})",
+  "reminders.digest.intro": "Your tasks for {date}:"
+}

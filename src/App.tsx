@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { bootstrap, errorToast, loadWorkspaces, markEmailUnverified, signOut, useStore } from './store.ts';
 import { fileUrl, post, setEmailUnverifiedHandler, setUnauthorizedHandler } from './api.ts';
@@ -28,6 +28,7 @@ import { viewFor, wsKey } from './components/shell/wsMemory.ts';
 import { DialogHost, workspaceDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
 import { defaultWorkspaceId, useUnified } from './store/unified.ts';
+import { applyLocale, getLocale, onLocaleChange } from './i18n/index.ts';
 import { LAST_NOTEBOOK_WS_KEY } from './components/Sidebar.tsx';
 import { startLockWatch } from './lib/lockedNotes.ts';
 import { hasPendingInvite } from './components/sharing/InvitePage.tsx';
@@ -36,7 +37,15 @@ import { hasPendingOAuth } from './pages/OAuthConsent.tsx';
 // Notivelo Flow (docs/flow/DESIGN.md) is its own chunk: React Flow and elkjs never load with the notes.
 const FlowApp = lazy(() => import('./flow/FlowApp.tsx'));
 
+/** Picks the language (the account's saved choice, else the browser's) and redraws everything when it changes. */
 export function App() {
+  const user = useStore((s) => s.user);
+  const locale = useSyncExternalStore(onLocaleChange, getLocale);
+  useEffect(() => applyLocale(user?.locale), [user?.locale]);
+  return <AppRoutes key={locale} />;
+}
+
+function AppRoutes() {
   const [ready, setReady] = useState(false);
   const user = useStore((s) => s.user);
 

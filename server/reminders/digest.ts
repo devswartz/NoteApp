@@ -4,6 +4,8 @@
 import { todayIn, zonedTimeToUtc } from '../../shared/recurrence.ts';
 import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/reminders/repo.ts';
+import * as usersRepo from '../data/users/repo.ts';
+import { tFor } from '../i18n.ts';
 import type { DigestTask } from '../data/reminders/repo.ts';
 import { escapeHtml } from './email.ts';
 import type { Notice } from './channels.ts';
@@ -25,18 +27,21 @@ export function dueDigests(nowMs: number, catchUpMs: number): Promise<Notice[]> 
       // Link to a workspace they're in: tasks from pages shared with them (#98) may live in one they aren't.
       const mine = new Set(await repo.memberWorkspaceIds(exec, userId));
       const home = tasks.find((t) => mine.has(t.workspace_id))?.workspace_id ?? [...mine][0] ?? tasks[0].workspace_id;
-      out.push(buildDigest(userId, today, tasks, key, home));
+      out.push(buildDigest(userId, today, tasks, key, home, await usersRepo.localeOf(exec, userId)));
     }
     return out;
   });
 }
 
-function buildDigest(userId: string, today: string, tasks: DigestTask[], key: string, home = tasks[0].workspace_id): Notice {
-  const label = (t: DigestTask) =>
-    `${t.title || 'Untitled task'}${t.due_date < today ? ` (overdue, ${t.due_date})` : t.due_time ? ` (${t.due_time})` : ''}`;
+function buildDigest(userId: string, today: string, tasks: DigestTask[], key: string, home = tasks[0].workspace_id, locale: string | null = null): Notice {
+  const tr = (k: string, vars?: Record<string, string | number>) => tFor(locale, `reminders.digest.${k}`, vars);
+  const label = (t: DigestTask) => {
+    const title = t.title || tr('untitled');
+    return t.due_date < today ? tr('itemOverdue', { title, date: t.due_date }) : t.due_time ? tr('itemTime', { title, time: t.due_time }) : title;
+  };
   const overdue = tasks.filter((t) => t.due_date < today).length;
-  const title = `Today: ${tasks.length} task${tasks.length === 1 ? '' : 's'}${overdue ? ` (${overdue} overdue)` : ''}`;
+  const title = tr('title', { count: tasks.length, overdue });
   const body = tasks.map((t) => `• ${label(t)}`).join('\n');
-  const html = `<p>Your tasks for ${today}:</p><ul>${tasks.map((t) => `<li>${escapeHtml(label(t))}</li>`).join('')}</ul>`;
+  const html = `<p>${escapeHtml(tr('intro', { date: today }))}</p><ul>${tasks.map((t) => `<li>${escapeHtml(label(t))}</li>`).join('')}</ul>`;
   return { key, userId, title, body, html, path: `/w/${home}/tasks/today`, channels: ['email'] };
 }

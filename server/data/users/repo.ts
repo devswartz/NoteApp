@@ -8,18 +8,23 @@ export interface UserRow {
   name: string;
   color: string;
   email_verified_at: string | null;
+  locale: string | null;
+  first_day_of_week: number | null;
+  time_format: string | null;
 }
+
+const USER_COLUMNS = ['id', 'email', 'name', 'color', 'email_verified_at', 'locale', 'first_day_of_week', 'time_format'] as const;
 
 /** The public fields of one account. */
 export async function findUser(exec: Db, id: string): Promise<UserRow | undefined> {
-  return exec.selectFrom('users').select(['id', 'email', 'name', 'color', 'email_verified_at']).where('id', '=', id).executeTakeFirst();
+  return exec.selectFrom('users').select([...USER_COLUMNS]).where('id', '=', id).executeTakeFirst();
 }
 
 /** Sign-in lookup by email (case-insensitive: the column is NOCASE). */
 export async function findUserByEmail(exec: Db, email: string): Promise<(UserRow & { password_hash: string }) | undefined> {
   return exec
     .selectFrom('users')
-    .select(['id', 'email', 'name', 'color', 'email_verified_at', 'password_hash'])
+    .select([...USER_COLUMNS, 'password_hash'])
     .where('email', '=', email)
     .executeTakeFirst();
 }
@@ -61,6 +66,24 @@ export async function setProfile(exec: Db, id: string, fields: { name?: string; 
   if (fields.color !== undefined) await exec.updateTable('users').set({ color: fields.color }).where('id', '=', id).execute();
   if (fields.defaultWorkspaceId !== undefined)
     await exec.updateTable('users').set({ default_workspace_id: fields.defaultWorkspaceId }).where('id', '=', id).execute();
+}
+
+/** Language and display preferences; `null` clears one back to "follow the device". Fields left out are unchanged. */
+export async function setDisplayPrefs(
+  exec: Db,
+  id: string,
+  prefs: { locale?: string | null; firstDayOfWeek?: number | null; timeFormat?: string | null },
+): Promise<void> {
+  const set: { locale?: string | null; first_day_of_week?: number | null; time_format?: string | null } = {};
+  if (prefs.locale !== undefined) set.locale = prefs.locale;
+  if (prefs.firstDayOfWeek !== undefined) set.first_day_of_week = prefs.firstDayOfWeek;
+  if (prefs.timeFormat !== undefined) set.time_format = prefs.timeFormat;
+  if (Object.keys(set).length) await exec.updateTable('users').set(set).where('id', '=', id).execute();
+}
+
+/** The saved language of one account (null = follows the device), for emails, push and reminders. */
+export async function localeOf(exec: Db, id: string): Promise<string | null> {
+  return (await exec.selectFrom('users').select('locale').where('id', '=', id).executeTakeFirst())?.locale ?? null;
 }
 
 /** Unverified accounts created before `cutoff`, oldest first, except the stand-in and the given (lower-case) emails. */
