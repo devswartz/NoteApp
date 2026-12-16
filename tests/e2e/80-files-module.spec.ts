@@ -7,9 +7,8 @@ import { createUser, signInContext } from './helpers.ts';
 
 const ORG = '0b7d6c1e-4f6a-4c55-9a51-2f0f3b1c9e01';
 const railEntry = (page: Page, label: string) => page.locator('.rail .rail-views .rail-btn').filter({ has: page.locator('.rail-label', { hasText: new RegExp(`^${label}$`) }) });
-/** A row of the sidebar's nav rows (.sb-item): a suite module's (in .sb-modules), or a Tasks view's. */
-const sbItem = (page: Page, label: string, scope = '.sidebar') => page.locator(`${scope} .sb-item`).filter({ has: page.locator('span', { hasText: new RegExp(`^${label}$`) }) });
-const filesRow = (page: Page) => sbItem(page, 'Files', '.sidebar .sb-modules');
+/** The Files entry: in the left rail, directly under Notes and Tasks, like them. */
+const filesRow = (page: Page) => railEntry(page, 'Files');
 
 /** /api/health as the server answers it, plus `module:files`. */
 async function filesCapability(page: Page) {
@@ -38,8 +37,8 @@ test('off (production): no Files entry, and /files leads back into the workspace
   await expect(railEntry(page, 'Notes')).toBeVisible();
   expect(((await (await health).json()) as { features: string[] }).features).not.toContain('module:files');
   await expect(railEntry(page, 'Tasks')).toBeVisible();
-  await expect(page.locator('.sidebar .sb-modules')).toHaveCount(0);
   await expect(railEntry(page, 'Files')).toHaveCount(0);
+  await expect(page.locator('.rail [data-module]')).toHaveCount(0);
 
   let bff = 0;
   page.on('request', (r) => void (new URL(r.url()).pathname.startsWith('/x/files/') && bff++));
@@ -49,35 +48,55 @@ test('off (production): no Files entry, and /files leads back into the workspace
   expect(bff).toBe(0);
 });
 
-test('on, workspace without a core org: a sidebar row like the others, and "not available yet"', async ({ page, context, request }) => {
+test('on, workspace without a core org: a rail entry under Notes and Tasks like theirs, and "not available yet"', async ({ page, context, request }) => {
   const u = await createUser(request, 'Files NoOrg');
   await signInContext(context, u);
   await filesCapability(page);
-  // In the Tasks view, so the Files row sits beside the panel's own nav rows (Today, My Tasks, …) to compare with.
   await page.goto(`/w/${u.wsId}/tasks/today`);
   const files = filesRow(page);
   await expect(files).toBeVisible();
-  await expect(railEntry(page, 'Files')).toHaveCount(0);
+  // Directly under Notes and Tasks in the rail; not in the sidebar's panel any more.
+  expect(await page.locator('.rail .rail-views .rail-btn .rail-label').allTextContents()).toEqual(['Notes', 'Tasks', 'Files']);
+  await expect(page.locator('.sidebar').getByText('Files', { exact: true })).toHaveCount(0);
 
-  // The same look as "My Tasks" (not selected) and, once open, as "Today" (selected): element, classes, size, font,
+  // The same look as Notes (not selected) and, once open, as Tasks was (selected): element, classes, size, font,
   // colours and icon size.
-  const look = (sel: ReturnType<typeof sbItem>) =>
+  const look = (sel: ReturnType<typeof railEntry>) =>
     sel.evaluate((el) => {
       const cs = getComputedStyle(el);
       const svg = el.querySelector('svg')!.getBoundingClientRect();
-      return { tag: el.tagName, cls: el.className.trim(), w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height, font: cs.font, color: cs.color, bg: cs.backgroundColor, radius: cs.borderRadius, pad: cs.padding, icon: [svg.width, svg.height] };
+      const r = el.getBoundingClientRect();
+      return { tag: el.tagName, active: el.classList.contains('is-active'), w: r.width, h: r.height, font: cs.font, color: cs.color, bg: cs.backgroundColor, radius: cs.borderRadius, pad: cs.padding, icon: [svg.width, svg.height] };
     });
-  expect(await look(files)).toEqual(await look(sbItem(page, 'My Tasks')));
-  const selectedLook = await look(sbItem(page, 'Today'));
+  await page.mouse.move(400, 400);
+  expect(await look(files)).toEqual(await look(railEntry(page, 'Notes')));
+  const selectedLook = await look(railEntry(page, 'Tasks'));
+  expect(selectedLook.active).toBe(true);
 
   await files.click();
   await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/files$`));
   await expect(files).toHaveAttribute('aria-current', 'page');
-  await page.mouse.move(0, 0);
-  expect(await look(files)).toEqual({ ...selectedLook, w: (await look(files)).w });
+  await expect(railEntry(page, 'Tasks')).not.toHaveAttribute('aria-current', 'page');
+  await page.mouse.move(400, 400);
+  expect(await look(files)).toEqual(selectedLook);
   await expect(page.getByText("Files isn't available in this workspace yet.")).toBeVisible();
   await expect(page.locator('.suite-module')).toHaveCount(0);
-  await page.locator('.sidebar').screenshot({ path: test.info().outputPath('sidebar-with-files.png') });
+  await page.locator('.rail').screenshot({ path: test.info().outputPath('rail-with-files.png') });
+});
+
+test('on, phone: a Files tab beside Notes and Tasks in the tab bar', async ({ page, context, request }) => {
+  const u = await createUser(request, 'Files Phone');
+  await signInContext(context, u);
+  await filesCapability(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/w/${u.wsId}/tasks/today`);
+  const tabs = page.locator('.tabbar .tab');
+  await expect(tabs.filter({ hasText: /^Files$/ })).toBeVisible();
+  expect((await tabs.allTextContents()).map((s) => s.trim())).toEqual(['Notes', 'Tasks', 'Files', 'Search']);
+  await tabs.filter({ hasText: /^Files$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/files$`));
+  await expect(tabs.filter({ hasText: /^Files$/ })).toHaveClass(/is-active/);
+  await page.locator('.tabbar').screenshot({ path: test.info().outputPath('tabbar-with-files.png') });
 });
 
 test('on, workspace with a core org: lazy-loads @suite-app/files-web and mounts it on same-origin /x/files', async ({ page, context, request }) => {
@@ -138,4 +157,58 @@ test('on, signed in without a Files workspace (403 no_workspace): the module’s
   // Still signed in to Notivelo, still on Files.
   await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/files$`));
   await expect(filesRow(page)).toHaveAttribute('aria-current', 'page');
+});
+
+test('on, a module open: it takes the whole area right of the rail, keeps the dark theme, and Notes comes back as it was', async ({ page, context, request }) => {
+  const u = await createUser(request, 'Files Layout');
+  await signInContext(context, u);
+  await context.addInitScript(() => localStorage.setItem('noteapp.theme', 'dark'));
+  await filesCapability(page);
+  await coreOrg(page);
+  await page.route('**/x/files/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/x/files/auth/session') return route.fulfill({ json: { csrfToken: 'csrf-from-bff' } });
+    return route.fulfill({ status: 403, json: { error: 'Not a member', code: 'forbidden' } });
+  });
+  const html = page.locator('html');
+
+  await page.goto(`/w/${u.wsId}/notes`);
+  await expect(railEntry(page, 'Notes')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.ribbon').first()).toBeVisible();
+  await expect(page.locator('.sidebar .sb-panel')).toBeVisible();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+
+  await filesRow(page).click();
+  await expect(page.locator('.suite-module[data-module="files"]').first()).toBeVisible();
+  // Like Tasks: no Notes ribbon, no notebook/sections panel, no page list; Files is the active rail entry.
+  await expect(page.locator('.ribbon')).toHaveCount(0);
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await expect(page.locator('.pages-panel')).toHaveCount(0);
+  await expect(filesRow(page)).toHaveAttribute('aria-current', 'page');
+  await expect(railEntry(page, 'Notes')).not.toHaveAttribute('aria-current', 'page');
+  await expect(railEntry(page, 'Notes')).not.toHaveClass(/is-active/);
+  // The module fills everything right of the rail.
+  const rail = (await page.locator('.rail').boundingBox())!;
+  const main = (await page.locator('.main').boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(Math.abs(main.x - (rail.x + rail.width))).toBeLessThanOrEqual(1);
+  expect(Math.abs(main.x + main.width - vw)).toBeLessThanOrEqual(1);
+
+  // A module that rewrites <html>'s theme (as sheets-web 0.1.1's ThemeProvider did): Notivelo keeps its own.
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.setAttribute('data-contrast', 'more');
+    document.documentElement.classList.add('univer-dark');
+  });
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(html).not.toHaveAttribute('data-contrast', /.*/);
+  await page.screenshot({ path: test.info().outputPath('files-full-area.png') });
+
+  // Back to Notes from the rail: ribbon and panels as they were, still dark, no module classes left on <html>.
+  await railEntry(page, 'Notes').click();
+  await expect(railEntry(page, 'Notes')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.ribbon').first()).toBeVisible();
+  await expect(page.locator('.sidebar .sb-panel')).toBeVisible();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(html).not.toHaveClass(/univer-/);
 });

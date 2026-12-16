@@ -32,6 +32,7 @@ import { testHooksEnabled } from './verification.ts';
 import { mcpRoutes } from './mcp/index.ts';
 import { publicPageRoutes } from './publicPage.ts';
 import { oidcCallbackRoutes } from './identity/routes.ts';
+import { refuseSuiteInternal } from './internalPaths.ts';
 
 /**
  * Page loads that get index.html. /x/<app>/* belongs to the per-app backends (the tunnel routes it by path;
@@ -43,6 +44,7 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback'); // behind the Cloudflare tunnel / reverse proxy
+  app.use(refuseSuiteInternal); // /x/<app>/internal/* (LAN-only suite endpoints): 404, never handled or forwarded (server/internalPaths.ts)
   app.use(securityHeaders); // CSP, HSTS, framing, referrer, permissions (server/security.ts)
   app.use(redirectOldHosts); // REDIRECT_HOSTS: page loads on an old host name → PUBLIC_URL (server/redirectHosts.ts)
   app.use(flowHostRedirect); // FLOW_HOST: page loads on the Flow host → PUBLIC_URL/flow/… (server/flowHost.ts)

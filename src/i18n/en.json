@@ -262,7 +262,6 @@
   "login.updateApp.message": "Sign-in has moved to your {name}. Update the {appName} app to continue.",
   "login.updateApp.download": "Get the new {appName} app",
   "modules.loading": "Loading {title}…",
-  "modules.navLabel": "Apps",
   "modules.noOrg": "{title} isn't available in this workspace yet.",
   "moveNotebook.menu": "Move to workspace…",
   "moveNotebook.title": "Move “{name}” to workspace…",
