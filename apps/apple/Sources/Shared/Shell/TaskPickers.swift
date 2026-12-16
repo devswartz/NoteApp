@@ -12,6 +12,7 @@ enum TaskPick: Hashable {
         case .assignee: self = .assignee
         case .due: self = .due
         case .priority: self = .priority
+        case .tags: self = .tags
         case .open, .addChecklist, .checklist, .more, .addSubtask: return nil
         }
     }
