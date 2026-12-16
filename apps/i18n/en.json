@@ -427,5 +427,7 @@
   "moveNotebook.moved": "Moved “{name}” to {to}",
   "moveNotebook.movedLostOne": "Moved “{name}” to {to}; 1 person no longer has access",
   "moveNotebook.movedLost": "Moved “{name}” to {to}; {count} people no longer have access",
-  "moveNotebook.oldServer": "This server can’t move notebooks between workspaces yet."
+  "moveNotebook.oldServer": "This server can’t move notebooks between workspaces yet.",
+  "spell.ignore": "Ignore",
+  "spell.learn": "Learn Spelling"
 }
