@@ -67,7 +67,8 @@ teamRoutes.get(
   h((req) =>
     withOrgScope(param(req, 'id'), async (db) => {
       await requireRole(db, param(req, 'id'), req.user.id, 'viewer');
-      return listTags(db, param(req, 'id'));
+      const counts = await repo.tagTaskCounts(db, param(req, 'id'));
+      return (await listTags(db, param(req, 'id'))).map((t) => ({ ...t, taskCount: counts.get(t.id) ?? 0 }));
     }),
   ),
 );
@@ -125,7 +126,7 @@ teamRoutes.delete(
       });
       publish({ type: 'tags', workspaceId: r.workspace_id });
       await republishTasks(db, tasks);
-      return { ok: true };
+      return { ok: true, removedFrom: tasks.length };
     });
   }),
 );
