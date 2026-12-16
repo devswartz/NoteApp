@@ -1,0 +1,4 @@
+2026-12-16T04:24:48Z attempt 1
+callback 200 Connected. Your AI app can now use the Notivelo apps you allowed. You can close this tab and go back to your chat (ask it to list its tools again).
+status {"enabled":true,"connected":true,"apps":{"docs":"write"},"connectedAt":"2026-12-16T04:24:54.110Z","refreshedAt":"2026-12-16T04:24:54.110Z","available":[{"id":"docs","name":"Docs"},{"id":"sheets","name":"Sheets"},{"id":"slides","name":"Slides"},{"id":"files","name":"Files"}]}
+2026-12-16T04:24:56Z done

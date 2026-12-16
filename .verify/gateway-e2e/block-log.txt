@@ -1,0 +1,8 @@
+2026-12-16T04:23:13.786Z block docs_list_workspaces 200 isError=false 130ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"Personal","trunca
+2026-12-16T04:23:13.888Z block sheets_list_workspaces 200 isError=false 102ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"Personal","trun
+2026-12-16T04:23:13.970Z block slides_list_workspaces 200 isError=false 82ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"Personal","trunc
+2026-12-16T04:23:14.043Z block files_list_workspaces 200 isError=false 73ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"Personal","trunca
+2026-12-16T04:24:09.522Z block docs_list_workspaces 200 isError=true 122ms Docs isn't connected to this connector yet. Ask the user to open this link in their browser to 
+2026-12-16T04:24:09.593Z block sheets_list_workspaces 200 isError=true 70ms Sheets isn't connected to this connector yet. Ask the user to open this link in their browser 
+2026-12-16T04:24:09.651Z block slides_list_workspaces 200 isError=true 58ms Slides isn't connected to this connector yet. Ask the user to open this link in their browser 
+2026-12-16T04:24:09.713Z block files_list_workspaces 200 isError=true 61ms Files isn't connected to this connector yet. Ask the user to open this link in their browser to
