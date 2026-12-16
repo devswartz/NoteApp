@@ -1,0 +1,11 @@
+import { browser, ensureSignedIn, api, callTool, text } from './lib.mjs';
+const { b, page } = await browser(); await ensureSignedIn(page);
+const st = async () => (await api(page, 'GET', '/api/mcp-gateway')).body;
+const s0 = await st(); console.log(new Date().toISOString(), 'before', s0.connected, 'refreshedAt', s0.refreshedAt);
+const apps = ['docs', 'sheets', 'slides', 'files'];
+const res = await Promise.all([...apps, ...apps].map(a => callTool(`${a}_list_workspaces`).then(r => `${a}:${r.result?.isError ? 'FAIL ' + text(r).slice(0, 80) : 'ok'}`)));
+console.log('parallel after expiry', res.join(' '));
+const s1 = await st(); console.log('after', s1.connected, JSON.stringify(s1.apps), 'refreshedAt', s1.refreshedAt);
+const res2 = await Promise.all(apps.map(a => callTool(`${a}_list_workspaces`).then(r => `${a}:${r.result?.isError ? 'FAIL' : 'ok'}`)));
+console.log('again', res2.join(' '));
+await b.close();

@@ -1,0 +1,11 @@
+import { browser, ensureSignedIn, api, callTool, text } from './lib.mjs';
+const apps = ['docs', 'sheets', 'slides', 'files'];
+const t0 = Date.now();
+const calls = [...apps, ...apps].map(a => callTool(`${a}_list_workspaces`).then(r => ({ a, ms: Date.now() - t0, ok: r.status === 200 && !r.result?.isError, t: text(r).slice(0, 100) })));
+const res = await Promise.all(calls);
+for (const r of res) console.log(r.a, r.ok ? 'ok' : 'FAIL ' + r.t, r.ms + 'ms');
+const { b, page } = await browser(); await ensureSignedIn(page);
+console.log('status', JSON.stringify((await api(page, 'GET', '/api/mcp-gateway')).body));
+await b.close();
+const again = await Promise.all(apps.map(a => callTool(`${a}_list_workspaces`)));
+console.log('second round', again.map((r, i) => apps[i] + ':' + (r.result?.isError ? 'FAIL' : 'ok')).join(' '));

@@ -1,0 +1,5660 @@
+{
+ "docs_list_workspaces": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {}
+ },
+ "docs_list_documents": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "query": {
+    "type": "string",
+    "maxLength": 200
+   },
+   "owner": {
+    "type": "string",
+    "maxLength": 255
+   },
+   "updated_since": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "docs_get_document": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "format": {
+    "type": "string",
+    "enum": [
+     "markdown",
+     "text"
+    ]
+   },
+   "offset": {
+    "type": "integer",
+    "minimum": 0,
+    "description": "Character offset (next_offset of the previous page)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 200000
+   }
+  }
+ },
+ "docs_get_outline": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 50,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "docs_search": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "query"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "query": {
+    "type": "string",
+    "minLength": 2,
+    "maxLength": 200
+   }
+  }
+ },
+ "docs_list_comments": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "status": {
+    "type": "string",
+    "enum": [
+     "open",
+     "resolved"
+    ]
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "docs_list_versions": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "docs_get_version": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "version_id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "version_id": {
+    "type": "string",
+    "format": "uuid"
+   },
+   "format": {
+    "type": "string",
+    "enum": [
+     "markdown",
+     "text"
+    ]
+   },
+   "offset": {
+    "type": "integer",
+    "minimum": 0,
+    "description": "Character offset (next_offset of the previous page)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 200000
+   }
+  }
+ },
+ "docs_list_templates": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "docs_create_document": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "title": {
+    "type": "string",
+    "maxLength": 200
+   },
+   "markdown": {
+    "type": "string",
+    "maxLength": 1100000
+   },
+   "template_id": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 80
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_edit_document": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "ops"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "expected_version": {
+    "type": "string",
+    "maxLength": 64
+   },
+   "ops": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type"
+     ],
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "replace_text",
+        "insert_after_heading",
+        "append",
+        "delete_text"
+       ]
+      },
+      "find": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 10000,
+       "description": "replace_text/delete_text: exact text within one paragraph (no line breaks)."
+      },
+      "occurrence": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100000
+      },
+      "replace_with": {
+       "type": "string",
+       "maxLength": 1000000,
+       "description": "replace_text: plain text, one line."
+      },
+      "heading": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 1000,
+       "description": "insert_after_heading: exact heading text."
+      },
+      "markdown": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 1000000,
+       "description": "insert_after_heading/append: GFM blocks."
+      }
+     }
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_rename_document": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "title"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_add_comment": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "quote",
+   "body"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "quote": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 2000
+   },
+   "occurrence": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100000
+   },
+   "body": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 10000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_reply_comment": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "thread_id",
+   "body"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "thread_id": {
+    "type": "string",
+    "format": "uuid"
+   },
+   "body": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 10000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_resolve_comment": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "thread_id",
+   "resolved"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "thread_id": {
+    "type": "string",
+    "format": "uuid"
+   },
+   "resolved": {
+    "type": "boolean"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_name_version": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id",
+   "name"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 120
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "docs_move_to_trash": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "id"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from docs_list_workspaces)."
+   },
+   "id": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Document id (from docs_list_documents or docs_search)."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_list_workspaces": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [],
+  "properties": {}
+ },
+ "sheets_list_workbooks": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces)."
+   },
+   "query": {
+    "type": "string",
+    "maxLength": 200,
+    "description": "Case-insensitive title search."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "sheets_get_workbook": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   }
+  }
+ },
+ "sheets_read_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "range"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "range": {
+    "type": "string",
+    "maxLength": 32,
+    "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+    "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+   },
+   "include": {
+    "type": "array",
+    "maxItems": 4,
+    "uniqueItems": true,
+    "items": {
+     "enum": [
+      "values",
+      "formulas",
+      "formats",
+      "computed"
+     ]
+    },
+    "default": [
+     "values",
+     "formulas"
+    ]
+   }
+  }
+ },
+ "sheets_find": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "query"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "query": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "match_case": {
+    "type": "boolean",
+    "default": false
+   },
+   "whole_cell": {
+    "type": "boolean",
+    "default": false
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100,
+    "default": 50
+   }
+  }
+ },
+ "sheets_list_comments": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "include_resolved": {
+    "type": "boolean",
+    "default": false
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100,
+    "default": 50
+   }
+  }
+ },
+ "sheets_list_versions": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20
+   }
+  }
+ },
+ "sheets_create_workbook": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace",
+   "title"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces)."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "sheets": {
+    "type": "array",
+    "maxItems": 50,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 100
+      },
+      "values": {
+       "type": "array",
+       "maxItems": 2000,
+       "items": {
+        "type": "array",
+        "maxItems": 2000,
+        "items": {
+         "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+         ],
+         "maxLength": 10000,
+         "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+        }
+       },
+       "description": "Rows of cell values (2D array)."
+      }
+     }
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_rename_workbook": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "title"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_trash_workbook": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_list_trash": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workspace"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "sheets_write_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "range": {
+    "type": "string",
+    "maxLength": 32,
+    "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+    "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+   },
+   "values": {
+    "type": "array",
+    "maxItems": 2000,
+    "items": {
+     "type": "array",
+     "maxItems": 2000,
+     "items": {
+      "type": [
+       "string",
+       "number",
+       "boolean",
+       "null"
+      ],
+      "maxLength": 10000,
+      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+     }
+    },
+    "description": "Rows of cell values (2D array)."
+   },
+   "if_unchanged": {
+    "type": "array",
+    "maxItems": 2000,
+    "items": {
+     "type": "array",
+     "maxItems": 2000,
+     "items": {
+      "type": [
+       "string",
+       "number",
+       "boolean",
+       "null"
+      ],
+      "maxLength": 10000,
+      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+     }
+    },
+    "description": "Rows of cell values (2D array)."
+   },
+   "data": {
+    "type": "array",
+    "maxItems": 50,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "range",
+      "values"
+     ],
+     "properties": {
+      "sheet": {
+       "type": "string",
+       "maxLength": 100,
+       "description": "Sheet name or id. Default: the first visible sheet."
+      },
+      "range": {
+       "type": "string",
+       "maxLength": 32,
+       "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+       "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+      },
+      "values": {
+       "type": "array",
+       "maxItems": 2000,
+       "items": {
+        "type": "array",
+        "maxItems": 2000,
+        "items": {
+         "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+         ],
+         "maxLength": 10000,
+         "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+        }
+       },
+       "description": "Rows of cell values (2D array)."
+      },
+      "if_unchanged": {
+       "type": "array",
+       "maxItems": 2000,
+       "items": {
+        "type": "array",
+        "maxItems": 2000,
+        "items": {
+         "type": [
+          "string",
+          "number",
+          "boolean",
+          "null"
+         ],
+         "maxLength": 10000,
+         "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+        }
+       },
+       "description": "Rows of cell values (2D array)."
+      }
+     }
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_clear_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "ranges"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "ranges": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+     "type": "string",
+     "maxLength": 32,
+     "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+     "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+    },
+    "description": "Up to 50 A1 ranges."
+   },
+   "what": {
+    "enum": [
+     "values",
+     "formats",
+     "all"
+    ],
+    "default": "values"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_format_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "ranges"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "ranges": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+     "type": "string",
+     "maxLength": 32,
+     "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+     "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+    },
+    "description": "Up to 50 A1 ranges."
+   },
+   "format": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "bold": {
+      "type": "boolean"
+     },
+     "italic": {
+      "type": "boolean"
+     },
+     "underline": {
+      "type": "boolean"
+     },
+     "strikethrough": {
+      "type": "boolean"
+     },
+     "color": {
+      "type": "string",
+      "maxLength": 7,
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "Text colour #RRGGBB."
+     },
+     "background": {
+      "type": "string",
+      "maxLength": 7,
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "Fill colour #RRGGBB."
+     },
+     "number_format": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Excel-style pattern, e.g. \"0.00\", \"#,##0\", \"0%\", \"yyyy-mm-dd\"; \"\" removes it."
+     },
+     "align": {
+      "enum": [
+       "left",
+       "center",
+       "right"
+      ]
+     },
+     "vertical_align": {
+      "enum": [
+       "top",
+       "middle",
+       "bottom"
+      ]
+     },
+     "wrap": {
+      "type": "boolean"
+     },
+     "font_size": {
+      "type": "integer",
+      "minimum": 6,
+      "maximum": 72
+     }
+    }
+   },
+   "merge": {
+    "type": "boolean"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_insert_rows": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "at"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "at": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1048576,
+    "description": "Row number the new rows get (they go before the current row there; one past the last row appends)."
+   },
+   "count": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "default": 1
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_insert_columns": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "at"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "at": {
+    "type": "string",
+    "maxLength": 3,
+    "pattern": "^[A-Za-z]{1,3}$",
+    "description": "Column letter the new columns get (they go before the current column there)."
+   },
+   "count": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "default": 1
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_delete_rows": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "at"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "at": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1048576,
+    "description": "First row number to delete."
+   },
+   "count": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "default": 1
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_delete_columns": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "at"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "at": {
+    "type": "string",
+    "maxLength": 3,
+    "pattern": "^[A-Za-z]{1,3}$",
+    "description": "First column letter to delete."
+   },
+   "count": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000,
+    "default": 1
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_add_sheet": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "name"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100
+   },
+   "index": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 1000
+   },
+   "rows": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100000
+   },
+   "cols": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_rename_sheet": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "sheet",
+   "name"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_delete_sheet": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "sheet"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_sort_range": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "range",
+   "keys"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "range": {
+    "type": "string",
+    "maxLength": 32,
+    "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+    "description": "A1 cell or range, e.g. \"B2\" or \"A1:D20\". Whole rows/columns are not accepted."
+   },
+   "keys": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 10,
+    "description": "Sort keys, most significant first.",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "column"
+     ],
+     "properties": {
+      "column": {
+       "type": "string",
+       "maxLength": 3,
+       "pattern": "^[A-Za-z]{1,3}$",
+       "description": "Column letter inside the range, e.g. \"C\"."
+      },
+      "order": {
+       "enum": [
+        "asc",
+        "desc"
+       ],
+       "default": "asc"
+      }
+     }
+    }
+   },
+   "has_header": {
+    "type": "boolean",
+    "default": false,
+    "description": "The first row is a header and stays in place."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_duplicate_workbook": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_create_chart": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet the chart floats on. Default: the first visible sheet."
+   },
+   "spec": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "type",
+     "source"
+    ],
+    "properties": {
+     "type": {
+      "enum": [
+       "column",
+       "bar",
+       "line",
+       "area",
+       "pie",
+       "scatter",
+       "combo",
+       "histogram",
+       "waterfall",
+       "scorecard"
+      ]
+     },
+     "source": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+      "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels)."
+     },
+     "source_sheet": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "Sheet of the data range. Default: the chart sheet."
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "subtitle": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "orientation": {
+      "enum": [
+       "columns",
+       "rows"
+      ],
+      "description": "columns: each column is a series (default); rows: each row is."
+     },
+     "has_header": {
+      "type": "boolean",
+      "description": "First row (or column) names the series. Default true."
+     },
+     "has_labels": {
+      "type": "boolean",
+      "description": "First column (or row) holds the category labels. Default true."
+     },
+     "stacking": {
+      "enum": [
+       "none",
+       "stacked",
+       "percent"
+      ]
+     },
+     "smooth": {
+      "type": "boolean"
+     },
+     "legend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "show": {
+        "type": "boolean"
+       },
+       "position": {
+        "enum": [
+         "top",
+         "bottom",
+         "left",
+         "right"
+        ]
+       }
+      }
+     },
+     "x_axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "title": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "min": {
+        "type": "number"
+       },
+       "max": {
+        "type": "number"
+       },
+       "log": {
+        "type": "boolean"
+       },
+       "hidden": {
+        "type": "boolean"
+       }
+      }
+     },
+     "y_axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "title": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "min": {
+        "type": "number"
+       },
+       "max": {
+        "type": "number"
+       },
+       "log": {
+        "type": "boolean"
+       },
+       "hidden": {
+        "type": "boolean"
+       }
+      }
+     },
+     "y2_axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "title": {
+        "type": "string",
+        "maxLength": 200
+       },
+       "min": {
+        "type": "number"
+       },
+       "max": {
+        "type": "number"
+       },
+       "log": {
+        "type": "boolean"
+       },
+       "hidden": {
+        "type": "boolean"
+       }
+      }
+     },
+     "palette": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+       "type": "string",
+       "maxLength": 7,
+       "pattern": "^#[0-9A-Fa-f]{6}$"
+      }
+     },
+     "series": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "index"
+       ],
+       "properties": {
+        "index": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000
+        },
+        "name": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "color": {
+         "type": "string",
+         "maxLength": 7,
+         "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "type": {
+         "enum": [
+          "column",
+          "line",
+          "area",
+          "scatter"
+         ]
+        },
+        "secondary_axis": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "donut": {
+      "type": "boolean"
+     },
+     "histogram": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "bins": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+       },
+       "bin_width": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       }
+      }
+     },
+     "waterfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "show_total": {
+        "type": "boolean"
+       },
+       "total_label": {
+        "type": "string",
+        "maxLength": 100
+       }
+      }
+     },
+     "scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+       "agg": {
+        "enum": [
+         "sum",
+         "avg",
+         "min",
+         "max",
+         "count",
+         "last"
+        ]
+       },
+       "compare": {
+        "type": "boolean"
+       },
+       "number_format": {
+        "type": "string",
+        "maxLength": 64
+       }
+      }
+     },
+     "anchor": {
+      "type": "string",
+      "maxLength": 16,
+      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+      "description": "Top-left cell of the chart. Default: right of the source."
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 3000,
+      "default": 480
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 3000,
+      "default": 300
+     }
+    }
+   },
+   "charts": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "spec"
+     ],
+     "properties": {
+      "sheet": {
+       "type": "string",
+       "maxLength": 100,
+       "description": "Sheet name or id. Default: the first visible sheet."
+      },
+      "spec": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "source"
+       ],
+       "properties": {
+        "type": {
+         "enum": [
+          "column",
+          "bar",
+          "line",
+          "area",
+          "pie",
+          "scatter",
+          "combo",
+          "histogram",
+          "waterfall",
+          "scorecard"
+         ]
+        },
+        "source": {
+         "type": "string",
+         "maxLength": 32,
+         "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+         "description": "Data range in A1, e.g. \"A1:C13\" (first column = labels)."
+        },
+        "source_sheet": {
+         "type": "string",
+         "maxLength": 100,
+         "description": "Sheet of the data range. Default: the chart sheet."
+        },
+        "title": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "subtitle": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "orientation": {
+         "enum": [
+          "columns",
+          "rows"
+         ],
+         "description": "columns: each column is a series (default); rows: each row is."
+        },
+        "has_header": {
+         "type": "boolean",
+         "description": "First row (or column) names the series. Default true."
+        },
+        "has_labels": {
+         "type": "boolean",
+         "description": "First column (or row) holds the category labels. Default true."
+        },
+        "stacking": {
+         "enum": [
+          "none",
+          "stacked",
+          "percent"
+         ]
+        },
+        "smooth": {
+         "type": "boolean"
+        },
+        "legend": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "show": {
+           "type": "boolean"
+          },
+          "position": {
+           "enum": [
+            "top",
+            "bottom",
+            "left",
+            "right"
+           ]
+          }
+         }
+        },
+        "x_axis": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "title": {
+           "type": "string",
+           "maxLength": 200
+          },
+          "min": {
+           "type": "number"
+          },
+          "max": {
+           "type": "number"
+          },
+          "log": {
+           "type": "boolean"
+          },
+          "hidden": {
+           "type": "boolean"
+          }
+         }
+        },
+        "y_axis": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "title": {
+           "type": "string",
+           "maxLength": 200
+          },
+          "min": {
+           "type": "number"
+          },
+          "max": {
+           "type": "number"
+          },
+          "log": {
+           "type": "boolean"
+          },
+          "hidden": {
+           "type": "boolean"
+          }
+         }
+        },
+        "y2_axis": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "title": {
+           "type": "string",
+           "maxLength": 200
+          },
+          "min": {
+           "type": "number"
+          },
+          "max": {
+           "type": "number"
+          },
+          "log": {
+           "type": "boolean"
+          },
+          "hidden": {
+           "type": "boolean"
+          }
+         }
+        },
+        "palette": {
+         "type": "array",
+         "maxItems": 20,
+         "items": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+         }
+        },
+        "series": {
+         "type": "array",
+         "maxItems": 50,
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "index"
+          ],
+          "properties": {
+           "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+           },
+           "name": {
+            "type": "string",
+            "maxLength": 200
+           },
+           "color": {
+            "type": "string",
+            "maxLength": 7,
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+           },
+           "type": {
+            "enum": [
+             "column",
+             "line",
+             "area",
+             "scatter"
+            ]
+           },
+           "secondary_axis": {
+            "type": "boolean"
+           }
+          }
+         }
+        },
+        "donut": {
+         "type": "boolean"
+        },
+        "histogram": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "bins": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 200
+          },
+          "bin_width": {
+           "type": "number",
+           "exclusiveMinimum": 0
+          }
+         }
+        },
+        "waterfall": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "show_total": {
+           "type": "boolean"
+          },
+          "total_label": {
+           "type": "string",
+           "maxLength": 100
+          }
+         }
+        },
+        "scorecard": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [],
+         "properties": {
+          "agg": {
+           "enum": [
+            "sum",
+            "avg",
+            "min",
+            "max",
+            "count",
+            "last"
+           ]
+          },
+          "compare": {
+           "type": "boolean"
+          },
+          "number_format": {
+           "type": "string",
+           "maxLength": 64
+          }
+         }
+        },
+        "anchor": {
+         "type": "string",
+         "maxLength": 16,
+         "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+         "description": "Top-left cell of the chart. Default: right of the source."
+        },
+        "width": {
+         "type": "integer",
+         "minimum": 80,
+         "maximum": 3000,
+         "default": 480
+        },
+        "height": {
+         "type": "integer",
+         "minimum": 60,
+         "maximum": 3000,
+         "default": 300
+        }
+       }
+      }
+     }
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_create_pivot": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "source"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet of the source range. Default: the first visible sheet."
+   },
+   "source": {
+    "type": "string",
+    "maxLength": 32,
+    "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}(:\\$?[A-Za-z]{1,3}\\$?\\d{1,7})?$",
+    "description": "Source range with a header row, e.g. \"A1:F500\"."
+   },
+   "rows": {
+    "type": "array",
+    "maxItems": 10,
+    "items": {
+     "anyOf": [
+      {
+       "type": [
+        "string",
+        "integer"
+       ],
+       "maxLength": 200,
+       "minimum": 0,
+       "description": "Source column: its header text or its 0-based index in the source range."
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "field"
+       ],
+       "properties": {
+        "field": {
+         "type": [
+          "string",
+          "integer"
+         ],
+         "maxLength": 200,
+         "minimum": 0,
+         "description": "Source column: its header text or its 0-based index in the source range."
+        },
+        "group": {
+         "enum": [
+          "year",
+          "quarter",
+          "month",
+          "day",
+          "yearQuarter",
+          "yearMonth"
+         ]
+        }
+       }
+      }
+     ]
+    }
+   },
+   "cols": {
+    "type": "array",
+    "maxItems": 10,
+    "items": {
+     "anyOf": [
+      {
+       "type": [
+        "string",
+        "integer"
+       ],
+       "maxLength": 200,
+       "minimum": 0,
+       "description": "Source column: its header text or its 0-based index in the source range."
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "field"
+       ],
+       "properties": {
+        "field": {
+         "type": [
+          "string",
+          "integer"
+         ],
+         "maxLength": 200,
+         "minimum": 0,
+         "description": "Source column: its header text or its 0-based index in the source range."
+        },
+        "group": {
+         "enum": [
+          "year",
+          "quarter",
+          "month",
+          "day",
+          "yearQuarter",
+          "yearMonth"
+         ]
+        }
+       }
+      }
+     ]
+    }
+   },
+   "values": {
+    "type": "array",
+    "maxItems": 20,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "field"
+     ],
+     "properties": {
+      "field": {
+       "type": [
+        "string",
+        "integer"
+       ],
+       "maxLength": 200,
+       "minimum": 0,
+       "description": "Source column: its header text or its 0-based index in the source range."
+      },
+      "agg": {
+       "enum": [
+        "sum",
+        "count",
+        "avg",
+        "min",
+        "max",
+        "counta"
+       ],
+       "default": "sum"
+      },
+      "label": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "number_format": {
+       "type": "string",
+       "maxLength": 64
+      },
+      "show_as": {
+       "enum": [
+        "normal",
+        "pctRow",
+        "pctCol",
+        "pctTotal"
+       ]
+      }
+     }
+    }
+   },
+   "filters": {
+    "type": "array",
+    "maxItems": 20,
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "field"
+     ],
+     "properties": {
+      "field": {
+       "type": [
+        "string",
+        "integer"
+       ],
+       "maxLength": 200,
+       "minimum": 0,
+       "description": "Source column: its header text or its 0-based index in the source range."
+      },
+      "include": {
+       "type": "array",
+       "maxItems": 500,
+       "items": {
+        "type": "string",
+        "maxLength": 200
+       }
+      },
+      "exclude": {
+       "type": "array",
+       "maxItems": 500,
+       "items": {
+        "type": "string",
+        "maxLength": 200
+       }
+      }
+     }
+    }
+   },
+   "subtotals": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "rows": {
+      "type": "boolean"
+     },
+     "cols": {
+      "type": "boolean"
+     }
+    }
+   },
+   "totals": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "rows": {
+      "type": "boolean"
+     },
+     "cols": {
+      "type": "boolean"
+     }
+    }
+   },
+   "output_sheet": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 100,
+    "description": "Name of the new output sheet. Default \"Pivot N\"."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "sheets_add_comment": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "workbook",
+   "text"
+  ],
+  "properties": {
+   "workbook": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workbook id (from sheets_list_workbooks)."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+   },
+   "sheet": {
+    "type": "string",
+    "maxLength": 100,
+    "description": "Sheet name or id. Default: the first visible sheet."
+   },
+   "cell": {
+    "type": "string",
+    "maxLength": 16,
+    "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+    "description": "One cell in A1 notation, e.g. \"C4\"."
+   },
+   "text": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 2000
+   },
+   "reply_to": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Thread id (from sheets_list_comments) to reply to instead of starting one."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "slides_list_workspaces": {
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+ },
+ "slides_list_decks": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "query": {
+    "description": "Filter by title (case-insensitive substring).",
+    "type": "string",
+    "maxLength": 200
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  },
+  "required": [
+   "workspace"
+  ],
+  "additionalProperties": false
+ },
+ "slides_get_deck": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_get_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "rich_text": {
+    "default": false,
+    "description": "Also return text bodies as ProseMirror JSON.",
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide"
+  ],
+  "additionalProperties": false
+ },
+ "slides_search": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "query": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "match_case": {
+    "default": false,
+    "type": "boolean"
+   },
+   "whole_word": {
+    "default": false,
+    "type": "boolean"
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  },
+  "required": [
+   "workspace",
+   "query"
+  ],
+  "additionalProperties": false
+ },
+ "slides_list_themes": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_list_layouts": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_list_templates": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   }
+  },
+  "required": [
+   "workspace"
+  ],
+  "additionalProperties": false
+ },
+ "slides_list_snapshots": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "pinned": {
+    "type": "boolean"
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_get_snapshot": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "snapshot": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+   },
+   "include": {
+    "default": "outline",
+    "description": "'deck' returns the full frozen deck JSON (may be too_large).",
+    "type": "string",
+    "enum": [
+     "summary",
+     "outline",
+     "deck"
+    ]
+   }
+  },
+  "required": [
+   "workspace",
+   "snapshot"
+  ],
+  "additionalProperties": false
+ },
+ "slides_list_comments": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "include_resolved": {
+    "default": true,
+    "type": "boolean"
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_create_deck": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "template": {
+    "description": "Starter id from slides_list_templates.",
+    "type": "string",
+    "enum": [
+     "pitch",
+     "report",
+     "lesson",
+     "church-service",
+     "photo-album",
+     "team-update",
+     "blank-light",
+     "blank-dark"
+    ]
+   },
+   "theme": {
+    "type": "string",
+    "enum": [
+     "default",
+     "paper",
+     "midnight",
+     "sunrise",
+     "forest",
+     "contrast",
+     "worship"
+    ]
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "title"
+  ],
+  "additionalProperties": false
+ },
+ "slides_create": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "description": "Deck title (also the title slide)."
+   },
+   "subtitle": {
+    "description": "Subtitle on the title slide.",
+    "type": "string",
+    "maxLength": 500
+   },
+   "theme": {
+    "type": "string",
+    "enum": [
+     "default",
+     "paper",
+     "midnight",
+     "sunrise",
+     "forest",
+     "contrast",
+     "worship"
+    ]
+   },
+   "slides": {
+    "maxItems": 100,
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "title": {
+       "type": "string",
+       "maxLength": 500
+      },
+      "bullets": {
+       "description": "Bullet points; omitted or empty = a section slide with the title only.",
+       "maxItems": 50,
+       "type": "array",
+       "items": {
+        "type": "string",
+        "maxLength": 2000
+       }
+      },
+      "notes": {
+       "description": "Speaker notes.",
+       "type": "string",
+       "maxLength": 20000
+      }
+     },
+     "additionalProperties": false
+    },
+    "description": "The outline: one entry per slide after the title slide."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "title",
+   "slides"
+  ],
+  "additionalProperties": false
+ },
+ "slides_rename_deck": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "title": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "title"
+  ],
+  "additionalProperties": false
+ },
+ "slides_add_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "layout": {
+    "default": "title-content",
+    "type": "string",
+    "enum": [
+     "title",
+     "lyrics",
+     "scripture",
+     "image",
+     "announcement",
+     "blank",
+     "title-content",
+     "section"
+    ]
+   },
+   "position": {
+    "description": "Index of the new slide (default: end).",
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 10000
+   },
+   "title": {
+    "type": "string",
+    "maxLength": 500
+   },
+   "body": {
+    "type": "string",
+    "maxLength": 20000
+   },
+   "notes": {
+    "type": "string",
+    "maxLength": 20000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_update_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "layout": {
+    "type": "string",
+    "enum": [
+     "title",
+     "lyrics",
+     "scripture",
+     "image",
+     "announcement",
+     "blank",
+     "title-content",
+     "section"
+    ]
+   },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string",
+      "maxLength": 20000
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "background": {
+    "anyOf": [
+     {
+      "type": "string",
+      "maxLength": 12,
+      "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+      "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "hidden": {
+    "type": "boolean"
+   },
+   "transition": {
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "type": {
+        "type": "string",
+        "enum": [
+         "none",
+         "fade",
+         "slide",
+         "push",
+         "zoom"
+        ]
+       },
+       "duration": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+       },
+       "direction": {
+        "type": "string",
+        "enum": [
+         "left",
+         "right",
+         "up",
+         "down"
+        ]
+       }
+      },
+      "required": [
+       "type",
+       "duration"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide"
+  ],
+  "additionalProperties": false
+ },
+ "slides_move_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "to": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 10000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "to"
+  ],
+  "additionalProperties": false
+ },
+ "slides_duplicate_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide"
+  ],
+  "additionalProperties": false
+ },
+ "slides_add_objects": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "objects": {
+    "minItems": 1,
+    "maxItems": 50,
+    "type": "array",
+    "items": {
+     "oneOf": [
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "text"
+        },
+        "frame": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "w": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "h": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "rot": {
+           "type": "integer",
+           "minimum": -360000,
+           "maximum": 360000,
+           "description": "1/1000 degree."
+          }
+         },
+         "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+         ],
+         "additionalProperties": false,
+         "description": "Logical units on a 1920x1080 slide."
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        },
+        "text": {
+         "type": "string",
+         "maxLength": 20000
+        }
+       },
+       "required": [
+        "type",
+        "frame"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "shape"
+        },
+        "frame": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "w": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "h": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "rot": {
+           "type": "integer",
+           "minimum": -360000,
+           "maximum": 360000,
+           "description": "1/1000 degree."
+          }
+         },
+         "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+         ],
+         "additionalProperties": false,
+         "description": "Logical units on a 1920x1080 slide."
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        },
+        "shape": {
+         "type": "string",
+         "enum": [
+          "rect",
+          "ellipse",
+          "line",
+          "roundRect",
+          "triangle",
+          "diamond",
+          "arrow",
+          "doubleArrow",
+          "star",
+          "callout",
+          "polygon"
+         ]
+        },
+        "sides": {
+         "type": "integer",
+         "minimum": 3,
+         "maximum": 12
+        },
+        "points": {
+         "type": "integer",
+         "minimum": 4,
+         "maximum": 12
+        },
+        "inner": {
+         "type": "integer",
+         "minimum": 500,
+         "maximum": 9500
+        },
+        "head": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 10000
+        },
+        "shaft": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 10000
+        }
+       },
+       "required": [
+        "type",
+        "frame",
+        "shape"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "image"
+        },
+        "frame": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "w": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "h": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "rot": {
+           "type": "integer",
+           "minimum": -360000,
+           "maximum": 360000,
+           "description": "1/1000 degree."
+          }
+         },
+         "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+         ],
+         "additionalProperties": false,
+         "description": "Logical units on a 1920x1080 slide."
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        },
+        "asset": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 64,
+         "pattern": "^[A-Za-z0-9_.:-]+$",
+         "description": "An asset id already in the deck (no upload or URL fetch)."
+        },
+        "fit": {
+         "type": "string",
+         "enum": [
+          "contain",
+          "cover",
+          "fill"
+         ]
+        }
+       },
+       "required": [
+        "type",
+        "frame",
+        "asset"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "table"
+        },
+        "frame": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "w": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "h": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "rot": {
+           "type": "integer",
+           "minimum": -360000,
+           "maximum": 360000,
+           "description": "1/1000 degree."
+          }
+         },
+         "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+         ],
+         "additionalProperties": false,
+         "description": "Logical units on a 1920x1080 slide."
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        },
+        "rows": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 50
+        },
+        "cols": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 20
+        },
+        "cells": {
+         "description": "Initial cell text, row by row.",
+         "maxItems": 50,
+         "type": "array",
+         "items": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "maxLength": 1000
+          }
+         }
+        }
+       },
+       "required": [
+        "type",
+        "frame",
+        "rows",
+        "cols"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "chart"
+        },
+        "frame": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "w": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "h": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 20000
+          },
+          "rot": {
+           "type": "integer",
+           "minimum": -360000,
+           "maximum": 360000,
+           "description": "1/1000 degree."
+          }
+         },
+         "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+         ],
+         "additionalProperties": false,
+         "description": "Logical units on a 1920x1080 slide."
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        },
+        "chart": {
+         "type": "string",
+         "enum": [
+          "bar",
+          "column",
+          "line",
+          "pie",
+          "area",
+          "scatter"
+         ]
+        },
+        "data": {
+         "description": "Row 0 = ['', series...]; rows 1.. = [category, value...] as decimal strings.",
+         "maxItems": 51,
+         "type": "array",
+         "items": {
+          "maxItems": 21,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "maxLength": 100
+          }
+         }
+        },
+        "title": {
+         "type": "string",
+         "maxLength": 200
+        }
+       },
+       "required": [
+        "type",
+        "frame",
+        "chart"
+       ],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "connector"
+        },
+        "start": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "object": {
+           "description": "Glue this end to an object on the same slide.",
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 64,
+           "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "site": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 4
+          }
+         },
+         "required": [
+          "x",
+          "y"
+         ],
+         "additionalProperties": false
+        },
+        "end": {
+         "type": "object",
+         "properties": {
+          "x": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "y": {
+           "type": "integer",
+           "minimum": -20000,
+           "maximum": 20000
+          },
+          "object": {
+           "description": "Glue this end to an object on the same slide.",
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 64,
+           "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "site": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 4
+          }
+         },
+         "required": [
+          "x",
+          "y"
+         ],
+         "additionalProperties": false
+        },
+        "routing": {
+         "type": "string",
+         "enum": [
+          "straight",
+          "elbow",
+          "curved"
+         ]
+        },
+        "start_arrow": {
+         "type": "string",
+         "enum": [
+          "none",
+          "arrow",
+          "triangle",
+          "circle",
+          "diamond"
+         ]
+        },
+        "end_arrow": {
+         "type": "string",
+         "enum": [
+          "none",
+          "arrow",
+          "triangle",
+          "circle",
+          "diamond"
+         ]
+        },
+        "style": {
+         "type": "object",
+         "properties": {
+          "fill": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "stroke": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "strokeWidth": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 200
+          },
+          "opacity": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 10000
+          },
+          "color": {
+           "type": "string",
+           "maxLength": 12,
+           "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+           "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+          },
+          "fontSize": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 1000
+          },
+          "fontFamily": {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 100
+          },
+          "align": {
+           "type": "string",
+           "enum": [
+            "left",
+            "center",
+            "right"
+           ]
+          },
+          "valign": {
+           "type": "string",
+           "enum": [
+            "top",
+            "middle",
+            "bottom"
+           ]
+          },
+          "bold": {
+           "type": "boolean"
+          },
+          "radius": {
+           "type": "integer",
+           "minimum": 0,
+           "maximum": 2000
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "type",
+        "start",
+        "end"
+       ],
+       "additionalProperties": false
+      }
+     ]
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "objects"
+  ],
+  "additionalProperties": false
+ },
+ "slides_update_objects": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "updates": {
+    "minItems": 1,
+    "maxItems": 50,
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "object": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64,
+       "pattern": "^[A-Za-z0-9_.:-]+$"
+      },
+      "frame": {
+       "type": "object",
+       "properties": {
+        "x": {
+         "type": "integer",
+         "minimum": -20000,
+         "maximum": 20000
+        },
+        "y": {
+         "type": "integer",
+         "minimum": -20000,
+         "maximum": 20000
+        },
+        "w": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 20000
+        },
+        "h": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 20000
+        },
+        "rot": {
+         "type": "integer",
+         "minimum": -360000,
+         "maximum": 360000,
+         "description": "1/1000 degree."
+        }
+       },
+       "additionalProperties": false
+      },
+      "style": {
+       "type": "object",
+       "properties": {
+        "fill": {
+         "type": "string",
+         "maxLength": 12,
+         "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+         "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+        },
+        "stroke": {
+         "type": "string",
+         "maxLength": 12,
+         "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+         "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+        },
+        "strokeWidth": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 200
+        },
+        "opacity": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 10000
+        },
+        "color": {
+         "type": "string",
+         "maxLength": 12,
+         "pattern": "^(#[0-9a-fA-F]{6}|@(background|text|accent|accent2|muted)|none)$",
+         "description": "'#rrggbb', a theme token like '@accent', or 'none'."
+        },
+        "fontSize": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1000
+        },
+        "fontFamily": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 100
+        },
+        "align": {
+         "type": "string",
+         "enum": [
+          "left",
+          "center",
+          "right"
+         ]
+        },
+        "valign": {
+         "type": "string",
+         "enum": [
+          "top",
+          "middle",
+          "bottom"
+         ]
+        },
+        "bold": {
+         "type": "boolean"
+        },
+        "radius": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 2000
+        }
+       },
+       "additionalProperties": false
+      },
+      "text": {
+       "description": "Text objects only: replaces the text (one paragraph per line).",
+       "type": "string",
+       "maxLength": 20000
+      }
+     },
+     "required": [
+      "object"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "updates"
+  ],
+  "additionalProperties": false
+ },
+ "slides_set_text": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "object": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$"
+   },
+   "text": {
+    "type": "string",
+    "maxLength": 20000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "object",
+   "text"
+  ],
+  "additionalProperties": false
+ },
+ "slides_apply_theme": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "theme": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Theme id from slides_list_themes."
+   },
+   "clear_overrides": {
+    "default": true,
+    "type": "boolean"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "theme"
+  ],
+  "additionalProperties": false
+ },
+ "slides_set_animations": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "animations": {
+    "maxItems": 50,
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "object": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64,
+       "pattern": "^[A-Za-z0-9_.:-]+$"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "entrance",
+        "emphasis",
+        "exit"
+       ]
+      },
+      "effect": {
+       "type": "string",
+       "enum": [
+        "fade",
+        "appear",
+        "fly-in",
+        "zoom",
+        "pulse",
+        "spin",
+        "flash",
+        "disappear",
+        "fly-out"
+       ]
+      },
+      "trigger": {
+       "type": "string",
+       "enum": [
+        "onClick",
+        "withPrevious",
+        "afterPrevious"
+       ]
+      },
+      "duration": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 60000
+      },
+      "delay": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 60000
+      },
+      "direction": {
+       "type": "string",
+       "enum": [
+        "left",
+        "right",
+        "up",
+        "down"
+       ]
+      },
+      "easing": {
+       "type": "string",
+       "enum": [
+        "ease-in-out",
+        "linear",
+        "ease-in",
+        "ease-out"
+       ]
+      }
+     },
+     "required": [
+      "object",
+      "effect",
+      "trigger"
+     ],
+     "additionalProperties": false
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "animations"
+  ],
+  "additionalProperties": false
+ },
+ "slides_set_section": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "section": {
+    "description": "Existing section id; omit to create a section.",
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$"
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200
+   },
+   "slides": {
+    "description": "Slides to put into the section.",
+    "maxItems": 500,
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "pattern": "^[A-Za-z0-9_.:-]+$"
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_set_attribution": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "section": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$"
+   },
+   "attribution": {
+    "description": "Song attribution of `section` (null clears).",
+    "anyOf": [
+     {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+       },
+       "authors": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200
+        }
+       },
+       "copyright": {
+        "type": "string",
+        "maxLength": 500
+       },
+       "ccli_song_id": {
+        "type": "string",
+        "maxLength": 32
+       }
+      },
+      "required": [
+       "title",
+       "authors"
+      ],
+      "additionalProperties": false
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "licensing": {
+    "type": "object",
+    "properties": {
+     "footer_text": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 500
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "attribution": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "first",
+         "last",
+         "every"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "license_number": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck"
+  ],
+  "additionalProperties": false
+ },
+ "slides_find_replace": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "query": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 500
+   },
+   "replacement": {
+    "type": "string",
+    "maxLength": 500
+   },
+   "match_case": {
+    "default": false,
+    "type": "boolean"
+   },
+   "whole_word": {
+    "default": false,
+    "type": "boolean"
+   },
+   "dry_run": {
+    "default": true,
+    "description": "Default true: count and preview only. Send false to apply.",
+    "type": "boolean"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "query",
+   "replacement"
+  ],
+  "additionalProperties": false
+ },
+ "slides_pin_snapshot": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 160
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "name"
+  ],
+  "additionalProperties": false
+ },
+ "slides_delete_slide": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide"
+  ],
+  "additionalProperties": false
+ },
+ "slides_delete_objects": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "expected_version": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "description": "Optional: the deck version you read. A different current version answers conflict."
+   },
+   "slide": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64,
+    "pattern": "^[A-Za-z0-9_.:-]+$",
+    "description": "Slide id from slides_get_deck."
+   },
+   "objects": {
+    "minItems": 1,
+    "maxItems": 50,
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 64,
+     "pattern": "^[A-Za-z0-9_.:-]+$"
+    }
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "slide",
+   "objects"
+  ],
+  "additionalProperties": false
+ },
+ "slides_restore_snapshot": {
+  "type": "object",
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Workspace id (core org id) from slides_list_workspaces."
+   },
+   "deck": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    "description": "Deck id from slides_list_decks."
+   },
+   "snapshot": {
+    "type": "string",
+    "minLength": 36,
+    "maxLength": 36,
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  },
+  "required": [
+   "workspace",
+   "deck",
+   "snapshot"
+  ],
+  "additionalProperties": false
+ },
+ "files_list_workspaces": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {}
+ },
+ "files_search": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "query": {
+    "type": "string",
+    "maxLength": 200
+   },
+   "type": {
+    "type": "string",
+    "enum": [
+     "folder",
+     "file",
+     "image",
+     "pdf",
+     "document",
+     "spreadsheet",
+     "presentation",
+     "video",
+     "audio",
+     "archive",
+     "text"
+    ]
+   },
+   "in_folder": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "maxLength": 80,
+    "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+   },
+   "modified_after": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "modified_before": {
+    "type": "string",
+    "format": "date-time"
+   },
+   "starred": {
+    "type": "boolean"
+   },
+   "sort": {
+    "type": "string",
+    "enum": [
+     "relevance",
+     "modified",
+     "name"
+    ]
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_list_folder": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "folder": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "maxLength": 80,
+    "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_get_item": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "item"
+  ],
+  "properties": {
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   }
+  }
+ },
+ "files_read_text": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "item"
+  ],
+  "properties": {
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "version": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000000
+   },
+   "offset": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 8388608,
+    "default": 0
+   },
+   "max_bytes": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 262144,
+    "default": 32768
+   }
+  }
+ },
+ "files_list_recent": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_list_starred": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_list_trash": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_list_versions": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "item"
+  ],
+  "properties": {
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_get_activity": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "limit": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 50,
+    "default": 20,
+    "description": "Items per page (at most 50)."
+   },
+   "cursor": {
+    "type": "string",
+    "maxLength": 2048,
+    "description": "Opaque cursor from a previous next_cursor, to continue."
+   }
+  }
+ },
+ "files_quota": {
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   }
+  }
+ },
+ "files_create_folder": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "name"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "parent": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "maxLength": 80,
+    "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 255
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_write_text": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "text"
+  ],
+  "properties": {
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "parent": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "maxLength": 80,
+    "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 255
+   },
+   "text": {
+    "type": "string",
+    "maxLength": 524288
+   },
+   "mode": {
+    "type": "string",
+    "enum": [
+     "create",
+     "new_version"
+    ],
+    "default": "create"
+   },
+   "if_exists": {
+    "type": "string",
+    "enum": [
+     "fail",
+     "rename"
+    ],
+    "default": "fail"
+   },
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "expected_version": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_rename": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "item",
+   "name"
+  ],
+  "properties": {
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 255
+   },
+   "expected_etag": {
+    "type": "string",
+    "maxLength": 12,
+    "pattern": "^r[0-9]{1,9}$"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_move": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items",
+   "workspace",
+   "to_folder"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+    },
+    "description": "1 to 50 item ids."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "to_folder": {
+    "type": [
+     "string",
+     "null"
+    ],
+    "maxLength": 80,
+    "description": "Folder id or objref:files:folder:<id>; null or omitted = the workspace root."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_trash": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items",
+   "workspace"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+    },
+    "description": "1 to 50 item ids."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_restore": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items",
+   "workspace"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+    },
+    "description": "1 to 50 item ids."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_star": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "items",
+   "workspace",
+   "starred"
+  ],
+  "properties": {
+   "items": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+    },
+    "description": "1 to 50 item ids."
+   },
+   "workspace": {
+    "type": "string",
+    "format": "uuid",
+    "description": "Workspace id (from files_list_workspaces)."
+   },
+   "starred": {
+    "type": "boolean"
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ },
+ "files_restore_version": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "item",
+   "version"
+  ],
+  "properties": {
+   "item": {
+    "type": "string",
+    "maxLength": 80,
+    "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
+   },
+   "version": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000000
+   },
+   "idempotency_key": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 128,
+    "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+   }
+  }
+ }
+}
