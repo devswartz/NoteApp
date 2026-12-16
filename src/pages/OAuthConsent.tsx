@@ -149,13 +149,13 @@ function ConsentForm({ requestId }: { requestId: string }) {
   if (leaving)
     return (
       <>
-        <h1>{toSuite ? 'Connecting the apps' : 'Returning to the app'}</h1>
+        <h1>{toSuite ? t('oauthConsent.suiteConnectingTitle') : t('oauthConsent.returningTitle')}</h1>
         <p className="muted">
           {toSuite
             ? info.suite?.mode === 'single'
-              ? `Connecting the apps you ticked; then you’ll go back to ${info.redirectHost}…`
-              : `Confirm the apps on the next page; then you’ll go back to ${info.redirectHost}.`
-            : `Taking you back to ${info.redirectHost}…`}
+              ? t('oauthConsent.suiteConnectingSingle', { host: info.redirectHost })
+              : t('oauthConsent.suiteConnectingTwoScreen', { host: info.redirectHost })
+            : t('oauthConsent.returningText', { host: info.redirectHost })}
         </p>
       </>
     );
@@ -214,10 +214,11 @@ type Suite = NonNullable<OAuthConsentInfo['suite']>;
 const suiteChoosable = (suite: Suite) => !suite.connected || suite.mode === 'single';
 
 function AccountAppsLink({ url }: { url: string | null }) {
-  if (!url) return <>Connected apps in your {APP_NAME} account</>;
+  const label = t('oauthConsent.suiteAccountApps', { appName: APP_NAME });
+  if (!url) return <>{label}</>;
   return (
     <a href={url} target="_blank" rel="noopener noreferrer">
-      Connected apps in your {APP_NAME} account
+      {label}
     </a>
   );
 }
@@ -226,11 +227,11 @@ function AccountAppsLink({ url }: { url: string | null }) {
 function SuiteSection({ suite, off, setOff }: { suite: Suite; off: Set<string>; setOff: (f: (prev: Set<string>) => Set<string>) => void }) {
   const choosable = suiteChoosable(suite);
   return (
-    <div className="oauth-scopes" role="group" aria-label={`Also connect the ${APP_NAME} apps`}>
-      <div className="setting-title">Also connect the {APP_NAME} apps</div>
+    <div className="oauth-scopes" role="group" aria-label={t('oauthConsent.suiteTitle', { appName: APP_NAME })}>
+      <div className="setting-title">{t('oauthConsent.suiteTitle', { appName: APP_NAME })}</div>
       {!choosable ? (
         <div className="muted small">
-          Already connected to your AI apps. To change or remove that access, use <AccountAppsLink url={suite.accountAppsUrl} />.
+          {t('oauthConsent.suiteAlreadyConnected')} <AccountAppsLink url={suite.accountAppsUrl} />.
         </div>
       ) : (
         <>
@@ -252,20 +253,18 @@ function SuiteSection({ suite, off, setOff }: { suite: Suite; off: Set<string>; 
                 <span className="setting-title">{a.name}</span>
                 <span className="muted small">
                   {' '}
-                  {a.access === 'write' ? `Read and edit: let the app see and change your ${a.name} too.` : `Read: let the app see your ${a.name} too.`}
+                  {a.access === 'write' ? t('oauthConsent.suiteAppWrite', { app: a.name }) : t('oauthConsent.suiteAppRead', { app: a.name })}
                 </span>
               </span>
             </label>
           ))}
           {suite.mode === 'single' ? (
             <div className="muted small">
-              Only the ticked apps get access{suite.connected ? '; an app you untick loses the access it had' : ''}. You can see and remove it any time in{' '}
-              <AccountAppsLink url={suite.accountAppsUrl} />.
+              {suite.connected ? t('oauthConsent.suiteSingleHintConnected') : t('oauthConsent.suiteSingleHint')} <AccountAppsLink url={suite.accountAppsUrl} />.
             </div>
           ) : (
             <div className="muted small">
-              Your account sign-in will ask you to confirm these on the next page. Unticking an app here doesn’t take away access you gave it
-              before: to remove that, disconnect it in <AccountAppsLink url={suite.accountAppsUrl} />.
+              {t('oauthConsent.suiteTwoScreenHint')} <AccountAppsLink url={suite.accountAppsUrl} />.
             </div>
           )}
         </>

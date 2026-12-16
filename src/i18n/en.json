@@ -336,5 +336,18 @@
   "import.evernote.stopped": "The import stopped ({reason}). What was imported so far is kept; notebooks that weren’t finished are marked “(incomplete)”.",
   "import.evernote.skipped": "{count} item(s) skipped",
   "import.evernote.more": "Import more",
-  "import.evernote.started": "Importing from Evernote…"
+  "import.evernote.started": "Importing from Evernote…",
+  "oauthConsent.returningTitle": "Returning to the app",
+  "oauthConsent.returningText": "Taking you back to {host}…",
+  "oauthConsent.suiteConnectingTitle": "Connecting the apps",
+  "oauthConsent.suiteConnectingSingle": "Connecting the apps you ticked; then you’ll go back to {host}…",
+  "oauthConsent.suiteConnectingTwoScreen": "Confirm the apps on the next page; then you’ll go back to {host}.",
+  "oauthConsent.suiteTitle": "Also connect the {appName} apps",
+  "oauthConsent.suiteAccountApps": "Connected apps in your {appName} account",
+  "oauthConsent.suiteAlreadyConnected": "Already connected to your AI apps. To change or remove that access, use",
+  "oauthConsent.suiteAppWrite": "Read and edit: let the app see and change your {app} too.",
+  "oauthConsent.suiteAppRead": "Read: let the app see your {app} too.",
+  "oauthConsent.suiteSingleHint": "Only the ticked apps get access. You can see and remove it any time in",
+  "oauthConsent.suiteSingleHintConnected": "Only the ticked apps get access; an app you untick loses the access it had. You can see and remove it any time in",
+  "oauthConsent.suiteTwoScreenHint": "Your account sign-in will ask you to confirm these on the next page. Unticking an app here doesn’t take away access you gave it before: to remove that, disconnect it in"
 }
