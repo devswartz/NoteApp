@@ -512,7 +512,10 @@ jobs:
       # summary job (scripts/bdd/summary.mjs), which stays the one report.
       - name: Fail the job on a failed scenario
         if: ${{ !cancelled() }}
-        run: node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms apple --features .bdd/features --tags "$BDD_TAGS" --check=1
+        run: |
+          # A skipped target (apple_targets mac or ipad) is not expected, so it is not counted as missing.
+          case "$APPLE_TARGETS" in mac) AP=mac;; ipad) AP=ipad;; *) AP=apple;; esac
+          node .bdd/scripts/bdd/summary.mjs "$BDD_OUT" --platforms "$AP" --features .bdd/features --tags "$BDD_TAGS" --check=1
       # Self-hosted: leave nothing of this run behind in the workspace (checkouts, results, generated files). Last, whatever happened.
       - name: Clean the workspace
         if: always()
@@ -748,6 +751,8 @@ jobs:
           NATIVE_SHA: ${{ needs.windows.outputs.sha || needs.apple.outputs.sha || needs.android.outputs.sha }}
           LABEL: ${{ github.event_name == 'workflow_dispatch' && format('on demand, {0} suite', inputs.suite) || format('{0} on {1}', github.event_name, github.ref_name) }}
         run: |
+          # apple_targets mac or ipad: the skipped Apple target is not expected (same rule as the apple job's last step).
+          case "$APPLE_TARGETS" in mac|ipad) PLATFORMS="$(echo "$PLATFORMS" | sed "s/apple/$APPLE_TARGETS/")";; esac
           node .bdd/scripts/bdd/summary.mjs bdd-out --platforms "$PLATFORMS" --features .bdd/features --tags "$BDD_TAGS" \
             --label "$LABEL" --web-sha "$WEB_SHA" --native-sha "$NATIVE_SHA"
       - uses: actions/upload-artifact@v4
