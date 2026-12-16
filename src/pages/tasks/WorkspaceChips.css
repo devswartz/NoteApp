@@ -85,8 +85,8 @@
 
 @media (max-width: 760px) {
   .ws-chips {
-    margin-left: -2px;
-    margin-right: -2px;
+    margin-inline-start: -2px;
+    margin-inline-end: -2px;
     padding: 0 2px;
   }
   .ws-chips .ws-chip {

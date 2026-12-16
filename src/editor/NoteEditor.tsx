@@ -14,6 +14,8 @@ import { TableKit } from '@tiptap/extension-table';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Markdown } from '@tiptap/markdown';
 import { Placeholder } from '@tiptap/extensions';
+import { BidiAuto } from './bidiAuto.ts';
+import { bidiBlocks } from '../lib/direction.ts';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import {
   MessageSquare,
@@ -134,6 +136,7 @@ export function documentExtensions(pageId: string): Extensions {
     TaskLink, // "Copy link" chips (./TaskLink.tsx)
     PageLink.configure({ pageId }),
     LinkClicks, // a click on a link opens it; Ctrl/Cmd+K or right-click > Edit link edits it (./linkClicks.ts)
+    ...(bidiBlocks() ? [BidiAuto] : []), // RTL spike: dir="auto" per block (./bidiAuto.ts)
     ...colorExtensions, // text colour + highlight, stored as palette names (./colors.ts)
     MentionNode, // @mentions (./collabMentions.ts); the server notifies newly mentioned people on save
     Markdown, // editor.getMarkdown(), and insertContent(md, { contentType: 'markdown' })

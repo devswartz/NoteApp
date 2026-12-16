@@ -14,7 +14,7 @@
   background: var(--accent); border-radius: 1px;
 }
 .list-reorder-indicator::before {
-  content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
+  content: ''; position: absolute; inset-inline-start: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
   border: 2px solid var(--accent); background: var(--bg-elevated, #fff); box-sizing: border-box;
 }
 html.is-list-reordering, html.is-list-reordering *:where(:not(.suite-module, .suite-module *)) { cursor: grabbing !important; user-select: none; }

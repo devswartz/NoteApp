@@ -18,6 +18,7 @@ import { sidebar, useSidebar, PAGES_MAX, PAGES_MIN, SIDEBAR_MAX, SIDEBAR_MIN, ty
 import { MoveDialog } from './shell/MoveDialog.tsx';
 import { useNotesSelection, viewOf } from './shell/navState.ts';
 import { NotesPanel, PagesPanel } from './shell/NotesPanel.tsx';
+import { inlineArrow, inlineDx } from '../lib/direction.ts';
 import { TasksPanel } from './shell/TasksPanel.tsx';
 import { UserMenu, WorkspaceSwitcher } from './shell/Rail.tsx';
 import { unifiedNotebook, useUnified } from '../store/unified.ts';
@@ -141,15 +142,16 @@ function PanelResizer({ which }: { which: 'panel' | 'pages' }) {
       title="Drag to resize · double-click to reset"
       onDoubleClick={which === 'panel' ? sidebar.resetWidth : sidebar.resetPagesWidth}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowLeft') setWidth(width - 16);
-        if (e.key === 'ArrowRight') setWidth(width + 16);
+        const a = inlineArrow(e.key); // RTL spike: the panel sits on the right, so its edge moves the other way
+        if (a === 'back') setWidth(width - 16);
+        if (a === 'forward') setWidth(width + 16);
       }}
       onPointerDown={(e) => {
         e.preventDefault();
         const startX = e.clientX;
         const startW = width;
         document.body.classList.add('is-resizing');
-        const move = (ev: PointerEvent) => setWidth(startW + ev.clientX - startX);
+        const move = (ev: PointerEvent) => setWidth(startW + inlineDx(ev.clientX - startX));
         const up = () => {
           document.body.classList.remove('is-resizing');
           window.removeEventListener('pointermove', move);

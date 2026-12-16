@@ -1,11 +1,11 @@
 /* Notification bell + inbox. Owner: Collaboration & Access. */
 .bell-btn { position: relative; }
-.bell-badge { position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.bell-badge { position: absolute; top: -2px; inset-inline-end: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #ef4444; color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 .inbox-pop { width: min(380px, calc(100vw - 24px)); padding: 0; }
 .inbox-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .inbox-list { max-height: min(460px, 70vh); overflow: auto; padding: 4px; }
 .inbox-empty { padding: 16px 12px; }
-.inbox-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 8px; border: 0; background: none; border-radius: 8px; cursor: pointer; color: inherit; font: inherit; }
+.inbox-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: start; padding: 8px; border: 0; background: none; border-radius: 8px; cursor: pointer; color: inherit; font: inherit; }
 .inbox-row:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .inbox-row.is-unread .inbox-title { font-weight: 600; }
 .inbox-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
@@ -16,10 +16,10 @@
 .inbox-item { position: relative; border-radius: 8px; }
 .inbox-item:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .inbox-item .inbox-row:hover { background: none; }
-.inbox-item .inbox-row { padding-right: 62px; }
+.inbox-item .inbox-row { padding-inline-end: 62px; }
 .inbox-actions { display: flex; gap: 4px; }
 .inbox-list .swipe-content { background: var(--bg-elevated); }
-.inbox-row-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; }
+.inbox-row-actions { position: absolute; top: 6px; inset-inline-end: 6px; display: flex; gap: 2px; }
 .inbox-item:hover .catchup-x, .inbox-item:focus-within .catchup-x { opacity: 1; }
 .inbox-show-read { display: block; margin: 0 12px 10px; font-size: 12px; }
 /* Activity feed (src/components/sharing/ActivityFeed.tsx) */
@@ -27,7 +27,7 @@
 .activity-page h1 { display: flex; align-items: center; gap: 8px; font-size: 24px; margin: 0 0 16px; }
 .activity-day { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #777); margin: 20px 0 6px; }
 .activity-list { display: grid; }
-.activity-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; }
+.activity-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start; }
 .activity-row.is-link { cursor: pointer; }
 .activity-row.is-link:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .activity-row:disabled { opacity: 1; }
@@ -44,11 +44,11 @@
 .catchup-row { position: relative; display: flex; align-items: flex-start; border-radius: 8px; }
 .catchup-row:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
 .catchup-row .catchup-open:hover { background: none; }
-.catchup-open { padding-right: 32px; }
+.catchup-open { padding-inline-end: 32px; }
 .catchup-title { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
 .catchup-counts { color: var(--text-2, inherit); }
 .catchup-x { flex: none; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0; color: var(--muted, #777); }
-.catchup-row > .catchup-x { position: absolute; top: 6px; right: 6px; }
+.catchup-row > .catchup-x { position: absolute; top: 6px; inset-inline-end: 6px; }
 .catchup-row:hover .catchup-x, .catchup-nb:hover .catchup-x, .catchup-x:focus-visible { opacity: 1; }
 @media (pointer: coarse), (hover: none) { .catchup-x { opacity: 0.7; } }
 .catchup-more { width: 100%; justify-content: center; margin-top: 4px; }

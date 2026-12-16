@@ -51,6 +51,7 @@ import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
 import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
 import { t } from '../../i18n/index.ts';
+import { inlineArrow } from '../../lib/direction.ts';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -524,11 +525,13 @@ export function treeKeys(e: React.KeyboardEvent<HTMLElement>) {
   } else if (e.key === 'Home' || e.key === 'End') {
     e.preventDefault();
     rows[e.key === 'Home' ? 0 : rows.length - 1]?.focus();
-  } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && t.dataset.node) {
+  } else if (inlineArrow(e.key) && t.dataset.node) {
+    // RTL spike: WAI-ARIA tree keys follow the reading direction (Left expands right to left).
     const expanded = t.getAttribute('aria-expanded');
-    if (e.key === 'ArrowRight' && expanded === 'false') (e.preventDefault(), sidebar.toggleNode(t.dataset.node, false));
-    else if (e.key === 'ArrowLeft' && expanded === 'true') (e.preventDefault(), sidebar.toggleNode(t.dataset.node, true));
-    else if (e.key === 'ArrowLeft') {
+    const a = inlineArrow(e.key);
+    if (a === 'forward' && expanded === 'false') (e.preventDefault(), sidebar.toggleNode(t.dataset.node, false));
+    else if (a === 'back' && expanded === 'true') (e.preventDefault(), sidebar.toggleNode(t.dataset.node, true));
+    else if (a === 'back') {
       e.preventDefault();
       t.closest('[role=group]')?.parentElement?.querySelector<HTMLElement>(':scope > .sb-row')?.focus();
     }

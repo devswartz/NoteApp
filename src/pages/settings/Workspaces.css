@@ -8,7 +8,7 @@
   align-items: center;
   height: 18px;
   padding: 0 7px;
-  margin-left: 8px;
+  margin-inline-start: 8px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
@@ -35,7 +35,7 @@
 .wsx-row:first-child { border-top: 0; }
 .wsx-row:hover { background: var(--bg-hover); }
 .wsx-row-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.wsx-row-name { font-weight: 500; text-align: left; color: var(--text); max-width: 100%; }
+.wsx-row-name { font-weight: 500; text-align: start; color: var(--text); max-width: 100%; }
 .wsx-row-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .wsx-row-meta { display: flex; align-items: center; flex-wrap: wrap; }
 .wsx-default {
@@ -78,7 +78,7 @@
 .invite-extras { flex-basis: 100%; }
 .invite-extras .btn { display: inline-flex; align-items: center; gap: 6px; }
 .invite-gives { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
-.invite-give { display: inline-flex; align-items: center; gap: 4px; padding-right: 2px; }
+.invite-give { display: inline-flex; align-items: center; gap: 4px; padding-inline-end: 2px; }
 .invite-give-role { border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
 .invite-give-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-muted); }
 .invite-give-x:hover { background: var(--bg-active); color: var(--text); }

@@ -21,7 +21,7 @@
 .rm-item:hover .icon-btn, .rm-item .icon-btn:focus-visible { opacity: 1; }
 .rm-idle .rm-label { color: var(--text-muted); }
 .rm-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.rm-add { padding-left: 4px; }
+.rm-add { padding-inline-start: 4px; }
 
 .ns-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ns-row:first-of-type { border-top: none; }
@@ -39,7 +39,7 @@
 /* Invisible hit area: at least 44px tall (and a little wider) without changing the look. */
 .ns-switch::before { content: ''; position: absolute; inset: -12px -6px; }
 .ns-switch span {
-  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  position: absolute; top: 2px; inset-inline-start: 2px; width: 16px; height: 16px; border-radius: 50%;
   background: #fff; box-shadow: var(--shadow-sm); transition: transform var(--dur-fast) var(--ease-out);
 }
 .ns-switch.on { background: var(--accent-solid); }

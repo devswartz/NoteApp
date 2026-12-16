@@ -9,7 +9,7 @@
 }
 .cal-tray.is-drop { background: var(--accent-soft); border-color: var(--accent); }
 .cal-tray .group-title { margin: 0 0 6px; }
-button.cal-more:where(:not(.suite-module, .suite-module *)) { text-align: left; background: none; border: 0; cursor: pointer; }
+button.cal-more:where(:not(.suite-module, .suite-module *)) { text-align: start; background: none; border: 0; cursor: pointer; }
 button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(--accent); }
 .cal-task.is-full { white-space: normal; padding: 4px 6px; }
 .cal-task:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -18,7 +18,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .cal-week .cal-days { grid-auto-rows: minmax(360px, 1fr); }
 .cal-week .cal-date > span:first-child { display: none; }
 .cal-week .cal-date { justify-content: flex-end; }
-.cal-wdate { margin-left: 6px; color: var(--text); }
+.cal-wdate { margin-inline-start: 6px; color: var(--text); }
 .cal-wdate.is-today { background: var(--accent-solid); color: var(--text-on-accent); border-radius: 10px; padding: 0 7px; }
 .cal-mobile-label { display: none; }
 
@@ -37,7 +37,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 
 /* Dashboard rows */
 .task-title-input { width: 100%; font: inherit; }
-.task-title-btn { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.task-title-btn { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .task-title-btn:focus-visible { outline: none; }
 .task-row:has(.task-title-btn:focus-visible) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .task-row:focus-within .task-meta .chip-empty { display: inline-flex; opacity: 1; }
@@ -63,8 +63,8 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-row.is-selecting :is(.task-meta .chip-btn, .task-tags-btn, .task-side .avatar-btn, .task-title-btn, .task-meta .chip-link, .task-check) { pointer-events: none; }
 .task-row.is-selecting .task-title-btn { cursor: pointer; }
 .task-row.is-selecting .task-open-btn { visibility: hidden; }
-.bulk-bar .bulk-all { margin-left: 6px; }
-.bulk-bar .bulk-done { margin-left: 6px; }
+.bulk-bar .bulk-all { margin-inline-start: 6px; }
+.bulk-bar .bulk-done { margin-inline-start: 6px; }
 .bulk-bar.is-empty .bulk-count { font-weight: 500; color: var(--text-2); }
 .task-row.is-selected:hover { background: var(--accent-soft); }
 
@@ -90,12 +90,12 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .prod-stat { display: grid; gap: 2px; }
 .prod-stat b { font-size: 22px; line-height: 1; letter-spacing: -0.02em; }
 .prod-stat span { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.prod-week { display: flex; gap: 6px; margin-left: auto; }
+.prod-week { display: flex; gap: 6px; margin-inline-start: auto; }
 .prod-day { display: grid; justify-items: center; gap: 3px; font-size: 10.5px; color: var(--text-muted); }
 .prod-bar { width: 10px; height: 32px; border-radius: 3px; background: var(--bg-hover); display: flex; align-items: flex-end; overflow: hidden; }
 .prod-bar div { width: 100%; background: var(--text-muted); border-radius: 3px; }
 .prod-bar div.is-today { background: var(--accent); }
-.prod-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.prod-progress { position: absolute; inset-inline-start: 0; inset-inline-end: 0; bottom: 0; height: 3px; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 
 /* Saved views (All Tasks) */
 .saved-views { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -106,7 +106,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 
 /* "From the note" (task detail): the notes under the task in its page, read-only */
 .note-notes { margin: 16px 0 8px; }
-.note-notes-body { border-left: 2px solid var(--border); padding: 2px 0 2px 10px; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
+.note-notes-body { border-inline-start: 2px solid var(--border); padding: 2px 0 2px 10px; font-size: 14px; color: var(--text-2); overflow-wrap: anywhere; }
 .note-notes-line { display: flex; gap: 6px; line-height: 1.5; }
 .note-notes-line.is-done > span:last-child { text-decoration: line-through; color: var(--text-muted); }
 .note-notes-marker { flex: none; width: 1em; text-align: center; color: var(--text-muted); }
@@ -118,7 +118,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .subtasks-progress { margin-bottom: 6px; }
 .subtask { display: flex; align-items: center; gap: 10px; padding: 5px 2px; border-radius: 6px; }
 .subtask:hover { background: var(--bg-subtle); }
-.subtask-title { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+.subtask-title { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
 .subtask.is-done .subtask-title { text-decoration: line-through; color: var(--text-muted); }
 .subtask-add { display: flex; align-items: center; gap: 10px; padding: 4px 2px; }
 .subtask-add .prop-input { flex: 1; }
@@ -149,12 +149,12 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
     position: absolute;
     top: min(0px, calc(50% - 22px));
     bottom: min(0px, calc(50% - 22px));
-    left: min(0px, calc(50% - 22px));
-    right: min(0px, calc(50% - 22px));
+    inset-inline-start: min(0px, calc(50% - 22px));
+    inset-inline-end: min(0px, calc(50% - 22px));
   }
   /* Room between row chips so their hit areas don't swallow each other. */
   .task-meta { gap: 6px 18px; }
-  .task-side { padding-left: 8px; }
+  .task-side { padding-inline-start: 8px; }
 
   .tasks-page .inline-add, .tasks-page .show-more { min-height: 44px; }
   .tasks-page .toolbar :is(.input, .btn, select), .tasks-page .filters :is(.input, select) { min-height: 44px; }
@@ -186,7 +186,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
   /* Phones: the row's chips act in place too (Devon, 2026-12-09); the open button at the right end (always shown)
      and the row's empty space open the task sheet. */
   .task-row .task-open-btn { opacity: 1; width: 32px; height: 32px; }
-  .task-row .task-meta .chip-link::after { left: -8px; right: -8px; }
+  .task-row .task-meta .chip-link::after { inset-inline-start: -8px; inset-inline-end: -8px; }
   .swipe-content > .task-row.task-row { gap: 16px; }
   /* Adjacent icon buttons: enough gap that their 44px areas don't overlap. */
   .calendar .cal-head .row { gap: 12px; }
@@ -228,7 +228,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .prop-tag-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .prop-tags { height: auto; min-height: 30px; }
 .assigned-by { margin: 2px 0 0 8px; }
-.menu-indent { padding-left: 14px; }
+.menu-indent { padding-inline-start: 14px; }
 .tag-menu { min-width: 220px; max-height: 340px; overflow-y: auto; }
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; }
 .filter-chip {
@@ -254,10 +254,10 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .color-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px 6px; max-width: 220px; }
 .color-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; }
 .color-swatch.is-active { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--bg-elevated); }
-.team-row.is-sub { padding-left: 18px; }
+.team-row.is-sub { padding-inline-start: 18px; }
 .team-row-main { min-width: 0; }
 .avatar-stack { display: flex; }
-.avatar-stack > * + * { margin-left: -6px; }
+.avatar-stack > * + * { margin-inline-start: -6px; }
 .card-desc { margin-top: 0; }
 @media (max-width: 760px) {
   /* Phones: at most two tag chips per row. */
@@ -303,9 +303,9 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 /* Nested options (subteams, subsections) and notebook captions. */
 .fp-head { padding: 10px 10px 4px; font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
 .fp-head:first-child { padding-top: 2px; }
-.menu-item.fp-nested { position: relative; padding-left: calc(10px + var(--d, 0) * 20px); }
+.menu-item.fp-nested { position: relative; padding-inline-start: calc(10px + var(--d, 0) * 20px); }
 /* A thin guide line at each level, so a subteam reads as belonging to the team above it. */
-.menu-item.fp-nested::before { content: ''; position: absolute; top: 0; bottom: 0; left: 17px; width: calc(var(--d, 0) * 20px); pointer-events: none; background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px 20px); }
+.menu-item.fp-nested::before { content: ''; position: absolute; top: 0; bottom: 0; inset-inline-start: 17px; width: calc(var(--d, 0) * 20px); pointer-events: none; background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px 20px); }
 .fp-box.is-covered { background: color-mix(in srgb, var(--accent) 28%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
 .fp-box.is-covered.is-not { background: color-mix(in srgb, var(--danger) 22%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
 .menu-item.fp-team .menu-label { font-weight: 600; }
@@ -318,7 +318,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .view-title-row h1 { min-width: 0; }
 .view-modified { font-weight: 400; color: var(--text-muted); font-size: 18px; letter-spacing: 0; }
 .view-modified-actions { display: inline-flex; gap: 4px; }
-.prod-line { margin-left: auto; display: inline-flex; align-items: center; gap: 14px; height: 30px; padding: 0 8px; border-radius: var(--radius); font-size: 13.5px; color: var(--text-2); }
+.prod-line { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 14px; height: 30px; padding: 0 8px; border-radius: var(--radius); font-size: 13.5px; color: var(--text-2); }
 .prod-line:hover { background: var(--bg-hover); }
 .prod-line b { color: var(--text); font-weight: 650; }
 .popover .prod-strip { margin: 0; border: 0; background: none; min-width: 360px; }
@@ -337,11 +337,11 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .tv-filterbar .filter-chip-key { font-weight: 400; color: var(--text-2); }
 .tv-filterbar .filter-chip-btn, .tv-strip .filter-chip-btn { gap: 4px; }
 .tv-filterbar .filter-chip-val { color: var(--text); font-weight: 600; }
-.filter-chip.is-locked .filter-chip-btn { cursor: default; padding-right: 2px; }
+.filter-chip.is-locked .filter-chip-btn { cursor: default; padding-inline-end: 2px; }
 .filter-chip-lock { display: inline-flex; align-items: center; padding: 0 9px 0 3px; color: var(--text-muted); }
 .add-filter { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed var(--border-strong, var(--border)); border-radius: 999px; font-size: 12.5px; color: var(--text-2); }
 .add-filter:hover { color: var(--accent); border-color: var(--accent); }
-.tv-count { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.tv-count { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .tv-count b { color: var(--text); font-weight: 650; }
 .tv-reset { color: var(--accent); font-weight: 600; padding: 2px 4px; border-radius: var(--radius-xs); }
 .tv-reset:hover { background: var(--accent-soft); }
@@ -355,7 +355,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-row:hover .task-select, .task-row:focus-within .task-select, .task-groups.is-selecting .task-select, .task-select.is-on, .group-title:hover .group-select { opacity: 1; }
 .task-select.is-on { background: var(--accent); border-color: var(--accent); }
 .group-select { margin: 0; }
-.group-note { margin-left: 4px; font-weight: 400; font-size: 12px; color: var(--text-muted); }
+.group-note { margin-inline-start: 4px; font-weight: 400; font-size: 12px; color: var(--text-muted); }
 .group-note.has-overdue { color: var(--text-2); }
 @media (hover: none), (max-width: 760px) {
   .task-select:not(.is-on) { display: none; }
@@ -381,7 +381,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .tasks-top-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: var(--touch, 44px); padding: 0 6px; font-weight: 650; font-size: 19px; color: var(--text); }
 .tasks-top-title svg { flex: none; color: var(--text-muted); }
 @media (max-width: 760px) {
-  .mobile-top.tasks-top > .icon-btn:first-child { margin-right: 0; }
+  .mobile-top.tasks-top > .icon-btn:first-child { margin-inline-end: 0; }
   .task-views .view-head h1, .task-views .view-head > p { display: none; }
   .task-views .view-title-row:not(:has(.view-modified-actions, .prod-line)) { display: none; }
   .task-views .view-head { margin-bottom: 4px; }
@@ -397,8 +397,8 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
   .tv-strip .filter-chip-val { color: var(--text); font-weight: 600; }
   .filter-chip-me { padding: 0 14px; font-weight: 500; color: var(--text-2); }
   .tv-filterbar.is-mobile .tv-count { display: flex; justify-content: space-between; margin: 0; padding: 10px 16px 0; font-size: 14px; }
-  .tv-filterbar.is-mobile .tv-reset { margin-left: auto; font-size: 14px; }
-  .prod-line { margin-left: 0; padding: 0; }
+  .tv-filterbar.is-mobile .tv-reset { margin-inline-start: auto; font-size: 14px; }
+  .prod-line { margin-inline-start: 0; padding: 0; }
 }
 
 /* ───────────── Task model phase 3: cut rows, subtasks under their parent ───────────── */
@@ -406,7 +406,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .task-row.is-cut { opacity: 0.45; outline: 1.5px dashed var(--text-muted); outline-offset: -2px; border-radius: 8px; }
 .task-row.is-cut:hover { opacity: 0.6; }
 /* A parent's subtasks, listed under it (folded by default): indented, a guide line on the left. */
-.task-subrows { margin-left: 34px; border-left: 2px solid var(--border); padding-left: 4px; }
+.task-subrows { margin-inline-start: 34px; border-inline-start: 2px solid var(--border); padding-inline-start: 4px; }
 .task-row.is-subtask-row { min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
 .task-row.is-subtask-row .task-title { font-size: 0.95em; }
 .chip-subtasks { gap: 3px; }
@@ -415,7 +415,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .detail-place .btn-sm { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .chip-subtasks[aria-expanded='true'] { background: var(--bg-active, var(--bg-hover)); }
 @media (max-width: 760px) {
-  .task-subrows { margin-left: 22px; }
+  .task-subrows { margin-inline-start: 22px; }
   /* Selection mode (tasks-page.md §6): the bar spans the screen above the tab bar, icon over a short label; the
      add button steps aside while it shows. */
   .bulk-bar { left: 8px; right: 8px; transform: none; max-width: none; justify-content: space-between; gap: 0; padding: 4px; overflow: visible; }
@@ -430,9 +430,9 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .group-fold { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; padding: 0; background: none; border: 0; cursor: pointer; min-width: 0; }
 .group-fold > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-fold svg { color: var(--text-muted); flex: none; }
-.task-group.in-workspace { margin-left: 4px; }
+.task-group.in-workspace { margin-inline-start: 4px; }
 .group-title.is-foldable { cursor: pointer; }
-.group-chevron { margin-left: auto; width: 24px; height: 22px; justify-content: center; border-radius: 6px; }
+.group-chevron { margin-inline-start: auto; width: 24px; height: 22px; justify-content: center; border-radius: 6px; }
 .group-chevron:hover { background: var(--bg-hover); }
 .group-chevron:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .task-group.is-folded { margin-bottom: 8px; }
@@ -493,7 +493,7 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 
 /* Tag picker (docs/design/task-tag-picker.md): removable chips and "Add tag" in task details, "+" on a page task line */
 .prop-tag-field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 30px; }
-.tag-chip-removable { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.tag-chip-removable { display: inline-flex; align-items: center; gap: 2px; padding-inline-end: 2px; }
 .tag-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; opacity: 0.7; }
 .tag-chip-x:hover, .tag-chip-x:focus-visible { opacity: 1; background: color-mix(in srgb, var(--tag) 25%, transparent); }
 .tag-add-btn { display: inline-flex; align-items: center; gap: 4px; }

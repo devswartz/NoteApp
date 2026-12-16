@@ -1,0 +1,233 @@
+{
+ "arabic": [
+  {
+   "key": "Home",
+   "offset": 0,
+   "len": 44,
+   "caretX": 845,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 1,
+   "len": 44,
+   "caretX": 836,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 2,
+   "len": 44,
+   "caretX": 829,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "End",
+   "offset": 44,
+   "len": 44,
+   "caretX": 555,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowRight",
+   "offset": 43,
+   "len": 44,
+   "caretX": 558,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  }
+ ],
+ "mixed": [
+  {
+   "key": "Home",
+   "offset": 0,
+   "len": 51,
+   "caretX": 845,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 1,
+   "len": 51,
+   "caretX": 841,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 2,
+   "len": 51,
+   "caretX": 832,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 3,
+   "len": 51,
+   "caretX": 826,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 4,
+   "len": 51,
+   "caretX": 817,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 5,
+   "len": 51,
+   "caretX": 813,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 6,
+   "len": 51,
+   "caretX": 805,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 7,
+   "len": 51,
+   "caretX": 801,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 8,
+   "len": 51,
+   "caretX": 791,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 9,
+   "len": 51,
+   "caretX": 782,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 10,
+   "len": 51,
+   "caretX": 732,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 11,
+   "len": 51,
+   "caretX": 743,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 12,
+   "len": 51,
+   "caretX": 751,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 13,
+   "len": 51,
+   "caretX": 759,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 14,
+   "len": 51,
+   "caretX": 768,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 15,
+   "len": 51,
+   "caretX": 732,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowLeft",
+   "offset": 16,
+   "len": 51,
+   "caretX": 727,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  }
+ ],
+ "english": [
+  {
+   "key": "Home",
+   "offset": 0,
+   "len": 58,
+   "caretX": 577,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "ArrowRight",
+   "offset": 0,
+   "len": 58,
+   "caretX": 549,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  },
+  {
+   "key": "End",
+   "offset": 0,
+   "len": 58,
+   "caretX": 549,
+   "width": 845,
+   "dir": "rtl",
+   "align": "start"
+  }
+ ]
+}

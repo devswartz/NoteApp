@@ -8,6 +8,12 @@
 .canvas-viewport { overflow-x: auto; overflow-y: hidden; margin: 0 -8px 0 -51px; padding: 14px 8px 0 40px; }
 /* isolation: box z-indexes (which grow as boxes come to the front) stay under the ribbon. */
 .canvas-surface { position: relative; isolation: isolate; min-height: 320px; }
+/* RTL spike (docs/design/rtl-spike.md): a page's canvas is NOT mirrored. Box x is measured from the left for
+   every reader, so a page looks the same to an Arabic and an English reader (and on native, which also stores
+   x from the left). Without this the surface overflows to the left under dir="rtl" and the main box at x = 0
+   scrolls out of sight. Each box's own text follows the interface direction (empty lines start on the right). */
+[dir='rtl'] .canvas-viewport { direction: ltr; }
+[dir='rtl'] .canvas-viewport .canvas-box { direction: rtl; }
 .canvas-surface.can-edit { cursor: text; }
 
 /* Page colour and rule lines (per page, in its Y.Doc: shared/pageDoc.ts, set from the ribbon's
@@ -31,7 +37,7 @@
    then the last pixel before a line of text begins, i.e. on the edges of the text's lines.
    Tables and the box being typed in are opaque, so lines never run through them. */
 .page-scroll { --rule: 28px; --rule-inset: 7px; }
-.page-rules { position: absolute; left: 0; right: 0; pointer-events: none; }
+.page-rules { position: absolute; inset-inline-start: 0; inset-inline-end: 0; pointer-events: none; }
 .page-scroll[data-rules='lines'] .page-rules {
   background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--rule) - 1px), var(--page-rule) calc(var(--rule) - 1px), var(--page-rule) var(--rule));
 }
@@ -89,7 +95,7 @@
   .page-scroll[data-page-color] { --bg: #fff; background: none; }
   .page-rules { display: none; }
 }
-.canvas-hint { position: absolute; top: 24px; left: 0; margin: 0; pointer-events: none; }
+.canvas-hint { position: absolute; top: 24px; inset-inline-start: 0; margin: 0; pointer-events: none; }
 
 .canvas-box {
   position: absolute;
@@ -123,8 +129,8 @@
 /* Top edge: drag to move. Right edge: drag to set the width. */
 .canvas-box-move {
   position: absolute;
-  left: -1px;
-  right: -1px;
+  inset-inline-start: -1px;
+  inset-inline-end: -1px;
   top: -9px;
   height: 12px;
   cursor: move;
@@ -138,7 +144,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  right: -5px;
+  inset-inline-end: -5px;
   width: 9px;
   cursor: ew-resize;
   touch-action: none;
@@ -148,7 +154,7 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 3px;
+  inset-inline-start: 3px;
   width: 3px;
   height: 24px;
   margin-top: -12px;
@@ -177,7 +183,7 @@ body.canvas-dragging, body.canvas-dragging * { user-select: none; }
   position: absolute;
   top: auto;
   bottom: calc(100% + 6px);
-  left: 0;
+  inset-inline-start: 0;
   margin: 0;
   width: max-content;
   height: auto;
@@ -201,8 +207,8 @@ body.canvas-dragging, body.canvas-dragging * { user-select: none; }
 .canvas-wrap.is-stacked .canvas-box + .canvas-box { border-top: 1px solid var(--border); }
 /* One box: simply the page's editor, like a document. */
 .canvas-wrap.is-single .canvas-box { padding: 4px 0 0; }
-.canvas-wrap.is-single .canvas-box:focus { box-shadow: none; padding-left: 0; }
-.canvas-wrap.is-stacked .canvas-box:focus { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+.canvas-wrap.is-single .canvas-box:focus { box-shadow: none; padding-inline-start: 0; }
+.canvas-wrap.is-stacked .canvas-box:focus { box-shadow: inset 3px 0 0 var(--accent); padding-inline-start: 10px; }
 .canvas-wrap.is-stacked .canvas-hint { position: static; padding: 12px 0; }
 .canvas-wrap.is-stacked .canvas-add-box { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 14px; width: 100%; }
 
