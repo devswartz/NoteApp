@@ -22,6 +22,8 @@ export interface Discovery {
   revocation_endpoint?: string;
   introspection_endpoint?: string;
   registration_endpoint?: string;
+  /** RFC 9126 PAR (the MCP gateway's single-screen consent). */
+  pushed_authorization_request_endpoint?: string;
 }
 
 /**

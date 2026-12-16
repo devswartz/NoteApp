@@ -12,7 +12,12 @@ export interface CoreEndpoints {
   authorization_endpoint: string;
   token_endpoint: string;
   revocation_endpoint?: string;
+  /** RFC 9126 pushed authorization requests (the single-screen consent; core v1.16.4). */
+  par_endpoint?: string;
 }
+
+/** A form for the core: a repeated parameter (resource) is an array. */
+export type CoreForm = Record<string, string | readonly string[]>;
 
 /** What the token endpoint answered: the status and the JSON body (null when it wasn't JSON). */
 export interface TokenReply {
@@ -22,8 +27,8 @@ export interface TokenReply {
 
 export interface GatewayCore {
   endpoints(): Promise<CoreEndpoints>;
-  /** POST a form to the token (or revocation) endpoint with the client assertion added. */
-  post(url: string, form: Record<string, string>, cfg: GatewayConfig): Promise<TokenReply>;
+  /** POST a form to the token, revocation or PAR endpoint with the client assertion added. */
+  post(url: string, form: CoreForm, cfg: GatewayConfig): Promise<TokenReply>;
   /** The core `sub` of an access token issued for `resource` (verified: signature, issuer, aud), or null. */
   subOf(accessToken: string, resource: string): Promise<string | null>;
 }
@@ -72,17 +77,22 @@ const parse = (text: string): Record<string, unknown> | null => {
 const realCore: GatewayCore = {
   async endpoints() {
     const d = await getDiscovery();
-    return { authorization_endpoint: d.authorization_endpoint, token_endpoint: d.token_endpoint, revocation_endpoint: d.revocation_endpoint };
+    return {
+      authorization_endpoint: d.authorization_endpoint,
+      token_endpoint: d.token_endpoint,
+      revocation_endpoint: d.revocation_endpoint,
+      par_endpoint: d.pushed_authorization_request_endpoint,
+    };
   },
   async post(url, form, cfg) {
-    // The assertion's aud is the token endpoint (the core accepts it at revocation too, like the issuer's other clients).
+    // The assertion's aud is the token endpoint (the core accepts it at revocation and PAR too, like the issuer's other
+    // clients).
     const { token_endpoint } = await this.endpoints();
-    const body = new URLSearchParams({
-      ...form,
-      client_id: cfg.clientId,
-      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-      client_assertion: gatewayAssertion(token_endpoint, cfg),
-    });
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(form)) for (const x of typeof v === 'string' ? [v] : v) body.append(k, x);
+    body.set('client_id', cfg.clientId);
+    body.set('client_assertion_type', 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
+    body.set('client_assertion', gatewayAssertion(token_endpoint, cfg));
     const res = await coreFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body }, 10_000);
     return { status: res.status, body: parse(res.text) };
   },
