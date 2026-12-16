@@ -159,6 +159,21 @@ spaces cut, NUL dropped, lower case. Tests: `tests/suite-internal.test.ts`. A tu
 e.g. a case-insensitive path regex on the decoded path such as `(?i)^/+x/+[^/]+/+(.*/)?internal(/|;|$)`; it is safer to
 match too much than too little.
 
+### Open links: `/open/<app>/<coreOrgId>#<item route>`
+
+The Suite apps' AI tools return links like `https://app.notiveloapp.com/open/docs/<orgId>#/doc/<id>`
+(`url` = `PUBLIC_ORIGIN` + `/open/<app>/<coreOrgId>#<item route>`; app is `files`, `docs`, `sheets` or `slides`).
+The web app resolves them (`src/pages/OpenLink.tsx`, `src/openLink.ts`):
+
+- **Signed in:** the workspace whose core org id (`ws.orgId`) equals `<coreOrgId>` gets the visit: the URL is replaced by
+  `/w/<wsId>/<app>` plus the same hash.
+- **Unknown app, or a module the server hasn't switched on (`SUITE_MODULES`):** a "not available" page.
+- **No workspace with that org:** "You don't have access to this workspace", with a link home.
+- **Signed out:** `/login`, then back to the full `/open` URL, hash included. Password sign-in keeps it in router
+  state `from`. Core (OIDC) sign-in sends `return` = path + search to the server (`safeReturn` still applies there);
+  the hash never reaches the server, so it waits in `sessionStorage` (`noteapp.returnHash`, one hour, for that exact
+  path only) and is put back on the URL after the return.
+
 ### Adding a module
 
 Docs, Sheets and Slides were added this way. A new module needs a `src/modules/registry.ts` entry (sidebar label, lucide icon) and back end at same-origin `/x/<id>`. An entry without `load` is off: no sidebar row

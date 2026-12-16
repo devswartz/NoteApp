@@ -166,6 +166,9 @@ and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is
    per app: works; the app's log shows the same `trace_id` as Notivelo's `mcp gateway call` line.
    Slides demo (once live): `slides_create {workspace: <core org id>, title, subtitle?, slides: [{title, bullets[],
    notes?}]}` → `{deck: {id, title}, slides, version, link: {path: "/x/slides/#/doc/<id>", workspace}}`.
+   Planned: create tools return `url` = `PUBLIC_ORIGIN` + `/open/<app>/<coreOrgId>#<item route>` (e.g.
+   `https://app.notiveloapp.com/open/docs/<orgId>#/doc/<id>`), which the Notivelo web app resolves (see "Open links" in
+   docs/combined-app/suite-packages.md). `link.path` is the app's own address and does not work in Notivelo.
 5. Each app refuses another app's token (copy one from a debug log on a synthetic account only, call another app's
    LAN `/mcp`: 401).
 6. Sheets write tool called by name → "read-only access" (and directly at the app: `403 insufficient_scope`).

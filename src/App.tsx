@@ -19,6 +19,7 @@ import { SharedPageRedirect } from './components/sharing/SharedWithMe.tsx';
 import { workspaceRoutes } from './routes.tsx';
 import { ResetPassword } from './pages/ResetPassword.tsx';
 import { OAuthConsent, takePendingOAuth } from './pages/OAuthConsent.tsx';
+import { OpenLink, RestoreReturnHash } from './pages/OpenLink.tsx';
 import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
 import { useSidebar } from './components/shell/sidebarState.ts';
@@ -83,6 +84,7 @@ export function App() {
         {user ? (
           <>
             <Route path="/" element={<Home />} />
+            <Route path="/open/:app/:orgId" element={<OpenLink />} />
             <Route path="/shared/:pageId" element={<SharedPageRedirect />} />
             <Route
               path="/flow/*"
@@ -109,6 +111,7 @@ export function App() {
         )}
       </Routes>
       <Toasts />
+      {user && <RestoreReturnHash />}
       {user && <DeepLinks />}
       {user && <MentionCatchUp />}
       <AppUpdates />
