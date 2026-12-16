@@ -274,7 +274,7 @@ internal static class PrintRender
                 },
             };
         }
-        double nw = bmp.Size.Width, nh = bmp.Size.Height;
+        double nw = bmp.Width, nh = bmp.Height;
         var w0 = im.Width > 0 ? im.Width : nw;
         var w = Math.Min(w0, avail);
         var h = Math.Max(1, w * nh / Math.Max(1, nw));

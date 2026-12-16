@@ -39,8 +39,9 @@ public interface ITextInputClient
     void CompositionCompleted();
     /// <summary>The input method took focus away (the composition, if any, is committed).</summary>
     void FocusRemoved();
-    /// <summary>Bounds of a range and of the control, in the control's DIPs (the source converts them to whatever the OS wants).</summary>
-    TextInputLayout InputLayout(TextRange range);
+    /// <summary>Bounds of a range and of the control, in the control's DIPs (the source converts them to whatever the OS wants); null when
+    /// there is nothing laid out yet (the request is left as it is).</summary>
+    TextInputLayout? InputLayout(TextRange range);
 }
 
 /// <summary>The platform side: one per editor, created by <see cref="TextInput.Create"/>. Every Notify* mirrors CoreTextEditContext's.</summary>

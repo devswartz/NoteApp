@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.UI;
@@ -15,20 +14,19 @@ using Notivelo.Windows.Text;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.UI;
-using Windows.UI.Text.Core;
+using Notivelo.Windows.Platform;
 using N = Notivelo.Native;
 using VirtualKey = Windows.System.VirtualKey;
-using UnderlineType = Windows.UI.Text.UnderlineType;
 
 namespace Notivelo.Windows.Controls;
 
 /// <summary>Input for the box view (docs/rewrite/WINDOWS-TEXT-VIEW.md 2, 3, 4, 5, 9): focus, caret and selection from the pointer, the text services
 /// (<c>CoreTextEditContext</c>) for typing and IME, keys, clipboard, the slash and [[ and @ menus. The session is only called from the UI thread.</summary>
-internal sealed partial class BoxTextView
+internal sealed partial class BoxTextView : ITextInputClient
 {
     // ---- state ------------------------------------------------------------------------------------------------------
 
-    private CoreTextEditContext? _ctx;
+    private ITextInputSource? _ctx;
     private bool _ctxFailed;
     private bool _focused;
     private bool _composing;
@@ -44,7 +42,7 @@ internal sealed partial class BoxTextView
     private List<(string Id, string Label, string Desc)> _appItems = new();
     private DispatcherQueue? _dq;
 
-    private sealed record ImeSpan(int Start, int End, UnderlineType Type, bool Thick);
+    private sealed record ImeSpan(int Start, int End, ImeUnderline Type, bool Thick);
 
     /// <summary>The box that has the keyboard, for the ribbon.</summary>
     public static BoxTextView? Focused { get; private set; }
@@ -174,14 +172,7 @@ internal sealed partial class BoxTextView
             _blink.IsRepeating = true;
             _blink.Tick += (_, _) => { _caretOn = !_caretOn; _canvas.Invalidate(); };
         }
-        var ms = 530;
-        try
-        {
-            var ui = new global::Windows.UI.ViewManagement.UISettings();
-            var rate = ui.CaretBlinkRate;           // 0 (or the system's "never") means a solid caret
-            ms = rate == 0 || rate > 10000 ? 0 : (int)rate;
-        }
-        catch { }
+        var ms = InputSettings.CaretBlinkMs();   // 0: a solid caret
         if (ms <= 0) { _blink.Stop(); return; }
         _blink.Interval = TimeSpan.FromMilliseconds(ms);
         _blink.Start();
@@ -212,7 +203,7 @@ internal sealed partial class BoxTextView
             if (next.TextRevision != prev.TextRevision)
             {
                 var (start, oldEnd, newLen) = InputMap.DiffRange(prev.View.Text, next.View.Text);
-                _ctx.NotifyTextChanged(new CoreTextRange { StartCaretPosition = start, EndCaretPosition = oldEnd }, newLen, SelOf(next));
+                _ctx.NotifyTextChanged(start, oldEnd, newLen, SelOf(next));
                 if (prev.View.Marked is not null && next.View.Marked is null && _composing)
                 {
                     // the engine dropped the composition (undo, a remote edit): start the text services afresh
@@ -230,10 +221,10 @@ internal sealed partial class BoxTextView
         catch (Exception e) { Log("notify", e); }
     }
 
-    private static CoreTextRange SelOf(N.ViewRender r)
+    private static TextRange SelOf(N.ViewRender r)
     {
         var s = r.View.Selection;
-        return new CoreTextRange { StartCaretPosition = (int)Math.Min(s.Anchor, s.Head), EndCaretPosition = (int)Math.Max(s.Anchor, s.Head) };
+        return new TextRange((int)Math.Min(s.Anchor, s.Head), (int)Math.Max(s.Anchor, s.Head));
     }
 
     private void NotifyLayout() { if (_focused && !_inPlatformCall) try { _ctx?.NotifyLayoutChanged(); } catch { } }
@@ -245,20 +236,8 @@ internal sealed partial class BoxTextView
         if (_ctx is not null || _ctxFailed) return;
         try
         {
-            var mgr = CoreTextServicesManager.GetForCurrentView();
-            var c = mgr.CreateEditContext();
-            c.InputScope = CoreTextInputScope.Text;
-            c.InputPaneDisplayPolicy = CoreTextInputPaneDisplayPolicy.Automatic;
-            c.TextRequested += (_, a) => OnTextRequested(a);
-            c.SelectionRequested += (_, a) => OnSelectionRequested(a);
-            c.SelectionUpdating += (_, a) => OnSelectionUpdating(a);
-            c.TextUpdating += (_, a) => OnTextUpdating(a);
-            c.FormatUpdating += (_, a) => OnFormatUpdating(a);
-            c.LayoutRequested += (_, a) => OnLayoutRequested(a);
-            c.CompositionStarted += (_, _) => OnCompositionStarted();
-            c.CompositionCompleted += (_, _) => OnCompositionCompleted();
-            c.FocusRemoved += (_, _) => OnFocusRemoved();
-            _ctx = c;
+            _ctx = TextInput.Create(this, this);
+            if (_ctx is null) { _ctxFailed = true; Trace("no text services (typing falls back to key characters)"); return; }
             Trace("text services ready");
         }
         catch (Exception e)
@@ -270,71 +249,69 @@ internal sealed partial class BoxTextView
 
     private static int Clamp(int v, int len) => Math.Clamp(v, 0, len);
 
-    private void OnTextRequested(CoreTextTextRequestedEventArgs a)
+    string ITextInputClient.InputText(TextRange range)
     {
         var t = _r?.View.Text ?? "";
-        var s = Clamp(a.Request.Range.StartCaretPosition, t.Length);
-        var e = Clamp(a.Request.Range.EndCaretPosition, t.Length);
-        a.Request.Text = e > s ? t.Substring(s, e - s) : "";
+        var s = Clamp(range.Start, t.Length);
+        var e = Clamp(range.End, t.Length);
+        return e > s ? t.Substring(s, e - s) : "";
     }
 
-    private void OnSelectionRequested(CoreTextSelectionRequestedEventArgs a)
+    TextRange? ITextInputClient.InputSelection()
     {
-        if (_r is not { } r) return;
+        if (_r is not { } r) return null;
         var sel = r.View.Selection;
-        a.Request.Selection = new CoreTextRange { StartCaretPosition = (int)Math.Min(sel.Anchor, sel.Head), EndCaretPosition = (int)Math.Max(sel.Anchor, sel.Head) };
+        return new TextRange((int)Math.Min(sel.Anchor, sel.Head), (int)Math.Max(sel.Anchor, sel.Head));
     }
 
-    private void OnSelectionUpdating(CoreTextSelectionUpdatingEventArgs a)
+    TextInputResult ITextInputClient.UpdateSelection(TextRange s)
     {
-        if (!Interactive) { a.Result = CoreTextSelectionUpdatingResult.Failed; return; }
+        if (!Interactive) return TextInputResult.Failed;
         _inPlatformCall = true;
         try
         {
-            var s = a.Selection;
             if (_composing && _r!.View.Marked is { } m)
             {
                 var len = (int)(m.To - m.From);
                 var text = _r.View.Text.Substring((int)m.From, len);
-                _session.SetComposition(text, (uint)Math.Clamp(s.StartCaretPosition - (int)m.From, 0, len), (uint)Math.Clamp(s.EndCaretPosition - (int)m.From, 0, len));
+                _session.SetComposition(text, (uint)Math.Clamp(s.Start - (int)m.From, 0, len), (uint)Math.Clamp(s.End - (int)m.From, 0, len));
             }
             else if (!_composing)
             {
-                _session.SetViewSelection((uint)s.StartCaretPosition, (uint)s.EndCaretPosition);
+                _session.SetViewSelection((uint)s.Start, (uint)s.End);
             }
-            a.Result = CoreTextSelectionUpdatingResult.Succeeded;
             Render();
+            return TextInputResult.Succeeded;
         }
-        catch (Exception e) { Log("selection updating", e); a.Result = CoreTextSelectionUpdatingResult.Failed; }
+        catch (Exception e) { Log("selection updating", e); return TextInputResult.Failed; }
         finally { _inPlatformCall = false; }
     }
 
-    private void OnTextUpdating(CoreTextTextUpdatingEventArgs a)
+    TextInputResult ITextInputClient.UpdateText(TextRange r, string t, TextRange sel)
     {
         _textUpdates++;
-        Trace("TextUpdating \"" + a.Text + "\" interactive=" + Interactive);
-        if (!Interactive || TaskLinesLocked()) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
+        Trace("TextUpdating \"" + t + "\" interactive=" + Interactive);
+        if (!Interactive || TaskLinesLocked()) return TextInputResult.Failed;
         _inPlatformCall = true;
         try
         {
-            var r = a.Range; var t = a.Text ?? ""; var sel = a.NewSelection;
             var view = _r!.View;
             var text = view.Text;
             if (_composing && InsideComposition(r))
             {
                 var from = view.Marked is { } m0 ? (int)m0.From : SelFrom(view);
                 var cur = view.Marked is { } m1 ? text.Substring((int)m1.From, (int)(m1.To - m1.From)) : "";
-                var rs = view.Marked is null ? 0 : r.StartCaretPosition - from;
-                var re = view.Marked is null ? 0 : r.EndCaretPosition - from;
+                var rs = view.Marked is null ? 0 : r.Start - from;
+                var re = view.Marked is null ? 0 : r.End - from;
                 var next = InputMap.Splice(cur, rs, re, t);
                 if (next.Length == 0 && view.Marked is not null) _session.CancelComposition();
-                else _session.SetComposition(next, (uint)Math.Clamp(sel.StartCaretPosition - from, 0, next.Length), (uint)Math.Clamp(sel.EndCaretPosition - from, 0, next.Length));
+                else _session.SetComposition(next, (uint)Math.Clamp(sel.Start - from, 0, next.Length), (uint)Math.Clamp(sel.End - from, 0, next.Length));
             }
             else
             {
                 if (_composing) { _session.FinishComposition(); _composing = false; _ime.Clear(); view = _session.ViewRender().View; text = view.Text; }
                 var (s0, s1) = (SelFrom(view), SelTo(view));
-                var kind = InputMap.ClassifyUpdate(text, s0, s1, r.StartCaretPosition, r.EndCaretPosition, t);
+                var kind = InputMap.ClassifyUpdate(text, s0, s1, r.Start, r.End, t);
                 var ok = true;
                 switch (kind)
                 {
@@ -342,55 +319,56 @@ internal sealed partial class BoxTextView
                     case UpdateKind.Tab: _session.Key("Tab"); break;
                     case UpdateKind.Backspace: _session.Key("Backspace"); break;
                     case UpdateKind.Insert: _session.InsertText(t); break;
-                    default: ok = _session.ReplaceViewRange((uint)r.StartCaretPosition, (uint)r.EndCaretPosition, t); break;
+                    default: ok = _session.ReplaceViewRange((uint)r.Start, (uint)r.End, t); break;
                 }
-                if (!ok) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
+                if (!ok) return TextInputResult.Failed;
                 var now = _session.ViewSelection();
                 // the engine may have moved the caret itself (a rule ran): then the platform's idea of it is stale and the Notify* after
                 // this call (not suppressed for a rule) is what corrects it; otherwise take the IME's selection
-                var wanted = (s: (uint)sel.StartCaretPosition, e: (uint)sel.EndCaretPosition);
-                var moved = kind == UpdateKind.Insert && t.Length > 0 && now.Anchor == now.Head && now.Head != (uint)(Math.Min(r.StartCaretPosition, r.EndCaretPosition) + t.Length) && now.Head != wanted.e;
+                var wanted = (s: (uint)sel.Start, e: (uint)sel.End);
+                var moved = kind == UpdateKind.Insert && t.Length > 0 && now.Anchor == now.Head && now.Head != (uint)(Math.Min(r.Start, r.End) + t.Length) && now.Head != wanted.e;
                 if (!moved && (Math.Min(now.Anchor, now.Head), Math.Max(now.Anchor, now.Head)) != wanted)
                     _session.SetViewSelection(wanted.s, wanted.e);
             }
-            a.Result = CoreTextTextUpdatingResult.Succeeded;
             Render();
+            return TextInputResult.Succeeded;
         }
-        catch (Exception e) { Log("text updating", e); a.Result = CoreTextTextUpdatingResult.Failed; }
+        catch (Exception e) { Log("text updating", e); return TextInputResult.Failed; }
         finally { _inPlatformCall = false; }
     }
 
     private static int SelFrom(N.ViewState v) => (int)Math.Min(v.Selection.Anchor, v.Selection.Head);
     private static int SelTo(N.ViewState v) => (int)Math.Max(v.Selection.Anchor, v.Selection.Head);
 
-    private bool InsideComposition(CoreTextRange r)
+    private bool InsideComposition(TextRange r)
     {
         var v = _r!.View;
-        if (v.Marked is { } m) return r.StartCaretPosition >= (int)m.From && r.EndCaretPosition <= (int)m.To;
-        return r.StartCaretPosition == SelFrom(v) && r.EndCaretPosition == SelTo(v);
+        if (v.Marked is { } m) return r.Start >= (int)m.From && r.End <= (int)m.To;
+        return r.Start == SelFrom(v) && r.End == SelTo(v);
     }
 
-    private void OnFormatUpdating(CoreTextFormatUpdatingEventArgs a)
+    /// <summary>A composition clause's underline. On a failure the request's result is left as it was (as before the seam).</summary>
+    TextInputResult ITextInputClient.UpdateFormat(TextRange range, ImeUnderline type, bool thick)
     {
+        var result = (TextInputResult?)null;
         try
         {
-            var type = a.UnderlineType ?? UnderlineType.None;
-            var thick = a.Reason is CoreTextFormatUpdatingReason.CompositionTargetConverted or CoreTextFormatUpdatingReason.CompositionTargetUnconverted;
-            _ime.RemoveAll(s => s.Start < a.Range.EndCaretPosition && s.End > a.Range.StartCaretPosition);
-            if (type != UnderlineType.None) _ime.Add(new ImeSpan(a.Range.StartCaretPosition, a.Range.EndCaretPosition, type, thick));
-            a.Result = CoreTextFormatUpdatingResult.Succeeded;
+            _ime.RemoveAll(s => s.Start < range.End && s.End > range.Start);
+            if (type != ImeUnderline.None) _ime.Add(new ImeSpan(range.Start, range.End, type, thick));
+            result = TextInputResult.Succeeded;
             _canvas.Invalidate();
         }
         catch (Exception e) { Log("format updating", e); }
+        return result ?? TextInputResult.Failed;
     }
 
-    private void OnCompositionStarted()
+    void ITextInputClient.CompositionStarted()
     {
         _composing = true;
         _ime.Clear();
     }
 
-    private void OnCompositionCompleted()
+    void ITextInputClient.CompositionCompleted()
     {
         _inPlatformCall = true;
         try
@@ -409,49 +387,32 @@ internal sealed partial class BoxTextView
         }
     }
 
-    private void OnFocusRemoved()
+    void ITextInputClient.FocusRemoved()
     {
         try { if (_r?.View.Marked is not null) _session.FinishComposition(); } catch { }
         _composing = false; _ime.Clear();
         Render();
     }
 
-    private void OnLayoutRequested(CoreTextLayoutRequestedEventArgs a)
+    TextInputLayout? ITextInputClient.InputLayout(TextRange range)
     {
         try
         {
-            if (_r is not { } r) return;
-            var range = a.Request.Range;
-            var s = Clamp(range.StartCaretPosition, r.View.Text.Length);
-            var e = Clamp(range.EndCaretPosition, r.View.Text.Length);
+            if (_r is not { } r) return null;
+            var s = Clamp(range.Start, r.View.Text.Length);
+            var e = Clamp(range.End, r.View.Text.Length);
             if (_composing && r.View.Marked is { } m) { s = (int)m.From; e = (int)m.To; }
             var rects = RectsForRange(s, e);
             var union = rects.Count == 0 ? new Rect(0, 0, 0, 20) : rects.Aggregate(RectUnion);
-            a.Request.LayoutBounds.TextBounds = ToScreen(union);
-            a.Request.LayoutBounds.ControlBounds = ToScreen(new Rect(0, 0, Math.Max(1, _width), Math.Max(1, _height)));
+            return new TextInputLayout(union, new Rect(0, 0, Math.Max(1, _width), Math.Max(1, _height)));
         }
-        catch (Exception e) { Log("layout requested", e); }
+        catch (Exception e) { Log("layout requested", e); return null; }
     }
 
     private static Rect RectUnion(Rect a, Rect b)
     {
         var x0 = Math.Min(a.X, b.X); var y0 = Math.Min(a.Y, b.Y);
         return new Rect(x0, y0, Math.Max(a.Right, b.Right) - x0, Math.Max(a.Bottom, b.Bottom) - y0);
-    }
-
-    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd, ref POINT p);
-    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
-    [DllImport("user32.dll")] private static extern uint GetDoubleClickTime();
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
-
-    /// <summary>Control DIPs to physical screen pixels (what the edit context wants).</summary>
-    private Rect ToScreen(Rect r)
-    {
-        var scale = XamlRoot?.RasterizationScale ?? 1.0;
-        var tl = TransformToVisual(null).TransformPoint(new Point(r.X, r.Y));
-        var origin = new POINT();
-        if (WindowHandle != IntPtr.Zero) ClientToScreen(WindowHandle, ref origin);
-        return new Rect(origin.X + tl.X * scale, origin.Y + tl.Y * scale, r.Width * scale, r.Height * scale);
     }
 
     // ---- geometry from the layouts -----------------------------------------------------------------------------------------
@@ -558,8 +519,8 @@ internal sealed partial class BoxTextView
             var off = HitOffset(pt.Position);
             var shift = Down(VirtualKey.Shift);
             var now = (ulong)Environment.TickCount64;
-            var dbl = GetDoubleClickTime();
-            var dx = Math.Max(2, GetSystemMetrics(36) / 2.0) / Math.Max(1, XamlRoot?.RasterizationScale ?? 1);
+            var dbl = InputSettings.DoubleClickTime();
+            var dx = Math.Max(2, InputSettings.DoubleClickSize().X / 2.0) / Math.Max(1, XamlRoot?.RasterizationScale ?? 1);
             var near = Math.Abs(pt.Position.X - _lastPressAt.X) <= dx + 2 && Math.Abs(pt.Position.Y - _lastPressAt.Y) <= dx + 2;
             _clicks = now - _lastPressMs <= dbl && near ? Math.Min(3, _clicks + 1) : 1;
             _lastPressMs = now; _lastPressAt = pt.Position;
@@ -1274,14 +1235,14 @@ internal sealed partial class BoxTextView
     {
         if (r.View.Marked is not { } m) return;
         var text = C("Text");
-        var spans = _ime.Count > 0 ? _ime.Where(s => s.End > s.Start) : new[] { new ImeSpan((int)m.From, (int)m.To, UnderlineType.Single, false) };
+        var spans = _ime.Count > 0 ? _ime.Where(s => s.End > s.Start) : new[] { new ImeSpan((int)m.From, (int)m.To, ImeUnderline.Solid, false) };
         foreach (var s in spans)
         {
             foreach (var rc in RectsForRange(s.Start, s.End))
             {
                 if (rc.Width <= 0) continue;
                 var y = rc.Bottom - 3;
-                var style = new Notivelo.Windows.Platform.StrokeSpec { Dash = s.Type == UnderlineType.Dotted ? Notivelo.Windows.Platform.DashStyle.Dot : Notivelo.Windows.Platform.DashStyle.Solid };
+                var style = new Notivelo.Windows.Platform.StrokeSpec { Dash = s.Type == ImeUnderline.Dotted ? Notivelo.Windows.Platform.DashStyle.Dot : Notivelo.Windows.Platform.DashStyle.Solid };
                 ds.DrawLine((float)rc.X, (float)y, (float)rc.Right, (float)y, text, s.Thick ? 2f : 1f, style);
             }
         }
