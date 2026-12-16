@@ -471,6 +471,8 @@ export interface Tag {
   color: string;
   createdBy: string;
   createdAt: string;
+  /** Live tasks (done included, Trash not) carrying the tag; set by GET /workspaces/:id/tags only. */
+  taskCount?: number;
 }
 
 /** A team or (with parentId) a subteam, one level deep (GET /workspaces/:id/teams). */

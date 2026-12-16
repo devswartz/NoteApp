@@ -715,4 +715,57 @@ export const steps: Record<string, StepFn> = {
   'ink.count': async (w, n) => {
     await expect.poll(async () => (await serverCounts(w)).ink, { timeout: 15_000 }).toBe(Number(n));
   },
+
+  // ── Tag editor (Settings → Workspaces → Tags) ──
+  'tags.seed': async (w, name, n) => {
+    const { fx } = state(w);
+    const headers = { authorization: `Bearer ${fx.accessToken}` };
+    const tag = await w.page.request.post(`/api/workspaces/${fx.workspaceId}/tags`, { headers, data: { name } });
+    if (!tag.ok()) throw new Error(`POST tags → ${tag.status()} ${await tag.text()}`);
+    const { id } = (await tag.json()) as { id: string };
+    for (let i = 1; i <= Number(n); i++) {
+      const res = await w.page.request.post(`/api/workspaces/${fx.workspaceId}/tasks`, { headers, data: { title: `${name} task ${i}`, tagIds: [id], audience: 'workspace' } });
+      if (!res.ok()) throw new Error(`POST tasks → ${res.status()} ${await res.text()}`);
+    }
+  },
+  'tags.open': async (w) => {
+    const { fx } = state(w);
+    await w.page.goto(`/w/${fx.workspaceId}/settings?scope=workspaces&ws=${fx.workspaceId}&tab=tags`);
+    await expect(w.page.locator('.tag-editor')).toBeVisible({ timeout: 15_000 });
+  },
+  'tags.create': async (w, name) => {
+    await w.page.getByRole('button', { name: 'New tag' }).click();
+    await w.page.getByRole('textbox', { name: 'Tag name' }).fill(name);
+    await w.page.keyboard.press('Enter');
+  },
+  'tags.rename': async (w, from, to) => {
+    await w.page.getByRole('button', { name: `Rename ${from}`, exact: true }).click();
+    const field = w.page.getByRole('textbox', { name: `Rename tag ${from}` });
+    await field.fill(to);
+    await field.press('Enter');
+  },
+  'tags.says': async (w, text) => {
+    await expect(w.page.locator('.tag-editor')).toContainText(text);
+  },
+  'tags.shows': async (w, name) => {
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"]`)).toBeVisible();
+  },
+  'tags.lacks': async (w, name) => {
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"]`)).toHaveCount(0);
+  },
+  'tags.usage': async (w, name, n) => {
+    const text = Number(n) === 0 ? 'No tasks' : Number(n) === 1 ? '1 task' : `${n} tasks`;
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"] .tag-usage`)).toHaveText(text);
+  },
+  'tags.delete': async (w, name) => {
+    await w.page.getByRole('button', { name: `Delete ${name}`, exact: true }).click();
+    await expect(w.page.getByRole('dialog')).toBeVisible();
+  },
+  'tags.confirm_says': async (w, text) => {
+    await expect(w.page.getByRole('dialog')).toContainText(text);
+  },
+  'tags.confirm': async (w) => {
+    await w.page.getByRole('dialog').getByRole('button', { name: 'Delete tag' }).click();
+    await expect(w.page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
+  },
 };

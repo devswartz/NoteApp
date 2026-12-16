@@ -226,6 +226,22 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `ink.stop` | `I stop drawing` | |
 | `ink.count` | `the page has {int} ink stroke(s)` | |
 
+**Tag editor**
+
+| Id | Phrase | Notes |
+|---|---|---|
+| `tags.seed` | `I have a tag {string} on {int} task(s)` | Through the app's API (not the UI): creates the tag in the signed-in user's workspace and that many tasks carrying it, then reloads the app. The user is the workspace owner. |
+| `tags.open` | `I open the tag editor` | Settings > Workspaces > Tags for the workspace. |
+| `tags.create` | `I add the tag {string}` | New tag, type the name, confirm (Enter). Waits until the list shows it. |
+| `tags.rename` | `I rename the tag {string} to {string}` | Click the tag's name in the list, replace the text, Enter. |
+| `tags.says` | `the tag editor says {string}` | The tag editor shows this text (an inline message, e.g. a duplicate-name warning). |
+| `tags.shows` | `the tag list shows {string}` |  |
+| `tags.lacks` | `the tag list does not show {string}` |  |
+| `tags.usage` | `the tag {string} is on {int} task(s)` | The tag's row reads its task count: "No tasks", "1 task", "N tasks". |
+| `tags.delete` | `I delete the tag {string}` | The row's delete button; the confirmation dialog opens. |
+| `tags.confirm_says` | `the tag delete confirmation says {string}` | The open confirmation dialog contains this text (it says how many tasks lose the tag). |
+| `tags.confirm` | `I confirm the tag delete` | Presses the dialog's "Delete tag" and waits until it closes. |
+
 Adding a step: needed only when no existing phrase can express the behaviour. Add it to `vocabulary.json` and this table in one commit, with an id `<area>.<verb_object>`. Implementing it on all platforms is not required in the same commit (undefined = pending), but the commit message names the step for the driver owners.
 
 ## 6. Sample data and test hooks
