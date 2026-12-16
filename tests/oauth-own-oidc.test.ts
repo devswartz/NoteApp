@@ -11,6 +11,7 @@ import { Browser, startMockCore, type MockCore } from './fixtures/mockCore.ts';
 
 const PUBLIC = 'http://localhost:5173'; // PUBLIC_URL outside production
 const REDIRECT = 'https://claude.example/api/mcp/auth_callback';
+const WEBHOOK_SECRET = 'own-oidc-webhook-secret';
 let core: MockCore;
 let app: TestApp;
 
@@ -24,6 +25,7 @@ before(async () => {
     OIDC_CLIENT_SECRET: core.webClientSecret,
     OIDC_NATIVE_CLIENT_ID: core.nativeClientId,
     OIDC_PROVIDER_NAME: 'Notivelo account',
+    CORE_WEBHOOK_SECRET: WEBHOOK_SECRET,
   });
   app = await startTestApp();
 });
@@ -165,4 +167,81 @@ test('the consent page itself is never answered by the /oauth gate (MCP_AS=core 
     process.env.MCP_AS = 'own';
   }
   assert.equal((await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Again', redirect_uris: [REDIRECT] }) })).status, 201);
+});
+
+// ── The core disables or deletes the account: the connector's own nvo_ tokens end at once ──
+// (server/identity/sessions.ts revokeCore; docs/design/mcp-gateway.md "Account-wide revocation")
+
+/** A core account connected through our own AS: DCR → authorize → core sign-in → consent → code → nvo_ tokens. */
+async function connectConnector(label: string) {
+  const reg = (await (await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: label, redirect_uris: [REDIRECT] }) })).json()) as { client_id: string };
+  const b = new Browser({ [PUBLIC]: app.origin });
+  const { verifier, challenge } = pkce();
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', scope: 'notes:read notes:write', state: 's', resource: `${PUBLIC}/mcp` });
+  const consentPath = (await b.fetch(`${PUBLIC}/oauth/authorize?${q}`)).headers.get('location') ?? '';
+  const requestId = new URL(consentPath, PUBLIC).searchParams.get('request')!;
+  const acct = core.addAccount({ email: `${label.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}@church.example`, name: label });
+  const login = await b.navigate(`${PUBLIC}/api/auth/oidc/login?return=${encodeURIComponent(consentPath)}&login_hint=${encodeURIComponent(acct.email)}`, (u) => u === `${PUBLIC}${consentPath}` || u.startsWith(`${PUBLIC}/login`));
+  assert.equal(login.url, `${PUBLIC}${consentPath}`);
+  const decision = await cookieCall(b, 'POST', `/oauth/requests/${requestId}`, { allow: true, scopes: ['notes:read', 'notes:write'] });
+  assert.equal(decision.status, 200, JSON.stringify(decision.data));
+  const code = new URL(decision.data.redirect).searchParams.get('code')!;
+  const t = await tok({ grant_type: 'authorization_code', code, client_id: reg.client_id, redirect_uri: REDIRECT, code_verifier: verifier, resource: `${PUBLIC}/mcp` });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  // Two live connections (a refreshed pair too), so every grant and token of the user must go, not just one.
+  const r = await tok({ grant_type: 'refresh_token', refresh_token: t.data.refresh_token, client_id: reg.client_id });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const list = (token: string) => mcpCall(token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.equal((await list(t.data.access_token)).status, 200);
+  assert.equal((await list(r.data.access_token)).status, 200);
+  return { acct, b, clientId: reg.client_id as string, access: [t.data.access_token as string, r.data.access_token as string], refresh: r.data.refresh_token as string, list };
+}
+
+const hook = (ev: Parameters<MockCore['webhookEvent']>[0]) => core.sendWebhook(`${app.origin}/api/core/webhooks`, WEBHOOK_SECRET, core.webhookEvent(ev));
+
+async function assertCutOff(c: Awaited<ReturnType<typeof connectConnector>>) {
+  for (const a of c.access) {
+    const res = await c.list(a);
+    assert.equal(res.status, 401, 'an access token issued before the event is refused at once');
+    assert.match(res.headers.get('www-authenticate') ?? '', /^Bearer /);
+  }
+  const r = await tok({ grant_type: 'refresh_token', refresh_token: c.refresh, client_id: c.clientId });
+  assert.equal(r.status, 400, 'refresh no longer works');
+  assert.equal(r.data.error, 'invalid_grant');
+}
+
+test('account.suspended webhook: every nvo_ connection of the user is revoked; /mcp 401 and refresh refused at once; reactivation needs a reconnect', async () => {
+  const c = await connectConnector('Suspended');
+  const other = await connectConnector('Bystander');
+  await new Promise((r) => setTimeout(r, 1100)); // core revocation is per second: the web session's tokens strictly earlier
+  assert.equal(await hook({ type: 'account.suspended', subject: c.acct.sub, data: {} }), 200);
+  await assertCutOff(c);
+  assert.equal((await cookieCall(c.b, 'GET', '/me')).status, 401, 'web sessions end too (revokeCore)');
+  // Another user's connection is untouched.
+  assert.equal((await other.list(other.access[1])).status, 200);
+  assert.equal((await tok({ grant_type: 'refresh_token', refresh_token: other.refresh, client_id: other.clientId })).status, 200);
+
+  // Re-enabled at the core (Notivelo gets no event for it): signing in again works, but the old connection stays
+  // revoked. The connector has to reconnect (a new authorization), it never resumes on its own.
+  await new Promise((r) => setTimeout(r, 1100));
+  const b2 = new Browser({ [PUBLIC]: app.origin });
+  const back = await b2.navigate(`${PUBLIC}/api/auth/oidc/login?return=%2Fnotes&login_hint=${encodeURIComponent(c.acct.email)}`, (u) => u === `${PUBLIC}/notes` || u.startsWith(`${PUBLIC}/login`));
+  assert.equal(back.url, `${PUBLIC}/notes`);
+  assert.equal((await cookieCall(b2, 'GET', '/me')).status, 200, 'signed in again after reactivation');
+  assert.deepEqual((await cookieCall(b2, 'GET', '/me/connected-apps')).data, [], 'no connected app left');
+  await assertCutOff(c);
+});
+
+test('account.deleted webhook: the connection is revoked as soon as the notice arrives, before (held) erasure', async () => {
+  process.env.CORE_ACCOUNT_ERASURE = 'off'; // the user row stays: the revocation alone must refuse the tokens
+  try {
+    const c = await connectConnector('Deleted');
+    await new Promise((r) => setTimeout(r, 1100));
+    const status = await hook({ type: 'account.deleted', subject: c.acct.sub, data: { deletion_id: `del_${crypto.randomUUID()}` } });
+    assert.equal(status, 202);
+    await assertCutOff(c);
+    assert.equal((await cookieCall(c.b, 'GET', '/me')).status, 401, 'web sessions end with the notice too');
+  } finally {
+    delete process.env.CORE_ACCOUNT_ERASURE;
+  }
 });

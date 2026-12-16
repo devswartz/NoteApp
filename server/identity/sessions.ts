@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import { newId, now } from '../db.ts';
 import { withAccountScope, withSystemScope } from '../data/db.ts';
 import * as repo from '../data/identity/repo.ts';
+import * as oauthRepo from '../data/oauth/repo.ts';
 import { PUBLIC_URL } from '../config.ts';
 import { log } from '../log.ts';
 import { openSecret, sealSecret } from '../auth.ts';
@@ -386,7 +387,11 @@ export function closeUserSockets(userId: string, reason: string) {
 
 /**
  * The core ended a sign-in (`sid`) or every sign-in of `sub`: refuse core access tokens issued until now, end the
- * matching web sessions, and close the user's sockets.
+ * matching web sessions, and close the user's sockets. Account-wide (`sid` null: account.suspended, account.deleted)
+ * it also revokes every connection the user made with Notivelo's own OAuth server (server/oauth/: AI connectors via
+ * DCR or CIMD): grants, access and refresh tokens, in the same transaction. Those tokens are opaque and looked up on
+ * every /mcp call (server/oauth/verify.ts), so an access token already issued is refused (401) at once and refresh
+ * answers invalid_grant. Revoked connections never come back: after a reactivation the connector must reconnect.
  */
 export async function revokeCore(sub: string, sid: string | null, reason: string): Promise<{ userId: string | null; sessions: number }> {
   const ts = now();
@@ -395,7 +400,9 @@ export async function revokeCore(sub: string, sid: string | null, reason: string
       await repo.insertRevocation(tx, sub, sid, ts);
       const ids = await repo.liveBffSessionIds(tx, sub, sid);
       for (const id of ids) await repo.revokeBffSession(tx, id, ts);
-      return { ids, userId: await repo.userIdForSub(tx, sub) };
+      const userId = await repo.userIdForSub(tx, sub);
+      if (sid === null && userId) await oauthRepo.revokeAllGrantsOfUser(tx, userId, ts);
+      return { ids, userId };
     }),
   );
   if (userId) closeUserSockets(userId, 'Signed out');

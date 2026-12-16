@@ -24,6 +24,10 @@ stored, erased or confirmed, and the core's deletion stayed open.
 2. **Safety net.** `GET /v1/deletions?status=open&limit=100&cursor=…` at start-up and every 15 min records any open
    deletion we never heard of (`source = poll`), and re-opens one we hold as confirmed/closed that the core still lists
    open (our confirm's answer was lost): its stored confirm is sent again.
+   On receipt (new or duplicate, webhook or poll) access ends at once, before erasure: the MCP gateway grants, then
+   `revokeCore(sub, null)` for a sub we hold an account for (core tokens, web sessions, sockets, and every connection
+   made with Notivelo's own OAuth server; docs/design/mcp-gateway.md). A sub with no local account gets no revocation
+   row, so its confirm stays `no_data`.
 3. **Erase** (the runner: single-flight, on receipt, on a 60 s tick for retries). In one database transaction per
    local account:
    - every local account for the sub (`users.external_sub = sub`, or `users.id = sub` from the v1.1 import) is deleted
