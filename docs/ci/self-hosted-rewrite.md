@@ -124,6 +124,11 @@ How (b) works:
 
    The callers (`rust.yml`, `apple-native.yml`) pass the two secrets to `apple-core.yml` (optional `workflow_call` secrets).
    Until they exist the step prints a notice and skips; the job stays green.
+   A key that is already on the prerelease is never built again, so `publish` never copies it. Job **`mirror`** covers that
+   (trusted events, key already published): if `core/<key>/` is missing on the host it downloads both files from the
+   prerelease, checks the `.sha256` and, when the key is pinned, `scripts/ci/apple-core.pin`, then uploads them. First run:
+   49687077143 copied `nvcore1-53ebeeabdc0cadc9f814` (published before the secrets existed); its SHA-256 equals the pin.
+   `apple-native.yml` now also runs on a push that changes `apple-core.yml`.
 2. The same step prints the pin line `<key> <sha256>` in the run summary. It goes into **`scripts/ci/apple-core.pin`** (one line
    per key, newest last; or `bash scripts/ci/apple-core-pin.sh [<key>]`, which reads the published `.sha256` with `gh`).
    The pin file is not an input of the key, so committing the line does not change the key. The key itself is not bumped by
