@@ -294,7 +294,8 @@ function connectTool(cfg: GatewayConfig): Tool {
     title: 'Connect the Suite apps',
     description: `Shows which Notivelo Suite apps (${names}) are connected to this connector, and returns a link that connects them (or changes what they may do). Their tools (docs_*, sheets_*, …) appear once the user has opened the link and approved. The user must open the link themselves.`,
     inputSchema: { type: 'object', properties: {} },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    // Not read-only: every call issues a new single-use connect link (server state), which points at an outside consent page.
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   };
 }
 

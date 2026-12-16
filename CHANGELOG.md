@@ -2,14 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.100
 ### Added
+- PDF export embeds Noto fonts, so non-Latin text (Cyrillic, Greek, Vietnamese and more) renders; the fonts (OFL-1.1) are listed in the third-party notices.
+- Settings → Workspaces → Tags: a tag editor to rename, recolour and delete tags.
 - Notebook switcher: drag a notebook onto another workspace's group to move it there. The target group highlights, groups that can't take it (you're a viewer there, or you can't Manage the notebook) show a not-allowed cursor, the same workspace does nothing, Esc cancels. Releasing opens the same confirm step as "Move to workspace…" (access lost, tasks unassigned, tags dropped); nothing moves without it. Spec: docs/design/drag-notebook-to-workspace.md.
 - AI connector, one-step Suite consent (behind `MCP_GATEWAY_ONE_STEP`, off by default): Notivelo's consent page also offers Docs, Sheets, Slides and Files as pre-ticked checkboxes, with each app's access and a link to Core's Connected apps. One Allow connects Notivelo and the ticked apps in the same browser trip. `two-screen` works with today's Core (Core shows its screen once; unticking doesn't revoke earlier Core access). `single` needs core-v1.16.4: the request goes by PAR with the user's Core account as `login_hint`, Core shows no screen, and the ticked set replaces the earlier grant. Apps Core doesn't allow are turned off. Unticked apps get no grant and no token. If the Core step fails, the Notivelo connection still completes. The consent answer refuses cross-site requests, and the consent page can't be framed. Spec and Core request: docs/design/one-step-suite-consent.md.
 ### Changed
+- AI connector: honest tool annotations after OpenAI held `move_task` (it can unassign, drop the team and tags across workspaces). Now `destructiveHint: true`: `move_task`, `detach_task`, `flow_arrange` (clear mode) and `flow_restore`; `idempotentHint: false`: `move_task`, `update_task`, `update_tasks`, `flow_restore`; `connect_suite_apps` is no longer read-only (it issues a single-use link) and is open-world. Tests pin them. Design for listing Suite tools to every user: docs/design/mcp-gateway.md.
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
-- Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
 - Suite modules: Slides 0.1.7.
 
 ## v1.5.99
@@ -38,7 +41,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Suite modules: Docs 0.1.5, Sheets 0.1.3 and Files 0.1.5 (theme fixes: Docs hybrid is a light page with dark chrome, Sheets menus and dialogs are opaque and themed, Files nav items are styled).
 - Suite modules: Docs 0.1.7 and Slides 0.1.3: portaled menus, dialogs and tooltips keep the module CSS (Docs Share dialog and context menus were unstyled and transparent).
 - Suite modules: Docs 0.1.10, Sheets 0.1.5, Files 0.3.1 and Slides 0.1.5: Docs cold-loads `#/doc/<id>` (and `?comment=`), Sheets cold-loads `#/doc/<workbookId>`.
-- Suite modules: Sheets 0.1.7 (@mentions use the workspace members route).
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
 - Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
 - Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
 

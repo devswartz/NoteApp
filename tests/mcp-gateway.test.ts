@@ -505,6 +505,9 @@ test('tools/call: read-only grant, read-only Notivelo token, not granted, not co
   const ct = JSON.parse((await callTool('mcp-none', 'connect_suite_apps')).content![0].text);
   assert.equal(ct.connected, false);
   assert.match(ct.connect_url, /\/api\/mcp-gateway\/authorize\?ticket=/);
+  // It mints a single-use link to an outside consent page: not read-only, never idempotent, open-world.
+  const tool = ((await rpc('mcp-none', 'tools/list')).tools ?? []).find((t) => t.name === 'connect_suite_apps') as { annotations?: unknown } | undefined;
+  assert.deepEqual(tool?.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 });
 
 test('tools/call: 401 → one fresh token and one retry; 403 insufficient_scope; 429 Retry-After; 5xx', async () => {

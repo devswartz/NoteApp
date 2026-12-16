@@ -33,6 +33,15 @@ export async function touchTasks(exec: Db, ids: string[], ts: string): Promise<v
 // ── Tags ──
 
 export const listTags = (exec: Db, wsId: string) => all<TagRow>(exec, 'SELECT * FROM tags WHERE workspace_id = ? ORDER BY name COLLATE NOCASE, id', [wsId]);
+/** How many live tasks (done ones too, not the Trash, not recurring copies) carry each tag of the workspace. */
+export async function tagTaskCounts(exec: Db, wsId: string): Promise<Map<string, number>> {
+  const rows = await all<{ tag_id: string; n: number | string }>(
+    exec,
+    'SELECT tt.tag_id AS tag_id, COUNT(*) AS n FROM task_tags tt JOIN tasks t ON t.id = tt.task_id WHERE t.workspace_id = ? AND t.deleted_at IS NULL AND t.occurrence_of IS NULL GROUP BY tt.tag_id',
+    [wsId],
+  );
+  return new Map(rows.map((r) => [r.tag_id, Number(r.n)]));
+}
 export const getTag = (exec: Db, id: string) => first<TagRow>(exec, 'SELECT * FROM tags WHERE id = ?', [id]);
 /** `name` compares as the column does (tags.name is NOCASE). */
 export const tagByName = (exec: Db, wsId: string, name: string) => first<TagRow>(exec, 'SELECT * FROM tags WHERE workspace_id = ? AND name = ?', [wsId, name]);

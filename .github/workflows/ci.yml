@@ -103,7 +103,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_PASSWORD: pg
           POSTGRES_DB: nvtest
@@ -171,7 +171,10 @@ jobs:
         env:
           SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
 
+      # Mirrors, not Docker Hub: its anonymous pull limit (429) was failing CI. Same images and tags.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1
 
       - uses: docker/build-push-action@v6
         with:
@@ -180,7 +183,9 @@ jobs:
           push: false
           load: true
           tags: noteapp:ci
-          build-args: GIT_SHA=${{ github.sha }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NODE_REGISTRY=public.ecr.aws/docker/library/
           cache-from: |
             type=gha,scope=noteapp
             type=gha,scope=noteapp-ci
