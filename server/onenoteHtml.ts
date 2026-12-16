@@ -46,6 +46,18 @@ function parseAttrs(src: string): Record<string, string> {
   return out;
 }
 
+/** Append without spreading (a spread of a very long array overflows the call stack). */
+function pushAll<T>(to: T[], from: T[]): void {
+  for (const x of from) to.push(x);
+}
+
+/** The largest number (0 for none), without spreading a possibly very long array into Math.max. */
+function maxOf(xs: number[]): number {
+  let m = 0;
+  for (const x of xs) if (x > m) m = x;
+  return m;
+}
+
 /** Deepest element nesting kept; deeper elements are flattened into their ancestor (their text and images stay). */
 export const MAX_DEPTH = 256;
 /** Longest tag (from "<" to ">") read as markup; a longer one is treated as text. */
@@ -336,7 +348,7 @@ class Converter {
     for (const c of children) {
       if (this.isBlock(c)) {
         flush();
-        out.push(...this.block(c));
+        pushAll(out, this.block(c));
       } else {
         // Whitespace between blocks isn't a paragraph.
         if (c.tag === '#text' && !inline.length && !/\S/.test(c.text ?? '')) continue;
@@ -412,7 +424,7 @@ class Converter {
     for (const c of n.children) {
       if (this.isBlock(c)) {
         flush(false);
-        out.push(...this.block(c));
+        pushAll(out, this.block(c));
         emitted = true;
       } else
         this.inline(c, base, inline, (b) => {
@@ -473,7 +485,7 @@ class Converter {
     const extra: PMNode[] = [];
     const inline: PMNode[] = [];
     for (const c of n.children) {
-      if (this.isBlock(c) && (c.tag === 'ul' || c.tag === 'ol' || c.tag === 'table' || todoTag(c))) extra.push(...this.block(c));
+      if (this.isBlock(c) && (c.tag === 'ul' || c.tag === 'ol' || c.tag === 'table' || todoTag(c))) pushAll(extra, this.block(c));
       else this.inline(c, [], inline, (b) => extra.push(b));
     }
     const title = inline.map((x) => (x.type === 'text' ? x.text : ' ')).join('').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) || 'To-do';
@@ -524,16 +536,16 @@ class Converter {
       if (c.tag === 'ul' || c.tag === 'ol') {
         // A nested list directly in a list: attach it to the previous item.
         const nested = this.list(c);
-        if (items.length) items[items.length - 1].content!.push(...nested);
+        if (items.length) pushAll(items[items.length - 1].content!, nested);
         else {
           flush();
-          out.push(...nested);
+          pushAll(out, nested);
         }
         continue;
       }
       if (todoTag(c)) {
         flush();
-        out.push(...this.todo(c, todoTag(c) === 'done'));
+        pushAll(out, this.todo(c, todoTag(c) === 'done'));
         continue;
       }
       const inner = c.tag === 'li' ? this.blocks(c.children) : this.blocks([c]);
@@ -597,10 +609,10 @@ class Converter {
 function fitColumns(out: PMNode[]) {
   const cellsOf = out.map((r) => r.content ?? []);
   if (!cellsOf.length || cellsOf.some((cs) => cs.some((c) => c.attrs?.colwidth || Number(c.attrs?.colspan) !== 1 || Number(c.attrs?.rowspan) !== 1))) return;
-  const cols = Math.max(...cellsOf.map((cs) => cs.length));
+  const cols = maxOf(cellsOf.map((cs) => cs.length));
   if (cols < 2 || cols > 12 || cellsOf.some((cs) => cs.length !== cols)) return;
-  const longest = (cell: PMNode) => Math.max(0, ...(cell.content ?? []).flatMap((block) => jsonText(block).split(NL).map((line) => line.length)));
-  const fit = Array.from({ length: cols }, (_, i) => clamp(Math.max(...cellsOf.map((cs) => longest(cs[i]))) * 7 + 18, 40, 360));
+  const longest = (cell: PMNode) => maxOf((cell.content ?? []).flatMap((block) => jsonText(block).split(NL).map((line) => line.length)));
+  const fit = Array.from({ length: cols }, (_, i) => clamp(maxOf(cellsOf.map((cs) => longest(cs[i]))) * 7 + 18, 40, 360));
   const total = fit.reduce((a, b) => a + b, 0);
   const scale = total > DEFAULT_W ? DEFAULT_W / total : 1;
   cellsOf.forEach((cs) => cs.forEach((c, i) => ((c.attrs as Record<string, unknown>).colwidth = [Math.max(MIN_CELL_W, Math.round(fit[i] * scale))])));

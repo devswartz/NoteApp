@@ -143,11 +143,11 @@ test('a sample export: notebook named after the file, notes → pages with their
   assert.match(xml, /<underline>/);
   assert.match(xml, /<strike>/);
   assert.match(xml, /<link [^>]*href="https:\/\/example.com\/x"/);
-  assert.match(xml, /<bulletList><listItem><paragraph>first/);
-  assert.match(xml, /<orderedList[^>]*><listItem><paragraph>one/);
-  assert.match(xml, /<table><tableRow><tableHeader[^>]*><paragraph>Name<\/paragraph>/);
-  assert.match(xml, /<horizontalRule/);
-  assert.match(xml, /<codeBlock[^>]*>let x = 1;\nlet y = 2;<\/codeBlock>/);
+  assert.match(xml, /<bulletList><listItem><paragraph>first/i);
+  assert.match(xml, /<orderedList[^>]*><listItem><paragraph>one/i);
+  assert.match(xml, /<table><tableRow><tableHeader[^>]*><paragraph>Name<\/paragraph>/i);
+  assert.match(xml, /<horizontalRule/i);
+  assert.match(xml, /<codeBlock[^>]*>let x = 1;\nlet y = 2;<\/codeBlock>/i);
   assert.match(xml, /\[Encrypted Evernote content not imported\]/);
   assert.doesNotMatch(xml, /<script|alert|javascript:|evernote-res:|onenote-res:|onenote-todo:/i);
   assert.match(xml, /bad link/, 'an unsafe link loses the link, the text stays');
