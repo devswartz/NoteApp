@@ -1,6 +1,6 @@
 name: Apple checks
 # The slow Apple suites as ONE reusable job (on: workflow_call), so the prototype track and the store release run the same thing
-# (docs/ci/test-policy.md): the XCUITests incl. the scroll test (scripts/scroll-test.sh), and with `looks` the Mac screenshots,
+# (docs/ci/test-policy.md): the XCUITests incl. the scroll test (scripts/ci/apple-scroll-test.sh: test-without-building after one build-for-testing), and with `looks` the Mac screenshots,
 # the look side-by-sides (docs/rewrite/LOOK.md) and the iPad typing shots. Builds the core, the iPad/iPhone simulator app and
 # (with looks) the Mac app itself. Corpus mode only: no network, no credentials, no secrets are passed or needed.
 # Callers:
@@ -43,7 +43,7 @@ jobs:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    timeout-minutes: 300 # ~115 min on the hosted image; the Intel 2014 Mac is slower
+    timeout-minutes: 330 # Intel 2014 Mac at most: builds ~15, Mac shots 30, look 70, scroll 95, typing 45, uploads/cleanup
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
@@ -91,13 +91,18 @@ jobs:
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
           # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
-          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS=)
+          # build-for-testing: the app (for the look and typing steps) AND the UI/unit test bundles plus an .xctestrun, compiled
+          # once; the scroll test then runs test-without-building against it (scripts/ci/apple-scroll-test.sh). Before, the scroll
+          # test compiled everything again in its own derived data and ran out of time on the Intel Mac (run 49632812727).
+          # On the Intel Mac only x86_64 is built (its simulators are x86_64): a generic destination would build arm64 too.
+          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS= ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO)
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
             ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build-for-testing >"$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
           grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
           tail -n 5 "$RUNNER_TEMP/ios-build.log"
+          ls "$RUNNER_TEMP"/dd-ios/Build/Products/*.xctestrun
 
       - name: Mac build
         if: env.SHOTS == 'true'
@@ -113,7 +118,7 @@ jobs:
       - name: Mac screenshots
         if: env.SHOTS == 'true'
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 30 # ~41 app launches at ~15 s each; the old 20 was reached on the Intel Mac (run 49632812727)
         run: |
           APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
           BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
@@ -164,7 +169,7 @@ jobs:
       - name: Look (native screenshots, side-by-sides)
         if: env.SHOTS == 'true'
         continue-on-error: true
-        timeout-minutes: 50
+        timeout-minutes: 70 # took 50 min on the Intel Mac (run 49632812727), right at the old limit
         run: bash apps/apple/scripts/look-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" "$RUNNER_TEMP/look"
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
@@ -185,8 +190,9 @@ jobs:
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
-        timeout-minutes: 35
-        run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
+        # No compile here: test-without-building against the build-for-testing above. Per simulator: up to 15 min boot + 30 min tests.
+        timeout-minutes: 95
+        run: bash scripts/ci/apple-scroll-test.sh "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-uitest"
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:

@@ -8,7 +8,7 @@ name: Apple native
 # upload ONLY (unit tests: rust.yml and the other fast workflows). It never runs the slow suites and never waits for them.
 # The slow job `checks` (reusable apple-checks.yml: XCUITests incl. the scroll test; Mac screenshots, look side-by-sides, iPad typing
 # shots; about 30-115 min) runs ONLY on demand: a manual run (workflow_dispatch) with run_ui_tests ticked (the default) and
-# testflight NOT ticked. Untick `looks` for the UI tests alone (scripts/scroll-test.sh, about 30 min, no Mac build or screenshots).
+# testflight NOT ticked. Untick `looks` for the UI tests alone (scripts/ci/apple-scroll-test.sh, about 30 min, no Mac build or screenshots).
 # Its release gate is the STORE release (apple-release.yml on main calls the same apple-checks.yml before archiving/submitting).
 # One Apple job at a time: on a manual checks run `apple` waits for `checks` (needs, whatever its result); on every other run
 # `checks` is skipped, so `apple` starts at once. Runs of one ref queue in the concurrency group below.

@@ -78,6 +78,22 @@ dispatch inputs. `apple-core.yml` itself is not dispatchable until it is on the 
 workflow it has seen on a push or on the default branch), so a forced core check goes through `apple-native.yml`:
 `testflight=false run_ui_tests=false publish_core=false force_core=true`.
 
+## Apple checks on the Intel Mac: compile once
+
+`apple-checks.yml` (the slow `checks` job) ran out of time on buildmac2014-ui in run 49632812727: the scroll test compiled the
+app and the test bundles a second time in its own derived data (`dd-uitest`), the iPhone hit its 20-minute limit while still
+compiling (`** BUILD INTERRUPTED **`), and the 35-minute step limit cut the iPad off. Now:
+
+- Step "iPad/iPhone simulator build" runs `xcodebuild build-for-testing` (was `build`) into `$RUNNER_TEMP/dd-ios`: the app
+  for the look and typing steps plus `NotiveloUITests`, `NotiveloUnitTests` and an `.xctestrun`. On an x86_64 host it builds
+  `ARCHS=x86_64` only (the generic simulator destination otherwise builds arm64 too, for simulators the Intel Mac cannot run).
+- Step "Scroll test" runs `scripts/ci/apple-scroll-test.sh <dd-ios> <dd-uitest>`: `xcodebuild test-without-building
+  -xctestrun …` on the iPhone, then the iPad; same tests, `[only A,B]`, retry and logs (`dd-uitest-scroll-*.log`,
+  `dd-uitest-shots`) as `apps/apple/scripts/scroll-test.sh`, which stays for local use. Boot wait up to 15 min, then
+  `NV_SCROLL_LIMIT` (default 1800 s) per simulator for the tests.
+- Step limits on the Intel Mac: Mac screenshots 20 → 30 min, Look 50 → 70 min (it took 50), Scroll test 35 → 95 min,
+  job 300 → 330 min.
+
 ## Private flip: Xcode Cloud core fetch
 
 The prebuilt Apple core (`NotiveloCore-<key>.tar.gz` + `.sha256`, key from `scripts/ci/apple-core-key.sh`) was read from the
