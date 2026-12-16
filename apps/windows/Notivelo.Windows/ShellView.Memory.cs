@@ -1,4 +1,5 @@
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Views;
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows;
