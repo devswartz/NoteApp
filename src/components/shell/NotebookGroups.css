@@ -36,3 +36,7 @@
 .nb-ws-headrow .list-reorder-grip { margin-left: 2px; }
 .nb-ws-headrow:hover .list-reorder-grip { opacity: 1; }
 .nb-ws-group.is-reordering { opacity: 0.55; }
+/* Dragging a notebook onto another workspace's group (notebookDrop.ts): the valid target is highlighted like a
+   section row (dashed accent outline on the soft accent); groups that can't take it dim. */
+.nb-menu .nb-ws-group.is-drop { background: var(--accent-soft); outline: 1px dashed var(--accent); outline-offset: -1px; border-radius: var(--radius); }
+.nb-menu .nb-ws-group.is-no-drop { opacity: 0.5; }
