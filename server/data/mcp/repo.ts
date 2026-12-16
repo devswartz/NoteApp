@@ -114,7 +114,7 @@ export async function insertPage(exec: Db, v: { id: string; sectionId: string; t
 
 // ── Tasks ──
 
-export function taskIds(exec: Db, f: { wsIds: string[]; userId: string; pageId?: string; status: 'open' | 'done' | 'all'; assignedToMe: boolean; limit: number; offset: number }) {
+export function taskIds(exec: Db, f: { wsIds: string[]; userId: string; pageId?: string; status: 'open' | 'done' | 'all'; assignedToMe: boolean; completedAfter?: string; completedBefore?: string; limit: number; offset: number }) {
   const where = [
     't.workspace_id IN (SELECT value FROM json_each(@ws))',
     't.occurrence_of IS NULL',
@@ -122,12 +122,25 @@ export function taskIds(exec: Db, f: { wsIds: string[]; userId: string; pageId?:
     ...(f.pageId ? ['t.page_id = @pageId'] : []),
     ...(f.status !== 'all' ? ['t.status = @status'] : []),
     ...(f.assignedToMe ? ['t.assignee_id = @userId'] : []),
+    ...(f.completedAfter ? ['t.completed_at >= @completedAfter'] : []),
+    ...(f.completedBefore ? ['t.completed_at < @completedBefore'] : []),
   ].join(' AND ');
-  const p = { ws: JSON.stringify(f.wsIds), userId: f.userId, pageId: f.pageId ?? null, status: f.status, limit: f.limit, offset: f.offset };
+  const p = {
+    ws: JSON.stringify(f.wsIds),
+    userId: f.userId,
+    pageId: f.pageId ?? null,
+    status: f.status,
+    completedAfter: f.completedAfter ?? null,
+    completedBefore: f.completedBefore ?? null,
+    limit: f.limit,
+    offset: f.offset,
+  };
+  // A completion window lists the newest completion first (the weekly-report case); otherwise open first, by due date.
+  const order = f.completedAfter || f.completedBefore ? 't.completed_at DESC, t.id' : "t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.created_at, t.id";
   return column<string>(
     exec,
     `SELECT t.id FROM tasks t WHERE ${where}
-         ORDER BY t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.created_at, t.id LIMIT @limit OFFSET @offset`,
+         ORDER BY ${order} LIMIT @limit OFFSET @offset`,
     p,
   );
 }

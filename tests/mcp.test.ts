@@ -997,3 +997,51 @@ test('list_workspaces: core_org_id is the linked core org (null when not linked)
   const list = (await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data as { result: { tools: { name: string; description: string }[] } };
   assert.match(list.result.tools.find((x) => x.name === 'list_workspaces')!.description, /core_org_id.*"workspace"/);
 });
+
+test('create_page, create_task and create_tasks return an absolute web url (/w/<workspace>/…) under the public origin', async () => {
+  const u = await app.signUp('Linker');
+  const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
+  const origin = 'http://localhost:5173'; // PUBLIC_URL outside production
+  const page = await json(t, 'create_page', { section_id: await firstSection(u), title: 'Linked' });
+  assert.equal(page.url, `${origin}/w/${u.wsId}/p/${page.page_id}`);
+  const onPage = await json(t, 'create_task', { page_id: page.page_id, title: 'On a page' });
+  assert.equal(onPage.url, `${origin}/w/${u.wsId}/p/${page.page_id}?task=${onPage.id}`);
+  const alone = await json(t, 'create_task', { workspace_id: u.wsId, title: 'Alone' });
+  assert.equal(alone.url, `${origin}/w/${u.wsId}/tasks/today?task=${alone.id}`);
+  const batch = await json(t, 'create_tasks', { tasks: [{ title: 'B1', page_id: page.page_id }, { title: 'B2', workspace_id: u.wsId }] });
+  assert.equal(batch.tasks[0].url, `${origin}/w/${u.wsId}/p/${page.page_id}?task=${batch.tasks[0].id}`);
+  assert.equal(batch.tasks[1].url, `${origin}/w/${u.wsId}/tasks/today?task=${batch.tasks[1].id}`);
+});
+
+test('list_tasks completed_after / completed_before: filter on completed_at, newest completion first, status defaults to done', async () => {
+  const u = await app.signUp('Reporter');
+  const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
+  const mk = async (title: string) => (await json(t, 'create_task', { workspace_id: u.wsId, title })).id as string;
+  const [a, b, c, open] = [await mk('Done first'), await mk('Done second'), await mk('Done third'), await mk('Still open')];
+  const before = new Date(Date.now() - 1000).toISOString();
+  for (const id of [a, b, c]) {
+    await json(t, 'update_task', { task_id: id, done: true });
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  const ids = (r: { tasks: { id: string }[] }) => r.tasks.map((x) => x.id);
+  // Window since before: the three finished tasks, newest completion first; the open one is not there.
+  const since = await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before });
+  assert.deepEqual(ids(since), [c, b, a]);
+  assert.ok(since.tasks.every((x: { completed_at: string }) => x.completed_at >= before));
+  // A plain date works too, and so does the upper bound (exclusive).
+  assert.deepEqual(ids(await json(t, 'list_tasks', { completed_after: '2000-01-01' })), [c, b, a]);
+  const cAt = since.tasks[0].completed_at as string;
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, completed_before: cAt })), [b, a]);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: new Date(Date.now() + 60_000).toISOString() })), []);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_before: '2000-01-01' })), []);
+  // Paging keeps the order.
+  const p1 = await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, limit: 2 });
+  assert.deepEqual(ids(p1), [c, b]);
+  assert.equal(p1.next_offset, 2);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, limit: 2, offset: 2 })), [a]);
+  // Without the filter nothing changes: open tasks by default.
+  const dflt = ids(await json(t, 'list_tasks', { workspace_id: u.wsId }));
+  assert.ok(dflt.includes(open) && ![a, b, c].some((x) => dflt.includes(x)));
+  // A bad date is refused.
+  assert.equal((await call(t, 'list_tasks', { completed_after: 'last tuesday' })).isError, true);
+});

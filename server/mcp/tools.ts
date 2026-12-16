@@ -36,6 +36,7 @@ import { matchName, viewFilterGaps, viewMatcher, viewStatus } from '../../shared
 import type { PMNode as PMNodeJson, Todo } from '../onenoteHtml.ts';
 import { appendBlocks, capText, estimateBoxHeight, fillTasks, pageBoxes, prepareContent, READ_DEFAULT_CHARS, type Format } from './content.ts';
 import { APP_NAME } from '../../shared/config.ts';
+import { PUBLIC_URL } from '../config.ts';
 
 /** Who is calling: the token's user, and the AI app it was issued to. */
 export interface McpCtx {
@@ -307,6 +308,11 @@ function docForWrite(pageId: string): { cur: Y.Doc; canvas: boolean } {
 
 // ───────── Task output ─────────
 
+/** An absolute link into the web app (path starts with /w/…), or {} when the public origin is not configured, so the field is left out. */
+const webUrl = (path: string): { url?: string } => (PUBLIC_URL ? { url: `${PUBLIC_URL}${path}` } : {});
+/** The in-app link of a task: its line on its page, else the workspace's task list with the task open. */
+const taskUrl = (t: Task) => webUrl(t.pageId ? `/w/${t.workspaceId}/p/${t.pageId}?task=${t.id}` : `/w/${t.workspaceId}/tasks/today?task=${t.id}`);
+
 interface TaskOut {
   id: string;
   title: string;
@@ -493,6 +499,9 @@ export interface TaskFilter {
   /** Default: open (with a view: the view's own status filter). */
   status?: 'open' | 'done' | 'all';
   assignedToMe: boolean;
+  /** Only tasks completed at or after / before this moment (ISO date or date-time); newest completion first. */
+  completedAfter?: string;
+  completedBefore?: string;
   /** A saved view (list_task_views): its workspaces, base and filters apply. */
   viewId?: string;
   limit: number;
@@ -516,7 +525,19 @@ export async function listTaskViews(ctx: McpCtx) {
 /** Most tasks a view is matched against (open, plus the finished ones the view asks for). */
 const VIEW_SCAN = 2000;
 
-export const listTasks = async (ctx: McpCtx, f: TaskFilter) => {
+/** An ISO date or date-time as the UTC ISO string completed_at is stored in. */
+function isoInstant(v: string | undefined, what: string): string | undefined {
+  if (v === undefined) return undefined;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new HttpError(400, `${what} must be an ISO date or date-time (for example 2026-12-07 or 2026-12-07T09:00:00Z)`);
+  return d.toISOString();
+}
+
+export const listTasks = async (ctx: McpCtx, f0: TaskFilter) => {
+  const completedAfter = isoInstant(f0.completedAfter, 'completed_after');
+  const completedBefore = isoInstant(f0.completedBefore, 'completed_before');
+  // Asking for a completion window means finished tasks (unless a status is named).
+  const f: TaskFilter = { ...f0, completedAfter, completedBefore, status: f0.status ?? (completedAfter || completedBefore ? 'done' : undefined) };
   // The view is read through its own (account) scope first.
   const view = f.viewId ? (await listSavedViews(ctx.userId)).find((v) => v.id === f.viewId) : undefined;
   if (f.viewId && !view) throw new HttpError(404, 'View not found (list_task_views lists the views you have)');
@@ -538,7 +559,7 @@ async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTa
   const viewSt = viewStatus(view.query);
   const status = f.status ?? (viewSt === 'any' ? 'all' : viewSt);
   // Candidates in the connector's order (open first, by due date; never a task on a locked page), then the view.
-  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: VIEW_SCAN + 1, offset: 0 });
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, completedAfter: f.completedAfter, completedBefore: f.completedBefore, limit: VIEW_SCAN + 1, offset: 0 });
   const tags = new Map((await repo.tagNamesIn(db, mine)).map((t) => [t.id, matchName(t.name)]));
   const teams = new Map((await repo.teamsIn(db, mine)).map((t) => [t.id, { name: matchName(t.name), parentId: t.parent_id }]));
   const match = viewMatcher(
@@ -578,7 +599,7 @@ async function listTasksIn(db: Db, ctx: McpCtx, f: TaskFilter) {
     workspaceId = f.workspaceId;
     wsIds = [workspaceId];
   } else wsIds = await myWorkspaceIds(db, ctx.userId);
-  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: f.limit + 1, offset: f.offset });
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, completedAfter: f.completedAfter, completedBefore: f.completedBefore, limit: f.limit + 1, offset: f.offset });
   const tasks: TaskOut[] = [];
   for (const id of ids.slice(0, f.limit)) tasks.push(await taskOut(db, (await tasksRepo.getTask(db, id))!, ctx.userId));
   return { workspace_id: workspaceId, tasks, next_offset: ids.length > f.limit ? f.offset + f.limit : null };
@@ -629,7 +650,7 @@ async function createPageIn(db: Db, ctx: McpCtx, sectionId: string, title: strin
   }
   publish({ type: 'tree', workspaceId: a.workspaceId });
   await recordVia(db, ctx, await activityRepo.pageActivityCtx(db, id), 'created', 'page', id, `created page ${q(clean)}`);
-  return { page_id: id, title: clean, box_id: boxId, workspace_id: a.workspaceId };
+  return { page_id: id, title: clean, box_id: boxId, workspace_id: a.workspaceId, ...webUrl(`/w/${a.workspaceId}/p/${id}`) };
 }
 
 export const appendBox = (ctx: McpCtx, pageId: string, content: string, format: Format, boxId?: string) =>
@@ -780,7 +801,7 @@ async function createTaskToolIn(db: Db, ctx: McpCtx, n: NewTask) {
     await afterEdit(db, ctx, pageId, page, await editedTitle(db, pageId));
   }
   await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
-  return taskOut(db, task, ctx.userId);
+  return { ...(await taskOut(db, task, ctx.userId)), ...taskUrl(task) };
 }
 
 /** Most tasks one create_tasks call may hold. */
@@ -831,10 +852,10 @@ async function createTasksToolIn(db: Db, ctx: McpCtx, items: NewTask[]) {
     const a = plans.find((p) => p.pageId === pageId)!.page!;
     await afterEdit(db, ctx, pageId, a, await editedTitle(db, pageId));
   }
-  const outs: TaskOut[] = [];
+  const outs: (TaskOut & { url?: string })[] = [];
   for (const task of created) {
     await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
-    outs.push(await taskOut(db, task, ctx.userId));
+    outs.push({ ...(await taskOut(db, task, ctx.userId)), ...taskUrl(task) });
   }
   return { created: outs.length, tasks: outs };
 }

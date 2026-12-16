@@ -58,6 +58,27 @@ registered with `refreshParallelPolicy: revoke`. So:
 - `invalid_target` / `invalid_scope` / `access_denied` / `unauthorized_client`: that app wasn't granted (remembered
   5 min; the RT is kept). `invalid_client`: alert `mcp_gateway_client_refused` (key or registration problem).
 - **Core revocation for the whole account** (`account.*` back-channel, `revokeCore(sub, null)`) deletes the user's grant.
+
+### Account suspended or deleted: Notivelo's own connector tokens
+
+The notes tools on `/mcp` are reached with tokens from Notivelo's **own** authorization server (`server/oauth/`, DCR
+or CIMD clients, `nvo_at_…` / `nvo_rt_…`), separate from the gateway grant above. Those tokens are **opaque** (random,
+stored as SHA-256 hashes, no JWT): `server/oauth/verify.ts` looks every access token up with its grant on each `/mcp`
+call, so a revoked grant refuses tokens already issued at once; no per-user version stamp is needed.
+
+| Event (webhook, inbox worker or `GET /v1/deletions` poll) | What ends at once |
+|---|---|
+| `account.suspended` → `revokeCore(sub, null)` (`server/identity/sessions.ts`) | core revocation row (core-issued web/native/MCP JWTs with `iat` up to now are refused), web BFF sessions, sockets, the gateway grant, and **every `oauth_grants` row of the user with all its `oauth_tokens`** (`revokeAllGrantsOfUser`, same transaction) |
+| `account.deleted` → `recordDeletion` (`server/identity/accountErasure.ts`) | the gateway grants (revoked at the core, best effort), then the same `revokeCore(sub, null)` for every local account of the sub, plus the OAuth grants of an account imported with `id = sub`; erasure follows later (and may be held with `CORE_ACCOUNT_ERASURE=off`) |
+
+Result: `/mcp` with an existing `nvo_at_` token answers **401** with the Bearer challenge; `/oauth/token` with its
+refresh token answers **400 `invalid_grant`**; Settings → Connected apps is empty.
+
+**Reactivation.** Notivelo gets no `account.reactivated` event and needs none: revoked grants and tokens are never
+un-revoked, so after the core re-enables the account the person can sign in again, but each AI connector must
+**reconnect** (a new authorization and consent); nothing resumes silently. Core-issued MCP tokens minted before the
+suspension stay refused too (`iat <= revoked_at`); new ones the core issues after reactivation are accepted.
+Tests: `tests/oauth-own-oidc.test.ts` (suspended and deleted via the webhook; reactivation needs a reconnect).
 - An unreadable sealed RT (JWT_SECRET changed) is deleted (alert `mcp_gateway_grant_unreadable`).
 
 ## Calls, limits, audit
