@@ -498,3 +498,11 @@ button.cal-more:where(:not(.suite-module, .suite-module *)):hover { color: var(-
 .tag-chip-x:hover, .tag-chip-x:focus-visible { opacity: 1; background: color-mix(in srgb, var(--tag) 25%, transparent); }
 .tag-add-btn { display: inline-flex; align-items: center; gap: 4px; }
 .task-ref-meta .task-line-tag-add { width: 20px; padding: 0; justify-content: center; } /* hidden until hover/focus like the other empty chips (.chip-empty) */
+
+/* Settings → Tags editor (components/TagsSettings.tsx) */
+.tag-new-row { flex-wrap: wrap; border-top: 0; }
+.tag-edit-field { min-width: 160px; }
+.tag-edit-error { color: var(--danger, #dc2626); margin-top: 2px; }
+.tag-name-btn { background: none; border: 0; padding: 2px 4px; margin: -2px -4px; text-align: left; font: inherit; color: inherit; border-radius: 4px; cursor: text; }
+.tag-name-btn:hover, .tag-name-btn:focus-visible { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.tag-usage { white-space: nowrap; min-width: 64px; text-align: right; }
