@@ -115,7 +115,7 @@ PLIST
     else
       codesign --force --sign - --entitlements "$app_ent" "$app"
     fi
-    codesign -d --entitlements - "$app" 2>/dev/null | grep -oE '<key>[^<]+</key>' | sed -E 's/<\/?key>//g' | tr '\n' ' '; echo
+    { codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -oE '<key>[^<]+</key>' | sed -E 's/<\/?key>//g' | tr '\n' ' '; } || true; echo
     ;;
 
   cleanup)
