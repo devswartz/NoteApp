@@ -303,6 +303,24 @@ export function* cascadePage(parentId: string, pageId: string | null): Q<string[
   return ids;
 }
 
+/**
+ * The checks createTask makes before it writes anything, without writing (no `id`: a client-chosen id is not part of
+ * them). Throws what createTask would. For callers that create several tasks all-or-nothing: they check every one
+ * first, so a refusal late in the batch does not leave earlier tasks (and their live events) behind.
+ */
+export function* checkCreate(userId: string, workspaceId: string, input: TaskPatch & { title: string }): Q<void> {
+  const member = yield* mustCreate(workspaceId, userId, input);
+  yield* validate(input, workspaceId);
+  let pageId = input.pageId || null;
+  const parentId = input.parentId || null;
+  if (parentId) pageId = (yield* resolveParent(userId, workspaceId, parentId)).pageId;
+  else if (pageId) {
+    const a = yield* pageAccess(pageId, userId);
+    if (!a || a.workspaceId !== workspaceId || !a.canEdit) throw new HttpError(400, 'Invalid page');
+  }
+  yield* checkAssignee(input.assigneeId, workspaceId, pageId, member);
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function* createTask(userId: string, workspaceId: string, input: TaskPatch & { title: string; id?: string }): Q<Task> {
