@@ -101,14 +101,12 @@ jobs:
           export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
           (cd $L && dotnet test Tests/Notivelo.Core.Tests -c Release --logger "trx;LogFileName=$GITHUB_WORKSPACE/out/core-tests.trx")
       - name: Notivelo.Windows.Tests (apps/windows, unchanged)
-        # Four tests are Windows-only by nature and are excluded here (docs/rewrite/status/linux.md): SignInImportTests (3, write a Windows
-        # credential with advapi32 CredWrite) and Left8RulesTests.The_export_is_saved_under_a_safe_zip_name (Windows' invalid file-name characters).
+        # Tests that need Windows itself are [WindowsFact] and report as skipped here.
         run: |
           L=$PWD/target/linux/NotiveloCore/
           export LD_LIBRARY_PATH="$L/runtimes/linux-x64/native"
           export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
           dotnet test apps/windows/Notivelo.Windows.Tests -c Release -p:NvCoreDir="$L" \
-            --filter 'FullyQualifiedName!~SignInImportTests&FullyQualifiedName!~The_export_is_saved_under_a_safe_zip_name' \
             --logger "trx;LogFileName=$GITHUB_WORKSPACE/out/windows-tests.trx" 2>&1 | tee out/windows-tests.txt
           exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
@@ -143,9 +141,9 @@ jobs:
         working-directory: apps/linux
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out"
+          status=0
           dotnet build Notivelo.Linux/Notivelo.Linux.csproj -c Release -f net10.0-desktop -p:NvCoreDir="$GITHUB_WORKSPACE/target/linux/NotiveloCore/" \
-            -bl:"$GITHUB_WORKSPACE/out/build.binlog" 2>&1 | tee "$GITHUB_WORKSPACE/out/build.txt"
-          status=${PIPESTATUS[0]}
+            -bl:"$GITHUB_WORKSPACE/out/build.binlog" 2>&1 | tee "$GITHUB_WORKSPACE/out/build.txt" || status=$?
           grep -E 'error [A-Z]+[0-9]+' "$GITHUB_WORKSPACE/out/build.txt" | sed -E 's/^.*Notivelo\.Linux\///' | sort -u > "$GITHUB_WORKSPACE/out/build-errors.txt" || true
           echo "errors: $(wc -l < "$GITHUB_WORKSPACE/out/build-errors.txt")"; head -n 60 "$GITHUB_WORKSPACE/out/build-errors.txt"
           exit $status
