@@ -530,7 +530,7 @@ jobs:
         run: security delete-keychain "$DEV_KEYCHAIN" || true
 
       - name: Remove the signing keychain and profiles
-        if: always() && env.SIGN_KEYCHAIN != ''
+        if: always()
         run: bash scripts/ci/apple-manual-signing.sh cleanup
 
       # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).

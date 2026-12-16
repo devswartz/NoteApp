@@ -69,6 +69,7 @@ case "$cmd" in
     ext=mobileprovision; [ "$(get Platform:0)" = OSX ] && ext=provisionprofile
     for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
       mkdir -p "$dir" && cp "$f" "$dir/$uuid.$ext"
+      echo "$dir/$uuid.$ext" >> "$RUNNER_TEMP/installed-profiles"
     done
     echo "$var: '$(get Name)' $bundle, expires $(get ExpirationDate)" >&2
     rm -f "$f" "$plist"
@@ -119,7 +120,11 @@ PLIST
 
   cleanup)
     [ -n "${SIGN_KEYCHAIN:-}" ] && security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
-    rm -f "$HOME/Library/MobileDevice/Provisioning Profiles"/* "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/* 2>/dev/null || true
+    # Only what this run installed (a self-hosted Mac keeps its own profiles).
+    if [ -f "$RUNNER_TEMP/installed-profiles" ]; then
+      while IFS= read -r installed; do rm -f "$installed"; done < "$RUNNER_TEMP/installed-profiles"
+      rm -f "$RUNNER_TEMP/installed-profiles"
+    fi
     ;;
 
   *)
