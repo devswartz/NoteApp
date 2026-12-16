@@ -33,7 +33,10 @@ internal sealed class SkiaGraphics : IGraphics
         return new SkiaBitmap(img);
     });
 
-    public IRenderTarget CreateRenderTarget(double width, double height, float dpi = 96f) => new SkiaRenderTarget(width, height, dpi);
+    public IRenderTarget CreateRenderTarget(float width, float height, float dpi = 96f) => new SkiaRenderTarget(width, height, dpi);
+
+    /// <summary>Skia on the CPU/GL surface Uno gives it has no device that can be lost.</summary>
+    public bool IsDeviceLost(int hresult) => false;
 
     public IDrawCanvas CreateCanvas() => new SkiaDrawCanvas();
 
@@ -90,13 +93,13 @@ internal sealed class SkiaBitmap : IBitmap
     public double Width => Image.Width;
     public double Height => Image.Height;
     public Rect Bounds => new(0, 0, Width, Height);
-    public Task SaveAsync(Stream stream, ImageFileFormat format, float quality = 0.9f) => SkiaRenderTarget.Encode(Image, stream, format, quality);
+    public Task<byte[]> EncodeAsync(ImageFileFormat format, float quality = 0.9f) => Task.FromResult(SkiaRenderTarget.Encode(Image, format, quality));
     public void Dispose() => Image.Dispose();
 }
 
 /// <summary>An <see cref="IDrawSurface"/> over an SKCanvas. The canvas' matrix at creation (the element's position and DPI scale) is the base;
 /// <see cref="Transform"/> is applied on top of it, as Win2D's session transform is relative to the control.</summary>
-internal sealed class SkiaDrawSurface : IDrawSurface
+internal class SkiaDrawSurface : IDrawSurface
 {
     private readonly SKCanvas _c;
     private readonly SKMatrix _base;
@@ -122,15 +125,22 @@ internal sealed class SkiaDrawSurface : IDrawSurface
             StrokeCap = s?.RoundCaps == true ? SKStrokeCap.Round : SKStrokeCap.Butt,
             StrokeJoin = s?.RoundJoin == true ? SKStrokeJoin.Round : SKStrokeJoin.Miter,
         };
-        if (s?.Dashed == true) p.PathEffect = SKPathEffect.CreateDash(new[] { 2 * width, 2 * width }, 0);   // Win2D CanvasDashStyle.Dash
+        // Win2D CanvasDashStyle: Dash = 2 on, 2 off; Dot = 0 on, 2 off (in stroke widths; a dot is its cap, so flat caps get a 1-width dot)
+        if (s?.Dash == DashStyle.Dash) p.PathEffect = SKPathEffect.CreateDash(new[] { 2 * width, 2 * width }, 0);
+        else if (s?.Dash == DashStyle.Dot)
+            p.PathEffect = s.RoundCaps ? SKPathEffect.CreateDash(new[] { 0.001f, 2 * width }, 0) : SKPathEffect.CreateDash(new[] { width, width }, 0);
         return p;
     }
 
     public void Clear(Color color) => _c.Clear(SkiaGraphics.C(color));
     public void FillRect(Rect rect, Color color) { using var p = Fill(color); _c.DrawRect(SkiaGraphics.R(rect), p); }
-    public void StrokeRect(Rect rect, Color color, float width) { using var p = Stroke(color, width); _c.DrawRect(SkiaGraphics.R(rect), p); }
+    public void FillRect(float x, float y, float w, float h, Color color) { using var p = Fill(color); _c.DrawRect(SKRect.Create(x, y, w, h), p); }
+    public void StrokeRect(Rect rect, Color color, float width, StrokeSpec? stroke = null) { using var p = Stroke(color, width, stroke); _c.DrawRect(SkiaGraphics.R(rect), p); }
+    public void StrokeRect(float x, float y, float w, float h, Color color, float width) { using var p = Stroke(color, width); _c.DrawRect(SKRect.Create(x, y, w, h), p); }
     public void FillRoundRect(Rect rect, float rx, float ry, Color color) { using var p = Fill(color); _c.DrawRoundRect(SkiaGraphics.R(rect), rx, ry, p); }
+    public void FillRoundRect(float x, float y, float w, float h, float rx, float ry, Color color) { using var p = Fill(color); _c.DrawRoundRect(SKRect.Create(x, y, w, h), rx, ry, p); }
     public void StrokeRoundRect(Rect rect, float rx, float ry, Color color, float width) { using var p = Stroke(color, width); _c.DrawRoundRect(SkiaGraphics.R(rect), rx, ry, p); }
+    public void StrokeRoundRect(float x, float y, float w, float h, float rx, float ry, Color color, float width) { using var p = Stroke(color, width); _c.DrawRoundRect(SKRect.Create(x, y, w, h), rx, ry, p); }
     public void FillCircle(float cx, float cy, float r, Color color) { using var p = Fill(color); _c.DrawCircle(cx, cy, r, p); }
     public void StrokeCircle(float cx, float cy, float r, Color color, float width) { using var p = Stroke(color, width); _c.DrawCircle(cx, cy, r, p); }
     public void FillEllipse(float cx, float cy, float rx, float ry, Color color) { using var p = Fill(color); _c.DrawOval(cx, cy, rx, ry, p); }
@@ -195,7 +205,7 @@ internal sealed class SkiaRenderTarget : IRenderTarget
     public double Width { get; }
     public double Height { get; }
 
-    public SkiaRenderTarget(double width, double height, float dpi)
+    public SkiaRenderTarget(float width, float height, float dpi)
     {
         Width = width; Height = height;
         _scale = dpi / 96f;
@@ -203,33 +213,37 @@ internal sealed class SkiaRenderTarget : IRenderTarget
             ?? throw new InvalidOperationException("Skia could not make an offscreen surface");
     }
 
-    public IDrawSurface BeginDraw(out IDisposable session)
+    public IDrawSession BeginDraw()
     {
         var c = _surface.Canvas;
         var n = c.Save();
         c.ResetMatrix();
         c.Scale(_scale);
-        session = new End(c, n);
-        return new SkiaDrawSurface(c) { GrayscaleText = true };
+        return new Session(c, n);
     }
 
-    private sealed class End(SKCanvas c, int count) : IDisposable
+    /// <summary>A drawing on the offscreen surface; disposing restores the canvas and flushes it.</summary>
+    private sealed class Session : SkiaDrawSurface, IDrawSession
     {
-        public void Dispose() { c.RestoreToCount(count); c.Flush(); }
+        private readonly SKCanvas _canvas;
+        private readonly int _count;
+        private bool _done;
+        public Session(SKCanvas c, int count) : base(c) { _canvas = c; _count = count; GrayscaleText = true; }
+        public void Dispose() { if (_done) return; _done = true; _canvas.RestoreToCount(_count); _canvas.Flush(); }
     }
 
     public IBitmap AsBitmap() => new SkiaBitmap(_surface.Snapshot());
 
-    public Task SaveAsync(Stream stream, ImageFileFormat format, float quality = 0.9f)
+    public Task<byte[]> EncodeAsync(ImageFileFormat format, float quality = 0.9f)
     {
         using var img = _surface.Snapshot();
-        return Encode(img, stream, format, quality);
+        return Task.FromResult(Encode(img, format, quality));
     }
 
-    internal static async Task Encode(SKImage img, Stream stream, ImageFileFormat format, float quality)
+    internal static byte[] Encode(SKImage img, ImageFileFormat format, float quality)
     {
         using var data = img.Encode(format == ImageFileFormat.Jpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png, (int)Math.Clamp(quality * 100, 1, 100));
-        await stream.WriteAsync(data.ToArray());
+        return data.ToArray();
     }
 
     public void Dispose() => _surface.Dispose();

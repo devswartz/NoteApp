@@ -25,7 +25,6 @@
     <NvWindowsOnly Include="$(NvWinDir)Controls\GrabCursors.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\MediaCache.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\PrintRender.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Data\PushRegistration.cs" />
     <NvWindowsOnly Include="$(NvWinDir)MainWindow.xaml.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\InkGeometry.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\InkLayer.cs" />
@@ -50,7 +49,6 @@
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.Tables.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\BoxTextView.TaskModel.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\MediaPicker.cs" />
-    <NvPendingSeams Include="$(NvWinDir)Controls\ReminderToasts.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\SpellChecker.cs" />
     <NvPendingSeams Include="$(NvWinDir)Controls\TaskFlash.cs" />
     <NvPendingSeams Include="$(NvWinDir)Data\AppSession.CoreSignIn.cs" />

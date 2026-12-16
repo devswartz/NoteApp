@@ -37,14 +37,14 @@ Workflow: `.github/workflows/linux.yml` (GitHub-hosted ubuntu runners). Nothing 
 
 | Run | Commit | Result |
 |---|---|---|
-| (filled in below as runs finish) | | |
+| 49807909063 | 871a3a7b | cancelled (superseded) |
+| 49808357546 | 58b4f0a6 | core ✓, tests ✓; app build ✗ (6 errors: PushRegistration/ReminderToasts definitions still excluded) |
 
 Artifacts per run: `linux-core` (the .so + bindings), `linux-test-results` (trx), `linux-app-screenshots` (`1-sidebar-and-list.png`,
 `2-page-open.png`, `3-after-typing.png`; `1-placeholder.png` while the shell is pending), `linux-app-logs` (build log + binlog, events, probe dumps,
 results.md, source counts).
 
-Tests on Linux: Notivelo.Core.Tests; Notivelo.Windows.Tests minus 4 Windows-only tests (SignInImportTests ×3 use advapi32 `CredWrite`;
-`Left8RulesTests.The_export_is_saved_under_a_safe_zip_name` uses Windows' invalid file-name characters).
+Tests on Linux: Notivelo.Core.Tests; Notivelo.Windows.Tests (tests needing Windows itself are `[WindowsFact]`, skipped on Linux).
 
 ## Counts
 
@@ -54,15 +54,8 @@ Linked and compiled on Linux: 105. Linux-specific `.cs` files: 13.
 ## Open gaps
 
 - The shell, sign-in, page list and page views don't compile on Linux until BoxTextView/PageView/Ink/Print use the seams (seams worker).
-- Windows-side wishes (for the seams worker / manager): `AppSettings.Folder` is `LocalApplicationData/Notivelo` = `~/.local/share/Notivelo`
-  on Linux (capital N; Linux convention and this head use `notivelo`); the 4 Windows-only tests could be marked platform-specific.
+- Windows-side wish (for the seams worker / manager): `AppSettings.Folder` is `LocalApplicationData/Notivelo` = `~/.local/share/Notivelo`
+  on Linux (capital N; Linux convention and this head use `notivelo`).
 - No tray (StatusNotifierItem), no global hotkey (GlobalShortcuts portal), no share target, single instance, notification actions, print/PDF
   (WebView2) yet; quick capture window is a no-op.
 - RichTextKit: bidi selection rects, DrawBounds = LayoutBounds, `GrayscaleText` ignored.
-
-## Worker state (resume notes)
-
-- Run 49807909063 (871a3a7b) in progress at pause; poll `gh run view 49807909063 --json jobs` (≤ every 5 min).
-- Next: merge origin/rewrite/linux-uno-seams 0e843336 (WIP) and adapt SkiaGraphics.cs: StrokeSpec Dash enum (Solid/Dash/Dot), IBitmap.EncodeAsync → bytes,
-  IRenderTarget.BeginDraw() → IDrawSession (disposable IDrawSurface) + EncodeAsync, IGraphics.IsDeviceLost, CreateRenderTarget(float…),
-  IDrawSurface float rect overloads, StrokeRect(…, StrokeSpec?).
