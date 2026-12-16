@@ -2,8 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.99
 ### Added
+- Suite apps: a workspace picker inside each app. The host now passes `workspaces` (id, coreOrgId, name, kind, current; same order as the workspace switcher) and `onSelectWorkspace(id)` to every module (MODULE_PROPS_VERSION 2, src/modules/workspaces.ts). Switching keeps the app open when the other workspace has it and a core org, otherwise opens that workspace's home with a note. Notivelo's own workspace switcher does the same while an app is open, and apps' nav entries are hidden for a workspace without a core org. Modules that ignore the new props work as before.
+- Sidebar app icons are now always in the order Notes, Tasks, Docs, Sheets, Slides, Files (apps that are switched off are skipped), whatever order the server lists them in.
 - AI connector: `list_tasks` takes `completed_after` and `completed_before` (ISO date or date-time, filtering on completed_at). With either, status defaults to done and tasks come newest completion first, so an AI can build a weekly status report without paging through every done task. Without them nothing changes.
 - AI connector: `create_page`, `create_task` and `create_tasks` return `url`, the absolute web link (`/w/<workspace>/p/<page>`, or `…/p/<page>?task=<id>` and `…/tasks/today?task=<id>` for tasks) under PUBLIC_URL. Left out when no public origin is configured.
 - Links from the Suite apps: `/open/<app>/<core org id>#<item route>` (app = files, docs, sheets or slides) opens the item in your workspace linked to that organisation. Signed out, you sign in first and come back to the same link. A workspace you aren't in shows "You don't have access to this workspace"; an app that isn't switched on shows "not available".

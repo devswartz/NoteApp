@@ -4,6 +4,16 @@
 import { all, run, value } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
 
+/** Core subs (users.external_sub) kept out of user counts: METRICS_EXCLUDE_SUBS, comma-separated (demo/marketing accounts). */
+export const excludedSubs = (): string[] => (process.env.METRICS_EXCLUDE_SUBS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+/** SQL for "not an excluded account" on `users` (empty list = always true). */
+export function notExcluded(col = 'external_sub'): { sql: string; params: string[] } {
+  const subs = excludedSubs();
+  if (!subs.length) return { sql: '1=1', params: [] };
+  return { sql: `(${col} IS NULL OR ${col} NOT IN (${subs.map(() => '?').join(',')}))`, params: subs };
+}
+
 const count = async (exec: Db, text: string, params: unknown[] = []) => Number((await value<number>(exec, text, params)) ?? 0);
 
 /** Record that someone (by hash) was active on `day` (YYYY-MM-DD). Idempotent. */
@@ -14,10 +24,11 @@ export const pruneDays = (exec: Db, beforeDay: string) => run(exec, 'DELETE FROM
 
 /** Sign-ups per UTC day since `sinceDay` (only days with any). */
 export async function signupsByDay(exec: Db, sinceDay: string): Promise<Map<string, number>> {
+  const ex = notExcluded();
   const rows = await all<{ day: string; n: number }>(
     exec,
-    "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users WHERE created_at >= ? AND id <> 'deleted-user' GROUP BY substr(created_at, 1, 10)",
-    [sinceDay],
+    `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM users WHERE created_at >= ? AND id <> 'deleted-user' AND ${ex.sql} GROUP BY substr(created_at, 1, 10)`,
+    [sinceDay, ...ex.params],
   );
   return new Map(rows.map((r) => [r.day, Number(r.n)]));
 }
@@ -65,7 +76,7 @@ export async function contentTotals(exec: Db, nowMs: number): Promise<ContentTot
          OR (o.workspace_id IS NULL AND (SELECT COUNT(*) FROM workspace_members m WHERE m.workspace_id = w.id) = 1)`,
   );
   return {
-    users: await count(exec, "SELECT COUNT(*) AS n FROM users WHERE id <> 'deleted-user'"),
+    users: await count(exec, `SELECT COUNT(*) AS n FROM users WHERE id <> 'deleted-user' AND ${notExcluded().sql}`, notExcluded().params),
     workspaces: { total: totalWs, team: totalWs - personal, personal },
     notebooks: await count(exec, 'SELECT COUNT(*) AS n FROM notebooks WHERE deleted_at IS NULL'),
     sections: await count(exec, 'SELECT COUNT(*) AS n FROM sections WHERE deleted_at IS NULL'),

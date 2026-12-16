@@ -1,9 +1,10 @@
-// The suite modules in the main navigation (Files, Docs, Sheets, Slides): entries in the left rail directly under
+// The suite modules in the main navigation (Docs, Sheets, Slides, Files): entries in the left rail directly under
 // Notes and Tasks (shell/Rail.tsx), and tabs beside Notes and Tasks in the phone tab bar (shell/MobileChrome.tsx).
 // They look and behave like the views' own entries. Only modules the server lists in /api/health show (registry.ts).
 import { useLocation } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useEnabledModules } from './useModules.ts';
+import { useStore } from '../store.ts';
 
 export interface ModuleLink {
   id: string;
@@ -22,6 +23,9 @@ export const moduleActive = (pathname: string, to: string) => pathname === to ||
 export function useModuleLinks(wsId: string): ModuleLink[] {
   const modules = useEnabledModules();
   const { pathname } = useLocation();
+  // A workspace without a core org has no module data: no tabs for it.
+  const hasOrg = useStore((s) => !!s.workspaces.find((w) => w.id === wsId)?.orgId);
+  if (!hasOrg) return [];
   return modules.map(({ id, title, navIcon }) => {
     const to = `/w/${wsId}/${id}`;
     return { id, title, Icon: navIcon, to, active: moduleActive(pathname, to) };
