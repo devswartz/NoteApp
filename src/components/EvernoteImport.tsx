@@ -93,6 +93,11 @@ export async function startEvernoteImport(wsId: string, files: File[]): Promise<
   }
 }
 
+/** Stop job `id`: what is imported so far stays. */
+export function cancelEvernoteImport(id: string): void {
+  post<Job>(`/import/evernote/jobs/${id}/cancel`).then(set).catch(errorToast);
+}
+
 /** The running or last import (null when none, or after "Import more"). */
 export function useEvernoteJob(): Job | null {
   return useSyncExternalStore(subscribe, () => current);
@@ -140,7 +145,7 @@ export function EvernoteImport({ wsId }: { wsId: string }) {
               {t('import.evernote.counts', counts)}
             </p>
             <div>
-              <Button onClick={() => post<Job>(`/import/evernote/jobs/${job.id}/cancel`).then(set).catch(errorToast)}>{t('import.evernote.cancel')}</Button>
+              <Button onClick={() => cancelEvernoteImport(job.id)}>{t('import.evernote.cancel')}</Button>
             </div>
           </>
         )}
