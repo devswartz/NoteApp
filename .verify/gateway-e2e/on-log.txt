@@ -1,0 +1,5 @@
+2026-12-16T04:42:22.648Z on docs_list_workspaces 200 isError=false 329ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"
+2026-12-16T04:42:23.025Z on sheets_list_workspaces 200 isError=false 377ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value"
+2026-12-16T04:42:23.309Z on slides_list_workspaces 200 isError=false 284ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value"
+2026-12-16T04:42:23.504Z on files_list_workspaces 200 isError=false 195ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":
+2026-12-16T04:42:25.609Z on status {"enabled":true,"connected":true,"apps":{"docs":"write","sheets":"write","slides":"write","files":"write"},"connect

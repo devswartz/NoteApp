@@ -3,7 +3,7 @@
 //   USER_ID=<notivelo user id> node --import tsx /tmp/upb-rt-replay.ts
 // It never prints a token. It:
 //   1. reads the user's grant row and unseals the current refresh token (RT_old), kept in memory only;
-//   2. waits (up to 10 min) until the gateway rotates it (the tester triggers a refresh by calling a tool);
+//   2. waits (up to 30 min) until the gateway rotates it (the tester triggers a refresh by calling a tool);
 //   3. sends RT_old to the core token endpoint once more (a replay), with the gateway's client assertion;
 //   4. prints only the HTTP status and the OAuth error code.
 // Expected: 400 invalid_grant, and the core revokes the whole grant (the tester then sees "expired or was revoked").
@@ -25,12 +25,12 @@ const rtOld = openSecret('mcp-gateway-refresh', first.refresh_enc);
 if (!rtOld) throw new Error('cannot unseal (different secret?)');
 console.log(new Date().toISOString(), 'grant found; waiting for the gateway to rotate it - trigger a refresh now');
 
-const deadline = Date.now() + 10 * 60_000;
+const deadline = Date.now() + 30 * 60_000;
 for (;;) {
   const r = await row();
   if (!r) throw new Error('grant disappeared before the replay');
   if (r.refresh_enc !== first.refresh_enc) break;
-  if (Date.now() > deadline) throw new Error('no rotation within 10 min');
+  if (Date.now() > deadline) throw new Error('no rotation within 30 min');
   await new Promise((res) => setTimeout(res, 1000));
 }
 console.log(new Date().toISOString(), 'rotated; replaying the old refresh token once');
