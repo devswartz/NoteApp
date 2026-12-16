@@ -1141,7 +1141,11 @@ impl PageTasks {
 /// Give task `to` the settings of task `from` (see `settings_to_copy`). Needs `from` stored on
 /// this device; offline the change is queued like any other edit.
 fn copy_settings(core: &Core, from: &str, to: &str) -> Result<(), CoreError> {
-    let Some(src) = core.store.as_ref().and_then(|s| s.task(from).ok().flatten()) else {
+    let Some(src) = core
+        .store
+        .as_ref()
+        .and_then(|s| s.task(from).ok().flatten())
+    else {
         return Ok(());
     };
     // Someone who left the workspace is not copied. Unknown offline: copy, the server decides.
