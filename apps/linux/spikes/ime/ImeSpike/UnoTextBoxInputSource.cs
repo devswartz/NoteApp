@@ -54,6 +54,10 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
     private bool _composing;
     private bool _clearing;
     private bool _ctrl, _shift, _alt;
+    // Uno's TextBox still runs its own Ctrl+V (and Ctrl+Z undo) when OnKeyDown is handled and Paste.Handled is set,
+    // so text that lands in the sink while an editor-handled Ctrl chord is down, or right after a Paste event, is dropped.
+    private VirtualKey _chordKey = VirtualKey.None;
+    private bool _dropNextPaste;
 
     public UnoTextBoxInputSource(SinkTextBox sink)
     {
@@ -81,7 +85,7 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
         _sink.TextCompositionEnded += (_, a) => OnCompEnded(a.StartIndex, a.Length);
         _sink.GotFocus += (_, _) => { EventLog.Write("FOCUS", "sink got focus"); _client?.OnFocusChanged(true); };
         _sink.LostFocus += (_, _) => { EventLog.Write("FOCUS", "sink lost focus"); _client?.OnFocusChanged(false); };
-        _sink.Paste += (_, e) => { EventLog.Write("SINK_PASTE", "suppressed (editor pastes itself)"); e.Handled = true; };
+        _sink.Paste += (_, e) => { EventLog.Write("SINK_PASTE", "sink paste will be dropped (editor pastes itself)"); e.Handled = true; _dropNextPaste = true; };
     }
 
     public bool IsComposing => _composing;
@@ -122,7 +126,11 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
             case VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift: _shift = down; break;
             case VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu: _alt = down; break;
         }
-        if (!down) EventLog.Write("KEYUP", key.ToString());
+        if (!down)
+        {
+            if (key == _chordKey) _chordKey = VirtualKey.None;
+            EventLog.Write("KEYUP", key.ToString());
+        }
     }
 
     private VirtualKeyModifiers Modifiers()
@@ -143,7 +151,9 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
     private bool OnKeyDown(VirtualKey key)
     {
         var mods = Modifiers();
+        if (!mods.HasFlag(VirtualKeyModifiers.Control)) _dropNextPaste = false;  // a paste that never produced text
         var handled = !_composing && _client?.OnKey(key, mods) == true;
+        if (handled && mods.HasFlag(VirtualKeyModifiers.Control)) _chordKey = key;
         EventLog.Write("KEYDOWN", $"key={key} mods={mods} composing={_composing} handledByEditor={handled}");
         return handled;
     }
@@ -163,6 +173,13 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
         var t = _sink.Text;
         EventLog.Write("SINK_TEXT", $"{EventLog.Q(t)} composing={_composing}");
         if (_composing || t.Length == 0) return;
+        if (_chordKey != VirtualKey.None || _dropNextPaste)
+        {
+            EventLog.Write("SINK_DROPPED", $"{EventLog.Q(t)} chord={_chordKey} paste={_dropNextPaste}");
+            _dropNextPaste = false;
+            Clear();
+            return;
+        }
         Clear();
         _client?.OnTextCommitted(t);
     }

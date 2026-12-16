@@ -54,6 +54,8 @@ def cmd_check(log, res, name, expected, mode="eq"):
         ok = text is not None and re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", text) is not None
     elif mode == "marked":  # a preedit is being shown
         ok = bool(st.get("marked"))
+    elif mode == "unmarked":  # no preedit left
+        ok = not st.get("marked") and not st.get("composing")
     elif mode == "sel":  # expected = "anchor,head"
         a, h = expected.split(",")
         ok = st.get("anchor") == int(a) and st.get("head") == int(h)

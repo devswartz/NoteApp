@@ -28,8 +28,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            xvfb xdotool imagemagick x11-utils xclip dbus-x11 dconf-service at-spi2-core \
-            ibus ibus-gtk3 ibus-anthy ibus-libpinyin \
+            xvfb xdotool imagemagick x11-utils xclip dbus-x11 dconf-service at-spi2-core dconf-gsettings-backend \
+            ibus ibus-gtk3 ibus-anthy ibus-mozc ibus-libpinyin \
             fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 \
             fonts-noto-cjk fonts-dejavu-core \
             libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 libfontconfig1 \

@@ -80,12 +80,13 @@ if start_app a; then
   k End; k ctrl+v; sleep 1;   check "End + Ctrl+V" "Hello world café naïveHello" eq core
   k BackSpace BackSpace;      check "BackSpace x2" "Hello world café naïveHel" eq core
   k Left Left Left Delete;    check "Left x3 + Delete" "Hello world café naïveel" eq core
-  k ctrl+Left;                check "Ctrl+Left word jump" "0,0" sel
+  k ctrl+Left;                check "Ctrl+Left word jump (to the start of naïveel)" "17,17" sel core
   k ctrl+a; t "Z";            check "Ctrl+A then type replaces all" "Z" eq core
   k shift+Left; t "ab";       check "Shift+Left then type replaces selection" "ab" eq core
   click other 0.5; t "q";     check "after clicking the button, typing does not reach the view" "ab" eq core
   check "focus moved away" false focused core
   click view 0.98; t "c";     check "click back at end, type" "abc" eq core
+  k ctrl+z;                   check "Ctrl+Z goes to the editor; the sink's own undo inserts nothing" "abc" eq core
   k ctrl+a ctrl+x;            check "Ctrl+A Ctrl+X" "" eq core
   echo "$(date +%s%3N) DRIVER pasting from an external X client" >> "$LOG"
   printf 'from-xclip' | timeout 5 xclip -selection clipboard -i 2>/dev/null &
@@ -120,8 +121,8 @@ if start_app b; then
   grepc "$OUT/console-b.log" "Uno picked an IBus input method" "(?i)ibus" core
   ibus engine xkb:us::eng; sleep 1; note "ibus engine" "$(ibus engine 2>&1)"
   t "plain";                  check "typing through IBus" "plain" eq core
-  k BackSpace Left;           check "BackSpace + Left through IBus" "4,4" sel core
-  k shift+Home;               check "Shift+Home through IBus" "4,0" sel core
+  k BackSpace Left;           check "BackSpace + Left through IBus" "3,3" sel core
+  k shift+Home;               check "Shift+Home through IBus" "3,0" sel core
   k End; k dead_acute e;      check "dead_acute + e through IBus (simple engine compose)" "plaié" eq core
   k ctrl+a ctrl+c; clip=$(timeout 5 xclip -o -selection clipboard 2>/dev/null)
   note "Ctrl+A Ctrl+C under IBus, clipboard" "\`$clip\`"
@@ -129,32 +130,50 @@ if start_app b; then
   stop_app
 fi
 
-section "C. IBus anthy (Japanese): preedit, conversion, candidate window, commit"
-if start_app c; then
+japanese() { # phase engine label core?
+  local phase=$1 engine=$2 label=$3 core=${4:-}
+  section "$phase. IBus $label (Japanese): preedit, conversion, candidate window, commit"
+  start_app "$phase" || return
   t "abc "
-  ibus engine anthy; sleep 1; note "ibus engine" "$(ibus engine 2>&1)"
+  ibus engine "$engine"; sleep 1.5; note "ibus engine" "$(ibus engine 2>&1)"
+  # Make sure the engine is in hiragana mode: some engines start in Latin/direct input.
+  t "a"
+  if ! grep -q ' COMP_START ' "$LOG"; then
+    k BackSpace
+    for toggle in ctrl+j Hiragana_Katakana Zenkaku_Hankaku ctrl+space; do
+      k "$toggle"; t "a"
+      if grep -q ' COMP_START ' "$LOG"; then note "$label hiragana mode switched on with" "$toggle"; break; fi
+      k BackSpace
+    done
+  fi
+  grep -q ' COMP_START ' "$LOG" && k Escape
   t "nihongo"
-  check "preedit shown while composing" "" marked core
-  grepc "$LOG" "composition events reach the sink" "COMP_(START|UPDATE)" core
-  shot c1-preedit
-  k space; sleep 1;           check "converted preedit still shown" "" marked
-  shot c2-converted
+  check "$label preedit shown while composing" "" marked $core
+  grepc "$LOG" "$label composition events reach the sink" " COMP_(START|UPDATE) " $core
+  shot "$phase"1-preedit
+  k space; sleep 1;           check "$label converted preedit still shown" "" marked
+  shot "$phase"2-converted
   k space; sleep 1.5
-  shot c3-candidates
-  candidate c3 "anthy candidate window at the caret" core
-  k Return; sleep 1;          check "Enter commits Japanese text" "" cjk core
-  check "commit lands after the existing text" "abc " contains core
-  shot c4-committed
-  t "ka"; k Escape; sleep 1;  check "Escape cancels the composition (nothing committed)" "" marked
-  note "state after Escape" "$(grep ' STATE ' "$LOG" | tail -n1 | cut -d' ' -f3-)"
+  shot "$phase"3-candidates
+  candidate "$phase"3 "$label candidate window at the caret" $core
+  k Return; sleep 1;          check "$label Enter commits Japanese text" "" cjk $core
+  check "$label commit lands after the existing text" "abc " contains $core
+  shot "$phase"4-committed
+  t "ka"; k Escape; sleep 1;  check "$label Escape cancels the composition (no preedit left)" "" unmarked
+  note "$label state after Escape (ka should not be committed)" "$(grep ' STATE ' "$LOG" | tail -n1 | cut -d' ' -f3-)"
   # The stock TextBox under the same IME, for comparison.
-  click reference 0.1; t "nihongo"; sleep 1; shot c5-reference-preedit
-  k space; k space; sleep 1.5; candidate c5 "anthy candidate window on the stock TextBox (comparison)"; shot c6-reference-candidates
+  click reference 0.1; t "nihongo"; sleep 1; shot "$phase"5-reference-preedit
+  k space; k space; sleep 1.5; candidate "$phase"5 "$label candidate window on the stock TextBox (comparison)"; shot "$phase"6-reference-candidates
   k Return
-  grepc "$LOG" "stock TextBox received the commit" "REF_TEXT .*[぀-ヿ一-鿿]"
+  grepc "$LOG" "$label stock TextBox received the commit" "REF_TEXT .*[぀-ヿ一-鿿]"
   ibus engine xkb:us::eng
   stop_app
-fi
+}
+
+gsettings set org.freedesktop.ibus.engine.anthy.common input-mode 0 2>/dev/null || true
+gsettings list-recursively org.freedesktop.ibus.engine.anthy.common > "$OUT/anthy-gsettings.txt" 2>&1 || true
+japanese c anthy anthy core
+japanese m mozc-jp mozc
 
 section "D. IBus libpinyin (Chinese)"
 if start_app d; then
@@ -209,6 +228,11 @@ if start_app e; then
   candidate e1 "fcitx5 candidate window at the caret"
   k space; sleep 1;           check "fcitx5 Space commits" "" cjk
   shot e2-committed
+  t "zhongwen"; sleep 1;      check "fcitx5 second composition: preedit in our view" "" marked
+  shot e3-second-preedit
+  k 1; sleep 1;               check "fcitx5 second composition: no Latin leak, digit picks" "你好中文" contains
+  timeouts=$(grep -c "timed out" "$OUT/console-e.log")
+  note "Uno D-Bus IME key timeouts (100 ms) during the Fcitx5 phase" "$timeouts"
   stop_app
 fi
 fcitx5-remote -e 2>/dev/null || pkill fcitx5 2>/dev/null || true
