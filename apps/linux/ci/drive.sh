@@ -2,7 +2,8 @@
 # Drives the Linux app under Xvfb with xdotool (the IME spike's approach, apps/linux/spikes/ime/ci) and takes a screenshot at each step.
 # Usage: drive.sh <app dir containing Notivelo.dll> <output dir>     (DISPLAY set, inside dbus-run-session)
 # Steps: 1 start in the offline sample (NOTIVELO_SOURCE=offline: sample notebooks + a page of editable boxes, no server; the Windows UI tests' mode)
-#        and shoot the sidebar + page list; 2 open a page and shoot it; 3 click into the first text box, type, shoot.
+#        and shoot the sidebar + page list; 2 the start page ("UI test") with its editable boxes; 3 click into a box, type, shoot;
+#        4 open another page from the list and shoot it.
 # Every check is a row in results.md; a FAIL row of a required step fails the job.
 set -u
 APPDIR=$(cd "$1" && pwd)
@@ -60,18 +61,22 @@ if waitprobe type '^SidebarView$' 30; then row PASS "sidebar shown" "$(P find "$
 if waitprobe id '^page-row-' 10; then row PASS "page list shown" "$(grep -c '"id": *"page-row-' "$PROBE") page rows"; else row FAIL "page list shown" "no page-row-* element"; fi
 shot 1-sidebar-and-list
 
-# 2: open a page (the offline sample's page of editable boxes: page-row-canvas), else the first row
-if clickon id '^page-row-canvas$' || clickon id '^page-row-'; then row PASS "page row clicked" ""; else row FAIL "page row clicked" "no page row to click"; fi
+# 2: the offline sample opens on its "UI test" page: two editable boxes (box-box-a empty, box-box-b "Second box"), as in the Windows UI tests
 if waitprobe id '^box-box-' 15; then row PASS "page open with text boxes" "$(grep -o '"id": *"box-box-[^"]*"' "$PROBE" | head -3 | tr '\n' ' ')"; else row FAIL "page open with text boxes" "no box-box-* element"; fi
 shot 2-page-open
 
-# 3: click at the end of the first box's text and type
-if clickon id '^box-box-' 40 0; then row PASS "first box clicked" ""; else row FAIL "first box clicked" "no box"; fi
+# 3: click at the end of the second box's text and type
+if clickon id '^box-box-b$' 40 0 || clickon id '^box-box-' 40 0; then row PASS "box clicked" ""; else row FAIL "box clicked" "no box"; fi
 xdotool key --clearmodifiers End; sleep 0.3
 xdotool type --delay 120 " typed on Linux"; sleep 1.5
 P dump "$PROBE" > "$OUT/after-typing-probe.txt"
-if grep -q 'typed on Linux' "$PROBE" "$LOG" 2>/dev/null; then row PASS "typed text reached the page" "found in the box readout"; else row FAIL "typed text reached the page" "not in the probe/log (see 3-after-typing.png)"; fi
+if waitprobe text 'typed on Linux' 5; then row PASS "typed text reached the page" "$(P find "$PROBE" text 'typed on Linux')"; else row FAIL "typed text reached the page" "not in the box readout (see 3-after-typing.png)"; fi
 shot 3-after-typing
+
+# 4: open another page from the list (Canvas: the sample's read-only canvas page)
+if clickon id '^page-row-canvas$' || clickon id '^page-row-'; then row PASS "page row clicked" ""; else row FAIL "page row clicked" "no page row to click"; fi
+if waitprobe text '^Canvas$' 10 && P has "$PROBE" id '^page-title$'; then row PASS "other page open" "title Canvas"; else row FAIL "other page open" "no Canvas title"; fi
+shot 4-other-page
 
 kill "$APP_PID" 2>/dev/null; sleep 1; kill -9 "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null
 echo "$FAILS" > "$OUT/fails"
