@@ -13,6 +13,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Import from Evernote: pick one or more .enex files (Notes ribbon → Import → Evernote, or Settings → General). Each file becomes a private notebook named after the file; notes become pages with their titles and dates, checkboxes become tasks, pictures and attachments become files, tags a "Tags:" line, and encrypted text a placeholder. Files are uploaded in chunks and read as a stream; DTDs and entity declarations are refused, notes that can't be imported are skipped and listed.
 ### Changed
 - Suite modules: Docs 0.1.5, Sheets 0.1.3 and Files 0.1.5 (theme fixes: Docs hybrid is a light page with dark chrome, Sheets menus and dialogs are opaque and themed, Files nav items are styled).
+- Suite modules: Docs 0.1.7 and Slides 0.1.3: portaled menus, dialogs and tooltips keep the module CSS (Docs Share dialog and context menus were unstyled and transparent).
 - Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
 - Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
 
