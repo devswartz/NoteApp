@@ -245,6 +245,7 @@ public static class L10n
     public static string QuickAddThisWeekend => Get("quickAdd_thisWeekend", "This weekend");
     public static string QuickAddWhoSeesIt => Get("quickAdd_whoSeesIt", "Who sees it");
     public static string QuickAddWorkspace => Get("quickAdd_workspace", "Workspace");
+    public static string QuickCaptureWindowTitle => Get("quickCapture_windowTitle", "Quick Capture");
     public static string RailAccount => Get("rail_account", "Account and settings");
     public static string RailHideSidebar => Get("rail_hideSidebar", "Hide sidebar");
     public static string RailNotifications => Get("rail_notifications", "Notifications");
@@ -337,10 +338,12 @@ public static class L10n
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
     public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
     public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
+    public static string TaskDetailAddTag => Get("taskDetail_addTag", "Add tag");
     public static string TaskDetailBreakFree => Get("taskDetail_breakFree", "Break free from page");
     public static string TaskDetailBreakFreeHint => Get("taskDetail_breakFreeHint", "Its line leaves the page; the notes stay with the task");
     public static string TaskDetailDelete => Get("taskDetail_delete", "Delete task");
     public static string TaskDetailMoveToPage => Get("taskDetail_moveToPage", "Move to page…");
+    public static string TaskDetailNoTags => Get("taskDetail_noTags", "No tags");
     public static string TaskDetailPlaceOnPage => Get("taskDetail_placeOnPage", "Place on page…");
     public static string TaskDetailPromote => Get("taskDetail_promote", "Promote to a task");
     public static string TaskDetailSetTime => Get("taskDetail_setTime", "Set time");

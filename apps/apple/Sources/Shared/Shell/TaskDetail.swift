@@ -424,14 +424,14 @@ struct TaskSheet: View {
                         Button { open(.tags) } label: {
                             HStack(spacing: 4) {
                                 Icon("plus", 12, p.textMuted.color)
-                                Text("Add tag").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+                                Text(L10n.taskDetailAddTag).font(.web(12, 500)).foregroundStyle(p.textMuted.color)
                             }
                             .padding(.horizontal, 7).frame(height: 22)
                             .background(p.textMuted.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Add tag")
+                        .buttonStyle(.plain).accessibilityLabel(L10n.taskDetailAddTag)
                     } else if ownTags.isEmpty {
-                        Text("No tags").foregroundStyle(p.textMuted.color)
+                        Text(L10n.taskDetailNoTags).foregroundStyle(p.textMuted.color)
                     }
                 }
             }

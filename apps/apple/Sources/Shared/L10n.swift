@@ -293,6 +293,7 @@ enum L10n {
     static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
     static var quickAddWhoSeesIt: String { NSLocalizedString("quickAdd.whoSeesIt", value: "Who sees it", comment: "") }
     static var quickAddWorkspace: String { NSLocalizedString("quickAdd.workspace", value: "Workspace", comment: "") }
+    static var quickCaptureWindowTitle: String { NSLocalizedString("quickCapture.windowTitle", value: "Quick Capture", comment: "") }
     static var railAccount: String { NSLocalizedString("rail.account", value: "Account and settings", comment: "") }
     static var railHideSidebar: String { NSLocalizedString("rail.hideSidebar", value: "Hide sidebar", comment: "") }
     static var railNotifications: String { NSLocalizedString("rail.notifications", value: "Notifications", comment: "") }
@@ -387,10 +388,12 @@ enum L10n {
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
+    static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }
     static var taskDetailBreakFree: String { NSLocalizedString("taskDetail.breakFree", value: "Break free from page", comment: "") }
     static var taskDetailBreakFreeHint: String { NSLocalizedString("taskDetail.breakFreeHint", value: "Its line leaves the page; the notes stay with the task", comment: "") }
     static var taskDetailDelete: String { NSLocalizedString("taskDetail.delete", value: "Delete task", comment: "") }
     static var taskDetailMoveToPage: String { NSLocalizedString("taskDetail.moveToPage", value: "Move to page…", comment: "") }
+    static var taskDetailNoTags: String { NSLocalizedString("taskDetail.noTags", value: "No tags", comment: "") }
     static var taskDetailPlaceOnPage: String { NSLocalizedString("taskDetail.placeOnPage", value: "Place on page…", comment: "") }
     static var taskDetailPromote: String { NSLocalizedString("taskDetail.promote", value: "Promote to a task", comment: "") }
     static var taskDetailSetTime: String { NSLocalizedString("taskDetail.setTime", value: "Set time", comment: "") }

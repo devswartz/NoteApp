@@ -225,6 +225,7 @@
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
   <data name="quickAdd_whoSeesIt" xml:space="preserve"><value>Who sees it</value></data>
   <data name="quickAdd_workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="quickCapture_windowTitle" xml:space="preserve"><value>Quick Capture</value></data>
   <data name="rail_account" xml:space="preserve"><value>Account and settings</value></data>
   <data name="rail_hideSidebar" xml:space="preserve"><value>Hide sidebar</value></data>
   <data name="rail_notifications" xml:space="preserve"><value>Notifications</value></data>
@@ -317,10 +318,12 @@
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
+  <data name="taskDetail_addTag" xml:space="preserve"><value>Add tag</value></data>
   <data name="taskDetail_breakFree" xml:space="preserve"><value>Break free from page</value></data>
   <data name="taskDetail_breakFreeHint" xml:space="preserve"><value>Its line leaves the page; the notes stay with the task</value></data>
   <data name="taskDetail_delete" xml:space="preserve"><value>Delete task</value></data>
   <data name="taskDetail_moveToPage" xml:space="preserve"><value>Move to page…</value></data>
+  <data name="taskDetail_noTags" xml:space="preserve"><value>No tags</value></data>
   <data name="taskDetail_placeOnPage" xml:space="preserve"><value>Place on page…</value></data>
   <data name="taskDetail_promote" xml:space="preserve"><value>Promote to a task</value></data>
   <data name="taskDetail_setTime" xml:space="preserve"><value>Set time</value></data>
