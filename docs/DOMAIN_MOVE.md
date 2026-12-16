@@ -26,7 +26,7 @@ after steps 1–3 are done**, because new app builds talk only to the new host.
 
 ## 4. Email
 - [ ] Verify `notiveloapp.com` in SES (or the SMTP provider): DKIM CNAMEs in Cloudflare DNS.
-- [ ] SPF (`v=spf1 include:amazonses.com ~all`, merged with any existing record) and, if using a custom MAIL FROM domain, its MX/SPF.
+- [ ] SPF is already live (checked 2026-12-15): `v=spf1 include:_spf.purelymail.com include:amazonses.com ~all`. Keep both includes when editing it. If using a custom MAIL FROM domain, check its MX/SPF.
 - [ ] DMARC (`_dmarc.notiveloapp.com`, start with `p=none; rua=…`, tighten later).
 - [ ] Create the `support@notiveloapp.com` mailbox (or forward) and check someone reads it. `no-reply@` needs no inbox.
 - [ ] Send a password reset on staging and prod; check it arrives and passes DKIM/SPF.
