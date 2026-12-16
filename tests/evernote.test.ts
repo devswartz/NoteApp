@@ -238,6 +238,8 @@ test('one Evernote import at a time; cancel keeps what arrived and frees the slo
   assert.ok(job.warnings.some((w: string) => /“b\.enex” didn't finish uploading/.test(w)), JSON.stringify(job.warnings));
   assert.equal((await upload(me, s.data.id, 1, 0, 'x'.repeat(100), true)).status, 409);
   assert.ok((await notebookNames(me)).includes('a'), 'a finished file stays as it is');
+  // The job shows "cancelled" before its cleanup ends and frees the slot: wait for its queued work (finish) first.
+  await ev.settledEvernote(s.data.id);
   (await import('../server/ratelimit.ts')).resetRateLimits(); // the per-user budget; the server-wide slot was freed by the job
   assert.equal((await start(other, [{ name: 'c.enex', size: 10 }])).status, 202);
 });
