@@ -368,3 +368,52 @@ test('origin + csrf units: exact origin match and the __Host- cookie', async () 
   assert.equal(csrf.csrfValid(secureReq(`nv_csrf=${t}`, t), 'session-a', true), false, 'without the __Host- prefix a secure site ignores it');
   assert.equal(csrf.csrfValid(secureReq(`__Host-nv_csrf=${t}`), 'session-a', true), false);
 });
+
+// ───────────── org members for the suite BFFs (docs/combined-app/org-members.md) ─────────────
+
+async function orgMembers(body: unknown, token: string | null = serviceToken()) {
+  const res = await fetch(`${app.origin}/api/internal/org/members`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, data: text ? JSON.parse(text) : null };
+}
+
+test('org members: a member gets the list (sub, name, email, role); an outsider and bad input get 404', async () => {
+  const owner = await app.signUp('Olga');
+  const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
+  const org = `org-${crypto.randomUUID()}`;
+  await mapOrgToWorkspace(org, owner.wsId, 'Grace Church');
+  const acct = core.addAccount({ email: `om-${crypto.randomUUID().slice(0, 8)}@church.example`, memberships: [{ org, org_name: 'Grace Church', org_role: 'admin', membership_version: 1 }] });
+  await webLogin(acct.email);
+  const outsider = newAccount('out');
+  await webLogin(outsider.email);
+
+  const ok = await orgMembers({ org_id: org, sub: acct.sub });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.org_id, org);
+  const me = ok.data.members.find((m: { sub: string | null }) => m.sub === acct.sub);
+  assert.ok(me, 'the asking member is in the list');
+  assert.equal(me.email, acct.email);
+  assert.equal(me.role, 'admin');
+  assert.equal(me.avatar_url, null);
+  assert.equal(typeof me.name, 'string');
+  assert.ok(ok.data.members.length >= 2, 'the owner is listed too');
+
+  for (const body of [{ org_id: org, sub: outsider.sub }, { org_id: org, sub: 'nobody' }, { org_id: 'org-unknown', sub: acct.sub }, { org_id: org }, { sub: acct.sub }, {}]) {
+    const r = await orgMembers(body);
+    assert.equal(r.status, 404, JSON.stringify(body));
+    assert.equal(r.data.code, 'not_a_member');
+  }
+});
+
+test('org members: same service-token rules as verify', async () => {
+  const body = { org_id: 'o', sub: 's' };
+  assert.equal((await orgMembers(body, null)).status, 401);
+  assert.equal((await orgMembers(body, serviceToken({ scope: 'other' }))).status, 403);
+  assert.equal((await orgMembers(body, serviceToken({ sub: 'x', client_id: 'x' }))).status, 403);
+  process.env.SESSION_VERIFY_CLIENT_IDS = '';
+  assert.equal((await orgMembers(body)).status, 404);
+});
