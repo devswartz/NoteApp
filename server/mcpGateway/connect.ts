@@ -175,7 +175,7 @@ export async function completeConnect(q: { state?: unknown; code?: unknown; erro
   if (!c.apps.length) return failed('core_error');
   const core = gatewayCore();
   // The core's per-app "Don't allow" (Ask 2): a code exchange for an app it didn't grant is refused with invalid_target
-  // (or invalid_scope / access_denied) and the code isn't spent, so try the next requested app.
+  // (or invalid_scope / access_denied / grant_revoked) and the code isn't spent, so try the next requested app.
   const refused: string[] = [];
   let first = c.apps[0];
   let body: Record<string, unknown> | null = null;
@@ -190,7 +190,7 @@ export async function completeConnect(q: { state?: unknown; code?: unknown; erro
       return failed('core_error');
     }
     const error = typeof r.body?.error === 'string' ? r.body.error : undefined;
-    if (r.status === 400 && (error === 'invalid_target' || error === 'invalid_scope' || error === 'access_denied')) {
+    if (r.status === 400 && (error === 'invalid_target' || error === 'invalid_scope' || error === 'access_denied' || error === 'grant_revoked')) {
       refused.push(app.id);
       continue;
     }

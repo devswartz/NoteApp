@@ -12,7 +12,7 @@
 //   reconnects. A failure before anything was sent (connection refused, DNS) keeps it.
 // - Access tokens are cached in memory per (user, app) until 60 s before they expire (the core's are 900 s).
 // - invalid_grant (revoked, expired, replayed): the stored grant is deleted, the caches cleared, an alert raised; the
-//   user reconnects. invalid_target / invalid_scope / access_denied: that app wasn't granted (remembered 5 min).
+//   user reconnects. invalid_target / invalid_scope / access_denied / grant_revoked: that app wasn't granted (remembered 5 min).
 import crypto from 'node:crypto';
 import { sealSecret, openSecret } from '../auth.ts';
 import { now } from '../db.ts';
@@ -256,7 +256,7 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
   }
   if (reply.status >= 400 && reply.status < 500 && code) {
     // A definite refusal: the core didn't consume the RT.
-    if (code === 'invalid_target' || code === 'invalid_scope' || code === 'access_denied' || code === 'unauthorized_client') {
+    if (code === 'invalid_target' || code === 'invalid_scope' || code === 'access_denied' || code === 'unauthorized_client' || code === 'grant_revoked') {
       if (apps[app.id]) {
         delete apps[app.id];
         await withSystemScope('mcp gateway token', (db) => repo.setApps(db, userId, JSON.stringify(apps), now()));

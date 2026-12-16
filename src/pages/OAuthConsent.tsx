@@ -169,7 +169,8 @@ function ConsentForm({ requestId }: { requestId: string }) {
         {info.client.idHost ? ` The app is identified by ${info.client.idHost}.` : ''} After you choose, you’ll go back to <strong>{info.redirectHost}</strong>.
       </p>
       <p className="small">
-        Signed in as <strong>{user.email}</strong>.{' '}
+        Signed in as <strong>{user.name || user.email}</strong>
+        {user.name ? ` (${user.email})` : ''}.{' '}
         <button type="button" className="link small auth-inline-link" onClick={() => void signOut()}>
           Not you?
         </button>
