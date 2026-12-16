@@ -3,6 +3,8 @@
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
 ## Unreleased
+### Added
+- PDF export embeds Noto fonts, so non-Latin text (Cyrillic, Greek, Vietnamese and more) renders; the fonts (OFL-1.1) are listed in the third-party notices.
 ### Changed
 - Suite modules: Files 0.5.0 (shared workspace picker, member names).
 - Suite modules: Docs 0.1.14.
