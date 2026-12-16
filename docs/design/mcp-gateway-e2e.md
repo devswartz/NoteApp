@@ -2,7 +2,7 @@
 
 Tested against **https://staging.notiveloapp.com** (health `version: e878d11`), core **https://id-staging.notiveloapp.com**,
 client `notivelo-mcp-gateway-staging`, with the synthetic fixture **suite-e2e-stg-1** only. Run from the Work PC with
-headless Playwright and plain `fetch`, 03:56–04:18Z. Nothing on main, in the server env or on prod was changed.
+headless Playwright and plain `fetch`, 03:56–04:18Z; follow-up rows 17–21 (with UPB on CT129 and the staging core) 04:22–04:47Z. Nothing on main, in the server env or on prod was changed.
 Scripts and screenshots: `.verify/gateway-e2e/` (tokens and the browser session stayed in the git-ignored
 `.verify/gateway-e2e/.secrets/`; no token, RT, password or connect ticket appears in this report).
 
@@ -34,11 +34,16 @@ How it was driven:
 | 14 | Notivelo Disconnect (`DELETE /api/mcp-gateway`) calls `/token/revocation`, then tools fail cleanly | **PASS** | `DELETE` → 200 `{"disconnected":true}` (349 ms); status `connected:false`. Core `/account/apps` went from listing "Notivelo AI connector" to "No AI app is connected" (`10a`/`10b` screenshots). Notivelo has no other way to destroy the core grant, so the revocation call happened. Afterwards all four `*_list_workspaces` → `isError` "X isn't connected to this connector yet … <connect link>"; `tools/list` shows 0 suite tools |
 | 15 | Kill switch: core `/account/apps` Disconnect | **PASS** (within the 900 s contract) | Fresh connect, then Disconnect on the core page at 04:17:09Z. Right after: `docs_list_workspaces` (cached access token) **still served**. `sheets_list_workspaces` (needs a refresh) → "The connection to Sheets has expired or was revoked … <link>". The grant was then dropped: status `connected:false`, and slides, files and docs → "isn't connected … <link>". Notes: the cached Docs token still worked about 1 s after the core revoke (allowed by the ≤ 900 s design, but the apps did not act on `connector.grant_revoked` at once: **Suite/Core** if immediate cut-off is wanted). Later calls say "isn't connected" rather than design step 9's "expired or was revoked" (cosmetic, **Notivelo gateway**) |
 | 16 | Demo through Notivelo `/mcp`: docs_create → sheets_read → slides_create → sheets_create, `workspace` = core org id from `list_workspaces.core_org_id` | **PASS** | `list_workspaces` returns `core_org_id: "01a27112-a0c5-7709-8880-c5d52171b818"` (used as `workspace`). `docs_create_document` → `{id: ef67a63a-…, title, version}`. `sheets_read_range` on the 4 existing fixture workbooks → app answer `Error (not_found): This workbook has no sheets.` (the fixtures are empty, not a gateway fault). `slides_create` → `{deck:{id:c4dd75c1-…}, slides:[3], version, link:{path:"/x/slides/#/doc/c4dd75c1-…", workspace:"01a27112-…"}}`. `sheets_create_workbook` (sheet "Data", 3×2 values) → `{workbook:{id:e8095552-…}, sheets:[…]}`, then `sheets_read_range A1:B3` on it → the values, wrapped in the app's untrusted-data fence |
-| 17 | Audit line with `trace_id` | **NOT RUN** | No access to Notivelo staging or Suite app logs from the Work PC. In code, every gateway call logs `mcp gateway call` with `trace_id` and sends `X-Trace-Id` (`server/mcpGateway/tools.ts`). UPB check: `docker logs <notivelo-staging> \| grep 'mcp gateway call'` around 04:01–04:17Z for userId of suite-e2e-stg-1, and match the trace_id in the Docs app log |
-| 18 | Each app refuses another app's token (direct, LAN) | **NOT RUN** | LAN `192.168.12.68:8086–8089` times out from the Work PC (good: the LAN hop is not open to other machines). The public `https://<app>-staging.notiveloapp.com/mcp` hosts answer 404. The gateway never exposes app tokens. Needs a run from CT115 or another LAN host |
-| 19 | Direct `403 insufficient_scope` from Sheets with a read token | **NOT RUN** | Same reason as 18. Indirectly: the Sheets app hides write tools from a read token (row 7) |
-| 20 | `core-admin connectors block --client …`, `connectors off`, account disable | **NOT RUN** | These need core-admin on the staging core and would change server state (out of scope). Account disable would break the shared fixture |
-| 21 | RT replay revokes the grant; container restart mid-use | **NOT RUN** | Needs a DB snapshot of the sealed RT and a container restart (server-side, out of scope) |
+| 17 | Audit line with `trace_id` | **PARTIAL** (UPB) | The gateway logs `mcp gateway call` with `trace_id` and sends `X-Trace-Id` (`server/mcpGateway/tools.ts`). UPB found that **Sheets ignores `X-Trace-Id`**, so a gateway call can't be matched to the Sheets log line by trace id. Not checked here for Docs/Slides/Files |
+| 18 | Each app refuses another app's token (direct, LAN) | **PASS** (UPB, run on the LAN) | 12 of 12 cross-app pairs → `401 invalid_token`; each app → 200 with its own token. (From the Work PC the LAN hop times out and the public `<app>-staging` hosts answer 404, as they should) |
+| 19 | Direct `403 insufficient_scope` from Sheets with a read token | **PASS** (UPB) | A `sheets:read` token on a Sheets write tool → `403 insufficient_scope` |
+| 20a | `core-admin connectors block --client notivelo-mcp-gateway-staging` (block 04:23:19.191Z, grantsRevoked=3) | **PASS** | 04:23:49Z: Docs and Sheets still answered from cached access tokens; Slides answered "The connection to Slides has expired or was revoked" + connect link (its refresh got `invalid_grant`, gateway dropped the grant); Files "isn't connected yet" + link; status `connected:false`. From 04:23:57Z all 4 "isn't connected yet" + link. Reconnect while blocked refused at core `/auth`: "Not available – Connections for this app are switched off at the moment (access_denied)" (`b1-reconnect-blocked-consent.png`). Core log: `client_blocked` route=token 04:23:50Z, route=auth 04:24:01Z. Log: `block-log.txt` |
+| 20b | Unblock (04:24:48.766Z) + reconnect | **PASS** | First reconnect attempt 04:24:48Z → connected 04:24:54Z; all 4 apps answered at 04:25:01Z (`unblock-log.txt`). Grants do not come back by themselves: a reconnect is needed, as expected |
+| 20c | `CORE_CONNECTORS=off` (core recreated, listening 04:25:18.215Z) | **PASS** (≤ 900 s) | Grants are not revoked by `off`, so cached access tokens kept working until 04:38:53Z. First refresh at 04:39:27Z refused: "The connection to Docs has expired or was revoked" + link; grant dropped; the other apps "isn't connected yet" + link; status `connected:false`. Cut-off 849 s after `off`. Reconnect during `off` refused with the same "Not available … (access_denied)" page (`off-reconnect-consent.png`). Log: `off-log.txt` |
+| 20d | Back to open (04:41:08.240Z) + reconnect | **PASS** | Reconnected 04:41:51Z (core skipped consent: the user's consent still stands); all 4 apps answered at 04:42:23Z (`on-log.txt`) |
+| 20e | Account disable (throwaway account) | **PENDING** | I can't self-sign-up on id-staging: `/signup` needs an e-mailed code plus Cloudflare Turnstile, and there is no test inbox (`20-signup-form.png`). UPB is creating a pre-verified throwaway on `@rehearsal.notiveloapp.com`. Its vault entry waits for Devon to unlock the vault on CT105. Then: connect it, disable or delete it, and expect tools to fail with a connect link and status `connected:false` |
+| 21a | RT replay revokes the grant | **PASS** | UPB ran `.verify/gateway-e2e/upb-rt-replay.ts` in the Notivelo staging container (steps: `UPB-RT-REPLAY.md`; it unseals the current RT in memory, waits for rotation, then replays the old RT once with the gateway's client assertion). Fresh connect 04:45:22Z (only Docs primed). Script: 04:45:37.979Z grant found, waiting. 04:46:18Z: `sheets_list_workspaces` OK (rotation); script 04:46:19.022Z rotated, replaying the old RT once. 04:46:40Z: `slides_list_workspaces` → "The connection to Slides has expired or was revoked" + connect link; Docs/Sheets/Files → "isn't connected yet" + link; status `connected:false` (`replay-log.txt`). Replay answer from the core 04:46:19.304Z: `400 invalid_grant`. The core log has no `refresh_token` events (see Failures 4), so the grant revocation is shown only by the gateway's behaviour above |
+| 21b | Notivelo container restart with a live grant | **PASS** | UPB restarted noteapp-staging at 04:44:19.699Z (healthy 04:44:26Z); the grant row survived (all 4 apps write). 04:45:09Z: `tools/list` through `/mcp` gave the same gateway tools as before (17 docs, 26 sheets, 30 slides, 19 files), all 4 `*_list_workspaces` OK, `refreshedAt` 04:45:09Z (refreshes after restart worked; the in-memory token cache was empty) (`restart-log.txt`). Not tested: a restart in the middle of a refresh |
 
 ## Failures and who should fix them
 1. **Stale per-app tool list (row 8). Side: Notivelo gateway.** `server/mcpGateway/tools.ts` `lists` is a
@@ -56,7 +61,22 @@ How it was driven:
    working after `/account/apps` Disconnect until it expires (≤ 900 s, as designed). For an immediate cut-off the apps
    must act on `connector.grant_revoked` (Suite/Core).
 
-No Core faults were found. The core's consent screen, multi-resource grant, per-resource refresh, rotation under
+4. **Follow-up findings (rows 17–21).**
+   - **Core logging gap. Side: Core (Church Platform).** The staging core logs no `refresh_token` grant events at all:
+     no refreshes, no rotations, no replay detection or grant revocation. Consent and `client_credentials` events do
+     appear. Without them, a replay-triggered revocation can't be audited on the core side.
+   - **Sheets ignores `X-Trace-Id`. Side: Suite (Sheets).** Gateway calls can't be matched to Sheets log lines by
+     `trace_id` (row 17).
+   - **Cosmetic. Side: Core.** A reconnect while the client is blocked or `off` lands on an unstyled HTML page,
+     "Not available – Connections for this app are switched off at the moment (access_denied)". The page is
+     correct, but plain.
+   - **As designed, worth knowing.** `connectors block` revokes grants, but cached access tokens keep working until
+     the gateway's next refresh. That happens at once for an app that wasn't primed, and at most 840 s later
+     otherwise. `connectors off` doesn't revoke grants. The cut-off came at the first refresh, 849 s after `off`.
+     Either way the gateway then drops the grant. After unblock or on, the user has to reconnect; consent is skipped
+     if it still stands.
+
+No Core faults in the OAuth behaviour itself were found. The core's consent screen, multi-resource grant, per-resource refresh, rotation under
 `revoke` policy, `invalid_target` for foreign resources and `/token/revocation` all behaved as in the D′ spec.
 
 ## Notes for the record
@@ -69,4 +89,5 @@ No Core faults were found. The core's consent screen, multi-resource grant, per-
 - Cleanup (synthetic account only): the doc `ef67a63a-…` was trashed with `docs_move_to_trash`, the workbook
   `e8095552-…` with `sheets_trash_workbook`, and the deck `c4dd75c1-…` in the Slides web UI (no MCP tool trashes a
   deck; `17-slides-after-trash.png`). End state: the gateway is disconnected for suite-e2e-stg-1, and the test DCR
-  client's Notivelo token was revoked.
+  client's Notivelo token was revoked. After the follow-up, the fixture is disconnected again: the replay revoked its
+  grant. UPB removed the replay script from the container.

@@ -1,0 +1,6 @@
+2026-12-16T04:46:18.753Z replay-trigger sheets_list_workspaces 200 isError=false 356ms {"workspaces":[{"id":"01a27112-a0c5-7709-8880-c5d52171b818","name":{"value":"Personal","truncated":false,"untrust
+2026-12-16T04:46:40.306Z replay-verify slides_list_workspaces 200 isError=true 278ms The connection to Slides has expired or was revoked. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): 
+2026-12-16T04:46:40.373Z replay-verify docs_list_workspaces 200 isError=true 67ms Docs isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://stag
+2026-12-16T04:46:40.443Z replay-verify sheets_list_workspaces 200 isError=true 70ms Sheets isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://
+2026-12-16T04:46:40.513Z replay-verify files_list_workspaces 200 isError=true 70ms Files isn't connected to this connector yet. Ask the user to open this link in their browser to connect (it works once, for 15 minutes): https://st
+2026-12-16T04:46:43.085Z replay-verify status {"enabled":true,"connected":false,"apps":{},"connectedAt":null,"refreshedAt":null,"available":[{"id":"docs","name":"Docs"},{"id":"sheets","name":"Sheets"},{"id":"slides","name":"Slides
