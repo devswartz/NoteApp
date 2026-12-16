@@ -9,7 +9,7 @@ of a private repo:
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
 | `@suite-app/files-web` 0.1.3 | devswartz/suite-files | `files-web-v0.1.3` | `suite-app-files-web-0.1.3.tgz` | Installed (sha256 `f5ca34ae…4a6e` pinned; follows the host theme, never writes to `<html>`) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
 | `@suite-app/docs-web` 0.1.2 | devswartz/suite-docs | `docs-web-v0.1.2` | `suite-app-docs-web-0.1.2.tgz` | Installed (sha256 `2a42e00f…4f5f` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
-| `@suite-app/sheets-web` 0.1.1 | devswartz/suite-sheets | `sheets-web-v0.1.1` | `suite-app-sheets-web-0.1.1.tgz` | Installed (sha256 `bf8c6ea0…1bb6` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
+| `@suite-app/sheets-web` 0.1.2 | devswartz/suite-sheets | `sheets-web-v0.1.2` | `suite-app-sheets-web-0.1.2.tgz` | Installed (sha256 `3e047d7a…f186` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
 | `@suite-app/slides-web` 0.1.2 | devswartz/suite-slides | `slides-web-v0.1.2` | `suite-app-slides-web-0.1.2.tgz` | Installed (sha256 `34424e75…9be5` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
@@ -135,7 +135,7 @@ features once per session (`src/store/unified.ts`) and then:
 - keeps Notivelo's theme on `<html>` (`data-theme`, `data-accent`; no `data-contrast`) while the module is mounted
   and restores it when it leaves (`src/modules/hostTheme.ts`). A module reads the theme from
   `:root[data-theme=…] .suite-module` and must never write to `<html>`; sheets-web 0.1.1's design-system
-  ThemeProvider did (removed `data-theme`, so Notivelo went light and stayed light);
+  ThemeProvider did (removed `data-theme`, so Notivelo went light and stayed light; fixed in 0.1.2, the guard stays);
 - in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
 
 Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
