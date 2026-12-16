@@ -48,6 +48,9 @@ jobs:
           code() { curl -s -o /dev/null -w '%{http_code}' -H "$2" "http://127.0.0.1:8088$1"; }
           test "$(code / 'X-Forwarded-Proto: https')" = 200
           test "$(code /features 'X-Forwarded-Proto: https')" = 200
+          test "$(code /ai 'X-Forwarded-Proto: https')" = 200
+          # the old AI guide URL redirects to /ai (relative Location)
+          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:8088/guide/connected-apps | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/ai"
           test "$(code /no-such-page 'X-Forwarded-Proto: https')" = 404
           test "$(code /404 'X-Forwarded-Proto: https')" = 404
           test "$(code / 'X-Forwarded-Proto: http')" = 301
