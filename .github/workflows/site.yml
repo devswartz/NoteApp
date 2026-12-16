@@ -37,8 +37,9 @@ jobs:
       - name: Check the output
         run: python3 site/check.py site/dist
 
+      # Base images from the ECR Public mirror: Docker Hub's anonymous pull limit (429) was failing CI. Same images and tags.
       - name: Build the image (runs nginx -t)
-        run: docker build -f site/Dockerfile -t site-test site
+        run: docker build -f site/Dockerfile --build-arg REGISTRY=public.ecr.aws/docker/library/ -t site-test site
 
       - name: Smoke-test the container
         run: |
