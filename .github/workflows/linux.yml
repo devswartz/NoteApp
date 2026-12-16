@@ -1,0 +1,189 @@
+name: Linux (Uno)
+
+# The Linux app (apps/linux/Notivelo.Linux, an Uno Platform Skia/X11 head that links the Windows app's C# sources) and its checks.
+# GitHub-hosted runners only (public repo: free). Status and run ids: docs/rewrite/status/linux.md.
+#   core  - libnv_core.so + C# bindings on ubuntu-22.04 (glibc baseline: the .so then runs on 22.04 and newer)
+#   tests - Notivelo.Core.Tests and Notivelo.Windows.Tests on Linux against that .so
+#   app   - builds the app, starts it under Xvfb in the offline sample (NOTIVELO_SOURCE=offline), drives it with xdotool
+#           (apps/linux/ci/drive.sh) and uploads a screenshot per step
+on:
+  push:
+    branches: ['rewrite/linux-uno*']
+  pull_request:
+    paths:
+      - 'apps/linux/**'
+      - 'scripts/build-linux.sh'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: '1.99.1'
+  UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+  CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  core:
+    name: core (.so, ubuntu-22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cached core
+        id: core-cache
+        uses: actions/cache@v4
+        with:
+          path: target/linux/NotiveloCore
+          key: linux-core-2204-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml', 'scripts/build-linux.sh') }}
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        with:
+          key: linux-2204
+      - name: Cache uniffi-bindgen-cs
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs
+          key: uniffi-bindgen-cs-x64-2204-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.core-cache.outputs.cache-hit != 'true' && steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+      - name: Build libnv_core.so and the C# bindings
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-linux.sh
+      - name: Library report
+        run: |
+          so=target/linux/NotiveloCore/runtimes/linux-x64/native/libnv_core.so
+          ls -l "$so"
+          echo "highest GLIBC symbol version: $(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-core
+          path: target/linux/NotiveloCore/
+          retention-days: 7
+
+  tests:
+    name: Core.Tests + Windows.Tests on Linux
+    needs: core
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux-core, path: target/linux/NotiveloCore }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+      - name: Notivelo.Core.Tests (crates/nv-core/csharp, unchanged)
+        run: |
+          L=target/linux/NotiveloCore
+          mkdir -p out
+          cp -R crates/nv-core/csharp/Notivelo.Core crates/nv-core/csharp/Tests "$L/"
+          export LD_LIBRARY_PATH="$PWD/$L/runtimes/linux-x64/native"
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          (cd $L && dotnet test Tests/Notivelo.Core.Tests -c Release --logger "trx;LogFileName=$GITHUB_WORKSPACE/out/core-tests.trx")
+      - name: Notivelo.Windows.Tests (apps/windows, unchanged)
+        # Four tests are Windows-only by nature and are excluded here (docs/rewrite/status/linux.md): SignInImportTests (3, write a Windows
+        # credential with advapi32 CredWrite) and Left8RulesTests.The_export_is_saved_under_a_safe_zip_name (Windows' invalid file-name characters).
+        run: |
+          L=$PWD/target/linux/NotiveloCore/
+          export LD_LIBRARY_PATH="$L/runtimes/linux-x64/native"
+          export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
+          dotnet test apps/windows/Notivelo.Windows.Tests -c Release -p:NvCoreDir="$L" \
+            --filter 'FullyQualifiedName!~SignInImportTests&FullyQualifiedName!~The_export_is_saved_under_a_safe_zip_name' \
+            --logger "trx;LogFileName=$GITHUB_WORKSPACE/out/windows-tests.trx" 2>&1 | tee out/windows-tests.txt
+          exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test-results
+          path: out/
+          retention-days: 14
+
+  app:
+    name: app (build + Xvfb run)
+    needs: core
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux-core, path: target/linux/NotiveloCore }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: X11, xdotool, screenshots, fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick x11-utils dbus-x11 libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
+            libfontconfig1 libx11-6 libxi6 libxrandr2 libxcursor1 libxext6 libice6 libsm6 fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
+            libsecret-tools unzip >/dev/null
+      - name: Fonts (Selawik)
+        run: bash apps/linux/fetch-fonts.sh
+      - name: Build
+        working-directory: apps/linux
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          dotnet build Notivelo.Linux/Notivelo.Linux.csproj -c Release -f net10.0-desktop -p:NvCoreDir="$GITHUB_WORKSPACE/target/linux/NotiveloCore/" \
+            -bl:"$GITHUB_WORKSPACE/out/build.binlog" 2>&1 | tee "$GITHUB_WORKSPACE/out/build.txt"
+          status=${PIPESTATUS[0]}
+          grep -E 'error [A-Z]+[0-9]+' "$GITHUB_WORKSPACE/out/build.txt" | sed -E 's/^.*Notivelo\.Linux\///' | sort -u > "$GITHUB_WORKSPACE/out/build-errors.txt" || true
+          echo "errors: $(wc -l < "$GITHUB_WORKSPACE/out/build-errors.txt")"; head -n 60 "$GITHUB_WORKSPACE/out/build-errors.txt"
+          exit $status
+      - name: Shared vs Linux-specific source counts
+        if: always()
+        run: |
+          w=apps/windows/Notivelo.Windows
+          {
+            echo "windows .cs files: $(find $w -name '*.cs' -not -path '*/bin/*' -not -path '*/obj/*' | wc -l)"
+            echo "windows-only (NvWindowsOnly items): $(grep -c '<NvWindowsOnly Include' apps/linux/Notivelo.Linux/SharedSources.props)"
+            echo "pending seams (NvPendingSeams items): $(grep -c '<NvPendingSeams Include' apps/linux/Notivelo.Linux/SharedSources.props)"
+            echo "linux-specific .cs files: $(find apps/linux/Notivelo.Linux -name '*.cs' -not -path '*/bin/*' -not -path '*/obj/*' | wc -l)"
+          } | tee out/source-counts.txt
+      - name: Run under Xvfb and drive it
+        run: |
+          app=$(dirname "$(find apps/linux/Notivelo.Linux/bin/Release -name Notivelo.dll | head -n1)")
+          ls "$app" | head -n 50
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          export DISPLAY=:99
+          for i in $(seq 1 30); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
+          dbus-run-session -- bash apps/linux/ci/drive.sh "$app" out/run
+      - name: Results
+        if: always()
+        run: |
+          [ -f out/run/results.md ] && cat out/run/results.md >> "$GITHUB_STEP_SUMMARY"
+          for f in out/run/events.log out/run/console.log; do [ -f "$f" ] && { echo "== $f"; tail -n 60 "$f"; }; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-app-screenshots
+          path: out/run/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-app-logs
+          path: |
+            out/
+            !out/run/*.png
+          retention-days: 14

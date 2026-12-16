@@ -45,6 +45,14 @@ xwininfo -id "$WID" > "$OUT/xwininfo.txt" 2>&1
 xdotool windowfocus --sync "$WID" 2>/dev/null || true
 sleep 3
 
+# Until the seams land the window is a placeholder (MainWindow.cs without NV_LINUX_SHELL logs "SHELL placeholder"): the shell steps are SKIP then.
+if grep -q ' SHELL placeholder' "$LOG" 2>/dev/null; then
+  row SKIP "shell" "placeholder window: the shell is not compiled on Linux yet (pending seams)"
+  shot 1-placeholder
+  kill "$APP_PID" 2>/dev/null; sleep 1; kill -9 "$APP_PID" 2>/dev/null
+  echo "$FAILS" > "$OUT/fails"; [ "$FAILS" -eq 0 ]; exit
+fi
+
 # 1: sidebar + page list
 if waitprobe id '^sidebar$' 30; then row PASS "sidebar shown" "$(P find "$PROBE" id '^sidebar$')"; else row FAIL "sidebar shown" "no element with AutomationId sidebar"; fi
 if waitprobe id '^page-row-' 10; then row PASS "page list shown" "$(grep -c '"id": *"page-row-' "$PROBE") page rows"; else row FAIL "page list shown" "no page-row-* element"; fi

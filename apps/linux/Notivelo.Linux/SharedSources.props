@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <NvWindowsOnly Include="$(NvWinDir)App.xaml.cs" />
+    <NvWindowsOnly Include="$(NvWinDir)Platform\Windows\**\*.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Automation.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Carets.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\BoxTextView.Find.cs" />

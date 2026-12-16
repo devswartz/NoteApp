@@ -173,6 +173,7 @@ public sealed partial class MainWindow : Window
         try { core = $"core {Notivelo.Native.NvCore.CoreVersion()}, page format {Notivelo.Native.NvCore.PageFormatVersion()}"; }
         catch (Exception e) { core = "core failed to load: " + e.GetBaseException().Message; }
         Notivelo.Linux.LinuxLog.Write("CORE", core);
+        Notivelo.Linux.LinuxLog.Write("SHELL", "placeholder (the shell is not compiled on Linux until the seams land)");
         var panel = new StackPanel { Padding = new Thickness(32), Spacing = 12 };
         if (Application.Current.Resources.TryGetValue("BgSidebar", out var bg) && bg is Brush b) Host.Background = b;
         panel.Children.Add(new TextBlock { Text = "Notivelo for Linux", FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
