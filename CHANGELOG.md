@@ -4,10 +4,16 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Added
+- Pages: a task line (and a subtask line) now shows the task's tags after its due date and assignee: up to three, then +N with every name in its tooltip. Clicking them opens the tag picker, as in the Tasks view.
+- Switching back to a workspace reopens it where you were: its view (Notes or Tasks) and its page, falling back to the page's section, then its notebook, per user on this device. Spec in docs/design/remember-page-per-workspace.md.
 - AI connector: `list_workspaces` now includes `core_org_id` for each workspace linked to an organisation (null if none), so an assistant can pass it as `workspace` to the Suite app tools (Slides, Sheets, Docs). The connector skill and docs cover `create_tasks`, `list_workspace_members`, `completed_at` and the Suite tools.
 - AI connector: new `create_tasks` tool creates up to 100 tasks in one call, all or nothing (every task is checked first; a refused one is named by position and nothing is created). It counts one write per ten tasks against the write limit.
 - AI connector: new `list_workspace_members` tool (id, name, role of the people in a workspace you belong to, no emails), so an assistant can choose an `assignee_id`.
 - AI connector: `list_tasks` and the other task tools now include `completed_at` (it was only in `get_task`).
+- Import from Evernote: pick one or more .enex files (Notes ribbon → Import → Evernote, or Settings → General). Each file becomes a private notebook named after the file; notes become pages with their titles and dates, checkboxes become tasks, pictures and attachments become files, tags a "Tags:" line, and encrypted text a placeholder. Files are uploaded in chunks and read as a stream; DTDs and entity declarations are refused, notes that can't be imported are skipped and listed.
+### Changed
+- Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
+- Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
 
 ## v1.5.97
 ### Fixed

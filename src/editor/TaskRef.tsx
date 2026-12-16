@@ -23,6 +23,7 @@ import {
   Flag,
   MoreHorizontal,
   Scissors,
+  Tag as TagIcon,
   SquareCheck,
   SquareCheckBig,
   Trash2,
@@ -32,6 +33,8 @@ import { canRestoreDeletedFromPage, restoreDeletedFromPage } from '../store/task
 import { deleteTask, newTaskId, toggleTask, ui, updateTask, useStore, createTask, toast as toastLocal } from '../store.ts';
 import { useAnyTask } from '../components/sharing/sharedPages.ts';
 import { AssigneeChip, DueChip, PRIORITY_COLORS, PriorityMenu, TaskCheckbox } from '../components/TaskControls.tsx';
+import { TaskLineTags, TaskTagsPopover } from '../components/Labels.tsx';
+import { t as tr } from '../i18n/index.ts';
 import { Dropdown, MenuItem, MOD, SHIFT, keyLabel } from '../components/ui.tsx';
 import { useIsCut, readClipboardEvent, cutTasks, copyTasks, copyTaskLinks, pasteTasks } from '../store/taskClipboard.ts';
 import { detachTasks, promoteTasks } from '../store/taskPlacement.ts';
@@ -58,6 +61,8 @@ import {
   tabBlock,
   unwrapTask,
 } from './taskChildren.ts';
+
+import { enterCopySettings } from './taskEnter.ts';
 
 export interface TaskRefOptions {
   pageId: string;
@@ -381,6 +386,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   // through a page share from outside the workspace too (#98 follow-up). Tasks living elsewhere
   // and only referenced here need membership of their workspace.
   const editable = editor.isEditable && ((!!taskRole && taskRole !== 'viewer') || (!!task?.pageId && task.pageId === pageIdOf(editor)));
+  const metaRef = useRef<HTMLDivElement>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const sameWs = useStore((s) => !!task && s.wsId === task.workspaceId);
   const [title, setTitleState] = useState(task?.title ?? '');
   // The latest title, readable synchronously: Escape/arrows commit and then blur the input
   // in the same tick, and the blur's commit must see the cleaned-up title, not the raw text
@@ -536,7 +544,13 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
         editor.view.focus();
         return;
       }
-      const newId = newTask(editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId);
+      // The new task inherits this one's assignee, tags, team, priority and due date/time (in the same create call).
+      const { members, tags, teams, tasks } = useStore.getState();
+      const newId = newTask(
+        editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId,
+        '',
+        enterCopySettings(tasks[id], { members, tags, teams }),
+      );
       pendingFocus = newId;
       editor.chain().insertContentAt(p + node.nodeSize, { type: 'taskRef', attrs: { taskId: newId } }).run();
     } else if (e.key === 'Backspace' && p !== undefined && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0 && outdentTask(editor.state, p)) {
@@ -744,7 +758,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
             editor.chain().insertContentAt(p + node.nodeSize, nodes).run();
           }}
         />
-        <div className="task-ref-meta">
+        <div className="task-ref-meta" ref={metaRef}>
           {hasNotes && collapsed && (
             <button type="button" className="chip chip-btn task-ref-fold-count" title="Show notes" onClick={() => setCollapsed(false)}>
               {noteCount(node)}
@@ -772,6 +786,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           <DueChip task={task} readOnly={!editable} onChange={(dueDate) => void updateTask(id, { dueDate })} />
           <span className="task-ref-wide">
             <AssigneeChip task={task} readOnly={!editable} onChange={(assigneeId) => void updateTask(id, { assigneeId })} />
+          </span>
+          <span className="task-ref-wide">
+            <TaskLineTags task={task} editable={editable} />
           </span>
           {editable && (
             <button
@@ -825,6 +842,11 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
               <MenuItem icon={<SquareCheckBig size={15} />} hint={keyLabel(MOD, SHIFT, 'A')} onSelect={() => noteSelection.toggle(pageHere, id)}>
                 Select
               </MenuItem>
+              {editable && sameWs && (
+                <MenuItem icon={<TagIcon size={15} />} onSelect={() => setTagsOpen(true)}>
+                  {tr('tags.menu')}
+                </MenuItem>
+              )}
               {editable && (
                 <MenuItem icon={<Link2Off size={15} />} onSelect={() => void detachTasks([id])}>
                   Break free from page
@@ -849,6 +871,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           </Dropdown>
         </div>
       </div>
+      <TaskTagsPopover task={task} open={tagsOpen} onClose={() => setTagsOpen(false)} anchor={metaRef} />
       <NodeViewContent className="task-ref-children" />
     </NodeViewWrapper>
   );

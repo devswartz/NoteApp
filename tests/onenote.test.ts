@@ -349,9 +349,9 @@ test('cancel: owner only; the half-imported notebook is marked "(incomplete)"', 
 });
 
 test('a job past its deadline ends as "partial", keeping what it imported', async () => {
-  on.limits.jobDeadlineMs = 30;
+  on.limits.jobDeadlineMs = 300; // long enough to reach the throttled page on a slow (Postgres) runner, short enough to pass while held
   const { id, release } = await heldImport();
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, 400));
   release();
   const job = await waitForJob(id);
   assert.equal(job.status, 'partial');

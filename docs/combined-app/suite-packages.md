@@ -7,10 +7,10 @@ of a private repo:
 | Package | Repo | Tag | Asset | State |
 |---|---|---|---|---|
 | `@suite/contracts` 0.1.0 | devswartz/suite | `contracts-v0.1.0` | `suite-contracts-0.1.0.tgz` | Installed: sha256 `74180ddd…c78581` pinned |
-| `@suite-app/files-web` 0.1.2 | devswartz/suite-files | `files-web-v0.1.2` | `suite-app-files-web-0.1.2.tgz` | Installed (sha256 `1c3a796a…c818` pinned) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
-| `@suite-app/docs-web` 0.1.2 | devswartz/suite-docs | `docs-web-v0.1.2` | `suite-app-docs-web-0.1.2.tgz` | Installed (sha256 `2a42e00f…4f5f` pinned); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
-| `@suite-app/sheets-web` 0.1.1 | devswartz/suite-sheets | `sheets-web-v0.1.1` | `suite-app-sheets-web-0.1.1.tgz` | Installed (sha256 `bf8c6ea0…1bb6` pinned); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
-| `@suite-app/slides-web` 0.1.1 | devswartz/suite-slides | `slides-web-v0.1.1` | `suite-app-slides-web-0.1.1.tgz` | Installed (sha256 `3f883beb…c5bf` pinned); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
+| `@suite-app/files-web` 0.1.4 | devswartz/suite-files | `files-web-v0.1.4` | `suite-app-files-web-0.1.4.tgz` | Installed (sha256 `347a2901…9c98` pinned; follows the host theme, never writes to `<html>`, themes its portaled dialogs and menus under `<body>`) and mounted at `/w/:wsId/files` where the server lists `module:files` (N3c) |
+| `@suite-app/docs-web` 0.1.4 | devswartz/suite-docs | `docs-web-v0.1.4` | `suite-app-docs-web-0.1.4.tgz` | Installed (sha256 `1bb7a51e…e2ff` pinned; design-system 0.10.0; follows the host theme, the module root carries the resolved `data-theme`, never writes to `<html>`/`<body>`; hybrid = dark chrome, light page); at `/w/:wsId/docs` where the server lists `module:docs` (Docs BFF up on staging) |
+| `@suite-app/sheets-web` 0.1.2 | devswartz/suite-sheets | `sheets-web-v0.1.2` | `suite-app-sheets-web-0.1.2.tgz` | Installed (sha256 `3e047d7a…f186` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/sheets` where the server lists `module:sheets` (not on staging yet) |
+| `@suite-app/slides-web` 0.1.2 | devswartz/suite-slides | `slides-web-v0.1.2` | `suite-app-slides-web-0.1.2.tgz` | Installed (sha256 `34424e75…9be5` pinned; theme fix, never writes to `<html>`); at `/w/:wsId/slides` where the server lists `module:slides` (BFF not up yet) |
 
 ## How it works
 
@@ -125,23 +125,39 @@ A module shows in the web app only where the server says its back end is there. 
 `/api/health`'s `features` for each id in **`SUITE_MODULES`** (comma-separated; unset = none). The web app reads the
 features once per session (`src/store/unified.ts`) and then:
 
-- shows the module in the sidebar, under the view's panel, in every view (and in the phone drawer): one row each, the
-  sidebar's own nav row (`.sb-item`, 16px lucide icon, the same hover and selected states as Today / My Tasks;
-  `src/modules/ModuleNav.tsx`);
+- shows the module in the left rail directly under Notes and Tasks, one entry each in their style (`.rail-btn`, 20px
+  lucide icon and label, the same hover and active states), and on phones as a tab beside Notes and Tasks in the tab
+  bar (`src/modules/ModuleNav.tsx`, `src/components/shell/Rail.tsx`, `MobileChrome.tsx`);
 - mounts it at `/w/:wsId/<id>/*` (`src/modules/ModuleHost.tsx`). Without the feature that route goes back to the
-  workspace, and nothing calls `/x/<id>/*`;
+  workspace, and nothing calls `/x/<id>/*`. On desktop and tablet an open module takes the whole area right of the
+  rail: no ribbon, no Notes/Tasks panel, no page list (`src/components/AppShell.tsx`); they come back as they were
+  from the rail;
+- keeps Notivelo's theme on `<html>` (`data-theme`, `data-accent`; no `data-contrast`) while the module is mounted
+  and restores it when it leaves (`src/modules/hostTheme.ts`). A module reads the theme from
+  `:root[data-theme=…] .suite-module` and must never write to `<html>`; sheets-web 0.1.1's design-system
+  ThemeProvider did (removed `data-theme`, so Notivelo went light and stayed light; fixed in 0.1.2, the guard stays);
 - in a workspace without a core org, shows "<Title> isn't available in this workspace yet." instead of mounting it.
 
 Never in the Tauri and Capacitor shells, whatever the server says (plan A-N8).
 
 | Server | Setting | Result |
 |---|---|---|
-| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the sidebar |
+| Staging (`/x/files/*` and `/x/docs/*` routed to their BFFs, core workspace authority) | `SUITE_MODULES=files,docs` | Files and Docs in the rail |
 | Once each BFF is routed | `SUITE_MODULES=files,docs,sheets,slides` | All four, in that order |
 | Production (local workspace authority, no Files BFF) | unset | No Files anywhere |
 
 Set it only on a server whose origin routes `/x/<id>/*` to that module's BFF. It is read on every `/api/health`, so a
 restart picks it up; browsers that are open pick it up on their next sign-in or reload.
+
+**`/x/<id>/internal/*` is LAN-only.** The suite apps serve endpoints such as `/x/<id>/internal/mcp` that must never be
+reachable through the public host. Three layers: the BFFs serve `/internal/*` only on a LAN listener; the tunnel ingress
+answers 404 for those paths before its `/x/<id>/*` rules (homelab); and Notivelo's server refuses any request it sees
+whose path, once normalised, is under `/x/<app>/internal` with its own 404 that is never handed on
+(`server/internalPaths.ts`, first middleware in `server/app.ts`). Normalising: repeated percent-decoding (`%2f`, `%5c`,
+`%2e`, double-encoding, `%uXXXX`), `\` as `/`, `//` collapsed, `.` and `..` resolved, `;params` and trailing dots or
+spaces cut, NUL dropped, lower case. Tests: `tests/suite-internal.test.ts`. A tunnel rule must match just as widely,
+e.g. a case-insensitive path regex on the decoded path such as `(?i)^/+x/+[^/]+/+(.*/)?internal(/|;|$)`; it is safer to
+match too much than too little.
 
 ### Adding a module
 

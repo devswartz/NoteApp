@@ -18,6 +18,7 @@ import { MembersPanel, ROLE_HELP } from '../../components/sharing/MembersPanel.t
 import { TagsPanel, TeamsPanel } from '../../components/TeamsSettings.tsx';
 import { ImportWorkspaceButton, WorkspaceData } from '../../components/WorkspaceData.tsx';
 import { OneNoteImport, useOneNoteEnabled } from '../../components/OneNoteImport.tsx';
+import { EvernoteImport } from '../../components/EvernoteImport.tsx';
 import type { AdminNotebook, NotebookGrant, Role, Workspace } from '../../../shared/types.ts';
 import { leaveWorkspace, newWorkspace, workspacesUrl, type WorkspaceTab } from './WorkspacesNav.tsx';
 import { moveToGap, setWorkspaceOrder, useSortedWorkspaces } from '../../store/workspaceOrder.ts';
@@ -483,6 +484,11 @@ function GeneralTab({ ws }: { ws: Workspace }) {
       {oneNote && ws.role !== 'viewer' && (
         <Card title="Import from OneNote" description="Sign in with Microsoft, pick notebooks, and they are imported into this workspace as private notebooks with their sections, pages, images, attachments and to-dos (as tasks).">
           <OneNoteImport wsId={ws.id} />
+        </Card>
+      )}
+      {ws.role !== 'viewer' && (
+        <Card title={t('import.evernote.title')} description={t('import.evernote.description')}>
+          <EvernoteImport wsId={ws.id} />
         </Card>
       )}
       <Card>

@@ -1,4 +1,5 @@
-// The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top; the sidebar
+// The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top, and directly under them the
+// suite modules the server has (Files, Docs, Sheets, Slides; modules/ModuleNav.tsx) in the same style; the sidebar
 // toggle, search, notifications and the user menu at the bottom. Unified workspaces
 // have no workspace switching (notebooks of every workspace are in the notebook
 // dropdown, workspaces are managed in Settings → Workspaces); the old workspace
@@ -16,6 +17,7 @@ import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { workspaceDialog } from './dialogs.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
 import { viewTarget } from './navState.ts';
+import { useModuleLinks } from '../../modules/ModuleNav.tsx';
 import type { RailView } from './sidebarState.ts';
 
 const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
@@ -27,6 +29,7 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
   const navigate = useNavigate();
   const open = useStore((s) => s.sidebarOpen);
   const unified = useUnified((s) => s.unified);
+  const modules = useModuleLinks(wsId);
   return (
     <nav className="rail" aria-label="Views" onKeyDown={railKeys}>
       <div className="rail-views">
@@ -44,6 +47,19 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
           >
             <Icon size={20} />
             <span className="rail-label">{label}</span>
+          </button>
+        ))}
+        {modules.map(({ id, title, Icon, to, active }) => (
+          <button
+            key={id}
+            type="button"
+            className={`rail-btn rail-module ${active ? 'is-active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            data-module={id}
+            onClick={() => navigate(to)}
+          >
+            <Icon size={20} />
+            <span className="rail-label">{title}</span>
           </button>
         ))}
       </div>

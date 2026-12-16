@@ -12,6 +12,7 @@ import type { RailView } from './sidebarState.ts';
 import { useOpenedView } from '../../pages/tasks/savedViews.ts';
 import { TasksTopBar } from '../../pages/tasks/TasksTopBar.tsx';
 import { useUnified } from '../../store/unified.ts';
+import { useModuleLinks } from '../../modules/ModuleNav.tsx';
 
 const VIEW_TITLES: Record<string, string> = {
   today: 'Today',
@@ -166,8 +167,10 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
   const { pathname } = useLocation();
   // Not on Settings, and not on a page: there the task sheet and inline tasks sit where the button would.
   const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname);
-  // The same views as the desktop rail (Notes · Tasks · Search; Calendar is inside Tasks); each reopens where you last were in it.
+  // The same views as the desktop rail (Notes · Tasks · the suite modules the server has · Search; Calendar is inside
+  // Tasks); each view reopens where you last were in it.
   const current = viewOf(pathname);
+  const modules = useModuleLinks(wsId);
   const tab = (view: RailView, icon: React.ReactNode, label: string) => (
     <Link
       to={view === 'notes' && current === 'notes' ? `/w/${wsId}/notes` : viewTarget(wsId, view)}
@@ -182,6 +185,12 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
     <nav className="tabbar" aria-label="Primary">
       {tab('notes', <BookOpen size={22} />, 'Notes')}
       {tab('tasks', <ListChecks size={22} />, 'Tasks')}
+      {modules.map(({ id, title, Icon, to, active }) => (
+        <Link key={id} to={to} className={`tab tab-module ${active && !paletteOpen ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} data-module={id}>
+          <Icon size={22} />
+          <span>{title}</span>
+        </Link>
+      ))}
       <button className={`tab ${paletteOpen ? 'is-active' : ''}`} onClick={ui.openPalette}>
         <Search size={22} />
         <span>Search</span>
