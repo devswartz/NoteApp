@@ -393,9 +393,8 @@ struct TaskRowView: View {
                 }
             }
             .onHover { hovering = $0 }
-            .modifier(SelectHandCursor(on: shell.bulk.active && !task.locked))
-            // Only empty row space gets here (the tick, title and chips act in place): a select toggle while selecting. The panel
-            // opens only from the expand button (`TaskRowOpenButton`) or Return.
+            .modifier(SelectHandCursor(on: !task.locked))
+            // Only empty row space gets here (the tick, title and chips act in place): a select toggle while selecting. Else it opens the panel.
             .onTapGesture { rowTap() }
             #if os(iOS)
             .onLongPressGesture(minimumDuration: 0.45) { startSelecting() }
@@ -403,12 +402,14 @@ struct TaskRowView: View {
     }
 
     /// A click or tap on the row's empty space: while selecting (or with Cmd / Shift on the Mac) it toggles the row; else
-    /// nothing (Devon's task-row spec, 2026-12-10: the side panel opens only from the row's expand button).
+    /// opens the task's panel (docs/design/task-row-click.md; the expand button and Return still do too).
     private func rowTap() {
         if task.locked || renaming { return }
         if shell.bulk.active || TaskRowView.modifierSelects() {
             shell.bulk.active = true
             if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
+        } else {
+            shell.openTask(task.id)
         }
     }
 
