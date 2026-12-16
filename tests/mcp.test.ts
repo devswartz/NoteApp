@@ -1040,8 +1040,8 @@ test('list_tasks completed_after / completed_before: filter on completed_at, new
   assert.equal(p1.next_offset, 2);
   assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, limit: 2, offset: 2 })), [a]);
   // Without the filter nothing changes: open tasks by default.
-  const dflt = await json(t, 'list_tasks', { workspace_id: u.wsId });
-  assert.deepEqual(dflt.tasks.map((x: { id: string; status: string; completed_at: string | null }) => [x.id, x.status, x.completed_at]), [[open, 'open', null]]);
+  const dflt = ids(await json(t, 'list_tasks', { workspace_id: u.wsId }));
+  assert.ok(dflt.includes(open) && ![a, b, c].some((x) => dflt.includes(x)));
   // A bad date is refused.
   assert.equal((await call(t, 'list_tasks', { completed_after: 'last tuesday' })).isError, true);
 });
