@@ -219,6 +219,18 @@ export interface CoreWebhookEventsTable {
 }
 
 /** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
+/** MCP gateway D′ grants (migration 046; server/mcpGateway/). One per user; the refresh token is sealed. */
+export interface McpGatewayGrantsTable {
+  user_id: string;
+  sub: string;
+  refresh_enc: string;
+  /** JSON {"docs":"write",…}. */
+  apps: string;
+  created_at: Iso;
+  updated_at: Iso;
+  refreshed_at: Iso | null;
+}
+
 export interface CoreAccountDeletionsTable {
   deletion_id: string;
   sub: string | null;
@@ -322,6 +334,7 @@ export interface Schema {
   core_revocations: CoreRevocationsTable;
   core_webhook_events: CoreWebhookEventsTable;
   core_account_deletions: CoreAccountDeletionsTable;
+  mcp_gateway_grants: McpGatewayGrantsTable;
   oidc_login_states: OidcLoginStatesTable;
   org_workspaces: OrgWorkspacesTable;
   webhook_deliveries: WebhookDeliveriesTable;
