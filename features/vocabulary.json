@@ -114,6 +114,18 @@
     { "id": "tasks.group_open", "pattern": "the task group {string} is open", "params": ["group title"] },
     { "id": "tasks.group_shows", "pattern": "the task group {string} shows the task {string}", "params": ["group title", "task title"] },
     { "id": "tasks.group_hides", "pattern": "the task group {string} does not show the task {string}", "params": ["group title", "task title"] },
-    { "id": "tasks.group_count", "pattern": "the task group {string} counts {int} task(s)", "params": ["group title", "count"], "doc": "The number in the group's heading." }
+    { "id": "tasks.group_count", "pattern": "the task group {string} counts {int} task(s)", "params": ["group title", "count"], "doc": "The number in the group's heading." },
+
+    { "id": "tags.seed", "pattern": "I have a tag {string} on {int} task(s)", "params": ["tag name", "task count"], "doc": "Through the app's API (not the UI): creates the tag in the signed-in user's workspace and that many tasks carrying it, then reloads the app. The user is the workspace owner." },
+    { "id": "tags.open", "pattern": "I open the tag editor", "params": [], "doc": "Settings > Workspaces > Tags for the workspace." },
+    { "id": "tags.create", "pattern": "I add the tag {string}", "params": ["tag name"], "doc": "New tag, type the name, confirm (Enter). Waits until the list shows it." },
+    { "id": "tags.rename", "pattern": "I rename the tag {string} to {string}", "params": ["tag name", "new name"], "doc": "Click the tag's name in the list, replace the text, Enter." },
+    { "id": "tags.says", "pattern": "the tag editor says {string}", "params": ["text"], "doc": "The tag editor shows this text (an inline message, e.g. a duplicate-name warning)." },
+    { "id": "tags.shows", "pattern": "the tag list shows {string}", "params": ["tag name"] },
+    { "id": "tags.lacks", "pattern": "the tag list does not show {string}", "params": ["tag name"] },
+    { "id": "tags.usage", "pattern": "the tag {string} is on {int} task(s)", "params": ["tag name", "task count"], "doc": "The tag's row reads its task count: \"No tasks\", \"1 task\", \"N tasks\"." },
+    { "id": "tags.delete", "pattern": "I delete the tag {string}", "params": ["tag name"], "doc": "The row's delete button; the confirmation dialog opens." },
+    { "id": "tags.confirm_says", "pattern": "the tag delete confirmation says {string}", "params": ["text"], "doc": "The open confirmation dialog contains this text (it says how many tasks lose the tag)." },
+    { "id": "tags.confirm", "pattern": "I confirm the tag delete", "params": [], "doc": "Presses the dialog's \"Delete tag\" and waits until it closes." }
   ]
 }

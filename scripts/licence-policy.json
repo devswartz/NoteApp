@@ -11,7 +11,8 @@
     "0BSD",
     "Unlicense",
     "CC0-1.0",
-    "Zlib"
+    "Zlib",
+    "OFL-1.1"
   ],
   "banned": [
     "GPL-1.0",

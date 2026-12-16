@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import * as Y from 'yjs';
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { buildPrintoutPdf, type ExportPage } from '../src/printout/exportPdf.ts';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { buildPrintoutPdf, type ExportPage, type ExportText } from '../src/printout/exportPdf.ts';
+import type { FontManifest, PdfFontSource } from '../src/printout/pdfFonts.ts';
 import {
   PRINTOUTS_KEY,
   PX_PER_PT,
@@ -138,4 +141,65 @@ test('export falls back to the rendered image when the original cannot be read',
   const { text, sizes } = await pdfText(out);
   assert.deepEqual(sizes, [[612, 792]]);
   assert.match(text[0]!, /Over a scan/);
+});
+
+/** The committed Noto slices (public/fonts/pdf), read from disk as the browser reads them over HTTP. */
+const FONT_DIR = fileURLToPath(new URL('../public/fonts/pdf/', import.meta.url));
+const fontSource: PdfFontSource = {
+  manifest: async () => JSON.parse(await readFile(`${FONT_DIR}manifest.json`, 'utf8')) as FontManifest,
+  load: async (file) => new Uint8Array(await readFile(`${FONT_DIR}${file}`)),
+};
+
+const noSpace = (s: string) => s.replace(/\s+/g, '');
+const exportText = async (text: ExportText[], fonts?: PdfFontSource) =>
+  buildPrintoutPdf({
+    pages: [{ x: 0, y: 0, w: 816, h: 1056, pw: 612, ph: 792, file: FILE, page: 1 }],
+    originals: new Map(),
+    ink: [],
+    text,
+    fonts,
+  });
+
+test('export embeds Noto fonts: accents, Greek, Cyrillic, CJK and emoji come out as text, not "?"', async () => {
+  const sample = 'café ñ ł Ω Ж 日本語 😀';
+  const out = await exportText([{ x: 50, y: 100, size: 15, text: sample }], fontSource);
+  const { text } = await pdfText(out);
+  assert.doesNotMatch(text[0]!, /\?/);
+  // (pdf.js may put a space where the font changes, so compare without spaces.)
+  assert.equal(noSpace(text[0]!), noSpace(sample));
+  // Subset: the PDF carries only the glyphs it uses, not the fonts (the Japanese slices alone are ~35 KB each).
+  assert.ok(out.length < 250_000, `PDF is ${out.length} bytes`);
+  // Without a font source the same text still exports, with "?" for what Helvetica lacks.
+  const plain = await pdfText(await exportText([{ x: 50, y: 100, size: 15, text: sample }]));
+  assert.match(plain.text[0]!, /^café ñ \? \? \? \?\?\? \?$/);
+});
+
+test('export: plain Latin-1 text stays in Helvetica and fetches no fonts', async () => {
+  let fetched = 0;
+  const counting: PdfFontSource = { manifest: async () => (fetched++, fontSource.manifest()), load: async (f) => (fetched++, fontSource.load(f)) };
+  const out = await exportText([{ x: 50, y: 100, size: 15, text: 'Café déjà vu – “quoted” £5' }], counting);
+  assert.equal(fetched, 0);
+  assert.match((await pdfText(out)).text[0]!, /Café déjà vu – “quoted” £5/);
+});
+
+test('export: bold and italic keep working outside Latin-1 (Cyrillic, Greek, Latin extended)', async () => {
+  const out = await exportText(
+    [
+      { x: 50, y: 100, size: 15, text: 'Привет мир', bold: true },
+      { x: 50, y: 140, size: 15, text: 'Γειά σου Κόσμε', italic: true },
+      { x: 50, y: 180, size: 15, text: 'Łódź żółć', bold: true, italic: true },
+    ],
+    fontSource,
+  );
+  const { text } = await pdfText(out);
+  assert.doesNotMatch(text[0]!, /\?/);
+  assert.equal(noSpace(text[0]!), noSpace('Привет мир Γειά σου Κόσμε Łódź żółć'));
+  // The four Noto Sans cuts are separate fonts in the PDF.
+  const doc = await PDFDocument.load(out);
+  const names = new Set<string>();
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    const m = /NotoSans[A-Za-z-]*/.exec(String((obj as { toString?: () => string }).toString?.() ?? ''));
+    if (m) names.add(m[0].replace(/^.*\+/, ''));
+  }
+  assert.ok(names.size >= 3, `font names: ${[...names]}`);
 });

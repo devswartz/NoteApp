@@ -1,14 +1,15 @@
-# syntax=docker/dockerfile:1
 # Notivelo: one image running the API, collab server, web app and reminder worker.
 # Contract: docs/DEPLOY_CONTRACT.md
 
 ARG NODE_VERSION=22
+# Registry prefix for the base images ("" = Docker Hub, as before). CI passes public.ecr.aws/docker/library/ to avoid Docker Hub's anonymous pull limit.
+ARG NODE_REGISTRY=
 
 # ---- base: build toolchain -----------------------------------------------------
 # better-sqlite3 compiles from source (node-gyp). The full node image already
 # ships python3/make/g++ and the same Debian/glibc as the slim runtime below,
 # so the compiled module is ABI-compatible and no apt step is needed.
-FROM node:${NODE_VERSION}-bookworm AS base
+FROM ${NODE_REGISTRY}node:${NODE_VERSION}-bookworm AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Private suite packages (docs/combined-app/suite-packages.md): file:vendor/suite/*.tgz dependencies. Tarballs already in
@@ -34,7 +35,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund 
  && cd /app && node -e "new (require('better-sqlite3'))(':memory:').prepare('select 1').get()"
 
 # ---- runtime -----------------------------------------------------------------
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM ${NODE_REGISTRY}node:${NODE_VERSION}-bookworm-slim AS runtime
 ARG GIT_SHA=unknown
 ENV NODE_ENV=production \
     PORT=3001 \

@@ -15,7 +15,8 @@ import { errorToast, loadUnifiedTree, loadWorkspaces, setDefaultWorkspace, toast
 import { Button, Dropdown, EmptyState, Input, MenuItem, MenuSeparator, SkeletonList, Tabs, useIsMobile } from '../../components/ui.tsx';
 import { confirmDialog, promptDialog } from '../../components/shell/dialogs.tsx';
 import { MembersPanel, ROLE_HELP } from '../../components/sharing/MembersPanel.tsx';
-import { TagsPanel, TeamsPanel } from '../../components/TeamsSettings.tsx';
+import { TeamsPanel } from '../../components/TeamsSettings.tsx';
+import { TagsEditor } from '../../components/TagsSettings.tsx';
 import { ImportWorkspaceButton, WorkspaceData } from '../../components/WorkspaceData.tsx';
 import { OneNoteImport, useOneNoteEnabled } from '../../components/OneNoteImport.tsx';
 import { EvernoteImport } from '../../components/EvernoteImport.tsx';
@@ -271,7 +272,7 @@ function WorkspaceDetail({ wsId, tab }: { wsId: string; tab: WorkspaceTab }) {
         ) : current === 'teams' ? (
           <TeamsPanel />
         ) : current === 'tags' ? (
-          <TagsPanel />
+          <TagsEditor />
         ) : current === 'notebooks' ? (
           <NotebooksTab wsId={wsId} />
         ) : (

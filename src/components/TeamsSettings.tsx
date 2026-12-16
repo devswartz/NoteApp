@@ -1,12 +1,12 @@
-// Settings → Teams and Settings → Tags. Owners and admins manage; everyone else sees them read-only.
-import { CornerDownRight, MoreHorizontal, Plus, Tag as TagIcon, Users } from 'lucide-react';
+// Settings → Teams (tags: TagsSettings.tsx). Owners and admins manage; everyone else sees them read-only.
+import { CornerDownRight, MoreHorizontal, Plus, Users } from 'lucide-react';
 import { api, del, patch, post } from '../api.ts';
-import { errorToast, loadTags, loadTeams, toast, useStore } from '../store.ts';
+import { errorToast, loadTeams, toast, useStore } from '../store.ts';
 import type { Team } from '../../shared/types.ts';
 import { orderedTeams } from '../lib/taskViews.ts';
 import { Avatar, Button, Dropdown, EmptyState, MenuItem, MenuLabel, MenuSeparator } from './ui.tsx';
 import { confirmDialog, promptDialog } from './shell/dialogs.tsx';
-import { LabelDot, TagChip } from './Labels.tsx';
+import { LabelDot } from './Labels.tsx';
 import '../styles/tasks.css';
 
 const COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6', '#64748b'];
@@ -131,61 +131,5 @@ function TeamRow({ team, isAdmin, onAddSub }: { team: Team; isAdmin: boolean; on
         </>
       )}
     </div>
-  );
-}
-
-export function TagsPanel() {
-  const tags = useStore((s) => s.tags);
-  const tasks = useStore((s) => s.tasks);
-  const isAdmin = useIsAdmin();
-  const counts = new Map<string, number>();
-  for (const t of Object.values(tasks)) if (t.status === 'open') for (const id of t.tagIds ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return (
-    <section className="card">
-      <p className="muted small card-desc">
-        Tags are shared by everyone in the workspace. Anyone who can edit adds them from a task’s Tags field or with <code>#tag</code> in quick add.
-        {isAdmin ? ' Here you can rename, recolour or delete them.' : ' Owners and admins can rename or delete them.'}
-      </p>
-      {tags.length === 0 ? (
-        <EmptyState icon={<TagIcon size={22} />} title="No tags yet" description="Add one from any task, e.g. “Waiting”." />
-      ) : (
-        <div className="member-list">
-          {tags.map((t) => (
-            <div key={t.id} className="member-row" data-tag={t.name}>
-              <TagChip tag={t} />
-              <span className="grow muted small">{counts.get(t.id) ? `${counts.get(t.id)} open task${counts.get(t.id) === 1 ? '' : 's'}` : ''}</span>
-              {isAdmin && (
-                <Dropdown buttonClass="btn-ghost icon-btn" placement="bottom-end" title={`Options for ${t.name}`} trigger={<MoreHorizontal size={16} />}>
-                  {(close) => (
-                    <div className="menu">
-                      <MenuItem
-                        onSelect={async () => {
-                          const name = (await promptDialog({ title: 'Rename tag', label: 'Name', initial: t.name, confirmLabel: 'Rename' }))?.trim();
-                          if (name && name !== t.name) await run(patch(`/tags/${t.id}`, { name }), loadTags);
-                        }}
-                      >
-                        Rename…
-                      </MenuItem>
-                      <MenuLabel>Colour</MenuLabel>
-                      <ColorMenu value={t.color} onChange={(color) => (close(), void run(patch(`/tags/${t.id}`, { color }), loadTags))} />
-                      <MenuSeparator />
-                      <MenuItem
-                        danger
-                        onSelect={async () => {
-                          const ok = await confirmDialog({ title: `Delete “${t.name}”?`, message: 'It’s removed from every task. The tasks stay.', confirmLabel: 'Delete tag', danger: true });
-                          if (ok) await run(del(`/tags/${t.id}`), loadTags);
-                        }}
-                      >
-                        Delete tag
-                      </MenuItem>
-                    </div>
-                  )}
-                </Dropdown>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
   );
 }

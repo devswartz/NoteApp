@@ -81,6 +81,17 @@ suspension stay refused too (`iat <= revoked_at`); new ones the core issues afte
 Tests: `tests/oauth-own-oidc.test.ts` (suspended and deleted via the webhook; reactivation needs a reconnect).
 - An unreadable sealed RT (JWT_SECRET changed) is deleted (alert `mcp_gateway_grant_unreadable`).
 
+### Tool annotations (honest hints)
+OpenAI's app review checks `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` against what a tool
+does and flags **understatement** (it held `move_task` as `destructiveHint: false`), never overstatement. Rules we
+follow: `destructiveHint: true` for anything that can lose data, change who sees or is assigned a thing, or move it
+across workspaces; `idempotentHint: true` only if a repeat with the same arguments changes nothing more (a recurring
+task's next date, a new revision or a new link each time make it false); `openWorldHint: true` when the tool hands
+out a link to, or talks to, something outside Notivelo. `tests/mcp.test.ts` and `tests/mcp-gateway.test.ts` pin them.
+`connect_suite_apps` is **not** read-only: each call issues a single-use connect link, and the link points at an outside
+consent page. The proxied Suite tools (`docs_*`, `sheets_*`, ...) keep the annotations their app sets; we do not edit
+them (a tool without annotations is treated by MCP clients as destructive, which is the safe side).
+
 ## Calls, limits, audit
 - **Writes** (tools whose `annotations.readOnlyHint` isn't true) are capped at **60 a minute per (user, app)**.
 - **One audit line per call:** `mcp gateway call`, `action: mcp.gateway_call`, `trace_id` (also sent to the app as
@@ -203,6 +214,52 @@ and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is
 10. Replay: take a consumed RT (synthetic account, from a DB snapshot before a refresh) and use it at the core → the
     grant is revoked; Notivelo's next refresh gets `invalid_grant` and drops the grant.
 11. `MCP_GATEWAY=off` + restart: `/api/mcp-gateway*` → 404, `/mcp` lists only Notivelo's tools.
+
+## Proposal: list the Suite tools for every user (design only, not built)
+**Problem.** OpenAI's review scans `/mcp` as an account that never granted the Suite apps. `tools/list` adds `docs_*`,
+`sheets_*`, `slides_*`, `files_*` only for a user with a grant (`status.connected`), so the reviewer sees only
+`connect_suite_apps` and Notivelo's own tools: the Suite tools are never reviewed and may never be approvable.
+
+**Proposal.** Always list the Suite tools, from a cached schema, for every caller:
+1. **Schema cache.** Per app, store the last good `tools/list` (name, title, description, inputSchema, annotations) in
+   a `gateway_tool_schemas` table (app, access, json, fetched_at, hash) and in memory. A background job refreshes it
+   every ~15 min and on boot using a service credential for the app (a read-only service token the Suite apps accept for
+   `tools/list` only, or a dedicated synthetic account's grant; this needs Suite's agreement, since today `tools/list`
+   needs a user token). Fallback: a schema snapshot committed to the repo (`server/mcpGateway/schemas/<app>.json`),
+   refreshed by a script at release time, so a fresh deploy and CI never list nothing.
+2. **Listing.** `tools/list` returns `[own tools] + [cached Suite tools, always] + connect_suite_apps`. Write tools are
+   listed for everyone too (the reviewer must see them, with their honest annotations); the existing filter by grant and
+   by token scope moves from *listing* to *calling*.
+3. **Calling without a grant.** `tools/call` on a Suite tool for a user who is not connected (or only read-only for a
+   write tool) returns `isError` with: "Docs isn't connected yet. Call connect_suite_apps first and give the user the
+   link." (the existing messages already do this, with the link). No request goes to the app.
+4. **Connected users** behave exactly as today; the live list (5 min cache) is used to route and validate, the cached
+   schema only to list when the live list is unavailable or the user isn't connected. If the live and cached names
+   differ, the live one wins at call time ("unknown tool" gets the usual message).
+5. **Flag.** `MCP_GATEWAY_STATIC_TOOLS=on`, default off until Core and Devon agree.
+
+**Tradeoffs.**
+- *Stale schemas:* a tool renamed or removed in the app still appears until the next refresh; calls then fail with a
+  clear message, not silently. Argument changes are the risk (the model sends the old shape): refresh often, keep the
+  hash in the audit line, and fail on unknown tool/arguments from the app with its message. Snapshot drift is caught by
+  a CI check that compares the committed snapshot with staging.
+- *Tool count:* Sheets 26, Slides 30, plus Docs and Files, plus our ~40: about 130 tools for every user. Many clients
+  and models degrade with that many tools (ChatGPT lists them all; Claude handles it but costs context). Mitigations:
+  list the static Suite tools only for the OpenAI client (keyed on **client id**, not on user, so what the reviewer sees
+  is what ChatGPT users get) and keep today's behaviour (list after connecting) for Claude and others; or ship a
+  trimmed subset per app.
+- *Claude and other clients:* with the global option they see the Suite tools before connecting and may call them and be
+  told to connect first; harmless but noisy. Clients that cache `tools/list` need `notifications/tools/list_changed`
+  after connecting (we already ask the user to list again).
+- *Approval risk:* write tools become reviewable, so every Suite write tool needs honest annotations and a description
+  that survives review; one held tool can hold the whole connector. Coordinate with Suite so their annotations follow
+  the rules above.
+- *Security:* no new access: listing a schema reveals nothing user-specific, and calls still need the grant.
+
+**Effort.** About 3 to 4 days of ours: schema store + refresher + snapshot script (1.5 days), list/call changes behind
+the flag with tests (1 day), client-keyed switch and docs (0.5 day), staging check with a no-grant account and an OpenAI
+re-scan (0.5 day). Plus Suite's work for a service credential for `tools/list` (about 1 day per app), which is the
+long pole; without it, the committed snapshot alone gets the reviewer a list (accepting staleness) in about 1.5 days.
 
 ## Not done here / later
 - Settings UI (a "Connect Suite apps to AI" card using the three signed-in routes) and native parity.

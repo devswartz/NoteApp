@@ -434,7 +434,7 @@ function buildServer(a: Authed): McpServer {
         due_time: time.nullable().optional(),
         assignee_id: id('User id or "me"').nullable().optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     run(
       'update_task',
@@ -509,7 +509,7 @@ function buildServer(a: Authed): McpServer {
       description:
         'Move a task to a page (optionally a box and position) or into another task’s notes (it becomes that task’s subtask). Its notes, checklists and subtasks go with it; a task is only ever in one place. Moving to a page in another workspace moves the task to that workspace: an assignee who is not a member there is unassigned, its team is removed and tags are kept only where that workspace has a tag with the same name (the result lists what changed). Give page_id or parent_task_id.',
       inputSchema: { task_id: id('Task id'), ...where },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     run('move_task', (a: { task_id: string } & Where) => tools.moveTaskTool(ctx, a.task_id, placeOf(a))),
   );
@@ -520,7 +520,7 @@ function buildServer(a: Authed): McpServer {
       description:
         'Take a task off its page so it stands on its own: its line leaves the page, and its notes and subtasks stay with the task. A subtask taken out becomes a task of its own. Afterwards it is seen by everyone in its workspace only if its page was open to the whole workspace, otherwise by its creator and assignee. move_task puts it on a page again.',
       inputSchema: { task_id: id('Task id') },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     run('detach_task', (a: { task_id: string }) => tools.detachTaskTool(ctx, a.task_id)),
   );
@@ -553,7 +553,7 @@ function buildServer(a: Authed): McpServer {
         parent_task_id: id('Move them into this task’s notes').optional(),
         detach: z.boolean().optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     run(
       'update_tasks',
