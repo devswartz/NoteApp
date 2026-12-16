@@ -4,7 +4,8 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Changed
-- Suite modules: Files 0.4.0 (shared workspace picker, member names).
+- Suite modules: Files 0.5.0 (shared workspace picker, member names).
+- Suite modules: Docs 0.1.14.
 
 ## v1.5.99
 ### Added
