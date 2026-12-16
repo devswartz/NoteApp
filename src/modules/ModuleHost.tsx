@@ -1,7 +1,8 @@
 // Mounts one suite module at /w/:wsId/<id>/*: lazy-loaded, inside a `.suite-module` scope (styles.css does
 // not reach into it), and behind its own error boundary so a module crash never takes down Notes.
+// Switching workspace re-renders the same mounted module with new props (no key; the route element is the same).
 // Props: `@suite/contracts` ModuleProps, all of them, so the module never has to read location or guess its mounts.
-import { Suspense, useCallback, useLayoutEffect, useMemo } from 'react';
+import { Suspense, type ComponentType, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { ModuleProps, SuiteModule } from '@suite/contracts';
 import { t } from '../i18n/index.ts';
@@ -11,6 +12,7 @@ import { toast, useStore } from '../store.ts';
 import { modulePath } from './registry.ts';
 import { useModuleAvailable } from './useModules.ts';
 import { DEFAULT_ACCENT, useAccent, useTheme } from '../store/ui.ts';
+import { moduleWorkspaces, workspaceTarget, type HostModuleProps } from './workspaces.ts';
 import { guardHostTheme, type HostAttrs } from './hostTheme.ts';
 
 /** The host's own <html> theme attributes, as src/store/ui.ts applies them. */
@@ -54,6 +56,18 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
   const notify = useCallback<ModuleProps['notify']>((message, tone) => toast(message, tone ? { tone } : {}), []);
   const sessionUser = useMemo(() => (user ? { id: user.id, name: user.name, email: user.email } : null), [user]);
   const available = useModuleAvailable(m.id);
+  const allWorkspaces = useStore((s) => s.workspaces);
+  // Derived from the same wsId as workspaceId, so `workspaces[].current` and `workspaceId` always change together.
+  const workspaces = useMemo(() => moduleWorkspaces(allWorkspaces, wsId), [allWorkspaces, wsId]);
+  const onSelectWorkspace = useCallback(
+    (id: string) => {
+      const target = allWorkspaces.find((w) => w.id === id);
+      const { to, module } = workspaceTarget(target, m.id, available, wsId);
+      if (!module && target) toast(t('modules.switchHome', { title: m.title, name: target.name }));
+      routerNavigate(to);
+    },
+    [allWorkspaces, available, m.id, m.title, wsId, routerNavigate],
+  );
   useHostThemeGuard(m.id);
   if (!sessionUser || !ws) return null;
   // The server has no back end for this module (prod, local workspace authority): the route doesn't exist here.
@@ -62,7 +76,8 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
   // Phase 1: modules key their data on the core org id (the same ids the session-verify answer lists,
   // docs/combined-app/session-verify.md). A workspace without a core org has no module data yet.
   if (!ws.orgId) return <div className="empty-page muted">{t('modules.noOrg', { title: m.title })}</div>;
-  const Routes = m.Routes;
+  // Contracts 0.1.0 doesn't declare workspaces/onSelectWorkspace yet; a module that doesn't know them ignores them.
+  const Routes = m.Routes as ComponentType<HostModuleProps>;
   return (
     <div className="suite-module" data-module={m.id}>
       <ErrorBoundary resetKey={wsId}>
@@ -76,6 +91,8 @@ export function ModuleHost({ module: m }: { module: SuiteModule }) {
             basePath={basePath}
             path={modulePath(pathname, basePath)}
             onSessionExpired={sessionExpired}
+            workspaces={workspaces}
+            onSelectWorkspace={onSelectWorkspace}
           />
         </Suspense>
       </ErrorBoundary>
