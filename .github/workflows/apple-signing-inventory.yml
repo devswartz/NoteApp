@@ -1,0 +1,61 @@
+name: Apple signing inventory
+# Read-only: lists the team's certificates, provisioning profiles and bundle ids through the App Store Connect API
+# (scripts/ci/apple-signing-inventory.mjs, docs/APPLE-SIGNING-CI.md). Never creates, revokes or deletes anything.
+#   gh workflow run apple-signing-inventory.yml --ref <branch>
+# A push that changes the script or this file runs it once, so a branch can prove it without a dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['scripts/ci/apple-signing-inventory.mjs', 'scripts/ci/apple-signing-secrets.py', '.github/workflows/apple-signing-inventory.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: List certificates, profiles and bundle ids
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/ci/apple-signing-inventory.mjs
+      - name: Describe the stored certificates and profiles (subjects, serials, dates; never keys)
+        if: always()
+        env:
+          APPLE_MAS_APP_CERTIFICATE: ${{ secrets.APPLE_MAS_APP_CERTIFICATE }}
+          APPLE_MAS_APP_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_MAS_APP_CERTIFICATE_PASSWORD }}
+          APPLE_MAS_INSTALLER_CERTIFICATE: ${{ secrets.APPLE_MAS_INSTALLER_CERTIFICATE }}
+          APPLE_MAS_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_MAS_INSTALLER_CERTIFICATE_PASSWORD }}
+          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
+          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_MAS_PROVISION_PROFILE: ${{ secrets.APPLE_MAS_PROVISION_PROFILE }}
+          # The secrets docs/APPLE-SIGNING-CI.md asks for; "not set" until Devon adds them.
+          APPLE_DIST_P12_BASE64: ${{ secrets.APPLE_DIST_P12_BASE64 }}
+          APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+          APPLE_IOS_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+          APPLE_IOS_SHARE_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_SHARE_APPSTORE_PROFILE }}
+          APPLE_IOS_WIDGET_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_WIDGET_APPSTORE_PROFILE }}
+          APPLE_MAC_APPSTORE_PROFILE: ${{ secrets.APPLE_MAC_APPSTORE_PROFILE }}
+        run: |
+          python3 scripts/ci/apple-signing-secrets.py \
+            p12:APPLE_MAS_APP_CERTIFICATE:APPLE_MAS_APP_CERTIFICATE_PASSWORD \
+            p12:APPLE_MAS_INSTALLER_CERTIFICATE:APPLE_MAS_INSTALLER_CERTIFICATE_PASSWORD \
+            p12:APPLE_DEV_CERTIFICATE:APPLE_DEV_CERTIFICATE_PASSWORD \
+            p12:APPLE_CERTIFICATE:APPLE_CERTIFICATE_PASSWORD \
+            p12:APPLE_DIST_P12_BASE64:APPLE_DIST_P12_PASSWORD \
+            profile:APPLE_MAS_PROVISION_PROFILE \
+            profile:APPLE_IOS_APPSTORE_PROFILE \
+            profile:APPLE_IOS_SHARE_APPSTORE_PROFILE \
+            profile:APPLE_IOS_WIDGET_APPSTORE_PROFILE \
+            profile:APPLE_MAC_APPSTORE_PROFILE
