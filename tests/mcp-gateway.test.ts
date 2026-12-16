@@ -674,6 +674,15 @@ test('account-wide core revocation (account.*) drops the grant', async () => {
   assert.match((await callTool(c.mcp, 'docs_create', {})).content![0].text, /expired or was revoked.*authorize\?ticket=/s);
 });
 
+test('account.deleted drops the grant at once and revokes its refresh token at the core', async () => {
+  const c = await connectUser('Gw Deleted', { docs: 'write' });
+  const rt = (await storedRt(c.u.user.id))!;
+  const { recordDeletion } = await import('../server/identity/accountErasure.ts');
+  assert.equal(await recordDeletion({ id: `del_${crypto.randomUUID()}`, sub: c.sub }, 'webhook'), 'queued');
+  assert.equal(await grant(c.u.user.id), undefined);
+  assert.ok(fake.revoked.includes(rt), 'revoked at the core');
+});
+
 test('MCP_GATEWAY off: routes 404 and /mcp has no suite tools', async () => {
   const c = await connectUser('Gw Off', { docs: 'write' });
   process.env.MCP_GATEWAY = 'off';

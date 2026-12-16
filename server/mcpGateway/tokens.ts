@@ -323,8 +323,18 @@ export async function disconnect(userId: string, cfg: GatewayConfig): Promise<bo
   });
 }
 
-/** The core ended every sign-in of `sub` (account.suspended): drop its gateway grants. Returns the user ids. */
-export async function dropGrantsForSub(sub: string): Promise<string[]> {
+/**
+ * The core ended every sign-in of `sub` (account.suspended) or deleted the account (account.deleted): drop its gateway
+ * grants. With `cfg`, each refresh token is also revoked at the core, best effort, before its row goes. Returns the user ids.
+ */
+export async function dropGrantsForSub(sub: string, cfg?: GatewayConfig | null): Promise<string[]> {
+  if (cfg) {
+    const rows = await withSystemScope('mcp gateway revocation', (db) => repo.grantsForSub(db, sub));
+    for (const r of rows) {
+      const token = openSecret(SEAL_LABEL, r.refresh_enc);
+      if (token) await revokeAtCore(token, cfg, r.user_id);
+    }
+  }
   const users = await withSystemScope('mcp gateway revocation', (db) => repo.deleteGrantsForSub(db, sub));
   for (const u of users) {
     forgetUser(u);
