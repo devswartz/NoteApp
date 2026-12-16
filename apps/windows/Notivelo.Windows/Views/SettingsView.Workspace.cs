@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -283,21 +284,24 @@ internal sealed partial class SettingsView
 
     private FrameworkElement WsTags()
     {
-        var admin = IsAdmin;
-        var p = Page("Tags", "Tags label tasks. Rename or recolour one and every task that has it follows; deleting one takes it off every task." + (admin ? "" : " Owners and admins manage tags."));
+        var role = _source.WorkspaceRole;
+        var admin = TagEditorRules.CanManage(role);
+        var canAdd = TagEditorRules.CanAdd(role);
+        var p = Page("Tags", L10n.TagEditorIntro + " " + (admin ? L10n.TagEditorIntroAdmin : L10n.TagEditorIntroReadOnly));
         var list = new StackPanel { Spacing = 0 };
         AutomationProperties.SetAutomationId(list, "ws-tags-list");
         AutomationProperties.SetName(list, "Tags");
         var status = Note("ws-tags-status");
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Visibility = admin ? Visibility.Visible : Visibility.Collapsed };
-        var create = Act("New tag", "tag-new");
-        create.Click += (_, _) => Dialogs.Prompt(_h(), "New tag", "Tag name", "", "Create", async n =>
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed };
+        var create = Act(L10n.TagEditorNew, "tag-new");
+        IReadOnlyList<TagInfo> shown = Array.Empty<TagInfo>();
+        create.Click += (_, _) => Dialogs.Prompt(_h(), L10n.TagEditorNew, L10n.TagEditorName, "", L10n.TagEditorAdd, async n =>
         {
-            var made = await _source.CreateTag(n.TrimStart('#'));
+            var made = await _source.CreateTag(TagEditorRules.Clean(n), TagEditorRules.NextColour(shown.Count, TagEditorRules.Colours));
             if (made is null) return "That tag couldn't be made.";
             await Load();
             return null;
-        });
+        }, check: n => ProblemText(n, shown, null));
         bar.Children.Add(create);
         p.Children.Add(bar);
         p.Children.Add(Card(list));
@@ -309,49 +313,90 @@ internal sealed partial class SettingsView
             var r = await _source.LoadTags();
             list.Children.Clear();
             if (!r.Ok || r.Value is null) { list.Children.Add(Sentence(r.Error ?? "Could not load the tags.", "ws-tags-error", true)); return; }
-            if (r.Value.Count == 0) { list.Children.Add(Sentence("No tags yet. Type #tag in quick add, or make one here.", "ws-tags-empty")); return; }
-            foreach (var t in r.Value) list.Children.Add(TagRow(t, admin, Load, status));
+            shown = r.Value;
+            if (r.Value.Count == 0) { list.Children.Add(Sentence(L10n.TagEditorEmpty + ". " + (canAdd ? L10n.TagEditorEmptyHint : L10n.TagEditorEmptyHintReadOnly), "ws-tags-empty")); return; }
+            var usage = await _source.LoadTagUsage();
+            foreach (var t in r.Value) list.Children.Add(TagRow(t, admin, usage is not null && usage.TryGetValue(t.Id, out var n) ? n : null, () => shown, Load, status));
         }
         return p;
     }
 
-    private UIElement TagRow(TagInfo t, bool admin, Func<Task> reload, TextBlock status)
+    /// <summary>The sentence under a tag-name field for a duplicate or too-long name; null when the name can be saved (or is just empty).</summary>
+    private static string? ProblemText(string raw, IEnumerable<TagInfo> tags, string? exceptId) => TagEditorRules.Problem(raw, tags, exceptId) switch
+    {
+        TagNameProblem.Duplicate => L10n.TagEditorDuplicate(TagEditorRules.Clean(raw)),
+        TagNameProblem.TooLong => L10n.TagEditorTooLong,
+        _ => null,
+    };
+
+    private static string UsageText(int n) => n == 0 ? L10n.TagEditorUsedNone : n == 1 ? L10n.TagEditorUsedOne : L10n.TagEditorUsedMany(n);
+
+    private UIElement TagRow(TagInfo t, bool admin, int? count, Func<IReadOnlyList<TagInfo>> all, Func<Task> reload, TextBlock status)
     {
         var slug = Slug(t.Name);
         var g = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 6, 0, 6), MinHeight = 44 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var swatch = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 30, Height = 30, Padding = new Thickness(0), CornerRadius = new CornerRadius(15), Content = Dot(Ui.Hex(t.Color), 16), IsEnabled = admin };
         AutomationProperties.SetAutomationId(swatch, "tag-color-" + slug);
-        AutomationProperties.SetName(swatch, "Colour of " + t.Name + ", " + t.Color);
-        var menu = new MenuFlyout();
-        foreach (var hex in AdminRules.Colors)
+        AutomationProperties.SetName(swatch, L10n.TagEditorColourOf(t.Name) + ", " + t.Color);
+        if (admin)
         {
-            var c = hex;
-            var it = new MenuFlyoutItem { Text = c };
-            it.Icon = new FontIcon { Glyph = "", Foreground = Ui.Hex(c) };
-            AutomationProperties.SetAutomationId(it, "tag-color-" + slug + "-" + c.TrimStart('#'));
-            AutomationProperties.SetName(it, c);
-            it.Click += async (_, _) => { var e = await _source.RecolorTag(t.Id, c); if (e is not null) Say(status, e, B("Danger")); await reload(); };
-            menu.Items.Add(it);
+            var menu = new MenuFlyout();
+            foreach (var hex in TagEditorRules.Colours)
+            {
+                var c = hex;
+                var it = new MenuFlyoutItem { Text = c };
+                it.Icon = new FontIcon { Glyph = "", Foreground = Ui.Hex(c) };
+                AutomationProperties.SetAutomationId(it, "tag-color-" + slug + "-" + c.TrimStart('#'));
+                AutomationProperties.SetName(it, c);
+                it.Click += async (_, _) => { var e = await _source.RecolorTag(t.Id, c); if (e is not null) Say(status, e, B("Danger")); await reload(); };
+                menu.Items.Add(it);
+            }
+            swatch.Flyout = menu;
         }
-        swatch.Flyout = menu;
         g.Children.Add(swatch);
-        var nm = Ui.Text("#" + t.Name, 14, B("Text"), 600).With(x => x.VerticalAlignment = VerticalAlignment.Center);
+        var nm = Ui.Text(t.Name, 14, B("Text"), 600).With(x => x.VerticalAlignment = VerticalAlignment.Center);
         Grid.SetColumn(nm, 1); g.Children.Add(nm);
+        if (count is { } n)
+        {
+            var used = Ui.Text(UsageText(n), 12.5, B("TextMuted")).With(x => x.VerticalAlignment = VerticalAlignment.Center);
+            AutomationProperties.SetAutomationId(used, "tag-usage-" + slug);
+            Grid.SetColumn(used, 2); g.Children.Add(used);
+        }
         AutomationProperties.SetAutomationId(g, "tag-row-" + slug);
         AutomationProperties.SetName(g, "Tag " + t.Name + ", " + t.Color);
         if (admin)
         {
             var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-            var ren = Small("pencil", "Rename " + t.Name, "tag-rename-" + slug);
-            ren.Click += (_, _) => Dialogs.Prompt(_h(), "Rename tag", "Tag name", t.Name, "Rename", async n => { var e = await _source.RenameTag(t.Id, n); if (e is null) await reload(); return e; });
+            var ren = Small("pencil", L10n.TagEditorRename(t.Name), "tag-rename-" + slug);
+            ren.Click += (_, _) => Dialogs.Prompt(_h(), L10n.TagEditorRenameTitle, L10n.TagEditorRenameField(t.Name), t.Name, L10n.TagEditorRenameConfirm, async nameText =>
+            {
+                var clean = TagEditorRules.Clean(nameText);
+                if (clean == t.Name) return null;
+                var e = await _source.RenameTag(t.Id, clean);
+                if (e is null) await reload();
+                return e;
+            }, check: s => ProblemText(s, all(), t.Id));
             acts.Children.Add(ren);
-            var del = Small("trash", "Delete " + t.Name, "tag-delete-" + slug);
-            del.Click += (_, _) => Dialogs.Confirm(_h(), $"Delete the tag “{t.Name}”?", "It comes off every task that has it. This can’t be undone.", "Delete tag", true, async () => { var e = await _source.DeleteTag(t.Id); if (e is null) await reload(); return e; });
+            var del = Small("trash", L10n.TagEditorDelete(t.Name), "tag-delete-" + slug);
+            del.Click += async (_, _) =>
+            {
+                // the count is fetched fresh when the confirm opens
+                var fresh = await _source.LoadTagUsage();
+                var k = fresh is not null && fresh.TryGetValue(t.Id, out var f) ? f : count ?? 0;
+                var message = k == 0 ? L10n.TagEditorDeleteNone : k == 1 ? L10n.TagEditorDeleteOne : L10n.TagEditorDeleteMany(k);
+                Dialogs.Confirm(_h(), L10n.TagEditorDeleteTitle(t.Name), message, L10n.TagEditorDeleteConfirm, true, async () =>
+                {
+                    var e = await _source.DeleteTag(t.Id);
+                    if (e is null) { Toast(L10n.TagEditorDeleted); await reload(); }
+                    return e;
+                });
+            };
             acts.Children.Add(del);
-            Grid.SetColumn(acts, 2); g.Children.Add(acts);
+            Grid.SetColumn(acts, 3); g.Children.Add(acts);
         }
         return new Border { BorderBrush = B("Border"), BorderThickness = new Thickness(0, 0, 0, 1), Child = g };
     }

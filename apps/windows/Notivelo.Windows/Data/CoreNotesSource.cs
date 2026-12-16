@@ -735,13 +735,15 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public IReadOnlyList<TagInfo> Tags() => _tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new TagInfo(t.Id, t.Name, t.Color)).ToList();
 
-    public async Task<TagInfo?> CreateTag(string name)
+    public Task<TagInfo?> CreateTag(string name) => CreateTag(name, null);
+
+    public async Task<TagInfo?> CreateTag(string name, string? color)
     {
         var ws = _wsId;
         if (ws is null) return null;
         try
         {
-            var t = await _session.CallAsync(c => c.CreateTag(ws, name, null));
+            var t = await _session.CallAsync(c => c.CreateTag(ws, name, color));
             if (ws == _wsId && _tags.All(x => x.Id != t.Id)) { _tags = _tags.Append(t).ToArray(); Raise(); }
             return new TagInfo(t.Id, t.Name, t.Color);
         }

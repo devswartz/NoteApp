@@ -109,6 +109,12 @@ public sealed partial class SampleNotesSource
 
     public System.Threading.Tasks.Task<PageToolResult<IReadOnlyList<TagInfo>>> LoadTags() => Tsk.FromResult(new PageToolResult<IReadOnlyList<TagInfo>>(Tags()));
 
+    public System.Threading.Tasks.Task<IReadOnlyDictionary<string, int>?> LoadTagUsage()
+    {
+        var counts = _tagList.ToDictionary(t => t.Id, t => _x.Values.Count(x => x.Tags is { } tg && tg.Contains(t.Id)));
+        return Tsk.FromResult<IReadOnlyDictionary<string, int>?>(counts);
+    }
+
     public System.Threading.Tasks.Task<string?> RenameTag(string tagId, string name)
     {
         var (n, bad) = AdminRules.CheckName(name.TrimStart('#'), AdminRules.TagNameMax, "tag");

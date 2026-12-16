@@ -462,6 +462,10 @@ public interface INotesSource
     Task<string?> RenameTag(string tagId, string name) => Task.FromResult<string?>("Not available.");
     Task<string?> RecolorTag(string tagId, string color) => Task.FromResult<string?>("Not available.");
     Task<string?> DeleteTag(string tagId) => Task.FromResult<string?>("Not available.");
+    /// <summary>Live tasks per tag of the open workspace, fresh from the server (tag id → count); null when it can't say (offline, an older server).</summary>
+    Task<IReadOnlyDictionary<string, int>?> LoadTagUsage() => Task.FromResult<IReadOnlyDictionary<string, int>?>(null);
+    /// <summary>A tag by name with a starting colour (#rrggbb); the name that exists in any case answers that tag.</summary>
+    Task<TagInfo?> CreateTag(string name, string? color) => CreateTag(name);
     /// <summary>The open workspace's activity, newest first; <paramref name="before"/> is the id of the oldest entry you have (the next older page); empty: the end.</summary>
     Task<PageToolResult<IReadOnlyList<ActivityItem>>> LoadActivity(long? before) => Task.FromResult(PageToolResult<IReadOnlyList<ActivityItem>>.Fail("Not available."));
 
