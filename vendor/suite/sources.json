@@ -14,10 +14,10 @@
     "tag": "docs-web-v0.1.10",
     "sha256": "d59f3fdb2c0fc63256eae18be93bbf811ad8e282871517c70a67da8a946f7a9d"
   },
-  "suite-app-sheets-web-0.1.5.tgz": {
+  "suite-app-sheets-web-0.1.6.tgz": {
     "repo": "devswartz/suite-sheets",
-    "tag": "sheets-web-v0.1.5",
-    "sha256": "a45f6f7135f7b69e3a876047ca6630fd10513f116655761d56fc3e68a9626039"
+    "tag": "sheets-web-v0.1.6",
+    "sha256": "bdd1909633053a38266fc679c9ba09f72e0401a59684657ce2afc5043e29999d"
   },
   "suite-app-slides-web-0.1.5.tgz": {
     "repo": "devswartz/suite-slides",
