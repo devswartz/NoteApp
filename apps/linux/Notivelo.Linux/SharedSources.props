@@ -26,8 +26,6 @@
     <NvWindowsOnly Include="$(NvWinDir)Controls\MediaCache.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Controls\PrintRender.cs" />
     <NvWindowsOnly Include="$(NvWinDir)MainWindow.xaml.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\InkGeometry.cs" />
-    <NvWindowsOnly Include="$(NvWinDir)Views\InkLayer.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\InkOverlay.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\PagePrint.cs" />
     <NvWindowsOnly Include="$(NvWinDir)Views\PageView.cs" />
