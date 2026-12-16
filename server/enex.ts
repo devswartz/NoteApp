@@ -251,6 +251,8 @@ export function enexDate(s: string): string | null {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(t);
   const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])) : /^\d{4}-\d{2}-\d{2}T/.test(t) ? new Date(t) : null;
   if (!d || Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1900 || d.getUTCFullYear() > 2200) return null;
+  // Date.UTC rolls month 13 / day 99 over (and maps years 0–99 to 19xx): only dates that come back unchanged count.
+  if (m && d.toISOString().slice(0, 19).replace(/[-:]/g, '') !== `${m[1]}${m[2]}${m[3]}T${m[4]}${m[5]}${m[6]}`) return null;
   return d.toISOString();
 }
 
@@ -271,8 +273,8 @@ interface Building {
 export function enexHandler(out: EnexNote[]): XmlHandler & { notebookName: string | null } {
   const path: string[] = [];
   let cur: Building | null = null;
-  const handler = {
-    notebookName: null as string | null,
+  const handler: XmlHandler & { notebookName: string | null } = {
+    notebookName: null,
     open(name: string, attrs: Record<string, string>) {
       path.push(name);
       const d = path.length;
@@ -447,7 +449,13 @@ function rewrite(n: HNode, res: Map<string, EnexResource>, used: Set<string>): H
   const out: HNode = { tag: n.tag === 'en-note' ? 'div' : n.tag, attrs: n.tag === 'en-note' ? {} : n.attrs, children: kids };
   if ((out.tag === 'ul' || out.tag === 'ol') && styleHas(out, 'en-todo')) {
     // Evernote 10 checklists: <ul style="--en-todo:true"><li style="--en-checked:true">…</li></ul>
-    for (const li of out.children) if (li.tag === 'li') li.attrs = { ...li.attrs, 'data-tag': styleHas(li, 'en-checked') ? 'to-do:completed' : 'to-do' };
+    for (const li of out.children) {
+      if (li.tag !== 'li') continue;
+      li.attrs = { ...li.attrs, 'data-tag': styleHas(li, 'en-checked') ? 'to-do:completed' : 'to-do' };
+      // The item's text sits in a <div>: unwrap it, so it becomes the task's title (not a line after an empty task).
+      const blocks = li.children.filter((c) => !isBlank(c));
+      if (blocks.length && (blocks[0].tag === 'div' || blocks[0].tag === 'p')) li.children = [...blocks[0].children, ...blocks.slice(1)];
+    }
   }
   return [splitTodos(out)];
 }

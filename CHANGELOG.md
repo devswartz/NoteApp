@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- Import from Evernote: pick one or more .enex files (Notes ribbon → Import → Evernote, or Settings → General). Each file becomes a private notebook named after the file; notes become pages with their titles and dates, checkboxes become tasks, pictures and attachments become files, tags a "Tags:" line, and encrypted text a placeholder. Files are uploaded in chunks and read as a stream; DTDs and entity declarations are refused, notes that can't be imported are skipped and listed.
+
 ## v1.5.97
 ### Fixed
 - Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).

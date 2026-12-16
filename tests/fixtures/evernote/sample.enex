@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export4.dtd">
+<en-export export-date="20240102T030405Z" application="Evernote" version="10.0">
+  <note>
+    <title>Weekly sync</title>
+    <created>20231005T143000Z</created>
+    <updated>20231006T090000Z</updated>
+    <tag>work</tag>
+    <tag>meetings</tag>
+    <note-attributes><author>Someone</author></note-attributes>
+    <content>
+      <![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd">
+<en-note style="word-wrap: break-word;"><h1>Plan &amp; goals</h1>
+<div>Some <b>bold</b>, <i>italic</i>, <u>underlined</u>, <s>struck</s> and a <a href="https://example.com/x">link</a>.</div>
+<ul><li>first</li><li>second</li></ul>
+<ol><li>one</li></ol>
+<table><tr><th>Name</th><th>Value</th></tr><tr><td>a</td><td>1</td></tr></table>
+<hr/>
+<div style="-en-codeblock:true;"><div>let x = 1;</div><div>let y = 2;</div></div>
+<div><en-todo checked="true"/>Book the room</div>
+<div><en-todo checked="false"/>Send the minutes</div>
+<div><en-media hash="2cd8bde463f5d82aae0f0cec061d6b8f" type="image/png"/></div>
+<div><en-media hash="60a45ce775fddbbc6be753ac0692e487" type="application/pdf"/></div>
+<en-crypt hint="pw" cipher="AES" length="128">c2VjcmV0</en-crypt>
+<div><script>alert(1)</script><a href="javascript:alert(2)">bad link</a></div>
+</en-note>]]>
+    </content>
+    <resource>
+      <data encoding="base64">
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAf
+FcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAA
+AABJRU5ErkJggg==
+      </data>
+      <mime>image/png</mime>
+      <width>1</width><height>1</height>
+      <resource-attributes><file-name>board.png</file-name></resource-attributes>
+    </resource>
+    <resource>
+      <data encoding="base64">
+JVBERi0xLjQKJSBOb3RpdmVsbyB0ZXN0IGF0dGFj
+aG1lbnQKMSAwIG9iaiA8PCA+PiBlbmRvYmoKdHJh
+aWxlciA8PCA+PgolJUVPRgo=
+      </data>
+      <mime>application/pdf</mime>
+      <resource-attributes><file-name>Q4 plan.pdf</file-name></resource-attributes>
+    </resource>
+  </note>
+  <note>
+    <title>Escaped content</title>
+    <created>20220101T000000Z</created>
+    <content>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"&gt;
+&lt;en-note&gt;&lt;div&gt;A plain note with &amp;lt;escaped&amp;gt; text.&lt;/div&gt;&lt;/en-note&gt;</content>
+  </note>
+</en-export>
