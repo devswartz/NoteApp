@@ -1124,8 +1124,8 @@ body.is-resizing .sidebar { transition: none; }
 .bidi-blocks .ProseMirror:where(:not(.suite-module .ProseMirror)) ul[data-type='taskList'] > li { margin-inline-start: 0.2em; }
 /* WebKit kept an English item inside an Arabic list right-aligned (marker left, text right): align each
    directed block on its own start side. A paragraph's own alignment (style="text-align: …") still wins. */
-.bidi-blocks .ProseMirror [dir='ltr'] { text-align: left; }
-.bidi-blocks .ProseMirror [dir='rtl'] { text-align: right; }
+.bidi-blocks .ProseMirror:where(:not(.suite-module .ProseMirror)) [dir='ltr'] { text-align: left; }
+.bidi-blocks .ProseMirror:where(:not(.suite-module .ProseMirror)) [dir='rtl'] { text-align: right; }
 .ProseMirror:where(:not(.suite-module .ProseMirror)) li > p { margin: 0; }
 /* Outlines (src/editor/smartLists.ts): markers come from the nesting depth, as in Word's default
    multilevel list, 1. → a. → i. → 1) → a) → i) and round again; bullets • ◦ ▪. Nothing is stored
