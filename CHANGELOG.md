@@ -3,7 +3,10 @@
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
 ## Unreleased
+### Added
+- Files: Open in Docs/Sheets action, hidden until enabled.
 ### Changed
+- Suite modules: Files 0.6.0 (shared workspace picker, member names).
 - Suite modules: Sheets 0.1.11: XLSX chart and picture import, Open-from-Files hand-off, connector fixes.
 
 ## v1.5.100
