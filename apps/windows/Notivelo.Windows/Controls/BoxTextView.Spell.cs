@@ -1,5 +1,3 @@
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.UI.Xaml.Controls;
 using Notivelo.Windows.Text;
 using Windows.Foundation;
@@ -57,7 +55,7 @@ internal sealed partial class BoxTextView
         try { return SpellChecker.Available ? SpellMarks(true).Count.ToString() : "off"; } catch (Exception) { return "off"; }
     }
 
-    private void DrawSpell(CanvasDrawingSession ds)
+    private void DrawSpell(Notivelo.Windows.Platform.IDrawSurface ds)
     {
         try
         {
@@ -67,13 +65,13 @@ internal sealed partial class BoxTextView
             foreach (var m in marks)
             {
                 var b = _boxes[m.Box];
-                foreach (var reg in b.Text!.GetCharacterRegions(m.Start, m.Len))
+                foreach (var reg in b.Text!.CharacterRegions(m.Start, m.Len))
                 {
-                    var x0 = (float)(b.X + reg.LayoutBounds.X);
-                    var x1 = x0 + (float)reg.LayoutBounds.Width;
-                    var y = (float)(b.Y + reg.LayoutBounds.Bottom) - 1.5f;
+                    var x0 = (float)(b.X + reg.Bounds.X);
+                    var x1 = x0 + (float)reg.Bounds.Width;
+                    var y = (float)(b.Y + reg.Bounds.Bottom) - 1.5f;
                     if (x1 - x0 < 1) continue;
-                    using var pb = new CanvasPathBuilder(ds);
+                    using var pb = ds.CreatePath();
                     pb.BeginFigure(x0, y);
                     var up = true;
                     for (var x = x0 + 2; ; x += 2)
@@ -82,9 +80,9 @@ internal sealed partial class BoxTextView
                         up = !up;
                         if (x >= x1) break;
                     }
-                    pb.EndFigure(CanvasFigureLoop.Open);
-                    using var g = CanvasGeometry.CreatePath(pb);
-                    ds.DrawGeometry(g, red, 1f);
+                    pb.EndFigure(false);
+                    using var g = pb.Build();
+                    ds.StrokePath(g, red, 1f);
                 }
             }
         }

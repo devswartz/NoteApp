@@ -208,7 +208,7 @@ public interface IGraphics
 }
 
 /// <summary>The graphics of the running head. Each head implements <c>CreateGraphics</c> in its own platform file
-/// (Windows: Platform/Windows/Win2DGraphics.cs).</summary>
+/// (Windows: Platform/Windows/Win2DGraphics.Windows.cs).</summary>
 public static partial class Gfx
 {
     private static IGraphics? _current;

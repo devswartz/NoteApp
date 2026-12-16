@@ -1,5 +1,3 @@
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -76,15 +74,15 @@ internal sealed partial class BoxTextView
         if (text.Length == 0) return 0;
         try
         {
-            using var fmt = new CanvasTextFormat
+            var fmt = new Notivelo.Windows.Platform.TextFormatSpec
             {
-                FontFamily = "Segoe UI", FontSize = 16, WordWrapping = width > 0 ? CanvasWordWrapping.Wrap : CanvasWordWrapping.NoWrap,
-                LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = 24, LineSpacingBaseline = (float)Baseline(24, 16, false),
+                Family = "Segoe UI", Size = 16, Wrap = width > 0 ? Notivelo.Windows.Platform.TextWrap.Wrap : Notivelo.Windows.Platform.TextWrap.NoWrap,
+                UniformPitch = 24, Baseline = Baseline(24, 16, false),
             };
-            using var l = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, fmt, width > 0 ? (float)width : 100000f, 100000f);
+            using var l = Notivelo.Windows.Platform.Gfx.Current.CreateLayout(text, fmt, width > 0 ? (float)width : 100000f, 100000f);
             var b = l.LayoutBounds;
             var cy = Math.Clamp(y, 0, Math.Max(0, b.Height - 1));
-            l.HitTest((float)x, (float)cy, out CanvasTextLayoutRegion reg, out bool trailing);
+            l.HitTest((float)x, (float)cy, out var reg, out bool trailing);
             var c = Math.Clamp(reg.CharacterIndex + (trailing ? Math.Max(1, reg.CharacterCount) : 0), 0, text.Length);
             // never inside a surrogate pair
             if (c > 0 && c < text.Length && char.IsLowSurrogate(text[c]) && char.IsHighSurrogate(text[c - 1])) c--;

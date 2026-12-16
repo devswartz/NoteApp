@@ -50,7 +50,7 @@ internal static class Win2D
     public static Win2DLayout Layout(ICanvasResourceCreator rc, string text, TextFormatSpec spec, double width, double height)
     {
         using var f = Format(spec);
-        return new Win2DLayout(new CanvasTextLayout(rc, text, f, Clamp(width), Clamp(height)));
+        return new Win2DLayout(new CanvasTextLayout(rc, text, f, Clamp(width), Clamp(height)), text);
     }
 
     /// <summary>The stroke style of a spec; null (Win2D's default stroke) when there is no spec, as the old calls without a style.</summary>
@@ -82,9 +82,9 @@ internal static class Win2D
 internal sealed class Win2DLayout : ILineLayout
 {
     public readonly CanvasTextLayout Native;
-    public Win2DLayout(CanvasTextLayout native) => Native = native;
+    public Win2DLayout(CanvasTextLayout native, string text) { Native = native; Text = text; }
 
-    public string Text => Native.Text;
+    public string Text { get; }
     public double RequestedWidth => Native.RequestedSize.Width;
     public double RequestedHeight => Native.RequestedSize.Height;
     public Rect LayoutBounds => Native.LayoutBounds;
