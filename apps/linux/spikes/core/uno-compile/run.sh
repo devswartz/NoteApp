@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # S3 + S7: Uno Skia compile spike and the Windows-only API audit. Output goes to $OUT (default target/linux-spike-out/uno).
-# Needs the core built (bash scripts/build-linux.sh) and dotnet 9 SDK.
+# Needs the core built (bash scripts/build-linux.sh) and dotnet 10 SDK.
 set -uo pipefail
 cd "$(dirname "$0")"
 ROOT=$(cd ../../../../.. && pwd)

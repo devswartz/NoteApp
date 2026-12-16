@@ -48,6 +48,7 @@ jobs:
           dotnet-version: |
             8.0.x
             9.0.x
+            10.0.x
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
         uses: actions/cache@v4
@@ -113,7 +114,7 @@ jobs:
           so=$(ls $PWD/target/linux/NotiveloCore/runtimes/*/native/libnv_core.so)
           for img in ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 debian:11 debian:12; do
             printf '%s: ' "$img"
-            docker run --rm -v "$so:/lib/libnv_core.so:ro" -e DEBIAN_FRONTEND=noninteractive "$img" sh -c 'apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq python3 >/dev/null 2>&1; python3 -c "import ctypes; ctypes.CDLL(\"/lib/libnv_core.so\"); print(\"loads\")"' 2>&1 | tail -1
+            docker run --rm -v "$so:/lib/libnv_core.so:ro" -e DEBIAN_FRONTEND=noninteractive "$img" sh -c 'apt-get update -qq >/dev/null 2>&1; apt-get install -y -qq python3 >/dev/null 2>&1; python3 -c "import ctypes; ctypes.CDLL(\"/lib/libnv_core.so\"); print(\"loads\")"' 2>&1 | tail -1 || true
           done | tee "$OUT/older-distros.txt"
 
       - name: Uno Skia compile spike (S3) and Windows-API audit (S7)

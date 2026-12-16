@@ -3,7 +3,7 @@
        and the core's generated bindings, only to compile, so the errors can be bucketed by API (docs/rewrite/status/notes/linux-uno-spike-core.md).
        Not a runnable app. Run via run.sh (it picks the Uno.Sdk version and writes global.json). -->
   <PropertyGroup>
-    <TargetFramework>net9.0-desktop</TargetFramework>
+    <TargetFramework>net10.0-desktop</TargetFramework>
     <OutputType>Exe</OutputType>
     <UnoSingleProject>true</UnoSingleProject>
     <UnoFeatures></UnoFeatures>
