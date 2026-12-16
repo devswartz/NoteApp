@@ -21,8 +21,8 @@ export type Where = 'before' | 'after' | 'inside';
 
 interface DndState {
   /** `ids`: the whole multi-page selection, in display order, when a selected page is dragged. */
-  drag: { kind: DragKind; id: string; ids?: string[] } | null;
-  drop: { kind: DragKind | 'favorites'; id: string; where: Where } | null;
+  drag: { kind: DragKind; id: string; ids?: string[]; /** A notebook drag: the workspace it comes from (the switcher's groups). */ wsId?: string } | null;
+  drop: { kind: DragKind | 'favorites' | 'workspace'; id: string; where: Where } | null;
 }
 
 export const useDnd = create<DndState>(() => ({ drag: null, drop: null }));
@@ -79,7 +79,7 @@ function setBadgeImage(e: DragEvent, count: number) {
   setTimeout(() => el.remove(), 0);
 }
 
-export function dragProps(kind: DragKind, id: string, enabled: boolean) {
+export function dragProps(kind: DragKind, id: string, enabled: boolean, wsId?: string) {
   if (!enabled) return {};
   return {
     draggable: true,
@@ -97,14 +97,15 @@ export function dragProps(kind: DragKind, id: string, enabled: boolean) {
           setBadgeImage(e, ids.length);
         }
       }
-      useDnd.setState({ drag: { kind, id, ids } });
+      useDnd.setState({ drag: { kind, id, ids, wsId } });
     },
     onDragEnd: () => useDnd.setState({ drag: null, drop: null }),
   };
 }
 
 /** Which drops a target of `kind` accepts from the current drag, and where. */
-function accepts(target: DragKind | 'favorites', drag: DragKind): Where[] {
+function accepts(target: DragKind | 'favorites' | 'workspace', drag: DragKind): Where[] {
+  if (target === 'workspace') return drag === 'notebook' ? ['inside'] : [];
   if (target === 'view') return drag === 'view' ? ['before', 'after'] : [];
   if (target === 'page') return drag === 'page' ? ['before', 'after'] : [];
   if (target === 'section') return drag === 'section' ? ['before', 'after', 'inside'] : drag === 'page' ? ['inside'] : [];
@@ -113,11 +114,26 @@ function accepts(target: DragKind | 'favorites', drag: DragKind): Where[] {
   return drag === 'page' ? ['inside'] : []; // favorites heading
 }
 
-export function dropProps(kind: DragKind | 'favorites', id: string, onDrop: (where: Where) => void) {
+/**
+ * `filter` narrows which drags this target takes: false = not mine (the event bubbles to a parent target), 'deny' =
+ * mine but not allowed (not-allowed cursor, no highlight, nothing happens on release).
+ */
+export type DropFilter = (drag: NonNullable<DndState['drag']>) => boolean | 'deny';
+
+export function dropProps(kind: DragKind | 'favorites' | 'workspace', id: string, onDrop: (where: Where) => void, filter?: DropFilter) {
   return {
     onDragOver: (e: DragEvent) => {
       const drag = useDnd.getState().drag;
       if (!drag || drag.id === id || drag.ids?.includes(id)) return;
+      const f = filter ? filter(drag) : true;
+      if (f === false) return;
+      if (f === 'deny') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'none';
+        if (useDnd.getState().drop) useDnd.setState({ drop: null });
+        return;
+      }
       const ok = accepts(kind, drag.kind);
       if (!ok.length) return;
       e.preventDefault();
@@ -143,7 +159,8 @@ export function dropProps(kind: DragKind | 'favorites', id: string, onDrop: (whe
     },
     onDrop: (e: DragEvent) => {
       const drop = useDnd.getState().drop;
-      if (!drop || drop.id !== id) return;
+      const drag = useDnd.getState().drag;
+      if (!drop || drop.id !== id || (drag && filter && filter(drag) !== true)) return;
       e.preventDefault();
       e.stopPropagation();
       onDrop(drop.where);

@@ -36,11 +36,30 @@ interface Target {
 }
 type Step = { kind: 'pick' } | { kind: 'loading'; to: Workspace } | { kind: 'confirm'; to: Workspace; plan: MoveNotebookResult } | { kind: 'moving'; to: Workspace; plan: MoveNotebookResult };
 
-const useMoveNotebook = create<{ nb: Target | null; step: Step }>(() => ({ nb: null, step: { kind: 'pick' } }));
+/** `direct`: opened by a drop on a workspace (the picker is skipped; a failed dry run just closes). */
+const useMoveNotebook = create<{ nb: Target | null; step: Step; direct: boolean }>(() => ({ nb: null, step: { kind: 'pick' }, direct: false }));
 
 /** Opens "Move to workspace…" for a notebook. */
-export const openMoveNotebook = (nb: Target) => useMoveNotebook.setState({ nb, step: { kind: 'pick' } });
-const close = () => useMoveNotebook.setState({ nb: null, step: { kind: 'pick' } });
+export const openMoveNotebook = (nb: Target) => useMoveNotebook.setState({ nb, step: { kind: 'pick' }, direct: false });
+const close = () => useMoveNotebook.setState({ nb: null, step: { kind: 'pick' }, direct: false });
+
+/** A notebook dropped on a workspace (the switcher): straight to the confirm step. Nothing moves without it. */
+export function startMoveNotebook(nb: Target, to: Workspace) {
+  useMoveNotebook.setState({ nb, step: { kind: 'loading', to }, direct: true });
+  return planMove(nb, to);
+}
+
+async function planMove(nb: Target, to: Workspace) {
+  useMoveNotebook.setState({ step: { kind: 'loading', to } });
+  try {
+    const plan = await post<MoveNotebookResult>(`/notebooks/${nb.id}/move-workspace`, { workspaceId: to.id, dryRun: true });
+    if (useMoveNotebook.getState().nb?.id === nb.id) useMoveNotebook.setState({ step: { kind: 'confirm', to, plan } });
+  } catch (e) {
+    if (useMoveNotebook.getState().direct) close();
+    else useMoveNotebook.setState({ step: { kind: 'pick' } });
+    errorToast(moveError(e));
+  }
+}
 
 /** Workspaces a notebook could move into: the user's others where they can add notebooks (member or above). */
 export function moveTargets(workspaces: Workspace[] | undefined, fromId: string): Workspace[] {
@@ -72,7 +91,7 @@ function followMovedNotebook(nbId: string, from: string, to: string): string | n
 const people = (list: { name: string }[]) => list.map((p) => p.name).join(', ');
 
 export function MoveNotebookHost() {
-  const { nb, step } = useMoveNotebook();
+  const { nb, step, direct } = useMoveNotebook();
   const workspaces = useUnified((s) => s.tree?.workspaces);
   const [q, setQ] = useState('');
   const navigate = useNavigate();
@@ -81,16 +100,7 @@ export function MoveNotebookHost() {
   const needle = q.trim().toLowerCase();
   const targets = moveTargets(workspaces, nb.workspaceId).filter((w) => !needle || w.name.toLowerCase().includes(needle));
 
-  const pick = async (to: Workspace) => {
-    useMoveNotebook.setState({ step: { kind: 'loading', to } });
-    try {
-      const plan = await post<MoveNotebookResult>(`/notebooks/${nb.id}/move-workspace`, { workspaceId: to.id, dryRun: true });
-      if (useMoveNotebook.getState().nb?.id === nb.id) useMoveNotebook.setState({ step: { kind: 'confirm', to, plan } });
-    } catch (e) {
-      useMoveNotebook.setState({ step: { kind: 'pick' } });
-      errorToast(moveError(e));
-    }
-  };
+  const pick = (to: Workspace) => planMove(nb, to);
 
   const runMove = async (to: Workspace, plan: MoveNotebookResult) => {
     useMoveNotebook.setState({ step: { kind: 'moving', to, plan } });
@@ -110,6 +120,7 @@ export function MoveNotebookHost() {
     }
   };
 
+  if (direct && step.kind === 'loading') return null; // the dry run of a drop: the confirm step opens when it is back
   if (step.kind === 'confirm' || step.kind === 'moving') {
     const { to, plan } = step;
     const effects: React.ReactNode[] = [];

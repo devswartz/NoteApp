@@ -210,6 +210,10 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `move.says` | `the move confirmation says {string}` | The confirm step's text contains the value. |
 | `move.confirm` | `I confirm the move` | "Move notebook"; waits until the dialog closes. |
 | `move.notebook_in` | `the notebook {string} is in the workspace {string}` | The notebook picker lists it under that workspace's heading. |
+| `nb.drag_over_ws` | `I drag the notebook {string} over the workspace {string} in the notebook switcher` | Web only. Opens the switcher, presses the mouse on the notebook's row and moves onto the workspace's group; held until `I release the mouse button`. |
+| `ws.drop_target` | `the workspace {string} shows as a drop target` | The group has the drop highlight while the drag is held. |
+| `ws.not_drop_target` | `the workspace {string} does not show as a drop target` | No highlight on that group. |
+| `move.none` | `no move confirmation is showing` | No move dialog is open. |
 
 **Locked pages, layout, ink**
 

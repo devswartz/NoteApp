@@ -366,6 +366,29 @@ export const steps: Record<string, StepFn> = {
     await page.keyboard.press('Escape');
   },
 
+  'nb.drag_over_ws': async (w, nb, ws) => {
+    const page = w.page;
+    await page.locator('.nb-picker-btn').click();
+    const group = (name: string) => page.locator('.nb-menu .nb-ws-group').filter({ has: page.locator('.nb-ws-name', { hasText: exact(name) }) });
+    const row = page.locator('.nb-menu .nb-option').filter({ has: page.getByRole('menuitem', { name: new RegExp(`^\s*${esc(nb)}`) }) }).first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    const from = (await row.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 8, from.y + from.height / 2 + 8, { steps: 4 });
+    const to = (await group(ws).locator('.nb-ws-head').boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  },
+  'ws.drop_target': async (w, ws) => {
+    await expect(w.page.locator('.nb-menu .nb-ws-group.is-drop').filter({ has: w.page.locator('.nb-ws-name', { hasText: exact(ws) }) })).toHaveCount(1);
+  },
+  'ws.not_drop_target': async (w, ws) => {
+    await expect(w.page.locator('.nb-menu .nb-ws-group.is-drop').filter({ has: w.page.locator('.nb-ws-name', { hasText: exact(ws) }) })).toHaveCount(0);
+  },
+  'move.none': async (w) => {
+    await expect(w.page.getByRole('dialog')).toHaveCount(0);
+  },
+
   // ── Menus ──
   'menu.choose': async (w, label) => {
     await menuItem(w.page, label).click();
