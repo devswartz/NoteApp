@@ -157,7 +157,7 @@ internal sealed class UnoTextBoxInputSource : ITextInputSource
         try
         {
             var sel = _client.InputSelection() ?? new TextRange(0, 0);
-            var layout = _client.InputLayout(_composing ? _comp : sel);
+            if (_client.InputLayout(_composing ? _comp : sel) is not { } layout) return;   // null: leave the sink where it is
             var caret = layout.TextBounds;
             // InputLayout is in the editor's DIPs; the sink lives in _host
             var p = ReferenceEquals(_host, _owner) ? new Point(caret.X, caret.Y) : _owner.TransformToVisual(_host).TransformPoint(new Point(caret.X, caret.Y));
