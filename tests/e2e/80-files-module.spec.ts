@@ -48,10 +48,23 @@ test('off (production): no Files entry, and /files leads back into the workspace
   expect(bff).toBe(0);
 });
 
-test('on, workspace without a core org: a rail entry under Notes and Tasks like theirs, and "not available yet"', async ({ page, context, request }) => {
+test('on, workspace without a core org: no rail entry, and the page says "not available yet"', async ({ page, context, request }) => {
   const u = await createUser(request, 'Files NoOrg');
   await signInContext(context, u);
   await filesCapability(page);
+  await page.goto(`/w/${u.wsId}/tasks/today`);
+  await expect(page.locator('.rail .rail-views .rail-btn').first()).toBeVisible();
+  await expect(filesRow(page)).toHaveCount(0);
+  await page.goto(`/w/${u.wsId}/files`);
+  await expect(page.getByText("Files isn't available in this workspace yet.")).toBeVisible();
+  await expect(page.locator('.suite-module')).toHaveCount(0);
+});
+
+test('on, workspace with a core org: a rail entry under Notes and Tasks like theirs', async ({ page, context, request }) => {
+  const u = await createUser(request, 'Files RailOrg');
+  await signInContext(context, u);
+  await filesCapability(page);
+  await coreOrg(page);
   await page.goto(`/w/${u.wsId}/tasks/today`);
   const files = filesRow(page);
   await expect(files).toBeVisible();
@@ -79,8 +92,6 @@ test('on, workspace without a core org: a rail entry under Notes and Tasks like 
   await expect(railEntry(page, 'Tasks')).not.toHaveAttribute('aria-current', 'page');
   await page.mouse.move(400, 400);
   expect(await look(files)).toEqual(selectedLook);
-  await expect(page.getByText("Files isn't available in this workspace yet.")).toBeVisible();
-  await expect(page.locator('.suite-module')).toHaveCount(0);
   await page.locator('.rail').screenshot({ path: test.info().outputPath('rail-with-files.png') });
 });
 
@@ -88,6 +99,7 @@ test('on, phone: a Files tab beside Notes and Tasks in the tab bar', async ({ pa
   const u = await createUser(request, 'Files Phone');
   await signInContext(context, u);
   await filesCapability(page);
+  await coreOrg(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/w/${u.wsId}/tasks/today`);
   const tabs = page.locator('.tabbar .tab');
