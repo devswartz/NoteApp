@@ -141,7 +141,7 @@ public class SignInImportTests
         Assert.Equal("noteapp.refreshToken@https://app.notiveloapp.com.com.devswartz.notivelo", TauriCredential.TargetName("https://app.notiveloapp.com"));
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_planted_Tauri_token_is_forked_and_left_for_the_old_app()
     {
         using var server = new FakeServer();
@@ -167,7 +167,7 @@ public class SignInImportTests
         finally { Unplant(server.Url); }
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_rejected_token_is_settled_and_signs_nobody_in()
     {
         using var server = new FakeServer { Fork = (401, "{\"error\":\"Session expired, please sign in again\"}") };
@@ -185,7 +185,7 @@ public class SignInImportTests
         finally { Unplant(server.Url); }
     }
 
-    [Fact]
+    [WindowsFact]
     public void A_rate_limit_or_no_network_is_tried_again_later()
     {
         using var server = new FakeServer { Fork = (429, "{\"error\":\"Too many requests\"}") };

@@ -16,7 +16,7 @@ internal static class PrintRules
     /// <summary>The file name offered for the PDF: the page's title without characters Windows refuses.</summary>
     public static string JobName(string title)
     {
-        var clean = new string((string.IsNullOrWhiteSpace(title) ? "Notivelo page" : title).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c).ToArray()).Trim();
+        var clean = new string((string.IsNullOrWhiteSpace(title) ? "Notivelo page" : title).Select(c => FileNameChars.IsInvalid(c) ? ' ' : c).ToArray()).Trim();
         return clean.Length == 0 ? "Notivelo page" : clean.Length > 80 ? clean[..80].Trim() : clean;
     }
 }
