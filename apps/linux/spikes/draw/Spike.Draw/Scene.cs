@@ -34,8 +34,9 @@ public sealed class Scene
 
     static RunFmt F(Action<RunFmt>? a = null) { var f = new RunFmt(); a?.Invoke(f); return f; }
 
-    public Scene()
+    public Scene(bool cacheFonts = false)
     {
+        if (cacheFonts) Topten.RichTextKit.FontMapper.Default = new CachingFontMapper();
         var sw = Stopwatch.StartNew();
         _title = new RtkLayout([new("Meeting notes", F(f => { f.Bold = true; f.Size = 28; }))], EW, 28, 36.4f);
         var paraRuns = new List<Run>
@@ -81,7 +82,7 @@ public sealed class Scene
             float u = i / 29f;
             return (new SKPoint(600 + u * 120, 660 + u * 20), 0.6f);
         }).ToList(), 4);
-        Log.AppendLine($"scene build (6 editor layouts + 4 box layouts, 2 layout passes each): {sw.Elapsed.TotalMilliseconds:F1} ms");
+        Log.AppendLine($"scene build (10 layouts, fonts cached={cacheFonts}): {sw.Elapsed.TotalMilliseconds:F1} ms");
         ReportMetrics();
     }
 
@@ -106,8 +107,8 @@ public sealed class Scene
         foreach (var (name, l) in new[] { ("title", _title), ("para", _para), ("bullet1", _b1), ("task1", _t1), ("box1", _bx1) })
         {
             var lines = l.Lines;
-            Log.AppendLine($"[{name}] lines={lines.Count} h={l.Height:F1} target pitch={l.PitchTarget:F2} natural(first line, LineHeight=1)={l.PitchFirstPass:F2} layout={l.LayoutMs:F2} ms");
-            Log.AppendLine("   line heights: " + string.Join(", ", lines.Select(x => x.Height.ToString("F2"))) + "  baselines: " + string.Join(", ", lines.Select(x => x.Baseline.ToString("F1"))));
+            Log.AppendLine($"[{name}] lines={lines.Count} h={l.Height:F1} target pitch={l.PitchTarget:F2} natural first line={l.NaturalFirstLine:F2} layout={l.LayoutMs:F2} ms");
+            Log.AppendLine("   uniform line heights: " + string.Join(", ", lines.Select(x => x.Height.ToString("F2"))) + "   RichTextKit natural heights: " + string.Join(", ", l.NaturalHeights.Select(x => x.ToString("F2"))));
         }
         // hit-test <-> caret round trip across the whole paragraph
         int bad = 0, n = 0;
@@ -298,21 +299,40 @@ public static class Ink
 
 public static class Bench
 {
-    /// <summary>Layout + paint cost of a long page: 200 paragraphs of ~160 chars with 3 formats each.</summary>
+    static List<Run> Runs() => new()
+    {
+        new("Some body text that goes on for a while, ", new RunFmt()), new("with bold", new RunFmt { Bold = true }),
+        new(" and a ", new RunFmt()), new("coloured", new RunFmt { Color = new SKColor(200, 30, 30) }),
+        new(" bit in the middle of the paragraph so it wraps onto three or four lines in a narrow box.", new RunFmt()),
+    };
+
+    static double Layouts(int n, List<RtkLayout> keep)
+    {
+        var runs = Runs();
+        var sw = Stopwatch.StartNew();
+        for (int i = 0; i < n; i++) keep.Add(new RtkLayout(runs, 440, 16, 27.2f));
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
+    /// <summary>Layout + paint cost of a long page: paragraphs of ~160 chars with 3 formats each.</summary>
     public static string Run()
     {
         var sb = new StringBuilder();
-        var runs = new List<Run>
-        {
-            new("Some body text that goes on for a while, ", new RunFmt()), new("with bold", new RunFmt { Bold = true }),
-            new(" and a ", new RunFmt()), new("coloured", new RunFmt { Color = new SKColor(200, 30, 30) }),
-            new(" bit in the middle of the paragraph so it wraps onto three or four lines in a narrow box.", new RunFmt()),
-        };
-        var warm = new RtkLayout(runs, 440, 16, 27.2f);
         var sw = Stopwatch.StartNew();
+        for (int i = 0; i < 100; i++) SKTypeface.FromFamilyName("Segoe UI");
+        sb.AppendLine($"bench: 100x SKTypeface.FromFamilyName(\"Segoe UI\"): {sw.Elapsed.TotalMilliseconds:F1} ms");
+        var first = new List<RtkLayout>();
+        double cold = Layouts(1, first);
+        var a = new List<RtkLayout>();
+        double t1 = Layouts(40, a);
+        sb.AppendLine($"bench: default FontMapper: first paragraph {cold:F1} ms, then 40 paragraphs {t1:F1} ms = {t1 / 40:F2} ms each");
+        var mapper = new CachingFontMapper();
+        FontMapper.Default = mapper;
+        var tmp = new List<RtkLayout>();
+        Layouts(1, tmp);
         var ls = new List<RtkLayout>();
-        for (int i = 0; i < 200; i++) ls.Add(new RtkLayout(runs, 440, 16, 27.2f));
-        double lay = sw.Elapsed.TotalMilliseconds;
+        double t2 = Layouts(200, ls);
+        sb.AppendLine($"bench: CachingFontMapper: 200 paragraphs {t2:F1} ms = {t2 / 200:F2} ms each (typeface lookups: {mapper.Misses})");
         using var surf = SKSurface.Create(new SKImageInfo(1000, 900));
         sw.Restart();
         for (int pass = 0; pass < 5; pass++)
@@ -322,8 +342,7 @@ public static class Bench
         int hits = 0;
         for (int i = 0; i < 20000; i++) hits += ls[i % 200].HitTest(i % 440, (i * 7) % 100);
         double hit = sw.Elapsed.TotalMilliseconds;
-        sb.AppendLine($"bench: 200 paragraphs (2-pass layout each): {lay:F1} ms total = {lay / 200:F2} ms/paragraph (warm-up para: {warm.LayoutMs:F1} ms)");
-        sb.AppendLine($"bench: paint 200 laid-out paragraphs: {paint:F1} ms per full pass = {paint / 200:F3} ms/paragraph (software raster, 1000x900)");
+        sb.AppendLine($"bench: paint 200 laid-out paragraphs (per-line clip, software raster 1000x900): {paint:F1} ms per full pass = {paint / 200:F3} ms/paragraph");
         sb.AppendLine($"bench: 20000 hit tests: {hit:F1} ms = {hit / 20000 * 1000:F1} us each (checksum {hits})");
         return sb.ToString();
     }

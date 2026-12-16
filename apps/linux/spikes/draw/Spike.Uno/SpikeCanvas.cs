@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using SkiaSharp;
 using Spike.Draw;
-using Uno.WinUI.Graphics2D;
+using Uno.WinUI.Graphics2DSK;
 
 namespace Spike.UnoHead;
 

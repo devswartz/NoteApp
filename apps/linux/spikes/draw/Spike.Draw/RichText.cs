@@ -33,35 +33,51 @@ public interface IRichLayout
     IReadOnlyList<SKRect> SelectionRects(int start, int end);
 }
 
-/// <summary>Topten.RichTextKit backend (HarfBuzz shaping + SkiaSharp painting + ICU-free bidi/line breaking of its own).</summary>
+/// <summary>Caches typefaces by (family, weight, italic): RichTextKit's default mapper asks fontconfig far too often on Linux.
+/// This is also where bundled font files would be registered (SKTypeface.FromFile / FromStream).</summary>
+public sealed class CachingFontMapper : FontMapper
+{
+    readonly Dictionary<(string, int, bool), SKTypeface> _cache = new();
+    public int Misses;
+    public override SKTypeface TypefaceFromStyle(IStyle style, bool ignoreFontVariants)
+    {
+        var key = (style.FontFamily ?? "", style.FontWeight, style.FontItalic);
+        lock (_cache)
+        {
+            if (_cache.TryGetValue(key, out var tf)) return tf;
+            Misses++;
+            tf = SKTypeface.FromFamilyName(key.Item1, new SKFontStyle(key.Item2, (int)SKFontStyleWidth.Normal, key.Item3 ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright));
+            _cache[key] = tf;
+            return tf;
+        }
+    }
+}
+
+/// <summary>
+/// Topten.RichTextKit backend (HarfBuzz shaping + SkiaSharp painting). The Windows editor uses a UNIFORM line pitch with an
+/// explicit baseline (LineSpacingMode.Uniform); RichTextKit only has a line-height multiplier, so lines are re-placed here:
+/// line i occupies [i*pitch, (i+1)*pitch) and is painted separately, clipped and shifted onto the fixed baseline.
+/// </summary>
 public sealed class RtkLayout : IRichLayout
 {
-    readonly TextBlock _tb = new();
+    readonly TextBlock _tb;
+    readonly float _pitch, _baseline;
     public string Text { get; }
     public float Width { get; }
-    public float Height => _tb.MeasuredHeight;
+    public float Height => _tb.Lines.Count * _pitch;
     public double LayoutMs { get; }
-    public float PitchTarget { get; }
-    public float PitchFirstPass { get; }
+    public float PitchTarget => _pitch;
+    public float NaturalFirstLine { get; }
     List<LineInfo>? _lines;
 
-    public RtkLayout(IReadOnlyList<Run> runs, float width, float baseSize, float pitch, string family = "Segoe UI")
+    public RtkLayout(IReadOnlyList<Run> runs, float width, float baseSize, float pitch, string family = "Segoe UI", float? baseline = null)
     {
         Text = string.Concat(runs.Select(r => r.Text));
         Width = width;
-        PitchTarget = pitch;
+        _pitch = pitch;
+        _baseline = baseline ?? pitch * 0.73f;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        // Pass 1 with LineHeight 1 to learn the natural line height of this font; pass 2 scales to the uniform pitch.
-        var probe = Build(runs, width, baseSize, family, 1f);
-        PitchFirstPass = probe.Lines.Count > 0 ? probe.Lines[0].Height : baseSize * 1.3f;
-        _tb = Build(runs, width, baseSize, family, pitch / PitchFirstPass);
-        _ = _tb.MeasuredHeight;
-        LayoutMs = sw.Elapsed.TotalMilliseconds;
-    }
-
-    static TextBlock Build(IReadOnlyList<Run> runs, float width, float baseSize, string family, float lineMul)
-    {
-        var tb = new TextBlock { MaxWidth = width };
+        _tb = new TextBlock { MaxWidth = width };
         foreach (var r in runs)
         {
             var f = r.Fmt;
@@ -75,35 +91,52 @@ public sealed class RtkLayout : IRichLayout
                 StrikeThrough = f.Strike ? StrikeThroughStyle.Solid : StrikeThroughStyle.None,
                 TextColor = f.Color,
                 LetterSpacing = f.Tracking,
-                LineHeight = lineMul,
             };
             if (f.Back is { } b) st.BackgroundColor = b;
-            tb.AddText(r.Text, st);
+            _tb.AddText(r.Text, st);
         }
-        return tb;
+        _ = _tb.MeasuredHeight; // forces layout
+        NaturalFirstLine = _tb.Lines.Count > 0 ? _tb.Lines[0].Height : 0;
+        LayoutMs = sw.Elapsed.TotalMilliseconds;
     }
 
+    /// <summary>Natural (RichTextKit) line heights: shows what uniform spacing has to correct.</summary>
+    public IEnumerable<float> NaturalHeights => _tb.Lines.Select(l => l.Height);
+
     public IReadOnlyList<LineInfo> Lines => _lines ??= _tb.Lines
-        .Select(l => new LineInfo(CpToUtf16(l.Start), l.YCoord, l.Height, l.BaseLine)).ToList();
+        .Select((l, i) => new LineInfo(CpToUtf16(l.Start), i * _pitch, _pitch, _baseline)).ToList();
 
     public void Draw(SKCanvas c, float x, float y)
     {
         c.Save();
         c.Translate(x, y);
-        _tb.Paint(c);
+        for (int i = 0; i < _tb.Lines.Count; i++)
+        {
+            var l = _tb.Lines[i];
+            c.Save();
+            c.ClipRect(new SKRect(-4, i * _pitch - 2, Width + 4, (i + 1) * _pitch + 2));
+            c.Translate(0, i * _pitch + _baseline - (l.YCoord + l.BaseLine));
+            _tb.Paint(c);
+            c.Restore();
+        }
         c.Restore();
     }
 
     public int HitTest(float x, float y)
     {
-        var r = _tb.HitTest(x, y);
+        int n = _tb.Lines.Count;
+        if (n == 0) return 0;
+        int li = Math.Clamp((int)MathF.Floor(y / _pitch), 0, n - 1);
+        var l = _tb.Lines[li];
+        var r = _tb.HitTest(x, l.YCoord + l.Height / 2);
         return CpToUtf16(r.ClosestCodePointIndex);
     }
 
     public SKRect CaretRect(int utf16Index)
     {
         var ci = _tb.GetCaretInfo(new CaretPosition(Utf16ToCp(utf16Index)));
-        return ci.CaretRectangle;
+        int li = Math.Clamp(ci.LineIndex, 0, Math.Max(0, _tb.Lines.Count - 1));
+        return new SKRect(ci.CaretXCoord, li * _pitch + 2, ci.CaretXCoord, (li + 1) * _pitch - 2);
     }
 
     // RichTextKit has no selection-rect API (it paints a selection itself through TextPaintOptions.Selection).
@@ -112,14 +145,14 @@ public sealed class RtkLayout : IRichLayout
     {
         int s = Utf16ToCp(start), e = Utf16ToCp(end);
         var list = new List<SKRect>();
-        foreach (var l in _tb.Lines)
+        for (int i = 0; i < _tb.Lines.Count; i++)
         {
+            var l = _tb.Lines[i];
             int a = Math.Max(s, l.Start), b = Math.Min(e, l.End);
-            if (a >= b && !(s == e)) continue;
             if (a >= b) continue;
             float x1 = _tb.GetCaretInfo(new CaretPosition(a)).CaretXCoord;
             float x2 = b >= l.End ? _tb.GetCaretInfo(new CaretPosition(l.Start)).CaretXCoord + l.Width : _tb.GetCaretInfo(new CaretPosition(b)).CaretXCoord;
-            list.Add(new SKRect(x1, l.YCoord, x2, l.YCoord + l.Height));
+            list.Add(new SKRect(x1, i * _pitch, x2, (i + 1) * _pitch));
         }
         return list;
     }

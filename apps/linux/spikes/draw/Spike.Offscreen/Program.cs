@@ -3,8 +3,13 @@ using Spike.Draw;
 
 var outDir = args.Length > 0 ? args[0] : "out";
 Directory.CreateDirectory(outDir);
-var scene = new Scene();
-var log = new System.Text.StringBuilder(scene.Log.ToString());
+var cold = new Scene();
+var scene = new Scene(cacheFonts: true);
+var log = new System.Text.StringBuilder("== default font mapper ==
+" + cold.Log + "
+== caching font mapper ==
+" + scene.Log + "
+");
 foreach (var (name, caretOn, click) in new[] { ("offscreen-scene.png", true, (SKPoint?)null), ("offscreen-scene-click.png", true, (SKPoint?)new SKPoint(300, 175)) })
 {
     var st = new SceneState { CaretOn = caretOn, Click = click };
