@@ -14,7 +14,10 @@ for name in sorted(os.listdir(lin)):
     w = os.path.join(win, name)
     if not os.path.exists(w): rows.append(f"| {name[:-11]} | - | no Windows shot |"); continue
     a = Image.open(w).convert("RGB"); b = Image.open(os.path.join(lin, name)).convert("RGB")
-    if a.height > b.height: a = a.crop((0, a.height - b.height, a.width, a.height))
+    if a.height > b.height:   # the visible frame: a 1 px border each side and below, the title bar above
+        dw = max(0, (a.width - b.width) // 2)
+        y0 = a.height - b.height - dw
+        a = a.crop((dw, y0, dw + b.width, y0 + b.height))
     W, H = min(a.width, b.width), min(a.height, b.height)
     a2, b2 = a.crop((0, 0, W, H)), b.crop((0, 0, W, H))
     d = ImageChops.difference(a2, b2)
