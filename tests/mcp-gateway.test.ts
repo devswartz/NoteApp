@@ -43,7 +43,7 @@ const fake = {
 function issue(sub: string, apps: Record<string, Access>, app: string): Reply {
   const rt = `rt-${++fake.seq}-${crypto.randomBytes(6).toString('hex')}`;
   fake.live.set(rt, { sub, apps });
-  return { status: 200, body: { access_token: `at.${app}.${sub}.${fake.seq}`, token_type: 'Bearer', expires_in: 900, scope: `${app}:${apps[app]}`, refresh_token: rt } };
+  return { status: 200, body: { access_token: `at.${app}.${sub}.${fake.seq}.${apps[app]}`, token_type: 'Bearer', expires_in: 900, scope: `${app}:${apps[app]}`, refresh_token: rt } };
 }
 
 const fakeCore = {
@@ -137,9 +137,11 @@ const appServer = http.createServer((req, res) => {
       if (mode === '429') return void res.writeHead(429, { 'retry-after': '7' }).end();
       if (mode === '500') return void res.writeHead(500).end();
     }
+    // Like the real Suite apps: a read-only token (the grant's access ends the fake token) gets no write tools.
+    const readOnlyToken = auth.endsWith('.read');
     const result =
       msg.method === 'tools/list'
-        ? { tools: APP_TOOLS[app] ?? [] }
+        ? { tools: (APP_TOOLS[app] ?? []).filter((t) => !readOnlyToken || (t as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true) }
         : msg.method === 'tools/call'
           ? { content: [{ type: 'text', text: `${app}:${msg.params?.name}:${JSON.stringify(msg.params?.arguments ?? {})}` }] }
           : {};
@@ -432,6 +434,38 @@ test('tools/list: granted apps’ tools, namespaced; read-only grants hide write
   assert.match(list.find((t) => t.name === 'docs_create')!.description!, /^\[Docs\] /);
 });
 
+test('tools/call: a tool the app doesn’t list: read-only grant → read-only guidance and link; write grant → no such tool', async () => {
+  const c = await connectUser('Gw Unlisted', { docs: 'write', sheets: 'read' });
+  // The mock (like the real apps) leaves write tools out of a read-only token's list.
+  assert.ok(!(await toolNames(c.mcp)).includes('sheets_write_range'));
+  for (const n of ['sheets_write_range', 'sheets_create_workbook']) {
+    const r = await callTool(c.mcp, n, {});
+    assert.equal(r.isError, true);
+    assert.match(r.content![0].text, /read-only access.*reconnect.*\/api\/mcp-gateway\/authorize\?ticket=/s, n);
+  }
+  const w = await callTool(c.mcp, 'docs_nope', {});
+  assert.match(w.content![0].text, /no tool called docs_nope/);
+});
+
+test('tools/list cache: keyed by (app, access); a read-only user’s list never reaches a write user; a connect drops the user’s entries', async () => {
+  const ro = await connectUser('Gw CacheRo', { docs: 'read' });
+  const rw = await connectUser('Gw CacheRw', { docs: 'write' });
+  assert.ok(!(await toolNames(ro.mcp)).includes('docs_create'));
+  assert.ok((await toolNames(rw.mcp)).includes('docs_create'), 'the write user keeps the write tools');
+  assert.ok(!(await toolNames(ro.mcp)).includes('docs_create'), 'and the read-only user still has none');
+  // Cached: no second tools/list; a reconnect drops this user's entries, so the next list asks the app again.
+  const lists = () => appCalls.filter((x) => x.app === 'docs' && x.method === 'tools/list').length;
+  const before = lists();
+  await toolNames(rw.mcp);
+  assert.equal(lists(), before, 'served from the cache');
+  await runConnect(rw.u, rw.sub, { docs: 'write' });
+  await toolNames(rw.mcp);
+  assert.equal(lists(), before + 1, 'refetched after the reconnect');
+  // Re-consenting with more access shows the write tools at once.
+  await runConnect(ro.u, ro.sub, { docs: 'write' });
+  assert.ok((await toolNames(ro.mcp)).includes('docs_create'));
+});
+
 test('tools/call: proxied with the app’s token and a trace id; JSON and SSE answers; results pass through', async () => {
   const c = await connectUser('Gw Call', { docs: 'write', sheets: 'read' });
   appCalls.length = 0;
@@ -556,6 +590,12 @@ test('refresh: invalid_grant drops the stored grant; the next call gets a reconn
   assert.equal(r.isError, true);
   assert.match(r.content![0].text, /expired or was revoked.*authorize\?ticket=/s);
   assert.equal(await grant(uid), undefined);
+  // Row 15: later calls, with the grant gone, still say "expired or was revoked" (not "isn't connected").
+  const again = await callTool(c.mcp, 'docs_create', {});
+  assert.match(again.content![0].text, /expired or was revoked.*authorize\?ticket=/s);
+  // A fresh connect clears that.
+  await runConnect(c.u, c.sub, { docs: 'write' });
+  assert.equal((await callTool(c.mcp, 'docs_create', {})).isError ?? false, false);
 });
 
 test('refresh: an unknown outcome never reuses the RT (grant dropped, revoked); a failure before sending keeps it', async () => {
@@ -590,8 +630,8 @@ test('refresh: a 200 without a rotated RT drops the grant instead of keeping the
   assert.equal(await grant(uid), undefined, 'the spent RT is not kept');
   fake.hook = undefined;
   const n = fake.refreshes;
-  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'not_connected' });
-  assert.equal(fake.refreshes, n, 'never sent again');
+  assert.deepEqual(await T.accessToken(uid, appCfg('docs'), cfg()), { ok: false, error: 'revoked' });
+  assert.equal(fake.refreshes, n, 'never sent again, and still reported as revoked (row 15)');
 });
 
 test('config: only docs, sheets, slides and files can be gateway apps (never another resource)', () => {
@@ -631,6 +671,7 @@ test('account-wide core revocation (account.*) drops the grant', async () => {
   const { revokeCore } = await import('../server/identity/sessions.ts');
   await revokeCore(c.sub, null, 'account.suspended');
   assert.equal(await grant(c.u.user.id), undefined);
+  assert.match((await callTool(c.mcp, 'docs_create', {})).content![0].text, /expired or was revoked.*authorize\?ticket=/s);
 });
 
 test('MCP_GATEWAY off: routes 404 and /mcp has no suite tools', async () => {

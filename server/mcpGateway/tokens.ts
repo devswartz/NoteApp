@@ -86,8 +86,25 @@ export function neverSent(err: unknown): boolean {
   return false;
 }
 
+const forgetListeners: ((userId: string) => void)[] = [];
+/** Run `fn` whenever a user's cached state is forgotten (tools.ts drops that user's cached tool lists). */
+export function onForgetUser(fn: (userId: string) => void) {
+  forgetListeners.push(fn);
+}
+
+// Users whose grant was dropped by a revocation (not by their own disconnect or reconnect): their next calls say
+// "expired or was revoked" instead of "isn't connected" (design step 9). Per process, bounded, cleared on a new grant.
+const dropped = new Map<string, number>();
+const DROPPED_TTL_MS = 24 * 3600_000;
+function markDropped(userId: string) {
+  const t = Date.now();
+  dropped.set(userId, t + DROPPED_TTL_MS);
+  if (dropped.size > 10_000) for (const [k, exp] of dropped) if (exp <= t) dropped.delete(k);
+}
+
 /** Forget a user's cached access tokens and "not granted" answers (after a connect, disconnect or revocation). */
 export function forgetUser(userId: string) {
+  for (const f of forgetListeners) f(userId);
   const p = `${userId}\u0000`;
   for (const k of cache.keys()) if (k.startsWith(p)) cache.delete(k);
   for (const k of notGranted.keys()) if (k.startsWith(p)) notGranted.delete(k);
@@ -100,6 +117,7 @@ export function dropAccessToken(userId: string, app: string) {
 
 /** Tests: forget everything. */
 export function resetGatewayTokens() {
+  dropped.clear();
   cache.clear();
   notGranted.clear();
   chains.clear();
@@ -112,6 +130,12 @@ export function primeAccessToken(userId: string, app: string, token: string, acc
 
 /** An access token for `app` (cached, else one refresh). */
 export async function accessToken(userId: string, app: GatewayAppConfig, cfg: GatewayConfig): Promise<TokenResult> {
+  const r = await accessTokenInner(userId, app, cfg);
+  if (!r.ok && r.error === 'not_connected' && (dropped.get(userId) ?? 0) > Date.now()) return { ok: false, error: 'revoked' };
+  return r;
+}
+
+async function accessTokenInner(userId: string, app: GatewayAppConfig, cfg: GatewayConfig): Promise<TokenResult> {
   const k = key(userId, app.id);
   const hit = cache.get(k);
   if (hit && hit.exp > Date.now()) return { ok: true, token: hit.token, access: hit.access };
@@ -161,6 +185,7 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
     // JWT_SECRET changed (or the row was tampered with): the token is unusable.
     await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, row.refresh_enc));
     forgetUser(userId);
+    markDropped(userId);
     alert('mcp_gateway_grant_unreadable', { userId });
     return { ok: false, error: 'not_connected' };
   }
@@ -192,6 +217,7 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
       // refresh (a replay, which revokes the grant). Drop the grant; the user reconnects. This token isn't used.
       await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, row.refresh_enc));
       forgetUser(userId);
+      markDropped(userId);
       alert('mcp_gateway_grant_dropped', { userId, app: app.id, reason: 'no_rotated_refresh_token' });
       return { ok: false, error: 'revoked' };
     }
@@ -217,6 +243,7 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
   if (code === 'invalid_grant') {
     const n = await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, row.refresh_enc));
     forgetUser(userId);
+    markDropped(userId);
     alert('mcp_gateway_grant_dropped', { userId, app: app.id, reason: 'invalid_grant', deleted: n });
     return { ok: false, error: 'revoked' };
   }
@@ -244,6 +271,7 @@ async function refresh(userId: string, app: GatewayAppConfig, cfg: GatewayConfig
 async function uncertain(userId: string, refreshEnc: string, refreshToken: string, cfg: GatewayConfig, why: string): Promise<TokenResult> {
   await withSystemScope('mcp gateway token', (db) => repo.deleteGrant(db, userId, refreshEnc));
   forgetUser(userId);
+  markDropped(userId);
   alert('mcp_gateway_grant_dropped', { userId, reason: 'refresh_outcome_unknown', detail: why });
   void revokeAtCore(refreshToken, cfg, userId);
   return { ok: false, error: 'revoked' };
@@ -272,6 +300,7 @@ export async function saveGrant(userId: string, sub: string, refreshToken: strin
     const old = await withSystemScope('mcp gateway connect', (db) => repo.grantFor(db, userId));
     await withSystemScope('mcp gateway connect', (db) => repo.putGrant(db, { userId, sub, refreshEnc: sealSecret(SEAL_LABEL, refreshToken), apps: JSON.stringify(apps) }, now()));
     forgetUser(userId);
+    dropped.delete(userId);
     const oldToken = old ? openSecret(SEAL_LABEL, old.refresh_enc) : null;
     // Usually the same core grant (the core keeps one grant per client and account); revoking its old RT would then
     // end the new one too, so only a different account's grant is revoked.
@@ -288,6 +317,7 @@ export async function disconnect(userId: string, cfg: GatewayConfig): Promise<bo
     if (token) await revokeAtCore(token, cfg, userId);
     await withSystemScope('mcp gateway disconnect', (db) => repo.deleteGrant(db, userId));
     forgetUser(userId);
+    dropped.delete(userId);
     log.info('mcp gateway disconnected', { action: 'mcp.gateway_disconnected', userId });
     return true;
   });
@@ -296,7 +326,10 @@ export async function disconnect(userId: string, cfg: GatewayConfig): Promise<bo
 /** The core ended every sign-in of `sub` (account.suspended): drop its gateway grants. Returns the user ids. */
 export async function dropGrantsForSub(sub: string): Promise<string[]> {
   const users = await withSystemScope('mcp gateway revocation', (db) => repo.deleteGrantsForSub(db, sub));
-  for (const u of users) forgetUser(u);
+  for (const u of users) {
+    forgetUser(u);
+    markDropped(u);
+  }
   if (users.length) log.info('mcp gateway grants dropped', { reason: 'core revocation', users: users.length });
   return users;
 }

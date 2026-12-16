@@ -19,7 +19,7 @@ import { log } from '../log.ts';
 import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
-import { accessToken, dropAccessToken, grantStatus, type Access, type TokenFailure } from './tokens.ts';
+import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
 
 export const CONNECT_TOOL = 'connect_suite_apps';
 export const WRITES_PER_MINUTE = 60;
@@ -37,7 +37,13 @@ type Handler = (request: unknown, extra: unknown) => Promise<unknown>;
 
 // ── Caches and the write cap ──
 
-const lists = new Map<string, { tools: Tool[]; exp: number }>();
+// Keyed by (app, access): the Suite apps filter their tools/list by the token's scope, so a read-only user's list must
+// never be served to a write user. `by` is who filled the entry; a connect, reconnect or revoke drops those entries.
+const lists = new Map<string, { tools: Tool[]; exp: number; by: Set<string> }>();
+const listKey = (app: string, access: Access) => `${app}\u0000${access}`;
+onForgetUser((userId) => {
+  for (const [k, v] of lists) if (v.by.has(userId)) lists.delete(k);
+});
 const writes = new Map<string, number[]>();
 
 /** Tests: forget the tool lists and the write counts. */
@@ -74,9 +80,13 @@ const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text
 
 // ── The app's own tool list ──
 
-async function appTools(app: GatewayAppConfig, token: string, userId: string): Promise<Tool[] | null> {
-  const hit = lists.get(app.id);
-  if (hit && hit.exp > Date.now()) return hit.tools;
+async function appTools(app: GatewayAppConfig, token: string, access: Access, userId: string): Promise<Tool[] | null> {
+  const lk = listKey(app.id, access);
+  const hit = lists.get(lk);
+  if (hit && hit.exp > Date.now()) {
+    hit.by.add(userId);
+    return hit.tools;
+  }
   const tools: Tool[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 10; page++) {
@@ -91,7 +101,7 @@ async function appTools(app: GatewayAppConfig, token: string, userId: string): P
     cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined;
     if (!cursor) break;
   }
-  lists.set(app.id, { tools, exp: Date.now() + LIST_TTL_MS });
+  lists.set(lk, { tools, exp: Date.now() + LIST_TTL_MS, by: new Set([userId]) });
   return tools;
 }
 
@@ -133,7 +143,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
 
   /** The app's tools as listed here (renamed), each with its original name. */
   async function routes(app: GatewayAppConfig, token: string, access: Access, taken: Set<string>) {
-    const tools = (await appTools(app, token, who.userId)) ?? [];
+    const tools = (await appTools(app, token, access, who.userId)) ?? [];
     const out: { tool: Tool; original: string; write: boolean }[] = [];
     for (const t of tools) {
       const name = namespaced(app.id, t.name);
@@ -198,12 +208,17 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
       audit('denied', t.error);
       return fail(tokenMessage(t.error, app, who.userId));
     }
-    const tools = await appTools(app, t.token, who.userId);
+    const tools = await appTools(app, t.token, t.access, who.userId);
     if (!tools) {
       audit('error', 'unavailable');
       return fail(`${app.label} can't be reached right now. Try again in a minute.`);
     }
     const tool = tools.find((x) => namespaced(app.id, x.name) === name);
+    if (!tool && t.access !== 'write') {
+      // The app leaves write tools out of its list for a read-only token, so "not listed" can mean "a write tool".
+      audit('denied', 'read_only_grant');
+      return fail(`The user allowed ${app.label} read-only access. To allow changes, reconnect and allow editing for ${app.label}. ${connectHint(who.userId)}`);
+    }
     if (!tool) {
       audit('denied', 'unknown_tool');
       return fail(`${app.label} has no tool called ${name}. List the tools again to see what's available.`);

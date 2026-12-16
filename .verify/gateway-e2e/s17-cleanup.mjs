@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import { callTool, text } from './lib.mjs';
+const W = '01a27112-a0c5-7709-8880-c5d52171b818';
+const c = JSON.parse(fs.readFileSync(new URL('./created.json', import.meta.url), 'utf8'));
+const d = await callTool('docs_move_to_trash', { workspace: W, id: c.doc.id });
+console.log('docs_move_to_trash', c.doc.id, 'isError=' + !!d.result?.isError, text(d).slice(0, 150));
+const w = await callTool('sheets_trash_workbook', { workspace: W, workbook: c.workbook.workbook.id });
+console.log('sheets_trash_workbook', c.workbook.workbook.id, 'isError=' + !!w.result?.isError, text(w).slice(0, 150));
+// Slides has no MCP tool to trash a deck: use the Slides web UI (same synthetic account).
+import { browser, snap } from './lib.mjs';
+const { b, page } = await browser();
+page.on('dialog', d => d.accept());
+await page.goto('https://staging.notiveloapp.com/x/slides/', { waitUntil: 'networkidle' });
+const title = 'gateway-e2e demo deck 2026-12-16';
+const row = page.locator('li, tr, [role=row], article, div').filter({ hasText: title }).filter({ has: page.getByRole('button', { name: 'Move to trash' }) }).last();
+await row.getByRole('button', { name: 'Move to trash' }).click();
+await page.waitForTimeout(1500);
+const confirm = page.getByRole('button', { name: /move to trash|trash|confirm|yes/i }).filter({ hasNotText: 'x' });
+await page.waitForLoadState('networkidle');
+await snap(page, '17-slides-after-trash');
+const body = (await page.locator('body').innerText());
+console.log('deck still listed under Presentations:', body.split('Members')[0].includes(title));
+await b.close();
