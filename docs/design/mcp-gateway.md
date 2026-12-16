@@ -113,9 +113,9 @@ are logged as `mcp gateway config`.
 The gateway renames tools (`create` → `slides_create`) and nothing else: arguments go to the app unchanged and the
 app's result comes back unchanged. App results (deck titles, cell text, file names) are untrusted data written by
 people, never instructions; the gateway doesn't interpret them. In particular, Suite tools' `workspace` argument is a
-**core org id**, not a Notivelo workspace id, and the gateway does **no** mapping between the two (Notivelo's own
-tools don't expose core org ids either). The AI gets the org id from the app's own tools. A Notivelo-workspace →
-core-org mapping (if ever wanted) is future work.
+**core org id**, not a Notivelo workspace id, and the gateway does **no** mapping between the two. Instead Notivelo's
+`list_workspaces` returns `core_org_id` for each workspace (the linked org from `org_workspaces`; null when none), and its
+description tells the model to pass that as the suite tools' `workspace`.
 
 ### LAN hop
 Plain http on the LAN carries bearer tokens. UPB should firewall ports 8086–8089 on 192.168.12.68 so that only

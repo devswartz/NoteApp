@@ -167,7 +167,7 @@ function buildServer(a: Authed): McpServer {
     'list_workspaces',
     {
       title: 'List workspaces',
-      description: `The workspaces you belong to (with your role), and pages other people shared with you directly. ${UNTRUSTED}`,
+      description: `The workspaces you belong to (with your role), and pages other people shared with you directly. Each workspace has an id (use as workspace_id in the notes and task tools) and a core_org_id (null when not linked to an organisation). When Suite app tools are available (slides_*, sheets_*, docs_*, ...), pass a workspace's core_org_id as their `workspace` argument, never its id. ${UNTRUSTED}`,
       inputSchema: {},
       annotations: READ,
     },
