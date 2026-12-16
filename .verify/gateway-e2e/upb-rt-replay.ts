@@ -1,6 +1,6 @@
 // RT replay check for the Notivelo MCP gateway (docs/design/mcp-gateway-e2e.md, check (c)). STAGING ONLY.
 // Run INSIDE the Notivelo staging container (it needs the server secret and the gateway key), from /app:
-//   USER_ID=<notivelo user id> node --import tsx /tmp/upb-rt-replay.ts
+//   USER_ID=<notivelo user id> node --import tsx .verify/gateway-e2e/upb-rt-replay.ts   (steps: UPB-RT-REPLAY.md)
 // It never prints a token. It:
 //   1. reads the user's grant row and unseals the current refresh token (RT_old), kept in memory only;
 //   2. waits (up to 30 min) until the gateway rotates it (the tester triggers a refresh by calling a tool);
