@@ -25,7 +25,7 @@ click() { # element fraction-of-width
   # shellcheck disable=SC2086
   xdotool mousemove --window "$WID" $xy click 1; sleep 0.8
 }
-candidate() { xwininfo -root -tree > "$OUT/xtree-$1.txt" 2>&1; $PY candidate "$LOG" "$RES" "$2" "$WID"; core_mark "${3:-}"; }
+candidate() { xwininfo -root -tree > "$OUT/xtree-$1.txt" 2>&1; $PY candidate "$LOG" "$RES" "$2" "$WID" "${4:-sink}"; core_mark "${3:-}"; }
 
 start_app() {
   LOG=$OUT/events-$1.log
@@ -163,7 +163,7 @@ japanese() { # phase engine label core?
   note "$label state after Escape (ka should not be committed)" "$(grep ' STATE ' "$LOG" | tail -n1 | cut -d' ' -f3-)"
   # The stock TextBox under the same IME, for comparison.
   click reference 0.1; t "nihongo"; sleep 1; shot "$phase"5-reference-preedit
-  k space; k space; sleep 1.5; candidate "$phase"5 "$label candidate window on the stock TextBox (comparison)"; shot "$phase"6-reference-candidates
+  k space; k space; sleep 1.5; candidate "$phase"5 "$label candidate window on the stock TextBox (comparison)" "" reference; shot "$phase"6-reference-candidates
   k Return
   grepc "$LOG" "$label stock TextBox received the commit" "REF_TEXT .*[぀-ヿ一-鿿]"
   ibus engine xkb:us::eng

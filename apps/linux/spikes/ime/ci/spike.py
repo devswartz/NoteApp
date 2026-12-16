@@ -85,14 +85,14 @@ def win_abs(wid):
     return (int(gx.group(1)), int(gy.group(1)), int(w.group(1)), int(h.group(1)), viewable) if gx and gy and w and h else None
 
 
-def cmd_candidate(log, res, name, app_wid):
+def cmd_candidate(log, res, name, app_wid, target="sink"):
     """Find mapped IME popup windows (IBus/Fcitx) and compare with the caret's screen position."""
     app = win_abs(app_wid)
     tree = x(["xwininfo", "-root", "-tree"])
     popups = []
     for m in re.finditer(r"^\s+(0x[0-9a-f]+) (.*?): \((.*?)\)\s+(\d+)x(\d+)\+(-?\d+)\+(-?\d+)\s+\+(-?\d+)\+(-?\d+)", tree, re.M):
         wid, title, klass = m.group(1), m.group(2), m.group(3)
-        if not re.search(r"ibus|fcitx", title + klass, re.I):
+        if not re.search(r"ibus|fcitx|mozc", title + klass, re.I):
             continue
         g = win_abs(wid)
         if g and g[4] and g[2] > 2 and g[3] > 2:
@@ -104,10 +104,13 @@ def cmd_candidate(log, res, name, app_wid):
         append(res, f"| FAIL | {name} | candidate window near caret | no app window ({app}) or SINK_AT ({sink}) |")
         return
     sx, sy, sh = app[0] + float(m.group(1)), app[1] + float(m.group(2)), float(m.group(3))
+    if target != "sink":  # e.g. the stock TextBox: its text starts near its left edge, the popup goes under it
+        t = layout(log)[target]
+        sx, sy, sh = app[0] + t["x"], app[1] + t["y"], t["h"] - 6
     detail = f"app@({app[0]},{app[1]}) sink caret screen=({sx:.0f},{sy:.0f}) h={sh:.0f}; CARET {caret}; popups: " + (
         "; ".join(f"{t} {k} @({g[0]},{g[1]} {g[2]}x{g[3]})" for _, t, k, g in popups) or "none mapped")
     near = [p for p in popups if sx - 40 <= p[3][0] <= sx + 400 and sy + sh - 10 <= p[3][1] <= sy + sh + 80]
-    append(res, f"| {'PASS' if near else 'FAIL'} | {name} | IME popup left edge within [-40,+400] px of the sink caret and top just under the line | {detail} |")
+    append(res, f"| {'PASS' if near else 'FAIL'} | {name} | IME popup left edge within [-40,+400] px of the {target} caret and top just under the line | {detail} |")
 
 
 if __name__ == "__main__":
