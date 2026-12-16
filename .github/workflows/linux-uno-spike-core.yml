@@ -86,7 +86,7 @@ jobs:
           export NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus"
           d=$(dirname "$(ls $PWD/target/linux/NotiveloCore/runtimes/*/native/libnv_core.so)")
           mkdir -p "$OUT/nocopy" && cp -r apps/linux/spikes/core/bin/Release/net8.0 "$OUT/nocopy/app" && rm -f "$OUT/nocopy/app/libnv_core.so"
-          (cd "$OUT/nocopy/app" && dotnet exec CoreSpike.dll 2>&1 | head -5; echo "--- with LD_LIBRARY_PATH"; LD_LIBRARY_PATH="$d" dotnet exec CoreSpike.dll 2>&1 | head -5) | tee "$OUT/dllimport-resolution.txt"
+          (cd "$OUT/nocopy/app" && dotnet exec CoreSpike.dll 2>&1 | head -5 || true; echo "--- with LD_LIBRARY_PATH"; LD_LIBRARY_PATH="$d" dotnet exec CoreSpike.dll 2>&1 | head -5) | tee "$OUT/dllimport-resolution.txt" || true
           rm -rf "$OUT/nocopy"
 
       - name: Core xunit tests (crates/nv-core/csharp/Tests, the Windows smoke test, unchanged)
