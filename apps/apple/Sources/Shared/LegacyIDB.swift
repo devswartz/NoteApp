@@ -85,9 +85,12 @@ final class LegacyIDB: NSObject {
     /// A database's Yjs updates, oldest first. Nil when it couldn't be read; empty when it has none.
     func updates(_ name: String) async -> [Data]? {
         let rows = await run("""
+        // open() creates a database that isn't there, and WebKit can keep one whose creation was aborted: look first.
+        const known = await indexedDB.databases();
+        if (!known.some(d => d.name === name)) throw new Error('no such database');
         const db = await new Promise((ok, fail) => {
           const r = indexedDB.open(name);
-          // A database that isn't there would be created: abort that.
+          // Raced away since the look: abort the creation.
           r.onupgradeneeded = () => r.transaction.abort();
           r.onsuccess = () => ok(r.result);
           r.onerror = () => fail(r.error);
