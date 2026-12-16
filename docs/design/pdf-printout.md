@@ -88,9 +88,41 @@ inputs in the browser:
 - **Ink:** each stroke's outline from the ink engine (`nv-ink`, the same shapes as on screen) as a
   filled path in the stroke's stored colour, highlighters first.
 - **Text:** read from the screen, one run per line where the browser drew it (so wrapping, headings
-  and spacing match), in Helvetica (regular/bold/italic) at the same size and colour. Boxes not on
-  screen (phone layout, not yet mounted) fall back to plain lines from the page doc. Characters
-  outside WinAnsi become `?` (a later version can embed a Unicode font).
+  and spacing match) at the same size and colour. Boxes not on screen (phone layout, not yet mounted)
+  fall back to plain lines from the page doc.
+
+### Fonts (non-Latin text)
+
+A run that is all WinAnsi (Latin-1 plus the usual punctuation) is drawn in the standard Helvetica
+(regular/bold/italic/bold italic), as before, and fetches nothing. A run with any other character is drawn
+character by character in **Noto**, the first of these that has the character (`src/printout/pdfFonts.ts`):
+
+1. **Noto Sans** (Latin extended, Cyrillic, Greek, Vietnamese): all four cuts, so bold and italic still work.
+2. **Noto Sans Symbols / Symbols 2 / Math** (✓ ★ → ∑ ≠ …): regular only.
+3. **Noto Sans JP** (kana and the CJK ideographs, which also cover Chinese hanzi): regular only (no bold; a bold
+   CJK run is drawn regular).
+4. **Noto Emoji**: the monochrome outline font (colour emoji fonts are bitmap/COLR and can't be subset into a PDF), so
+   😀 prints as a black glyph.
+
+The files are woff slices by code point range, made by `node scripts/pdf-fonts.mjs` from the Fontsource packages
+into `public/fonts/pdf/` (committed, ~5.6 MB, 173 files, with `manifest.json` listing each slice's ranges and the OFL
+text). They are static files of the app: nothing comes from a CDN, and they are not in the JS bundle or the service
+worker precache. Only the slices a text needs are fetched, when the export runs, and pdf-lib/fontkit subsets each
+again on embedding: a one-line sample in six scripts is a 22 KB PDF. Offline (slices unreachable) the characters
+fall back to `?` as before; the export never fails over fonts.
+
+Details: text is normalised to NFC (fontkit does no mark positioning), variation selectors and zero-width joiners
+are dropped (an emoji ZWJ sequence draws as its parts), and the run is drawn as consecutive pieces, one per font.
+Known limits: no Korean, Arabic, Hebrew, Thai or Indic scripts (Arabic and Indic need shaping, which pdf-lib
+doesn't do); copying text across a font change can pick up a stray space in some viewers (`Ł ód ź`); the files
+are woff, not woff2, because fontkit's subsetter can't read woff2's transformed composite glyphs.
+
+**Native apps must match:** draw non-WinAnsi text with Noto Sans (Latin extended/Cyrillic/Greek) and fall back
+per character to a CJK font and a symbol/emoji font instead of "?", in the same chain order, with bold and italic
+for the Latin/Cyrillic/Greek case. Apple, Windows and Android PDF writers fall back to system fonts by themselves
+(CoreText, DirectWrite, Android's font fallback), so these should only need a check that the sample string
+`café ñ ł Ω Ж 日本語 😀` exports with no "?" (a monochrome emoji is acceptable; colour is better where the
+platform can embed it). `.casa-out/non-latin-export-sample.pdf` is the web reference output.
 
 ## Print, Import and page titles (v1.5.42)
 

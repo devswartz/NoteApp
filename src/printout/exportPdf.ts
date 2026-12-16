@@ -5,7 +5,8 @@
 //
 // The original PDF's pages are embedded as vector content (text stays sharp and selectable); a
 // page whose original can't be read (encrypted, damaged, missing) falls back to its rendered image.
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, degrees, rgb, type PDFPage } from 'pdf-lib';
+import { PdfFonts, type FontStyle, type PdfFontSource } from './pdfFonts.ts';
 
 export interface PageImage {
   bytes: Uint8Array;
@@ -63,17 +64,11 @@ export interface PrintoutExport {
   ink: ExportInk[];
   text: ExportText[];
   title?: string;
+  /** Noto fonts for text outside WinAnsi (pdfFonts.ts); without them such characters become "?". */
+  fonts?: PdfFontSource;
 }
 
 const overlaps = (p: ExportPage, x0: number, y0: number, x1: number, y1: number) => x1 >= p.x && x0 <= p.x + p.w && y1 >= p.y && y0 <= p.y + p.h;
-
-/** Text the standard fonts can draw: characters outside WinAnsi become "?". */
-function encodable(font: PDFFont, text: string): string {
-  const set = new Set(font.getCharacterSet());
-  let out = '';
-  for (const ch of text.replace(/[   ]/g, ' ')) out += set.has(ch.codePointAt(0)!) ? ch : '?';
-  return out;
-}
 
 /** Draw an embedded original page filling a page of size pw × ph, undoing its /Rotate. */
 async function drawOriginal(out: PDFDocument, page: PDFPage, src: PDFDocument, index: number, pw: number, ph: number) {
@@ -97,12 +92,7 @@ export async function buildPrintoutPdf(input: PrintoutExport): Promise<Uint8Arra
   const out = await PDFDocument.create();
   if (input.title) out.setTitle(input.title);
   out.setProducer('Notivelo');
-  const fonts = {
-    regular: await out.embedFont(StandardFonts.Helvetica),
-    bold: await out.embedFont(StandardFonts.HelveticaBold),
-    italic: await out.embedFont(StandardFonts.HelveticaOblique),
-    boldItalic: await out.embedFont(StandardFonts.HelveticaBoldOblique),
-  };
+  const fonts = new PdfFonts(out, input.fonts);
   const loaded = new Map<string, PDFDocument | null>();
   const original = async (file: string) => {
     if (!loaded.has(file)) {
@@ -148,9 +138,14 @@ export async function buildPrintoutPdf(input: PrintoutExport): Promise<Uint8Arra
     for (const t of input.text) {
       const size = t.size * sy;
       if (!t.text.trim() || !overlaps(p, t.x, t.y - t.size, t.x + t.text.length * t.size, t.y)) continue;
-      const font = t.bold ? (t.italic ? fonts.boldItalic : fonts.bold) : t.italic ? fonts.italic : fonts.regular;
+      const style: FontStyle = t.bold ? (t.italic ? 'boldItalic' : 'bold') : t.italic ? 'italic' : 'regular';
       const [r, g, b] = t.color ?? [0, 0, 0];
-      page.drawText(encodable(font, t.text), { x: (t.x - p.x) * sx, y: p.ph - (t.y - p.y) * sy, size, font, color: rgb(r, g, b) });
+      // One run can need several fonts (Latin, then Japanese, then an emoji): the pieces are drawn end to end.
+      let x = (t.x - p.x) * sx;
+      for (const piece of await fonts.pieces(t.text, style)) {
+        page.drawText(piece.text, { x, y: p.ph - (t.y - p.y) * sy, size, font: piece.font, color: rgb(r, g, b) });
+        x += piece.font.widthOfTextAtSize(piece.text, size);
+      }
     }
   }
   return out.save();

@@ -4,6 +4,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Added
+- PDF export embeds Noto fonts, so non-Latin text (Cyrillic, Greek, Vietnamese and more) renders; the fonts (OFL-1.1) are listed in the third-party notices.
 - Settings → Workspaces → Tags: a tag editor to rename, recolour and delete tags.
 - Notebook switcher: drag a notebook onto another workspace's group to move it there. The target group highlights, groups that can't take it (you're a viewer there, or you can't Manage the notebook) show a not-allowed cursor, the same workspace does nothing, Esc cancels. Releasing opens the same confirm step as "Move to workspace…" (access lost, tasks unassigned, tags dropped); nothing moves without it. Spec: docs/design/drag-notebook-to-workspace.md.
 ### Changed
