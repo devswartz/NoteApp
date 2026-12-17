@@ -54,7 +54,9 @@ env:
 jobs:
   state:
     name: Plan (${{ fromJSON(inputs.state).tag }})
-    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.s.outputs.tag }}
@@ -139,7 +141,9 @@ jobs:
     name: start windows build
     needs: [state, bdd-windows]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.windows == 'true' }}
-    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -172,7 +176,9 @@ jobs:
     name: start apple build
     needs: [state, bdd-apple]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true' }}
-    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 10
     permissions:
       actions: write
@@ -210,7 +216,9 @@ jobs:
     name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
     needs: [state, start-windows, start-apple]
     if: ${{ !cancelled() && needs.state.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 320
     steps:
       - uses: actions/checkout@v4

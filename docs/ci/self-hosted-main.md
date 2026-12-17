@@ -25,8 +25,17 @@ without a pull request, and back the same way:
     gh variable delete NV_LINUX_LABEL --repo devswartz/NoteApp   # back to notivelo-linux
 
 Emulator jobs keep `[self-hosted, Linux, X64, notivelo-linux, kvm]` (one at a time, concurrency group `nv-android-emulator`).
-Release jobs (release.yml) and pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now
-(docs/ci/private-flip-go-no-go.md).
+Pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now (docs/ci/private-flip-go-no-go.md).
+
+**Release runner: label `notivelo-release`** (CT133, `gh-release-ct133`; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
+Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
+release.yml's plan, promote, tag, verify and finish jobs and all of release-finish.yml's own jobs run there; the gates (e2e.yml,
+bdd.yml web) stay GitHub-hosted. Back to GitHub-hosted without a pull request:
+
+    gh variable set NV_RELEASE_HOSTED --repo devswartz/NoteApp --body true     # delete it to return to notivelo-release
+
+release.yml has a `dry_run` input (plan, gates and the promote checks; moves no image tag, pushes no git tag, writes no release,
+builds nothing): `gh workflow run release.yml -f dry_run=true`.
 
 ## Per workflow and job
 
@@ -39,8 +48,8 @@ Release jobs (release.yml) and pushes to main and tags (ci.yml, publish.yml) sta
 | rust.yml | rust, ink-wasm | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | site.yml | site | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | flow-ci.yml | check, e2e-flow | ubuntu-latest | notivelo-linux | none (push feat/flow, dispatch) |
-| release.yml | plan, promote, tag, apps, verify, finish | ubuntu-latest | **ubuntu-latest (kept hosted, 2026-12-17)** | none; passes `hosted: true` to e2e.yml and bdd.yml |
-| release-finish.yml | finish | ubuntu-latest | notivelo-linux | none |
+| release.yml | plan, promote, tag, verify, finish | ubuntu-latest | **notivelo-release** (ubuntu-latest if `NV_RELEASE_HOSTED=true`) | none; passes `hosted: true` to e2e.yml and bdd.yml (gates stay hosted) |
+| release-finish.yml | state, start-windows, start-apple, finish | ubuntu-latest | **notivelo-release** (ubuntu-latest if `NV_RELEASE_HOSTED=true`) | none |
 | microsoft-store.yml | store | ubuntu-latest | notivelo-linux | none |
 | store-screenshots.yml | screenshots | ubuntu-latest | notivelo-linux | none |
 | store-submit.yml | whats-new, submit | ubuntu-latest | notivelo-linux | none |
