@@ -103,21 +103,49 @@ jobs:
           echo "::error::Chromium does not launch on this runner: install its system packages once on the host (sudo npx playwright install-deps chromium; docs/ci/self-hosted-main.md)"
           exit 1
 
-      # Picked right before the run (not before the slow browser download), so two shards on one host cannot pick the same ports.
+      # Picked right before the run (not before the slow browser download). Three things keep the ports free until the
+      # servers bind them, which for the last server is minutes later (after the build):
+      # - below the kernel's ephemeral range (ip_local_port_range, usually 32768-60999), which the busy shared host hands
+      #   out to outgoing connections and Docker's published ports: a pick in that range was taken in the meantime
+      #   (EADDRINUSE, dispatch run 50150658628, 2026-12-17);
+      # - free on 127.0.0.1 and on :: (the servers listen on ::);
+      # - reserved with a lock directory in /tmp (shared by the runners on the host) for 3 hours, so two shards starting
+      #   together cannot take the same block. Locks older than that are from finished jobs and are reused.
       - name: Free test ports
         run: |
           python3 - >> "$GITHUB_ENV" <<'PY'
-          import random, socket
+          import os, random, socket, time
+          families = [(socket.AF_INET, "127.0.0.1")] + ([(socket.AF_INET6, "::")] if socket.has_ipv6 else [])
           def free(p):
+              for fam, host in families:
+                  try:
+                      s = socket.socket(fam)
+                  except OSError:
+                      continue  # no IPv6 on this host
+                  try:
+                      s.bind((host, p))
+                  except OSError:
+                      return False
+                  finally:
+                      s.close()
+              return True
+          def reserve(base):
+              lock = "/tmp/notivelo-e2e-ports-%d" % base
               try:
-                  with socket.socket() as s:
-                      s.bind(("127.0.0.1", p))
+                  os.mkdir(lock)
                   return True
-              except OSError:
-                  return False
-          for _ in range(200):
-              base = random.randrange(20000, 60000, 4)
-              if all(free(base + i) for i in range(4)):
+              except FileExistsError:
+                  if time.time() - os.stat(lock).st_mtime < 3 * 3600:
+                      return False
+                  os.utime(lock)  # stale: take it over
+                  return True
+          try:
+              low = int(open("/proc/sys/net/ipv4/ip_local_port_range").read().split()[0])
+          except OSError:
+              low = 32768
+          for _ in range(500):
+              base = random.randrange(10000, low - 4, 4)
+              if all(free(base + i) for i in range(4)) and reserve(base):
                   print("E2E_PORT=%d" % base)
                   break
           else:
