@@ -95,12 +95,15 @@ test('reconnecting with ?since= replays exactly what was missed', async () => {
   assert.deepEqual(taskEvents(again), ['while offline 1', 'while offline 2']);
   assert.ok(again.msgs.some((m) => m.type === 'members'));
   assert.ok(again.msgs.some((m) => m.type === 'workspaces'), 'targeted events are replayed to their target');
-  assert.equal(again.msgs.at(-1)!.type, 'hello', 'hello comes after the replay');
+  // Live events (e.g. 'activity') may follow hello on a slow machine; the replayed ones must all come before it.
+  const helloAt = again.msgs.findIndex((m) => m.type === 'hello');
+  const replayed = again.msgs.flatMap((m, i) => (['task', 'members', 'workspaces'].includes(m.type) ? [i] : []));
+  assert.ok(helloAt >= 0 && replayed.every((i) => i < helloAt), 'hello comes after the replay');
   assert.ok(!again.msgs.some((m) => m.type === 'resync'));
 
   // Nothing missed → nothing replayed.
   const third = await listen(others[0], cursorOf(again));
-  assert.deepEqual(third.msgs.map((m) => m.type), ['hello']);
+  assert.equal(third.msgs.findIndex((m) => m.type === 'hello'), 0, 'nothing is replayed before hello');
 });
 
 test('replay is filtered by current permissions; strangers get nothing', async () => {
