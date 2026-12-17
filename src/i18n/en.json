@@ -337,6 +337,8 @@
   "import.evernote.skipped": "{count} item(s) skipped",
   "import.evernote.more": "Import more",
   "import.evernote.started": "Importing from Evernote…",
+  "oauthConsent.verifiedLabel": "Verified:",
+  "oauthConsent.verifiedText": "{app} recognises this as {name} from where it returns you.",
   "oauthConsent.returningTitle": "Returning to the app",
   "oauthConsent.returningText": "Taking you back to {host}…",
   "oauthConsent.suiteConnectingTitle": "Connecting the apps",
