@@ -265,3 +265,30 @@ test('screenshots: Share dialog and an admin’s view of someone else’s notebo
   await a.page.screenshot({ path: 'docs/design/screens/notebook-access-admin.png', ...SHOT });
   await a.context.close();
 });
+
+test('the people/Team suggestion list survives a quick blur and refocus (no stale close timer) and still selects', async ({ browser, request }) => {
+  const alice = await createUser(request, 'Alice Maker');
+  const bob = await createUser(request, 'Bob Designer');
+  const carol = await createUser(request, 'Carol Elsewhere');
+  const ws = await createTeam(request, alice, [{ user: bob, role: 'member' }, { user: carol, role: 'member' }], 'Studio');
+  await createPage(request, alice, { wsId: ws, notebook: 'Race Book', page: 'First' });
+  const a = await signedIn(browser, alice);
+  await a.page.goto(`/w/${ws}/notes`);
+  const dlg = await openNotebookShare(a.page);
+  const box = dlg.getByRole('combobox', { name: 'Add people or Teams' });
+  await box.fill('Bob');
+  const option = dlg.getByRole('option', { name: /Bob Designer/ });
+  await expect(option).toBeVisible();
+  // Focus bounces away and straight back (what a slow machine's focus handling can do); the old 150 ms close timer then shut the list.
+  await box.evaluate((el: HTMLInputElement) => { el.blur(); el.focus(); });
+  await a.page.waitForTimeout(400);
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(dlg.locator('.grants-row[data-kind="user"]').filter({ hasText: 'Bob Designer' })).toHaveCount(1);
+  // Keyboard selection still works.
+  await box.fill('Carol');
+  await expect(dlg.getByRole('option', { name: /Carol Elsewhere/ })).toBeVisible();
+  await box.press('Enter');
+  await expect(dlg.locator('.grants-row[data-kind="user"]').filter({ hasText: 'Carol Elsewhere' })).toHaveCount(1);
+  await a.context.close();
+});
