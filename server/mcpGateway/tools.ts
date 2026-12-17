@@ -5,6 +5,9 @@
 //   <app>_<name> (a name that already starts with "<app>_" is kept, e.g. docs_create), plus connect_suite_apps.
 //   Write tools (annotations.readOnlyHint not true) are left out when the app was granted read only, or the Notivelo
 //   token itself is read only. A name that clashes with a Notivelo tool is skipped.
+//   With MCP_GATEWAY_STATIC_TOOLS=on: every configured app's tools from the checked-in snapshot (snapshot.ts), for
+//   every caller, granted or not (only a read-only Notivelo token still hides write tools, like Notivelo's own). The
+//   apps aren't asked; names, schemas and annotations are the apps' own. Grants are checked when a tool is called.
 // - tools/call <app>_*: an access token for that app (server/mcpGateway/tokens.ts), then the app's tools/call over the
 //   LAN with X-Trace-Id. Errors are tool errors with a clear next step (a connect link when the user must act).
 //   Writes are capped at 60 a minute per (user, app). One audit line per call ("mcp gateway call"): never arguments,
@@ -19,6 +22,7 @@ import { log } from '../log.ts';
 import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
+import { appSnapshot, DEFAULT_SNAPSHOT_DIR } from './snapshot.ts';
 import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
 
 export const CONNECT_TOOL = 'connect_suite_apps';
@@ -112,9 +116,11 @@ const connectHint = (userId: string) => {
   return `Ask the user to open this link in their browser to connect (it works once, for 15 minutes): ${url}`;
 };
 
-function tokenMessage(err: TokenFailure, app: GatewayAppConfig, userId: string): string {
+function tokenMessage(err: TokenFailure, app: GatewayAppConfig, userId: string, staticTools = false): string {
   switch (err) {
     case 'not_connected':
+      // Static listing: anyone sees the tools, so a call before connecting is normal; no link is issued per call.
+      if (staticTools) return `${app.label} isn't connected yet; call ${CONNECT_TOOL} to get a link for the user to open, then try again.`;
       return `${app.label} isn't connected to this connector yet. ${connectHint(userId)}`;
     case 'revoked':
       return `The connection to ${app.label} has expired or was revoked. ${connectHint(userId)}`;
@@ -141,16 +147,14 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
   const ownNames = (extra: unknown) =>
     (own ??= origList({ method: 'tools/list', params: {} }, extra).then((r) => new Set(((r as { tools?: Tool[] }).tools ?? []).map((t) => t.name))));
 
-  /** The app's tools as listed here (renamed), each with its original name. */
-  async function routes(app: GatewayAppConfig, token: string, access: Access, taken: Set<string>) {
-    const tools = (await appTools(app, token, access, who.userId)) ?? [];
-    const out: { tool: Tool; original: string; write: boolean }[] = [];
+  /** The app's tools as listed here (renamed). `access` null = the static listing (all tools, no grant needed). */
+  function listed(app: GatewayAppConfig, tools: Tool[], access: Access | null, taken: Set<string>): Tool[] {
+    const out: Tool[] = [];
     for (const t of tools) {
       const name = namespaced(app.id, t.name);
       if (!VALID_NAME.test(name) || taken.has(name) || name === CONNECT_TOOL) continue;
-      const write = isWrite(t);
-      if (write && (access !== 'write' || !who.canWrite)) continue;
-      out.push({ tool: { ...t, name, description: `[${app.label}] ${t.description ?? ''}`.trim() }, original: t.name, write });
+      if (isWrite(t) && ((access !== null && access !== 'write') || !who.canWrite)) continue;
+      out.push({ ...t, name, description: `[${app.label}] ${t.description ?? ''}`.trim() });
     }
     return out;
   }
@@ -159,15 +163,16 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     const base = (await origList(request, extra)) as { tools: Tool[] };
     const taken = await ownNames(extra);
     const extraTools: Tool[] = [];
-    const status = await grantStatus(who.userId);
-    if (status.connected) {
+    if (cfg.staticTools) {
+      for (const app of cfg.apps) extraTools.push(...listed(app, appSnapshot(app.id, cfg.snapshotDir ?? DEFAULT_SNAPSHOT_DIR)?.tools ?? [], null, taken));
+    } else if ((await grantStatus(who.userId)).connected) {
       const per = await Promise.all(
         cfg.apps.map(async (app) => {
           const t = await accessToken(who.userId, app, cfg);
-          return t.ok ? routes(app, t.token, t.access, taken) : [];
+          return t.ok ? listed(app, (await appTools(app, t.token, t.access, who.userId)) ?? [], t.access, taken) : [];
         }),
       );
-      for (const r of per) for (const x of r) extraTools.push(x.tool);
+      for (const r of per) extraTools.push(...r);
     }
     if (!taken.has(CONNECT_TOOL)) extraTools.push(connectTool(cfg));
     return { ...base, tools: [...base.tools, ...extraTools] };
@@ -206,11 +211,12 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     let t = await accessToken(who.userId, app, cfg);
     if (!t.ok) {
       audit('denied', t.error);
-      return fail(tokenMessage(t.error, app, who.userId));
+      return fail(tokenMessage(t.error, app, who.userId, cfg.staticTools));
     }
     const tools = await appTools(app, t.token, t.access, who.userId);
     if (!tools) {
       audit('error', 'unavailable');
+      // (With the static listing the tool is still listed: the app is down, not gone.)
       return fail(`${app.label} can't be reached right now. Try again in a minute.`);
     }
     const tool = tools.find((x) => namespaced(app.id, x.name) === name);
@@ -292,7 +298,9 @@ function connectTool(cfg: GatewayConfig): Tool {
   return {
     name: CONNECT_TOOL,
     title: 'Connect the Suite apps',
-    description: `Shows which Notivelo Suite apps (${names}) are connected to this connector, and returns a link that connects them (or changes what they may do). Their tools (docs_*, sheets_*, …) appear once the user has opened the link and approved. The user must open the link themselves.`,
+    description: cfg.staticTools
+      ? `Reports which Notivelo Suite apps (${names}) the user has authorised, and returns a sign-in link for the user to open to authorise them or change their permissions. It runs no Suite operations itself: the docs_, sheets_, slides_ and files_ tools are listed separately, and each tells you when its app isn't connected yet. The user must open the link themselves.`
+      : `Shows which Notivelo Suite apps (${names}) are connected to this connector, and returns a link that connects them (or changes what they may do). Their tools (docs_*, sheets_*, …) appear once the user has opened the link and approved. The user must open the link themselves.`,
     inputSchema: { type: 'object', properties: {} },
     // Not read-only: every call issues a new single-use connect link (server state), which points at an outside consent page.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -313,7 +321,9 @@ async function connectResult(who: GatewayCaller, cfg: GatewayConfig): Promise<Ca
             connected: s.connected,
             apps,
             connect_url: url,
-            note: 'Give the user connect_url to open in their browser (single use, 15 minutes). After approving, list the tools again.',
+            note: cfg.staticTools
+              ? 'Give the user connect_url to open in their browser (single use, 15 minutes). After approving, call the Suite tool again.'
+              : 'Give the user connect_url to open in their browser (single use, 15 minutes). After approving, list the tools again.',
           },
           null,
           1,

@@ -10,7 +10,8 @@ Sources: handoffs/adr-0023-review.md MUST 7(b) "D′"; handoffs/d-prime-core-spe
 Notivelo's `/mcp` stays the one connector the user adds to Claude or ChatGPT. With the gateway on, the same `/mcp` also
 lists and calls the Suite apps' tools (Docs, Sheets, Slides, Files), named `<app>_<tool>` (`docs_create`,
 `sheets_read_range`; a name that already starts with `<app>_` is kept). Only the apps the user granted show up, and
-only their read tools when an app was granted read only (or the Notivelo token itself is read only). A
+only their read tools when an app was granted read only (or the Notivelo token itself is read only); with
+`MCP_GATEWAY_STATIC_TOOLS=on` every app's tools are listed to everyone from checked-in snapshots (§Static Suite tools). A
 `connect_suite_apps` tool reports what is connected and returns a connect link.
 
 Code: `server/mcpGateway/` (config, core client, tokens, connect, proxy, tools), `server/routes/mcpGateway.ts`,
@@ -102,7 +103,8 @@ them (a tool without annotations is treated by MCP clients as destructive, which
   answer → "can't be reached right now". JSON and SSE answers both work. 8 MB answer cap, 30 s timeout.
 - **Errors carry the next step:** not connected, not granted, revoked → the message includes a fresh connect link
   the user must open themselves.
-- App tool lists are cached 5 min per app.
+- App tool lists are cached 5 min per app (used for listing only when `MCP_GATEWAY_STATIC_TOOLS` is off; always for
+  routing calls).
 
 ## Environment (Notivelo server)
 The core issuer and endpoints come from the existing OIDC settings (`CORE_ISSUER`, discovery). The gateway is off
@@ -125,6 +127,8 @@ unless all of this is set:
 | `MCP_GATEWAY_URL_SLIDES` | `http://192.168.12.68:8088/mcp` | per prod host |
 | `MCP_GATEWAY_URL_SHEETS` | `http://192.168.12.68:8089/mcp` | per prod host |
 | `MCP_GATEWAY_EXTRA_SCOPES` | unset | unset |
+| `MCP_GATEWAY_STATIC_TOOLS` | `on` to test the static listing | unset (off) until Devon's OK |
+| `MCP_GATEWAY_SNAPSHOT_DIR` | unset (`server/mcpGateway/schemas`) | unset |
 | `MCP_GATEWAY_ONE_STEP` | `on` to test one-step consent (docs/design/one-step-suite-consent.md) | unset (off) |
 
 An app without both its `RESOURCE` and `URL` is left out (logged once); with none left the gateway is off. Problems
@@ -140,7 +144,7 @@ are logged as `mcp gateway config`.
   without a token): the first target of the staging test. **Slides**: code ready (suite main `85a5227`), not live
   yet; will be `http://192.168.12.68:8088/mcp`, aud `https://slides-staging.notiveloapp.com/mcp`, 30 tools. Docs and
   Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now" (and contribute no
-  tools to `tools/list`).
+  tools to `tools/list`, except from their snapshot when `MCP_GATEWAY_STATIC_TOOLS` is on).
 
 ### Arguments and results pass through as-is
 The gateway renames tools (`create` → `slides_create`) and nothing else: arguments go to the app unchanged and the
@@ -216,51 +220,74 @@ and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is
     grant is revoked; Notivelo's next refresh gets `invalid_grant` and drops the grant.
 11. `MCP_GATEWAY=off` + restart: `/api/mcp-gateway*` → 404, `/mcp` lists only Notivelo's tools.
 
-## Proposal: list the Suite tools for every user (design only, not built)
-**Problem.** OpenAI's review scans `/mcp` as an account that never granted the Suite apps. `tools/list` adds `docs_*`,
-`sheets_*`, `slides_*`, `files_*` only for a user with a grant (`status.connected`), so the reviewer sees only
-`connect_suite_apps` and Notivelo's own tools: the Suite tools are never reviewed and may never be approvable.
+## Static Suite tools (`MCP_GATEWAY_STATIC_TOOLS`, built; default off)
+**Problem.** OpenAI's daily scan connects to `/mcp` as an account that never granted the Suite apps. Without this flag
+`tools/list` adds `docs_*`, `sheets_*`, `slides_*`, `files_*` only for a user with a grant, so the scan sees only
+`connect_suite_apps` and Notivelo's own tools: the published ChatGPT app can never get the Suite tools approved.
 
-**Proposal.** Always list the Suite tools, from a cached schema, for every caller:
-1. **Schema cache.** Per app, store the last good `tools/list` (name, title, description, inputSchema, annotations) in
-   a `gateway_tool_schemas` table (app, access, json, fetched_at, hash) and in memory. A background job refreshes it
-   every ~15 min and on boot using a service credential for the app (a read-only service token the Suite apps accept for
-   `tools/list` only, or a dedicated synthetic account's grant; this needs Suite's agreement, since today `tools/list`
-   needs a user token). Fallback: a schema snapshot committed to the repo (`server/mcpGateway/schemas/<app>.json`),
-   refreshed by a script at release time, so a fresh deploy and CI never list nothing.
-2. **Listing.** `tools/list` returns `[own tools] + [cached Suite tools, always] + connect_suite_apps`. Write tools are
-   listed for everyone too (the reviewer must see them, with their honest annotations); the existing filter by grant and
-   by token scope moves from *listing* to *calling*.
-3. **Calling without a grant.** `tools/call` on a Suite tool for a user who is not connected (or only read-only for a
-   write tool) returns `isError` with: "Docs isn't connected yet. Call connect_suite_apps first and give the user the
-   link." (the existing messages already do this, with the link). No request goes to the app.
-4. **Connected users** behave exactly as today; the live list (5 min cache) is used to route and validate, the cached
-   schema only to list when the live list is unavailable or the user isn't connected. If the live and cached names
-   differ, the live one wins at call time ("unknown tool" gets the usual message).
-5. **Flag.** `MCP_GATEWAY_STATIC_TOOLS=on`, default off until Core and Devon agree.
+**What the flag does** (`MCP_GATEWAY_STATIC_TOOLS=on`, read per request, needs `MCP_GATEWAY=on`):
+1. **Listing.** `tools/list` = Notivelo's own tools + every configured app's tools from its **checked-in snapshot** +
+   `connect_suite_apps`, for every caller, granted or not, connected or not. The apps aren't asked (listing works
+   while an app is down). Names (`<app>_<tool>`), `title`, `inputSchema` and `annotations` are exactly the snapshot's,
+   i.e. what the app serves; the description gets the usual `[Docs] ` prefix (as today). Only a read-only *Notivelo*
+   token (no `notes:write`) still hides write tools, like Notivelo's own; a read-only *grant* no longer hides them
+   (the call explains). Everyone with full scopes sees the same list, which is what the scan approves.
+2. **Calling without a grant.** A tool result (`isError: true`, not a protocol error), no request to the app:
+   `Docs isn't connected yet; call connect_suite_apps to get a link for the user to open, then try again.` (no link is
+   minted per call). Revoked, not granted and read-only grants keep today's messages with a connect link.
+3. **Calling with a grant.** Exactly as today: the app's live list (5 min cache per (app, access)) routes and
+   validates, then the call is proxied. A snapshot tool the live app no longer has → "has no tool called …"; an app
+   that is down → "can't be reached right now".
+4. `connect_suite_apps`' description says the tools are listed already but work only after connecting.
 
-**Tradeoffs.**
-- *Stale schemas:* a tool renamed or removed in the app still appears until the next refresh; calls then fail with a
-  clear message, not silently. Argument changes are the risk (the model sends the old shape): refresh often, keep the
-  hash in the audit line, and fail on unknown tool/arguments from the app with its message. Snapshot drift is caught by
-  a CI check that compares the committed snapshot with staging.
-- *Tool count:* Sheets 26, Slides 30, plus Docs and Files, plus our ~40: about 130 tools for every user. Many clients
-  and models degrade with that many tools (ChatGPT lists them all; Claude handles it but costs context). Mitigations:
-  list the static Suite tools only for the OpenAI client (keyed on **client id**, not on user, so what the reviewer sees
-  is what ChatGPT users get) and keep today's behaviour (list after connecting) for Claude and others; or ship a
-  trimmed subset per app.
-- *Claude and other clients:* with the global option they see the Suite tools before connecting and may call them and be
-  told to connect first; harmless but noisy. Clients that cache `tools/list` need `notifications/tools/list_changed`
-  after connecting (we already ask the user to list again).
-- *Approval risk:* write tools become reviewable, so every Suite write tool needs honest annotations and a description
-  that survives review; one held tool can hold the whole connector. Coordinate with Suite so their annotations follow
-  the rules above.
-- *Security:* no new access: listing a schema reveals nothing user-specific, and calls still need the grant.
+**Snapshots** (`server/mcpGateway/snapshot.ts`, `server/mcpGateway/schemas/`):
+- One `<app>.tools.json` per app in Suite's per-release **tools.json** shape (an MCP tools/list result):
+  `{"app","version","tools":[{name,title,description,inputSchema,annotations}]}`, pinned by sha256 in `SHA256SUMS`
+  (`sha256sum` format), like the vendored Suite tarballs. A file that is missing, doesn't match its sum, or isn't a
+  tools.json for that app is left out with an error log (`mcp gateway snapshot`): that app lists no static tools, the
+  others are unaffected. `.gitattributes` there keeps the bytes exact (`-text`). `MCP_GATEWAY_SNAPSHOT_DIR` overrides
+  the directory (tests).
+- **Snapshot only.** Suite declined an unauthenticated `tools/list` (their kill switch relies on every method
+  answering 401 without a token), and lists fetched for one user are never reused for another. So there is no
+  start-up fetch or refresh; the snapshot changes only with a Notivelo release.
+- **First snapshot** (2026-12-16) generated by us from the Suite sources at GitHub `main`: suite-docs `1d64624`,
+  suite-sheets `102b414`, suite-slides `0100f51`, suite-files `4e3554b`. Each app's own MCP module was built with
+  stub dependencies and its `toolsFor(['<app>:read','<app>:write'])` (= `tools/list` for a full-scope token, writes
+  on) written out. Docs 17, Sheets 26, Slides 30, Files 19 = **92** Suite tools (52 write). Every tool already starts
+  with `<app>_`, so names are unchanged by the gateway.
+- **Swapping in Suite's file** (they will publish one tools.json per app per release, sha256 pinned): replace
+  `<app>.tools.json` with it and its line in `SHA256SUMS`; no code change. `tests/mcp-gateway.test.ts` pins the
+  per-app counts, so update them in the same change.
 
-**Effort.** About 3 to 4 days of ours: schema store + refresher + snapshot script (1.5 days), list/call changes behind
-the flag with tests (1 day), client-keyed switch and docs (0.5 day), staging check with a no-grant account and an OpenAI
-re-scan (0.5 day). Plus Suite's work for a service credential for `tools/list` (about 1 day per app), which is the
-long pole; without it, the committed snapshot alone gets the reviewer a list (accepting staleness) in about 1.5 days.
+**Tool count and client limits.** With the flag on and all four apps: 22 notes/tasks tools + 17 Flow tools +
+`connect_suite_apps` + 92 Suite = **132 tools** for every user (prod today runs files, docs, sheets: 102). Known
+limits, to re-check on staging before prod:
+- OpenAI's function-calling APIs take at most **128 tools per request**; clients that forward every MCP tool to such
+  a model (e.g. VS Code Copilot) refuse or trim above that. 132 is over it; 102 is not. How ChatGPT itself handles a
+  connector with 132 tools (all sent, searched, or capped) is not documented: check on staging with the scan account.
+- Claude: no published cap on MCP tools; a large list costs context each turn (Claude apps may load tools on demand).
+- Cursor has warned above ~40 tools in total across servers; such clients get a degraded or partial list.
+- Mitigations if a limit bites: switch the flag on per client id (the scan's and ChatGPT's) rather than globally,
+  or ship a trimmed snapshot per app (fewer tools = must still be the apps' own names and schemas).
+
+**Risks.**
+- *Stale schemas:* the snapshot is only as new as the last Notivelo release. A tool Suite renames or removes still
+  shows until the snapshot is updated (calls then say "has no tool called …"); a changed argument shape makes the
+  model send the old one (the app's validation error comes back). New Suite tools don't show for anyone until then.
+  Suite's per-release tools.json plus a check against staging in CI would catch drift.
+- *Approval:* OpenAI approves what the scan sees. Every Suite write tool is now reviewable; one held tool (e.g. an
+  understated `destructiveHint`) can hold the connector, and the annotations are Suite's, not ours. A snapshot update
+  that changes a name, schema or annotation may need a re-review. By our own rules (§Tool annotations) these Suite
+  annotations look **understated** in the 2026-12-16 snapshot and should go to Suite before the scan sees them:
+  `sheets_trash_workbook` `destructiveHint: false` (Docs' and Files' trash tools say true); overwrites marked
+  non-destructive: `sheets_write_range`, `sheets_sort_range`, `sheets_format_range`, `slides_set_text`,
+  `slides_update_slide`, `slides_update_objects`, `slides_find_replace`, `slides_apply_theme`, `files_write_text`,
+  `files_restore_version`; `files_move` (can change who sees an item) `destructiveHint: false`. Some keep versions, which
+  Suite may argue makes them recoverable; OpenAI held `move_task` on the same reasoning. We list them as served
+  (changing them here would break "identical to the app").
+- *Noise:* every client sees ~92 tools that fail until the user connects; models may try them first. The connect-first
+  answer is short and points at `connect_suite_apps`.
+- *Security:* none new: the snapshot is public schema, calls still need the user's grant and Notivelo write scope.
 
 ## Not done here / later
 - Settings UI (a "Connect Suite apps to AI" card using the three signed-in routes) and native parity.

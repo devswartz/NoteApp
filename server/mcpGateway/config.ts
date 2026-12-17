@@ -12,6 +12,9 @@
 //                               no trailing slash: it is the `aud` the app checks)
 //   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
 //   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
+//   MCP_GATEWAY_STATIC_TOOLS    on | off (default off): list every app's tools for every caller from the checked-in
+//                               snapshots (server/mcpGateway/snapshot.ts), not only after a grant
+//   MCP_GATEWAY_SNAPSHOT_DIR    where the snapshots are (default server/mcpGateway/schemas; tests)
 //   MCP_GATEWAY_ONE_STEP        off (default) | two-screen | single: the AI connector's own consent page (/oauth/consent)
 //                               also offers the Suite apps, one checkbox each, and chains into the core authorization
 //                               before going back to the AI app (docs/design/one-step-suite-consent.md).
@@ -50,6 +53,10 @@ export interface GatewayConfig {
   apps: GatewayAppConfig[];
   /** Space-separated scopes of the authorization request. */
   scope: string;
+  /** MCP_GATEWAY_STATIC_TOOLS: list the Suite tools from the snapshots for every caller. */
+  staticTools: boolean;
+  /** The snapshots' directory (null = the default). */
+  snapshotDir: string | null;
 }
 
 const isOn = (v: string | undefined) => /^(on|1|true|yes)$/i.test((v ?? '').trim());
@@ -160,7 +167,16 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
   if (!apps.length) return 'no app has both MCP_GATEWAY_RESOURCE_<APP> and MCP_GATEWAY_URL_<APP>';
   const extra = (env.MCP_GATEWAY_EXTRA_SCOPES ?? '').split(/\s+/).filter(Boolean);
   const scope = [...new Set([...apps.map((a) => `${a.id}:write`), ...extra])].join(' ');
-  return { clientId, keyFile: (env.MCP_GATEWAY_KEY_FILE ?? '').trim() || DEFAULT_GATEWAY_KEY_FILE, kid, redirectUri, apps, scope };
+  return {
+    clientId,
+    keyFile: (env.MCP_GATEWAY_KEY_FILE ?? '').trim() || DEFAULT_GATEWAY_KEY_FILE,
+    kid,
+    redirectUri,
+    apps,
+    scope,
+    staticTools: isOn(env.MCP_GATEWAY_STATIC_TOOLS),
+    snapshotDir: (env.MCP_GATEWAY_SNAPSHOT_DIR ?? '').trim() || null,
+  };
 }
 
 /** Tests: forget the logged warnings. */
