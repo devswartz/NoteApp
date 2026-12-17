@@ -162,7 +162,7 @@ jobs:
         with:
           name: linux-test-results
           path: out/
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
 
   app:
     name: app (build + Xvfb run)
@@ -244,7 +244,7 @@ jobs:
           name: linux-look-screenshots
           path: parity-shots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
       - name: Results
         if: always()
         run: |
@@ -257,7 +257,7 @@ jobs:
           name: linux-app-screenshots
           path: out/run/*.png
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -265,7 +265,7 @@ jobs:
           path: |
             out/
             !out/run/*.png
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
       - name: Workspace back to the runner user
         if: always()
         run: |
@@ -296,7 +296,7 @@ jobs:
         with:
           name: look-parity-pairs
           path: parity-pairs/
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
       - name: Workspace back to the runner user
         if: always()
         run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP/..")" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 2>/dev/null || true

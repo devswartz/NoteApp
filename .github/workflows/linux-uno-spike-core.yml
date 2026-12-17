@@ -134,4 +134,4 @@ jobs:
             spike-out/
             target/linux/NotiveloCore/runtimes/
             target/linux/NotiveloCore/generated/
-          retention-days: 14
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)

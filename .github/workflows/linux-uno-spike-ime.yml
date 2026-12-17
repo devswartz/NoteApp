@@ -71,4 +71,4 @@ jobs:
           name: linux-uno-spike-ime-${{ github.run_id }}
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)
