@@ -1,0 +1,9 @@
+# Writes /opt/noteapp/capacity.json (host disk and image sizes) for the admin
+# capacity screen. Started by noteapp-capacity-stat.timer, outside the update lock.
+[Unit]
+Description=NoteApp host capacity stat
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/noteapp/capacity-stat.sh

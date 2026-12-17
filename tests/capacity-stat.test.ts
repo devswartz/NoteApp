@@ -19,7 +19,7 @@ function run(dockerOut: string | null) {
   writeFileSync(join(cdir, 'blob'), 'x'.repeat(8192));
   const out = join(d, 'capacity.json');
   const r = spawnSync('sh', [join(process.cwd(), 'deploy', 'capacity-stat.sh')], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CAPACITY_STAT_FILE: out, CAPACITY_CONTAINERD_DIR: cdir, CAPACITY_ROOT: d },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, CAPACITY_STAT_FILE: out, CAPACITY_ROOT: d },
   });
   return { status: r.status, out, json: existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null };
 }
@@ -42,7 +42,7 @@ test('docker failure still writes the file with zero image sizes and exits 0', {
   assert.equal(r.json.images_reclaimable, 0);
 });
 
-test('prune in the update unit uses 2h', () => {
+test('update unit: one locked pull+up+prune, non-fatal prune, no capacity-stat', () => {
   const unit = readFileSync(join(process.cwd(), 'deploy/systemd/noteapp-update@.service'), 'utf8');
   assert.match(unit, /image prune -f --filter until=2h/);
   assert.doesNotMatch(unit, /until=168h/);

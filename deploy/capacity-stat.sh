@@ -1,21 +1,21 @@
 #!/bin/sh
 # Writes a small JSON file with the host's disk and container-image sizes, for
 # the admin capacity screen (the app container cannot see docker/containerd).
-# Run from noteapp-update@.service after each update. Output (atomic write):
+# Run by noteapp-capacity-stat.timer (every 15 minutes, outside the update lock). Output (atomic write):
 #   ${CAPACITY_STAT_FILE:-/opt/noteapp/capacity.json}
 # Fields (bytes): disk_total, disk_used, images_total, images_reclaimable,
-# containerd_bytes, other_bytes (= disk_used - containerd_bytes), updated_at.
+# containerd_bytes (= images_total from `docker system df`; no `du` of
+# /var/lib/containerd, it is slow and contends with pulls), other_bytes
+# (= disk_used - containerd_bytes), updated_at.
 # Failures leave the old file alone and never fail the update.
 set -u
 out="${CAPACITY_STAT_FILE:-/opt/noteapp/capacity.json}"
 root="${CAPACITY_ROOT:-/}"
-cdir="${CAPACITY_CONTAINERD_DIR:-/var/lib/containerd}"
 
 num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
 
 set -- $(df -B1 --output=size,used "$root" 2>/dev/null | tail -n 1)
 disk_total=$(num "${1:-}"); disk_used=$(num "${2:-}")
-containerd=$(num "$(du -sB1 -x "$cdir" 2>/dev/null | cut -f1)")
 
 # `docker system df` Images row: Size and Reclaimable as human text ("12.3GB (95%)").
 tobytes() { # "12.3GB" -> bytes
@@ -26,7 +26,7 @@ tobytes() { # "12.3GB" -> bytes
 img=$(docker system df --format '{{.Type}}|{{.Size}}|{{.Reclaimable}}' 2>/dev/null | grep '^Images|' | head -n 1)
 images_total=$(num "$(tobytes "$(echo "$img" | cut -d'|' -f2)")")
 images_reclaimable=$(num "$(tobytes "$(echo "$img" | cut -d'|' -f3)")")
-
+containerd=$images_total
 other=$((disk_used - containerd)); [ "$other" -lt 0 ] && other=0
 [ "$disk_total" -gt 0 ] || exit 0
 tmp="$out.tmp.$$"

@@ -9,7 +9,7 @@ here contains secrets.
 | `compose.yaml` | `/opt/noteapp/<env>/compose.yaml` | One environment. Same file for staging and prod. |
 | `.env.example` | `/opt/noteapp/<env>/.env` (mode 600) | Every contract variable plus `NOTEAPP_ENV`, `NOTEAPP_TAG`, `HOST_PORT`. |
 | `compose.override.r2.example.yaml` | `/opt/noteapp/<env>/compose.override.yaml` | Optional: uploaded files in R2 (key files from `/opt/noteapp/<env>/secrets/`); see `docs/design/file-storage.md`. |
-| `systemd/noteapp-update@.service` | `/etc/systemd/system/` | `docker compose pull && docker compose up -d` for `/opt/noteapp/<env>`. |
+| `systemd/noteapp-update@.service` | `/etc/systemd/system/` | For `/opt/noteapp/<env>`: `docker compose pull`, `up -d --remove-orphans` and a non-fatal image prune as ONE command under `flock /run/noteapp-update.lock`, shared by every env (a prune must not race another env's pull). |
 | `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every minute. |
 | `capacity-stat.sh` | `/opt/noteapp/capacity-stat.sh` (mode 755) | Run after each update (`ExecStartPost`, failures ignored). Writes `/opt/noteapp/capacity.json`: `disk_total`, `disk_used`, `images_total`, `images_reclaimable`, `containerd_bytes`, `other_bytes` (disk used minus containerd), `updated_at`. For the admin capacity screen: the app container cannot see docker/containerd. Mount it read-only into the app to read it. |
 

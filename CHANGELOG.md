@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Changed
+- Deploy only, no app change: `noteapp-update@.service` runs pull, `up -d --remove-orphans` and a non-fatal prune as one command under `flock /run/noteapp-update.lock` (fixes the 2026-11-11 containerd lease race between prod and staging). `capacity-stat.sh` moves to its own `noteapp-capacity-stat` service and 15-minute timer, and no longer runs `du` on /var/lib/containerd (image totals come from `docker system df`). The homelab can drop its local drop-in.
+
 ## v1.5.104
 ### Changed
 - CI only, no app change: pushes to main and tags run on the self-hosted light runners (`NV_PUSH_CI_SELF_HOSTED=true`), and release.yml's web gates (e2e, BDD web) take their runner type from the repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, otherwise self-hosted).
