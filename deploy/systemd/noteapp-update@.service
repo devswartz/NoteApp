@@ -16,5 +16,7 @@ WorkingDirectory=/opt/noteapp/%i
 # on a new release.
 ExecStart=/usr/bin/docker compose pull --quiet
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
-# Drop dangling (superseded) images older than a week.
-ExecStartPost=/usr/bin/docker image prune -f --filter until=168h
+# Drop dangling (superseded) images older than 2 hours (:prod/:staging are moved
+# tags, so every build leaves one; rollback re-pulls the :sha from ghcr).
+ExecStartPost=/usr/bin/docker image prune -f --filter until=2h
+ExecStartPost=-/opt/noteapp/capacity-stat.sh
