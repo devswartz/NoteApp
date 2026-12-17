@@ -197,7 +197,9 @@ jobs:
         if: always() && env.CHECKS == 'true'
         with:
           name: ui-test-logs
-          path: ${{ runner.temp }}/dd-uitest-scroll-*.log
+          path: |
+            ${{ runner.temp }}/dd-uitest-scroll-*.log
+            ${{ runner.temp }}/dd-uitest-scroll-*-diagnose.txt
           if-no-files-found: ignore
           retention-days: 5
       # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).

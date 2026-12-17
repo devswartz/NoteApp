@@ -56,6 +56,28 @@ pick() {
   return 1
 }
 
+# Why a start hung, for the log (read-only): booted simulators, the test daemons, and the last minutes of testmanagerd /
+# XCTest messages on the host. "Timed out while enabling automation mode" there means the host's testmanagerd is stale or was
+# killed while the Mac sat idle (Incident 3 in docs/ci/private-flip-go-no-go.md): a homelab fix (kill gui/<uid>/com.apple.testmanagerd
+# while the Mac is idle), never worked around here.
+diagnose() {
+  local label="$1" udid="$2" d="$OUTP-scroll-$1-diagnose.txt"
+  {
+    echo "== booted simulators"; xcrun simctl list devices booted 2>&1 | head -n 20
+    echo "== test processes"; ps -axo pid,etime,stat,comm | grep -E "testmanagerd|xcodebuild|XCTRunner|Notivelo|simctl" | grep -v grep
+    echo "== host log, last 12 minutes (testmanagerd, XCTest, automation mode)"
+    /usr/bin/log show --last 12m --style compact --predicate 'process == "testmanagerd" OR process == "xcodebuild" OR eventMessage CONTAINS[c] "automation mode"' 2>/dev/null | tail -n 150
+    echo "== in the simulator, last 12 minutes (testmanagerd)"
+    xcrun simctl spawn "$udid" log show --last 12m --style compact --predicate 'process == "testmanagerd"' 2>/dev/null | tail -n 60
+  } > "$d" 2>&1
+  if grep -qi "automation mode" "$d"; then
+    echo "::error::$label: \"automation mode\" messages from testmanagerd while no test started; this is the homelab testmanagerd issue (stale or killed while the Mac was idle), report it, do not work around it. Details: $(basename "$d")"
+    grep -i "automation mode" "$d" | tail -n 5
+  fi
+  echo "-- $label start diagnosis (tail; full file $(basename "$d") in the ui-test-logs artifact):"
+  grep -vE "^\s*$" "$d" | tail -n 25
+}
+
 fail=0
 run() {
   local label="$1"; shift
@@ -88,9 +110,13 @@ run() {
     while kill -0 "$pid" 2>/dev/null; do
       sleep 20; waited=$((waited + 20))
       if [ "$waited" -eq 20 ] || [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
-      if [ "$started" = 0 ] && grep -qE "Testing started|Test Suite .* started|Running tests" "$log"; then started=1; fi
+      # Only real test output counts: xcodebuild prints "Retrying tests on failure. Running tests repeatedly up to 2 times." at
+      # once, so the old "Running tests" pattern matched before any test ran and the watchdog never fired (run 49712628228:
+      # iPhone and iPad each hung the full 30 minutes).
+      if [ "$started" = 0 ] && grep -qiE "^Testing started|Test Suite '[^']+' started|Test Case '[^']+' started" "$log"; then started=1; fi   # -i: Xcode 15+ prints "Test case"
       if [ "$started" = 0 ] && [ "$waited" -ge "$START_LIMIT" ] && [ "$attempt" = 1 ]; then
         echo "::warning::no test started on the $label after $((START_LIMIT / 60)) minutes; stopping xcodebuild, rebooting the simulator, one more try"
+        diagnose "$label" "$udid"
         kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
         cp "$log" "$OUTP-scroll-$label-attempt1.log" 2>/dev/null || true
         waited=-1
@@ -98,6 +124,7 @@ run() {
       fi
       if [ "$waited" -ge "$LIMIT" ]; then
         echo "::error::xcodebuild test-without-building on the $label timed out after $((LIMIT / 60)) minutes"
+        [ "$started" = 0 ] && diagnose "$label" "$udid"
         kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
         break
       fi
