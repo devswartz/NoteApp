@@ -35,7 +35,7 @@ the `NV_LINUX_LABEL` runners (and back), without a pull request:
 **Release runner: label `notivelo-release`** (CT133, `gh-release-ct133`; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
 Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
 release.yml's plan, promote, tag, verify and finish jobs and all of release-finish.yml's own jobs run there; the gates (e2e.yml,
-bdd.yml web) stay GitHub-hosted. Back to GitHub-hosted without a pull request:
+bdd.yml web) take their runner type from repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, now set; unset or `false` = the `NV_LINUX_LABEL` runners; measured 2026-12-17: e2e 7-9 min self-hosted vs 4m17s hosted, so it stays `true`). Back to GitHub-hosted without a pull request:
 
     gh variable set NV_RELEASE_HOSTED --repo devswartz/NoteApp --body true     # delete it to return to notivelo-release
 

@@ -22,6 +22,16 @@ Sources (short names used in the Evidence column):
 Status key: OK, BREAKS→fix in place (a fix exists on a branch or is done), BREAKS→fix needed, ACCEPTED, UNKNOWN,
 PENDING-VERIFY.
 
+## Update 2026-12-17 (evening): conditions 1 and 2 met
+
+**Condition 1, main on self-hosted: met.** `NV_PUSH_CI_SELF_HOSTED=true` has been set since 2026-12-17 (Devon accepts ~11.5 min). Main push CI 50092547143 ran build, publish and verify deploy on the light runners and was green, but only after rerunning two failed shards. Two timing-sensitive Postgres tests fail under load: the 300-IP bcrypt and "login takes as long for an unknown email" tests, and the authz-audit tests (`fetch failed`, requests that stall for about 23 s). They failed on the first attempt of main CI 50092547143 and 50103487476 and of PR #413 twice, and all passed on rerun. Wall time with reruns was 38 min (queue, then a rerun). The `check (postgres)` shard 6/6 and the authz audit want a retry or a looser time limit, or a quieter VM.
+
+**Condition 2, one release on the release runner: met.** v1.5.104 (release run 50103557451, dispatched 16:38 UTC) and v1.5.105 (run 50143315985, dispatched 19:52 UTC) were real prod releases. plan, promote, tag, verify and hand-over ran on gh-release-ct133. Both promotes first failed or waited on main's CI (the image wait gives up after about 10 min and main's CI took 15 to 30 min because the light runners were saturated by PR runs); `gh run rerun --failed` after CI finished completed them (v1.5.105: promote 20:25:41, verify 20:25:56, tag 20:26:20 UTC, 18 s for the three jobs). Prod /api/health shows the new version (v1.5.104: `1492cbf`, v1.5.105: `bbb804b`, the commit sha). release-finish.yml started on CT133 for both (state, start-windows, start-apple, finish jobs). It ended red for v1.5.104 because Windows BDD has no runner (`start windows build` refused) and Apple BDD failed on buildmac2014-ui, so no installer was built and the GitHub release stayed a draft. Those are native failures, not CT133 egress; **the R2 upload and downloads.notiveloapp.com steps of release-finish are still unproven on CT133** because no installer reached them.
+
+**Release gates self-hosted (tried, left hosted).** release.yml now takes the gates' runner type from repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, unset or `false` = `NV_LINUX_LABEL` runners). Dry run 50150056465 with it off: bdd web 2m43s (hosted 2m15s), but e2e shards took 7m21s to 8m43s (hosted 4m17s), so the gates were more than 3 min slower, and shard 4/4 failed once. The variable is left at `true` (hosted). So "0 hosted minutes for releases" is **not** met: the gates use about 10 hosted minutes per release.
+
+**Still left (Devon):** items E, F, G, K and L; the explicit OK to flip; a decision on the gates (self-hosted needs a faster VM or more CPU, then set `NV_RELEASE_GATES_HOSTED=false`); a Windows BDD runner and a stable Apple BDD so release-finish can build installers and exercise R2 and the downloads host from CT133; the flaky tests above. The repo stays public until then.
+
 ## Update 2026-12-17 (afternoon): merged, soak started, capacity is the blocker
 
 **Verdict: NO-GO. Planned flip date: Thursday 2026-12-24**, if by then (1) main's CI runs
