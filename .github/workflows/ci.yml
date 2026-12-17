@@ -2,7 +2,7 @@ name: CI
 
 # What runs when (docs/ci/test-policy.md: slow suites only on demand or on release runs):
 #   pull_request       check ∥ check-pg ∥ docker, plus an instant "e2e" status (no Playwright: see below). Nothing is
-#                      published. A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see
+#                      published. check and check-pg run in shards (2 and 4) behind one status each. A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see
 #                      `changes`) skips check, check-pg and docker; skipped jobs count as passed for the required checks.
 #   push to main       check ∥ check-pg ∥ docker -> publish :staging -> verify deploy. No e2e.
 #   workflow_dispatch  everything that can test: check ∥ check-pg ∥ docker ∥ e2e (e2e.yml, four shards). Nothing is
@@ -10,6 +10,11 @@ name: CI
 #   push of a tag      docker ∥ e2e -> publish :prod -> verify deploy. No check (main already ran it for that commit).
 #                      Only a tag pushed BY HAND gets here (the fallback release): release.yml (the normal way to release)
 #                      runs e2e itself and promotes main's image, and the tag it pushes with GITHUB_TOKEN starts no workflow.
+# Runners (docs/ci/self-hosted-main.md): pull requests and manual runs on the self-hosted Linux runners; pushes to main and
+# tags (the path to staging and prod) stay on GitHub-hosted ubuntu-latest until the homelab has enough Linux runners for
+# main's CI to be as fast there (decision 2026-12-17, docs/ci/private-flip-go-no-go.md). Pull requests from forks run
+# nothing (every job is guarded: a fork's code never reaches a self-hosted runner); skipped jobs count as passed for the
+# required checks.
 on:
   pull_request:
   push:
@@ -33,7 +38,8 @@ jobs:
   # any .md under src/ are bundled into the web app). A workflow change is never docs-only.
   changes:
     name: changes
-    runs-on: ubuntu-latest
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -54,14 +60,22 @@ jobs:
           if [ -n "$code" ]; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
           echo "Code changes:"; echo "${code:-  none: docs only, so check, docker and e2e are skipped}"
 
-  # Require this job ("check") in branch protection for `main`.
+  # The unit/API suite on SQLite in two shards (node --test-shard; unsharded `npm test` took ~6.5 minutes), plus typecheck,
+  # licences, i18n and the build on shard 1. "check" below is the one status.
   # Skipped on tags (main already ran it for the same commit) and on docs-only pull requests.
-  check:
-    name: check
+  check-shards:
+    name: check shard ${{ matrix.shard }}
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
-    runs-on: ubuntu-latest
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # authz: this shard's slice of tests/authz-audit.test.ts (see "Test suite on Postgres" below for why it is split).
+        include:
+          - { shard: '1/2', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-m]' }
+          - { shard: '2/2', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-m]' }
     steps:
       - uses: actions/checkout@v4
 
@@ -70,19 +84,52 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - run: npm run typecheck
+        if: matrix.shard == '1/2'
 
       # Open-source policy (docs/licences.md): fails on a banned or unreviewed licence in shipped packages.
       - run: npm run licences
+        if: matrix.shard == '1/2'
 
       # String catalog rule (docs/i18n.md): no new hard-coded user-facing strings.
       - run: npm run i18n
+        if: matrix.shard == '1/2'
 
-      - run: npm test
+      # The same files as `npm test` (package.json): one shard of the other files, and a slice of authz-audit.
+      - name: npm test (shard ${{ matrix.shard }})
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - run: npm run build
+        if: matrix.shard == '1/2'
+
+  # Require this job ("check") in branch protection for `main`: green only if every shard passed. Skipped exactly when the
+  # shards are (tags, docs-only pull requests); a skipped required check counts as passed.
+  check:
+    name: check
+    needs: [changes, check-shards]
+    if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
+    timeout-minutes: 5
+    steps:
+      - name: All shards passed
+        run: |
+          if [ "${{ needs.check-shards.result }}" != "success" ]; then
+            echo "::error::check shards: ${{ needs.check-shards.result }}"
+            exit 1
+          fi
 
   # The same unit/API suite on Postgres (DB_DRIVER=postgres: the better-sqlite3-compatible layer in
   # server/platform/db/pg/), plus the Postgres cutover tooling (docs/design/postgres-cutover-runbook.md):
@@ -90,25 +137,41 @@ jobs:
   #   - rehearsal on a seeded database: snapshot → copy → counts + checksums → per-user API equivalence →
   #     reverse copy to a fresh SQLite file → counts + checksums → API equivalence on that file
   # Each test process gets its own throwaway schema, so files still run in parallel. Publish waits for it.
-  check-pg:
-    name: check (postgres)
+  # Four shards (node --test-shard), each with its own Postgres: unsharded the suite took 15-18 minutes and was the longest
+  # job before publish, so it set how soon main's image (and therefore a release's prod promote) was ready. TLS and the
+  # cutover rehearsal run once, on shard 1. "check (postgres)" below is the one status.
+  check-pg-shards:
+    name: check (postgres) shard ${{ matrix.shard }}
     needs: changes
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
-    runs-on: ubuntu-latest
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # authz: this shard's slice of tests/authz-audit.test.ts (below). Contiguous ranges of the route's first letter; the last
+        # slice skips what the others run, so every test (incl. the non-route ones and any new route) runs exactly once.
+        include:
+          - { shard: '1/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-c]' }
+          - { shard: '2/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[d-m]' }
+          - { shard: '3/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[n-s]' }
+          - { shard: '4/4', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-s]' }
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_PASSWORD: pg
           POSTGRES_DB: nvtest
-        ports: ['5432:5432']
+        # Random free host port (persistent self-hosted runner, jobs may overlap): read back in "Database URL".
+        ports: ['5432']
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DB_DRIVER: postgres
-      DATABASE_URL: postgres://postgres:pg@127.0.0.1:5432/nvtest
     steps:
+      - name: Database URL (the service's host port)
+        run: echo "DATABASE_URL=postgres://postgres:pg@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/nvtest" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -116,15 +179,32 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
-      - name: Test suite on Postgres
-        run: npm test
+      # The same files as `npm test` (package.json). --test-shard splits by FILE, and tests/authz-audit.test.ts alone takes ~15
+      # minutes on Postgres (278 route cells; PR #392's first run), so it is left out of the file shards and split by test
+      # name instead: ~4 minutes per shard.
+      - name: Test suite on Postgres (shard ${{ matrix.shard }})
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)
-        run: bash scripts/pg-cutover/ci/tls-check.sh 55433
+        if: matrix.shard == '1/4'
+        # A free port, not a fixed one: other jobs on the same self-hosted host may hold 55433.
+        run: bash scripts/pg-cutover/ci/tls-check.sh "$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 
       - name: Cutover rehearsal (copy, verify, API equivalence, reverse)
+        if: matrix.shard == '1/4'
         env:
           T: node scripts/pg-cutover/cutover.mjs
         run: |
@@ -143,19 +223,43 @@ jobs:
           $T reverse --schema rehearsal --out "$C/rollback.db"
           $T api --sqlite "$C/rollback.db" --schema rehearsal
 
+  # One status for the Postgres shards (publish needs it). Skipped exactly when the shards are (docs-only PRs, tags).
+  check-pg:
+    name: check (postgres)
+    needs: [changes, check-pg-shards]
+    if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
+    timeout-minutes: 5
+    steps:
+      - name: All shards passed
+        run: |
+          if [ "${{ needs.check-pg-shards.result }}" != "success" ]; then
+            echo "::error::check (postgres) shards: ${{ needs.check-pg-shards.result }}"
+            exit 1
+          fi
+
   # Builds the production image (no push) so Dockerfile breakage shows up on
   # the PR, not after merge. Layers are cached in the GitHub Actions cache.
   # Runs on every event, tags included: publish waits for it. Skipped on docs-only pull requests.
   docker:
     name: docker
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
+      # Into the build context, so the image build needs no token (the Dockerfile only checks them against the lockfile).
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        run: node scripts/fetch-suite-packages.mjs
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+
+      # Mirrors, not Docker Hub: its anonymous pull limit (429) was failing CI. Same images and tags.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1
 
       - uses: docker/build-push-action@v6
         with:
@@ -163,8 +267,10 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: noteapp:ci
-          build-args: GIT_SHA=${{ github.sha }}
+          tags: noteapp:ci-${{ github.run_id }}-${{ github.run_attempt }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NODE_REGISTRY=public.ecr.aws/docker/library/
           cache-from: |
             type=gha,scope=noteapp
             type=gha,scope=noteapp-ci
@@ -172,11 +278,18 @@ jobs:
 
       # The cutover tool ships in the image and starts there (the runbook runs it with `docker compose run`).
       - name: Cutover tool runs in the image
+        env:
+          IMG: noteapp:ci-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          docker run --rm noteapp:ci node scripts/pg-cutover/cutover.mjs > cutover-help.txt
+          docker run --rm "$IMG" node scripts/pg-cutover/cutover.mjs > cutover-help.txt
           head -5 cutover-help.txt
-          docker run --rm noteapp:ci sh -c 'mkdir -p /tmp/x && DB_FILE=/tmp/x/a.db node --import tsx --input-type=module -e "await import(\"./server/db.ts\")" && node scripts/pg-cutover/cutover.mjs snapshot --from /tmp/x/a.db --to /tmp/x/snap.db'
+          docker run --rm "$IMG" sh -c 'mkdir -p /tmp/x && DB_FILE=/tmp/x/a.db node --import tsx --input-type=module -e "await import(\"./server/db.ts\")" && node scripts/pg-cutover/cutover.mjs snapshot --from /tmp/x/a.db --to /tmp/x/snap.db'
+
+      # Persistent self-hosted runner: the image (unique per run) does not stay behind.
+      - name: Remove the image
+        if: always()
+        run: docker image rm -f "noteapp:ci-${{ github.run_id }}-${{ github.run_attempt }}" >/dev/null 2>&1 || true
 
   # ---------------------------------------------------------------------------
   # E2E: the Playwright suite (tests/e2e/) lives in e2e.yml (four shards + one summary). Slow, so it runs only on
@@ -193,14 +306,18 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     uses: ./.github/workflows/e2e.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+    with:
+      hosted: ${{ github.event_name == 'push' }} # as the jobs here (see Runners at the top)
 
   # The single "e2e" status that branch protection requires. On pull requests it passes at once (e2e runs on demand and
   # on releases only), so the ruleset needs no change; on dispatch and tag runs it reports the suite's result.
   e2e:
     name: e2e
     needs: [changes, e2e-suite]
-    if: always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-latest
+    if: always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 5
     steps:
       - name: e2e result
@@ -234,6 +351,9 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/publish.yml
+    # publish.yml fetches the private suite packages (docs/combined-app/suite-packages.md).
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
 
   # After an image is published, the homelab's update timer (deploy/systemd, every minute) should pull it
   # within a minute or two. Fail loudly if the server doesn't report the new build, so a
@@ -244,7 +364,7 @@ jobs:
     # always(): on a tag `check` is skipped, and a skipped job anywhere upstream makes the implicit success() false,
     # which skipped this job too (v0.4.5). The explicit result test below is the real condition.
     if: ${{ always() && github.event_name == 'push' && needs.publish.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 25
     steps:
       - name: Wait for the server to run this build

@@ -16,6 +16,22 @@ beforeEach(() => {
 });
 
 /**
+ * Run `fn` with the limiters' clock frozen, so nothing refills while it runs. Tests that send a burst one request at a
+ * time and expect the one past the burst to be refused must not depend on how fast this machine answers: on a loaded
+ * shared runner a login takes hundreds of ms, enough for a bucket to refill a token or two mid-test.
+ * (The production limits are untouched; only the clock the limiters read is fixed.)
+ */
+async function withFrozenClock<T>(fn: () => Promise<T>): Promise<T> {
+  const frozen = Date.now();
+  setRateLimitClock(() => frozen);
+  try {
+    return await fn();
+  } finally {
+    setRateLimitClock(undefined);
+  }
+}
+
+/**
  * Hold password checks (bcrypt.compare) open until `release()`, so tests about requests that overlap
  * don't depend on how fast this machine opens connections or hashes (they failed on slower Windows hosts,
  * where requests arrived one after another and never overlapped). `held` counts checks waiting.
@@ -179,7 +195,7 @@ test('password reset: /auth/forgot per IP and per address, /auth/reset per IP', 
   assert.ok(reset.slice(0, 10).every((c) => c !== 429));
 });
 
-test('CF-Connecting-IP is ignored unless TRUST_PROXY_HEADER=cf (it could be forged)', async () => {
+test('CF-Connecting-IP is ignored unless TRUST_PROXY_HEADER=cf (it could be forged)', () => withFrozenClock(async () => {
   delete process.env.TRUST_PROXY_HEADER;
   // From loopback with a forged header: treated as loopback → exempt, and the header can't be used to dodge limits elsewhere.
   for (let i = 0; i < 25; i++) assert.equal((await post('/auth/login', { email: 'f@example.com', password: 'x' }, `9.9.9.${i}`)).status, 401);
@@ -188,14 +204,14 @@ test('CF-Connecting-IP is ignored unless TRUST_PROXY_HEADER=cf (it could be forg
   let last = 0;
   for (let i = 0; i < 21; i++) last = (await post('/auth/login', { email: `g${i}@example.com`, password: 'x' }, `9.9.8.${i}`)).status;
   assert.equal(last, 429, 'rotating a forged header does not give fresh buckets');
-});
+}));
 
 test('successful logins do not use up the account allowance', async () => {
   const u = await app.signUp('Sol');
   for (let i = 0; i < 12; i++) assert.equal((await post('/auth/login', { email: u.user.email, password: 'password123' }, `10.1.0.${i}`)).status, 200);
 });
 
-test('per-IP limits: login sprays and sign-ups from one IP', async () => {
+test('per-IP limits: login sprays and sign-ups from one IP', () => withFrozenClock(async () => {
   const ip = '203.0.113.7';
   let last = 0;
   for (let i = 0; i < 21; i++) last = (await post('/auth/login', { email: `nobody${i}@example.com`, password: 'x' }, ip)).status;
@@ -206,7 +222,7 @@ test('per-IP limits: login sprays and sign-ups from one IP', async () => {
   const codes = [];
   for (let i = 0; i < 6; i++) codes.push((await reg(i)).status);
   assert.deepEqual(codes, [200, 200, 200, 200, 200, 429]);
-});
+}));
 
 test('invite token guessing is capped per IP', async () => {
   let last = 0;
@@ -214,11 +230,11 @@ test('invite token guessing is capped per IP', async () => {
   assert.equal(last, 429);
 });
 
-test('loopback without a proxy header is exempt (dev, e2e), unless RATE_LIMIT_LOOPBACK=1', async () => {
+test('loopback without a proxy header is exempt (dev, e2e), unless RATE_LIMIT_LOOPBACK=1', () => withFrozenClock(async () => {
   for (let i = 0; i < 25; i++) assert.equal((await post('/auth/login', { email: 'x@example.com', password: 'x' })).status, 401);
   process.env.RATE_LIMIT_LOOPBACK = '1';
   resetRateLimits();
   let last = 0;
   for (let i = 0; i < 21; i++) last = (await post('/auth/login', { email: `y${i}@example.com`, password: 'x' })).status;
   assert.equal(last, 429);
-});
+}));

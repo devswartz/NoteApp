@@ -1,0 +1,65 @@
+{
+ "doc": {
+  "id": "ef67a63a-7c5c-4fef-8dd8-93e02e8e41ea",
+  "title": {
+   "value": "gateway-e2e demo doc 2026-12-16",
+   "truncated": false,
+   "untrusted": true,
+   "kind": "document_title"
+  },
+  "version": "v1.QniB3Ggi6SPr8QtnDYh-Ci"
+ },
+ "deck": {
+  "deck": {
+   "id": "c4dd75c1-6fdf-47f9-a451-0c0c3d570c33",
+   "title": {
+    "value": "gateway-e2e demo deck 2026-12-16",
+    "truncated": false,
+    "untrusted": true,
+    "kind": "deck_title"
+   }
+  },
+  "slides": [
+   {
+    "id": "01a27d03-ba86-797b-bc87-07bbcd78e4fc",
+    "index": 0
+   },
+   {
+    "id": "01a27d03-ba8c-7a95-b672-3e2538cc6069",
+    "index": 1
+   },
+   {
+    "id": "01a27d03-ba8e-7818-92d2-cadce501a157",
+    "index": 2
+   }
+  ],
+  "version": "jvwSDgwa_WGiI3Es",
+  "link": {
+   "path": "/x/slides/#/doc/c4dd75c1-6fdf-47f9-a451-0c0c3d570c33",
+   "workspace": "01a27112-a0c5-7709-8880-c5d52171b818"
+  }
+ },
+ "workbook": {
+  "workbook": {
+   "id": "e8095552-100c-4f07-95ac-e3b47ccfbf3a",
+   "workspace": "01a27112-a0c5-7709-8880-c5d52171b818",
+   "title": {
+    "value": "gateway-e2e demo workbook 2026-12-16",
+    "truncated": false,
+    "untrusted": true,
+    "kind": "workbook_title"
+   }
+  },
+  "sheets": [
+   {
+    "id": "sheet-1",
+    "name": {
+     "value": "Data",
+     "truncated": false,
+     "untrusted": true,
+     "kind": "sheet_name"
+    }
+   }
+  ]
+ }
+}

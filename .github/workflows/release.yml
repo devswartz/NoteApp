@@ -3,18 +3,25 @@
 #   gh workflow run release.yml                      # releases main's HEAD as v<package.json version>
 #   gh workflow run release.yml -f store=true        # ... and submits to the App Store and the Microsoft Store
 #
-# It runs the slow test suites for the release commit first (the Playwright e2e suite, e2e.yml; docs/ci/test-policy.md:
-# they don't run on ordinary pushes or pull requests), and only if they pass promotes the image main's CI already built and
-# checked (:sha-<short>, the same digest as :staging) to :vX.Y.Z and :prod. Nothing is rebuilt. Then it tags the commit, writes the GitHub release from CHANGELOG.md,
-# and starts only the builds of the targets that changed (scripts/release-plan.mjs, each target on its own):
+# PROD PATH (this run, ~8-10 minutes): the web/server gates for the release commit (the Playwright e2e suite, e2e.yml, and
+# the web BDD scenarios; docs/ci/test-policy.md: they don't run on ordinary pushes or pull requests) run while main's CI
+# is still publishing the image; only if they pass is the image main's CI already built and checked (:sha-<short>, the
+# same digest as :staging) promoted to :vX.Y.Z and :prod. Nothing is rebuilt. Then it tags the commit, writes the GitHub
+# release from CHANGELOG.md and hands over. Nothing native is on this path: prod never waits for a Mac, Windows or Android
+# runner.
+#
+# APPS (release-finish.yml, "Release vX.Y.Z results", after the promote): only the targets that changed
+# (scripts/release-plan.mjs, each target on its own; a server-only release has none, so no native BDD runs at all). Per
+# target: its BDD scenarios (bdd.yml), and only if they pass its build:
 #   windows  desktop.yml        native Windows installer + portable + auto-update (and the Tauri bundles)
 #   apple    apple-release.yml  native iPhone/iPad + Mac to TestFlight at the release version
 #   android  mobile.yml         Android APK (the iOS job there is retired)
+# A failed platform BDD fails that run and skips that platform's build and store submission, and no other.
 # Every native build is pinned to the same native commit (native_sha). A STORE release (store=true) also submits the App
 # Store (iOS + Mac) and the Microsoft Store, with What's New combined from every release since the last store submission.
-# The last job hands over to release-finish.yml ("Release vX.Y.Z results"), which follows the builds, publishes the GitHub
-# release once its installers are in (the website's downloads follow it), records what each target shipped (tags
-# native-<target>-vX.Y.Z / store-<target>-vX.Y.Z) and writes one summary row per target.
+# release-finish.yml then follows the builds, publishes the GitHub release once its installers are in (the website's
+# downloads follow it), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z) and writes
+# one summary row per target. A separate run, so the next release (concurrency group below) never waits for it.
 #
 # Before: the pull request that is released carries the version bump and its CHANGELOG section
 # (`node scripts/release-prep.mjs patch`). Run this right after merging: it waits for main's CI to publish the image.
@@ -139,27 +146,32 @@ jobs:
           path: ${{ runner.temp }}/notes.md
           retention-days: 7
 
-  # The release gate: the full slow-suite set for the release commit (docs/ci/test-policy.md). promote needs it, so a failed
+  # Release gate 1: the Playwright e2e suite for the release commit (docs/ci/test-policy.md). promote needs it, so a failed
   # suite stops the release before anything is tagged or promoted. Runs while main's CI is still publishing the image.
   e2e:
     name: e2e
     needs: plan
     uses: ./.github/workflows/e2e.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       ref: ${{ needs.plan.outputs.sha }}
+      hosted: true # the web release path stays GitHub-hosted: fast, never queued behind CI (docs/ci/private-flip-go-no-go.md)
 
-  # The shared BDD scenarios (docs/testing/bdd.md section 12), the second release gate next to e2e: web always, and each
-  # native platform this release builds (Windows, Mac + iPad, Android), against the plan's native commit. The scenarios
-  # come from that native commit too (features/ lives on rewrite/native until 2.0), else from the release commit.
-  # ui_suites stays off: e2e is its own job, and the native slow suites gate the store paths (apple-release.yml checks,
-  # windows.yml windows-store). A failed scenario or a platform without results fails it; pending / known gap don't.
+  # Release gate 2: the shared BDD scenarios (docs/testing/bdd.md section 12) on WEB only. The native platforms' scenarios
+  # (Windows, Mac + iPad, Android) run after the promote in release-finish.yml and gate only their own builds and store
+  # submissions. The scenarios come from the native commit (features/ lives on rewrite/native until 2.0), else from the
+  # release commit. ui_suites stays off: e2e is its own job.
   bdd:
     name: bdd
     needs: plan
     uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
-      platforms: web${{ needs.plan.outputs.windows == 'true' && ',windows' || '' }}${{ needs.plan.outputs.apple == 'true' && ',apple' || '' }}${{ needs.plan.outputs.android == 'true' && ',android' || '' }}
+      platforms: web
       ui_suites: false
+      hosted: true # as e2e above
       web_ref: ${{ needs.plan.outputs.sha }}
       native_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
       features_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
@@ -267,66 +279,6 @@ jobs:
             echo "Release $TAG published (no installers: not marked Latest, downloads unchanged)." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  # Starts the builds this release needs, on the tag (github.ref = refs/tags/vX.Y.Z, as with a tag push), every native one
-  # pinned to the plan's native commit. Outputs the run ids for finish.
-  apps:
-    name: start builds
-    needs: [plan, tag]
-    if: needs.plan.outputs.any_apps == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: write
-    outputs:
-      desktop: ${{ steps.desktop.outputs.run }}
-      apple: ${{ steps.apple.outputs.run }}
-      mobile: ${{ steps.mobile.outputs.run }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ needs.plan.outputs.tag }}
-      NATIVE_SHA: ${{ needs.plan.outputs.native_sha }}
-    steps:
-      # start <workflow> <args...>: dispatches it on the tag and prints run=<id> of the run it started.
-      - name: Helper
-        run: |
-          cat > "$RUNNER_TEMP/start.sh" <<'SH'
-          wf="$1"; shift
-          since=$(date -u -d '-20 sec' +%Y-%m-%dT%H:%M:%SZ) # a little early: GitHub's clock vs the runner's
-          gh workflow run "$wf" --ref "$TAG" "$@"
-          for _ in $(seq 1 75); do
-            # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group
-            # (apple-release.yml's v1.5.38 run was never found that way).
-            id=$(gh run list --workflow "$wf" --event workflow_dispatch --limit 30 --json databaseId,createdAt,headBranch \
-                 -q "[.[] | select(.headBranch == \"$TAG\" and .createdAt >= \"$since\")][0].databaseId // empty")
-            if [ -n "$id" ]; then echo "run=$id" >> "$GITHUB_OUTPUT"; echo "$wf: run $id"; exit 0; fi
-            sleep 4
-          done
-          echo "::warning::started $wf but could not find its run"
-          SH
-      - name: Windows (desktop.yml)
-        id: desktop
-        if: needs.plan.outputs.windows == 'true'
-        run: |
-          args=(-f native_ref="$NATIVE_SHA")
-          if [ "${{ needs.plan.outputs.store_windows }}" = true ]; then
-            args+=(-f store=true -f store_commit=true -f store_since="${{ needs.plan.outputs.since_windows }}")
-          fi
-          bash "$RUNNER_TEMP/start.sh" desktop.yml "${args[@]}"
-      - name: Apple (apple-release.yml)
-        id: apple
-        if: needs.plan.outputs.apple == 'true'
-        run: |
-          args=(-f native_ref="$NATIVE_SHA")
-          if [ "${{ needs.plan.outputs.store_apple }}" = true ]; then
-            args+=(-f submit=true -f since="${{ needs.plan.outputs.since_apple }}")
-          fi
-          bash "$RUNNER_TEMP/start.sh" apple-release.yml "${args[@]}"
-      - name: Android (mobile.yml)
-        id: mobile
-        if: needs.plan.outputs.android == 'true'
-        run: bash "$RUNNER_TEMP/start.sh" mobile.yml
-
   # Prod pulls :prod itself (homelab noteapp-update@prod.timer). Informational: the release is done once promoted.
   verify:
     name: verify prod
@@ -348,12 +300,14 @@ jobs:
           echo "::error::$URL still runs '${got:-unreachable}' 20 minutes after :prod moved to $WANT. Check noteapp-update@prod.timer on the homelab (deploy/README.md)."
           exit 1
 
-  # Hands over to release-finish.yml, which follows the builds (up to 5 hours: App Review submission waits for Apple's
-  # processing), publishes the release when its installers are in, records what each target shipped and writes the results
-  # per target. A separate run, so this one ends in minutes and the next release isn't held up (concurrency group above).
+  # Hands over to release-finish.yml, which runs each changed platform's BDD scenarios, starts its build on the tag if they
+  # passed (every native one pinned to the plan's native commit), follows the builds (up to 5 hours: App Review submission
+  # waits for Apple's processing), publishes the release when its installers are in, records what each target shipped and
+  # writes the results per target. A separate run, so this one ends minutes after the promote and the next release isn't
+  # held up (concurrency group above).
   finish:
     name: hand over to Release results
-    needs: [plan, promote, tag, apps]
+    needs: [plan, promote, tag]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -364,11 +318,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # start=true: release-finish.yml runs the BDD and starts the builds (a hand-written state without it only follows).
           STATE: >-
-            {"tag":"${{ needs.plan.outputs.tag }}","native_sha":"${{ needs.plan.outputs.native_sha }}",
+            {"tag":"${{ needs.plan.outputs.tag }}","sha":"${{ needs.plan.outputs.sha }}","native_sha":"${{ needs.plan.outputs.native_sha }}",
             "windows":"${{ needs.plan.outputs.windows }}","apple":"${{ needs.plan.outputs.apple }}","android":"${{ needs.plan.outputs.android }}",
             "store":"${{ inputs.store == true }}","store_windows":"${{ needs.plan.outputs.store_windows }}","store_apple":"${{ needs.plan.outputs.store_apple }}",
-            "run_desktop":"${{ needs.apps.outputs.desktop }}","run_apple":"${{ needs.apps.outputs.apple }}","run_mobile":"${{ needs.apps.outputs.mobile }}",
+            "since_windows":"${{ needs.plan.outputs.since_windows }}","since_apple":"${{ needs.plan.outputs.since_apple }}",
+            "start":"${{ needs.plan.outputs.any_apps }}",
             "run_release":"${{ github.run_id }}","prev_latest":"${{ needs.plan.outputs.prev_latest }}"}
         run: |
           echo "$STATE" | jq . >/dev/null
@@ -376,4 +332,5 @@ jobs:
           sleep 5
           url=$(gh run list --workflow release-finish.yml --limit 1 --json url -q '.[0].url')
           echo "### Results per target: [Release results run]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Native BDD (changed platforms only), builds and store submissions run there, after this promote." >> "$GITHUB_STEP_SUMMARY"
           echo "Release results: $url"

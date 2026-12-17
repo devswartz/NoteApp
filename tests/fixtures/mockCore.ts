@@ -67,7 +67,7 @@ export interface MockCoreOptions {
   /**
    * The public JWK of Notivelo's `notivelo-core` service client (private_key_jwt, ES256; core-service-tokens contract).
    * When given, the client is registered with client_credentials for the /v1 resource and the scopes
-   * core:orgs.read core:members.read core:orgs.write.
+   * core:orgs.read core:members.read core:orgs.write core:accounts.lifecycle.
    */
   serviceJwk?: Record<string, unknown>;
   serviceClientId?: string;
@@ -232,7 +232,7 @@ export async function startMockCore(opts: MockCoreOptions) {
           // core:orgs.manage, granted when the authorisation request named both resources).
           if (resource === coreApi && client.clientId === webClientId) return { scope: 'apps:read core:orgs.manage', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           if (resource === coreApi && client.clientId === (opts.serviceClientId ?? 'notivelo-core'))
-            return { scope: 'core:orgs.read core:members.read core:orgs.write', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
+            return { scope: 'core:orgs.read core:members.read core:orgs.write core:accounts.lifecycle', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           throw new Provider.errors.InvalidTarget();
         },
       },
@@ -320,6 +320,113 @@ export async function startMockCore(opts: MockCoreOptions) {
   /** Answer the next N /v1 calls with 401 (tests of the one-refresh-then-fail-closed rule). */
   const fail401 = { next: 0 };
 
+  // Account deletions (account contract v0.10 §2.5): GET /v1/deletions and POST …/confirm, scope core:accounts.lifecycle.
+  interface MockDeletion {
+    id: string;
+    sub: string;
+    deleted_at: string;
+    erase_by: string;
+    former_member_ids: Record<string, string>;
+    status: 'open' | 'confirmed' | 'cancelled';
+    confirmed_at?: string;
+    confirmBody?: unknown;
+  }
+  const lifecycle = {
+    deletions: new Map<string, MockDeletion>(),
+    /** Every confirm request as received (key = the Idempotency-Key header). */
+    confirms: [] as Array<{ id: string; sub: string; key: string | null; body: unknown; status: number; replayed: boolean }>,
+    /** Answer the next confirms with these statuses instead (e.g. [500, 500], [409]). */
+    failConfirm: [] as number[],
+    /** Answer the next GET /v1/deletions with these statuses instead. */
+    failList: [] as number[],
+  };
+  /** A deletion task at the core for `sub` (open). */
+  function addDeletion(sub: string, p: Partial<MockDeletion> = {}): MockDeletion {
+    const deletedAt = new Date();
+    const d: MockDeletion = {
+      id: p.id ?? `del_${crypto.randomBytes(10).toString('hex')}`,
+      sub,
+      deleted_at: p.deleted_at ?? deletedAt.toISOString(),
+      erase_by: p.erase_by ?? new Date(deletedAt.getTime() + 72 * 3600_000).toISOString(),
+      former_member_ids: p.former_member_ids ?? {},
+      status: p.status ?? 'open',
+    };
+    lifecycle.deletions.set(d.id, d);
+    return d;
+  }
+  /** The account.deleted webhook for a deletion task. */
+  function deletionEvent(d: MockDeletion) {
+    return webhookEvent({
+      type: 'account.deleted',
+      subject: d.sub,
+      data: {
+        account_version: 7,
+        deletion_id: d.id,
+        deleted_at: d.deleted_at,
+        erase_by: d.erase_by,
+        former_member_ids: d.former_member_ids,
+        confirm_url: `${coreApi}/accounts/${encodeURIComponent(d.sub)}/deletions/${d.id}/confirm`,
+      },
+    });
+  }
+  async function lifecycleHandler(req: http.IncomingMessage, res: http.ServerResponse, url: URL, scopes: string[]): Promise<boolean> {
+    const confirm = /^\/v1\/accounts\/([^/]+)\/deletions\/([^/]+)\/confirm$/.exec(url.pathname);
+    if (url.pathname !== '/v1/deletions' && !confirm) return false;
+    if (!scopes.includes('core:accounts.lifecycle')) return json(res, 403, { error: 'insufficient_scope' }), true;
+    if (!confirm) {
+      if (req.method !== 'GET') return json(res, 405, { error: 'method_not_allowed' }), true;
+      const failed = lifecycle.failList.shift();
+      if (failed) return json(res, failed, { error: 'failed' }), true;
+      const status = url.searchParams.get('status') ?? 'open';
+      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit') ?? 50)));
+      const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
+      const all = [...lifecycle.deletions.values()].filter((d) => d.status === status);
+      const page = all.slice(offset, offset + limit);
+      return (
+        json(res, 200, {
+          deletions: page.map((d) => ({ id: d.id, sub: d.sub, deleted_at: d.deleted_at, erase_by: d.erase_by, former_member_ids: d.former_member_ids, status: d.status })),
+          next_cursor: offset + limit < all.length ? String(offset + limit) : null,
+        }),
+        true
+      );
+    }
+    if (req.method !== 'POST') return json(res, 405, { error: 'method_not_allowed' }), true;
+    const sub = decodeURIComponent(confirm[1]);
+    const id = decodeURIComponent(confirm[2]);
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await readRaw(req));
+    } catch {
+      body = null;
+    }
+    const key = (req.headers['idempotency-key'] as string | undefined) ?? null;
+    const record = (status: number, replayed = false) => lifecycle.confirms.push({ id, sub, key, body, status, replayed });
+    const failed = lifecycle.failConfirm.shift();
+    if (failed) return record(failed), json(res, failed, { error: failed === 409 ? 'deletion_not_open' : failed === 404 ? 'not_found' : 'failed' }), true;
+    const d = lifecycle.deletions.get(id);
+    if (!d || d.sub !== sub) return record(404), json(res, 404, { error: 'not_found' }), true;
+    if (key !== d.id) return record(400), json(res, 400, { error: 'invalid_request', message: 'Idempotency-Key must be the deletion id' }), true;
+    const answer = () => ({ id: d.id, app: 'notivelo', status: 'confirmed', confirmed_at: d.confirmed_at });
+    if (d.status === 'confirmed' && JSON.stringify(d.confirmBody) === JSON.stringify(body)) {
+      record(200, true);
+      res.writeHead(200, { 'content-type': 'application/json', 'idempotent-replayed': 'true' }).end(JSON.stringify(answer()));
+      return true;
+    }
+    if (d.status !== 'open') return record(409), json(res, 409, { error: 'deletion_not_open' }), true;
+    const b = body as { result?: unknown; counts?: unknown; retained?: unknown } | null;
+    const okCounts = (c: unknown) => !!c && typeof c === 'object' && Object.values(c as object).every((v) => Number.isInteger(v) && (v as number) >= 0);
+    const valid =
+      !!b &&
+      ((b.result === 'no_data' && Object.keys(b).length === 1) ||
+        (b.result === 'erased' && okCounts(b.counts) && Array.isArray(b.retained) && (b.retained as Array<{ class?: unknown }>).every((r) => r?.class === 'legal_hold' || r?.class === 'retention_policy')));
+    if (!valid) return record(400), json(res, 400, { error: 'invalid_request' }), true;
+    d.status = 'confirmed';
+    d.confirmed_at = new Date().toISOString();
+    d.confirmBody = body;
+    record(200);
+    return json(res, 200, answer()), true;
+  }
+
   /** 2. The core's app API (contract §5), behind a client_credentials token for aud <issuer>/v1. */
   async function coreApiHandler(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const auth = req.headers.authorization ?? '';
@@ -338,6 +445,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     apiClients.push(clientId);
     const sub = String(claims.sub ?? '');
     const caller = { clientId, sub, scopes: String(claims.scope ?? '').split(/\s+/).filter(Boolean), user: !!sub && sub !== clientId && String(claims.scope ?? '').split(' ').includes('core:orgs.manage') };
+    if (await lifecycleHandler(req, res, url, caller.scopes)) return;
     if (await directory.handle(req, res, url, caller)) return;
     if (url.pathname === '/v1/memberships') {
       const subQ = url.searchParams.get('sub') ?? '';
@@ -527,6 +635,9 @@ export async function startMockCore(opts: MockCoreOptions) {
     directory,
     fail401,
     userCoreToken,
+    lifecycle,
+    addDeletion,
+    deletionEvent,
     close,
   };
 }

@@ -30,6 +30,7 @@ import { EMAIL_UNVERIFIED } from '../shared/config.ts';
 import { signUploadPath, type FileKey } from '../shared/fileLinks.ts';
 import { detectPlatform, platform } from './platform/index.ts';
 import { mobileServerUrl, REFRESH_TOKEN_KEY, serverBuild } from './platform/serverUrl.ts';
+import { mayTryMigration, type MigrateTries } from './lib/authMigration.ts';
 
 // The desktop shell injects its configured server before any script runs. Only
 // trusted inside Tauri and only as a string, so a DOM element with that id
@@ -155,6 +156,70 @@ async function cookieUser(): Promise<AuthSession | null> {
   return { user, accessToken: '', refreshToken: '', expiresIn: 300 } as AuthSession;
 }
 
+// ───────────── Moving a local web sign-in onto the web session (AUTH_MODE=oidc) ─────────────
+// Browsers signed in before the cutover keep a local refresh token, which rotates forever, so they never got the web
+// session cookie that the suite modules' BFFs verify (docs/combined-app/session-verify.md). The server marks their
+// refreshes with `migrate: 'oidc'` (server/routes/auth.ts); this moves them over once, without losing work:
+//   - only on the API's own origin (the native, Capacitor and Tauri apps keep their tokens; they never get the mark);
+//   - at a safe moment: app start (nothing typed yet) or a suite module's 401 (the module can't work anyway), and only
+//     once no write is in flight; page text lives in IndexedDB (y-indexeddb) and syncs after the round trip;
+//   - silently where the core can (prompt=none; the server falls back to the normal core sign-in for the same page);
+//   - with guards so a core that keeps refusing can't loop: app start tries at most every 10 minutes and gives up
+//     for a day after 3 tries (the local sign-in keeps working); a module's 401 at most once a minute.
+/** The server's mark on a local web sign-in in AUTH_MODE=oidc (server/routes/auth.ts OIDC_MIGRATE). */
+export const OIDC_MIGRATE = 'oidc';
+const MIGRATE_KEY = 'noteapp.oidcMigrate';
+let migrationWanted = false;
+/** This tab runs on a local sign-in the server wants moved onto a web session. */
+export const migrationPending = () => migrationWanted && !cookieSession && sameOriginApi();
+
+/** The web session took over: forget the local sign-in here and end it on the server (best effort). */
+async function dropLocalSignIn(presented: string, latest: string) {
+  if ((await tokenStore.get()) === presented) await tokenStore.set(null);
+  access = null;
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  migrationWanted = false;
+  try {
+    window.localStorage.removeItem(MIGRATE_KEY);
+  } catch {
+    /* ignore */
+  }
+  fetch(apiUrl('/auth/logout'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: latest }) }).catch(() => {});
+}
+
+let writesInFlight = 0;
+async function writesSettled(maxMs: number) {
+  const until = Date.now() + maxMs;
+  while (writesInFlight > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  return writesInFlight === 0;
+}
+
+/**
+ * Start moving this tab onto a web session (see above). Resolves true when the page is navigating to the core sign-in,
+ * false when nothing was done (not needed, guarded, or writes still pending).
+ */
+export async function migrateToWebSession(trigger: 'boot' | 'module'): Promise<boolean> {
+  if (typeof window === 'undefined' || !migrationPending()) return false;
+  if (!(await writesSettled(5_000))) return false;
+  let tries: MigrateTries | null = null;
+  try {
+    tries = JSON.parse(window.localStorage.getItem(MIGRATE_KEY) ?? 'null') as MigrateTries | null;
+  } catch {
+    tries = null;
+  }
+  const { ok, next } = mayTryMigration(trigger, tries, Date.now());
+  if (!ok) return false;
+  try {
+    window.localStorage.setItem(MIGRATE_KEY, JSON.stringify(next));
+  } catch {
+    return false; // no storage, no guard: don't risk a loop
+  }
+  const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  window.location.assign(apiUrl(`/auth/oidc/login?silent=1&return=${encodeURIComponent(here)}`));
+  return true;
+}
+
 // CSRF (combined-app plan N7, server/identity/csrf.ts): the server gives a cookie session a token in a cookie our own
 // scripts can read; every same-origin write sends it back in X-CSRF-Token. A write refused with code csrf_token (a
 // session from before the token, or one whose token went missing) comes back with a fresh cookie and is retried once.
@@ -229,7 +294,22 @@ export function refreshSession(): Promise<AuthSession | null> {
       return null;
     }
     if (!res.ok) throw new ApiError(res.status, `Refresh failed (${res.status})`);
-    const s = (await res.json()) as AuthSession;
+    const s = (await res.json()) as AuthSession & { migrate?: string };
+    if (s.migrate === OIDC_MIGRATE && sameOriginApi()) {
+      // AUTH_MODE=oidc and this browser still runs on a pre-cutover local sign-in. If a web session exists already
+      // (we just came back from the core), switch to it and drop the local token; otherwise migrateToWebSession()
+      // does the core sign-in at a safe moment (bootstrap, a module's 401).
+      migrationWanted = true;
+      const c = await cookieUser().catch(() => null);
+      if (c && c.user.id !== s.user.id) {
+        // The core sign-in landed on another account: keep this one and don't try again in this tab.
+        cookieSession = false;
+        migrationWanted = false;
+      } else if (c) {
+        await dropLocalSignIn(refreshToken, s.refreshToken);
+        return c;
+      }
+    }
     await startSession(s);
     return s;
   }).finally(() => {
@@ -380,7 +460,14 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     headers.set('Content-Type', 'application/json');
     body = JSON.stringify(init.json);
   }
-  const res = await fetchWithRetry(apiUrl(path), { ...init, headers, body });
+  const write = UNSAFE(method);
+  if (write) writesInFlight++;
+  let res: Response;
+  try {
+    res = await fetchWithRetry(apiUrl(path), { ...init, headers, body });
+  } finally {
+    if (write) writesInFlight--;
+  }
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
   if (res.status === 401 && data?.code === REAUTH_REQUIRED) {
     // The session is fine; the core wants a new permission for this change. Re-authorise and come back.

@@ -206,8 +206,13 @@ test('cutover: snapshot, rebuild check (counts only), rebuild; then core mode li
   assert.ok(!JSON.stringify(check).includes('@'));
   assert.equal(member(W, bob.user.id), undefined, 'the check rolls nothing in');
   assert.equal((await setMode('core')).data.mode, 'core');
+  const leftSeq = () => (db.prepare("SELECT seq FROM feed_access WHERE user_id = ? AND scope_kind = 'left' AND scope_id = ?").get(alice.user.id, W) as { seq: number } | undefined)?.seq ?? null;
+  const leftBefore = leftSeq();
   const applied = await rebuildCheck({ apply: true });
   assert.equal(applied.applied, true);
+  // A diff, not delete-then-insert: Alice's unchanged row tells the change feed nothing (no 'left', so native apps
+  // don't forget the workspace).
+  assert.equal(leftSeq(), leftBefore, 'no left row for a member the rebuild kept');
   assert.equal(member(W, bob.user.id)?.role, 'member');
   assert.equal(member(W, bob.user.id)?.via_org, W);
   assert.equal(member(W, alice.user.id)?.role, 'owner');

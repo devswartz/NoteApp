@@ -172,21 +172,39 @@ export async function rebuildCheck(opts: { apply?: boolean } = {}): Promise<Rebu
         }
       r.differingWorkspaces = [...differing].sort();
       if (opts.apply) {
-        // Keep each person's joined_at (the order account deletion hands ownership by, and what a rollback shows).
-        const joined = new Map<string, string>();
-        for (const j of await all<{ workspace_id: string; user_id: string; joined_at: string }>(tx, 'SELECT workspace_id, user_id, joined_at FROM workspace_members', []))
-          if (mapped.has(j.workspace_id)) joined.set(`${j.workspace_id}|${j.user_id}`, j.joined_at);
-        for (const ws of mapped) await run(tx, 'DELETE FROM workspace_members WHERE workspace_id = ?', [ws]);
-        for (const b of rebuilt.values())
-          await run(tx, 'INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org, membership_version, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-            b.workspace_id,
-            b.user_id,
-            b.role,
-            joined.get(`${b.workspace_id}|${b.user_id}`) ?? ts,
-            b.org,
-            b.version,
-            ts,
-          ]);
+        // A diff, never delete-all-then-insert: each workspace_members row written fires the change-feed triggers,
+        // and a delete followed by an insert is a 'left' then a 'joined' for that person (on 2026-12-15 that made
+        // native apps drop every workspace's notebooks). Unchanged rows only get their org link and sync time.
+        // joined_at of a kept row is left alone (the order account deletion hands ownership by).
+        const current = new Map<string, Role>();
+        for (const j of await all<{ workspace_id: string; user_id: string; role: Role }>(tx, 'SELECT workspace_id, user_id, role FROM workspace_members', []))
+          if (mapped.has(j.workspace_id)) current.set(`${j.workspace_id}|${j.user_id}`, j.role);
+        for (const key of current.keys())
+          if (!rebuilt.has(key)) {
+            const [ws, user] = key.split('|');
+            await run(tx, 'DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?', [ws, user]);
+          }
+        for (const [key, b] of rebuilt) {
+          if (current.has(key))
+            await run(tx, 'UPDATE workspace_members SET role = ?, via_org = ?, membership_version = ?, synced_at = ? WHERE workspace_id = ? AND user_id = ?', [
+              b.role,
+              b.org,
+              b.version,
+              ts,
+              b.workspace_id,
+              b.user_id,
+            ]);
+          else
+            await run(tx, 'INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org, membership_version, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+              b.workspace_id,
+              b.user_id,
+              b.role,
+              ts,
+              b.org,
+              b.version,
+              ts,
+            ]);
+        }
         r.applied = true;
       }
       return r;
@@ -200,14 +218,33 @@ export async function restoreSnapshot(): Promise<{ rows: number }> {
     inTx(db, async (tx) => {
       const n = Number((await value<number>(tx, 'SELECT COUNT(*) AS n FROM workspace_members_pre_core', [])) ?? 0);
       if (!n) throw new Error('workspace_members_pre_core is empty: nothing to restore');
-      await run(tx, 'DELETE FROM workspace_members', []);
-      const rows = await run(
+      // A diff, as rebuildCheck: rows that are the same stay, so the change feed sees only real joins, leaves and
+      // role changes (a delete-all-then-insert would tell every member they left and joined again).
+      const keep = `EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p.workspace_id) AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id)`;
+      await run(
+        tx,
+        `DELETE FROM workspace_members WHERE NOT EXISTS (SELECT 1 FROM workspace_members_pre_core p
+           WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id)`,
+        [],
+      );
+      await run(
+        tx,
+        `UPDATE workspace_members SET
+           role = (SELECT p.role FROM workspace_members_pre_core p WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id),
+           joined_at = (SELECT p.joined_at FROM workspace_members_pre_core p WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id),
+           via_org = (SELECT p.via_org FROM workspace_members_pre_core p WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id),
+           membership_version = (SELECT p.membership_version FROM workspace_members_pre_core p WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id),
+           synced_at = (SELECT p.synced_at FROM workspace_members_pre_core p WHERE p.workspace_id = workspace_members.workspace_id AND p.user_id = workspace_members.user_id)`,
+        [],
+      );
+      await run(
         tx,
         `INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org, membership_version, synced_at)
          SELECT p.workspace_id, p.user_id, p.role, p.joined_at, p.via_org, p.membership_version, p.synced_at FROM workspace_members_pre_core p
-         WHERE EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p.workspace_id) AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id)`,
+         WHERE ${keep} AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = p.workspace_id AND m.user_id = p.user_id)`,
         [],
       );
+      const rows = Number((await value<number>(tx, 'SELECT COUNT(*) AS n FROM workspace_members', [])) ?? 0);
       return { rows };
     }),
   );

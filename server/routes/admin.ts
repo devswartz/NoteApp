@@ -18,6 +18,7 @@ import * as identityRepo from '../data/identity/repo.ts';
 import { authorityProblem, localOnly, requestedAuthority, runtimeAuthority, setRuntimeAuthority, workspaceAuthority } from '../identity/authority.ts';
 import { sweepStatus } from '../identity/orgSync.ts';
 import { inboxStatus } from '../identity/webhookInbox.ts';
+import { deletionStatus } from '../identity/accountErasure.ts';
 import * as authorityRepo from '../data/coreAuthority/repo.ts';
 
 export const adminRoutes = Router();
@@ -107,6 +108,7 @@ async function authorityState() {
     problem: authorityProblem(),
     sweep: sweepStatus(),
     inbox: await inboxStatus(),
+    accountDeletions: await deletionStatus(), // core account.deleted tasks per status (no subs)
     mismatches: await withSystemScope('admin stats', async (db) => Object.fromEntries((await authorityRepo.openMismatchCounts(db)).map((r) => [r.kind, Number(r.n)]))),
   };
 }

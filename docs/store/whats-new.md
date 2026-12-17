@@ -14,6 +14,22 @@ Only a manual **Store submit** run (an older tag) falls back, when a section is 
 
 Newest version first.
 
+## v1.5.102
+
+- Tags: manage your tags in Settings (rename, recolour, delete, with task counts), pick tags on tasks, and see them on tasks in your pages.
+- Move a notebook to another workspace from its menu, or drag it onto a workspace group.
+- Spell check in page text on iPhone and iPad, with suggestions, Ignore and Learn Spelling.
+- Pictures: click beside a picture to start a new text box; moving and resizing pictures on Mac is smoother.
+- Tasks: one click puts the cursor in a task title, and a click anywhere on the row opens its details. Links open when you click or tap them.
+- Other fixes and polish since 1.5.88.
+
+## v1.5.101
+
+- New in the Windows app: edit your tags in Settings (rename, recolour, delete, with task counts).
+- Move a notebook to another workspace from its menu, or drag it onto a workspace group.
+- Tasks: click anywhere on a task row to open its details, and tags now show on tasks in your pages.
+- Other fixes and polish since 1.5.88.
+
 ## v1.5.88
 
 A new, faster Notivelo app, built natively for iPhone, iPad, Mac and Windows.

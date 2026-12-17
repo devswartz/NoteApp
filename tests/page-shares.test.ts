@@ -42,6 +42,21 @@ const share = (page: string, body: object, token = owner.token) => app.call('POS
 /** Sharing pages needs Manage on their notebook (migration 029). */
 const grantManage = async (nb: string, userId: string) => (await import('../server/grants.ts')).putGrant(nb, 'user', userId, 'manage', null);
 
+test('a batch page move needs Manage on every page and edit rights on the target', async () => {
+  const f = await fixture();
+  await share(f.page, { userId: teammate.user.id, canEdit: true });
+  // Page-share-only access cannot move pages, alone or in a batch.
+  assert.equal((await app.call('POST', '/pages/move', teammate.token, { pageIds: [f.page], sectionId: f.openSec })).status, 403);
+  // A viewer can't move into or out of anything.
+  assert.equal((await app.call('POST', '/pages/move', viewer.token, { pageIds: [f.openPage], sectionId: f.openSec })).status, 403);
+  // The owner may move both (a private page into the open notebook); both land in order.
+  const r = await app.call('POST', '/pages/move', owner.token, { pageIds: [f.sibling, f.page], sectionId: f.openSec });
+  assert.equal(r.status, 200);
+  const tree = (await app.call('GET', `/workspaces/${f.ws}/tree`, owner.token)).data;
+  const titles = (tree.pages as { sectionId: string; title: string; position: number }[]).filter((x) => x.sectionId === f.openSec).sort((x, y) => x.position - y.position).map((x) => x.title);
+  assert.deepEqual(titles, ['Open page', 'Sibling secret', 'Shared plan']);
+});
+
 test('a teammate with an edit share opens and edits only that page', async () => {
   const f = await fixture();
   // Before: the private notebook is invisible to them.

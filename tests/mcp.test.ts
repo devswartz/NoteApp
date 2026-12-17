@@ -1,5 +1,6 @@
 // The AI connector (/mcp, server/mcp/): auth, scopes, access rules, every tool, live edits, caps.
 // OAuth itself is phase 1 (server/oauth/): its verifier is swapped for a fake token table here.
+import crypto from 'node:crypto';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Y from 'yjs';
@@ -101,8 +102,8 @@ test('the official MCP client connects, and tools/list has every tool with the r
   await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
-  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'list_task_views', 'get_task', ...FLOW_READ_TOOLS];
-  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
+  const read = ['list_workspaces', 'list_workspace_members', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'list_task_views', 'get_task', ...FLOW_READ_TOOLS];
+  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'create_tasks', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
     assert.equal(byName.get(n)!.annotations?.readOnlyHint, true, n);
@@ -115,8 +116,14 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('restore_task')!.annotations?.destructiveHint, false);
-  for (const n of ['move_task', 'detach_task', 'duplicate_task']) assert.equal(byName.get(n)!.annotations?.destructiveHint, false, n);
-  assert.equal(byName.get('update_tasks')!.annotations?.destructiveHint, true);
+  assert.equal(byName.get('duplicate_task')!.annotations?.destructiveHint, false);
+  // OpenAI held move_task: a move across workspaces unassigns, drops the team and tags. Anything that can lose data,
+  // change who sees a thing or move it across workspaces is destructive; OpenAI flags understatement, not overstatement.
+  for (const n of ['move_task', 'detach_task', 'update_tasks', 'update_task', 'flow_arrange', 'flow_restore']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
+  // Not idempotent: a repeat can change more (a recurring task's next date, a second revision, a move after a re-share).
+  for (const n of ['move_task', 'update_task', 'update_tasks', 'flow_restore', 'create_task', 'create_tasks', 'duplicate_task', 'append_box']) assert.equal(byName.get(n)!.annotations?.idempotentHint, false, n);
+  for (const n of read) assert.deepEqual(byName.get(n)!.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, n);
+  for (const n of write) assert.equal(typeof byName.get(n)!.annotations?.destructiveHint, 'boolean', `${n} sets destructiveHint explicitly (the MCP default is true)`);
   for (const re of [/move_task/, /detach_task/, /duplicate_task/, /one place/]) assert.match(client.getInstructions() ?? '', re);
   assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
   for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
@@ -460,6 +467,141 @@ test('create_task and update_task: on a page (live), standalone and as a subtask
   assert.ok(feed.some((a) => a.summary === 'added task “Standalone” via Claude'));
   assert.ok(feed.some((a) => a.summary === 'completed “Call the plumber today” via Claude'));
   editor.destroy();
+});
+
+test('create_tasks: many tasks in one call (page, standalone, subtask, assignee), in order, with the page lines added once', async () => {
+  const u = await app.signUp('Batcher');
+  const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
+  const page = await json(t, 'create_page', { section_id: await firstSection(u), title: 'Batch page' });
+  const parent = await json(t, 'create_task', { workspace_id: u.wsId, title: 'Parent' });
+  const r = await json(t, 'create_tasks', {
+    workspace_id: u.wsId,
+    tasks: [
+      { title: 'On page A', page_id: page.page_id, due_date: '2026-12-20', due_time: '09:30', priority: 2, assignee_id: 'me', description: 'details' },
+      { title: 'On page B', page_id: page.page_id },
+      { title: 'Standalone' },
+      { title: 'Child', parent_task_id: parent.id },
+    ],
+  });
+  assert.equal(r.created, 4);
+  assert.deepEqual(r.tasks.map((x: { title: string }) => x.title), ['On page A', 'On page B', 'Standalone', 'Child']);
+  assert.equal(r.tasks[0].page.id, page.page_id);
+  assert.equal(r.tasks[0].assignee.id, u.user.id);
+  assert.equal(r.tasks[0].due_time, '09:30');
+  assert.equal(r.tasks[0].priority, 2);
+  assert.equal(r.tasks[2].page, null);
+  assert.equal(r.tasks[2].workspace_id, u.wsId);
+  assert.equal(r.tasks[3].parent_task_id, parent.id);
+  assert.equal((await json(t, 'get_task', { task_id: r.tasks[0].id })).description, 'details');
+  const doc = await pageDoc(page.page_id);
+  const xml = doc.getXmlFragment('box:first').toString();
+  assert.ok(xml.includes(r.tasks[0].id) && xml.includes(r.tasks[1].id), 'both page tasks are lines on the page');
+  assert.ok(xml.indexOf(r.tasks[0].id) < xml.indexOf(r.tasks[1].id), 'in order');
+  const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
+  assert.ok(feed.some((a) => a.summary === 'added task “Standalone” via Claude'));
+});
+
+test('create_tasks: all or nothing. One refused task (no access, bad parent, assignee outside the workspace, viewer) creates none', async () => {
+  const alice = await app.signUp('BatchAlice');
+  const bob = await app.signUp('BatchBob');
+  const ta = tokenFor(alice);
+  const tb = tokenFor(bob);
+  const alicePage = await json(ta, 'create_page', { section_id: await firstSection(alice), title: 'Alice only' });
+  const open = async (u: TestUser) => (await json(tokenFor(u), 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length as number;
+
+  const [bob0, alice0] = [await open(bob), await open(alice)]; // new accounts may hold seeded tasks
+  // Permission denied: Bob names Alice's workspace and page. Nothing is created in either.
+  for (const args of [
+    { tasks: [{ title: 'mine', workspace_id: bob.wsId }, { title: 'intrusion', workspace_id: alice.wsId }] },
+    { tasks: [{ title: 'mine', workspace_id: bob.wsId }, { title: 'intrusion', page_id: alicePage.page_id }] },
+  ]) {
+    const r = await call(tb, 'create_tasks', args);
+    assert.equal(r.isError, true);
+    assert.match(r.text, /Nothing was created/);
+    assert.match(r.text, /task 2 /);
+    assert.doesNotMatch(r.text, /task 1 /, 'only the refused task is named');
+  }
+  assert.equal(await open(bob), bob0, 'Bob got none of them');
+  assert.equal(await open(alice), alice0);
+  assert.equal((await call(ta, 'read_page', { page_id: alicePage.page_id })).text.includes('intrusion'), false);
+
+  // Failure late in the batch: the first 50 are fine, the 51st is not: still none.
+  const many = Array.from({ length: 50 }, (_, i) => ({ title: `ok ${i}`, workspace_id: alice.wsId }));
+  const late = await call(ta, 'create_tasks', { tasks: [...many, { title: 'bad parent', parent_task_id: 'no-such-task' }, { title: 'bad assignee', workspace_id: alice.wsId, assignee_id: bob.user.id }] });
+  assert.equal(late.isError, true);
+  assert.match(late.text, /2 of 52 tasks were refused/);
+  assert.match(late.text, /task 51 /);
+  assert.match(late.text, /task 52 /);
+  assert.equal(await open(alice), alice0, 'nothing from the failed batch was kept');
+
+  // A viewer cannot create.
+  await app.call('POST', `/workspaces/${alice.wsId}/members`, alice.token, { email: bob.user.email, role: 'viewer' });
+  const viewer = await call(tb, 'create_tasks', { tasks: [{ title: 'v', workspace_id: alice.wsId }] });
+  assert.equal(viewer.isError, true);
+  assert.match(viewer.text, /permission/);
+  assert.equal(await open(alice), alice0);
+
+  // The same batch without the bad item goes through.
+  const good = await json(ta, 'create_tasks', { tasks: many });
+  assert.equal(good.created, 50);
+  assert.equal(await open(alice), alice0 + 50);
+});
+
+test('create_tasks: more than 100 tasks, or none, is refused before anything is written; a read-only token is denied', async () => {
+  const u = await app.signUp('Oversize');
+  const t = tokenFor(u);
+  const tasks = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `t${i}`, workspace_id: u.wsId }));
+  for (const n of [101, 0]) {
+    const r = await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_tasks', arguments: { tasks: tasks(n) } } });
+    const refused = r.data.error || r.data.result?.isError;
+    assert.ok(refused, `${n} tasks refused`);
+  }
+  const base = (await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length as number;
+  assert.equal((await json(t, 'create_tasks', { tasks: tasks(100) })).created, 100, 'exactly 100 is fine');
+  const ro = tokenFor(u, ['notes:read']);
+  const denied = await post(ro, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_tasks', arguments: { tasks: tasks(1) } } });
+  assert.equal(denied.status, 403, 'a read-only token cannot call a write tool');
+  assert.equal((await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'all', limit: 200 })).tasks.length, base + 100);
+});
+
+test('create_tasks counts one write per ten tasks against the write limit', async () => {
+  const { takeMcp, LIMITS } = await import('../server/ratelimit.ts');
+  assert.equal(takeMcp('batch-user', 'tk', true, 10), 0);
+  assert.equal(takeMcp('batch-user', 'tk', true, 10), 0);
+  assert.equal(takeMcp('batch-user', 'tk', true, 10), 0);
+  assert.equal(LIMITS.mcpWriteUser.capacity, 30);
+  assert.ok(takeMcp('batch-user', 'tk', true, 10) > 0, 'three batches of 100 spend the budget');
+  assert.equal(takeMcp('batch-user-2', 'tk', true, 10), 0, 'another user is not affected');
+});
+
+test('list_workspace_members: id, name, role of a workspace you are in, no emails; strangers are refused', async () => {
+  const alice = await app.signUp('MemAlice');
+  const bob = await app.signUp('MemBob');
+  const carol = await app.signUp('MemCarol');
+  await app.call('POST', `/workspaces/${alice.wsId}/members`, alice.token, { email: bob.user.email, role: 'member' });
+  const r = await json(tokenFor(bob), 'list_workspace_members', { workspace_id: alice.wsId });
+  assert.deepEqual(r.members.map((m: { name: string }) => m.name).sort(), ['MemAlice', 'MemBob']);
+  const a = r.members.find((m: { id: string }) => m.id === alice.user.id);
+  assert.equal(a.role, 'owner');
+  assert.equal(a.you, false);
+  assert.equal(r.members.find((m: { id: string }) => m.id === bob.user.id).you, true);
+  assert.equal(JSON.stringify(r).includes('@'), false, 'no email addresses');
+  const denied = await call(tokenFor(carol), 'list_workspace_members', { workspace_id: alice.wsId });
+  assert.equal(denied.isError, true);
+  // The ids work as assignees.
+  const made = await json(tokenFor(alice), 'create_tasks', { tasks: [{ title: 'For Bob', workspace_id: alice.wsId, assignee_id: bob.user.id }] });
+  assert.equal(made.tasks[0].assignee.name, 'MemBob');
+});
+
+test('tasks carry completed_at in list_tasks and get_task: null while open, set once done', async () => {
+  const u = await app.signUp('Completer');
+  const t = tokenFor(u);
+  const task = await json(t, 'create_task', { workspace_id: u.wsId, title: 'Finish me' });
+  assert.equal(task.completed_at, null);
+  await json(t, 'update_task', { task_id: task.id, done: true });
+  const listed = (await json(t, 'list_tasks', { workspace_id: u.wsId, status: 'done' })).tasks.find((x: { id: string }) => x.id === task.id);
+  assert.match(listed.completed_at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal((await json(t, 'get_task', { task_id: task.id })).completed_at, listed.completed_at);
 });
 
 test('unified workspaces: list_sections, list_tasks and create_task work across workspaces; grants apply, nothing leaks', async () => {
@@ -846,4 +988,66 @@ test('ADR-082: a read-only core token does not list write tools and steps up in 
   const raw = `tok-raw-${++seq}`;
   tokens.set(raw, { userId: u.user.id, scopes: ['notivelo:read', 'notivelo:write'] as unknown as Scope[], clientId: 'c', clientName: 'Claude', source: 'core' });
   assert.equal((await call(raw, 'create_page', { section_id: await firstSection(u), title: 'Raw' })).isError, false);
+});
+
+test('list_workspaces: core_org_id is the linked core org (null when not linked); the description says to pass it to suite tools', async () => {
+  const u = await app.signUp('Orgy');
+  const team = (await app.call('POST', '/workspaces', u.token, { name: 'Linked team' })).data.id as string;
+  const { db } = await import('../server/db.ts');
+  const ORG = crypto.randomUUID();
+  db.prepare("INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at, kind, org_status, mapped_by) VALUES (?, ?, 'Linked team', ?, 'team', 'active', 'test')").run(ORG, team, new Date().toISOString());
+  const t = tokenFor(u);
+  const ws = (await json(t, 'list_workspaces')).workspaces as { id: string; core_org_id: string | null }[];
+  assert.equal(ws.find((w) => w.id === team)!.core_org_id, ORG);
+  assert.equal(ws.find((w) => w.id === u.wsId)!.core_org_id, null);
+  const list = (await post(t, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).data as { result: { tools: { name: string; description: string }[] } };
+  assert.match(list.result.tools.find((x) => x.name === 'list_workspaces')!.description, /core_org_id.*"workspace"/);
+});
+
+test('create_page, create_task and create_tasks return an absolute web url (/w/<workspace>/…) under the public origin', async () => {
+  const u = await app.signUp('Linker');
+  const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
+  const origin = 'http://localhost:5173'; // PUBLIC_URL outside production
+  const page = await json(t, 'create_page', { section_id: await firstSection(u), title: 'Linked' });
+  assert.equal(page.url, `${origin}/w/${u.wsId}/p/${page.page_id}`);
+  const onPage = await json(t, 'create_task', { page_id: page.page_id, title: 'On a page' });
+  assert.equal(onPage.url, `${origin}/w/${u.wsId}/p/${page.page_id}?task=${onPage.id}`);
+  const alone = await json(t, 'create_task', { workspace_id: u.wsId, title: 'Alone' });
+  assert.equal(alone.url, `${origin}/w/${u.wsId}/tasks/today?task=${alone.id}`);
+  const batch = await json(t, 'create_tasks', { tasks: [{ title: 'B1', page_id: page.page_id }, { title: 'B2', workspace_id: u.wsId }] });
+  assert.equal(batch.tasks[0].url, `${origin}/w/${u.wsId}/p/${page.page_id}?task=${batch.tasks[0].id}`);
+  assert.equal(batch.tasks[1].url, `${origin}/w/${u.wsId}/tasks/today?task=${batch.tasks[1].id}`);
+});
+
+test('list_tasks completed_after / completed_before: filter on completed_at, newest completion first, status defaults to done', async () => {
+  const u = await app.signUp('Reporter');
+  const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
+  const mk = async (title: string) => (await json(t, 'create_task', { workspace_id: u.wsId, title })).id as string;
+  const [a, b, c, open] = [await mk('Done first'), await mk('Done second'), await mk('Done third'), await mk('Still open')];
+  const before = new Date(Date.now() - 1000).toISOString();
+  for (const id of [a, b, c]) {
+    await json(t, 'update_task', { task_id: id, done: true });
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  const ids = (r: { tasks: { id: string }[] }) => r.tasks.map((x) => x.id);
+  // Window since before: the three finished tasks, newest completion first; the open one is not there.
+  const since = await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before });
+  assert.deepEqual(ids(since), [c, b, a]);
+  assert.ok(since.tasks.every((x: { completed_at: string }) => x.completed_at >= before));
+  // A plain date works too, and so does the upper bound (exclusive).
+  assert.deepEqual(ids(await json(t, 'list_tasks', { completed_after: '2000-01-01' })), [c, b, a]);
+  const cAt = since.tasks[0].completed_at as string;
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, completed_before: cAt })), [b, a]);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: new Date(Date.now() + 60_000).toISOString() })), []);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_before: '2000-01-01' })), []);
+  // Paging keeps the order.
+  const p1 = await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, limit: 2 });
+  assert.deepEqual(ids(p1), [c, b]);
+  assert.equal(p1.next_offset, 2);
+  assert.deepEqual(ids(await json(t, 'list_tasks', { workspace_id: u.wsId, completed_after: before, limit: 2, offset: 2 })), [a]);
+  // Without the filter nothing changes: open tasks by default.
+  const dflt = ids(await json(t, 'list_tasks', { workspace_id: u.wsId }));
+  assert.ok(dflt.includes(open) && ![a, b, c].some((x) => dflt.includes(x)));
+  // A bad date is refused.
+  assert.equal((await call(t, 'list_tasks', { completed_after: 'last tuesday' })).isError, true);
 });

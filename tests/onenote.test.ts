@@ -349,9 +349,12 @@ test('cancel: owner only; the half-imported notebook is marked "(incomplete)"', 
 });
 
 test('a job past its deadline ends as "partial", keeping what it imported', async () => {
-  on.limits.jobDeadlineMs = 30;
+  // The deadline must outlast getting to the throttled page, which takes hundreds of ms on a loaded shared runner
+  // (30 ms ended the job before it ever waited). Wait until it has passed, whatever the machine's speed.
+  on.limits.jobDeadlineMs = 1500;
   const { id, release } = await heldImport();
-  await new Promise((r) => setTimeout(r, 60));
+  // The job started before heldImport() returned (it is held at a page), so this wait outlasts its deadline however slowly it got there.
+  await new Promise((r) => setTimeout(r, on.limits.jobDeadlineMs + 100));
   release();
   const job = await waitForJob(id);
   assert.equal(job.status, 'partial');

@@ -9,7 +9,7 @@ import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
 import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
-import { alert, coreServiceAuth, dropServiceKeyToken, resetServiceKeyCache, serviceKeyAvailable, serviceKeyToken } from './serviceToken.ts';
+import { alert, coreServiceAuth, dropServiceKeyToken, LIFECYCLE_SCOPE, resetServiceKeyCache, serviceKeyAvailable, serviceKeyProblem, serviceKeyToken } from './serviceToken.ts';
 import { workspaceAuthority } from './authority.ts';
 
 export interface Discovery {
@@ -22,6 +22,8 @@ export interface Discovery {
   revocation_endpoint?: string;
   introspection_endpoint?: string;
   registration_endpoint?: string;
+  /** RFC 9126 PAR (the MCP gateway's single-screen consent). */
+  pushed_authorization_request_endpoint?: string;
 }
 
 /**
@@ -469,6 +471,48 @@ export async function coreApiRequestWithToken(method: string, path: string, toke
     throw new CoreError(`core ${path.split('?')[0]} unreachable: ${err instanceof Error ? err.message : String(err)}`, 0);
   }
   return { status: r.status, body: safeJson(r.text) };
+}
+
+/** The only requests the lifecycle token may make: the open-deletions list and one deletion's confirm (contract §2.5). */
+export function assertLifecycleRequest(method: string, path: string): void {
+  const m = method.toUpperCase();
+  const bare = path.split('?')[0];
+  if (m === 'GET' && bare === '/deletions') return;
+  if (m === 'POST' && /^\/accounts\/[^/]+\/deletions\/[^/]+\/confirm$/.test(bare)) return;
+  throw new ServiceWriteRefused(`lifecycle token request refused: ${m} ${bare}`);
+}
+
+/**
+ * <method> <coreApi><path> with the notivelo-core key token for scope core:accounts.lifecycle only (account erasure,
+ * server/identity/accountErasure.ts). Always the key (no legacy client_secret token: the scope is granted to
+ * notivelo-core only). A 401 gets one new token and one retry. Network errors throw CoreError status 0.
+ */
+export async function coreLifecycleRequest(method: 'GET' | 'POST', path: string, init: { body?: unknown; headers?: Record<string, string> } = {}): Promise<CoreApiResponse> {
+  assertLifecycleRequest(method, path);
+  const s = oidcSettings();
+  if (!s || !s.coreApiEnabled) throw new CoreError('the core /v1 API is not configured');
+  const problem = serviceKeyProblem();
+  if (problem) throw new CoreError(`account lifecycle needs the notivelo-core key: ${problem}`);
+  const token = () =>
+    serviceKeyToken(
+      s,
+      async () => (await getDiscovery(s)).token_endpoint,
+      async (url, body) => {
+        const r = await coreFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+        return { status: r.status, body: safeJson(r.text) };
+      },
+      LIFECYCLE_SCOPE,
+    );
+  const send = async () => coreApiRequestWithToken(method, path, await token(), init);
+  let r = await send();
+  if (r.status !== 401) return r;
+  dropServiceKeyToken();
+  r = await send();
+  if (r.status === 401) {
+    dropServiceKeyToken();
+    alert('core_api_unauthorized', { path: path.split('?')[0].replace(/\/accounts\/[^/]+\//, '/accounts/{sub}/'), scope: LIFECYCLE_SCOPE });
+  }
+  return r;
 }
 
 /** GET <coreApi><path>: the JSON body of a 2xx, else CoreError with the status (401 already retried once). */

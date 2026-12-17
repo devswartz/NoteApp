@@ -37,7 +37,8 @@ import { IconButton, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { useUnified } from '../../store/unified.ts';
-import { byPos, dragProps, dropClass, dropProps, movePage, moveSection, useDnd } from './treeDnd.ts';
+import { moveTargets, openMoveNotebook } from './MoveNotebookDialog.tsx';
+import { byPos, dragProps, dropClass, dropPages, dropProps, moveSection, selectPageClick, useDnd, usePageSel } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
 import { importPdfAsPage } from '../../printout/importPdf.ts';
@@ -49,6 +50,7 @@ import { childSections, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
 import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
+import { t } from '../../i18n/index.ts';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -133,6 +135,8 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
   const myRole = useUnified((s) => s.tree?.workspaces.find((w) => w.id === nb.workspaceId)?.notebooks.find((n) => n.id === nb.id)?.myRole);
   const canManage = unified ? myRole === 'manage' : isMine;
   const canDelete = unified ? myRole === 'manage' : isMine || isAdmin;
+  // Move to another workspace: Manage on it, and member or above in at least one other workspace.
+  const canMoveWorkspace = useUnified((s) => unified && myRole === 'manage' && moveTargets(s.tree?.workspaces, nb.workspaceId).length > 0);
   const newSection = async () => {
     const name = await promptDialog({ title: `New section in ${nb.name}`, label: 'Name', confirmLabel: 'Create' });
     if (name) post(`/notebooks/${nb.id}/sections`, { name }).then(() => sidebar.toggleNode(nb.id, false)).catch(errorToast);
@@ -157,6 +161,11 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
             {canManage && (
               <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
                 {unified ? 'Share…' : 'Share with people…'}
+              </MenuItem>
+            )}
+            {canMoveWorkspace && (
+              <MenuItem icon={<FolderInput size={15} />} onSelect={() => openMoveNotebook({ id: nb.id, name: nb.name, workspaceId: nb.workspaceId })}>
+                {t('moveNotebook.menu')}
               </MenuItem>
             )}
             {isMine && !unified && (
@@ -310,7 +319,7 @@ export function SectionNode({ section, selectedId, folded, depth = 0, ...p }: No
                 void (where === 'inside'
                   ? moveSection(drag.id, section.notebookId, section.id, null, 'inside')
                   : moveSection(drag.id, section.notebookId, section.parentId ?? null, section.id, where));
-              if (drag?.kind === 'page' || drag?.kind === 'favorite') void movePage(drag.id, section.id, null, 'inside');
+              if (drag?.kind === 'page' || drag?.kind === 'favorite') void dropPages(drag, section.id, null, 'inside');
             })
           : {})}
       >
@@ -382,6 +391,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
     return (!!nb && nb.visibility === 'private' && nb.createdBy === s.user?.id) || s.members.length <= 1;
   });
   const drop = useDnd((s) => s.drop);
+  const multi = usePageSel((s) => !favorite && !flat && s.ids.includes(page.id));
   const navigate = useNavigate();
   const rowId = favorite ? `fav-${page.id}` : flat ? `recent-${page.id}` : page.id;
   const menu = useContextMenu(() => (
@@ -444,8 +454,14 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
     <>
       <NavLink
         to={`/w/${p.wsId}/p/${page.id}`}
-        className={({ isActive }) => `sb-row page-row ${isActive ? 'is-active' : ''} ${dropClass(rowId, drop)}`}
+        className={({ isActive }) => `sb-row page-row ${isActive ? 'is-active' : ''} ${multi ? 'is-multi' : ''} ${dropClass(rowId, drop)}`}
         role="treeitem"
+        aria-selected={multi || undefined}
+        data-page-id={favorite || flat ? undefined : page.id}
+        onClick={(e) => {
+          // Ctrl/Cmd-click and Shift-click select pages without opening them; a plain click resets and opens.
+          if (!favorite && !flat && p.canEdit && selectPageClick(e, page.id)) e.preventDefault();
+        }}
         style={indent ? { paddingLeft: 6 + indent * 14 + 20 } : undefined}
         {...menu.bind}
         // Viewers can still reorder their favourites (stored on this device only),
@@ -461,7 +477,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
                 const rest = useSidebar.getState().favs.filter((x) => x !== drag.id);
                 const i = rest.indexOf(page.id);
                 sidebar.moveFavorite(drag.id, where === 'after' ? i + 1 : i);
-              } else if (drag.kind === 'page' || drag.kind === 'favorite') void movePage(drag.id, page.sectionId, page.id, where);
+              } else if (drag.kind === 'page' || drag.kind === 'favorite') void dropPages(drag, page.sectionId, page.id, where);
             }))}
       >
         {page.locked ? (

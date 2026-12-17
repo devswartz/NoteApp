@@ -78,7 +78,7 @@ These are always JSON with `Cache-Control: no-store`.
   "amr": ["pwd"],
   "expires_at": "2027-03-15T10:00:00.000Z",
   "workspaces": [
-    { "id": "org-uuid", "org_id": "org-uuid", "workspace_id": "notivelo-ws-id", "name": "St Mary's", "role": "admin" }
+    { "id": "org-uuid", "org_id": "org-uuid", "workspace_id": "notivelo-ws-id", "name": "St Mary's", "role": "admin", "kind": "team", "status": "active" }
   ],
   "default_org_id": "org-uuid",
   "csrf_valid": true,
@@ -98,6 +98,14 @@ These are always JSON with `Cache-Control: no-store`.
     doesn't mount modules in such workspaces either; it shows "not available in this workspace yet".
   - `workspace_id` is Notivelo's own id, for reference only.
   - `role` is one of `owner`, `admin`, `member` or `viewer`.
+  - `kind` is `"personal"` or `"team"`: the org kind the core reported, kept in Notivelo's org map. A personal org has
+    one member, so its data is the user's alone: erase it on `account.deleted`. A map with no stored kind (older
+    rows) counts as `"team"`, the same default Notivelo's own API uses, so unknown never leads to erasing.
+  - `status` is `"active"` or `"closing"`. `"closing"` means the org is closing or already closed: treat it as
+    read-only. It comes from the locally cached org status (kept current by core webhooks and sync), with no call to
+    the core. Other core states (suspended, uninstalled) are not exposed: the user has no access then and the
+    workspace is typically not listed. Treat an unknown extra value as `"active"`; ignore fields you don't know.
+  - Both fields were added later and are additive; a BFF talking to an older Notivelo may not see them.
 - `default_org_id`: the core org of the user's default Notivelo workspace (where new notebooks and tasks land). It is
   null when that workspace has no core org, and then it is never one of the excluded ids.
   - **Current workspace.** Notivelo keeps no server-side "current" or last-used workspace; the current one is the
@@ -118,6 +126,24 @@ These are always JSON with `Cache-Control: no-store`.
 This answer means the cookie value is unknown, malformed, expired, signed out, revoked by the core, or its refresh was
 refused. Treat the browser as signed out: answer 401 and let the shell send the user to `/login`. This is a normal
 answer, not an error (RFC 7662 style).
+
+#### Local sign-ins after the cutover (AUTH_MODE=oidc)
+
+Browsers that signed in with a password before the cutover kept refreshing their local token and so had no session
+cookie: verify answered `active: false` for them, while Notivelo itself (bearer token) still worked. They are now moved
+onto the cookie session:
+
+- `POST /api/auth/refresh` from a browser (client kind `web`, server/clientKind.ts) in AUTH_MODE=oidc answers as before
+  plus `"migrate": "oidc"`. Native apps (`User-Agent: notivelo-core/…`), Capacitor and the old Tauri shells never get it.
+- The web app (`src/api.ts` `migrateToWebSession`) then goes to `/api/auth/oidc/login?silent=1&return=<this page>` at a
+  safe moment: app start, or when a module reports a 401 (`onSessionExpired`), after its writes have settled. The core is
+  asked with `prompt=none`; when it needs the user, the normal core sign-in follows for the same page. Back on the page, a
+  refresh finds the cookie session (`GET /api/me` with the cookie), switches to it and ends the local sign-in.
+- Guards against loops (`src/lib/authMigration.ts`): app start tries at most every 10 minutes and 3 times a day; a
+  module's 401 at most once a minute. If the core sign-in gives another account, the tab keeps its local sign-in.
+- The suites' own Sign in link, `/api/auth/oidc/login?return=/x/<app>/`, ends on that path with the session cookie.
+
+So a BFF keeps answering 401 on `active: false`; the shell does the rest.
 
 ### Errors (about the caller, never the browser)
 

@@ -1,11 +1,12 @@
-// The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top; the sidebar
+// The left rail: the two views (Notes, Tasks; Calendar is shown inside Tasks) at the top, and directly under them the
+// suite modules the server has (Docs, Sheets, Slides, Files; modules/ModuleNav.tsx) in the same style; the sidebar
 // toggle, search, notifications and the user menu at the bottom. Unified workspaces
 // have no workspace switching (notebooks of every workspace are in the notebook
 // dropdown, workspaces are managed in Settings → Workspaces); the old workspace
 // switcher stays only for servers without them (unified !== true).
 // Each view button reopens the last place visited in that view (navState.ts).
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, FolderOpen, Building2, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, Building2, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
 import { useUnified } from '../../store/unified.ts';
 import { post } from '../../api.ts';
 import { errorToast, loadWorkspaces, signOut, ui, useStore } from '../../store.ts';
@@ -15,9 +16,11 @@ import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, MOD } from '../ui
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { workspaceDialog } from './dialogs.tsx';
 import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
-import { detectPlatform } from '../../platform/index.ts';
-import { enabledModules } from '../../modules/registry.ts';
 import { viewTarget } from './navState.ts';
+import { useModuleLinks } from '../../modules/ModuleNav.tsx';
+import { moduleOfPath } from '../../modules/registry.ts';
+import { useModuleAvailable } from '../../modules/useModules.ts';
+import { workspaceTarget } from '../../modules/workspaces.ts';
 import type { RailView } from './sidebarState.ts';
 
 const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
@@ -25,13 +28,11 @@ const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
 ];
 
-const MODULES = enabledModules(detectPlatform());
-
 export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
   const navigate = useNavigate();
   const open = useStore((s) => s.sidebarOpen);
   const unified = useUnified((s) => s.unified);
-  const { pathname } = useLocation();
+  const modules = useModuleLinks(wsId);
   return (
     <nav className="rail" aria-label="Views" onKeyDown={railKeys}>
       <div className="rail-views">
@@ -51,15 +52,19 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
             <span className="rail-label">{label}</span>
           </button>
         ))}
-        {MODULES.map((m) => {
-          const active = pathname.startsWith(`/w/${wsId}/${m.id}`);
-          return (
-            <button key={m.id} type="button" className={`rail-btn ${active ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} data-view={m.id} onClick={() => navigate(`/w/${wsId}/${m.id}`)}>
-              <FolderOpen size={20} />
-              <span className="rail-label">{m.title}</span>
-            </button>
-          );
-        })}
+        {modules.map(({ id, title, Icon, to, active }) => (
+          <button
+            key={id}
+            type="button"
+            className={`rail-btn rail-module ${active ? 'is-active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            data-module={id}
+            onClick={() => navigate(to)}
+          >
+            <Icon size={20} />
+            <span className="rail-label">{title}</span>
+          </button>
+        ))}
       </div>
       <div className="rail-foot">
         <button
@@ -100,6 +105,10 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
   const wsId = useStore((s) => s.wsId);
   const current = workspaces.find((w) => w.id === wsId);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // A suite module open: the switch keeps it where the target workspace has it (modules/workspaces.ts).
+  const openModule = moduleOfPath(pathname);
+  const available = useModuleAvailable(openModule ?? '');
   return (
     <Dropdown
       buttonClass={compact ? 'rail-btn rail-icon ws-switch ws-switch-compact' : 'ws-switch'}
@@ -123,7 +132,7 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
       {(close) => (
         <div className="menu" role="menu" style={{ minWidth: 240 }}>
           {workspaces.map((w) => (
-            <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} checked={w.id === wsId} hint={w.role} onSelect={() => navigate(`/w/${w.id}`)}>
+            <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} checked={w.id === wsId} hint={w.role} onSelect={() => navigate(workspaceTarget(w, openModule, available, w.id).to)}>
               {w.name}
             </MenuItem>
           ))}

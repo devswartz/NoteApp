@@ -7,6 +7,7 @@
 // on this device, migrated from the older per-workspace lists on first load.
 import { create } from 'zustand';
 import { platform } from '../../platform/index.ts';
+import { patchMemory, type WsMemory } from './wsMemory.ts';
 
 const KEY = 'noteapp.sidebar';
 export const SIDEBAR_MIN = 180;
@@ -46,6 +47,8 @@ interface Persisted {
   lastLoc: Record<string, Partial<Record<RailView, string>>>;
   /** view → last path visited in that view in any workspace (unified workspaces switch workspace as you go). */
   lastAny?: Partial<Record<RailView, string>>;
+  /** `userId:wsId` → the view, last Notes / Tasks paths and notebook / section last used there (see wsMemory.ts). */
+  wsMem?: Record<string, WsMemory>;
   /** The rail view last used: the app reopens there. */
   lastView?: RailView;
   /** notebook id → the page last open in it (any section). */
@@ -72,6 +75,7 @@ function load(): Persisted {
     pagesPanel: true,
     lastLoc: {},
     lastAny: {},
+    wsMem: {},
     nbPage: {},
     notebookOpen: 'last',
     layout: LAYOUT,
@@ -162,6 +166,12 @@ export const sidebar = {
         lastPage: sec && page ? { ...s.lastPage, [sec]: page } : s.lastPage,
         nbPage: nb && page ? { ...s.nbPage, [nb]: page } : s.nbPage,
       };
+    }),
+  /** Remember what was last visited in one workspace for one user (key from wsKey). */
+  rememberWs: (key: string, patch: Partial<WsMemory>) =>
+    useSidebar.setState((s) => {
+      const wsMem = patchMemory(s.wsMem ?? {}, key, patch);
+      return wsMem === s.wsMem ? s : { wsMem };
     }),
   setNotebookOpen: (notebookOpen: NotebookOpen) => useSidebar.setState({ notebookOpen }),
   rememberLocation: (wsId: string, view: RailView, path: string) =>

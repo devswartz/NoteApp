@@ -510,7 +510,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
           .describe('Auto layout with hints (an empty object: plain auto layout)'),
         expected_version: expectedVersion,
       },
-      annotations: W(false, true),
+      annotations: W(true, true), // layout only, but mode "clear" forgets every saved position and card size
     },
     run(
       'flow_arrange',
@@ -599,7 +599,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       description:
         "Put a Flow graph back exactly as it was right after one revision (from flow_history or flow_arrange's undo_point): its cards, relationships, positions, card sizes and grid. Nodes and relationships made later are removed, deleted ones come back with their old ids. This is itself recorded as a new revision, so it can be undone in turn; nothing in the history is lost. To undo one change, restore the revision just before it. If revisions after the one you restore were made by someone else (see flow_history), tell the user and get their yes first.",
       inputSchema: { graph_id: id('Graph id'), revision_id: z.number().int().min(1).describe('The revision to go back to (revision_id from flow_history)') },
-      annotations: W(true, true),
+      annotations: W(true),
     },
     run('flow_restore', async (a: { graph_id: string; revision_id: number }) => {
       const r = await flow.restoreRevision(u, a.graph_id, a.revision_id);

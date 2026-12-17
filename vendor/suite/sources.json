@@ -1,0 +1,27 @@
+{
+  "suite-contracts-0.1.0.tgz": {
+    "repo": "devswartz/suite",
+    "tag": "contracts-v0.1.0",
+    "sha256": "74180ddd6a499ba385bf461c8ef0409b3223b2e9219de202f54bb011e6c78581"
+  },
+  "suite-app-files-web-0.6.0.tgz": {
+    "repo": "devswartz/suite-files",
+    "tag": "files-web-v0.6.0",
+    "sha256": "d0add2067435b448af2615a95e70fc383a1bd96cbacba3e997309577c9f1fd5d"
+  },
+  "suite-app-docs-web-0.1.14.tgz": {
+    "repo": "devswartz/suite-docs",
+    "tag": "docs-web-v0.1.14",
+    "sha256": "e820158b832b1def4a339d7f45b11f970829bb5ada20fbf69f4d9062366e393a"
+  },
+  "suite-app-sheets-web-0.1.11.tgz": {
+    "repo": "devswartz/suite-sheets",
+    "tag": "sheets-web-v0.1.11",
+    "sha256": "a6dd20625f909dce3cd6e165dfefb46d632d3ac9ef7d0bc0067043d0fd70858c"
+  },
+  "suite-app-slides-web-0.1.7.tgz": {
+    "repo": "devswartz/suite-slides",
+    "tag": "slides-web-v0.1.7",
+    "sha256": "8d0b87021be80070a9bd2e0f994417af9ce8e3aec20125d3120a22bffb2cdec0"
+  }
+}

@@ -6,8 +6,8 @@ name: Mobile
 # that need a missing secret are skipped, never failed.
 #
 # iOS is RETIRED from releases (2026-12-08): the App Store now gets the native app (apps/apple on rewrite/native,
-# .github/workflows/apple-release.yml). The ios job here only compiles the old Capacitor shell for pull requests and
-# manual branch runs; it never archives, signs or uploads anything, so the old app can never reach TestFlight or the
+# .github/workflows/apple-release.yml). The ios job here only compiles the old Capacitor shell on manual runs
+# (workflow_dispatch only since the move to self-hosted runners, so pushes/PRs never queue on the Mac); it never archives, signs or uploads anything, so the old app can never reach TestFlight or the
 # App Store again (a Capacitor build with the release version would otherwise compete with the native build).
 on:
   workflow_dispatch:
@@ -20,7 +20,9 @@ on:
         description: Default server of an internal build (only used with allow_server_switch)
         default: https://staging.notiveloapp.com
   push:
-    tags: ['v*.*.*', 'mobile-v*']
+    # Release tags (v*.*.*) no longer build it: the Capacitor wrapper is retired (Devon, 2026-12-16; the native Android app
+    # replaces it). A mobile-v* tag or a manual run still builds it.
+    tags: ['mobile-v*']
   pull_request:
     paths:
       - 'apps/mobile/**'
@@ -44,6 +46,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   # Release builds are locked to https://app.notiveloapp.com (src/platform/serverUrl.ts); these two only
   # matter for an internal build with the hidden server switch.
   MOBILE_SERVER_URL: ${{ inputs.allow_server_switch && inputs.server_url || 'https://app.notiveloapp.com' }}
@@ -55,13 +59,17 @@ env:
 jobs:
   android:
     name: android (debug APK; signed release APK on tags)
-    runs-on: ubuntu-latest
+    # Self-hosted runner: never for pull requests from forks.
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 30
     permissions:
       contents: write # attach Notivelo.apk to the tag's release
     env:
       HAS_FIREBASE: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # Bounded Gradle/Kotlin memory: VM132 is shared by four runners (OOM with parallel Gradle + emulator).
+      GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
     steps:
       - uses: actions/checkout@v4
 
@@ -74,8 +82,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+          # No `cache: gradle`: ~/.gradle persists on the self-hosted runner, and saving it to the Actions cache hung the
+          # post step for 30 minutes (run 49947512617) and fills the 10 GB cache.
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Version
@@ -102,7 +116,7 @@ jobs:
         with:
           name: noteapp-android-debug-${{ env.VERSION_NAME }}-${{ github.run_number }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
 
       # Signed release build: the .aab for Play internal testing and a .apk for direct download.
       # Without the keystore secrets (docs/ANDROID-SIGNING.md) this is skipped with a warning.
@@ -131,7 +145,7 @@ jobs:
           path: |
             apps/mobile/android/app/build/outputs/bundle/release/*.aab
             ${{ runner.temp }}/apk/Notivelo.apk
-          retention-days: 30
+          retention-days: 7
 
       # Attach the APK to the tag's GitHub release. The Desktop workflow makes a draft release for
       # the same tag at about the same time, so create it here if it isn't there yet and retry:
@@ -154,24 +168,45 @@ jobs:
   # Compile check of the retired Capacitor iOS shell (see the top). Never on tags: releases build Android only here.
   ios:
     name: ios (simulator build only; retired from releases)
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: macos-15
+    # Manual runs only: the one self-hosted Mac is kept for the native app (docs/ci/self-hosted-main.md).
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 45
     # The Capacitor iOS app is retired: no signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
+
+      # The runner's Xcode (XCODE_APP).
+      - name: Xcode
+        run: |
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      # Newest stable Xcode on the image (App Store uploads need the current SDK).
-      - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Version
@@ -191,3 +226,14 @@ jobs:
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -n 80
+
+      - name: Clean up (the disk is shared with another runner)
+        if: always()
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf "$RUNNER_TEMP"/dd
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1

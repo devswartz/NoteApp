@@ -14,6 +14,7 @@ import { PageKindIcon } from '../components/PageKindIcon.tsx';
 import { post } from '../api.ts';
 import { errorToast, useStore } from '../store.ts';
 import { pageItems, type PageItem } from './pageItems.ts';
+import { unifiedPage, useUnified, workspaceOfPage } from '../store/unified.ts';
 
 export type { PageItem };
 
@@ -57,15 +58,15 @@ export const PageLink = Node.create<PageLinkOptions>({
     return [{ tag: 'a[data-type="page-link"]' }];
   },
   renderHTML({ HTMLAttributes, node }) {
-    const page = useStore.getState().tree.pages.find((p) => p.id === node.attrs.pageId);
+    const page = linkedPage(node.attrs.pageId);
     return ['a', mergeAttributes(HTMLAttributes, { 'data-type': 'page-link', class: 'page-link' }), page?.title || 'Untitled'];
   },
   renderMarkdown(node) {
-    const page = useStore.getState().tree.pages.find((p) => p.id === node.attrs?.pageId);
+    const page = linkedPage(node.attrs?.pageId);
     return `[[${page?.title || 'Untitled'}]]`;
   },
   renderText({ node }) {
-    const page = useStore.getState().tree.pages.find((p) => p.id === node.attrs.pageId);
+    const page = linkedPage(node.attrs.pageId);
     return `[[${page?.title || 'Untitled'}]]`;
   },
   addNodeView() {
@@ -201,8 +202,14 @@ export function PageLinkMenuView() {
 
 function PageLinkView({ node, selected }: ReactNodeViewProps) {
   const id = node.attrs.pageId as string;
-  const page = useStore((s) => s.tree.pages.find((p) => p.id === id));
-  const wsId = useStore((s) => s.wsId);
+  // A page in this workspace, else one in another of the user's workspaces (/tree): a link keeps working when its
+  // notebook was moved to another workspace (POST /notebooks/:id/move-workspace), and opens it there.
+  const local = useStore((s) => s.tree.pages.find((p) => p.id === id));
+  const unifiedTree = useUnified((s) => s.tree);
+  const elsewhere = local ? undefined : unifiedTree ? unifiedPage(id) : undefined;
+  const page = local ?? elsewhere;
+  const currentWs = useStore((s) => s.wsId);
+  const wsId = (elsewhere && workspaceOfPage(id)) || currentWs;
   const loaded = useStore((s) => s.treeLoaded);
   return (
     <NodeViewWrapper as="span" className={`page-link ${selected ? 'is-selected' : ''} ${page ? '' : 'is-missing'}`} data-page-id={id}>
@@ -222,4 +229,10 @@ function PageLinkView({ node, selected }: ReactNodeViewProps) {
       )}
     </NodeViewWrapper>
   );
+}
+
+/** The linked page's row: this workspace's tree first, then every workspace's (/tree). */
+function linkedPage(id: string | null | undefined) {
+  if (!id) return undefined;
+  return useStore.getState().tree.pages.find((p) => p.id === id) ?? unifiedPage(id);
 }

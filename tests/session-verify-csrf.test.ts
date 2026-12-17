@@ -97,6 +97,8 @@ test('verify: a live web session answers who it is (the BFF contract)', async ()
     assert.equal(typeof w.org_id, 'string', 'Phase 1: only workspaces with a core org');
     assert.equal(w.id, w.org_id, 'the id suite modules use is the core org id');
     assert.ok(['owner', 'admin', 'member', 'viewer'].includes(w.role));
+    assert.ok(['personal', 'team'].includes(w.kind));
+    assert.ok(['active', 'closing'].includes(w.status));
   }
   assert.ok(d.default_org_id === null || typeof d.default_org_id === 'string');
   assert.equal(d.csrf_valid, true, "the browser's CSRF token belongs to this session");
@@ -126,6 +128,33 @@ test('verify: workspaces carry core org ids only; unmapped workspaces are left o
   assert.deepEqual(grace && { id: grace.id, org_id: grace.org_id, role: grace.role }, { id: org, org_id: org, role: 'admin' });
   assert.equal(d.workspaces.some((w: { workspace_id: string }) => w.workspace_id === unmapped.wsId), false);
   for (const w of d.workspaces) assert.equal(w.id, w.org_id);
+});
+
+test('verify: workspaces carry the org kind and closing status from the local org map', async () => {
+  const { withSystemScope } = await import('../server/data/db.ts');
+  const authorityRepo = await import('../server/data/coreAuthority/repo.ts');
+  const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
+  const a = await app.signUp('Kay');
+  const b2 = await app.signUp('Kim');
+  const c = await app.signUp('Cleo');
+  const orgs = [`org-${crypto.randomUUID()}`, `org-${crypto.randomUUID()}`, `org-${crypto.randomUUID()}`];
+  const ts = new Date().toISOString();
+  await withSystemScope('test', async (db) => {
+    await authorityRepo.insertCreatedMapping(db, { org: orgs[0]!, workspaceId: a.wsId, kind: 'personal', name: 'Personal', version: 1, status: 'active', mappedBy: 'personal' }, ts);
+    await authorityRepo.insertCreatedMapping(db, { org: orgs[1]!, workspaceId: b2.wsId, kind: 'team', name: 'Team', version: 1, status: 'active', mappedBy: 'created' }, ts);
+  });
+  await mapOrgToWorkspace(orgs[2]!, c.wsId, 'Closing'); // no stored kind
+  await withSystemScope('test', (db) => authorityRepo.setOrgStatus(db, orgs[2]!, 'closing', ts));
+  const acct = core.addAccount({
+    email: `kd-${crypto.randomUUID().slice(0, 8)}@church.example`,
+    memberships: orgs.map((org) => ({ org, org_name: 'X', org_role: 'admin', membership_version: 1 })),
+  });
+  const b = await webLogin(acct.email);
+  const d = (await verify({ session: b.cookies(PUBLIC).get('nv_session')! })).data;
+  const by = (ws: string) => d.workspaces.find((w: { workspace_id: string }) => w.workspace_id === ws);
+  assert.deepEqual([by(a.wsId)?.kind, by(a.wsId)?.status], ['personal', 'active']);
+  assert.deepEqual([by(b2.wsId)?.kind, by(b2.wsId)?.status], ['team', 'active']);
+  assert.deepEqual([by(c.wsId)?.kind, by(c.wsId)?.status], ['team', 'closing'], 'no stored kind counts as team');
 });
 
 test('verify: unknown, forged or malformed session values are inactive', async () => {
@@ -338,4 +367,53 @@ test('origin + csrf units: exact origin match and the __Host- cookie', async () 
   assert.equal(csrf.csrfValid(secureReq(`__Host-nv_csrf=${t}`, t), 'session-a', true), true);
   assert.equal(csrf.csrfValid(secureReq(`nv_csrf=${t}`, t), 'session-a', true), false, 'without the __Host- prefix a secure site ignores it');
   assert.equal(csrf.csrfValid(secureReq(`__Host-nv_csrf=${t}`), 'session-a', true), false);
+});
+
+// ───────────── org members for the suite BFFs (docs/combined-app/org-members.md) ─────────────
+
+async function orgMembers(body: unknown, token: string | null = serviceToken()) {
+  const res = await fetch(`${app.origin}/api/internal/org/members`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, data: text ? JSON.parse(text) : null };
+}
+
+test('org members: a member gets the list (sub, name, email, role); an outsider and bad input get 404', async () => {
+  const owner = await app.signUp('Olga');
+  const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
+  const org = `org-${crypto.randomUUID()}`;
+  await mapOrgToWorkspace(org, owner.wsId, 'Grace Church');
+  const acct = core.addAccount({ email: `om-${crypto.randomUUID().slice(0, 8)}@church.example`, memberships: [{ org, org_name: 'Grace Church', org_role: 'admin', membership_version: 1 }] });
+  await webLogin(acct.email);
+  const outsider = newAccount('out');
+  await webLogin(outsider.email);
+
+  const ok = await orgMembers({ org_id: org, sub: acct.sub });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.org_id, org);
+  const me = ok.data.members.find((m: { sub: string | null }) => m.sub === acct.sub);
+  assert.ok(me, 'the asking member is in the list');
+  assert.equal(me.email, acct.email);
+  assert.equal(me.role, 'admin');
+  assert.equal(me.avatar_url, null);
+  assert.equal(typeof me.name, 'string');
+  assert.ok(ok.data.members.length >= 2, 'the owner is listed too');
+
+  for (const body of [{ org_id: org, sub: outsider.sub }, { org_id: org, sub: 'nobody' }, { org_id: 'org-unknown', sub: acct.sub }, { org_id: org }, { sub: acct.sub }, {}]) {
+    const r = await orgMembers(body);
+    assert.equal(r.status, 404, JSON.stringify(body));
+    assert.equal(r.data.code, 'not_a_member');
+  }
+});
+
+test('org members: same service-token rules as verify', async () => {
+  const body = { org_id: 'o', sub: 's' };
+  assert.equal((await orgMembers(body, null)).status, 401);
+  assert.equal((await orgMembers(body, serviceToken({ scope: 'other' }))).status, 403);
+  assert.equal((await orgMembers(body, serviceToken({ sub: 'x', client_id: 'x' }))).status, 403);
+  process.env.SESSION_VERIFY_CLIENT_IDS = '';
+  assert.equal((await orgMembers(body)).status, 404);
 });

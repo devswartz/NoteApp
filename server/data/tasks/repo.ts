@@ -20,6 +20,8 @@ export const listCompletedIn = (exec: Db, workspaceIds: string[], userId: string
   runAsync(exec, core.listCompletedIn(workspaceIds, userId, before, limit));
 export const createTask = (exec: Db, userId: string, workspaceId: string, input: TaskPatch & { title: string; id?: string }): Promise<Task> =>
   runAsync(exec, core.createTask(userId, workspaceId, input));
+export const checkCreate = (exec: Db, userId: string, workspaceId: string, input: TaskPatch & { title: string }): Promise<void> =>
+  runAsync(exec, core.checkCreate(userId, workspaceId, input));
 export const updateTask = (exec: Db, userId: string, id: string, input: TaskPatch): Promise<Task> => runAsync(exec, core.updateTask(userId, id, input));
 
 export const moveTasks = (exec: Db, userId: string, ids: string[], to: place.PlaceTo): Promise<place.MoveResult> => runAsync(exec, place.moveTasks(userId, ids, to));

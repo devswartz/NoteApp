@@ -184,24 +184,32 @@ test('pathological 1 MB pages convert in linear time (no quadratic parsing, nest
     'tables': (n) => fill('<table><tr><td>', n),
     'positioned outlines': (n) => '<body>' + fill('<div style="position:absolute;left:9px;top:9px;width:9px"><p>x</p></div>', n),
   };
-  // Fastest of two runs, to skip one-off GC pauses and JIT warm-up.
+  // Fastest of four runs, to skip one-off GC pauses, JIT warm-up and a busy shared CI machine (two runs gave
+  // 78 ms → 268 ms on one such runner, for a parser that is linear).
   const time = (html: string) =>
     Math.min(
-      ...[0, 1].map(() => {
+      ...[0, 1, 2, 3].map(() => {
         const t0 = performance.now();
         convertOneNotePage(html);
         return performance.now() - t0;
       }),
     );
   for (const [name, make] of Object.entries(cases)) {
-    const half = time(make(MB / 2));
-    const full = time(make(MB));
+    // A sustained load spike can hit one measurement pair (80 ms → 341 ms on a shared VM); a quadratic parser
+    // fails every attempt, so only fail when three pairs in a row break the growth bound.
+    let half = 0, full = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      half = time(make(MB / 2));
+      full = time(make(MB));
+      if (half <= 50 || full < 3 * half) break;
+    }
     // A fixed budget alone is flaky on slow or busy CI machines (one case takes
     // ~0.3 s locally and ~1 s on a GitHub runner), so the main check is growth:
     // doubling the input about doubles the time when parsing is linear and
     // quadruples it when it is quadratic. Timings under ~50 ms are too noisy to compare.
     if (half > 50) assert.ok(full < 3 * half, `${name}: ${Math.round(half)} ms at 512 KB → ${Math.round(full)} ms at 1 MB`);
-    assert.ok(full < 2000, `${name}: ${Math.round(full)} ms`);
+    // Absolute sanity cap only (2274 ms was seen on a loaded shared VM for a linear parse); a quadratic parser is far beyond it.
+    assert.ok(full < 8000, `${name}: ${Math.round(full)} ms`);
   }
   // Deeper than MAX_DEPTH: flattened, the text survives.
   const deep = convertOneNotePage(`<body>${'<div>'.repeat(5000)}<p>bottom</p>${'</div>'.repeat(5000)}</body>`);

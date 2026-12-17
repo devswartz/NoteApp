@@ -5,6 +5,7 @@ import { useShortcutListener } from '../hooks/useShortcuts.ts';
 import { useShellCommands } from './shell/commands.tsx';
 import { DialogHost } from './shell/dialogs.tsx';
 import { NewNotebookHost } from './shell/NewNotebookDialog.tsx';
+import { MoveNotebookHost } from './shell/MoveNotebookDialog.tsx';
 import { FeedbackHost } from './shell/FeedbackDialog.tsx';
 import { syncThemePref } from '../store/ui.ts';
 import { MobileTabBar, MobileTopBar, useDrawerSwipe } from './shell/MobileChrome.tsx';
@@ -23,6 +24,7 @@ import { AppRibbon } from './shell/SectionRibbons.tsx';
 import { loadUnifiedTree, useUnified } from '../store/unified.ts';
 import { sidebar } from './shell/sidebarState.ts';
 import { useShared } from './sharing/sharedPages.ts';
+import { moduleOfPath } from '../modules/registry.ts';
 
 /** True while a modal-like overlay is open; plain shortcuts pause then. */
 const overlayOpen = () => {
@@ -57,16 +59,19 @@ export function AppShell() {
   if (!valid) return <Navigate to="/" replace />;
   // Fade between screens (tasks, notes, settings), not between pages of the same kind.
   const routeKey = location.pathname.split('/')[3] ?? '';
+  // A suite module (Files, Docs, …) takes the whole area right of the rail on desktop and tablet: no ribbon and no
+  // Notes/Tasks panel (they come back as they were from the rail). Phones keep their drawer and tab bar.
+  const openModule = isMobile ? null : moduleOfPath(location.pathname);
 
   return (
-    <div className={`app ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'} ${isMobile ? 'is-mobile' : ''}`}>
+    <div className={`app ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'} ${isMobile ? 'is-mobile' : ''} ${openModule ? 'module-open' : ''}`}>
       <OfflineBanner />
       {/* Desktop and tablet: the ribbon across the whole window, above the rail, panels and note (OneNote). Phones use the floating toolbar. */}
-      {!isMobile && <AppRibbon wsId={wsId} pathname={location.pathname} />}
+      {!isMobile && !openModule && <AppRibbon wsId={wsId} pathname={location.pathname} />}
       <div className="app-body">
         {isMobile && sidebarOpen && <div className="drawer-backdrop" onClick={() => ui.setSidebar(false)} />}
         {!isMobile && <Rail wsId={wsId} view={viewOf(location.pathname)} />}
-        <Sidebar />
+        {!openModule && <Sidebar />}
         <main className="main" tabIndex={-1}>
           {isMobile && <MobileTopBar />}
           <div className="route" key={routeKey}>
@@ -82,6 +87,7 @@ export function AppShell() {
       <ShortcutsHelp />
       <DialogHost />
       <NewNotebookHost />
+      <MoveNotebookHost />
       <FeedbackHost />
     </div>
   );

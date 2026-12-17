@@ -63,6 +63,11 @@ const inboxRow = (page: Page, text: string) => inbox(page).locator('.inbox-item'
 // Menus: role="menu" lists, and the Dropdown popovers (the page "⋯" menu: a .popover with menuitems, no menu role).
 const openMenu = (page: Page) => page.locator('[role="menu"]:visible, .popover:visible:has([role="menuitem"])').last();
 const menuItem = (page: Page, label: string) => openMenu(page).getByRole('menuitem', { name: new RegExp(`^\\s*${esc(label)}`) }).first();
+/** An entry of the main navigation by its label: the rail's views and suite modules, or the phone tab bar's tabs. */
+const navEntry = (page: Page, label: string) =>
+  page
+    .locator('.rail .rail-views .rail-btn:visible, .tabbar .tab:visible')
+    .filter({ has: page.locator('span', { hasText: exact(label) }) });
 const resizer = (page: Page, which: string) =>
   page.getByRole('separator', { name: which === 'sidebar' ? 'Resize sidebar' : which === 'pages panel' ? 'Resize pages panel' : which });
 
@@ -171,7 +176,50 @@ const RIBBON_NAMES: Record<string, RegExp> = {
   Image: /^Image$/,
 };
 
+
+// ── Tasks view ──
+const TASK_VIEWS: Record<string, string> = { 'My Tasks': 'my', Today: 'today', Upcoming: 'upcoming', 'All tasks': 'all', Team: 'team' };
+const TASK_GROUPS: Record<string, string> = { None: 'none', 'Due date': 'due', Assignee: 'assignee', Team: 'team', Page: 'note', 'Workspace & page': 'place', Priority: 'priority' };
+const taskGroup = (page: Page, title: string) => page.locator('section.task-group').filter({ has: page.locator('.group-title .group-label', { hasText: exact(title) }) }).first();
+const groupChevron = (page: Page, title: string) => taskGroup(page, title).locator('.group-title .group-chevron');
+
 export const steps: Record<string, StepFn> = {
+  // ── Tasks view ──
+  'tasks.open_grouped': async (w, view, group) => {
+    const v = TASK_VIEWS[view];
+    const g = TASK_GROUPS[group];
+    if (!v || !g) throw new Error(`unknown Tasks view "${view}" or group "${group}"`);
+    await w.page.goto(`/w/${state(w).fx.workspaceId}/tasks/${v}`);
+    await expect(w.page.locator('section.task-group').first()).toBeVisible({ timeout: 15_000 });
+    // Group by is a ribbon menu (it stays open while an option is picked).
+    await ribbon(w.page).getByRole('button', { name: 'Group by' }).click();
+    await w.page.getByRole('menuitem', { name: group, exact: true }).click();
+    await w.page.keyboard.press('Escape');
+    expect(g).toBeTruthy();
+  },
+  'tasks.click_group_heading': async (w, title) => {
+    await taskGroup(w.page, title).locator('.group-title .group-label').click();
+  },
+  'tasks.click_group_chevron': async (w, title) => {
+    await groupChevron(w.page, title).click();
+  },
+  'tasks.group_folded': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'false');
+    await expect(taskGroup(w.page, title).locator('.task-row')).toHaveCount(0);
+  },
+  'tasks.group_open': async (w, title) => {
+    await expect(groupChevron(w.page, title)).toHaveAttribute('aria-expanded', 'true');
+  },
+  'tasks.group_shows': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toBeVisible();
+  },
+  'tasks.group_hides': async (w, title, task) => {
+    await expect(taskGroup(w.page, title).locator('.task-row').filter({ hasText: task })).toHaveCount(0);
+  },
+  'tasks.group_count': async (w, title, n) => {
+    await expect(taskGroup(w.page, title).locator('.group-title .group-count')).toHaveText(String(n));
+  },
+
   // ── App ──
   'app.signed_in_sample': async (w) => {
     const { page, context } = w;
@@ -237,6 +285,16 @@ export const steps: Record<string, StepFn> = {
   'nav.page_is_open': async (w, title) => {
     await expect(w.page.locator('.page-title')).toHaveValue(title, { timeout: 15_000 });
   },
+  'nav.shows_entry': async (w, label) => {
+    await expect(navEntry(w.page, label).first()).toBeVisible({ timeout: 15_000 });
+  },
+  'nav.lacks_entry': async (w, label) => {
+    // Settled first: the navigation is up (its Notes entry), and the app has had /api/health's features (module entries
+    // appear only once they are known), so an entry that would come late can't pass this by not being there yet.
+    await expect(navEntry(w.page, 'Notes').first()).toBeVisible({ timeout: 15_000 });
+    await w.page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await expect(navEntry(w.page, label)).toHaveCount(0);
+  },
 
   // ── Pages ──
   'page.create': async (w) => {
@@ -272,6 +330,63 @@ export const steps: Record<string, StepFn> = {
   },
   'page.picture_boxes': async (w, n) => {
     await expect(w.page.locator('.canvas-box.picture-box')).toHaveCount(Number(n));
+  },
+
+  // ── Workspaces, moving a notebook ──
+  'ws.add': async (w, name) => {
+    const res = await w.page.request.post('/api/workspaces', { headers: { authorization: `Bearer ${state(w).fx.accessToken}` }, data: { name } });
+    if (!res.ok()) throw new Error(`POST /api/workspaces → ${res.status()} ${await res.text()}`);
+    await w.page.reload();
+    await expect(w.page.locator('.nb-picker-btn')).toBeVisible({ timeout: 15_000 });
+    if (currentPageId(w.page)) await pageReady(w.page);
+  },
+  'nb.open_menu': async (w) => {
+    await w.page.locator('.nb-picker').first().click({ button: 'right' });
+    await expect(openMenu(w.page)).toBeVisible();
+  },
+  'move.pick_workspace': async (w, name) => {
+    const dlg = w.page.getByRole('dialog');
+    await dlg.getByRole('listbox', { name: 'Workspaces' }).getByRole('option', { name: exact(name) }).click();
+    await expect(dlg.getByRole('button', { name: 'Move notebook' })).toBeVisible({ timeout: 15_000 });
+  },
+  'move.says': async (w, text) => {
+    await expect(w.page.getByRole('dialog')).toContainText(text);
+  },
+  'move.confirm': async (w) => {
+    await w.page.getByRole('dialog').getByRole('button', { name: 'Move notebook' }).click();
+    await expect(w.page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
+  },
+  'move.notebook_in': async (w, nb, ws) => {
+    const page = w.page;
+    await page.locator('.nb-picker-btn').click();
+    const group = page.locator('.nb-menu .nb-ws-group').filter({ has: page.locator('.nb-ws-name', { hasText: exact(ws) }) });
+    await expect(group).toHaveCount(1, { timeout: 15_000 });
+    if (await group.evaluate((e) => e.classList.contains('is-closed'))) await group.locator('.nb-ws-head').click();
+    await expect(group.locator('.nb-option').getByRole('menuitem', { name: new RegExp(`^\\s*${esc(nb)}`) }).first()).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press('Escape');
+  },
+
+  'nb.drag_over_ws': async (w, nb, ws) => {
+    const page = w.page;
+    await page.locator('.nb-picker-btn').click();
+    const group = (name: string) => page.locator('.nb-menu .nb-ws-group').filter({ has: page.locator('.nb-ws-name', { hasText: exact(name) }) });
+    const row = page.locator('.nb-menu .nb-option').filter({ has: page.getByRole('menuitem', { name: new RegExp(`^\s*${esc(nb)}`) }) }).first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    const from = (await row.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 8, from.y + from.height / 2 + 8, { steps: 4 });
+    const to = (await group(ws).locator('.nb-ws-head').boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  },
+  'ws.drop_target': async (w, ws) => {
+    await expect(w.page.locator('.nb-menu .nb-ws-group.is-drop').filter({ has: w.page.locator('.nb-ws-name', { hasText: exact(ws) }) })).toHaveCount(1);
+  },
+  'ws.not_drop_target': async (w, ws) => {
+    await expect(w.page.locator('.nb-menu .nb-ws-group.is-drop').filter({ has: w.page.locator('.nb-ws-name', { hasText: exact(ws) }) })).toHaveCount(0);
+  },
+  'move.none': async (w) => {
+    await expect(w.page.getByRole('dialog')).toHaveCount(0);
   },
 
   // ── Menus ──
@@ -581,6 +696,25 @@ export const steps: Record<string, StepFn> = {
     await expect.poll(() => resizerWidth(w.page, which)).toBe(w.noted[`width:${which}`] as number);
   },
 
+  // ── Multi-page selection ──
+  'pages.select_add': async (w, title) => {
+    await pageRow(w.page, title).first().click({ modifiers: ['Control'] });
+  },
+  'pages.selected_count': async (w, n) => {
+    await expect(pagesPanel(w.page).locator('.page-row.is-multi')).toHaveCount(Number(n));
+  },
+  'pages.drag_selection': async (w, name) => {
+    const sel = pagesPanel(w.page).locator('.page-row.is-multi').first();
+    const from = (await sel.boundingBox())!;
+    await w.page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await w.page.mouse.down();
+    await w.page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10, { steps: 4 });
+    // The sidebar grows a Favourites drop heading once a drag starts: measure the target only now.
+    const to = (await sectionRow(w.page, name).first().boundingBox())!;
+    await w.page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await w.page.mouse.up();
+  },
+
   // ── Ink ──
   'ink.start': async (w) => {
     await w.page.getByTestId('ink-toolbar').getByRole('button', { name: 'Pen', exact: true }).click();
@@ -603,5 +737,58 @@ export const steps: Record<string, StepFn> = {
   },
   'ink.count': async (w, n) => {
     await expect.poll(async () => (await serverCounts(w)).ink, { timeout: 15_000 }).toBe(Number(n));
+  },
+
+  // ── Tag editor (Settings → Workspaces → Tags) ──
+  'tags.seed': async (w, name, n) => {
+    const { fx } = state(w);
+    const headers = { authorization: `Bearer ${fx.accessToken}` };
+    const tag = await w.page.request.post(`/api/workspaces/${fx.workspaceId}/tags`, { headers, data: { name } });
+    if (!tag.ok()) throw new Error(`POST tags → ${tag.status()} ${await tag.text()}`);
+    const { id } = (await tag.json()) as { id: string };
+    for (let i = 1; i <= Number(n); i++) {
+      const res = await w.page.request.post(`/api/workspaces/${fx.workspaceId}/tasks`, { headers, data: { title: `${name} task ${i}`, tagIds: [id], audience: 'workspace' } });
+      if (!res.ok()) throw new Error(`POST tasks → ${res.status()} ${await res.text()}`);
+    }
+  },
+  'tags.open': async (w) => {
+    const { fx } = state(w);
+    await w.page.goto(`/w/${fx.workspaceId}/settings?scope=workspaces&ws=${fx.workspaceId}&tab=tags`);
+    await expect(w.page.locator('.tag-editor')).toBeVisible({ timeout: 15_000 });
+  },
+  'tags.create': async (w, name) => {
+    await w.page.getByRole('button', { name: 'New tag' }).click();
+    await w.page.getByRole('textbox', { name: 'Tag name' }).fill(name);
+    await w.page.keyboard.press('Enter');
+  },
+  'tags.rename': async (w, from, to) => {
+    await w.page.getByRole('button', { name: `Rename ${from}`, exact: true }).click();
+    const field = w.page.getByRole('textbox', { name: `Rename tag ${from}` });
+    await field.fill(to);
+    await field.press('Enter');
+  },
+  'tags.says': async (w, text) => {
+    await expect(w.page.locator('.tag-editor')).toContainText(text);
+  },
+  'tags.shows': async (w, name) => {
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"]`)).toBeVisible();
+  },
+  'tags.lacks': async (w, name) => {
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"]`)).toHaveCount(0);
+  },
+  'tags.usage': async (w, name, n) => {
+    const text = Number(n) === 0 ? 'No tasks' : Number(n) === 1 ? '1 task' : `${n} tasks`;
+    await expect(w.page.locator(`.tag-row[data-tag="${name}"] .tag-usage`)).toHaveText(text);
+  },
+  'tags.delete': async (w, name) => {
+    await w.page.getByRole('button', { name: `Delete ${name}`, exact: true }).click();
+    await expect(w.page.getByRole('dialog')).toBeVisible();
+  },
+  'tags.confirm_says': async (w, text) => {
+    await expect(w.page.getByRole('dialog')).toContainText(text);
+  },
+  'tags.confirm': async (w) => {
+    await w.page.getByRole('dialog').getByRole('button', { name: 'Delete tag' }).click();
+    await expect(w.page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
   },
 };
