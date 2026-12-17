@@ -37,19 +37,35 @@ export function messageFromSse(text: string, id: number): AppReply['message'] {
 
 let seq = 0;
 
+/** Header that tells a Suite app which assistant is behind the gateway's own OAuth client. */
+export const END_CLIENT_HEADER = 'x-notivelo-end-client';
+
+/** Display name for the header: control characters stripped, trimmed, at most 64 characters; null when empty. */
+export function endClientValue(name: string | null | undefined): string | null {
+  if (typeof name !== 'string') return null;
+  const clean = Array.from(name).filter((ch) => { const c = ch.codePointAt(0)!; return !(c < 32 || (c >= 127 && c <= 159) || c === 8232 || c === 8233); }).join('');
+  const v = Array.from(clean.trim()).slice(0, 64).join('').trim();
+  return v || null;
+}
+
 /** One JSON-RPC request to an app's /mcp. Never throws. */
-export async function callApp(url: string, token: string, method: string, params: unknown, traceId: string, timeoutMs = TIMEOUT_MS): Promise<AppReply> {
+export async function callApp(url: string, token: string, method: string, params: unknown, traceId: string, timeoutMs = TIMEOUT_MS, endClient?: string | null): Promise<AppReply> {
   const id = ++seq;
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'x-trace-id': traceId,
+  };
+  // Headers are built here from scratch, so nothing from the assistant's own request (a spoofed copy of this one
+  // included) reaches the app; only our value is set.
+  const ec = endClientValue(endClient);
+  if (ec) headers[END_CLIENT_HEADER] = ec;
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        'x-trace-id': traceId,
-      },
+      headers,
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
       signal: AbortSignal.timeout(timeoutMs),
       redirect: 'error',
