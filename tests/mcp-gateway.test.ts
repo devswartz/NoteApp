@@ -114,6 +114,14 @@ const APP_TOOLS: Record<string, unknown[]> = {
   sheets: [
     { name: 'read_range', description: 'Read cells', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
     { name: 'write_range', description: 'Write cells', inputSchema: { type: 'object' } },
+    // A file tool (OpenAI Apps SDK file params): the gateway downloads `file` and forwards it as content_base64.
+    {
+      name: 'import_xlsx',
+      description: 'Import an .xlsx',
+      inputSchema: { type: 'object', properties: { file: { type: 'object' }, file_base64: { type: 'string' } } },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: { 'openai/fileParams': ['file'] },
+    },
   ],
   slides: [{ name: 'list_decks', description: 'Decks', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }],
 };
@@ -1058,5 +1066,44 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     for (const k of Object.keys(APP_TOOLS)) if (!(k in saved.tools)) delete APP_TOOLS[k];
     Object.assign(APP_TOOLS, saved.tools);
     W.resetGatewayTools();
+  }
+});
+
+test('file params: _meta["openai/fileParams"] is listed as served; ChatGPT’s download_url is fetched by the gateway and forwarded as content_base64', async () => {
+  const F = await import('../server/mcpGateway/files.ts');
+  const c = await connectUser('Gw Files', { sheets: 'write' });
+  const listed = (await rpc(c.mcp, 'tools/list')).tools!.find((t) => t.name === 'sheets_import_xlsx') as { _meta?: Record<string, unknown> } | undefined;
+  assert.deepEqual(listed?._meta, { 'openai/fileParams': ['file'] }, 'the app’s _meta passes through');
+  const asked: unknown[] = [];
+  F.setFileFetcher(async (url) => {
+    asked.push(url);
+    return String(url).endsWith('/expired') ? { ok: false, reason: 'the file host answered 403 (the link may have expired; ask the user to attach the file again)' } : { ok: true, bytes: Buffer.from('PK\u0003\u0004xlsx'), mimeType: null };
+  });
+  try {
+    appCalls.length = 0;
+    const file = { download_url: 'https://files.oaiusercontent.com/file-1?sig=s', file_id: 'file-1', file_name: 'Budget.xlsx' };
+    const r = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file });
+    assert.equal(r.isError ?? false, false, r.content?.[0].text ?? '');
+    const sent = JSON.parse(r.content![0].text.replace(/^sheets:import_xlsx:/, '')) as { file: Record<string, unknown> };
+    assert.deepEqual(sent.file, { ...file, content_base64: Buffer.from('PK\u0003\u0004xlsx').toString('base64') });
+    assert.deepEqual(asked, [file.download_url]);
+    // A failed download is a tool error and never reaches the app.
+    appCalls.length = 0;
+    const bad = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file: { download_url: 'https://files.oaiusercontent.com/expired', file_id: 'f' } });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content![0].text, /^Couldn't get the attached file \(file\): the file host answered 403/);
+    assert.equal(appCalls.filter((x) => x.method === 'tools/call').length, 0);
+    // Other tools never trigger a fetch, even with a download_url-shaped argument.
+    asked.length = 0;
+    await callTool(c.mcp, 'sheets_write_range', { file: { download_url: 'https://files.oaiusercontent.com/x', file_id: 'x' } });
+    assert.equal(asked.length, 0);
+    // The base64 fallback (other clients) passes through unchanged; /mcp takes bodies over 1 MB with the gateway on.
+    const b64 = Buffer.alloc(1_500_000, 1).toString('base64');
+    const fb = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file_base64: b64 });
+    assert.equal(fb.isError ?? false, false, fb.content?.[0].text.slice(0, 200) ?? '');
+    assert.ok(fb.content![0].text.includes(b64));
+    assert.equal(asked.length, 0);
+  } finally {
+    F.setFileFetcher(undefined);
   }
 });

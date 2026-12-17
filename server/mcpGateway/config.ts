@@ -15,6 +15,10 @@
 //   MCP_GATEWAY_STATIC_TOOLS    on | off (default off): list every app's tools for every caller from the checked-in
 //                               snapshots (server/mcpGateway/snapshot.ts), not only after a grant
 //   MCP_GATEWAY_SNAPSHOT_DIR    where the snapshots are (default server/mcpGateway/schemas; tests)
+//   MCP_GATEWAY_FILE_HOSTS      host suffixes a tool's file download_url may use, comma-separated (default
+//                               oaiusercontent.com,openai.com,chatgpt.com: ChatGPT's file links; server/mcpGateway/files.ts)
+//   MCP_GATEWAY_FILE_MAX_BYTES  most bytes of files the gateway downloads for one tool call (default 5242880 = 5 MB,
+//                               at most 20 MB)
 //   MCP_GATEWAY_ONE_STEP        off (default) | two-screen | single: the AI connector's own consent page (/oauth/consent)
 //                               also offers the Suite apps, one checkbox each, and chains into the core authorization
 //                               before going back to the AI app (docs/design/one-step-suite-consent.md).
@@ -29,6 +33,7 @@
 import { PUBLIC_URL } from '../config.ts';
 import { oidcSettings, isAbsoluteUri } from '../identity/config.ts';
 import { log } from '../log.ts';
+import { DEFAULT_FILE_HOSTS, DEFAULT_FILE_MAX_BYTES } from './files.ts';
 
 export const DEFAULT_GATEWAY_KEY_FILE = '/etc/notivelo/notivelo-mcp-gateway.key';
 export const DEFAULT_GATEWAY_APPS = ['docs', 'sheets', 'slides', 'files'];
@@ -57,7 +62,11 @@ export interface GatewayConfig {
   staticTools: boolean;
   /** The snapshots' directory (null = the default). */
   snapshotDir: string | null;
+  /** File arguments (`openai/fileParams`): allowed download hosts and the bytes per call. */
+  files: { hosts: string[]; maxBytes: number };
 }
+
+const MAX_FILE_BYTES_CAP = 20 * 1024 * 1024;
 
 const isOn = (v: string | undefined) => /^(on|1|true|yes)$/i.test((v ?? '').trim());
 const isHttpUrl = (v: string) => {
@@ -176,7 +185,20 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
     scope,
     staticTools: isOn(env.MCP_GATEWAY_STATIC_TOOLS),
     snapshotDir: (env.MCP_GATEWAY_SNAPSHOT_DIR ?? '').trim() || null,
+    files: fileSettings(env),
   };
+}
+
+function fileSettings(env: NodeJS.ProcessEnv): GatewayConfig['files'] {
+  const hosts = (env.MCP_GATEWAY_FILE_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter((h) => /^[a-z0-9.-]+\.[a-z0-9-]+$/.test(h));
+  const raw = (env.MCP_GATEWAY_FILE_MAX_BYTES ?? '').trim();
+  let maxBytes = DEFAULT_FILE_MAX_BYTES;
+  if (raw) {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n > 0) maxBytes = Math.min(n, MAX_FILE_BYTES_CAP);
+    else warnOnce(`MCP_GATEWAY_FILE_MAX_BYTES: "${raw}" is not a positive whole number (default used)`);
+  }
+  return { hosts: hosts.length ? hosts : DEFAULT_FILE_HOSTS, maxBytes };
 }
 
 /** Tests: forget the logged warnings. */
