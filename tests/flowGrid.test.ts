@@ -1,4 +1,5 @@
 // Snap to grid and card sizes (docs/flow/DESIGN.md §Layout).
+import './helpers/env.ts'; // before any server module: no default data/noteapp.db
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardSize, sizesOf, snapResize, snapTo } from '../src/flow/layout.ts';

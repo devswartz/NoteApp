@@ -29,6 +29,12 @@ async function coreOrg(page: Page) {
   });
 }
 
+// A route handler still in route.fetch() when a test ends throws "route.fetch: Test ended" and fails the run
+// although the test passed (see 82-open-link.spec.ts).
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('off (production): no Files entry, and /files leads back into the workspace', async ({ page, context, request }) => {
   const u = await createUser(request, 'Files Off');
   await signInContext(context, u);

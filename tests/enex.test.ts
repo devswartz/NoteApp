@@ -1,5 +1,6 @@
 // Evernote .enex reading and ENML → editor JSON (server/enex.ts): every mapping, the XXE / entity guard, chunk
 // boundaries anywhere, and linear time on large and pathological files.
+import './helpers/env.ts'; // before any server module: no default data/noteapp.db
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

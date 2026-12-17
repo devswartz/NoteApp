@@ -9,6 +9,7 @@
 //
 // node --test runs each test file in its own process, so each file gets a
 // fresh database. Tests in one file share it: use unique names/emails.
+import './env.ts'; // first: sets DB_FILE, DATA_DIR, … before any server module loads
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,13 +62,14 @@ export async function startTestApp(opts: { prodBcryptCost?: boolean } = {}) {
   // Before the server modules are imported: server/routes/auth.ts makes its dummy hash at import time.
   if (!opts.prodBcryptCost) await useTestBcryptCost();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noteapp-test-'));
-  // Must be set before the server modules are first imported.
+  // Must be set before the server modules are first imported (see ./env.ts).
   process.env.DB_FILE = ':memory:';
-  process.env.JWT_SECRET ??= 'test-secret';
-  process.env.SIGNUP_MODE ??= 'open'; // most tests create users freely; tests/signup.test.ts covers invite mode
   process.env.DATA_DIR = tmp;
 
   const { createServer } = await import('../../server/app.ts');
+  const { DB_DRIVER, DB_FILE } = await import('../../server/config.ts');
+  if (DB_DRIVER !== 'postgres' && DB_FILE !== ':memory:')
+    throw new Error(`The test server would use the database file ${DB_FILE}: a server module was imported before tests/helpers/app.ts (or ./env.ts). Import the helper first.`);
   const { server, collab, events } = createServer({ serveWeb: false });
   // The test client (fetch) shares this process and its event loop with the server. When the loop
   // stalls for longer than the server's idle keep-alive timeout (5 s; a busy CI runner, a big
