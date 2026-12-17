@@ -1,4 +1,9 @@
-# Desktop app (Tauri 2, apps/desktop): macOS universal + Windows installers.
+# Desktop releases: the NATIVE Windows installer (job windows-native), the Microsoft Store package, and the draft release
+# with latest.json for the auto-updater.
+#
+# RETIRED (Devon, 2026-12-16): the old Tauri web-wrapper bundles (apps/desktop: macOS universal dmg + Tauri Windows, job
+# `build`) are no longer built on tags or releases; the native apps replace them. A manual run can still build them with
+# tauri=true. The rest of this header describes them for that case.
 #
 # Runs on version tags (v1.2.3) and by hand (Actions → Desktop → Run workflow).
 # Never on pull requests, so it doesn't slow down or gate the main CI.
@@ -35,7 +40,11 @@ on:
         type: boolean
         default: false
       native_only:
-        description: 'Build only the native Windows installers (skip the Tauri macOS/Windows bundles)'
+        description: 'Build only the native Windows installers (kept for old commands: the Tauri bundles are off unless tauri=true)'
+        type: boolean
+        default: false
+      tauri:
+        description: 'Also build the RETIRED Tauri wrapper bundles (macOS dmg, Tauri Windows). Never on tags or releases.'
         type: boolean
         default: false
       version:
@@ -82,7 +91,8 @@ concurrency:
 jobs:
   build:
     name: ${{ matrix.name }}
-    if: ${{ !inputs.native_only }}
+    # Retired wrapper: only on a manual run with tauri=true (inputs are empty on tag pushes and release dispatches).
+    if: ${{ inputs.tauri && !inputs.native_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -669,11 +679,11 @@ jobs:
 
   # Collects all bundles into one draft release and writes the updater manifest (latest.json) when the bundles are
   # signed. A manual run without "release" only keeps latest.json as a workflow artifact (dry run: nothing uploaded).
-  # A failed native build does not hold back the Tauri release (its latest.json entries are then missing).
+  # Without the (retired) Tauri bundles it waits for the native installer and needs it to have succeeded.
   release:
     name: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.release) && 'Draft release' || 'latest.json (dry run)' }}
     needs: [build, windows-native]
-    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.native_only && needs.windows-native.result == 'success')) }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.windows-native.result == 'success')) }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:

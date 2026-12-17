@@ -488,7 +488,7 @@ On `rewrite/native` the web job checks out `web_ref` (default `main`), because t
 
 TestFlight is **not** a release gate (Devon, 2026-12-12: TestFlight is the dev-testing loop and must stay fast). A `[testflight]` push or a TestFlight dispatch of `apple-native.yml` is build + unit tests + upload only; no BDD and no slow suite runs there, on any platform. The gates are:
 
-- **Full release on `main`** (`scripts/release.sh` → `release.yml`, also with `--store`): the web e2e suite already runs as job `e2e` (the reusable `e2e.yml`, PR #306) and `promote` needs it. BDD is a **separate** job next to it, both after `plan`:
+- **Full release on `main`** (`scripts/release.sh` → `release.yml`, also with `--store`). Since 2026-12-16 (Devon: web fixes must reach prod fast, and prod never waits on an app) only the **web** scenarios gate prod; the native ones run after the promote and gate only their own platform's build. The web e2e suite runs as job `e2e` (the reusable `e2e.yml`, PR #306) and `promote` needs it. Web BDD is a **separate** job next to it, both after `plan`:
   ```yaml
   e2e:                       # exists (e2e.yml)
     needs: plan
@@ -498,7 +498,7 @@ TestFlight is **not** a release gate (Devon, 2026-12-12: TestFlight is the dev-t
     needs: plan
     uses: ./.github/workflows/bdd.yml
     with:
-      platforms: web${{ needs.plan.outputs.windows == 'true' && ',windows' || '' }}${{ needs.plan.outputs.apple == 'true' && ',apple' || '' }}${{ needs.plan.outputs.android == 'true' && ',android' || '' }}
+      platforms: web
       web_ref: ${{ needs.plan.outputs.sha }}
       native_ref: ${{ needs.plan.outputs.native_sha }}
       features_ref: ${{ needs.plan.outputs.native_sha }}
@@ -506,8 +506,8 @@ TestFlight is **not** a release gate (Devon, 2026-12-12: TestFlight is the dev-t
   promote:
     needs: [plan, e2e, bdd]
   ```
-  Web always runs. Each native platform runs when that target is released. `promote`, `tag` and `apps` wait for both, so a failed scenario stops the release before anything goes to prod or a store. Re-running the release after a fix runs the tests again. `release.sh`'s watch already lists `e2e…` and `bdd…` jobs first. This adds about 40 min (Apple is the longest) to a release.
-- **Store releases** (`scripts/release.sh --store` → `release.yml` `store=true`, which starts the store builds after `promote`):
+  A failed web scenario stops the release before anything goes to prod (~2 min, in parallel with e2e). The **native** scenarios run in **Release results** (`release-finish.yml`, dispatched after the promote): `bdd windows` / `bdd apple` only for the targets the plan builds (none on a server-only release), each followed by its own `start … build`, which fails loudly (`::error::` + a `❌` summary line) and starts nothing for that platform when its BDD failed. Android (the Capacitor wrapper) is retired and has no release BDD. On an Apple store release `apple-release.yml` runs the Apple BDD itself (below), so Release results skips `bdd apple`.
+- **Store releases** (`scripts/release.sh --store` → `release.yml` `store=true`; Release results starts the store builds after `promote`):
   - **App Store + Mac App Store**: `apple-release.yml` with `submit=true` runs `checks` (the reusable `apple-checks.yml`: XCUITests incl. the scroll test, Mac/iPad look shots, against the release's native commit) before `build`; `build` (archive, upload) and so `submit` need it. The Apple BDD scenarios join as a `bdd` job (`platforms: apple`, same `if:` as `checks`) and `build` `needs: [source, checks, bdd]`.
   - **Windows Store package** from `rewrite/native`: `windows.yml` `store_package=true`; `windows-store` `needs: windows-uitest` (later `[windows-uitest, bdd]`). `desktop.yml`'s Store MSIX on `main` has no FlaUI gate yet (follow-up in docs/ci/test-policy.md).
   - **Android**: no store job yet; a future one `needs: [ui-tests, bdd]`.
@@ -518,7 +518,7 @@ TestFlight is **not** a release gate (Devon, 2026-12-12: TestFlight is the dev-t
 
 Devon's rule (2026-12-12): **"Tests should only run on demand or on full releases - keep development cycles fast."**
 
-- The BDD suite and the existing **slow** suites (FlaUI `windows-uitest`, the Android emulator UI tests, the Apple look/scroll/UI checks, the web Playwright e2e) run **only** by `workflow_dispatch` (on demand, per platform or all) and as part of **full releases**: `scripts/release.sh` → `release.yml` on main (web/server; `e2e` + `bdd` before `promote`) and the store releases (`release.sh --store` → `apple-release.yml` submit; the Windows Store package). **TestFlight is not a release**: a `[testflight]` push or TestFlight dispatch is build + unit tests + upload only, ungated.
+- The BDD suite and the existing **slow** suites (FlaUI `windows-uitest`, the Android emulator UI tests, the Apple look/scroll/UI checks, the web Playwright e2e) run **only** by `workflow_dispatch` (on demand, per platform or all) and as part of **full releases**: `scripts/release.sh` → `release.yml` on main (web/server; `e2e` + web `bdd` before `promote`; native BDD after it, in `release-finish.yml`, per platform) and the store releases (`release.sh --store` → `apple-release.yml` submit; the Windows Store package). **TestFlight is not a release**: a `[testflight]` push or TestFlight dispatch is build + unit tests + upload only, ungated.
 - Ordinary pushes and pull requests run only the **fast** checks: build, unit tests, typecheck, i18n and licence lint, and the BDD lint (`node scripts/bdd/lint.mjs`, seconds, no app).
 - Release runs run the **full set** for what they ship and **gate** on it.
 - Self-hosted runners never run fork or untrusted PR code (the fork guard stays on every job that can land on `notivelo-win`).
@@ -527,7 +527,7 @@ The per-workflow details (exact `if:` conditions and job names) are in **[docs/c
 
 | Workflow (branch) | Push / PR (fast) | workflow_dispatch (on demand) | Full release |
 |---|---|---|---|
-| `bdd.yml` (both) | — | BDD per platform or all; `ui_suites` optional (off by default) | called by `release.yml` (main; job `bdd` next to `e2e`, `promote` needs both) and by `apple-release.yml` on store releases (`build` needs it); gates. Not called on TestFlight runs. |
+| `bdd.yml` (both) | — | BDD per platform or all; `ui_suites` optional (off by default) | called by `release.yml` (main; web only, job `bdd` next to `e2e`, `promote` needs both), by `release-finish.yml` (windows, apple: each gates only its own build) and by `apple-release.yml` on store releases (`build` needs it); gates. Not called on TestFlight runs. |
 | `e2e.yml` (main) | — (`ci.yml`'s PR `e2e` status passes at once) | by hand | called by `release.yml` (`promote` needs it) and by `ci.yml` on a tag |
 | `ci.yml` (main) | `check` (typecheck, vitest, build), `check (postgres)`, `docker`; **e2e removed from PRs** | `gh workflow run ci.yml` (incl. the e2e suite) or `e2e.yml` | e2e via `e2e.yml` (above) |
 | `windows.yml` (rewrite) | `windows` (build + `Notivelo.Windows.Tests` unit tests, self-hosted with fork guard), `windows-installer`; a `[testflight]` push is the same | `windows-uitest` (FlaUI) with `run_ui_tests` (default on) | `store_package=true`: `windows-store` needs `windows-uitest` (later `bdd`) |

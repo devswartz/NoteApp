@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.103
+### Fixed
+- AI connector (Suite gateway), OpenAI review findings: (1) "tool name appears more than once": the Suite apps share tool titles ("List workspaces", "List comments", "List versions", "List templates", "Add a comment"), which the gateway passed through; every Suite tool's title is now prefixed with its app ("Docs: List workspaces"), and tools/list never repeats a name or a title in any mode. (2) `destructiveHint: true, idempotentHint: false` for Suite tools that overwrite, delete, trash, replace or move content: sheets_trash_workbook, sheets_write_range, sheets_sort_range, sheets_format_range, slides_update_slide, slides_update_objects, slides_set_text, slides_apply_theme, slides_set_animations, slides_set_attribution, slides_find_replace, slides_move_slide, slides_set_section, files_move, files_write_text, files_restore_version (gateway-side overrides in server/mcpGateway/annotations.ts, also in the snapshots). (3) Five little-used Suite tools are left out (files_quota, files_get_activity, files_list_starred, files_star, slides_get_snapshot; refused if called) so the full list stays under OpenAI's 128-tool cap (127 with all four apps). A CI test builds the prod-shaped list in every mode and fails on repeats, missing annotations, more than 128 tools or a destructive-sounding tool without `destructiveHint`. docs/design/mcp-gateway.md §OpenAI review fixes.
+
+## v1.5.102
+### Changed
+- AI connector (Suite gateway): the static Suite tool listing (`MCP_GATEWAY_STATIC_TOOLS=on`) is merged (#388): checked-in snapshots, a call before connecting answers "isn't connected yet; call connect_suite_apps", and `connect_suite_apps` is reworded for it (no "tools appear later"). Off by default; no prod env change.
+
 ## v1.5.101
 ### Added
 - AI connector, one-step Suite consent (behind `MCP_GATEWAY_ONE_STEP`, off by default): Notivelo's consent page also offers Docs, Sheets, Slides and Files as pre-ticked checkboxes, with each app's access and a link to Core's Connected apps. One Allow connects Notivelo and the ticked apps in the same browser trip. `two-screen` works with today's Core (Core shows its screen once; unticking doesn't revoke earlier Core access). `single` needs core-v1.16.4: the request goes by PAR with the user's Core account as `login_hint`, Core shows no screen, and the ticked set replaces the earlier grant. Apps Core doesn't allow are turned off. Unticked apps get no grant and no token. If the Core step fails, the Notivelo connection still completes. The consent answer refuses cross-site requests, and the consent page can't be framed. Spec and Core request: docs/design/one-step-suite-consent.md.

@@ -2,7 +2,7 @@ name: CI
 
 # What runs when (docs/ci/test-policy.md: slow suites only on demand or on release runs):
 #   pull_request       check ∥ check-pg ∥ docker, plus an instant "e2e" status (no Playwright: see below). Nothing is
-#                      published. A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see
+#                      published. check and check-pg run in shards (2 and 4) behind one status each. A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see
 #                      `changes`) skips check, check-pg and docker; skipped jobs count as passed for the required checks.
 #   push to main       check ∥ check-pg ∥ docker -> publish :staging -> verify deploy. No e2e.
 #   workflow_dispatch  everything that can test: check ∥ check-pg ∥ docker ∥ e2e (e2e.yml, four shards). Nothing is
@@ -57,14 +57,22 @@ jobs:
           if [ -n "$code" ]; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
           echo "Code changes:"; echo "${code:-  none: docs only, so check, docker and e2e are skipped}"
 
-  # Require this job ("check") in branch protection for `main`.
+  # The unit/API suite on SQLite in two shards (node --test-shard; unsharded `npm test` took ~6.5 minutes), plus typecheck,
+  # licences, i18n and the build on shard 1. "check" below is the one status.
   # Skipped on tags (main already ran it for the same commit) and on docs-only pull requests.
-  check:
-    name: check
+  check-shards:
+    name: check shard ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # authz: this shard's slice of tests/authz-audit.test.ts (see "Test suite on Postgres" below for why it is split).
+        include:
+          - { shard: '1/2', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-m]' }
+          - { shard: '2/2', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-m]' }
     steps:
       - uses: actions/checkout@v4
 
@@ -81,16 +89,44 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - run: npm run typecheck
+        if: matrix.shard == '1/2'
 
       # Open-source policy (docs/licences.md): fails on a banned or unreviewed licence in shipped packages.
       - run: npm run licences
+        if: matrix.shard == '1/2'
 
       # String catalog rule (docs/i18n.md): no new hard-coded user-facing strings.
       - run: npm run i18n
+        if: matrix.shard == '1/2'
 
-      - run: npm test
+      # The same files as `npm test` (package.json): one shard of the other files, and a slice of authz-audit.
+      - name: npm test (shard ${{ matrix.shard }})
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - run: npm run build
+        if: matrix.shard == '1/2'
+
+  # Require this job ("check") in branch protection for `main`: green only if every shard passed. Skipped exactly when the
+  # shards are (tags, docs-only pull requests); a skipped required check counts as passed.
+  check:
+    name: check
+    needs: [changes, check-shards]
+    if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 5
+    steps:
+      - name: All shards passed
+        run: |
+          if [ "${{ needs.check-shards.result }}" != "success" ]; then
+            echo "::error::check shards: ${{ needs.check-shards.result }}"
+            exit 1
+          fi
 
   # The same unit/API suite on Postgres (DB_DRIVER=postgres: the better-sqlite3-compatible layer in
   # server/platform/db/pg/), plus the Postgres cutover tooling (docs/design/postgres-cutover-runbook.md):
@@ -98,12 +134,25 @@ jobs:
   #   - rehearsal on a seeded database: snapshot → copy → counts + checksums → per-user API equivalence →
   #     reverse copy to a fresh SQLite file → counts + checksums → API equivalence on that file
   # Each test process gets its own throwaway schema, so files still run in parallel. Publish waits for it.
-  check-pg:
-    name: check (postgres)
+  # Four shards (node --test-shard), each with its own Postgres: unsharded the suite took 15-18 minutes and was the longest
+  # job before publish, so it set how soon main's image (and therefore a release's prod promote) was ready. TLS and the
+  # cutover rehearsal run once, on shard 1. "check (postgres)" below is the one status.
+  check-pg-shards:
+    name: check (postgres) shard ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # authz: this shard's slice of tests/authz-audit.test.ts (below). Contiguous ranges of the route's first letter; the last
+        # slice skips what the others run, so every test (incl. the non-route ones and any new route) runs exactly once.
+        include:
+          - { shard: '1/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-c]' }
+          - { shard: '2/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[d-m]' }
+          - { shard: '3/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[n-s]' }
+          - { shard: '4/4', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-s]' }
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:17
@@ -134,14 +183,25 @@ jobs:
           SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
-      - name: Test suite on Postgres
-        run: npm test
+      # The same files as `npm test` (package.json). --test-shard splits by FILE, and tests/authz-audit.test.ts alone takes ~15
+      # minutes on Postgres (278 route cells; PR #392's first run), so it is left out of the file shards and split by test
+      # name instead: ~4 minutes per shard.
+      - name: Test suite on Postgres (shard ${{ matrix.shard }})
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)
+        if: matrix.shard == '1/4'
         # A free port, not a fixed one: other jobs on the same self-hosted host may hold 55433.
         run: bash scripts/pg-cutover/ci/tls-check.sh "$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 
       - name: Cutover rehearsal (copy, verify, API equivalence, reverse)
+        if: matrix.shard == '1/4'
         env:
           T: node scripts/pg-cutover/cutover.mjs
         run: |
@@ -159,6 +219,21 @@ jobs:
           $T verify --sqlite "$C/snapshot.db" --schema rehearsal | tail -2
           $T reverse --schema rehearsal --out "$C/rollback.db"
           $T api --sqlite "$C/rollback.db" --schema rehearsal
+
+  # One status for the Postgres shards (publish needs it). Skipped exactly when the shards are (docs-only PRs, tags).
+  check-pg:
+    name: check (postgres)
+    needs: [changes, check-pg-shards]
+    if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 5
+    steps:
+      - name: All shards passed
+        run: |
+          if [ "${{ needs.check-pg-shards.result }}" != "success" ]; then
+            echo "::error::check (postgres) shards: ${{ needs.check-pg-shards.result }}"
+            exit 1
+          fi
 
   # Builds the production image (no push) so Dockerfile breakage shows up on
   # the PR, not after merge. Layers are cached in the GitHub Actions cache.
