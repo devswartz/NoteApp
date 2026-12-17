@@ -80,10 +80,8 @@ function serviceWorker(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       const all = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
-      const files = precacheFiles(
-        bundle as unknown as Record<string, BuildFile>,
-        suitePackageAssets().map((a) => a.fileName),
-      );
+      const suiteAssets = suitePackageAssets().map((a) => a.fileName);
+      const files = precacheFiles(bundle as unknown as Record<string, BuildFile>, suiteAssets);
       // public/ files aren't in the bundle: list the ones the shell needs offline.
       // (Only existing ones: one missing file would make the whole install fail.)
       const publicFiles = ['/icon.svg', '/theme-init.js', '/icons/favicon.ico', '/icons/favicon-32.png', '/icons/icon-192.png', '/icons/apple-touch-icon.png'].filter((f) =>
