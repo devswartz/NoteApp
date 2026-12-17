@@ -839,6 +839,8 @@ export interface OAuthConsentInfo {
     /** Self-reported home page, if any. */
     uri: string | null;
     idHost: string | null;
+    /** Set by the server from its own allowlist of known AI clients (never the app's own name); null = unverified. */
+    verifiedName: string | null;
   };
   /** Where the browser goes after Allow / Deny. */
   redirectHost: string;

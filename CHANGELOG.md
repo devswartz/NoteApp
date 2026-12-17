@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Changed
+- AI connector consent page: ChatGPT and Claude are shown as verified, under Notivelo's own name for them, when every redirect URI they registered is https on their documented exact host and path (`OAUTH_KNOWN_CLIENTS` overrides the list). Any other client, a lookalike host or a mixed set stays unverified as before. This does not change the identity core's consent screen for the Suite apps.
+
 ## v1.5.104
 ### Changed
 - CI only, no app change: pushes to main and tags run on the self-hosted light runners (`NV_PUSH_CI_SELF_HOSTED=true`), and release.yml's web gates (e2e, BDD web) take their runner type from the repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, otherwise self-hosted).
