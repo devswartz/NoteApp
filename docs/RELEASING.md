@@ -30,9 +30,9 @@ scripts/release.sh <PR number> --store    # STORE release: also App Store (iOS +
 `scripts/release.sh` waits for the PR's required checks (`check`, `docker`, `e2e`; on pull requests these are the fast
 checks only, `e2e` passes at once), merges it (a normal merge: the ruleset applies, never `--admin`), starts the **Release**
 workflow (`.github/workflows/release.yml`) for the merge commit and follows it. The Release run runs the full Playwright e2e
-suite first and only promotes if it passes; the script prints each job's result and says `RELEASE STOPPED` if the tests
+suite and the web BDD scenarios first and only promotes if both pass (native BDD runs after the promote, below); the script prints each job's result and says `RELEASE STOPPED` if the tests
 failed. **Test policy** (what runs on push/PR, on demand and on releases): `docs/ci/test-policy.md`. `scripts/release.sh` with no PR releases `main`'s HEAD. Options: `--store`, `--targets
-auto|all|none|web,windows,apple,android` (override the automatic choice), `--no-watch`.
+auto|all|none|web,windows,apple` (override the automatic choice), `--no-watch`.
 Without the script: merge, then `gh workflow run release.yml -f store=false` (optional `-f sha=<commit> -f targets=...`).
 
 ### Targets: only what changed is built
@@ -42,21 +42,19 @@ Each target is decided on its own (`scripts/release-plan.mjs`; the plan is the f
 | Target | Builds when, since what | Workflow | Ships |
 |---|---|---|---|
 | **web** | always promoted (the plan says whether `src/`, `server/`, `shared/` … changed) | release.yml `promote` | prod image |
-| **windows** | `apps/windows/` or `crates/` of the native source changed since the native commit the last Windows build shipped (tag `native-windows-vX.Y.Z`); or `apps/desktop/`, `desktop.yml` on main | `desktop.yml` | native Windows installer (x64, arm64) + portable, the Tauri macOS/Windows bundles, `latest.json` (auto-update) |
+| **windows** | `apps/windows/` or `crates/` of the native source changed since the native commit the last Windows build shipped (tag `native-windows-vX.Y.Z`); or `desktop.yml` on main | `desktop.yml` | native Windows installer (x64, arm64) + portable, `latest.json` (auto-update). The Tauri macOS/Windows wrapper bundles are retired (only with `-f tauri=true` by hand) |
 | **apple** | `apps/apple/` or `crates/` of the native source since tag `native-apple-vX.Y.Z`; or `apple-release.yml` on main | `apple-release.yml` | native iPhone/iPad + Mac to TestFlight at the release version |
-| **android** | `apps/android-native/` or `crates/` of the native source since tag `native-android-vX.Y.Z`; or the Android app that ships today (Capacitor: the web UI, `apps/mobile/`, `mobile.yml`) on main | `mobile.yml` (Android only) | `Notivelo.apk` |
+| ~~android~~ | **retired** (Devon, 2026-12-16): the Capacitor web wrapper (`mobile.yml`) is no longer released; the native Android app replaces it. The plan always says `android: false` (a `--targets android` only warns) | — | — (the last `Notivelo.apk` is carried over from the previous Latest release) |
 
 - The **native source** is `rewrite/native` (repository variable `NATIVE_REF`) until it is merged into `main`, then the
   release commit itself. The plan pins its commit (`native_sha`) and every native build of the release uses exactly that
   commit; when a build succeeds, **Release results** records it as the tag `native-<target>-vX.Y.Z`, so the next release compares exactly.
-  A target without such a tag yet: Apple builds; Windows and Android fall back to "native commits since the previous
+  A target without such a tag yet: Apple builds; Windows falls back to "native commits since the previous
   release's date".
 - `crates/` changes count for every native target.
-- Web UI changes (`src/`) no longer rebuild Windows: the native Windows app doesn't contain the web UI. The old Tauri bundles
-  (macOS `.dmg`, Tauri Windows) that `desktop.yml` still builds alongside do, so they only pick up web changes when Windows
-  builds for another reason; use `--targets windows` to force it. Android still ships the Capacitor app (web UI inside), so its
-  rule includes the web UI.
-- A **server-only** fix only promotes the image: no Windows, Apple or Android build, and the GitHub release is published at once
+- Web UI changes (`src/`) never rebuild an app: the native apps don't contain the web UI, and the web-wrapper apps (Tauri
+  macOS/Windows bundles, the Capacitor Android app) are retired (Devon, 2026-12-16).
+- A **server-only** fix only promotes the image: no Windows or Apple build and no native BDD, and the GitHub release is published at once
   (not "Latest", so downloads don't change). An **Apple-only** change builds TestFlight only; a **Windows-only** change builds
   Windows only.
 - `--targets` overrides the choice (`all`, `none`, or a list). Web is promoted either way.
@@ -82,48 +80,74 @@ by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`
 
 ### The Release workflow, step by step
 
+**The prod path** is only the web/server gates. Nothing native (no Mac, Windows or Android runner) is on it, so prod never
+waits for one; those run after the promote, in **Release results**.
+
 1. **plan**: reads the version from `package.json` at the commit, refuses if `vX.Y.Z` already exists on another commit
    or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and decides the targets (above).
-2. **e2e** (the release gate): runs the Playwright suite (`e2e.yml`, four shards) on the release commit, in parallel with
-   the wait below. Nothing after it runs unless it passes (`docs/ci/test-policy.md`).
+2. **e2e** and **bdd** (the release gates, in parallel): the Playwright suite (`e2e.yml`, four shards) and the shared BDD
+   scenarios on **web only** (`bdd.yml`, `platforms: web`), both on the release commit, in parallel with the wait below.
+   Nothing after them runs unless both pass (`docs/ci/test-policy.md`).
 3. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
    copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt:
    prod runs exactly the image staging ran.
 4. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes:
-   a **draft** when Windows or Android builds (they upload into it), otherwise published at once, not marked Latest.
-5. **start builds**: dispatches `desktop.yml`, `apple-release.yml` and `mobile.yml` on the tag for the planned targets,
-   pinned to the native commit (and with the store inputs on a store release).
-6. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
-7. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
-   run ids, so this run ends in minutes and the next release isn't held up. That run (`scripts/release-finish.sh`) follows the
-   builds for up to 5 hours; once the installers are in, copies its downloads to
+   a **draft** when Windows builds (it uploads into it), otherwise published at once, not marked Latest.
+5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
+6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan, so
+   this run ends minutes after the promote and the next release isn't held up by native work.
+
+**Release results** (`release-finish.yml`), after the promote:
+
+1. **native BDD, per changed platform** (`bdd windows`, `bdd apple`; each its own `bdd.yml` call, in
+   parallel): only for the targets the plan builds, so a **server-only release runs no native BDD at all**. Not `bdd apple`
+   on an Apple store release: `apple-release.yml` (`submit=true`) runs the Apple BDD itself against the commit it uploads and
+   gates its build on it.
+2. **start builds, per platform** (`start windows build`, `start apple build`): each waits only for
+   its own BDD. Passed: dispatches `desktop.yml` / `apple-release.yml` on the tag, pinned to the native
+   commit (with the store inputs on a store release). **Failed: that platform's build, TestFlight upload and store submission
+   are not started**; the job fails with an `::error::` and a `❌ … BDD failed` line in the run summary, so the Release
+   results run ends red. Other platforms go on; prod is already out.
+3. **follow, publish, record** (`scripts/release-finish.sh`) follows the builds for up to 5 hours; once the installers are in, copies its downloads to
    **https://downloads.notiveloapp.com** and then **publishes the release as Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
    Latest release first, so downloads and the updater always see a full set); records the `native-*`/`store-*` tags; and adds
    a **results table** to the summary: web, Windows installer + portable, desktop auto-update, Microsoft Store, TestFlight iOS
-   and Mac, App Store iOS and Mac, Android, GitHub release + downloads. It fails if a planned target failed.
+   and Mac, App Store iOS and Mac, GitHub release + downloads. It fails if a planned target failed.
 
 The tag is pushed with `GITHUB_TOKEN`, which starts **no** tag-triggered workflow: no second CI run, no
 duplicate app builds. Builds can be started later by hand on the tag:
 `gh workflow run desktop.yml --ref vX.Y.Z -f native_ref=<sha>`, `gh workflow run apple-release.yml --ref vX.Y.Z`
-(store: `-f submit=true -f since=vA.B.C`), `gh workflow run mobile.yml --ref vX.Y.Z`. A build started by hand does not record
+(store: `-f submit=true -f since=vA.B.C`). A build started by hand does not record
 `native-*` tags (create one with `gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/native-apple-vX.Y.Z -f sha=<native sha>`
 if the next plan should compare against it).
 
 ### Expected time per target
 
-From the merge; the targets run in parallel after the ~5 minutes of plan + promote + tag.
+From the merge (`scripts/release.sh` starts the Release run right after it, while main's CI is still building the image).
+
+**Tag-to-prod** is the longer of the two parallel legs, plus the promote and the homelab's pickup:
+
+| Leg | Before (Dec 2026) | Now |
+|---|---|---|
+| main's CI until `:sha-<short>` is published | 12–20 min: `check (postgres)` ran the whole vitest suite in one job (15–18 min), `publish` waited for it | ~6–8 min: `check` in 2 shards, `check (postgres)` in 4 shards (one status each), then `publish` (~1 min) |
+| release gates | e2e ~4–5 min ∥ web BDD ~2 min ∥ **native BDD when a native target changed: Windows ~11, Android ~10–16, Apple 25–40+ min** | e2e ~4–5 min ∥ web BDD ~2 min. Native BDD is no longer a gate for prod |
+| promote + homelab pickup | <1 + ≤1 min | <1 + ≤1 min |
+| **Tag-to-prod** | **~17–22 min server-only; 35–60 min when Apple changed** (v1.5.98–v1.5.101) | **~8–10 min, whatever changed** |
+
+Native targets, after the promote (Release results run):
 
 | Target | Time | Measured on |
 |---|---|---|
-| Web / server (prod) | ~6–8 min (e2e gate ~4–5 in parallel with main CI ~3.5, promote <1, homelab pickup ≤1) | v1.5.17 and later, plus the e2e gate |
-| Windows (installer, portable, Tauri bundles, auto-update) | ~15 min after the start (native installer ~14, draft ~1) | desktop.yml v1.5.32 |
+| Web / server (prod) | ~8–10 min (above) | v1.5.98–v1.5.101 job timings, minus the moved/sharded jobs |
+| Native BDD (before each build) | Windows ~11 min, Apple ~25–40 min (skipped on server-only releases) | Release v1.5.101 |
+| Windows (installer, portable, auto-update) | ~15 min after the start (native installer ~14, draft ~1) | desktop.yml v1.5.32 |
 | Microsoft Store (store releases) | +~15 min for the Store package, then the commit reaches PreProcessing in minutes; certification hours to 3 days | desktop.yml / microsoft-store.yml |
 | Apple TestFlight (iOS + Mac) | ~30–55 min (xcode-27 runner queue, core build, two archives) | apple-native.yml TestFlight runs, 2026-12-08 |
 | App Store (store releases) | + Apple's build processing (10–30 min), then submitted; review usually within 1–2 days, released on approval | store-submit.yml |
-| Android | ~10 min | mobile.yml |
-| Downloads host + website | ~1–3 min after Windows/Android finished (copy to R2, then published as Latest) | — |
+| Downloads host + website | ~1–3 min after Windows finished (copy to R2, then published as Latest) | — |
 
-A web-only release is done in ~6–8 minutes; a release with Windows ~20 minutes; with Apple ~35–60 minutes to TestFlight.
+A web-only release is in prod in ~8–10 minutes, and so is the web part of every other release. Windows installers follow
+~25–30 minutes after the merge (promote, Windows BDD, build); TestFlight ~60–100 minutes (Apple BDD, then the build).
 
 ### Website downloads
 
@@ -148,7 +172,7 @@ git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
 git push origin v1.2.3
 ```
 CI then rebuilds the image for the tag and runs the e2e suite (`docker` ∥ `e2e` -> `publish` -> `verify deploy`) and the tag-triggered workflows run
-(`desktop.yml`: installers + an uncommitted Microsoft Store draft; `mobile.yml`: Android). Apple builds, store submissions,
+(`desktop.yml`: the native installers + an uncommitted Microsoft Store draft; `mobile.yml` no longer builds on release tags). Apple builds, store submissions,
 publishing and the `native-*` records are NOT done on this path: start `apple-release.yml` by hand and publish the draft.
 
 ### Staging

@@ -1,9 +1,19 @@
-# Second half of a release (docs/RELEASING.md), started by release.yml's last job with the plan as JSON (input state). It
-# follows the builds the release started, publishes the GitHub release once its installers are in (its downloads are
-# copied to https://downloads.notiveloapp.com first), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z), and
-# writes the results: one row per target (scripts/release-finish.sh). Its run summary is the release's result.
+# Second half of a release (docs/RELEASING.md), started by release.yml's last job, right after the prod promote, with the
+# plan as JSON (input state). Prod never waits for anything here. For each native target the release changed (none on a
+# server-only release), and only when the state says start=true:
+#   1. its BDD scenarios (bdd.yml, platform alone, against the plan's native commit);
+#   2. if they passed, its build on the tag: desktop.yml (native Windows installer, + Microsoft Store on a store release),
+#      apple-release.yml (TestFlight, + App Store on a store release). (Android: the Capacitor wrapper, mobile.yml, is
+#      retired and never started; scripts/release-plan.mjs always plans it "skip".) If they failed, that platform's build and store
+#      submission are NOT started; its "start" job fails with an error and a summary line, so this run ends red. The
+#      other platforms go on.
+# Then it follows the builds, publishes the GitHub release once its installers are in (its downloads are copied to
+# https://downloads.notiveloapp.com first), records what each target shipped (tags native-<target>-vX.Y.Z /
+# store-<target>-vX.Y.Z), and writes the results: one row per target (scripts/release-finish.sh). Its run summary is the
+# release's result.
 #
-# By hand (e.g. after re-running a failed build): copy the state JSON from the Release run's "hand over" step log, or write it:
+# By hand (e.g. after re-running a failed build): copy the state JSON from the Release run's "hand over" step log and drop
+# "start" (else the BDD and builds run again), or write it:
 #   gh workflow run release-finish.yml -f state='{"tag":"v1.5.36","native_sha":"<sha>","windows":"true","run_desktop":"<id>"}'
 # Add "dry_run":"1" to only read (no publishing, no tags).
 name: Release results
@@ -24,9 +34,182 @@ concurrency:
   group: release-finish-${{ fromJSON(inputs.state).tag }}
   cancel-in-progress: true
 
+# A started build's run id is looked up by workflow and tag (start.sh <workflow> <gh workflow run args...> prints run=<id>).
+env:
+  START_SH: |
+    set -uo pipefail
+    wf="$1"; shift
+    since=$(date -u -d '-20 sec' +%Y-%m-%dT%H:%M:%SZ) # a little early: GitHub's clock vs the runner's
+    gh workflow run "$wf" --ref "$TAG" "$@" || exit 1
+    for _ in $(seq 1 75); do
+      # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group
+      # (apple-release.yml's v1.5.38 run was never found that way).
+      id=$(gh run list --workflow "$wf" --event workflow_dispatch --limit 30 --json databaseId,createdAt,headBranch \
+           -q "[.[] | select(.headBranch == \"$TAG\" and .createdAt >= \"$since\")][0].databaseId // empty")
+      if [ -n "$id" ]; then echo "run=$id" >> "$GITHUB_OUTPUT"; echo "$wf: run $id"; exit 0; fi
+      sleep 4
+    done
+    echo "::warning::started $wf but could not find its run (finish looks it up again)"
+
 jobs:
+  state:
+    name: Plan (${{ fromJSON(inputs.state).tag }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.s.outputs.tag }}
+      sha: ${{ steps.s.outputs.sha }}
+      native_sha: ${{ steps.s.outputs.native_sha }}
+      windows: ${{ steps.s.outputs.windows }}
+      apple: ${{ steps.s.outputs.apple }}
+      store_windows: ${{ steps.s.outputs.store_windows }}
+      store_apple: ${{ steps.s.outputs.store_apple }}
+      since_windows: ${{ steps.s.outputs.since_windows }}
+      since_apple: ${{ steps.s.outputs.since_apple }}
+      start: ${{ steps.s.outputs.start }}
+    steps:
+      - name: Read and check the state
+        id: s
+        env:
+          STATE: ${{ inputs.state }}
+        run: |
+          set -euo pipefail
+          get() { jq -r --arg k "$1" '.[$k] // ""' <<<"$STATE"; }
+          tag=$(get tag); sha=$(get sha); native=$(get native_sha)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.tag '$tag' is not vX.Y.Z"; exit 1; }
+          [ -z "$sha" ] || [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.sha is not a commit"; exit 1; }
+          [ -z "$native" ] || [[ "$native" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.native_sha is not a commit"; exit 1; }
+          for k in since_windows since_apple; do
+            v=$(get "$k"); [ -z "$v" ] || [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.$k '$v' is not X.Y.Z"; exit 1; }
+          done
+          tf() { [ "$(get "$1")" = true ] && echo true || echo false; }
+          start=false
+          # Only what release.yml wrote starts anything, and never for a target whose run id is already given.
+          if [ "$(get start)" = true ]; then start=true; fi
+          {
+            echo "tag=$tag"; echo "sha=$sha"; echo "native_sha=$native"
+            echo "windows=$( [ "$(tf windows)" = true ] && [ -z "$(get run_desktop)" ] && echo true || echo false)"
+            echo "apple=$( [ "$(tf apple)" = true ] && [ -z "$(get run_apple)" ] && echo true || echo false)"
+            echo "store_windows=$(tf store_windows)"; echo "store_apple=$(tf store_apple)"
+            echo "since_windows=$(get since_windows)"; echo "since_apple=$(get since_apple)"
+            echo "start=$start"
+          } >> "$GITHUB_OUTPUT"
+
+  # Each changed native platform's BDD scenarios, on its own (a slow Mac doesn't hold up Windows). The scenarios
+  # come from the native commit (features/ lives on rewrite/native until 2.0), else from the release commit.
+  bdd-windows:
+    name: bdd windows
+    needs: state
+    if: needs.state.outputs.start == 'true' && needs.state.outputs.windows == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+    with:
+      platforms: windows
+      ui_suites: false
+      web_ref: ${{ needs.state.outputs.sha || needs.state.outputs.tag }}
+      native_ref: ${{ needs.state.outputs.native_sha || needs.state.outputs.sha || needs.state.outputs.tag }}
+      features_ref: ${{ needs.state.outputs.native_sha || needs.state.outputs.sha || needs.state.outputs.tag }}
+      summary_artifact: bdd-summary-windows
+
+  # Not on an Apple STORE release: apple-release.yml (submit=true) runs the Apple BDD itself, against the exact commit it
+  # uploads, and its `build` (so TestFlight and App Review) needs it. Running it here too would only add ~30 minutes.
+  bdd-apple:
+    name: bdd apple
+    needs: state
+    if: needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true' && needs.state.outputs.store_apple != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+    with:
+      platforms: apple
+      ui_suites: false
+      web_ref: ${{ needs.state.outputs.sha || needs.state.outputs.tag }}
+      native_ref: ${{ needs.state.outputs.native_sha || needs.state.outputs.sha || needs.state.outputs.tag }}
+      features_ref: ${{ needs.state.outputs.native_sha || needs.state.outputs.sha || needs.state.outputs.tag }}
+      summary_artifact: bdd-summary-apple
+
+  # Start a platform's build on the tag (github.ref = refs/tags/vX.Y.Z, as with a tag push), pinned to the native commit,
+  # only if its BDD passed. Failed BDD: no build, no TestFlight, no store submission for that platform; this job fails.
+  start-windows:
+    name: start windows build
+    needs: [state, bdd-windows]
+    if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.windows == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.go.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.state.outputs.tag }}
+    steps:
+      - name: Windows BDD passed?
+        env:
+          RESULT: ${{ needs.bdd-windows.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::Windows BDD $RESULT: the Windows build (desktop.yml) and any Microsoft Store submission of $TAG were NOT started. Prod is not affected."
+            echo "### ❌ Windows BDD $RESULT: Windows build and Microsoft Store submission of $TAG not started" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Start desktop.yml
+        id: go
+        run: |
+          args=(-f native_ref="${{ needs.state.outputs.native_sha }}")
+          if [ "${{ needs.state.outputs.store_windows }}" = true ]; then
+            args+=(-f store=true -f store_commit=true -f store_since="${{ needs.state.outputs.since_windows }}")
+          fi
+          bash -c "$START_SH" start desktop.yml "${args[@]}"
+
+  start-apple:
+    name: start apple build
+    needs: [state, bdd-apple]
+    if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    outputs:
+      run: ${{ steps.go.outputs.run }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.state.outputs.tag }}
+    steps:
+      - name: Apple BDD passed?
+        env:
+          RESULT: ${{ needs.bdd-apple.result }}
+          STORE_APPLE: ${{ needs.state.outputs.store_apple }}
+        run: |
+          if [ "$RESULT" = skipped ] && [ "$STORE_APPLE" = true ]; then
+            echo "Store release: apple-release.yml runs the Apple BDD and gates its build, TestFlight and App Store submission on it."
+            exit 0
+          fi
+          if [ "$RESULT" != success ]; then
+            echo "::error::Apple BDD $RESULT: the Apple build (apple-release.yml), TestFlight and any App Store submission of $TAG were NOT started. Prod is not affected."
+            echo "### ❌ Apple BDD $RESULT: Apple build, TestFlight and App Store submission of $TAG not started" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Start apple-release.yml
+        id: go
+        run: |
+          args=(-f native_ref="${{ needs.state.outputs.native_sha }}")
+          if [ "${{ needs.state.outputs.store_apple }}" = true ]; then
+            args+=(-f submit=true -f since="${{ needs.state.outputs.since_apple }}")
+          fi
+          bash -c "$START_SH" start apple-release.yml "${args[@]}"
+
   finish:
     name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
+    needs: [state, start-windows, start-apple]
+    if: ${{ !cancelled() && needs.state.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 320
     steps:
@@ -38,6 +221,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           STATE: ${{ inputs.state }}
+          # Run ids of the builds started above (else the ones given in the state).
+          STARTED_DESKTOP: ${{ needs.start-windows.outputs.run }}
+          STARTED_APPLE: ${{ needs.start-apple.outputs.run }}
           # The downloads host (docs/DOWNLOADS.md): an R2 token for the bucket notivelo-downloads. Without them the release
           # is not published as Latest (its latest.json names files there).
           DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
@@ -47,7 +233,8 @@ jobs:
           get() { jq -r --arg k "$1" '.[$k] // ""' <<<"$STATE"; }
           export TAG=$(get tag) NATIVE_SHA=$(get native_sha) PLAN_WINDOWS=$(get windows) PLAN_APPLE=$(get apple) \
                  PLAN_ANDROID=$(get android) STORE=$(get store) STORE_WINDOWS=$(get store_windows) STORE_APPLE=$(get store_apple) \
-                 RUN_DESKTOP=$(get run_desktop) RUN_APPLE=$(get run_apple) RUN_MOBILE=$(get run_mobile) \
+                 RUN_DESKTOP=${STARTED_DESKTOP:-$(get run_desktop)} RUN_APPLE=${STARTED_APPLE:-$(get run_apple)} \
+                 RUN_MOBILE=$(get run_mobile) \
                  RUN_RELEASE=$(get run_release) PREV_LATEST=$(get prev_latest) DRY_RUN=$(get dry_run)
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.tag '$TAG' is not vX.Y.Z"; exit 1; }
           [ -z "$NATIVE_SHA" ] || [[ "$NATIVE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.native_sha is not a commit"; exit 1; }

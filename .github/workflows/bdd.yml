@@ -63,6 +63,10 @@ on:
       features_ref:
         type: string
         default: ''
+      summary_artifact:
+        type: string
+        default: bdd-summary # a caller that calls bdd.yml more than once per run gives each call its own name
+        description: 'Name of the summary artifact'
 
 permissions:
   contents: read
@@ -646,7 +650,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bdd-summary
+          name: ${{ inputs.summary_artifact || 'bdd-summary' }}
           path: bdd-out/summary.md
           if-no-files-found: ignore
           retention-days: 14
