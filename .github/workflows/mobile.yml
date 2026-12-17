@@ -82,7 +82,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+          # No `cache: gradle`: ~/.gradle persists on the self-hosted runner, and saving it to the Actions cache hung the
+          # post step for 30 minutes (run 49947512617) and fills the 10 GB cache.
 
       - name: Suite packages (docs/combined-app/suite-packages.md)
         shell: bash
