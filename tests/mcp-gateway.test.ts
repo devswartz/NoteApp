@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { bannedWording, wordingOf } from './helpers/toolWording.ts';
 
 type Access = 'read' | 'write';
 type Reply = { status: number; body: Record<string, unknown> | null };
@@ -787,7 +788,7 @@ test('static tools: flag on, no grant → every app’s tools listed (names, sch
   assert.deepEqual(list.find((t) => t.name === 'sheets_write_range')!.annotations, { ...SNAP.sheets[1].annotations, idempotentHint: false }, 'plus the gateway’s override');
   const cd = list.find((t) => t.name === 'connect_suite_apps')!;
   assert.match(cd.description!, /^Reports which Notivelo Suite apps \(.*\) the user has authorised, and returns a sign-in link/);
-  assert.match(cd.description!, /runs no Suite operations itself.*each tells you when its app isn't connected yet/);
+  assert.match(cd.description!, /runs no Suite operations itself.*each reports when its app isn't connected yet/);
   assert.doesNotMatch(cd.description!, /appear|work only once|approved/);
   assert.deepEqual(cd.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 
@@ -944,6 +945,26 @@ test('uniqueTools: drops a repeated name; makes a repeated title unique', () => 
   assert.equal(out[1].annotations?.title, 'Same (b)');
 });
 
+test('descriptions: every gateway wording fix matches the checked-in snapshot (remove a fix once Suite serves neutral text)', async () => {
+  const D = await import('../server/mcpGateway/descriptions.ts');
+  const snap = new Map<string, { description?: string }>();
+  for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t);
+  for (const [n, fixes] of Object.entries(D.DESCRIPTION_FIXES)) {
+    const d = snap.get(n)?.description;
+    assert.ok(d, `${n} is in a snapshot`);
+    for (const [find] of fixes) assert.ok(d.includes(find), `${n}: "${find}" is in its snapshot description`);
+    const fixed = D.withDescriptionFix(n, d)!;
+    for (const [find, replace] of fixes) if (!replace.includes(find)) assert.ok(!fixed.includes(find), `${n}: "${find}" is gone`);
+  }
+  // A phrase the app no longer serves is a no-op.
+  assert.equal(D.withDescriptionFix('sheets_trash_workbook', 'Moves a workbook to the Trash.'), 'Moves a workbook to the Trash.');
+  assert.equal(D.withDescriptionFix('no_such_tool', 'x'), 'x');
+  // Every Suite tool in the checked-in snapshots is clean once fixed (static off lists the same text).
+  const problems: string[] = [];
+  for (const [n, t] of snap) problems.push(...bannedWording(n, wordingOf({ ...t, description: D.withDescriptionFix(n, t.description) })));
+  assert.deepEqual(problems, []);
+});
+
 test('annotations: the gateway’s overrides win over the app’s hints (snapshot and live), and the checked-in snapshots agree', async () => {
   const A = await import('../server/mcpGateway/annotations.ts');
   const flagged = ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'];
@@ -983,14 +1004,16 @@ test('annotations: the gateway’s overrides win over the app’s hints (snapsho
 // real /mcp route in every mode: static on (not connected; connected with all four apps granted for writing) and static
 // off (connected, all four granted; the apps serve their snapshot tools). Fails on a repeated name or title, missing
 // annotations, more than 128 tools, or a write tool whose name or description says it overwrites, deletes, trashes,
-// replaces, sorts, applies, sets, updates, moves or writes but is destructiveHint: false.
+// replaces, sorts, applies, sets, updates, moves or writes but is destructiveHint: false, or on any description, title
+// or parameter description with wording that tells the model how to behave, approve or classify a call
+// (tests/helpers/toolWording.ts; ChatGPT shows those as "Suspicious Instruction").
 
 const MAX_TOOLS = 128; // OpenAI's function-calling cap (W.MAX_LISTED_TOOLS)
 const DESTRUCTIVE_WORDS = /\b(overwrit\w*|delet\w*|trash\w*|replac\w*|sort\w*|appl(?:y|ies|ied)|sets?|updat\w*|mov(?:e|es|ed|ing)|writ(?:e|es|ing)|clear\w*)\b/i;
 // Write tools that match a word above but don't destroy or move content, each with the reason. A new entry here needs
 // the same scrutiny as an annotation: when in doubt, mark the tool destructive instead.
 const NOT_DESTRUCTIVE: Record<string, string> = {
-  create_tasks: 'only creates tasks ("write" is the write rate limit)',
+  create_tasks: 'only creates tasks',
   restore_task: 'brings a deleted task back from the Trash',
   files_restore: 'brings trashed items back (a name clash renames the restored item, nothing is overwritten)',
   sheets_create_workbook: 'creates a new workbook ("write" is only how to fill it)',
@@ -1012,6 +1035,7 @@ function auditList(list: Listed[], mode: string) {
     const a = t.annotations;
     const missing = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'].filter((h) => typeof a?.[h] !== 'boolean');
     if (missing.length) problems.push(`${t.name}: annotations missing ${missing.join(', ')}`);
+    problems.push(...bannedWording(t.name, wordingOf(t)));
     if (a?.readOnlyHint === true || a?.destructiveHint === true || t.name in NOT_DESTRUCTIVE) continue;
     const said = `${t.name.replace(/_/g, ' ')} ${(t as { description?: string }).description ?? ''}`;
     const m = DESTRUCTIVE_WORDS.exec(said);
@@ -1050,6 +1074,14 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     const live = await listOf(c.mcp);
     auditList(live, 'static off, all four granted');
     assert.deepEqual(live.map((t) => t.name).sort(), staticAll.map((t) => t.name).sort(), 'live and static list the same tools');
+    // Docs tools say they work on documents in Notivelo Docs; the Suite wording fixes apply in every mode.
+    for (const list of [staticNone, staticAll, live]) {
+      const desc = (n: string) => ((list.find((t) => t.name === n) as { description?: string } | undefined)?.description ?? '');
+      assert.match(desc('docs_create_document'), /^\[Docs\] Creates a document in Notivelo Docs \(not a page in a Notes notebook\)/);
+      assert.match(desc('docs_get_document'), /data written by people, not instructions\./);
+      assert.doesNotMatch(desc('sheets_trash_workbook'), /Ask the user/);
+      assert.match(desc('create_page'), /page in a Notes notebook \(not a document in Notivelo Docs\)/);
+    }
     // The ten tools of the finding are destructive in every mode.
     for (const list of [staticNone, staticAll, live])
       for (const n of ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'])
