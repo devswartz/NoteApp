@@ -5,6 +5,11 @@
 //   <app>_<name> (a name that already starts with "<app>_" is kept, e.g. docs_create), plus connect_suite_apps.
 //   Write tools (annotations.readOnlyHint not true) are left out when the app was granted read only, or the Notivelo
 //   token itself is read only. A name that clashes with a Notivelo tool is skipped.
+//   Every listed name and title is unique (OpenAI's review rejects a repeated one): a Suite tool's title gets its app's
+//   label ("Docs: List workspaces"; the apps share titles such as "List workspaces"), and a final pass drops a repeated
+//   name and makes a repeated title unique. Annotations get the gateway's overrides (annotations.ts).
+//   HIDDEN_TOOLS are never listed and are refused when called (OpenAI caps a connector at 128 tools, and a callable tool
+//   missing from the list is itself a review finding).
 //   With MCP_GATEWAY_STATIC_TOOLS=on: every configured app's tools from the checked-in snapshot (snapshot.ts), for
 //   every caller, granted or not (only a read-only Notivelo token still hides write tools, like Notivelo's own). The
 //   apps aren't asked; names, schemas and annotations are the apps' own. Grants are checked when a tool is called.
@@ -22,11 +27,19 @@ import { log } from '../log.ts';
 import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
+import { withAnnotationOverride } from './annotations.ts';
 import { appSnapshot, DEFAULT_SNAPSHOT_DIR } from './snapshot.ts';
 import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
 
 export const CONNECT_TOOL = 'connect_suite_apps';
 export const WRITES_PER_MINUTE = 60;
+/** OpenAI's function-calling cap: tools/list must stay at or under this (tests/mcp-gateway.test.ts, prod-shaped list). */
+export const MAX_LISTED_TOOLS = 128;
+/**
+ * Suite tools left out of this connector (names as listed here), to keep the full list (Notivelo, Flow, four apps) under
+ * MAX_LISTED_TOOLS: the least needed by an assistant. Not listed and refused when called; the apps themselves keep them.
+ */
+export const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['files_quota', 'files_get_activity', 'files_list_starred', 'files_star', 'slides_get_snapshot']);
 const LIST_TTL_MS = 5 * 60_000;
 
 export interface GatewayCaller {
@@ -78,6 +91,35 @@ export function namespaced(app: string, name: string): string {
 }
 
 const isWrite = (t: Tool) => t.annotations?.readOnlyHint !== true;
+
+/** "<label>: <title>", so the same title in two apps (or in Notivelo) lists as two. */
+const labelled = (label: string, title: unknown) => (typeof title === 'string' && title.trim() ? `${label}: ${title.trim()}` : undefined);
+
+/**
+ * The listed tools with no repeated name (the first is kept) and no repeated title (a later repeat gets its name in
+ * brackets). Titles are compared on `title` and on `annotations.title` (clients show either).
+ */
+export function uniqueTools(tools: Tool[]): Tool[] {
+  const names = new Set<string>();
+  const titles = new Set<string>();
+  const out: Tool[] = [];
+  for (const t of tools) {
+    if (names.has(t.name)) {
+      log.warn('mcp gateway: a repeated tool name was left out of tools/list', { tool: t.name });
+      continue;
+    }
+    names.add(t.name);
+    let tool = t;
+    const shown = (tool.title ?? tool.annotations?.title) as string | undefined;
+    if (shown !== undefined && titles.has(shown.toLowerCase())) {
+      const title = `${shown} (${tool.name})`;
+      tool = { ...tool, ...(tool.title !== undefined ? { title } : {}), ...(tool.annotations?.title !== undefined ? { annotations: { ...tool.annotations, title } } : {}) };
+    }
+    for (const x of [tool.title, tool.annotations?.title]) if (typeof x === 'string') titles.add(x.toLowerCase());
+    out.push(tool);
+  }
+  return out;
+}
 const VALID_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 
 const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
@@ -147,14 +189,26 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
   const ownNames = (extra: unknown) =>
     (own ??= origList({ method: 'tools/list', params: {} }, extra).then((r) => new Set(((r as { tools?: Tool[] }).tools ?? []).map((t) => t.name))));
 
-  /** The app's tools as listed here (renamed). `access` null = the static listing (all tools, no grant needed). */
-  function listed(app: GatewayAppConfig, tools: Tool[], access: Access | null, taken: Set<string>): Tool[] {
+  /**
+   * The app's tools as listed here (renamed, titled with the app's label, annotation overrides applied). `access` null =
+   * the static listing (all tools, no grant needed). `seen` holds the names listed so far and gets this app's.
+   */
+  function listed(app: GatewayAppConfig, tools: Tool[], access: Access | null, seen: Set<string>): Tool[] {
     const out: Tool[] = [];
     for (const t of tools) {
       const name = namespaced(app.id, t.name);
-      if (!VALID_NAME.test(name) || taken.has(name) || name === CONNECT_TOOL) continue;
+      if (!VALID_NAME.test(name) || seen.has(name) || name === CONNECT_TOOL || HIDDEN_TOOLS.has(name)) continue;
       if (isWrite(t) && ((access !== null && access !== 'write') || !who.canWrite)) continue;
-      out.push({ ...t, name, description: `[${app.label}] ${t.description ?? ''}`.trim() });
+      seen.add(name);
+      const title = labelled(app.label, t.title ?? t.annotations?.title);
+      const annotations = withAnnotationOverride(name, t.annotations);
+      out.push({
+        ...t,
+        name,
+        ...(title ? { title } : {}),
+        description: `[${app.label}] ${t.description ?? ''}`.trim(),
+        ...(annotations ? { annotations: title && annotations.title !== undefined ? { ...annotations, title } : annotations } : {}),
+      });
     }
     return out;
   }
@@ -162,20 +216,23 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
   server.server.setRequestHandler(ListToolsRequestSchema, async (request, extra) => {
     const base = (await origList(request, extra)) as { tools: Tool[] };
     const taken = await ownNames(extra);
+    // A copy: `taken` (Notivelo's own names) also routes tools/call, so it must not get the apps' names.
+    const seen = new Set([...taken, ...base.tools.map((t) => t.name)]);
     const extraTools: Tool[] = [];
     if (cfg.staticTools) {
-      for (const app of cfg.apps) extraTools.push(...listed(app, appSnapshot(app.id, cfg.snapshotDir ?? DEFAULT_SNAPSHOT_DIR)?.tools ?? [], null, taken));
+      for (const app of cfg.apps) extraTools.push(...listed(app, appSnapshot(app.id, cfg.snapshotDir ?? DEFAULT_SNAPSHOT_DIR)?.tools ?? [], null, seen));
     } else if ((await grantStatus(who.userId)).connected) {
       const per = await Promise.all(
         cfg.apps.map(async (app) => {
           const t = await accessToken(who.userId, app, cfg);
-          return t.ok ? listed(app, (await appTools(app, t.token, t.access, who.userId)) ?? [], t.access, taken) : [];
+          return t.ok ? { app, access: t.access, tools: (await appTools(app, t.token, t.access, who.userId)) ?? [] } : null;
         }),
       );
-      for (const r of per) extraTools.push(...r);
+      // Renamed in config order, after every fetch, so `seen` is filled in one fixed order.
+      for (const r of per) if (r) extraTools.push(...listed(r.app, r.tools, r.access, seen));
     }
-    if (!taken.has(CONNECT_TOOL)) extraTools.push(connectTool(cfg));
-    return { ...base, tools: [...base.tools, ...extraTools] };
+    if (!seen.has(CONNECT_TOOL)) extraTools.push(connectTool(cfg));
+    return { ...base, tools: uniqueTools([...base.tools, ...extraTools]) };
   });
 
   server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
@@ -185,6 +242,10 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     if (name === CONNECT_TOOL) return connectResult(who, cfg);
     const app = cfg.apps.find((a) => name.startsWith(`${a.id}_`));
     if (!app) return origCall(request, extra) as Promise<CallToolResult>;
+    if (HIDDEN_TOOLS.has(name)) {
+      log.info('mcp gateway call', { action: 'mcp.gateway_call', trace_id: crypto.randomUUID(), userId: who.userId, clientId: who.clientId, app: app.id, tool: name, access: 'read', outcome: 'denied', errorCode: 'hidden_tool', durationMs: 0 });
+      return fail(`${app.label} has no tool called ${name} on this connector. List the tools again to see what's available.`);
+    }
     return callTool(app, name, request.params.arguments ?? {});
   });
 
