@@ -20,7 +20,9 @@ on:
         description: Default server of an internal build (only used with allow_server_switch)
         default: https://staging.notiveloapp.com
   push:
-    tags: ['v*.*.*', 'mobile-v*']
+    # Release tags (v*.*.*) no longer build it: the Capacitor wrapper is retired (Devon, 2026-12-16; the native Android app
+    # replaces it). A mobile-v* tag or a manual run still builds it.
+    tags: ['mobile-v*']
   pull_request:
     paths:
       - 'apps/mobile/**'

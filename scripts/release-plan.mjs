@@ -8,11 +8,12 @@
 // Targets and what counts as a change:
 //   web      src/, server/, shared/ ... on main since the previous release tag. Informational: the image is always promoted.
 //   windows  apps/windows/ + crates/ of the NATIVE source since the native commit the last Windows build shipped (tag
-//            native-windows-vX.Y.Z), plus apps/desktop/ and desktop.yml on main      -> desktop.yml (native Windows + Tauri)
+//            native-windows-vX.Y.Z), plus desktop.yml on main               -> desktop.yml (native Windows installer only;
+//            the old Tauri wrapper bundles are retired and no longer built by a release)
 //   apple    apps/apple/ + crates/ of the native source since tag native-apple-vX.Y.Z, plus apple-release.yml on main
 //                                                                                      -> apple-release.yml (TestFlight)
-//   android  apps/android-native/ + crates/ of the native source since tag native-android-vX.Y.Z, plus the Android app
-//            that ships today (Capacitor: apps/mobile/, the web UI) and mobile.yml on main -> mobile.yml (Android only)
+//   android  RETIRED (Devon, 2026-12-16): the Capacitor web-wrapper APK (mobile.yml) is no longer released; the native
+//            Android app replaces it in the store. Always "skip", also with --targets all or android (a warning).
 // The native source is <head> once it has apps/apple/project.yml (rewrite/native merged into main), else origin/<native-ref>.
 // Its commit is printed as native_sha and pinned for every build of this release, so the next release compares exactly.
 // No native-<target> tag yet: Apple builds (first native release); Windows and Android fall back to "native commits since
@@ -53,9 +54,9 @@ const SERVER = [/^server\//, /^Dockerfile$/, /^drizzle\//, /^migrations\//];
 // Paths on main (the release commit) that a target's build depends on.
 const MAIN_RULES = {
   web: [...WEB_UI, ...SERVER],
-  windows: [/^apps\/desktop\//, /^\.github\/workflows\/desktop\.yml$/],
+  windows: [/^\.github\/workflows\/desktop\.yml$/],
   apple: [/^\.github\/workflows\/apple-release\.yml$/],
-  android: [...WEB_UI, /^apps\/mobile\//, /^\.github\/workflows\/mobile\.yml$/],
+  android: [], // retired (see the header)
 };
 // Paths in the native source.
 const NATIVE_PATHS = { windows: ['apps/windows', 'crates'], apple: ['apps/apple', 'crates'], android: ['apps/android-native', 'crates'] };
@@ -110,7 +111,7 @@ for (const t of TARGETS) {
     continue;
   }
   const hits = mainFiles.filter((f) => MAIN_RULES[t].some((r) => r.test(f)));
-  if ((t === 'web' || t === 'android') && mainFiles.some((f) => ['package.json', 'package-lock.json'].includes(f))) {
+  if (t === 'web' && mainFiles.some((f) => ['package.json', 'package-lock.json'].includes(f))) {
     for (const f of ['package.json', 'package-lock.json']) if (mainFiles.includes(f) && packageChanged(f)) hits.push(f);
   }
   mainHits[t] = hits;
@@ -184,6 +185,9 @@ if (targetsArg === 'auto') {
   }
 }
 plan.web.build = true; // the image is always promoted
+// The Capacitor Android wrapper is retired: never built by a release, whatever --targets says.
+if (/(^|,)\s*android\s*(,|$)/.test(targetsArg)) console.error('::warning::android (the Capacitor wrapper, mobile.yml) is retired and no longer released; skipped');
+plan.android = { build: false, why: ['retired: the Capacitor web wrapper is no longer released (native Android replaces it)'], store: false, since: '' };
 
 // ---- store release ----
 if (store) {
