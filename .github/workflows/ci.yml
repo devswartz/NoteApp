@@ -10,8 +10,11 @@ name: CI
 #   push of a tag      docker ∥ e2e -> publish :prod -> verify deploy. No check (main already ran it for that commit).
 #                      Only a tag pushed BY HAND gets here (the fallback release): release.yml (the normal way to release)
 #                      runs e2e itself and promotes main's image, and the tag it pushes with GITHUB_TOKEN starts no workflow.
-# Runners: all self-hosted (docs/ci/self-hosted-main.md). Pull requests from forks run nothing (every job is guarded:
-# a fork's code never reaches a self-hosted runner); skipped jobs count as passed for the required checks.
+# Runners (docs/ci/self-hosted-main.md): pull requests and manual runs on the self-hosted Linux runners; pushes to main and
+# tags (the path to staging and prod) stay on GitHub-hosted ubuntu-latest until the homelab has enough Linux runners for
+# main's CI to be as fast there (decision 2026-12-17, docs/ci/private-flip-go-no-go.md). Pull requests from forks run
+# nothing (every job is guarded: a fork's code never reaches a self-hosted runner); skipped jobs count as passed for the
+# required checks.
 on:
   pull_request:
   push:
@@ -36,7 +39,7 @@ jobs:
   changes:
     name: changes
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -64,7 +67,7 @@ jobs:
     name: check shard ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -118,7 +121,7 @@ jobs:
     name: check
     needs: [changes, check-shards]
     if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 5
     steps:
       - name: All shards passed
@@ -141,7 +144,7 @@ jobs:
     name: check (postgres) shard ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -225,7 +228,7 @@ jobs:
     name: check (postgres)
     needs: [changes, check-pg-shards]
     if: always() && needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 5
     steps:
       - name: All shards passed
@@ -242,7 +245,7 @@ jobs:
     name: docker
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -305,6 +308,8 @@ jobs:
     uses: ./.github/workflows/e2e.yml
     secrets:
       SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+    with:
+      hosted: ${{ github.event_name == 'push' }} # as the jobs here (see Runners at the top)
 
   # The single "e2e" status that branch protection requires. On pull requests it passes at once (e2e runs on demand and
   # on releases only), so the ruleset needs no change; on dispatch and tag runs it reports the suite's result.
@@ -312,7 +317,7 @@ jobs:
     name: e2e
     needs: [changes, e2e-suite]
     if: always() && !(github.event_name == 'push' && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 5
     steps:
       - name: e2e result
@@ -359,7 +364,7 @@ jobs:
     # always(): on a tag `check` is skipped, and a skipped job anywhere upstream makes the implicit success() false,
     # which skipped this job too (v0.4.5). The explicit result test below is the real condition.
     if: ${{ always() && github.event_name == 'push' && needs.publish.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 25
     steps:
       - name: Wait for the server to run this build

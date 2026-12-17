@@ -20,10 +20,10 @@ windows and android-native, are not covered here.)
 
 | Workflow | Job | Before | Now | Trigger changes |
 |---|---|---|---|---|
-| ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
+| ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux for pull requests and manual runs; **ubuntu-latest for pushes to main and tags** (kept hosted, 2026-12-17) | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
 | ci.yml | e2e-suite, publish | reusable (e2e.yml, publish.yml) | (see those) | none |
 | e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
-| publish.yml | publish | ubuntu-latest | notivelo-linux | none |
+| publish.yml | publish | ubuntu-latest | as ci.yml: **ubuntu-latest from pushes to main and tags**, notivelo-linux by hand | none |
 | rust.yml | rust, ink-wasm | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | site.yml | site | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | flow-ci.yml | check, e2e-flow | ubuntu-latest | notivelo-linux | none (push feat/flow, dispatch) |
@@ -54,7 +54,11 @@ It is added to every job of workflows with a `pull_request` trigger (ci, rust, s
 **The web release path stays GitHub-hosted** (decision 2026-12-17, docs/ci/private-flip-go-no-go.md): the tag→prod run
 (release.yml with its e2e and BDD-web gates) takes about 9–10 minutes on hosted runners. On the four self-hosted Linux runners
 the same gates waited in the queue behind one pull request's CI for more than 7 minutes before starting, so the release
-would get slower. It uses roughly 30 hosted minutes per release, inside the Free plan's 2,000 minutes a month once private.
+would get slower. For the same reason ci.yml (and publish.yml) stay hosted on pushes to main and tags: release's promote waits
+for main's CI to publish the `:sha-<short>` image, and a full CI run took about 20–25 minutes on the four runners against
+7m45s hosted. Pull requests and manual runs are self-hosted. This is a bridge, not the end state: 78 releases in the last 30
+days at about 27 billed minutes each is ~2,100 minutes, over the private Free plan's 2,000. The flip waits until the homelab
+adds Linux runners (2–4 more and a dedicated release runner) and main's CI plus release.yml run self-hosted as fast as hosted.
 
 **Windows jobs** are already release or dispatch only: desktop.yml runs on `v*.*.*` tags and by hand, and bdd.yml
 runs by hand or from a release. No Windows job runs per push or per pull request. A tag still waits in the queue until
