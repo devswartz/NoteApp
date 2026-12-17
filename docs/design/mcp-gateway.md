@@ -130,6 +130,8 @@ unless all of this is set:
 | `MCP_GATEWAY_STATIC_TOOLS` | `on` to test the static listing | unset (off) until Devon's OK |
 | `MCP_GATEWAY_SNAPSHOT_DIR` | unset (`server/mcpGateway/schemas`) | unset |
 | `MCP_GATEWAY_ONE_STEP` | `on` to test one-step consent (docs/design/one-step-suite-consent.md) | unset (off) |
+| `MCP_GATEWAY_FILE_HOSTS` | unset (`oaiusercontent.com,openai.com,chatgpt.com`) | unset |
+| `MCP_GATEWAY_FILE_MAX_BYTES` | unset (5242880; at most 20 MB) | unset |
 
 An app without both its `RESOURCE` and `URL` is left out (logged once); with none left the gateway is off. Problems
 are logged as `mcp gateway config`.
@@ -219,6 +221,31 @@ and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is
 10. Replay: take a consumed RT (synthetic account, from a DB snapshot before a refresh) and use it at the core → the
     grant is revoked; Notivelo's next refresh gets `invalid_grant` and drops the grant.
 11. `MCP_GATEWAY=off` + restart: `/api/mcp-gateway*` → 404, `/mcp` lists only Notivelo's tools.
+
+## File inputs (`openai/fileParams`)
+A Suite tool can take a file the user attached in ChatGPT (Apps SDK file params): its `_meta["openai/fileParams"]`
+names the top-level arguments that are files, and ChatGPT sends each as `{download_url, file_id, mime_type,
+file_name}`. `download_url` is a short-lived link on OpenAI's file host, which the Suite apps (LAN only) can't reach,
+so the gateway fetches it:
+
+- `_meta` (including `openai/fileParams`) is listed as the app declares it, live and in the static snapshots.
+- On a call, only the arguments named in the tool's `openai/fileParams` with a `download_url` are fetched. The
+  value is forwarded with `content_base64` (the bytes) added, `mime_type` filled from the response when absent, and
+  any `content_base64` the client sent replaced. Values without a `download_url` (the tool's base64 fallback) pass
+  through untouched. Apps must read `content_base64` and never fetch `download_url` themselves.
+- SSRF guards: https only, port 443, no user info, no IP-literal hosts; host must be, or end in `.`, one of
+  `MCP_GATEWAY_FILE_HOSTS`; every resolved address is checked at connect time and any loopback, private,
+  link-local, CGNAT, metadata, multicast or reserved address refuses the fetch; at most 3 redirects, each
+  re-checked before it is requested; no cookies or auth sent.
+- Limits: `MCP_GATEWAY_FILE_MAX_BYTES` (default 5 MB) for all files of one call together, checked on the declared
+  length and on the streamed bytes; 20 s per call for the download; the app call itself gets 120 s instead of 30 s.
+  `/mcp` takes request bodies up to 8 MB while the gateway is on (1 MB otherwise) so the base64 fallback fits.
+- A refused or failed download answers `Couldn't get the attached file (<param>): <reason>.` (an expired link says
+  to attach the file again) and the app isn't called; audit `denied` / `file_refused`, plus a `mcp gateway file
+  refused` line with tool, host and reason. Never the URL, the bytes or the file name. A successful call's audit
+  line carries `fileBytes`.
+- First user: `sheets_import_xlsx` (Suite Sheets; spec sent to Suite 2026-12-17). Once it is in the Sheets
+  snapshot the full list is **128 tools**, exactly OpenAI's cap; the next Suite tool needs another one hidden.
 
 ## Static Suite tools (`MCP_GATEWAY_STATIC_TOOLS`, built; default off)
 **Problem.** OpenAI's daily scan connects to `/mcp` as an account that never granted the Suite apps. Without this flag
