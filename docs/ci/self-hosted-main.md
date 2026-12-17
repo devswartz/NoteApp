@@ -16,6 +16,18 @@ windows and android-native, are not covered here.)
 | `[self-hosted, Windows, X64, notivelo-win]` | Windows host (probably the Home PC, which sleeps) | Windows builds and installers |
 | `[self-hosted, Windows, X64, notivelo-win-ui]` | Windows host with an interactive, unlocked desktop | FlaUI UI tests and screenshots |
 
+**One label for the non-emulator Linux jobs: repository variable `NV_LINUX_LABEL`.** Every Linux job except the emulator
+ones (label `kvm`) asks for `[self-hosted, Linux, X64, <NV_LINUX_LABEL>]`, default `notivelo-linux` when the variable is
+unset. Once the homelab's `notivelo-light` runners are online (VM132 at 12 vCPU, 2026-12-17 plan), move every such job there
+without a pull request, and back the same way:
+
+    gh variable set NV_LINUX_LABEL --repo devswartz/NoteApp --body notivelo-light
+    gh variable delete NV_LINUX_LABEL --repo devswartz/NoteApp   # back to notivelo-linux
+
+Emulator jobs keep `[self-hosted, Linux, X64, notivelo-linux, kvm]` (one at a time, concurrency group `nv-android-emulator`).
+Release jobs (release.yml) and pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now
+(docs/ci/private-flip-go-no-go.md).
+
 ## Per workflow and job
 
 | Workflow | Job | Before | Now | Trigger changes |

@@ -28,7 +28,7 @@ jobs:
   site:
     # Self-hosted runner: never for pull requests from forks.
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 15
     env:
       # Unique per run: the self-hosted Docker host is shared and persistent (removed again in "Clean up").

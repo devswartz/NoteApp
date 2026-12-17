@@ -59,7 +59,7 @@ jobs:
   # Decides whether to submit and with which text; the text is shown in the run summary.
   whats-new:
     name: What's New
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 5
     outputs:
       submit: ${{ steps.text.outputs.submit }}
@@ -106,7 +106,7 @@ jobs:
     name: Submit ${{ matrix.name }}
     needs: whats-new
     if: needs.whats-new.outputs.submit == 'true'
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     # Builds take up to ~1 hour to upload and process; the script itself gives up after BUILD_TIMEOUT_MIN.
     timeout-minutes: 120
     strategy:

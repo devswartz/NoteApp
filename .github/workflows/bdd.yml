@@ -103,7 +103,7 @@ jobs:
   web:
     name: web (Playwright)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
-    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -738,7 +738,7 @@ jobs:
     name: summary
     needs: [web, windows, apple, android]
     if: ${{ always() }}
-    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 10
     steps:
       - name: Scenarios and BDD kit (features_ref) into .bdd/

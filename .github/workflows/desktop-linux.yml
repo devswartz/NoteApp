@@ -32,7 +32,7 @@ jobs:
     name: Linux (x86_64 AppImage + deb)
     # 22.04, not latest: the AppImage links the build machine's glibc, so older is more compatible.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     container: { image: 'ubuntu:22.04' }
     timeout-minutes: 60
     env:

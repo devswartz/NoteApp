@@ -92,7 +92,7 @@ jobs:
   # The native source (rules in the header), resolved to ONE commit for `checks` and `build` alike.
   source:
     name: Native source
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
