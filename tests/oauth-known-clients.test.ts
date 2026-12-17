@@ -7,6 +7,8 @@ import { DEFAULT_KNOWN_CLIENTS, parseKnownClients, verifiedClientName, verifiedF
 
 const GPT = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+const GEMINI = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
+const M365 = 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect';
 const v = (...u: string[]) => verifiedClientName(u);
 
 test('happy paths use our own names', () => {
@@ -15,6 +17,34 @@ test('happy paths use our own names', () => {
   assert.equal(v(GPT, 'https://chat.openai.com/connector_platform_oauth_redirect'), 'ChatGPT (OpenAI)');
   assert.equal(v(CLAUDE), 'Claude (Anthropic)');
   assert.equal(v('https://claude.com/api/mcp/auth_callback', CLAUDE), 'Claude (Anthropic)');
+});
+
+test('Gemini Enterprise and Microsoft 365 Copilot happy paths', () => {
+  assert.equal(v(GEMINI), 'Gemini Enterprise (Google)');
+  assert.equal(v(M365), 'Microsoft 365 Copilot (Microsoft)');
+  assert.equal(v(GEMINI, GEMINI), 'Gemini Enterprise (Google)');
+});
+
+test('Gemini and Microsoft lookalikes, http, other paths and unlisted callbacks are unverified', () => {
+  for (const bad of [
+    'https://vertexaisearch.cloud.google.com.evil.com/oauth-redirect',
+    'https://evilvertexaisearch.cloud.google.com/oauth-redirect',
+    'https://cloud.google.com/oauth-redirect',
+    'http://vertexaisearch.cloud.google.com/oauth-redirect',
+    'https://vertexaisearch.cloud.google.com/oauth-redirect/x',
+    'https://vertexaisearch.cloud.google.com/other',
+    'https://oauth-redirect.googleusercontent.com/r/abc', // consumer Gemini app: documented only as a wildcard
+    'https://teams.microsoft.com.evil.com/api/platform/v1.0/oAuthRedirect',
+    'https://evilteams.microsoft.com/api/platform/v1.0/oAuthRedirect',
+    'http://teams.microsoft.com/api/platform/v1.0/oAuthRedirect',
+    'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect/x',
+    'https://teams.microsoft.com/oAuthRedirect',
+    'https://global.consent.azure-apim.net/redirect', // Copilot Studio: per-connector path, not listed
+    'https://global.consent.azure-apim.net/redirect/abc-123',
+  ])
+    assert.equal(v(bad), null, bad);
+  assert.equal(v(GEMINI, M365), null, 'mixed vendors');
+  assert.equal(verifiedForRequest([GEMINI], M365), null);
 });
 
 test('lookalike hosts, http, ports, paths and tricks are unverified', () => {

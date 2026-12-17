@@ -16,10 +16,25 @@ export interface KnownClient {
   paths: string[];
 }
 
-/** Callbacks the vendors document: OpenAI (ChatGPT connectors / apps) and Anthropic (Claude custom connectors). */
+/**
+ * Callbacks the vendors document: OpenAI (ChatGPT connectors / apps), Anthropic (Claude custom connectors),
+ * Google (Gemini Enterprise custom MCP servers) and Microsoft (Microsoft 365 Copilot MCP plugins).
+ *
+ * Deliberately NOT listed (no fixed, documented callback): Copilot Studio MCP tools (the callback is per connector,
+ * https://global.consent.azure-apim.net/redirect/<connector-id>, so exact path matching cannot cover it) and the
+ * consumer Gemini app (oauth-redirect.googleusercontent.com/r/<id> is documented only as a wildcard).
+ */
 export const DEFAULT_KNOWN_CLIENTS: readonly KnownClient[] = [
   { name: 'ChatGPT (OpenAI)', hosts: ['chatgpt.com', 'chat.openai.com'], paths: ['/connector_platform_oauth_redirect'] },
   { name: 'Claude (Anthropic)', hosts: ['claude.ai', 'claude.com'], paths: ['/api/mcp/auth_callback'] },
+  // Gemini Enterprise custom MCP server. Google: "Set the authorization redirect URL to
+  // https://vertexaisearch.cloud.google.com/oauth-redirect"
+  //   https://docs.cloud.google.com/gemini/enterprise/docs/connectors/custom-mcp-server/set-up-custom-mcp-server
+  //   https://docs.cloud.google.com/gemini/enterprise/docs/connectors/custom-mcp-server/import-govern-mcp-server-agent-registry
+  { name: 'Gemini Enterprise (Google)', hosts: ['vertexaisearch.cloud.google.com'], paths: ['/oauth-redirect'] },
+  // Microsoft 365 Copilot MCP plugins: the redirect URI "is the same for every plugin and provider"
+  //   https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/plugin-authentication-oauth
+  { name: 'Microsoft 365 Copilot (Microsoft)', hosts: ['teams.microsoft.com'], paths: ['/api/platform/v1.0/oAuthRedirect'] },
 ];
 
 export function parseKnownClients(raw: string | undefined): readonly KnownClient[] {
