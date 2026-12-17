@@ -11,6 +11,7 @@ here contains secrets.
 | `compose.override.r2.example.yaml` | `/opt/noteapp/<env>/compose.override.yaml` | Optional: uploaded files in R2 (key files from `/opt/noteapp/<env>/secrets/`); see `docs/design/file-storage.md`. |
 | `systemd/noteapp-update@.service` | `/etc/systemd/system/` | `docker compose pull && docker compose up -d` for `/opt/noteapp/<env>`. |
 | `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every minute. |
+| `capacity-stat.sh` | `/opt/noteapp/capacity-stat.sh` (mode 755) | Run after each update (`ExecStartPost`, failures ignored). Writes `/opt/noteapp/capacity.json`: `disk_total`, `disk_used`, `images_total`, `images_reclaimable`, `containerd_bytes`, `other_bytes` (disk used minus containerd), `updated_at`. For the admin capacity screen: the app container cannot see docker/containerd. Mount it read-only into the app to read it. |
 
 ## Set up one environment
 
@@ -109,3 +110,7 @@ systemctl list-timers 'noteapp-update@*'    # NEXT should be under a minute away
 - **Backups, staging (still SQLite):** the DB is `/data/noteapp.db` (WAL mode) and attachments are in `/data/files/`. Use `sqlite3 .backup` or Litestream, never a plain file copy while running.
   One way to take a consistent copy from the host: `docker compose exec app node -e "new (require('better-sqlite3'))('/data/noteapp.db').backup('/data/backup.db').then(()=>console.log('ok'))"`, then copy `backup.db` off the volume.
 - **Rollback / releases:** see `docs/RELEASING.md`.
+
+## Image pruning
+
+The update unit prunes dangling images older than **2 h** (`docker image prune -f --filter until=2h`). `:prod` and `:staging` are moved tags, so every build leaves a dangling image (about 0.3 GB each); a week of them filled CT115. Rollback re-pulls the `:sha` tag from ghcr, so nothing needed is lost.

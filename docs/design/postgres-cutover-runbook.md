@@ -392,7 +392,7 @@ Current state since the flip (2026-12-09). Prod runs on Postgres; staging stays 
 - **Staging:** still SQLite, backed up with `sqlite3 .backup` plus `/data/files/`.
 - **Cutover backup:** `/mnt/noteapp-backups/prod/cutover-20261209/` (DAS, owner root: mergerfs refuses `chown`). It holds both `pg-cutover-*` folders (backup, snapshot, logs) and the pre-Postgres and pre-OIDC copies of `docker-compose.yml` and `.env`.
 - **Keep until ~2026-12-23:** the pre-cutover SQLite file and that cutover backup are the rollback window (R1, R2). Don't delete them before then.
-- **Images:** after each successful pull, the update timer prunes dangling images older than 168 h. To clean up by hand: `docker image prune -f` (dangling images only; never `-a`, which would also remove the tagged image a rollback needs).
+- **Images:** after each successful pull, the update timer prunes dangling images older than 2 h. To clean up by hand: `docker image prune -f` (dangling images only; never `-a`, which would also remove the tagged image a rollback needs).
 
 ### Restore a prod dump
 
