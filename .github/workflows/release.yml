@@ -156,6 +156,7 @@ jobs:
       SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       ref: ${{ needs.plan.outputs.sha }}
+      hosted: true # the web release path stays GitHub-hosted: fast, never queued behind CI (docs/ci/private-flip-go-no-go.md)
 
   # Release gate 2: the shared BDD scenarios (docs/testing/bdd.md section 12) on WEB only. The native platforms' scenarios
   # (Windows, Mac + iPad, Android) run after the promote in release-finish.yml and gate only their own builds and store
@@ -170,6 +171,7 @@ jobs:
     with:
       platforms: web
       ui_suites: false
+      hosted: true # as e2e above
       web_ref: ${{ needs.plan.outputs.sha }}
       native_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
       features_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}

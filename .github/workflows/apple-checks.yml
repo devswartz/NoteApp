@@ -8,8 +8,8 @@ name: Apple checks
 #     push and never on a TestFlight run: TestFlight is the fast dev loop (build + unit tests + upload).
 #   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
 #     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
-# The ref input is the native commit to test ('' = the caller's commit). Runs on the hosted xcode-27 label only (never
-# self-hosted); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
+# The ref input is the native commit to test ('' = the caller's commit). Runs on the self-hosted Mac (labels notivelo-mac,
+# xcode-26: buildmac2014-ui, Intel, Xcode 26.3, docs/ci/self-hosted-main.md); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
 # `needs:` (the other Apple job of the run waits for this one) and their run-level concurrency group.
 # BDD hook: the Apple scenarios of .github/workflows/bdd.yml go next to this job in each caller (`needs: [checks, bdd]`), not in here.
 on:
@@ -32,33 +32,61 @@ defaults:
     shell: bash
 
 env:
+  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  XCODE_APP: /Applications/Xcode_26.3.app
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / apple-release.yml / rust.yml
 
 jobs:
   checks:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
-    runs-on: xcode-27
-    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 150 # ~115 min on the hosted image; the 2014 Intel Mac may need more (watch the first runs)
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
       SHOTS: ${{ inputs.looks && 'true' || 'false' }}
     steps:
+      # First step: the disk of this Mac is small and shared with a second runner (docs/ci/self-hosted-main.md, Disk budget).
+      - name: Check free disk (shared Mac, at least 20 GB)
+        run: |
+          free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
+          if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
+            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
 
       - name: Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+          # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
+          X="$XCODE_APP"; [ -d "$X" ] || X=/Applications/Xcode.app
+          [ -d "$X" ] || { echo "::error::No Xcode at $XCODE_APP or /Applications/Xcode.app on this runner"; exit 1; }
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          DEVELOPER_DIR="$X/Contents/Developer" xcodebuild -version
 
+      # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
+      # The script from the run's own commit: the checkout above may be another ref (and a later root checkout cleans it).
+      - name: Rust-home script (run commit)
+        uses: actions/checkout@v4
+        with:
+          path: .nv-ci
+          sparse-checkout: scripts/ci
+      - name: Per-runner Rust homes
+        shell: bash
+        run: bash .nv-ci/scripts/ci/rust-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          cache-bin: false
           key: apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
@@ -67,7 +95,7 @@ jobs:
 
       - name: XcodeGen
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           cd apps/apple && xcodegen generate
 
       - name: iPad/iPhone simulator build
@@ -134,7 +162,7 @@ jobs:
           name: mac-shots
           path: ${{ runner.temp }}/mac-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Checks (about 25 min): the look side-by-sides, the scroll XCUITest and the typing screenshots (by hand, or on a release run).
       # Every push gets the build gate in job `apple` (core, iPad/iPhone, Mac).
@@ -152,14 +180,14 @@ jobs:
           name: look-side-by-side
           path: ${{ runner.temp }}/look/side-by-side/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
         with:
           name: look-native
           path: ${{ runner.temp }}/look/native/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
@@ -173,7 +201,7 @@ jobs:
           name: ui-test-logs
           path: ${{ runner.temp }}/dd-uitest-scroll-*.log
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'
@@ -181,7 +209,7 @@ jobs:
           name: ui-test-shots
           path: ${{ runner.temp }}/dd-uitest-shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
@@ -194,10 +222,14 @@ jobs:
           # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
           xcrun simctl shutdown all || true
           UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
+          # Fallback: the first iPad of the iOS runtime Xcode ships (the names differ between Xcode versions).
+          if [ -z "$UDID" ] || [ "$UDID" = null ]; then
+            UDID="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))][0].udid // empty')"
+          fi
           [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
           xcrun simctl boot "$UDID" || true
           state=""
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 700); do # first boot on the slow Mac takes ~26 min
             state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
             [ "$state" = Booted ] && break
             sleep 3
@@ -219,4 +251,14 @@ jobs:
           name: ipad-screenshots
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
+      - name: Clean up (no simulator stays booted; the disk is shared)
+        if: always()
+        run: |
+          # Everything this job wrote to RUNNER_TEMP or the workspace that is large, plus the simulators.
+          xcrun simctl shutdown all || true
+          xcrun simctl delete unavailable || true
+          rm -rf "$RUNNER_TEMP"/dd-* "$RUNNER_TEMP"/look "$RUNNER_TEMP"/mac-shots "$RUNNER_TEMP"/shots "$RUNNER_TEMP"/*.xcresult "$RUNNER_TEMP"/*.log
+          # Rust incremental dirs are big and useless to rust-cache; the rest of target/ stays for the cache and the next checkout wipes it.
+          find "$GITHUB_WORKSPACE" -maxdepth 8 -type d -name incremental -path '*/target/*' -prune -exec rm -rf {} + 2>/dev/null || true
+          df -g "$RUNNER_TEMP" | tail -n 1

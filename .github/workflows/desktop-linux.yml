@@ -2,8 +2,10 @@
 # builds (locked to the production server) and smoke-tested headless under Xvfb.
 #
 # Runs by hand (Actions -> Desktop Linux -> Run workflow) and on pull requests that touch the desktop app, the web UI
-# it bundles or this file. GitHub-hosted ubuntu runners are free for this public repo. Not part of release.yml yet:
-# artifacts are workflow artifacts only (docs/DESKTOP.md, "Linux").
+# it bundles or this file. Not part of release.yml yet: artifacts are workflow artifacts only (docs/DESKTOP.md, "Linux").
+# Runner: self-hosted homelab Linux (notivelo-linux; private repo at $0, docs/ci/self-hosted-main.md). The runners allow no
+# sudo or system installs, so the job runs in a throwaway ubuntu:22.04 container (same glibc baseline as before) and installs
+# its packages there; it gives the workspace back to the runner user at the end. Artifacts kept 3 days (500 MB cap).
 name: Desktop Linux
 
 on:
@@ -29,20 +31,30 @@ jobs:
   linux:
     name: Linux (x86_64 AppImage + deb)
     # 22.04, not latest: the AppImage links the build machine's glibc, so older is more compatible.
-    runs-on: ubuntu-22.04
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    container: { image: 'ubuntu:22.04' }
     timeout-minutes: 60
     env:
+      DEBIAN_FRONTEND: noninteractive
+      # No FUSE in the container: the AppImage tools (linuxdeploy) and the smoke test extract instead of mounting.
+      APPIMAGE_EXTRACT_AND_RUN: '1'
       # Update signatures only outside pull requests (forks never get secrets anyway). Unset = unsigned, no updater.
       TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY || secrets.TAURI_UPDATER_PUBKEY }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: System packages
+      - name: Base tools (in the container)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git curl wget ca-certificates build-essential pkg-config procps >/dev/null
+
+      - uses: actions/checkout@v4
+        with: { clean: true, persist-credentials: false }
+
+      - name: System packages (in the container)
+        run: |
+          apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev \
             patchelf xdg-utils file \
             xvfb xdotool imagemagick dbus-x11 gnome-keyring
@@ -120,9 +132,17 @@ jobs:
           name: desktop-linux-smoke
           path: smoke/
           if-no-files-found: warn
+          retention-days: 3
 
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux
           if-no-files-found: error
           path: out/*
+          retention-days: 3
+
+      - name: Workspace back to the runner user
+        if: always()
+        run: |
+          pkill Xvfb || true
+          chown -R "$(stat -c %u:%g "$RUNNER_TEMP/..")" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 2>/dev/null || true

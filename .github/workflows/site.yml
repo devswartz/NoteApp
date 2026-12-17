@@ -26,8 +26,14 @@ env:
 
 jobs:
   site:
-    runs-on: ubuntu-latest
+    # Self-hosted runner: never for pull requests from forks.
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
+    env:
+      # Unique per run: the self-hosted Docker host is shared and persistent (removed again in "Clean up").
+      TEST_IMAGE: site-test:${{ github.run_id }}-${{ github.run_attempt }}
+      SMOKE: site-smoke-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,36 +45,49 @@ jobs:
 
       # Base images from the ECR Public mirror: Docker Hub's anonymous pull limit (429) was failing CI. Same images and tags.
       - name: Build the image (runs nginx -t)
-        run: docker build -f site/Dockerfile --build-arg REGISTRY=public.ecr.aws/docker/library/ -t site-test site
+        run: docker build -f site/Dockerfile --build-arg REGISTRY=public.ecr.aws/docker/library/ -t "$TEST_IMAGE" site
 
       - name: Smoke-test the container
         run: |
           set -euo pipefail
-          docker run -d --name site-smoke -p 8088:80 site-test
-          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8088/healthz && break; sleep 1; done
-          code() { curl -s -o /dev/null -w '%{http_code}' -H "$2" "http://127.0.0.1:8088$1"; }
+          # A free host port chosen by Docker (127.0.0.1 only), not a fixed 8088.
+          docker run -d --name "$SMOKE" -p 127.0.0.1::80 "$TEST_IMAGE"
+          P="$(docker port "$SMOKE" 80/tcp | head -1 | sed 's/.*://')"
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:$P/healthz && break; sleep 1; done
+          code() { curl -s -o /dev/null -w '%{http_code}' -H "$2" "http://127.0.0.1:$P$1"; }
           test "$(code / 'X-Forwarded-Proto: https')" = 200
           test "$(code /features 'X-Forwarded-Proto: https')" = 200
           test "$(code /ai 'X-Forwarded-Proto: https')" = 200
           # the old AI guide URL redirects to /ai (relative Location)
-          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:8088/guide/connected-apps | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/ai"
+          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:$P/guide/connected-apps | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/ai"
           test "$(code /no-such-page 'X-Forwarded-Proto: https')" = 404
           test "$(code /404 'X-Forwarded-Proto: https')" = 404
           test "$(code / 'X-Forwarded-Proto: http')" = 301
           test "$(code / 'Host: www.notiveloapp.com')" = 301
           # nginx must redirect /guide -> /guide/ with a RELATIVE Location (absolute_redirect off), never http://
-          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:8088/guide | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/guide/"
-          curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:8088/ | grep -qi "content-security-policy"
-          docker rm -f site-smoke
+          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:$P/guide | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/guide/"
+          curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:$P/ | grep -qi "content-security-policy"
+          docker rm -f "$SMOKE"
 
       - name: Publish
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
+          # Self-hosted runner: the login goes to a per-job config (wiped with RUNNER_TEMP), never ~/.docker.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          mkdir -p "$DOCKER_CONFIG"
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           if [ "${{ github.ref_type }}" = "tag" ]; then
             tags="${{ github.ref_name }} prod"
           else
             tags="staging sha-${GITHUB_SHA::7}"
           fi
-          for t in $tags; do docker tag site-test "$IMAGE:$t"; docker push "$IMAGE:$t"; done
+          for t in $tags; do docker tag "$TEST_IMAGE" "$IMAGE:$t"; docker push "$IMAGE:$t"; done
+
+      - name: Clean up (container, images, registry login)
+        if: always()
+        run: |
+          docker rm -f "$SMOKE" >/dev/null 2>&1 || true
+          docker image rm -f "$TEST_IMAGE" >/dev/null 2>&1 || true
+          for t in "$GITHUB_REF_NAME" prod staging "sha-${GITHUB_SHA::7}"; do docker image rm "$IMAGE:$t" >/dev/null 2>&1 || true; done
+          DOCKER_CONFIG="$RUNNER_TEMP/docker-config" docker logout ghcr.io >/dev/null 2>&1 || true
