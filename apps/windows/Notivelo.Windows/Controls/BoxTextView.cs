@@ -1,14 +1,11 @@
 using System.Numerics;
 using System.Text.Json;
-using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Geometry;
-using Microsoft.Graphics.Canvas.Text;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Platform;
 using Notivelo.Windows.Text;
 using Windows.Foundation;
 using Windows.UI;
@@ -18,14 +15,14 @@ namespace Notivelo.Windows.Controls;
 
 /// <summary>
 /// One canvas box drawn from an editor session (docs/rewrite/WINDOWS-TEXT-VIEW.md): the session's line table becomes DirectWrite text
-/// layouts (Win2D), with marks, lists, quotes, callouts, code, tables, toggles, atoms and the selection drawn under and over them.
+/// layouts (the drawing seam: Win2D on Windows), with marks, lists, quotes, callouts, code, tables, toggles, atoms and the selection drawn under and over them.
 /// Task rows are XAML laid over the canvas. This part only draws; input comes next.
 /// </summary>
 internal sealed partial class BoxTextView : UserControl
 {
     private readonly N.EditorSession _session;
     private readonly INotesSource _source;
-    private readonly CanvasControl _canvas = new();
+    private readonly IDrawCanvas _canvas = Gfx.Current.CreateCanvas();
     private readonly Canvas _chrome = new();
     private readonly Grid _root = new();
 
@@ -53,9 +50,9 @@ internal sealed partial class BoxTextView : UserControl
         Padding = new Thickness(0);
         Content = _root;
         _canvas.Draw += OnDraw;
-        _canvas.CreateResources += (_, _) => { };
+        _canvas.ResourcesLost += () => { };
         _chrome.IsHitTestVisible = true;
-        _root.Children.Add(_canvas);
+        _root.Children.Add(_canvas.Element);
         _root.Children.Add(_chrome);
         ActualThemeChanged += (_, _) => { _textRev = ulong.MaxValue; Render(); };
         InitInput();
@@ -198,7 +195,7 @@ internal sealed partial class BoxTextView : UserControl
         public N.ViewLine Line = null!;
         public int Index;
         public double X, Y, W, H;
-        public CanvasTextLayout? Text;
+        public ILineLayout? Text;
         public LineMetrics M;
         public bool Hidden;
         public List<Back> Backs = new();
@@ -224,7 +221,7 @@ internal sealed partial class BoxTextView : UserControl
     {
         try
         {
-            var fams = CanvasTextFormat.GetSystemFontFamilies();
+            var fams = Gfx.Current.SystemFontFamilies();
             if (fams.Contains("Cascadia Mono")) return "Cascadia Mono";
         }
         catch { }
@@ -237,23 +234,22 @@ internal sealed partial class BoxTextView : UserControl
         return (pitch - (a + d) * size) / 2 + a * size;
     }
 
-    private CanvasTextFormat Format(LineMetrics m, double width) => new()
+    private TextFormatSpec Format(LineMetrics m, double width) => new()
     {
-        FontFamily = m.Mono ? MonoFamily : "Segoe UI",
-        FontSize = (float)m.Size,
-        FontWeight = new FontWeight((ushort)m.Weight),
-        WordWrapping = CanvasWordWrapping.Wrap,
-        LineSpacingMode = CanvasLineSpacingMode.Uniform,
-        LineSpacing = (float)m.Pitch,
-        LineSpacingBaseline = (float)Baseline(m.Pitch, m.Size, m.Mono),
-        HorizontalAlignment = CanvasHorizontalAlignment.Left,
-        VerticalAlignment = CanvasVerticalAlignment.Top,
-        TrimmingGranularity = CanvasTextTrimmingGranularity.None,
+        Family = m.Mono ? MonoFamily : "Segoe UI",
+        Size = m.Size,
+        Weight = m.Weight,
+        Wrap = TextWrap.Wrap,
+        UniformPitch = m.Pitch,
+        Baseline = Baseline(m.Pitch, m.Size, m.Mono),
+        Align = TextAlign.Left,
+        VAlign = TextVAlign.Top,
+        Trim = TextTrim.None,
     };
 
     private double TextWidth(string text, double size, int weight, string family = "Segoe UI")
     {
-        using var l = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, new CanvasTextFormat { FontFamily = family, FontSize = (float)size, FontWeight = new FontWeight((ushort)weight), WordWrapping = CanvasWordWrapping.NoWrap }, 10000, 100);
+        using var l = Gfx.Current.CreateLayout(text, new TextFormatSpec { Family = family, Size = size, Weight = weight, Wrap = TextWrap.NoWrap }, 10000, 100);
         return l.LayoutBounds.Width;
     }
 
@@ -279,7 +275,7 @@ internal sealed partial class BoxTextView : UserControl
     {
         Trace("relayout");
         var r = _r!;
-        var dev = CanvasDevice.GetSharedDevice();
+        var dev = Gfx.Current;
         var lines = r.View.Lines;
         var text = r.View.Text;
         var doc = DocInfo.Parse(SafeDoc());
@@ -437,7 +433,7 @@ internal sealed partial class BoxTextView : UserControl
         CloseQuote(y);
 
         _height = Math.Ceiling(Math.Max(y, LineMetrics.BasePitch));
-        _canvas.Width = _width; _canvas.Height = _height;
+        _canvas.Element.Width = _width; _canvas.Element.Height = _height;
         _chrome.Width = _width; _chrome.Height = _height;
         Height = _height;
         Trace("relayout done h=" + _height);
@@ -451,7 +447,7 @@ internal sealed partial class BoxTextView : UserControl
 
     /// <summary>The line's text layout: type scale, marks as ranges, atoms as spacing, and the backgrounds the marks ask for.</summary>
     /// <summary>BuildText, or, when the line can't be laid out with its formatting, its plain text (logged): one line never blanks the box.</summary>
-    private void SafeBuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
+    private void SafeBuildText(LineBox box, string text, IGraphics dev, double w, DocInfo doc)
     {
         try { BuildText(box, text, dev, w, doc); }
         catch (Exception e)
@@ -461,18 +457,18 @@ internal sealed partial class BoxTextView : UserControl
             box.Backs.Clear(); box.Atoms.Clear();
             string s;
             try { s = RunMap.TextOf(text, box.Line); } catch { s = ""; }
-            box.Text = new CanvasTextLayout(dev, s, Format(box.M, w), (float)w, float.MaxValue);
+            box.Text = dev.CreateLayout(s, Format(box.M, w), (float)w, float.MaxValue);
             box.H = Math.Max(box.M.Pitch, box.Text.LayoutBounds.Height);
         }
     }
 
-    private void BuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
+    private void BuildText(LineBox box, string text, IGraphics dev, double w, DocInfo doc)
     {
         var line = box.Line;
         var m = box.M;
         var s = RunMap.TextOf(text, line);
         var fmt = Format(m, w);
-        var tl = new CanvasTextLayout(dev, s, fmt, (float)w, float.MaxValue);
+        var tl = dev.CreateLayout(s, fmt, (float)w, float.MaxValue);
         box.Text = tl;
         var len = s.Length;
         if (len > 0 && m.Tracking != 0) tl.SetCharacterSpacing(0, len, 0, (float)(m.Tracking * m.Size), 0);
@@ -482,8 +478,8 @@ internal sealed partial class BoxTextView : UserControl
         {
             var st = run.Style;
             if (run.Len == 0) continue;
-            if (st.Bold && m.Weight < 700) tl.SetFontWeight(run.Start, run.Len, new FontWeight(700));
-            if (st.Italic) tl.SetFontStyle(run.Start, run.Len, global::Windows.UI.Text.FontStyle.Italic);
+            if (st.Bold && m.Weight < 700) tl.SetFontWeight(run.Start, run.Len, 700);
+            if (st.Italic) tl.SetItalic(run.Start, run.Len);
             if (st.Underline || st.Href is not null) tl.SetUnderline(run.Start, run.Len, true);
             if (st.Strike) tl.SetStrikethrough(run.Start, run.Len, true);
             if (st.Href is not null) tl.SetColor(run.Start, run.Len, C("Accent"));
@@ -561,8 +557,8 @@ internal sealed partial class BoxTextView : UserControl
             if (run.Len == 0) continue;
             void Add(int kind, string? name)
             {
-                foreach (var reg in tl.GetCharacterRegions(run.Start, run.Len))
-                    box.Backs.Add(new Back { Rect = reg.LayoutBounds, Kind = kind, Name = name });
+                foreach (var reg in tl.CharacterRegions(run.Start, run.Len))
+                    box.Backs.Add(new Back { Rect = reg.Bounds, Kind = kind, Name = name });
             }
             if (st.Code) Add(0, null);
             if (st.Highlighted) Add(1, st.Highlight);
@@ -571,8 +567,8 @@ internal sealed partial class BoxTextView : UserControl
         for (var k = 0; k < box.Atoms.Count; k++)
         {
             var d = box.Atoms[k];
-            var reg = tl.GetCharacterRegions((int)line.Atoms[k].Offset, 1);
-            if (reg.Length > 0) d.Rect = reg[0].LayoutBounds;
+            var reg = tl.CharacterRegions((int)line.Atoms[k].Offset, 1);
+            if (reg.Length > 0) d.Rect = reg[0].Bounds;
         }
         box.H = Math.Max(m.Pitch, tl.LayoutBounds.Height);
         // a trailing empty line still takes a line (layout of "" reports one line)
@@ -750,6 +746,8 @@ internal sealed partial class BoxTextView : UserControl
                 var d = _source.GetTaskDetail(taskId);
                 Notivelo.Windows.Views.TaskPickers.AssigneeMenu(overlay!, _source, a, d?.AssigneeId, w => _source.UpdateTask(taskId, w is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: w)), d?.TeamId, endAlign: true);
             }, plain: true));
+        if (TagPills(t) is { } pills)
+            meta.Children.Add(Act(pills, "task-line-tags-", "Tags", a => Notivelo.Windows.Views.TaskPickers.TagsMenu(overlay!, _source, a, t.TagIds ?? Array.Empty<string>(), ids => _source.UpdateTask(taskId, new TaskPatch(TagIds: ids))), plain: true));
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
         // the line menu (cut, copy, link, select, break free …), as the web's TaskRef ⋯
         var more = Ui.IconButton("ellipsis", 13, 24, 24, "Task actions", 6);
@@ -782,10 +780,43 @@ internal sealed partial class BoxTextView : UserControl
         return DecorateTaskRow(g, taskId, B);
     }
 
+    /// <summary>The task's tags as small pills (the web's task-line tags): up to 3, then a neutral +N; a name is cut at 90 px, the group at 260.
+    /// Same rules as the core's <c>task_line_tags</c> (the task's order, unknown ids skipped). A click opens the tag picker where the task may be changed.</summary>
+    private UIElement? TagPills(TaskItem t)
+    {
+        if (t.TagIds is not { Count: > 0 } ids) return null;
+        var known = _source.Tags();
+        var tags = ids.Select(i => known.FirstOrDefault(k => k.Id == i)).Where(k => k is not null).Select(k => k!).ToList();
+        if (tags.Count == 0) return null;
+        Brush B(string k) => ThemeBrushes.Get(k, ActualTheme);
+        var text = (B("Text") as SolidColorBrush)?.Color ?? default;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260 };
+        Border Pill(string label, global::Windows.UI.Color fg, global::Windows.UI.Color bg, string tip, double max)
+        {
+            var tb = Ui.Text(label, 11.5, new SolidColorBrush(fg), 500);
+            tb.TextTrimming = TextTrimming.CharacterEllipsis; tb.MaxLines = 1; tb.VerticalAlignment = VerticalAlignment.Center;
+            var b = new Border { Height = 18, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 0, 6, 0), MaxWidth = max, Background = new SolidColorBrush(bg), Child = tb, VerticalAlignment = VerticalAlignment.Center };
+            ToolTipService.SetToolTip(b, tip);
+            return b;
+        }
+        foreach (var k in tags.Take(3))
+        {
+            var c = Ui.ColorOf(k.Color);
+            global::Windows.UI.Color Mix(double a) => global::Windows.UI.Color.FromArgb(255, (byte)(c.R * a + text.R * (1 - a)), (byte)(c.G * a + text.G * (1 - a)), (byte)(c.B * a + text.B * (1 - a)));
+            row.Children.Add(Pill(k.Name, Mix(0.7), global::Windows.UI.Color.FromArgb(41, c.R, c.G, c.B), tags.Count == 1 ? "Tag: " + k.Name : string.Join(", ", tags.Select(x => x.Name)), 90));
+        }
+        if (tags.Count > 3)
+        {
+            var m = (B("TextMuted") as SolidColorBrush)?.Color ?? default;
+            row.Children.Add(Pill("+" + (tags.Count - 3), m, global::Windows.UI.Color.FromArgb(36, m.R, m.G, m.B), string.Join(", ", tags.Select(x => x.Name)), 90));
+        }
+        return row;
+    }
+
     /// <summary>A table as a unit: equal columns, a row as tall as its tallest cell, header row shaded. A merged cell (colspan, rowspan) covers its slots.</summary>
     private double LayoutTable(TableLayoutInfo tbl, double y, string text)
     {
-        var dev = CanvasDevice.GetSharedDevice();
+        var dev = Gfx.Current;
         var lines = _r!.View.Lines;
         var cols = tbl.Cols;
         var stored = tbl.ColWidths?.ToArray();
@@ -862,12 +893,12 @@ internal sealed partial class BoxTextView : UserControl
         try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {what}{Environment.NewLine}"); } catch { }
     }
 
-    private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    private void OnDraw(IDrawSurface ds)
     {
-        try { Draw(args.DrawingSession); } catch (Exception e) { Log("draw", e); }
+        try { Draw(ds); } catch (Exception e) { Log("draw", e); }
     }
 
-    private void Draw(CanvasDrawingSession ds)
+    private void Draw(IDrawSurface ds)
     {
         Trace("draw");
         var r = _r;
@@ -882,39 +913,39 @@ internal sealed partial class BoxTextView : UserControl
             {
                 case DecoKind.Callout:
                 {
-                    ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
-                    ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
+                    ds.FillRoundRect(d.Rect, 8, 8, C("BgSubtle"));
+                    ds.StrokeRoundRect(Inset(d.Rect, 0.5), 8, 8, border, 1);
                     DrawEmoji(ds, d.Text ?? "", new Rect(d.Rect.X + 12, d.Rect.Y + CalloutPad, 28, 28)); // CalloutPad: 0 on rule lines, so the emoji stays inside the one-line callout
                     break;
                 }
-                case DecoKind.Quote: ds.FillRectangle(d.Rect, C("BorderStrong")); break;
-                case DecoKind.TaskGuide: ds.FillRectangle(d.Rect, border); break;
+                case DecoKind.Quote: ds.FillRect(d.Rect, C("BorderStrong")); break;
+                case DecoKind.TaskGuide: ds.FillRect(d.Rect, border); break;
                 case DecoKind.CodeBlock:
                 {
-                    ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
-                    ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
-                    DrawSmall(ds, CodeLanguageLabel(d.Text) + (Interactive ? "  ▾" : ""), d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
-                    DrawSmall(ds, d.Line == _copiedLine ? "Copied" : "Copy", d.Rect.Right - 14 - 60, d.Rect.Y + 6, 12, d.Line == _copiedLine ? C("Text") : C("TextMuted"), CanvasHorizontalAlignment.Right, 60);
+                    ds.FillRoundRect(d.Rect, 8, 8, C("BgSubtle"));
+                    ds.StrokeRoundRect(Inset(d.Rect, 0.5), 8, 8, border, 1);
+                    DrawSmall(ds, CodeLanguageLabel(d.Text) + (Interactive ? "  ▾" : ""), d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), TextAlign.Left);
+                    DrawSmall(ds, d.Line == _copiedLine ? "Copied" : "Copy", d.Rect.Right - 14 - 60, d.Rect.Y + 6, 12, d.Line == _copiedLine ? C("Text") : C("TextMuted"), TextAlign.Right, 60);
                     break;
                 }
-                case DecoKind.Rule: ds.FillRectangle(d.Rect, border); break;
+                case DecoKind.Rule: ds.FillRect(d.Rect, border); break;
                 case DecoKind.TableCell:
                 {
-                    if (d.Flag == 1) ds.FillRectangle(d.Rect, C("BgSubtle"));
-                    if (d.Text is { Length: 7 } fill && fill[0] == '#') ds.FillRectangle(d.Rect, Alpha(Hex(fill), 0.28));   // a coloured cell (the web's cell background)
-                    ds.DrawRectangle(Inset(new Rect(d.Rect.X, d.Rect.Y, d.Rect.Width + 1, d.Rect.Height + 1), 0.5), border, 1);
+                    if (d.Flag == 1) ds.FillRect(d.Rect, C("BgSubtle"));
+                    if (d.Text is { Length: 7 } fill && fill[0] == '#') ds.FillRect(d.Rect, Alpha(Hex(fill), 0.28));   // a coloured cell (the web's cell background)
+                    ds.StrokeRect(Inset(new Rect(d.Rect.X, d.Rect.Y, d.Rect.Width + 1, d.Rect.Height + 1), 0.5), border, 1);
                     break;
                 }
                 case DecoKind.Image: DrawImage(ds, d, border); break;
                 case DecoKind.FileCard:
                 {
-                    ds.FillRoundedRectangle(d.Rect, 8, 8, C("Bg"));
-                    ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
+                    ds.FillRoundRect(d.Rect, 8, 8, C("Bg"));
+                    ds.StrokeRoundRect(Inset(d.Rect, 0.5), 8, 8, border, 1);
                     var tile = new Rect(d.Rect.X + 10, d.Rect.Y + 9, 34, 34);
-                    ds.FillRoundedRectangle(tile, 7, 7, C("AccentSoft"));
+                    ds.FillRoundRect(tile, 7, 7, C("AccentSoft"));
                     var parts = (d.Text ?? "").Split((char)10);
-                    DrawSmall(ds, parts[0], d.Rect.X + 54, d.Rect.Y + 16, 15, text, CanvasHorizontalAlignment.Left, d.Rect.Width - 54 - 110, 500);
-                    if (parts.Length > 1 && parts[1].Length > 0) DrawSmall(ds, parts[1], d.Rect.Right - 10 - 28 - 8 - 70, d.Rect.Y + 17, 12, C("TextMuted"), CanvasHorizontalAlignment.Right, 70);
+                    DrawSmall(ds, parts[0], d.Rect.X + 54, d.Rect.Y + 16, 15, text, TextAlign.Left, d.Rect.Width - 54 - 110, 500);
+                    if (parts.Length > 1 && parts[1].Length > 0) DrawSmall(ds, parts[1], d.Rect.Right - 10 - 28 - 8 - 70, d.Rect.Y + 17, 12, C("TextMuted"), TextAlign.Right, 70);
                     break;
                 }
             }
@@ -933,7 +964,7 @@ internal sealed partial class BoxTextView : UserControl
         foreach (var b in _boxes)
         {
             if (b.Hidden || b.Text is null) continue;
-            ds.DrawTextLayout(b.Text, (float)b.X, (float)b.Y, text);
+            ds.DrawLayout(b.Text, (float)b.X, (float)b.Y, text);
             foreach (var a in b.Atoms) DrawAtom(ds, b, a);
         }
 
@@ -945,12 +976,12 @@ internal sealed partial class BoxTextView : UserControl
                 case DecoKind.Image or DecoKind.FileCard when IsSelectedNode(d.Line) && (ShowSelection || _focused):
                 {
                     var rc = d.Kind == DecoKind.Image && _rz is { } rz && rz.Line == d.Line ? rz.Now : d.Rect;
-                    ds.DrawRoundedRectangle(Inset(rc, -1), 8, 8, C("AccentSolid"), 2);
+                    ds.StrokeRoundRect(Inset(rc, -1), 8, 8, C("AccentSolid"), 2);
                     if (d.Kind == DecoKind.Image)
                         foreach (var h in Handles(rc))
                         {
-                            ds.FillRoundedRectangle(h, 2, 2, Colors.White);
-                            ds.DrawRoundedRectangle(h, 2, 2, C("AccentSolid"), 1.5f);
+                            ds.FillRoundRect(h, 2, 2, Colors.White);
+                            ds.StrokeRoundRect(h, 2, 2, C("AccentSolid"), 1.5f);
                         }
                     break;
                 }
@@ -959,28 +990,28 @@ internal sealed partial class BoxTextView : UserControl
                     var rc = d.Rect;
                     if (d.Flag == 1)
                     {
-                        ds.FillRoundedRectangle(rc, 3.5f, 3.5f, C("AccentSolid"));
-                        using var pb = new CanvasPathBuilder(ds);
+                        ds.FillRoundRect(rc, 3.5f, 3.5f, C("AccentSolid"));
+                        using var pb = ds.CreatePath();
                         pb.BeginFigure((float)(rc.X + 3.6), (float)(rc.Y + 7.8));
                         pb.AddLine((float)(rc.X + 6.4), (float)(rc.Y + 10.6));
                         pb.AddLine((float)(rc.X + 11.4), (float)(rc.Y + 4.8));
-                        pb.EndFigure(CanvasFigureLoop.Open);
-                        using var g = CanvasGeometry.CreatePath(pb);
-                        ds.DrawGeometry(g, Colors.White, 1.8f, new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round, LineJoin = CanvasLineJoin.Round });
+                        pb.EndFigure(false);
+                        using var g = pb.Build();
+                        ds.StrokePath(g, Colors.White, 1.8f, new StrokeSpec { RoundCaps = true, RoundJoin = true });
                     }
-                    else ds.DrawRoundedRectangle(Inset(rc, 0.75), 3.5f, 3.5f, C("TextMuted"), 1.5f);
+                    else ds.StrokeRoundRect(Inset(rc, 0.75), 3.5f, 3.5f, C("TextMuted"), 1.5f);
                     break;
                 }
                 case DecoKind.ToggleArrow:
                 {
                     // 6 x 9 triangle, pointing right (down when open), centred in the 24 x 27 button
                     var cx = d.Rect.X + 12; var cy = d.Rect.Y + 13.5;
-                    using var pb = new CanvasPathBuilder(ds);
+                    using var pb = ds.CreatePath();
                     if (d.Flag == 1) { pb.BeginFigure((float)(cx - 4.5), (float)(cy - 3)); pb.AddLine((float)(cx + 4.5), (float)(cy - 3)); pb.AddLine((float)cx, (float)(cy + 3)); }
                     else { pb.BeginFigure((float)(cx - 3), (float)(cy - 4.5)); pb.AddLine((float)(cx - 3), (float)(cy + 4.5)); pb.AddLine((float)(cx + 3), (float)cy); }
-                    pb.EndFigure(CanvasFigureLoop.Closed);
-                    using var g = CanvasGeometry.CreatePath(pb);
-                    ds.FillGeometry(g, C("TextMuted"));
+                    pb.EndFigure(true);
+                    using var g = pb.Build();
+                    ds.FillPath(g, C("TextMuted"));
                     break;
                 }
             }
@@ -994,19 +1025,15 @@ internal sealed partial class BoxTextView : UserControl
 
     private static Rect Inset(Rect r, double d) => new(r.X + d, r.Y + d, Math.Max(0, r.Width - 2 * d), Math.Max(0, r.Height - 2 * d));
 
-    private void DrawSmall(CanvasDrawingSession ds, string s, double x, double y, double size, Color c, CanvasHorizontalAlignment align, double width = 400, int weight = 400)
+    private void DrawSmall(IDrawSurface ds, string s, double x, double y, double size, Color c, TextAlign align, double width = 400, int weight = 400)
     {
-        using var f = new CanvasTextFormat
-        {
-            FontFamily = "Segoe UI", FontSize = (float)size, FontWeight = new FontWeight((ushort)weight), HorizontalAlignment = align,
-            WordWrapping = CanvasWordWrapping.NoWrap, TrimmingGranularity = CanvasTextTrimmingGranularity.Character,
-        };
-        using var l = new CanvasTextLayout(ds, s, f, (float)width, (float)(size * 1.5));
-        ds.DrawTextLayout(l, (float)x, (float)y, c);
+        var f = new TextFormatSpec { Family = "Segoe UI", Size = size, Weight = weight, Align = align, Wrap = TextWrap.NoWrap, Trim = TextTrim.Character };
+        using var l = ds.CreateLayout(s, f, (float)width, (float)(size * 1.5));
+        ds.DrawLayout(l, (float)x, (float)y, c);
     }
 
     /// <summary>A picture: its pixels in a rounded frame, or a placeholder (name and "Loading…" / "Can't load this picture") while it loads or when it can't.</summary>
-    private void DrawImage(CanvasDrawingSession ds, Deco d, Color border)
+    private void DrawImage(IDrawSurface ds, Deco d, Color border)
     {
         var ent = string.IsNullOrEmpty(d.Src) ? null : MediaCache.Peek(d.Src);
         var rc = _rz is { } rz && rz.Line == d.Line ? rz.Now : d.Rect;
@@ -1014,98 +1041,98 @@ internal sealed partial class BoxTextView : UserControl
         {
             try
             {
-                using var geo = CanvasGeometry.CreateRoundedRectangle(ds, rc, 6, 6);
-                using (ds.CreateLayer(1f, geo))
-                    ds.DrawImage(bmp, rc, new Rect(0, 0, bmp.Size.Width, bmp.Size.Height), 1f, CanvasImageInterpolation.HighQualityCubic);
-                ds.DrawRoundedRectangle(Inset(rc, 0.5), 6, 6, Alpha(border, 0.8), 1);
+                using var geo = ds.RoundRectPath(rc, 6, 6);
+                using (ds.PushClip(geo, 1f))
+                    ds.DrawImage(bmp, rc, new Rect(0, 0, bmp.Width, bmp.Height), 1f, ImageQuality.HighQualityCubic);
+                ds.StrokeRoundRect(Inset(rc, 0.5), 6, 6, Alpha(border, 0.8), 1);
                 return;
             }
             catch (Exception e) { Log("draw image", e); }
         }
-        ds.FillRoundedRectangle(rc, 8, 8, C("BgSubtle"));
-        ds.DrawRoundedRectangle(Inset(rc, 0.5), 8, 8, border, 1);
+        ds.FillRoundRect(rc, 8, 8, C("BgSubtle"));
+        ds.StrokeRoundRect(Inset(rc, 0.5), 8, 8, border, 1);
         var failed = ent?.Failed == true;
         var mid = rc.Y + rc.Height / 2;
-        DrawSmall(ds, d.Text ?? "Image", rc.X + 8, mid - (rc.Height >= 44 ? 17 : 10), 13, C("TextMuted"), CanvasHorizontalAlignment.Center, Math.Max(10, rc.Width - 16), 500);
-        if (rc.Height >= 44) DrawSmall(ds, failed ? "Can't load this picture" : "Loading…", rc.X + 8, mid + 2, 12, C("TextMuted"), CanvasHorizontalAlignment.Center, Math.Max(10, rc.Width - 16));
+        DrawSmall(ds, d.Text ?? "Image", rc.X + 8, mid - (rc.Height >= 44 ? 17 : 10), 13, C("TextMuted"), TextAlign.Center, Math.Max(10, rc.Width - 16), 500);
+        if (rc.Height >= 44) DrawSmall(ds, failed ? "Can't load this picture" : "Loading…", rc.X + 8, mid + 2, 12, C("TextMuted"), TextAlign.Center, Math.Max(10, rc.Width - 16));
     }
 
-    private void DrawEmoji(CanvasDrawingSession ds, string emoji, Rect box)
+    private void DrawEmoji(IDrawSurface ds, string emoji, Rect box)
     {
-        using var f = new CanvasTextFormat { FontFamily = "Segoe UI Emoji", FontSize = 19, HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center, Options = CanvasDrawTextOptions.EnableColorFont };
+        var f = new TextFormatSpec { Family = "Segoe UI Emoji", Size = 19, Align = TextAlign.Center, VAlign = TextVAlign.Center, ColorFont = true };
         ds.DrawText(emoji, box, C("Text"), f);
     }
 
-    private void DrawBack(CanvasDrawingSession ds, LineBox b, Back back)
+    private void DrawBack(IDrawSurface ds, LineBox b, Back back)
     {
         var rc = new Rect(b.X + back.Rect.X, b.Y + back.Rect.Y, back.Rect.Width, back.Rect.Height);
         switch (back.Kind)
         {
             case 0:
                 // inline code: --bg-hover pill, 1 pt up/down, radius 4
-                ds.FillRoundedRectangle(new Rect(rc.X, rc.Y + 4, rc.Width, rc.Height - 8), 4, 4, C("BgHover"));
+                ds.FillRoundRect(new Rect(rc.X, rc.Y + 4, rc.Width, rc.Height - 8), 4, 4, C("BgHover"));
                 break;
             case 1:
-                ds.FillRoundedRectangle(new Rect(rc.X, rc.Y + 3, rc.Width, rc.Height - 6), 3, 3, Hex(TextColors.Highlight(back.Name, _dark)));
+                ds.FillRoundRect(new Rect(rc.X, rc.Y + 3, rc.Width, rc.Height - 6), 3, 3, Hex(TextColors.Highlight(back.Name, _dark)));
                 break;
             case 2:
-                ds.FillRectangle(new Rect(rc.X, rc.Y + 3, rc.Width, rc.Height - 6), Color.FromArgb(0x47, 250, 204, 21));
-                ds.FillRectangle(new Rect(rc.X, rc.Bottom - 5, rc.Width, 2), Color.FromArgb(0xCC, 234, 179, 8));
+                ds.FillRect(new Rect(rc.X, rc.Y + 3, rc.Width, rc.Height - 6), Color.FromArgb(0x47, 250, 204, 21));
+                ds.FillRect(new Rect(rc.X, rc.Bottom - 5, rc.Width, 2), Color.FromArgb(0xCC, 234, 179, 8));
                 break;
         }
     }
 
-    private void DrawAtom(CanvasDrawingSession ds, LineBox b, AtomDraw a)
+    private void DrawAtom(IDrawSurface ds, LineBox b, AtomDraw a)
     {
         var rc = new Rect(b.X + a.Rect.X, b.Y + a.Rect.Y + 3, a.Rect.Width, a.Rect.Height - 6);
         if (rc.Width < 2) return;
         var size = b.M.Size;
-        using var fmt = new CanvasTextFormat
+        var fmt = new TextFormatSpec
         {
-            FontFamily = "Segoe UI", FontSize = (float)size, FontWeight = new FontWeight((ushort)(a.Missing ? 400 : 500)),
-            WordWrapping = CanvasWordWrapping.NoWrap, LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch,
-            LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false),
+            Family = "Segoe UI", Size = size, Weight = a.Missing ? 400 : 500,
+            Wrap = TextWrap.NoWrap, UniformPitch = b.M.Pitch,
+            Baseline = Baseline(b.M.Pitch, size, false),
         };
         switch (a.Kind)
         {
             case "mention":
-                ds.FillRoundedRectangle(rc, 4, 4, a.Me ? Color.FromArgb(0x59, 250, 204, 21) : C("AccentSoft"));
-                using (var l = new CanvasTextLayout(ds, a.Label, fmt, 1000, 100)) ds.DrawTextLayout(l, (float)(rc.X + 3), (float)b.Y + (float)a.Rect.Y, a.Me ? C("Text") : C("Accent"));
+                ds.FillRoundRect(rc, 4, 4, a.Me ? Color.FromArgb(0x59, 250, 204, 21) : C("AccentSoft"));
+                using (var l = ds.CreateLayout(a.Label, fmt, 1000, 100)) ds.DrawLayout(l, (float)(rc.X + 3), (float)b.Y + (float)a.Rect.Y, a.Me ? C("Text") : C("Accent"));
                 break;
             case "pageLink":
             {
                 var x = rc.X + 3;
                 if (a.Emoji is { Length: > 0 })
                 {
-                    using var ef = new CanvasTextFormat { FontFamily = "Segoe UI Emoji", FontSize = (float)(size * 0.95), WordWrapping = CanvasWordWrapping.NoWrap, LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch, LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false), Options = CanvasDrawTextOptions.EnableColorFont };
-                    using var el = new CanvasTextLayout(ds, a.Emoji, ef, 100, 100);
-                    ds.DrawTextLayout(el, (float)x, (float)b.Y + (float)a.Rect.Y, C("TextMuted"));
+                    var ef = new TextFormatSpec { Family = "Segoe UI Emoji", Size = (float)(size * 0.95), Wrap = TextWrap.NoWrap, UniformPitch = b.M.Pitch, Baseline = Baseline(b.M.Pitch, size, false), ColorFont = true };
+                    using var el = ds.CreateLayout(a.Emoji, ef, 100, 100);
+                    ds.DrawLayout(el, (float)x, (float)b.Y + (float)a.Rect.Y, C("TextMuted"));
                     x += el.LayoutBounds.Width + 3;
                 }
-                using (var l = new CanvasTextLayout(ds, a.Label, fmt, 1000, 100)) ds.DrawTextLayout(l, (float)x, (float)b.Y + (float)a.Rect.Y, a.Missing ? C("TextMuted") : C("Text"));
-                ds.FillRectangle(new Rect(rc.X, b.Y + a.Rect.Y + a.Rect.Height - 5, rc.Width, 1), C("BorderStrong"));
+                using (var l = ds.CreateLayout(a.Label, fmt, 1000, 100)) ds.DrawLayout(l, (float)x, (float)b.Y + (float)a.Rect.Y, a.Missing ? C("TextMuted") : C("Text"));
+                ds.FillRect(new Rect(rc.X, b.Y + a.Rect.Y + a.Rect.Height - 5, rc.Width, 1), C("BorderStrong"));
                 break;
             }
             case "taskLink":
             {
-                ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
-                using var tf = new CanvasTextFormat
+                ds.FillRoundRect(rc, 4, 4, C("BgSubtle"));
+                var tf = new TextFormatSpec
                 {
-                    FontFamily = "Segoe UI", FontSize = (float)(size * 0.95), FontWeight = new FontWeight(400), WordWrapping = CanvasWordWrapping.NoWrap,
-                    LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch, LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false),
+                    Family = "Segoe UI", Size = (float)(size * 0.95), Weight = 400, Wrap = TextWrap.NoWrap,
+                    UniformPitch = b.M.Pitch, Baseline = Baseline(b.M.Pitch, size, false),
                 };
-                using var l = new CanvasTextLayout(ds, a.Label, tf, 1000, 100);
-                ds.DrawTextLayout(l, (float)(rc.X + 6), (float)b.Y + (float)a.Rect.Y, a.Me || a.Missing ? C("TextMuted") : C("Text"));
+                using var l = ds.CreateLayout(a.Label, tf, 1000, 100);
+                ds.DrawLayout(l, (float)(rc.X + 6), (float)b.Y + (float)a.Rect.Y, a.Me || a.Missing ? C("TextMuted") : C("Text"));
                 break;
             }
             default:
-                ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
-                ds.DrawRoundedRectangle(Inset(rc, 0.5), 4, 4, C("Border"), 1);
+                ds.FillRoundRect(rc, 4, 4, C("BgSubtle"));
+                ds.StrokeRoundRect(Inset(rc, 0.5), 4, 4, C("Border"), 1);
                 break;
         }
     }
 
-    private void DrawMarker(CanvasDrawingSession ds, Deco d)
+    private void DrawMarker(IDrawSurface ds, Deco d)
     {
         var b = _boxes[d.Line];
         var m = b.M;
@@ -1118,23 +1145,23 @@ internal sealed partial class BoxTextView : UserControl
             switch (depth % 3)
             {
                 case 0: ds.FillCircle((float)cx, (float)cy, 2.9f, col); break;
-                case 1: ds.DrawCircle((float)cx, (float)cy, 2.5f, col, 1.1f); break;
-                default: ds.FillRectangle(new Rect(cx - 2.6, cy - 2.6, 5.2, 5.2), col); break;
+                case 1: ds.StrokeCircle((float)cx, (float)cy, 2.5f, col, 1.1f); break;
+                default: ds.FillRect(new Rect(cx - 2.6, cy - 2.6, 5.2, 5.2), col); break;
             }
             return;
         }
-        using var fmt = new CanvasTextFormat
+        var fmt = new TextFormatSpec
         {
-            FontFamily = "Segoe UI", FontSize = (float)m.Size, HorizontalAlignment = CanvasHorizontalAlignment.Right, WordWrapping = CanvasWordWrapping.NoWrap,
-            LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)m.Pitch, LineSpacingBaseline = (float)Baseline(m.Pitch, m.Size, false),
+            Family = "Segoe UI", Size = m.Size, Align = TextAlign.Right, Wrap = TextWrap.NoWrap,
+            UniformPitch = m.Pitch, Baseline = Baseline(m.Pitch, m.Size, false),
         };
-        using var l = new CanvasTextLayout(ds, d.Text ?? "", fmt, 60, (float)m.Pitch);
-        ds.DrawTextLayout(l, (float)(right - 60), (float)b.Y, C("Text"));
+        using var l = ds.CreateLayout(d.Text ?? "", fmt, 60, (float)m.Pitch);
+        ds.DrawLayout(l, (float)(right - 60), (float)b.Y, C("Text"));
     }
 
     // ---- selection and caret ------------------------------------------------------------------------------------
 
-    private void DrawSelection(CanvasDrawingSession ds, N.ViewRender r)
+    private void DrawSelection(IDrawSurface ds, N.ViewRender r)
     {
         var sel = r.View.Selection;
         if (sel.Anchor == sel.Head) return;
@@ -1143,7 +1170,7 @@ internal sealed partial class BoxTextView : UserControl
     }
 
     /// <summary>Fill the view range [a, e) with a colour, line by line (our selection, and other people's).</summary>
-    private void DrawRange(CanvasDrawingSession ds, int a, int e, Color fill)
+    private void DrawRange(IDrawSurface ds, int a, int e, Color fill)
     {
         foreach (var b in _boxes)
         {
@@ -1156,27 +1183,27 @@ internal sealed partial class BoxTextView : UserControl
                 if (line.Kind is "image" or "fileAttachment" && IsSelectedNode(b.Index)) continue;   // the outline and handles show it
                 if (line.Kind == "taskRef" && NoteTasks.SelectMode(PageId)) continue;   // selection mode: task lines are never shown selected (their select box shows the pick)
                 var rc = new Rect(b.X, b.Y, Math.Max(20, _width - b.X), Math.Max(1, b.H));
-                ds.FillRoundedRectangle(rc, 2, 2, fill);
+                ds.FillRoundRect(rc, 2, 2, fill);
                 continue;
             }
             var (from, to) = part.Value;
             if (to > from)
-                foreach (var reg in b.Text.GetCharacterRegions(from, to - from))
-                    ds.FillRoundedRectangle(new Rect(b.X + reg.LayoutBounds.X, b.Y + reg.LayoutBounds.Y, reg.LayoutBounds.Width, reg.LayoutBounds.Height), 2, 2, fill);
+                foreach (var reg in b.Text.CharacterRegions(from, to - from))
+                    ds.FillRoundRect(new Rect(b.X + reg.Bounds.X, b.Y + reg.Bounds.Y, reg.Bounds.Width, reg.Bounds.Height), 2, 2, fill);
             if (e > line.Offset + line.Len) // the selection runs past the line's end: show the line feed as a stub
             {
-                var last = b.Text.GetCaretPosition((int)line.Len, false);
-                ds.FillRectangle(new Rect(b.X + last.X, b.Y + last.Y, 5, b.M.Pitch), fill);
+                var last = b.Text.CaretPosition((int)line.Len, false);
+                ds.FillRect(new Rect(b.X + last.X, b.Y + last.Y, 5, b.M.Pitch), fill);
             }
         }
     }
 
-    private void DrawCaret(CanvasDrawingSession ds, N.ViewRender r)
+    private void DrawCaret(IDrawSurface ds, N.ViewRender r)
     {
         var sel = r.View.Selection;
         if (sel.Anchor != sel.Head) return;
         if (CaretAt(r, (int)sel.Head) is not { } c) return;
-        ds.FillRectangle(new Rect(c.X - 0.75, c.Y + 2, 1.5, Math.Max(c.H - 4, 10)), C("Text"));
+        ds.FillRect(new Rect(c.X - 0.75, c.Y + 2, 1.5, Math.Max(c.H - 4, 10)), C("Text"));
     }
 
     /// <summary>Where a caret at a view offset is drawn: x, top of the line, line height (null when that line is hidden).</summary>
@@ -1187,7 +1214,7 @@ internal sealed partial class BoxTextView : UserControl
         var b = _boxes[li];
         if (b.Hidden) return null;
         if (b.Text is null) return (b.X, b.Y, Math.Max(1, b.H));
-        var cp = b.Text.GetCaretPosition(col, false);
+        var cp = b.Text.CaretPosition(col, false);
         return (b.X + cp.X, b.Y + cp.Y, b.M.Pitch);
     }
 }

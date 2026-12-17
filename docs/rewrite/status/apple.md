@@ -2,7 +2,13 @@
 
 Progress, requests and handover for the **apple** workstream (`apps/apple/`, `.github/workflows/apple-native.yml`, `docs/rewrite/PARITY.md`). Newest first. Since 2026-11-21 this file replaces apple's lines in `docs/rewrite/STATUS.md`.
 
+## Multi-page move (2026-12-15, rewrite/multi-page-move, compiled only)
+
+Mac: Cmd/Ctrl-click toggles a page in the page list or tree, Shift-click selects a range; dragging a picked page drags all (payload `pages:<id>,…`, count badge on the preview). iPad/iPhone: "Select" on the page list (or "Select pages" in a row menu) turns on select mode, a tap toggles, then the long-press drag as for one page (badge in `TreeDragPreview`). Drop on a section (also nested) or before/after a page: `queueMovePage` once per page inside one tree change, list order kept; the core has no batch call. The toast has Undo (puts each page back), there is no Cmd-Z as single moves have none either. BDD: `features/pages-multi-select.feature` (Mac runs, iPad pending). Web twin: casa/multi-page-move (`POST /pages/move`). Code: `PageSelection.swift`, `TreeDrop.swift`.
+
 ## Handover (2026-11-28, after round 35; read this first after a /clear)
+
+- **2026-12-15, native parity (task tags, remember page):** Task tags on page task lines (`BoxRender.tagsItem`, hidden on phones; a click opens the tag picker like the other chips). Last page per workspace is NOT built: native shows every workspace at once (no switcher), and `NavMemory` already reopens the last page per notebook.
 
 **Where things stand.** The native Apple app (`apps/apple`: iPad, iPhone and Mac from one SwiftUI shell, UIKit/AppKit editors, over the Rust core `crates/` via uniffi `NotiveloCore`) is at near parity with today's app for everything that needs no server change. Latest branch `rewrite/apple-left7` (TestFlight **1.99.209 (130.209)** iOS + Mac, run 46188829223), cut from `rewrite/native` a7eb249c; every earlier apple branch is merged into `rewrite/native`. The stream is **paused** until the manager session ("Notivelo manager", `local_08c3db79-45c2-4579-aa91-519f400afc9d`) sends the next round. **Nothing has been run on a real device or against the real server from Swift**: every TestFlight build since 1.99.109 is compiled, screenshotted in CI (corpus/look states, no network) and uploaded only. Devon's device testing is the main open risk; the "How Devon tests this build" section lists steps per build.
 
@@ -216,7 +222,7 @@ Audit of `docs/rewrite/PARITY.md` (iPad, iPhone, Mac columns) against `apps/appl
 | Code block syntax highlighting (106) | partly: no highlighting | partly | partly | no-server | low | a tokenizer in BoxRender |
 | Sidebar resize, F6 regions, palette commands, shortcuts overlay "?", haptics (51, 58, 56, 57, 248) | partly/missing | partly/missing | partly/missing | no-server | low | small UI work |
 | Ribbon buttons that say "not yet": clear formatting, link to page, divider, hide outline, Table group (53) | partly | n/a (phone has the floating toolbar) | partly | no-server | low | engine commands (`insertPageLink` exists) and small UI |
-| Spellcheck in the editor on iPad/iPhone (121) | unverified: needs a real device | unverified: same | ok (✓ given earlier) | Devon | high | a device check; custom `UITextInput` views may not get inline spell check |
+| Spellcheck in the editor on iPad/iPhone (121) | built (compiled in CI; UITextChecker marks + tap menu, `Sources/iOS/Spelling.swift`); unverified on a device | unverified: same | ok (✓ given earlier) | Devon | high | a device check: red dotted marks, tap a word for suggestions, Ignore, Learn Spelling; right-click on iPad not wired; system "Check Spelling" switch is not readable |
 | Self-updater (254) | n/a | n/a | missing (◐ today) | Devon | low | decision: the native Mac app ships via the store/TestFlight; a direct-download build would need Sparkle |
 | Opened pages editable offline, sync on reconnect (223) | missing: reconnect only, no stored doc open | missing | missing | M7 | medium | store-backed screens and LivePage reconnect/offline queue (core) |
 

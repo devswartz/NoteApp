@@ -189,7 +189,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Each notebook reopens its last page; Settings "When opening a notebook: Last page / Notebook overview / First page" (per device) | ○ ✓ | ○ ✓ | ○ ✓ | ○ ✓ | ○ ✓ | ● | Devon 2026-12-09 (`sidebarState.ts`, Settings › Opening); Android: Settings › Appearance |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `RecurrencePicker.tsx`; same task moves to next date |
 | Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
-| Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `Labels.tsx`, `/tags` |
+| Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `Labels.tsx`, `/tags` |
+| Tag editor in Settings → Workspaces → Tags: list with task counts, New tag (members), rename / recolour / delete (owners, admins), duplicate check, delete confirm with count | ○ ✓ | ○ ✓ | ○ ✓ | ○ | ○ | ● | Web PR #377, spec `docs/design/tag-editor.md`. Apple `WorkspaceSettings.swift` + `TagEditor.swift`, Windows `SettingsView.Workspace.cs` + `Text/TagEditorRules.cs` (Linux shares it); core `tag_editor.rs`; Android not done. Compiled + unit tests only (2026-12-16); needs the server's `taskCount` (web #377) for the counts |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TeamsSettings.tsx`, `/teams` |
 | Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native target M7: editable offline |
 

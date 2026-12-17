@@ -154,6 +154,7 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `edit.caret_line_start` | `I place the caret at the start of line {int} of the box containing {string}` | 1-based block lines; empty lines count. Click into the box, then keys. |
 | `edit.click_after_image` | `I click just after the image` | One click right of the image's bottom-right corner, inside its box. |
 | `edit.click_beside_image` | `I click in the empty space beside the image` | One click (iPad: one tap) 120 px right of the image's right edge, level with its middle, inside its box. Past the 48 px beside the picture that still put the caret after it (docs/design/images.md). |
+| `edit.box_at_click` | `the box containing {string} starts where I clicked` | The box's top is at most 34 px above the last noted click beside the image and not below it (not snapped to the picture's top). |
 | `edit.leave_boxes` | `I take the caret out of the text boxes` | Escape until no box is in edit mode. |
 | `edit.type` | `I type {string}` | Real key input through the platform's text input path (not setting a value). |
 | `edit.press` | `I press {string}` | Values: `Enter`, `Backspace`, `Delete`, `Tab`, `Shift+Tab`, `Escape`, `Mod+Z`, `Mod+Shift+Z`, `Mod+A`. |
@@ -171,6 +172,7 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `image.float` | `I float the image on the page` | Select the picture, then the image bar's Float on page (docs/design/images.md phase B). |
 | `image.put_back` | `I put the image back in the text` | Select the picture in its picture box, then the image bar's Put back in text. |
 | `image.drag_to_canvas` | `I drag the image onto the empty canvas below the boxes` | Drag the picture (iPad: long-press, then drag) to empty canvas 200 px below the lowest box. |
+| `image.drag_beside_text` | `I drag the image into the blank space beside the text` | Drag the picture (iPad: long-press, then drag) 200 px right, inside its box and well right of its text. |
 | `page.picture_boxes` | `the page has {int} picture box(es)` | Boxes holding only one picture, drawn without a frame. |
 
 **Tasks**
@@ -557,6 +559,8 @@ Expected **first** status once each driver exists, from the code and PARITY.md a
 | 32 | Images › A click in the space beside an image starts a new text box there | impl | impl | pending | impl | n/a | docs/design/images.md phase A; Mac: driver clicks in boxes; phones stack boxes |
 | 33 | Images › Float an image on the page, then put it back in the text | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
 | 34 | Images › Dragging an image out onto the canvas floats it, and one undo puts it back | pending | pending | pending | pending | n/a | docs/design/images.md phase B (rewrite/images-b) |
+| 35 | Images › A text box started beside an image begins where the click was | pending | pending | pending | impl | n/a | Mac regression 717c723a; web/Windows: step `edit.box_at_click` not in their drivers yet |
+| 36 | Images › An image dragged into the blank space beside the text floats there | pending | pending | pending | impl | n/a | Mac regression 8e90a6e7; web/Windows: step `image.drag_beside_text` not in their drivers yet |
 
 **BDD app-bug round (2026-12-13, branch casa/47bdd5ca-fix-app-bugs-found-by-bd, merged into rewrite/native; web PR #319 on main):** web scenario 13 fixed (a click beside an image puts the caret after it; bdd.yml run 49189098125, web all green). Android: 3, 16, 22, 23 fixed and 15 un-pended (the app was right; the driver's caret-line step judged a lagging readout and pressed End+Right twice; the readout's `trace=` field, BDD mode only, shows caret keys, IME calls and caret moves); run 49195746252: Android 18 passed / 0 failed / 2 pending / 2 known gap / 9 n/a. Windows: 16 fixed (the in-place title field's GotFocus bubbled to its box, which took the text services back); run 49192731190: 30 passed / 1 failed, the failure being scenario 12 (Image button with no box being edited: no new box appears), which fails the same way on rewrite/native without these changes (run 49195751250), so it is not caused by this round and is still open.
 

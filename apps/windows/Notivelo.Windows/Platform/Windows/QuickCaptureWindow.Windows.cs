@@ -99,7 +99,7 @@ internal sealed class QuickCaptureWindow
         _input.TextChanged += (_, _) => { _signedOut = false; Refresh(); };
         _input.PreviewKeyDown += OnKey;
 
-        _w = new Window { Title = "Quick Capture", Content = _card };
+        _w = new Window { Title = Notivelo.Windows.Text.L10n.QuickCaptureWindowTitle, Content = _card };
         var hwnd = WindowNative.GetWindowHandle(_w);
         if (_w.AppWindow.Presenter is OverlappedPresenter p)
         {

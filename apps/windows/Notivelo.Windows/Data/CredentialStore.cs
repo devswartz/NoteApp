@@ -1,36 +1,15 @@
-using global::Windows.Security.Credentials;
-
 namespace Notivelo.Windows.Data;
 
-/// <summary>The refresh token in the Windows Credential Locker (PasswordVault), one entry per server. Never written anywhere else.</summary>
-internal static class CredentialStore
+/// <summary>The refresh token in the OS credential store, one entry per server. Never written anywhere else. Platform seam: each head implements
+/// these (Windows: the Credential Locker, Platform/Windows/CredentialStore.Windows.cs; Linux: the Secret Service).</summary>
+internal static partial class CredentialStore
 {
-    private const string Resource = "Notivelo refresh token";
+    /// <summary>The token for <paramref name="server"/>, or null (none, or the store is unavailable).</summary>
+    public static partial string? Read(string server);
 
-    public static string? Read(string server)
-    {
-        try
-        {
-            var vault = new PasswordVault();
-            var c = vault.Retrieve(Resource, server);
-            c.RetrievePassword();
-            return c.Password;
-        }
-        catch { return null; } // not found (0x80070490) or the locker is unavailable
-    }
+    /// <summary>Store the token for <paramref name="server"/>, replacing any. Best effort, never throws.</summary>
+    public static partial void Write(string server, string token);
 
-    public static void Write(string server, string token)
-    {
-        try { new PasswordVault().Add(new PasswordCredential(Resource, server, token)); } catch { }
-    }
-
-    public static void Delete(string server)
-    {
-        try
-        {
-            var vault = new PasswordVault();
-            vault.Remove(vault.Retrieve(Resource, server));
-        }
-        catch { }
-    }
+    /// <summary>Remove the token for <paramref name="server"/>. Best effort, never throws.</summary>
+    public static partial void Delete(string server);
 }

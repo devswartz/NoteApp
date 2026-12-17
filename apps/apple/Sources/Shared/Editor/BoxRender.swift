@@ -38,7 +38,7 @@ struct BoxTaskTitle {
 
 /// A chip on a task line (the row is one picture, so the box views hit-test these to make them buttons).
 struct BoxTaskChip {
-    enum Kind { case open, addChecklist, assignee, due, priority, checklist, more, addSubtask }
+    enum Kind { case open, addChecklist, assignee, due, priority, checklist, more, addSubtask, tags }
     let kind: Kind
     let x: CGFloat
     let width: CGFloat
@@ -769,6 +769,8 @@ struct BoxTextRenderer {
             PlatformImage.lucide("list-plus", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 4 * k, y: iconY))
             add.draw(at: CGPoint(x: x + 21, y: chipY + (ch - chipFont.lineHeight) / 2))
         }))
+        // Tags sit between the assignee and the Add checklist button (docs/design/task-tags-on-pages.md); not on phones.
+        if !phone, let tags = d?.tags, !tags.shown.isEmpty { items.append(tagsItem(tags, chipY: chipY)) }
         if phone {
             // no assignee on phones
         } else if let name = d?.assignee, let color = d?.assigneeColor {
@@ -912,6 +914,39 @@ struct BoxTextRenderer {
             }
         }
         return (image, titleWidth, chips)
+    }
+
+    /// The tag pills of a task line: up to three, then a neutral "+N". Pill: 18 tall, 6 side padding, fully rounded,
+    /// 11.5 medium, text 70 % tag colour over the text colour on 16 % tag colour, cut with an ellipsis at 90 wide; the
+    /// group is at most 260 wide (the web's `.task-line-tags`).
+    private func tagsItem(_ tags: LineTags, chipY: CGFloat) -> (width: CGFloat, kind: BoxTaskChip.Kind, draw: (CGFloat) -> Void) {
+        let p = palette
+        let font = WebType.ui(11.5, 500)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        struct Pill { let text: NSAttributedString; let width: CGFloat; let fill: PlatformColor }
+        var pills: [Pill] = []
+        func pill(_ label: String, _ ink: PlatformColor, _ fill: PlatformColor) {
+            let t = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: style])
+            pills.append(Pill(text: t, width: min(90, ceil(t.size().width) + 12), fill: fill))
+        }
+        for c in tags.shown {
+            let tint = PlatformColor(css: c.color)
+            pill(c.name, PlatformColor.mix(tint, 0.7, p.text), tint.withAlphaComponent(0.16))
+        }
+        if tags.more > 0 { pill("+\(tags.more)", p.textMuted, p.textMuted.withAlphaComponent(0.14)) }
+        let total = min(260, pills.reduce(CGFloat(0)) { $0 + $1.width } + CGFloat(pills.count - 1) * 4)
+        return (total, BoxTaskChip.Kind.tags, { (x: CGFloat) in
+            var px = x
+            for pl in pills {
+                let w = min(pl.width, x + total - px)
+                if w <= 0 { break }
+                pl.fill.setFill()
+                PlatformPath(roundedRect: CGRect(x: px, y: chipY + 2, width: w, height: 18), cornerRadius: 9).fill()
+                pl.text.draw(in: CGRect(x: px + 6, y: chipY + 2 + (18 - font.lineHeight) / 2, width: max(w - 12, 0), height: font.lineHeight))
+                px += pl.width + 4
+            }
+        })
     }
 
     private func missingTask(width: CGFloat) -> PlatformImage {

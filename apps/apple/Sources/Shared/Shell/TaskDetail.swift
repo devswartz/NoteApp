@@ -403,16 +403,35 @@ struct TaskSheet: View {
                 prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit && (mine || admin)) }
             }
             prop("tag", "Tags", p, pick: .tags) {
-                if ownTags.isEmpty {
-                    Text("No tags").foregroundStyle(p.textMuted.color)
-                } else {
-                    FlowLayout(spacing: 4, lineSpacing: 4) {
-                        ForEach(ownTags, id: \.id) { t in
-                            Text(t.name).font(.web(12, 500)).lineLimit(1)
-                                .foregroundStyle(PlatformColor.mix(PlatformColor(css: t.color), 0.7, p.text).color)
-                                .padding(.horizontal, 7).frame(height: 22)
-                                .background(PlatformColor(css: t.color).withAlphaComponent(0.16).color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                // Chips with an x that removes just that tag, then "Add tag" (the picker); plain chips or "No tags" when read-only.
+                FlowLayout(spacing: 4, lineSpacing: 4) {
+                    ForEach(ownTags, id: \.id) { t in
+                        let tint = PlatformColor.mix(PlatformColor(css: t.color), 0.7, p.text).color
+                        HStack(spacing: 2) {
+                            Text(t.name).font(.web(12, 500)).lineLimit(1).foregroundStyle(tint)
+                            if canEdit {
+                                Button { change(TaskChanges(tagIds: task.tagIds.filter { $0 != t.id })) } label: {
+                                    Icon("x", 11, tint).frame(width: 16, height: 16).contentShape(Circle())
+                                }
+                                .buttonStyle(.plain).opacity(0.7)
+                                .accessibilityLabel("Remove tag \(t.name)")
+                            }
                         }
+                        .padding(.leading, 7).padding(.trailing, canEdit ? 2 : 7).frame(height: 22)
+                        .background(PlatformColor(css: t.color).withAlphaComponent(0.16).color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    if canEdit {
+                        Button { open(.tags) } label: {
+                            HStack(spacing: 4) {
+                                Icon("plus", 12, p.textMuted.color)
+                                Text(L10n.taskDetailAddTag).font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+                            }
+                            .padding(.horizontal, 7).frame(height: 22)
+                            .background(p.textMuted.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain).accessibilityLabel(L10n.taskDetailAddTag)
+                    } else if ownTags.isEmpty {
+                        Text(L10n.taskDetailNoTags).foregroundStyle(p.textMuted.color)
                     }
                 }
             }

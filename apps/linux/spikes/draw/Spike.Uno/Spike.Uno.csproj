@@ -1,0 +1,15 @@
+<Project Sdk="Uno.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-desktop</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>false</UnoSingleProject>
+    <UnoFeatures>SkiaRenderer</UnoFeatures>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationTitle>Notivelo draw spike</ApplicationTitle>
+    <RootNamespace>Spike.UnoHead</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Spike.Draw\Spike.Draw.csproj" />
+  </ItemGroup>
+</Project>

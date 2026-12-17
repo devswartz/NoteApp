@@ -126,6 +126,12 @@ final class Shell {
     var renaming: String?
     /// A row being dragged in the tree (the iPad), see `TreeDrop.swift`.
     var treeDrag: TreeDragState?
+    /// Pages picked in the page list or tree to drag together (Cmd/Ctrl/Shift-click on the Mac, select mode on the iPad), see `PageSelection.swift`.
+    var selectedPages: [String] = []
+    /// The page a Shift-click range runs from.
+    var selectAnchor: String?
+    /// The iPad's and iPhone's select mode: a tap on a page row toggles it instead of opening it.
+    var selectingPages = false
     /// The search palette (Cmd+K, the rail's and the phone's search buttons) and what is typed in it.
     var searchOpen = false
     var searchQuery = ""

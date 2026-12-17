@@ -136,6 +136,47 @@ fn notebooks_create_patch_move_and_delete() {
 }
 
 #[test]
+fn notebook_moves_to_another_workspace() {
+    let s = Script::default();
+    let c = signed_in(&s);
+
+    s.reply(
+        200,
+        json!({ "ok": true, "dryRun": true, "workspaceId": "w2",
+                "removedAccess": [{ "id": "u2", "name": "Bo" }],
+                "removedGrants": [{ "kind": "user", "id": "u2", "name": "Bo" }, { "kind": "team", "id": "t1", "name": "Design" }],
+                "unassigned": [{ "taskId": "k1", "title": "Ship", "userId": "u2", "name": "Bo" }],
+                "droppedTags": ["Later"], "teamsRemoved": 1, "sharedWithWorkspace": false, "movedTasks": 4 }),
+    );
+    let m = c.move_notebook_to_workspace("n1", "w2", true).unwrap();
+    assert_eq!(
+        s.last(),
+        (
+            "POST".into(),
+            "/notebooks/n1/move-workspace".into(),
+            json!({ "workspaceId": "w2", "dryRun": true })
+        )
+    );
+    assert!(m.dry_run);
+    assert_eq!(m.removed_access[0].name, "Bo");
+    assert_eq!(m.removed_grants[1].kind, "team");
+    assert_eq!(m.unassigned[0].task_id, "k1");
+    assert_eq!(m.dropped_tags, vec!["Later".to_string()]);
+    assert_eq!((m.teams_removed, m.moved_tasks), (1, 4));
+
+    // A server from before the route: 404 with no code.
+    s.reply(404, json!({ "error": "Not found" }));
+    match c.move_notebook_to_workspace("n1", "w2", false) {
+        Err(ApiError::Http {
+            status: 404,
+            code: None,
+            ..
+        }) => {}
+        other => panic!("expected a bare 404, got {other:?}"),
+    }
+}
+
+#[test]
 fn sections_create_patch_move_copy_and_delete() {
     let s = Script::default();
     let c = signed_in(&s);

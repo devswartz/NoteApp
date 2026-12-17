@@ -156,7 +156,7 @@ internal static class TaskPickers
             MenuEntry.Block((B, close) =>
             {
                 var root = new StackPanel { Spacing = 4 };
-                var input = new TextBox { PlaceholderText = "Find or create a tag…", FontSize = 14, Height = 34, Margin = new Thickness(0, 0, 0, 2) };
+                var input = new TextBox { PlaceholderText = "Find or create a tag…", MaxLength = 40, FontSize = 14, Height = 34, Margin = new Thickness(0, 0, 0, 2) };
                 AutomationProperties.SetAutomationId(input, "pick-tag-input");
                 AutomationProperties.SetName(input, "Find or create a tag");
                 var list = new StackPanel();
@@ -182,7 +182,7 @@ internal static class TaskPickers
                 void Draw()
                 {
                     list.Children.Clear();
-                    var q = input.Text.Trim().TrimStart('#');
+                    var q = input.Text.TrimStart().TrimStart('#').Trim();
                     var all = src.Tags();
                     var shown = all.Where(t => q.Length == 0 || t.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
                     foreach (var t in shown)
@@ -191,7 +191,7 @@ internal static class TaskPickers
                         Row(t.Name, t.Color, sel.Contains(t.Id), "pick-tag-" + PopupMenu.Slug(t.Name), () => { Toggle(tag.Id); });
                     }
                     if (q.Length > 0 && !all.Any(t => string.Equals(t.Name, q, StringComparison.OrdinalIgnoreCase)))
-                        Row("Create “" + q + "”", null, false, "pick-tag-create", () => _ = Create(q));
+                        Row("Create tag “" + q + "”", null, false, "pick-tag-create", () => _ = Create(q));
                     if (list.Children.Count == 0) list.Children.Add(Ui.Text("No tags yet. Type a name to make one.", 13, B("TextMuted")).With(t => t.Margin = new Thickness(10, 6, 10, 6)));
                 }
 
@@ -217,7 +217,7 @@ internal static class TaskPickers
                 {
                     if (e.Key != global::Windows.System.VirtualKey.Enter) return;
                     e.Handled = true;
-                    var q = input.Text.Trim().TrimStart('#');
+                    var q = input.Text.TrimStart().TrimStart('#').Trim();
                     if (q.Length == 0) { close(); return; }
                     var hit = src.Tags().FirstOrDefault(t => string.Equals(t.Name, q, StringComparison.OrdinalIgnoreCase));
                     if (hit is not null) { Toggle(hit.Id); input.Text = ""; Draw(); } else _ = Create(q);

@@ -147,6 +147,41 @@
   <data name="menu_showSidebar" xml:space="preserve"><value>Show Sidebar</value></data>
   <data name="menu_team" xml:space="preserve"><value>Team</value></data>
   <data name="menu_toggleRibbon" xml:space="preserve"><value>Toggle Ribbon</value></data>
+  <data name="moveNotebook_andMore" xml:space="preserve"><value>, and {0} more</value></data>
+  <data name="moveNotebook_back" xml:space="preserve"><value>Back</value></data>
+  <data name="moveNotebook_confirm" xml:space="preserve"><value>Move notebook</value></data>
+  <data name="moveNotebook_confirmTitle" xml:space="preserve"><value>Move “{0}” to {1}?</value></data>
+  <data name="moveNotebook_filter" xml:space="preserve"><value>Filter…</value></data>
+  <data name="moveNotebook_filterLabel" xml:space="preserve"><value>Filter workspaces</value></data>
+  <data name="moveNotebook_listLabel" xml:space="preserve"><value>Workspaces</value></data>
+  <data name="moveNotebook_losingAccess" xml:space="preserve"><value>Losing access:</value></data>
+  <data name="moveNotebook_menu" xml:space="preserve"><value>Move to workspace…</value></data>
+  <data name="moveNotebook_moveTo" xml:space="preserve"><value>Move to</value></data>
+  <data name="moveNotebook_moved" xml:space="preserve"><value>Moved “{0}” to {1}</value></data>
+  <data name="moveNotebook_movedLost" xml:space="preserve"><value>Moved “{0}” to {1}; {2} people no longer have access</value></data>
+  <data name="moveNotebook_movedLostOne" xml:space="preserve"><value>Moved “{0}” to {1}; 1 person no longer has access</value></data>
+  <data name="moveNotebook_noEffects" xml:space="preserve"><value>Everyone who can open it now still can.</value></data>
+  <data name="moveNotebook_noMatch" xml:space="preserve"><value>No workspace matches.</value></data>
+  <data name="moveNotebook_noTargets" xml:space="preserve"><value>You have no other workspace where you can add notebooks.</value></data>
+  <data name="moveNotebook_notIn" xml:space="preserve"><value>{0} aren’t in {1}.</value></data>
+  <data name="moveNotebook_notInOne" xml:space="preserve"><value>{0} isn’t in {1}.</value></data>
+  <data name="moveNotebook_nowIn" xml:space="preserve"><value>Now in</value></data>
+  <data name="moveNotebook_oldServer" xml:space="preserve"><value>This server can’t move notebooks between workspaces yet.</value></data>
+  <data name="moveNotebook_oldWorkspace" xml:space="preserve"><value>the old workspace</value></data>
+  <data name="moveNotebook_sharedWithWorkspace" xml:space="preserve"><value>It’s shared with the whole workspace: everyone in {0} will be able to open it.</value></data>
+  <data name="moveNotebook_tagsRemoved" xml:space="preserve"><value>Tags removed from tasks</value></data>
+  <data name="moveNotebook_tagsRemovedWhy" xml:space="preserve"><value>({0} has no tag of that name): {1}</value></data>
+  <data name="moveNotebook_taskTeam" xml:space="preserve"><value>{0} tasks lose their team.</value></data>
+  <data name="moveNotebook_taskTeamOne" xml:space="preserve"><value>1 task loses its team.</value></data>
+  <data name="moveNotebook_teamsRemoved" xml:space="preserve"><value>Team access removed:</value></data>
+  <data name="moveNotebook_teamsStay" xml:space="preserve"><value>{0} (teams stay in {1}).</value></data>
+  <data name="moveNotebook_title" xml:space="preserve"><value>Move “{0}” to workspace…</value></data>
+  <data name="moveNotebook_unassigned" xml:space="preserve"><value>{0} tasks unassigned:</value></data>
+  <data name="moveNotebook_unassignedOne" xml:space="preserve"><value>1 task unassigned:</value></data>
+  <data name="moveNotebook_untitled" xml:space="preserve"><value>Untitled</value></data>
+  <data name="moveNotebook_whatMoves" xml:space="preserve"><value>All its sections, pages and attachments move with it.</value></data>
+  <data name="moveNotebook_whatMovesOne" xml:space="preserve"><value>All its sections, pages, attachments and its task move with it.</value></data>
+  <data name="moveNotebook_whatMovesTasks" xml:space="preserve"><value>All its sections, pages, attachments and its {0} tasks move with it.</value></data>
   <data name="opening_default" xml:space="preserve"><value>(default)</value></data>
   <data name="opening_description" xml:space="preserve"><value>Where notebooks open on this device.</value></data>
   <data name="opening_deviceNote" xml:space="preserve"><value>Kept on this device.</value></data>
@@ -190,6 +225,7 @@
   <data name="quickAdd_thisWeekend" xml:space="preserve"><value>This weekend</value></data>
   <data name="quickAdd_whoSeesIt" xml:space="preserve"><value>Who sees it</value></data>
   <data name="quickAdd_workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="quickCapture_windowTitle" xml:space="preserve"><value>Quick Capture</value></data>
   <data name="rail_account" xml:space="preserve"><value>Account and settings</value></data>
   <data name="rail_hideSidebar" xml:space="preserve"><value>Hide sidebar</value></data>
   <data name="rail_notifications" xml:space="preserve"><value>Notifications</value></data>
@@ -277,15 +313,50 @@
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
   <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
+  <data name="spell_ignore" xml:space="preserve"><value>Ignore</value></data>
+  <data name="spell_learn" xml:space="preserve"><value>Learn Spelling</value></data>
+  <data name="tagEditor_actions" xml:space="preserve"><value>Actions for {0}</value></data>
+  <data name="tagEditor_add" xml:space="preserve"><value>Add tag</value></data>
+  <data name="tagEditor_cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="tagEditor_colour" xml:space="preserve"><value>Colour</value></data>
+  <data name="tagEditor_colourAction" xml:space="preserve"><value>Colour</value></data>
+  <data name="tagEditor_colourOf" xml:space="preserve"><value>Colour of {0}</value></data>
+  <data name="tagEditor_delete" xml:space="preserve"><value>Delete {0}</value></data>
+  <data name="tagEditor_deleteConfirm" xml:space="preserve"><value>Delete tag</value></data>
+  <data name="tagEditor_deleteMany" xml:space="preserve"><value>{0} tasks lose this tag. The tasks stay.</value></data>
+  <data name="tagEditor_deleteNone" xml:space="preserve"><value>No task has this tag. It’s removed from the workspace.</value></data>
+  <data name="tagEditor_deleteOne" xml:space="preserve"><value>1 task loses this tag. The task stays.</value></data>
+  <data name="tagEditor_deleteTitle" xml:space="preserve"><value>Delete “{0}”?</value></data>
+  <data name="tagEditor_deleted" xml:space="preserve"><value>Tag deleted</value></data>
+  <data name="tagEditor_duplicate" xml:space="preserve"><value>A tag named “{0}” already exists.</value></data>
+  <data name="tagEditor_empty" xml:space="preserve"><value>No tags yet</value></data>
+  <data name="tagEditor_emptyHint" xml:space="preserve"><value>Add one with New tag, e.g. “Waiting”.</value></data>
+  <data name="tagEditor_emptyHintReadOnly" xml:space="preserve"><value>Anyone who can edit can add one.</value></data>
+  <data name="tagEditor_intro" xml:space="preserve"><value>Tags are shared by everyone in the workspace. Anyone who can edit adds them here, from a task’s Tags field or with #tag in quick add.</value></data>
+  <data name="tagEditor_introAdmin" xml:space="preserve"><value>Owners and admins can also rename, recolour and delete them.</value></data>
+  <data name="tagEditor_introReadOnly" xml:space="preserve"><value>Owners and admins can rename, recolour and delete them.</value></data>
+  <data name="tagEditor_name" xml:space="preserve"><value>Tag name</value></data>
+  <data name="tagEditor_new" xml:space="preserve"><value>New tag</value></data>
+  <data name="tagEditor_rename" xml:space="preserve"><value>Rename {0}</value></data>
+  <data name="tagEditor_renameAction" xml:space="preserve"><value>Rename…</value></data>
+  <data name="tagEditor_renameConfirm" xml:space="preserve"><value>Rename</value></data>
+  <data name="tagEditor_renameField" xml:space="preserve"><value>Rename tag {0}</value></data>
+  <data name="tagEditor_renameTitle" xml:space="preserve"><value>Rename tag</value></data>
+  <data name="tagEditor_tooLong" xml:space="preserve"><value>Tag names are up to 40 characters.</value></data>
+  <data name="tagEditor_usedMany" xml:space="preserve"><value>{0} tasks</value></data>
+  <data name="tagEditor_usedNone" xml:space="preserve"><value>No tasks</value></data>
+  <data name="tagEditor_usedOne" xml:space="preserve"><value>1 task</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
   <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
   <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
+  <data name="taskDetail_addTag" xml:space="preserve"><value>Add tag</value></data>
   <data name="taskDetail_breakFree" xml:space="preserve"><value>Break free from page</value></data>
   <data name="taskDetail_breakFreeHint" xml:space="preserve"><value>Its line leaves the page; the notes stay with the task</value></data>
   <data name="taskDetail_delete" xml:space="preserve"><value>Delete task</value></data>
   <data name="taskDetail_moveToPage" xml:space="preserve"><value>Move to page…</value></data>
+  <data name="taskDetail_noTags" xml:space="preserve"><value>No tags</value></data>
   <data name="taskDetail_placeOnPage" xml:space="preserve"><value>Place on page…</value></data>
   <data name="taskDetail_promote" xml:space="preserve"><value>Promote to a task</value></data>
   <data name="taskDetail_setTime" xml:space="preserve"><value>Set time</value></data>

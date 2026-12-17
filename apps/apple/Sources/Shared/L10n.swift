@@ -181,6 +181,69 @@ enum L10n {
     static var menuShowSidebar: String { NSLocalizedString("menu.showSidebar", value: "Show Sidebar", comment: "") }
     static var menuTeam: String { NSLocalizedString("menu.team", value: "Team", comment: "") }
     static var menuToggleRibbon: String { NSLocalizedString("menu.toggleRibbon", value: "Toggle Ribbon", comment: "") }
+    static func moveNotebookAndMore(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.andMore", value: ", and %1$@ more", comment: ""), count.description)
+    }
+    static var moveNotebookBack: String { NSLocalizedString("moveNotebook.back", value: "Back", comment: "") }
+    static var moveNotebookConfirm: String { NSLocalizedString("moveNotebook.confirm", value: "Move notebook", comment: "") }
+    static func moveNotebookConfirmTitle(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.confirmTitle", value: "Move “%1$@” to %2$@?", comment: ""), name.description, to.description)
+    }
+    static var moveNotebookFilter: String { NSLocalizedString("moveNotebook.filter", value: "Filter…", comment: "") }
+    static var moveNotebookFilterLabel: String { NSLocalizedString("moveNotebook.filterLabel", value: "Filter workspaces", comment: "") }
+    static var moveNotebookListLabel: String { NSLocalizedString("moveNotebook.listLabel", value: "Workspaces", comment: "") }
+    static var moveNotebookLosingAccess: String { NSLocalizedString("moveNotebook.losingAccess", value: "Losing access:", comment: "") }
+    static var moveNotebookMenu: String { NSLocalizedString("moveNotebook.menu", value: "Move to workspace…", comment: "") }
+    static var moveNotebookMoveTo: String { NSLocalizedString("moveNotebook.moveTo", value: "Move to", comment: "") }
+    static func moveNotebookMoved(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.moved", value: "Moved “%1$@” to %2$@", comment: ""), name.description, to.description)
+    }
+    static func moveNotebookMovedLost(name: CustomStringConvertible, to: CustomStringConvertible, count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.movedLost", value: "Moved “%1$@” to %2$@; %3$@ people no longer have access", comment: ""), name.description, to.description, count.description)
+    }
+    static func moveNotebookMovedLostOne(name: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.movedLostOne", value: "Moved “%1$@” to %2$@; 1 person no longer has access", comment: ""), name.description, to.description)
+    }
+    static var moveNotebookNoEffects: String { NSLocalizedString("moveNotebook.noEffects", value: "Everyone who can open it now still can.", comment: "") }
+    static var moveNotebookNoMatch: String { NSLocalizedString("moveNotebook.noMatch", value: "No workspace matches.", comment: "") }
+    static var moveNotebookNoTargets: String { NSLocalizedString("moveNotebook.noTargets", value: "You have no other workspace where you can add notebooks.", comment: "") }
+    static func moveNotebookNotIn(people: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.notIn", value: "%1$@ aren’t in %2$@.", comment: ""), people.description, to.description)
+    }
+    static func moveNotebookNotInOne(people: CustomStringConvertible, to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.notInOne", value: "%1$@ isn’t in %2$@.", comment: ""), people.description, to.description)
+    }
+    static var moveNotebookNowIn: String { NSLocalizedString("moveNotebook.nowIn", value: "Now in", comment: "") }
+    static var moveNotebookOldServer: String { NSLocalizedString("moveNotebook.oldServer", value: "This server can’t move notebooks between workspaces yet.", comment: "") }
+    static var moveNotebookOldWorkspace: String { NSLocalizedString("moveNotebook.oldWorkspace", value: "the old workspace", comment: "") }
+    static func moveNotebookSharedWithWorkspace(to: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.sharedWithWorkspace", value: "It’s shared with the whole workspace: everyone in %1$@ will be able to open it.", comment: ""), to.description)
+    }
+    static var moveNotebookTagsRemoved: String { NSLocalizedString("moveNotebook.tagsRemoved", value: "Tags removed from tasks", comment: "") }
+    static func moveNotebookTagsRemovedWhy(to: CustomStringConvertible, tags: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.tagsRemovedWhy", value: "(%1$@ has no tag of that name): %2$@", comment: ""), to.description, tags.description)
+    }
+    static func moveNotebookTaskTeam(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.taskTeam", value: "%1$@ tasks lose their team.", comment: ""), count.description)
+    }
+    static var moveNotebookTaskTeamOne: String { NSLocalizedString("moveNotebook.taskTeamOne", value: "1 task loses its team.", comment: "") }
+    static var moveNotebookTeamsRemoved: String { NSLocalizedString("moveNotebook.teamsRemoved", value: "Team access removed:", comment: "") }
+    static func moveNotebookTeamsStay(teams: CustomStringConvertible, from: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.teamsStay", value: "%1$@ (teams stay in %2$@).", comment: ""), teams.description, from.description)
+    }
+    static func moveNotebookTitle(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.title", value: "Move “%1$@” to workspace…", comment: ""), name.description)
+    }
+    static func moveNotebookUnassigned(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.unassigned", value: "%1$@ tasks unassigned:", comment: ""), count.description)
+    }
+    static var moveNotebookUnassignedOne: String { NSLocalizedString("moveNotebook.unassignedOne", value: "1 task unassigned:", comment: "") }
+    static var moveNotebookUntitled: String { NSLocalizedString("moveNotebook.untitled", value: "Untitled", comment: "") }
+    static var moveNotebookWhatMoves: String { NSLocalizedString("moveNotebook.whatMoves", value: "All its sections, pages and attachments move with it.", comment: "") }
+    static var moveNotebookWhatMovesOne: String { NSLocalizedString("moveNotebook.whatMovesOne", value: "All its sections, pages, attachments and its task move with it.", comment: "") }
+    static func moveNotebookWhatMovesTasks(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("moveNotebook.whatMovesTasks", value: "All its sections, pages, attachments and its %1$@ tasks move with it.", comment: ""), count.description)
+    }
     static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
     static var openingDescription: String { NSLocalizedString("opening.description", value: "Where notebooks open on this device.", comment: "") }
     static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }
@@ -230,6 +293,7 @@ enum L10n {
     static var quickAddThisWeekend: String { NSLocalizedString("quickAdd.thisWeekend", value: "This weekend", comment: "") }
     static var quickAddWhoSeesIt: String { NSLocalizedString("quickAdd.whoSeesIt", value: "Who sees it", comment: "") }
     static var quickAddWorkspace: String { NSLocalizedString("quickAdd.workspace", value: "Workspace", comment: "") }
+    static var quickCaptureWindowTitle: String { NSLocalizedString("quickCapture.windowTitle", value: "Quick Capture", comment: "") }
     static var railAccount: String { NSLocalizedString("rail.account", value: "Account and settings", comment: "") }
     static var railHideSidebar: String { NSLocalizedString("rail.hideSidebar", value: "Hide sidebar", comment: "") }
     static var railNotifications: String { NSLocalizedString("rail.notifications", value: "Notifications", comment: "") }
@@ -319,15 +383,68 @@ enum L10n {
     static func signInWithCore(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
     }
+    static var spellIgnore: String { NSLocalizedString("spell.ignore", value: "Ignore", comment: "") }
+    static var spellLearn: String { NSLocalizedString("spell.learn", value: "Learn Spelling", comment: "") }
+    static func tagEditorActions(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.actions", value: "Actions for %1$@", comment: ""), name.description)
+    }
+    static var tagEditorAdd: String { NSLocalizedString("tagEditor.add", value: "Add tag", comment: "") }
+    static var tagEditorCancel: String { NSLocalizedString("tagEditor.cancel", value: "Cancel", comment: "") }
+    static var tagEditorColour: String { NSLocalizedString("tagEditor.colour", value: "Colour", comment: "") }
+    static var tagEditorColourAction: String { NSLocalizedString("tagEditor.colourAction", value: "Colour", comment: "") }
+    static func tagEditorColourOf(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.colourOf", value: "Colour of %1$@", comment: ""), name.description)
+    }
+    static func tagEditorDelete(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.delete", value: "Delete %1$@", comment: ""), name.description)
+    }
+    static var tagEditorDeleteConfirm: String { NSLocalizedString("tagEditor.deleteConfirm", value: "Delete tag", comment: "") }
+    static func tagEditorDeleteMany(n: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.deleteMany", value: "%1$@ tasks lose this tag. The tasks stay.", comment: ""), n.description)
+    }
+    static var tagEditorDeleteNone: String { NSLocalizedString("tagEditor.deleteNone", value: "No task has this tag. It’s removed from the workspace.", comment: "") }
+    static var tagEditorDeleteOne: String { NSLocalizedString("tagEditor.deleteOne", value: "1 task loses this tag. The task stays.", comment: "") }
+    static func tagEditorDeleteTitle(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.deleteTitle", value: "Delete “%1$@”?", comment: ""), name.description)
+    }
+    static var tagEditorDeleted: String { NSLocalizedString("tagEditor.deleted", value: "Tag deleted", comment: "") }
+    static func tagEditorDuplicate(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.duplicate", value: "A tag named “%1$@” already exists.", comment: ""), name.description)
+    }
+    static var tagEditorEmpty: String { NSLocalizedString("tagEditor.empty", value: "No tags yet", comment: "") }
+    static var tagEditorEmptyHint: String { NSLocalizedString("tagEditor.emptyHint", value: "Add one with New tag, e.g. “Waiting”.", comment: "") }
+    static var tagEditorEmptyHintReadOnly: String { NSLocalizedString("tagEditor.emptyHintReadOnly", value: "Anyone who can edit can add one.", comment: "") }
+    static var tagEditorIntro: String { NSLocalizedString("tagEditor.intro", value: "Tags are shared by everyone in the workspace. Anyone who can edit adds them here, from a task’s Tags field or with #tag in quick add.", comment: "") }
+    static var tagEditorIntroAdmin: String { NSLocalizedString("tagEditor.introAdmin", value: "Owners and admins can also rename, recolour and delete them.", comment: "") }
+    static var tagEditorIntroReadOnly: String { NSLocalizedString("tagEditor.introReadOnly", value: "Owners and admins can rename, recolour and delete them.", comment: "") }
+    static var tagEditorName: String { NSLocalizedString("tagEditor.name", value: "Tag name", comment: "") }
+    static var tagEditorNew: String { NSLocalizedString("tagEditor.new", value: "New tag", comment: "") }
+    static func tagEditorRename(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.rename", value: "Rename %1$@", comment: ""), name.description)
+    }
+    static var tagEditorRenameAction: String { NSLocalizedString("tagEditor.renameAction", value: "Rename…", comment: "") }
+    static var tagEditorRenameConfirm: String { NSLocalizedString("tagEditor.renameConfirm", value: "Rename", comment: "") }
+    static func tagEditorRenameField(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.renameField", value: "Rename tag %1$@", comment: ""), name.description)
+    }
+    static var tagEditorRenameTitle: String { NSLocalizedString("tagEditor.renameTitle", value: "Rename tag", comment: "") }
+    static var tagEditorTooLong: String { NSLocalizedString("tagEditor.tooLong", value: "Tag names are up to 40 characters.", comment: "") }
+    static func tagEditorUsedMany(n: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tagEditor.usedMany", value: "%1$@ tasks", comment: ""), n.description)
+    }
+    static var tagEditorUsedNone: String { NSLocalizedString("tagEditor.usedNone", value: "No tasks", comment: "") }
+    static var tagEditorUsedOne: String { NSLocalizedString("tagEditor.usedOne", value: "1 task", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
     static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
     static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
+    static var taskDetailAddTag: String { NSLocalizedString("taskDetail.addTag", value: "Add tag", comment: "") }
     static var taskDetailBreakFree: String { NSLocalizedString("taskDetail.breakFree", value: "Break free from page", comment: "") }
     static var taskDetailBreakFreeHint: String { NSLocalizedString("taskDetail.breakFreeHint", value: "Its line leaves the page; the notes stay with the task", comment: "") }
     static var taskDetailDelete: String { NSLocalizedString("taskDetail.delete", value: "Delete task", comment: "") }
     static var taskDetailMoveToPage: String { NSLocalizedString("taskDetail.moveToPage", value: "Move to page…", comment: "") }
+    static var taskDetailNoTags: String { NSLocalizedString("taskDetail.noTags", value: "No tags", comment: "") }
     static var taskDetailPlaceOnPage: String { NSLocalizedString("taskDetail.placeOnPage", value: "Place on page…", comment: "") }
     static var taskDetailPromote: String { NSLocalizedString("taskDetail.promote", value: "Promote to a task", comment: "") }
     static var taskDetailSetTime: String { NSLocalizedString("taskDetail.setTime", value: "Set time", comment: "") }

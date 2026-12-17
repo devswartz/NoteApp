@@ -33,8 +33,9 @@ internal static class Dialogs
         CornerRadius = new CornerRadius(14), Padding = new Thickness(20, 18, 20, 16), Child = content,
     };
 
-    /// <summary>A name form. <paramref name="submit"/> returns an error sentence to show (the form stays open) or null (it closes).</summary>
-    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null)
+    /// <summary>A name form. <paramref name="submit"/> returns an error sentence to show (the form stays open) or null (it closes). <paramref name="check"/>
+    /// (optional) is asked as you type: a sentence to show under the field (the button waits), or null when the name is fine.</summary>
+    public static void Prompt(OverlayHost host, string title, string label, string initial, string okText, Func<string, Task<string?>> submit, bool allowEmpty = false, string? placeholder = null, Func<string, string?>? check = null)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 10 };
@@ -54,10 +55,18 @@ internal static class Dialogs
         panel.Children.Add(row);
         var layer = host.Show(Card(host, 400, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 140, 0, 0));
         var busy = false;
+        string? Problem() => check?.Invoke(input.Text.Trim());
+        void Recheck()
+        {
+            var msg = Problem();
+            error.Text = msg ?? ""; error.Visibility = msg is null ? Visibility.Collapsed : Visibility.Visible;
+            ok.IsEnabled = !busy && msg is null;
+        }
+        if (check is not null) input.TextChanged += (_, _) => Recheck();
         async void Go()
         {
             var text = input.Text.Trim();
-            if (busy || (text.Length == 0 && !allowEmpty)) return;
+            if (busy || (text.Length == 0 && !allowEmpty) || Problem() is not null) return;
             busy = true; ok.IsEnabled = false;
             var err = await submit(text);
             busy = false; ok.IsEnabled = true;

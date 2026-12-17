@@ -121,18 +121,28 @@ internal sealed partial class TasksView
     }
 
     /// <summary>The row menu (right-click, or a click on the grip): Move up, Move down.</summary>
+    /// <summary>"Tags…" in the row menu (task-tag-picker.md): not for viewers, rows in select mode, or rows of another workspace than the open one.</summary>
+    private bool CanTag(TaskItem t) => t.Editable && !_sel.Active
+        && (t.WorkspaceName is null || _source.Workspaces.FirstOrDefault(w => w.Id == _source.CurrentWorkspaceId)?.Name == t.WorkspaceName);
+
     private void RowMenu(string id, FrameworkElement anchor, Point? at)
     {
-        if (Host is null || !CanOrder || !_groupOf.TryGetValue(id, out var group)) return;
-        var up = TaskOrderRules.StepGap(group, id, -1) is null ? "Already first in its group" : null;
-        var down = TaskOrderRules.StepGap(group, id, 1) is null ? "Already last in its group" : null;
-        var items = new List<MenuEntry>
+        if (Host is null) return;
+        var items = new List<MenuEntry> { new("Open", "maximize-2", () => Host?.OpenTask(id), Id: "task-row-open") };
+        if (_source.FindTask(id) is { } row && CanTag(row))
+            items.Add(new("Tags…", "tag", () =>
+            {
+                var d = _source.GetTaskDetail(id);
+                TaskPickers.TagsMenu(Host!.Overlay, _source, anchor, d?.TagIds ?? Array.Empty<string>(), ids => _source.UpdateTask(id, new TaskPatch(TagIds: ids)));
+            }, Id: "task-row-tags"));
+        if (CanOrder && _groupOf.TryGetValue(id, out var group))
         {
-            new("Open", "maximize-2", () => Host?.OpenTask(id), Id: "task-row-open"),
-            MenuEntry.Sep(),
-            new("Move up", "arrow-up", () => MoveStep(id, -1), Hint: "Alt+↑", Id: "task-row-move-up", DisabledWhy: up),
-            new("Move down", "arrow-down", () => MoveStep(id, 1), Hint: "Alt+↓", Id: "task-row-move-down", DisabledWhy: down),
-        };
+            var up = TaskOrderRules.StepGap(group, id, -1) is null ? "Already first in its group" : null;
+            var down = TaskOrderRules.StepGap(group, id, 1) is null ? "Already last in its group" : null;
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Move up", "arrow-up", () => MoveStep(id, -1), Hint: "Alt+↑", Id: "task-row-move-up", DisabledWhy: up));
+            items.Add(new("Move down", "arrow-down", () => MoveStep(id, 1), Hint: "Alt+↓", Id: "task-row-move-down", DisabledWhy: down));
+        }
         if (at is { } p)
         {
             var w = anchor.TransformToVisual(null).TransformPoint(p);

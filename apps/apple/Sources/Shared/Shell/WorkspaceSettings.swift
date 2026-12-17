@@ -13,7 +13,7 @@ private let roleHelp = [
 ]
 
 /// A small outlined button (the web's `.btn.btn-secondary`).
-private struct SettingsButton: View {
+struct SettingsButton: View {
     let title: String
     var icon: String?
     var danger = false
@@ -145,7 +145,7 @@ struct TeamsSettings: View {
     private func open(_ d: WorkspaceDialog) { shell.openSheet(.workspaceDialog(d), session, "Teams") }
 }
 
-private func emptyState(_ icon: String, _ title: String, _ detail: String, _ p: Palette) -> some View {
+func emptyState(_ icon: String, _ title: String, _ detail: String, _ p: Palette) -> some View {
     VStack(spacing: 6) {
         Icon(icon, 22, p.textMuted.color)
         Text(title).font(.web(14, 600)).foregroundStyle(p.text.color)
@@ -219,7 +219,7 @@ private struct TeamRow: View {
     }
 }
 
-private func colourName(_ hex: String) -> String {
+func colourName(_ hex: String) -> String {
     let names = ["#6366f1": "Indigo", "#0ea5e9": "Sky", "#10b981": "Green", "#f59e0b": "Amber", "#ef4444": "Red",
                  "#ec4899": "Pink", "#8b5cf6": "Violet", "#14b8a6": "Teal", "#64748b": "Slate"]
     return names[hex.lowercased()] ?? hex
@@ -230,56 +230,72 @@ private func colourName(_ hex: String) -> String {
 struct TagsSettings: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    /// Tasks per tag from the server's list (`taskCount`); a tag missing here has no count (an older server).
+    @State private var usage: [String: UInt32] = [:]
     let theme = Theme.shared
 
     var body: some View {
         let p = theme.chrome
         let admin = session.isAdmin
+        let canAdd = session.canAddTags
         let tags = session.shownTags
-        let open = session.shownTasks.filter { !session.isDone($0) }
+        let key = tags.map { "\($0.id)|\($0.name)|\($0.color)" }.joined(separator: ",")
         SettingsCard {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Tags are shared by everyone in the workspace. Anyone who can edit adds them from a task’s Tags field or with #tag in quick add."
-                     + (admin ? " Here you can rename, recolour or delete them." : " Owners and admins can rename or delete them."))
-                    .font(.web(13)).foregroundStyle(p.textMuted.color).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 12) {
+                    Text(L10n.tagEditorIntro + " " + (admin ? L10n.tagEditorIntroAdmin : L10n.tagEditorIntroReadOnly))
+                        .font(.web(13)).foregroundStyle(p.textMuted.color).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if canAdd {
+                        SettingsButton(title: L10n.tagEditorNew, icon: "plus") { shell.openSheet(.workspaceDialog(.newTag), session, "Tags") }
+                    }
+                }
                 if tags.isEmpty {
-                    emptyState("tag", "No tags yet", "Add one from any task, e.g. “Waiting”.", p)
+                    emptyState("tag", L10n.tagEditorEmpty, canAdd ? L10n.tagEditorEmptyHint : L10n.tagEditorEmptyHintReadOnly, p)
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(tags, id: \.id) { t in
-                            let n = open.filter { $0.tagIds.contains(t.id) }.count
-                            tagRow(t, n, admin, p)
-                        }
+                        ForEach(tags, id: \.id) { t in tagRow(t, admin, p) }
                     }
                 }
             }
         }
         .onAppear { session.loadLookups() }
+        .task(id: key) { loadUsage() }
     }
 
-    private func tagRow(_ t: TaskTag, _ n: Int, _ admin: Bool, _ p: Palette) -> some View {
+    private func loadUsage() {
+        guard let ws = session.workspaceId, !session.preview else { return }
+        session.call({ try $0.tagUsage(workspaceId: ws) }) { r in
+            if case let .success(list) = r {
+                usage = Dictionary(list.compactMap { u in u.taskCount.map { (u.tagId, $0) } }, uniquingKeysWith: { a, _ in a })
+            }
+        }
+    }
+
+    private func tagRow(_ t: TaskTag, _ admin: Bool, _ p: Palette) -> some View {
         let c = PlatformColor(css: t.color).color
         return HStack(spacing: 10) {
             Text(t.name).font(.web(12.5, 500)).foregroundStyle(c)
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(c.opacity(0.16), in: Capsule())
             Spacer(minLength: 8)
-            if n > 0 { Text("\(n) open task\(n == 1 ? "" : "s")").font(.web(12.5)).foregroundStyle(p.textMuted.color) }
+            if let n = usage[t.id] { Text(TagUsageText.text(n)).font(.web(12.5)).foregroundStyle(p.textMuted.color) }
             if admin {
                 Menu {
-                    Button("Rename…") { shell.openSheet(.workspaceDialog(.renameTag(t.id)), session, "Tags") }
-                    Menu("Colour") {
+                    Button(L10n.tagEditorRenameAction) { shell.openSheet(.workspaceDialog(.renameTag(t.id)), session, "Tags") }
+                    Menu(L10n.tagEditorColourAction) {
                         ForEach(workspaceColors, id: \.self) { col in
                             Button(col == t.color ? "✓ \(colourName(col))" : colourName(col)) { recolour(t, col) }
                         }
                     }
-                    Button("Delete tag", role: .destructive) { shell.openSheet(.workspaceDialog(.deleteTag(t.id)), session, "Tags") }
+                    Button(L10n.tagEditorDeleteConfirm, role: .destructive) { shell.openSheet(.workspaceDialog(.deleteTag(t.id)), session, "Tags") }
                 } label: {
                     Icon("ellipsis", 16, p.text2.color).frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel(L10n.tagEditorActions(name: t.name))
             }
         }
         .padding(.vertical, 6)

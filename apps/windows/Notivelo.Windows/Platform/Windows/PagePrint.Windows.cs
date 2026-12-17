@@ -43,7 +43,7 @@ internal static class PagePrint
                 return sheets;
             }
             // the graphics device was lost (a driver reset, a remote session): the shared device is made again, so draw it once more
-            catch (Exception e) when (attempt == 0 && Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice().IsDeviceLost(e.HResult)) { }
+            catch (Exception e) when (attempt == 0 && Platform.Gfx.Current.IsDeviceLost(e.HResult)) { }
             catch (Exception e) { host.Toast("Couldn't prepare the pages. " + e.Message, true); return null; }
         }
     }

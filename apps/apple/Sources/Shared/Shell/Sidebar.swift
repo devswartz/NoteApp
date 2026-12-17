@@ -470,6 +470,7 @@ struct PageRowView: View {
         rowBody
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("page-row-\(page.id)")
+            .accessibilityAddTraits(shell.selectedPages.contains(page.id) ? .isSelected : [])
         #endif
     }
 
@@ -481,6 +482,8 @@ struct PageRowView: View {
         let focused = focus?.wrappedValue == key
         let tree = depth >= 0 && !inPanel
         let canDrag = (session.canEditTree || session.preview) && draggable && (tree || inPanel)
+        let picked = shell.selectedPages.contains(page.id)
+        let payload = rowKey == "fav:" ? "page:" + page.id : shell.dragPayload(for: page.id)
         HStack(spacing: 6) {
             if page.locked {
                 // A locked page shows the lock, not its emoji (notesRows.tsx).
@@ -519,20 +522,24 @@ struct PageRowView: View {
         .padding(.leading, inPanel ? 10 + 12 * CGFloat(max(depth, 0)) : (depth < 0 ? 26 : 6 + 14 * CGFloat(depth + 1) + 20))
         .padding(.trailing, phone ? 2 : 6)
         .frame(height: phone ? 40 : 28)
-        .background(active ? p.bgActive.color : (hovering || focused ? p.bgHover.color : Color.clear),
+        .background(active || picked ? p.bgActive.color : (hovering || focused ? p.bgHover.color : Color.clear),
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay {
+            if picked { RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(p.accent.color.opacity(0.6), lineWidth: 1) }
+        }
         .contentShape(Rectangle())
+        .accessibilityAddTraits(picked ? .isSelected : [])
         .onTapGesture {
             if let focus { focus.wrappedValue = key }
-            shell.open(page: page.id)
+            if !shell.clickPage(page.id, session, panelSorted: inPanel) { shell.open(page: page.id) }
         }
         .onHover { hovering = $0 }
         .treeRowFocus(focus, key, label: page.title.isEmpty ? "Untitled" : page.title)
-        .treeRowPress(drag: canDrag ? "page:" + page.id : nil, label: page.title.isEmpty ? "Untitled" : page.title) { shell.menu = .pageRow(page.id) }
+        .treeRowPress(drag: canDrag ? payload : nil, label: shell.dragLabel(payload, fallback: page.title.isEmpty ? "Untitled" : page.title)) { shell.menu = .pageRow(page.id) }
         .dropRing(.page(page.id), shell)
         .onSecondaryClick { shell.menu = .pageRow(page.id) }
         .anchor("page:\(page.id)", shell)
-        .treeDnD(drag: canDrag || rowKey == "fav:" ? "page:\(page.id)" : nil,
+        .treeDnD(drag: canDrag || rowKey == "fav:" ? payload : nil,
                  target: rowKey == "fav:" ? .favourite(page.id) : (canDrag ? .page(page.id) : nil), zones: .pageRow)
     }
 }

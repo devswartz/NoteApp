@@ -58,7 +58,13 @@ internal sealed partial class PageView
         // the shared rows, each opening its picker at the line's ⋯ (or the row, on a right-click), under it
         var shared = TaskBulkBar.Actions(Host, _source, new TaskBulkSpec("task-menu", new[] { taskId }, false, 1, () => { }, () => { }, () => { }, page, editable), above: false);
         foreach (var a in shared.Where(x => x.Key != "delete"))
-            items.Add(new(a.Label, a.Icon, () => a.Run(anchor), Hint: a.Hint, Id: "task-menu-" + a.Key));
+        {
+            // Tags…: the one-task picker (find, tick, create), not the bulk list (task-tag-picker.md)
+            if (a.Key == "tags")
+                items.Add(new("Tags…", a.Icon, () => TaskPickers.TagsMenu(Host.Overlay, _source, anchor, _source.GetTaskDetail(taskId)?.TagIds ?? Array.Empty<string>(),
+                    ids => _source.UpdateTask(taskId, new TaskPatch(TagIds: ids))), Id: "task-menu-tags"));
+            else items.Add(new(a.Label, a.Icon, () => a.Run(anchor), Hint: a.Hint, Id: "task-menu-" + a.Key));
+        }
         if (items.Count > 0) items.Add(MenuEntry.Sep());
         items.Add(new("Select", "square-check-big", () => NoteTasks.Toggle(taskId, page), Hint: "Ctrl+click", Id: "task-menu-select"));
         if (on && editable && sub) items.Add(new("Promote to a task", "arrow-up-left", () => TaskActions.Promote(Host, _source, taskId), Id: "task-menu-promote"));

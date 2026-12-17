@@ -103,6 +103,9 @@ final class BoxTextView: UIView, UITextInput {
     /// The view's text (what UITextInput reads), the session's `textForView()`.
     private var text: NSString = ""
     private var sel = (lo: 0, hi: 0)
+    /// The misspelled words of the box while it is edited (`BoxSpeller`), and the one a tap asked the edit menu to correct.
+    private var spellIssues: [SpellIssue] = []
+    private var spellMenuIssue: SpellIssue?
     /// A table column being dragged: the column and the width the finger is at.
     private var columnPreview: (col: Int, width: CGFloat)?
     private var marked: (lo: Int, hi: Int)?
@@ -163,6 +166,11 @@ final class BoxTextView: UIView, UITextInput {
         mediaDouble.cancelsTouchesInView = false
         mediaDouble.delegate = self
         addGestureRecognizer(mediaDouble)
+        let spellTap = UITapGestureRecognizer(target: self, action: #selector(spellTapped(_:)))
+        spellTap.cancelsTouchesInView = false
+        spellTap.delaysTouchesEnded = false
+        spellTap.delegate = self
+        addGestureRecognizer(spellTap)
         touchProbe.onTouch = { [weak self] t, phase, many in self?.noteTouch(t, phase, many) }
         addGestureRecognizer(touchProbe)
         NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
@@ -389,6 +397,7 @@ final class BoxTextView: UIView, UITextInput {
             }
             return true
         }
+        drawSpelling(in: ctx)
         for marker in rendering.markers {
             guard let line = lineBox(marker.offset) else { continue }
             let x = inset.left + marker.x
@@ -946,12 +955,15 @@ final class BoxTextView: UIView, UITextInput {
             addInteraction(i)
             interaction = i
         }
-        return super.becomeFirstResponder()
+        let became = super.becomeFirstResponder()
+        if became { refreshSpelling() }
+        return became
     }
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            refreshSpelling()
             // Losing focus ends an open composition (EDITOR.md 10.2).
             if marked != nil { engine(fromProtocol: false) { $0.finishComposition() } }
             if let i = interaction {
@@ -1002,9 +1014,9 @@ final class BoxTextView: UIView, UITextInput {
         return i
     }()
 
-    private func showEditMenu() {
+    private func showEditMenu(over word: CGRect? = nil) {
         guard isFirstResponder else { return }
-        let r = selectionBounds ?? caretRect(for: BoxTextPosition(sel.hi))
+        let r = word ?? selectionBounds ?? caretRect(for: BoxTextPosition(sel.hi))
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: r.midX, y: r.minY)))
     }
 
@@ -1018,6 +1030,19 @@ final class BoxTextView: UIView, UITextInput {
     func offset(at point: CGPoint) -> Int { (closestPosition(to: point) as? BoxTextPosition)?.offset ?? 0 }
     /// The line at a view offset (box coordinates).
     func lineRect(at offset: Int) -> CGRect { caretRect(for: BoxTextPosition(offset)) }
+
+    /// The right end of the drawn text near `p` (box coordinates): the furthest row end on the rows at `p.y` and 14 pt
+    /// above and below it. Nil when no row is there (above the text, between paragraphs, below the last line).
+    func textEndX(near p: CGPoint) -> CGFloat? {
+        let inset = self.inset
+        var end: CGFloat?
+        for dy: CGFloat in [-14, 0, 14] {
+            let q = CGPoint(x: p.x - inset.left, y: p.y + dy - inset.top)
+            guard q.y >= 0, let row = LineHit.row(at: q, layout: layoutManager, storage: contentStorage, text: text) else { continue }
+            end = max(end ?? 0, row.endX + inset.left)
+        }
+        return end
+    }
 
     /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
     /// (`LineDrop`). Nil: no drop here.
@@ -1172,6 +1197,7 @@ final class BoxTextView: UIView, UITextInput {
         }
         if !platformSelecting { interaction?.textInput = self }
         if LookData.state != nil { setNeedsDisplay() }
+        refreshSpelling()
         onCaretChange?(self)
     }
 
@@ -2076,6 +2102,9 @@ extension BoxTextView: UIEditMenuInteractionDelegate {
     /// With a picture selected, the edit menu offers its description (alt text), as the web's image bar.
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
+        if editor != nil, let issue = spellIssueForMenu() {
+            return UIMenu(children: spellActions(issue) + suggestedActions)
+        }
         guard editor != nil, let m = selectedMedia, m.kind == .image else { return UIMenu(children: suggestedActions) }
         let alt = UIAction(title: L10n.imageAltMenu) { [weak self] _ in self?.editAlt(m) }
         return UIMenu(children: [alt] + (onPictureMenu?(self, m) ?? []) + suggestedActions)
@@ -2138,5 +2167,102 @@ extension BoxTextView: UIPointerInteractionDelegate {
         let side: CGFloat = 26
         let circle = CGRect(x: r.midX - side / 2, y: r.midY - side / 2, width: side, height: side)
         return UIPointerStyle(shape: .roundedRect(circle, radius: side / 2))
+    }
+}
+
+// MARK: Spelling
+
+extension BoxTextView {
+    /// Check the box again (after every change of text or selection) and draw if the marks changed. Only the box being edited is
+    /// checked, as a browser checks only the focused field; a word under composition is left alone.
+    fileprivate func refreshSpelling() {
+        var next: [SpellIssue] = []
+        if editor != nil, isFirstResponder, marked == nil {
+            next = BoxSpeller.shared.issues(text: text, attributed: rendering.string)
+        }
+        if next != spellIssues {
+            spellIssues = next
+            setNeedsDisplay()
+        } else if !next.isEmpty {
+            setNeedsDisplay() // the caret moved: the word it touches is shown or hidden
+        }
+    }
+
+    /// The red dotted underline the system draws under a misspelled word (not under the word being typed).
+    fileprivate func drawSpelling(in ctx: CGContext) {
+        guard !spellIssues.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setStrokeColor(UIColor.systemRed.cgColor)
+        ctx.setLineWidth(1.6)
+        ctx.setLineCap(.round)
+        ctx.setLineDash(phase: 0, lengths: [0.1, 3.2])
+        for issue in spellIssues {
+            let r = issue.range
+            if sel.lo == sel.hi, sel.hi >= r.location, sel.hi <= r.location + r.length { continue }
+            let rects = segments(r.location, r.location + r.length, type: .standard)
+            guard rects.count == 1, let rect = rects.first, let line = lineBox(r.location) else { continue }
+            let y = line.baseline + 2.5
+            ctx.move(to: CGPoint(x: rect.minX, y: y))
+            ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    /// A tap that lands on a misspelled word: the edit menu opens over it with the corrections.
+    @objc fileprivate func spellTapped(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended, editor != nil, isFirstResponder, marked == nil, !spellIssues.isEmpty else { return }
+        let p = tap.location(in: self)
+        for issue in spellIssues {
+            let rects = segments(issue.range.location, issue.range.location + issue.range.length, type: .standard)
+            guard let hit = rects.first(where: { $0.insetBy(dx: -2, dy: -2).contains(p) }) else { continue }
+            spellMenuIssue = issue
+            // After the text interaction's own tap has put the caret in the word.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isFirstResponder else { return }
+                self.showEditMenu(over: hit)
+            }
+            return
+        }
+    }
+
+    /// The word the edit menu corrects: the one tapped, else the one the (empty) selection touches.
+    fileprivate func spellIssueForMenu() -> SpellIssue? {
+        defer { spellMenuIssue = nil }
+        if let i = spellMenuIssue, spellIssues.contains(i) { return i }
+        guard sel.lo == sel.hi else { return nil }
+        return spellIssues.first { sel.hi >= $0.range.location && sel.hi <= $0.range.location + $0.range.length }
+    }
+
+    fileprivate func spellActions(_ issue: SpellIssue) -> [UIMenuElement] {
+        let speller = BoxSpeller.shared
+        var rows: [UIMenuElement] = speller.suggestions(for: issue.word).map { s in
+            UIAction(title: s) { [weak self] _ in self?.correct(issue, to: s) }
+        }
+        rows.append(UIAction(title: L10n.spellIgnore) { [weak self] _ in
+            speller.ignore(issue.word)
+            self?.refreshSpelling()
+        })
+        rows.append(UIAction(title: L10n.spellLearn) { [weak self] _ in
+            speller.learn(issue.word)
+            self?.refreshSpelling()
+        })
+        return rows
+    }
+
+    /// Replace the word by the suggestion: one step of the page's undo, the caret after it (as the keyboard's own correction).
+    private func correct(_ issue: SpellIssue, to word: String) {
+        let lo = issue.range.location, hi = lo + issue.range.length
+        guard hi <= text.length else { return }
+        engine(fromProtocol: false) { s in
+            let from = s.viewOffsetToPos(offset: UInt32(lo)), to = s.viewOffsetToPos(offset: UInt32(hi))
+            if s.replaceRange(from: from, to: to, text: word) {
+                let end = s.viewOffsetToPos(offset: UInt32(lo + (word as NSString).length))
+                s.setSelection(anchor: end, head: end)
+            } else {
+                s.setSelection(anchor: from, head: to)
+                s.insertText(text: word)
+            }
+        }
     }
 }

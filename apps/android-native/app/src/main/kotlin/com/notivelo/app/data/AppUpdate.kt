@@ -13,7 +13,7 @@ data class UpdateOffer(val version: String, val url: String)
  * is out for this app. No entry (nothing published for Android yet), a version that is not newer, or an unreadable feed: no offer, no message.
  */
 object UpdateRules {
-    const val FEED_URL = "https://github.com/devswartz/NoteApp/releases/latest/download/latest.json"
+    const val FEED_URL = "https://downloads.notiveloapp.com/latest/latest.json"
     const val PLATFORM = "android-native"
 
     /** Dotted numbers compared one by one ("1.10" > "1.9"); a leading v, a pre-release or build suffix is ignored; unreadable parts count as 0. */

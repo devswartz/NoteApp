@@ -112,6 +112,9 @@ internal sealed partial class TreeActions
         {
             items.Add(new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)));
             items.Add(new("Share…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"));
+            // another workspace you can add notebooks to (the web's canMoveWorkspace); also reachable by dragging the notebook onto a workspace group in the dropdown
+            if (NotebookMoveRules.CanMove(true, _h.Source.WorkspaceOfNotebook(nb.Id), _h.Source.Workspaces))
+                items.Add(new(L10n.MoveNotebookMenu, "folder-input", () => MoveNotebookDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-move-workspace"));
         }
         // Catch up: Follow ▸ only for a notebook you share with someone (the follow list has it); a notebook only you see, or a server without Catch up, keeps today's menu
         if (CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) is not null)

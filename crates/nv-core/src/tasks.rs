@@ -178,6 +178,45 @@ mod uuid_v7_tests {
         assert_eq!(sorted.len(), ids.len());
         assert_eq!(&new_task_id()[14..15], "7");
     }
+
+    fn src() -> nv_api::Task {
+        serde_json::from_value(json!({
+            "id": "a", "workspaceId": "w1", "title": "Call Sam", "status": "done",
+            "description": "notes", "priority": 2, "dueDate": "2020-01-02", "dueTime": "09:30",
+            "assigneeId": "u1", "teamId": "t1", "tagIds": ["g1", "g2"],
+            "reminderAt": "2020-01-02T08:00:00.000Z",
+            "recurrence": {"freq": "day", "interval": 1},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn enter_copies_assignee_tags_team_priority_and_due_only() {
+        let c = settings_to_copy(&src(), |_| Some(true));
+        assert_eq!(
+            c,
+            crate::task_detail::TaskChanges {
+                priority: Some(2),
+                due_date: Some("2020-01-02".into()),
+                due_time: Some("09:30".into()),
+                assignee_id: Some("u1".into()),
+                team_id: Some("t1".into()),
+                tag_ids: Some(vec!["g1".into(), "g2".into()]),
+                ..Default::default()
+            },
+            "a past due date still copies; title, done, notes, reminder and repeat do not"
+        );
+    }
+
+    #[test]
+    fn enter_leaves_a_former_member_unassigned_and_keeps_unknown_ones() {
+        assert_eq!(settings_to_copy(&src(), |_| Some(false)).assignee_id, None);
+        assert_eq!(
+            settings_to_copy(&src(), |_| None).assignee_id.as_deref(),
+            Some("u1"),
+            "offline the membership is unknown"
+        );
+    }
 }
 
 /// The Core's task-write state.
@@ -887,6 +926,11 @@ enum Job {
         id: String,
         parent: Option<String>,
     },
+    /// Enter on a task line: the new task takes the old one's settings.
+    Copy {
+        from: String,
+        to: String,
+    },
 }
 
 /// The live `PageTasks` by page id, so an editor session on that page can send nesting changes
@@ -911,6 +955,48 @@ pub(crate) fn set_parent_on_page(page_id: &str, id: &str, parent: Option<&str>) 
             id: id.to_string(),
             parent: parent.map(str::to_string),
         });
+    }
+}
+
+/// Enter on a task line made task `to` on the page: queue, after its create, the copy of `from`'s
+/// settings onto it. Nothing without such a store.
+pub(crate) fn copy_settings_on_page(page_id: &str, from: &str, to: &str) {
+    let tasks = {
+        let mut list = BY_PAGE.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|(_, w)| w.strong_count() > 0);
+        list.iter()
+            .rev()
+            .find(|(p, _)| p == page_id)
+            .and_then(|(_, w)| w.upgrade())
+    };
+    if let Some(t) = tasks {
+        t.send(Job::Copy {
+            from: from.to_string(),
+            to: to.to_string(),
+        });
+    }
+}
+
+/// What a new task line takes from the task above it when Enter makes it: assignee, tags, team,
+/// priority, due date and due time. Not the title, done state, notes, reminders, repeat or
+/// comments. `is_member`: whether the assignee still is a workspace member (None: unknown, as
+/// offline, so the assignee is kept).
+pub(crate) fn settings_to_copy(
+    src: &nv_api::Task,
+    is_member: impl Fn(&str) -> Option<bool>,
+) -> crate::task_detail::TaskChanges {
+    let assignee = src
+        .assignee_id
+        .clone()
+        .filter(|a| is_member(a) != Some(false));
+    crate::task_detail::TaskChanges {
+        priority: (src.priority != 4).then_some(src.priority),
+        due_date: src.due_date.clone(),
+        due_time: src.due_time.clone(),
+        assignee_id: assignee,
+        team_id: src.team_id.clone(),
+        tag_ids: (!src.tag_ids.is_empty()).then(|| src.tag_ids.clone()),
+        ..Default::default()
     }
 }
 
@@ -998,6 +1084,11 @@ impl PageTasks {
                             fail(&core, format!("move task {id}"), r);
                             continue;
                         }
+                        Job::Copy { from, to } => {
+                            let r = copy_settings(&core, &from, &to);
+                            fail(&core, format!("copy settings to task {to}"), r);
+                            continue;
+                        }
                         Job::Restore { id, title } => {
                             // The editor's undo has put the line back already.
                             let r = match core.restore_task_from_trash(&id, false) {
@@ -1045,6 +1136,24 @@ impl PageTasks {
             .unwrap_or_else(|e| e.into_inner())
             .insert(id.to_string(), title);
     }
+}
+
+/// Give task `to` the settings of task `from` (see `settings_to_copy`). Needs `from` stored on
+/// this device; offline the change is queued like any other edit.
+fn copy_settings(core: &Core, from: &str, to: &str) -> Result<(), CoreError> {
+    let Some(src) = core
+        .store
+        .as_ref()
+        .and_then(|s| s.task(from).ok().flatten())
+    else {
+        return Ok(());
+    };
+    // Someone who left the workspace is not copied. Unknown offline: copy, the server decides.
+    let members = core.api.members(&src.workspace_id).ok();
+    let changes = settings_to_copy(&src, |a| {
+        members.as_ref().map(|m| m.iter().any(|m| m.id == a))
+    });
+    core.update_task(to.to_string(), changes).map(|_| ())
 }
 
 impl TaskCallbacks for PageTasks {

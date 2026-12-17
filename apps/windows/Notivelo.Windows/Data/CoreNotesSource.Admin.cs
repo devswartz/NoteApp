@@ -122,6 +122,17 @@ internal sealed partial class CoreNotesSource
         });
     }
 
+    public async Task<IReadOnlyDictionary<string, int>?> LoadTagUsage()
+    {
+        if (AdminWs is not { } ws) return null;
+        try
+        {
+            var list = await _session.CallAsync(c => c.TagUsage(ws));
+            return list.Where(u => u.TaskCount is not null).ToDictionary(u => u.TagId, u => (int)u.TaskCount!.Value);
+        }
+        catch (Exception) { return null; }
+    }
+
     public async Task<string?> RenameTag(string tagId, string name)
     {
         var (n, bad) = AdminRules.CheckName(name.TrimStart('#'), AdminRules.TagNameMax, "tag");

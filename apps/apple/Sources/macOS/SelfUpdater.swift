@@ -175,7 +175,7 @@ enum UpdateProcess {
 @MainActor
 final class SelfUpdater {
     static let shared = SelfUpdater()
-    static let feed = URL(string: "https://github.com/devswartz/NoteApp/releases/latest/download/latest.json")!
+    static let feed = URL(string: "https://downloads.notiveloapp.com/latest/latest.json")!
     /// The feed's platform key for this Mac (the universal bundle is listed under both).
     #if arch(arm64)
     private static let platform = "darwin-aarch64"
@@ -256,8 +256,8 @@ final class SelfUpdater {
         let feed = try JSONDecoder().decode(Feed.self, from: data)
         guard feed.version.allSatisfy({ $0.isNumber || $0 == "." }), StoreVersion.isNewer(feed.version, than: Self.currentVersion),
               let entry = feed.platforms[Self.platform] else { return nil }
-        // The archive comes from the release downloads of GitHub (https), nowhere else.
-        guard let url = URL(string: entry.url), url.scheme == "https", url.host == "github.com" else {
+        // The archive comes from our download host (https://downloads.notiveloapp.com/releases/<tag>/, docs/DOWNLOADS.md), nowhere else; its signature is checked against the compiled key as before.
+        guard let url = URL(string: entry.url), url.scheme == "https", url.host == "downloads.notiveloapp.com" else {
             throw Failure(message: "the update address isn’t trusted")
         }
         return Offer(version: feed.version, url: url, signature: entry.signature)

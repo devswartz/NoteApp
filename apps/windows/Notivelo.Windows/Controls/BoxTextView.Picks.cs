@@ -30,7 +30,7 @@ internal sealed partial class BoxTextView
     }
 
     /// <summary>Picked text in the engine's colour of a selection, a little stronger (LOOK 4.4: the web's <c>.is-range-picked</c> is accent at 28 %).</summary>
-    private void DrawPicks(Microsoft.Graphics.Canvas.CanvasDrawingSession ds)
+    private void DrawPicks(Notivelo.Windows.Platform.IDrawSurface ds)
     {
         foreach (var p in _picks) DrawRange(ds, (int)Math.Min(p.Anchor, p.Head), (int)Math.Max(p.Anchor, p.Head), Alpha(C("Accent"), 0.28));
         if (_dragExtent is { } d) DrawRange(ds, (int)Math.Min(d.Anchor, d.Head), (int)Math.Max(d.Anchor, d.Head), Alpha(C("Accent"), 0.18));

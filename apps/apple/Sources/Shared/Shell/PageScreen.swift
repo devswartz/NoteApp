@@ -20,10 +20,13 @@ struct TaskDecor: Equatable {
     /// Flashed after going to the line from the Tasks view (`TaskFlash`): how strong the yellow wash is, 0 for none.
     var flash: CGFloat = 0
 
+    /// The pills after the assignee (the first three tags and "+N"; `taskLineTags`).
+    var tags: LineTags?
+
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
             && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
-            && a.flash == b.flash
+            && a.flash == b.flash && a.tags == b.tags
     }
 }
 
@@ -311,6 +314,8 @@ struct PageScreen: View {
             d.selecting = selecting
             d.hiddenDone = hideDone && session.isDone(t)
             if flash?.id == t.id { d.flash = flash?.level ?? 0 }
+            // Tags of this workspace's tasks (the shared tag list; deleted ids are skipped by the core).
+            if !t.tagIds.isEmpty, !session.tags.isEmpty { d.tags = taskLineTags(tagIds: t.tagIds, tags: session.tags) }
             out[t.id] = d
         }
         // The page's task lines whose task is not in the task list (another workspace's, a shared notebook's, or not loaded

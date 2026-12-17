@@ -1,6 +1,5 @@
 using Notivelo.Windows.Data;
 using Notivelo.Windows.Text;
-using Toast = global::Windows.UI.Notifications;
 
 namespace Notivelo.Windows.Controls;
 
@@ -8,9 +7,8 @@ namespace Notivelo.Windows.Controls;
 /// (<see cref="INotesSource.UpcomingReminders"/>); the next few are handed to Windows as scheduled toasts with a Snooze choice (10 minutes, 1 hour, tomorrow morning)
 /// and an Open task button. A toast needs package identity, so an unpackaged run keeps the plan (shown in Settings > Notifications) and schedules nothing.
 /// Push (WNS) is not part of this: it needs the app registered in Partner Center.</summary>
-internal static class ReminderToasts
+internal static partial class ReminderToasts
 {
-    private const string Group = "reminders";
     private static readonly List<ReminderEntry> _snoozed = new();
     private static bool _registered;
 
@@ -39,12 +37,7 @@ internal static class ReminderToasts
     {
         if (_registered) return;
         _registered = true;
-        try
-        {
-            var mgr = Microsoft.Windows.AppNotifications.AppNotificationManager.Default;
-            mgr.NotificationInvoked += (_, e) => Activated?.Invoke(ReminderRules.ParseArguments(e.Argument), e.UserInput);
-            mgr.Register();
-        }
+        try { RegisterPlatformActivation((argument, input) => Activated?.Invoke(ReminderRules.ParseArguments(argument), input)); }
         catch (Exception) { }
     }
 
@@ -73,20 +66,11 @@ internal static class ReminderToasts
     {
         try
         {
-            var notifier = Toast.ToastNotificationManager.CreateToastNotifier();
-            foreach (var old in notifier.GetScheduledToastNotifications().Where(n => n.Group == Group).ToList()) notifier.RemoveFromSchedule(old);
-            foreach (var e in Planned)
-            {
-                var doc = new global::Windows.Data.Xml.Dom.XmlDocument();
-                doc.LoadXml(ReminderRules.ToastXml(e));
-                notifier.AddToSchedule(new Toast.ScheduledToastNotification(doc, new DateTimeOffset(e.FireAtUtc, TimeSpan.Zero)) { Tag = Tag(e), Group = Group });
-            }
+            ScheduleToasts(Planned);
             Os = "scheduled";
         }
         catch (Exception ex) { Os = ex is InvalidOperationException or System.Runtime.InteropServices.COMException ? "needs the installed app" : ex.GetType().Name; }
     }
-
-    private static string Tag(ReminderEntry e) => e.ReminderId.Length <= 64 ? e.ReminderId : e.ReminderId[..64];
 
     /// <summary>Snooze from a toast's Snooze button. A push carries a token the core snoozes on the server; a local toast has none, so it is shown again here at the
     /// snooze time (this PC only). Returns the sentence to show.</summary>
@@ -113,7 +97,20 @@ internal static class ReminderToasts
     {
         _snoozed.Clear();
         Planned = Array.Empty<ReminderEntry>();
-        try { var n = Toast.ToastNotificationManager.CreateToastNotifier(); foreach (var old in n.GetScheduledToastNotifications().Where(x => x.Group == Group).ToList()) n.RemoveFromSchedule(old); } catch (Exception) { }
+        try { UnscheduleToasts(); } catch (Exception) { }
         Changed?.Invoke();
     }
+
+    // ---- platform seam (Windows: Platform/Windows/ReminderToasts.Windows.cs; Linux: freedesktop notifications or nothing) ----
+
+    /// <summary>Listen for taps on the notifications: <paramref name="invoked"/> gets the notification's argument string and the user's input (the Snooze choice).
+    /// May throw (no package identity).</summary>
+    private static partial void RegisterPlatformActivation(Action<string, IDictionary<string, string>> invoked);
+
+    /// <summary>Replace the scheduled reminder notifications with <paramref name="planned"/> (each at its FireAtUtc, built from ReminderRules.ToastXml).
+    /// Throws InvalidOperationException or COMException when the OS can't schedule here.</summary>
+    private static partial void ScheduleToasts(IReadOnlyList<ReminderEntry> planned);
+
+    /// <summary>Remove every scheduled reminder notification. May throw.</summary>
+    private static partial void UnscheduleToasts();
 }

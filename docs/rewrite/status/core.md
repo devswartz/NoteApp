@@ -22,6 +22,8 @@ and the Rust parts of CI. The overseeing session folds this file into `docs/rewr
 - **Admin stats merged into `rewrite/native`** (branch `rewrite/admin-stats` via `rewrite/merge-admin-stats`, CI green: Rust 47102505730, Android native 47102507267, Windows native 47102513302, Apple native 47102505728 push build). Core: new `admin_stats.rs`. Server admins see an "Admin stats" entry in Settings (`isServerAdmin`/`serverAdminStats` core calls). Built and unit-tested in CI only; not tried against a real server or on a device. PARITY row 204 ticked. Notes: `notes/admin-stats.md`.
 
 
+- **2026-12-15, native parity (task tags, remember page):** `task_line_tags` (task-line tag pills: first 3 + more, tooltip title) and `ws_memory_*` (the web's wsMem: per user and workspace last place, JSON-compatible with the web). Unit tests in `task_tags.rs` / `ws_memory.rs`; specs in `docs/design/`.
+
 - **Line picks and block moves are done on `rewrite/core-blockmove`** (cut from `rewrite/native` f3d53ecb, not merged; touches `crates/nv-editor` at the manager's request): Word-style multi-selection of lines, and taking a block with its nested lines out of one box and putting it into another, on `EditorSession`; contract in `docs/rewrite/status/notes/blockmove-core.md` (for apple-left9 / windows-left10).
 
 - **Account calls are done on `rewrite/core-account`** (cut from `rewrite/native` af067b5, not

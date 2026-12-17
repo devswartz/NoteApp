@@ -38,8 +38,8 @@ final class LegacyIDB: NSObject {
         self.dataStore = dataStore
     }
 
-    /// Load the page under the old origin. False when it couldn't (no web content process, 10 s).
-    func open() async -> Bool {
+    /// Load the page under the old origin. False when it couldn't (no web content process in `timeout` seconds; a cold web process is slow on old hardware).
+    func open(timeout: TimeInterval = 30) async -> Bool {
         if view != nil { return true }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
@@ -50,7 +50,7 @@ final class LegacyIDB: NSObject {
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             loaded = c
             v.load(URLRequest(url: URL(string: "\(scheme)://localhost/notivelo-rescue.html")!))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.finish(false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in self?.finish(false) }
         }
         if !ok { close() }
         return ok
@@ -85,9 +85,12 @@ final class LegacyIDB: NSObject {
     /// A database's Yjs updates, oldest first. Nil when it couldn't be read; empty when it has none.
     func updates(_ name: String) async -> [Data]? {
         let rows = await run("""
+        // open() creates a database that isn't there, and WebKit can keep one whose creation was aborted: look first.
+        const known = await indexedDB.databases();
+        if (!known.some(d => d.name === name)) throw new Error('no such database');
         const db = await new Promise((ok, fail) => {
           const r = indexedDB.open(name);
-          // A database that isn't there would be created: abort that.
+          // Raced away since the look: abort the creation.
           r.onupgradeneeded = () => r.transaction.abort();
           r.onsuccess = () => ok(r.result);
           r.onerror = () => fail(r.error);

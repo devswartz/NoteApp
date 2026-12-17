@@ -161,10 +161,11 @@ public class Left4Tests
     {
         h.A.Focus();
         Press(h, "ribbon-block-type"); Press(h, "block-heading-1"); h.A.WaitFor(s => s.Focus && s.Block == "heading", "a heading with the keyboard back");
-        h.Type("Intro"); h.Press(ENTER);
-        h.Type("body"); h.Press(ENTER);
+        // wait for every step to land: keys sent while the box is still re-rendering were once lost (CI run 49695700930)
+        h.Type("Intro"); Lines(h, "Intro"); h.Press(ENTER);
+        h.Type("body"); Lines(h, "Intro\nbody"); h.Press(ENTER);
         Press(h, "ribbon-block-type"); Press(h, "block-heading-2"); h.A.WaitFor(s => s.Focus && s.Block == "heading", "a heading with the keyboard back");
-        h.Type("Details"); h.Press(ENTER);
+        h.Type("Details"); Lines(h, "Intro\nbody\nDetails"); h.Press(ENTER);
         Press(h, "ribbon-block-type"); Press(h, "block-heading-3"); h.A.WaitFor(s => s.Focus && s.Block == "heading", "a heading with the keyboard back");
         h.Type("Third");
         Lines(h, "Intro\nbody\nDetails\nThird");

@@ -31,6 +31,9 @@ extension Shell {
         let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return false }
         let kind = parts[0], id = parts[1]
+        if kind == "pages" {
+            return droppedPages(id.split(separator: ",").map(String.init), on: target, place: place, session)
+        }
         // Favourites live on this device: viewers may pin and reorder them too.
         if kind == "page" {
             switch target {
@@ -129,7 +132,11 @@ struct TreeDnD: ViewModifier {
         #if os(macOS)
         Group {
             if let drag {
-                content.draggable(drag)
+                if drag.hasPrefix("pages:") {
+                    content.draggable(drag) { PageDragBadge(count: shell.draggedCount(drag)) }
+                } else {
+                    content.draggable(drag)
+                }
             } else {
                 content
             }
@@ -277,12 +284,13 @@ struct TouchTreeDrag: ViewModifier {
 
     /// The row under the finger that takes this drag.
     private func target(at p: CGPoint) -> DropTarget? {
-        let isPage = drag.hasPrefix("page:")
+        let isPage = drag.hasPrefix("page:") || drag.hasPrefix("pages:")
+        let dragged = Set(drag.split(separator: ":", maxSplits: 1).last.map { $0.split(separator: ",").map(String.init) } ?? [])
         for (id, f) in shell.frames where f.contains(p) {
             if id.hasPrefix("section:") { return .section(String(id.dropFirst("section:".count))) }
             if id.hasPrefix("page:"), isPage {
                 let over = String(id.dropFirst("page:".count))
-                if "page:" + over != drag { return .page(over) }
+                if !dragged.contains(over) { return .page(over) }
             }
             if id == "notebook-picker", !isPage, let nb = currentNotebook(session.shownTree, shell) { return .notebook(nb.id) }
         }
@@ -299,6 +307,12 @@ struct TreeDragPreview: View {
     var body: some View {
         if let d = shell.treeDrag {
             let p = theme.chrome
+            if d.payload.hasPrefix("pages:") {
+                PageDragBadge(count: shell.draggedCount(d.payload))
+                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    .position(x: d.point.x + 70, y: d.point.y - 24)
+                    .allowsHitTesting(false)
+            } else {
             HStack(spacing: 6) {
                 Icon(d.payload.hasPrefix("page:") ? "file-text" : "folder", 14, p.text2.color)
                 Text(d.label).font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
@@ -309,6 +323,7 @@ struct TreeDragPreview: View {
             .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
             .position(x: d.point.x + 70, y: d.point.y - 24)
             .allowsHitTesting(false)
+            }
         }
     }
 }

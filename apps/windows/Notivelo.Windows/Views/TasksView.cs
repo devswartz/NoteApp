@@ -213,6 +213,7 @@ internal sealed partial class TasksView : ThemedControl
             row.Children.Add(card);
             row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
         }
+        else row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;   // the whole row opens the task
         // while selecting there is no select box: the round tick stays where it is, the whole row is the target and a picked row shows the accent wash
         const int o = 0;
         var hover = new HoverParts();
@@ -252,7 +253,7 @@ internal sealed partial class TasksView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, picked ? "selected=1" : "selected=0");
         // one handler: the row's empty space opens the task; while selecting a click picks the row (it must not also open the task)
         row.Tapped += (_, _) => RowTapped(t.Id);
-        row.RightTapped += (_, e) => { if (!CanOrder) return; e.Handled = true; RowMenu(t.Id, row, e.GetPosition(row)); };
+        row.RightTapped += (_, e) => { if (!CanOrder && !CanTag(t)) return; e.Handled = true; RowMenu(t.Id, row, e.GetPosition(row)); };
         _rows[t.Id] = row;
 
         var body = new StackPanel { IsHitTestVisible = live };

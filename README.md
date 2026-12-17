@@ -6,7 +6,7 @@
   <img src="docs/screens/readme-light.png" alt="Notivelo on the desktop: a project brief with a table and a numbered outline" width="900">
 </p>
 
-**[Open the web app](https://app.notiveloapp.com)** · **[Download for Windows, Mac and Android](https://github.com/devswartz/NoteApp/releases/latest)** · iPhone and iPad: App Store, coming soon · [Privacy](https://app.notiveloapp.com/privacy) · [Support](https://app.notiveloapp.com/support)
+**[Open the web app](https://app.notiveloapp.com)** · **[Download for Windows, Mac and Android](https://notiveloapp.com/download)** · iPhone and iPad: App Store, coming soon · [Privacy](https://app.notiveloapp.com/privacy) · [Support](https://app.notiveloapp.com/support)
 
 ## Features
 
@@ -56,9 +56,9 @@ Full detail by release is in the [changelog](CHANGELOG.md), and the [user guide]
 ## Get it
 
 - **Web:** [app.notiveloapp.com](https://app.notiveloapp.com). It installs as an app from your browser.
-- **Windows and Mac:** download the latest installer from [Releases](https://github.com/devswartz/NoteApp/releases/latest). The app updates itself.
+- **Windows and Mac:** download the latest installer from [notiveloapp.com/download](https://notiveloapp.com/download). The app updates itself.
 - **iPhone and iPad:** on the App Store, coming soon.
-- **Android:** [download the APK](https://github.com/devswartz/NoteApp/releases/latest/download/Notivelo.apk). Android asks you to allow installs from your browser or file manager the first time.
+- **Android:** [download the APK](https://downloads.notiveloapp.com/latest/Notivelo.apk). Android asks you to allow installs from your browser or file manager the first time.
 
 ## Self-hosting
 

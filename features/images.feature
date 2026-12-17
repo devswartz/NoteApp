@@ -47,3 +47,24 @@ Feature: Working around images on the page
     Then the page has 0 picture boxes
     And the page has 1 text box
     And the page has 1 image
+
+  @pending-mac
+  Scenario: A text box started beside an image begins where the click was
+    Regression in Mac TestFlight 1.99.687 (717c723a): the new box snapped to the picture's top, so a box beside a picture could only start along the top of the gap. It goes where the click was, as on empty canvas.
+    Pending on Mac (driver, run 49055872016): clicks in a text box don't give it the caret yet (Mac canvas click path), as for the first scenario.
+    Given I open the page "Image page"
+    When I click in the empty space beside the image
+    And I type "Beside the image"
+    Then the page has 2 text boxes
+    And the box containing "Beside the image" starts where I clicked
+
+  @pending-windows @pending-mac
+  Scenario: An image dragged into the blank space beside the text floats there
+    Regression in Mac TestFlight 1.99.687 (8e90a6e7): a picture let go over any text box went into its text at the left margin, so over the page's wide box it could not be moved away from the left. Well right of a box's text is canvas: the picture floats there as a picture box.
+    Pending on Windows (driver, run 49319698585): the Windows BDD app runs on the sample data source, whose boxes are separate editor sessions with no core LivePage, so MoveImage and PictureBoxIds aren't there yet (the app over the core has them).
+    Pending on Mac (driver, run 49382994020): the Mac driver's clicks and right-clicks on a picture don't reach the canvas's picture path yet (the Float on Page menu item and the drag time out), as for the scenarios above.
+    Given I open the page "Image page"
+    When I drag the image into the blank space beside the text
+    Then the page has 1 picture box
+    And the page has 1 image
+    And the page contains the text "Before the image"

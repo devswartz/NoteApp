@@ -735,13 +735,15 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public IReadOnlyList<TagInfo> Tags() => _tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new TagInfo(t.Id, t.Name, t.Color)).ToList();
 
-    public async Task<TagInfo?> CreateTag(string name)
+    public Task<TagInfo?> CreateTag(string name) => CreateTag(name, null);
+
+    public async Task<TagInfo?> CreateTag(string name, string? color)
     {
         var ws = _wsId;
         if (ws is null) return null;
         try
         {
-            var t = await _session.CallAsync(c => c.CreateTag(ws, name, null));
+            var t = await _session.CallAsync(c => c.CreateTag(ws, name, color));
             if (ws == _wsId && _tags.All(x => x.Id != t.Id)) { _tags = _tags.Append(t).ToArray(); Raise(); }
             return new TagInfo(t.Id, t.Name, t.Color);
         }
@@ -889,7 +891,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
             UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
             t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
-            t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime);
+            t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime, t.TagIds.ToList());
     }
 
     /// <summary>The row's bell (the web's TaskIndicators): a reminder still to come, from the task's reminders when they are loaded, else its reminder time.</summary>

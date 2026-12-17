@@ -180,9 +180,23 @@ final class MacBoxView: NSTextView, EditorTarget {
     var resizable = false {
         didSet { if resizable != oldValue { needsDisplay = true; window?.invalidateCursorRects(for: self) } }
     }
+    /// A picture box (docs/design/images.md phase B): it shows the move bar on hover like any box, but no width handles (its
+    /// picture's own handles size it, and the box follows the picture).
+    var pictureBox = false {
+        didSet { if pictureBox != oldValue { needsDisplay = true; window?.invalidateCursorRects(for: self) } }
+    }
     /// The pointer is over the box (its gutters included): the web's `.canvas-box:hover` border, move bar and width handle.
     private(set) var hovering = false {
         didSet { if hovering != oldValue { needsDisplay = true } }
+    }
+    /// The picture under the pointer (its handles' reach included) on a page that can be edited: its resize handles show,
+    /// as the web's `[data-resize-container]:hover [data-resize-handle]`, whether or not it is selected or its box edited.
+    private var hoveredImage: BoxMedia? {
+        didSet {
+            guard hoveredImage?.offset != oldValue?.offset else { return }
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     /// The resize handles: the right edge (width; the web's `.canvas-box-width`, 14 pt wide here, the full height of the box)
@@ -191,7 +205,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     /// The handle at `p` (this view's coordinates; points just outside the view count, the canvas asks for those too).
     func resizeHandle(at p: CGPoint) -> ResizeHandle? {
-        guard resizable, !inSelectMode else { return nil }
+        guard resizable, !pictureBox, !inSelectMode else { return nil }
         let b = boxRect
         guard b.width > 0 else { return nil }
         if CGRect(x: b.maxX - 10, y: b.maxY - 10, width: 18, height: 18).contains(p) { return .corner }
@@ -201,7 +215,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     /// The parts of the handles inside this view (cursor rects).
     private func handleRects() -> [CGRect] {
-        guard resizable, !inSelectMode else { return [] }
+        guard resizable, !pictureBox, !inSelectMode else { return [] }
         let b = boxRect
         return [CGRect(x: b.maxX - 6, y: b.minY, width: 14, height: max(b.height - 10, 0)),
                 CGRect(x: b.maxX - 10, y: b.maxY - 10, width: 18, height: 18)].map { $0.intersection(bounds) }.filter { !$0.isNull && !$0.isEmpty }
@@ -215,17 +229,31 @@ final class MacBoxView: NSTextView, EditorTarget {
         }
     }
 
-    /// The ↖↘ resize pointer (the web's `nwse-resize`).
-    static let diagonalCursor: NSCursor = {
-        if #available(macOS 15.0, *) { return NSCursor.frameResize(position: .bottomRight, directions: .all) }
+    /// The ↖↘ resize pointer (the web's `nwse-resize`): a picture's bottom-right handle.
+    static let diagonalCursor: NSCursor = diagonal(mirrored: false)
+    /// The ↗↙ resize pointer (the web's `nesw-resize`): a picture's bottom-left handle.
+    static let antiDiagonalCursor: NSCursor = diagonal(mirrored: true)
+
+    /// A picture's resize handle's pointer: the web's `ew-resize` on the side pills, `nesw-` / `nwse-resize` on the corners.
+    static func cursor(for handle: ImageHandle) -> NSCursor {
+        switch handle {
+        case .left, .right: return .resizeLeftRight
+        case .bottomLeft: return antiDiagonalCursor
+        case .bottomRight: return diagonalCursor
+        }
+    }
+
+    private static func diagonal(mirrored: Bool) -> NSCursor {
+        if #available(macOS 15.0, *) { return NSCursor.frameResize(position: mirrored ? .bottomLeft : .bottomRight, directions: .all) }
         // macOS 14: a drawn one (black on a white edge, as the system pointers).
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: true) { _ in
             let path = NSBezierPath()
+            let f: (CGPoint) -> CGPoint = { mirrored ? CGPoint(x: 18 - $0.x, y: $0.y) : $0 }
             for (a, b) in [(CGPoint(x: 3, y: 3), CGPoint(x: 15, y: 15)), (CGPoint(x: 3, y: 3), CGPoint(x: 3, y: 9)), (CGPoint(x: 3, y: 3), CGPoint(x: 9, y: 3)),
                            (CGPoint(x: 15, y: 15), CGPoint(x: 15, y: 9)), (CGPoint(x: 15, y: 15), CGPoint(x: 9, y: 15))] {
-                path.move(to: a)
-                path.line(to: b)
+                path.move(to: f(a))
+                path.line(to: f(b))
             }
             path.lineCapStyle = .round
             NSColor.white.setStroke()
@@ -237,7 +265,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             return true
         }
         return NSCursor(image: image, hotSpot: NSPoint(x: 9, y: 9))
-    }()
+    }
     /// Pictures or files dropped on the box (the point is in this view's coordinates): the canvas opens the box and uploads them.
     var onDropMedia: ((MacBoxView, [PickedFile], CGPoint) -> Void)?
     /// The height changed (the box grows with its text).
@@ -530,7 +558,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             PlatformPath(roundedRect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 20), cornerRadius: 6).fill()
             NSGraphicsContext.restoreGraphicsState()
         }
-        if resizable && !inSelectMode && (chrome || hovering) {
+        if resizable && !pictureBox && !inSelectMode && (chrome || hovering) {
             // The width handle on the right edge (5 × 32) and the corner grip (two strokes in the bottom-right corner).
             p.borderStrong.setFill()
             PlatformPath(roundedRect: CGRect(x: box.maxX - 2.5, y: box.midY - 16, width: 5, height: 32), cornerRadius: 2.5).fill()
@@ -575,7 +603,12 @@ final class MacBoxView: NSTextView, EditorTarget {
             guard let line = lineBox(m.offset) else { continue }
             painter.marker(m.kind, x: inset.width + m.x, line: line)
         }
-        if chrome, let m = selectedMedia, let r = mediaRect(m) { painter.mediaSelection(m, rect: r) }
+        if chrome, let m = selectedMedia, let r = mediaRect(m) {
+            painter.mediaSelection(m, rect: r)
+        } else if let m = hoveredImage, let r = mediaRect(m) {
+            // A hovered picture shows its resize handles (not the selection ring): a drag of one resizes it.
+            for h in ImageHandle.allCases { h.draw(in: r) }
+        }
         drawRemoteCarets()
     }
 
@@ -598,11 +631,26 @@ final class MacBoxView: NSTextView, EditorTarget {
         return rendering.media.first { $0.offset == sel.lo }
     }
 
-    /// The handle of the selected image at `p` (view coordinates), with the picture's rect.
-    func imageHandle(at p: CGPoint) -> (handle: ImageHandle, rect: CGRect, aspect: CGFloat, maxWidth: CGFloat)? {
-        guard chrome, let m = selectedMedia, m.kind == .image, let r = mediaRect(m), m.size.width > 0,
+    /// The picture whose resize handles show: the selected one in the box being edited, else the one under the pointer.
+    private var handleImage: BoxMedia? {
+        if chrome, let m = selectedMedia, m.kind == .image { return m }
+        return hoveredImage
+    }
+
+    /// The image handle at `p` (view coordinates), with the picture and its rect: the selected picture's, or the hovered
+    /// one's (a press there selects the picture and the drag resizes it, `MacCanvasView.boxMouseDown`).
+    func imageHandle(at p: CGPoint) -> (handle: ImageHandle, rect: CGRect, aspect: CGFloat, maxWidth: CGFloat, media: BoxMedia)? {
+        guard let m = handleImage, m.kind == .image, let r = mediaRect(m), m.size.width > 0,
               let h = ImageHandle.at(p, in: r, pad: 8) else { return nil }
-        return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
+        return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80), m)
+    }
+
+    /// The picture whose handles the pointer at `p` reaches, where the page can be edited.
+    private func imageForHandles(at p: CGPoint) -> BoxMedia? {
+        guard resizable, !inSelectMode, !InkTool.shared.inking else { return nil }
+        return rendering.media.first { m in
+            m.kind == .image && m.size.width > 0 && (mediaRect(m)?.insetBy(dx: -8, dy: -8).contains(p) ?? false)
+        }
     }
 
     /// The picture (view coordinates) of a top-level image whose blank band beside it holds `p` (`ImageBeside`), if any.
@@ -1006,15 +1054,23 @@ final class MacBoxView: NSTextView, EditorTarget {
             let circles = circleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let handles = handleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let links = linkRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
-            // The move bar over an edited box: the open hand (the web's `cursor: move`).
-            let bar = chrome ? [moveBarRect.intersection(visible)].filter { !$0.isNull && !$0.isEmpty } : []
-            let text = isEditable ? visible : boxRect.intersection(visible)
-            if !text.isNull { for r in Self.cursorBands(text, minus: controls + circles + handles + links + bar) { addCursorRect(r, cursor: .iBeam) } }
-            for r in controls { addCursorRect(r, cursor: .arrow) }
+            // The move bar (shown on an edited box, and on any box under the pointer): the open hand (the web's `cursor: move`).
+            let bar = showsMoveBar ? [moveBarRect.intersection(visible)].filter { !$0.isNull && !$0.isEmpty } : []
+            // The shown picture's resize handles: the web's resize pointers.
+            let picture = handleImage.flatMap { m in mediaRect(m).map { r in ImageHandle.allCases.map { ($0.hit(in: r, pad: 8).intersection(visible), Self.cursor(for: $0)) } } } ?? []
+            let pictureHandles = picture.map { $0.0 }.filter { !$0.isNull && !$0.isEmpty }
+            // The gutters of a box on a page that can be edited are the canvas's (the I-beam: a click there starts a box).
+            let text = isEditable || resizable ? visible : boxRect.intersection(visible)
+            if !text.isNull {
+                for r in Self.cursorBands(text, minus: controls + circles + handles + links + bar + pictureHandles) { addCursorRect(r, cursor: .iBeam) }
+            }
+            for r in Self.cursorBands(visible, minus: circles + handles + links + bar + pictureHandles).flatMap({ band in controls.map { $0.intersection(band) } })
+            where !r.isNull && !r.isEmpty { addCursorRect(r, cursor: .arrow) }
             for r in circles { addCursorRect(r, cursor: .pointingHand) }
             for r in links { addCursorRect(r, cursor: .pointingHand) }
             for r in bar { addCursorRect(r, cursor: .openHand) }
             for r in handles { addCursorRect(r, cursor: .resizeLeftRight) }
+            for (r, c) in picture where !r.isNull && !r.isEmpty { addCursorRect(r, cursor: c) }
             return
         }
         var y = boxRect.minY
@@ -1026,14 +1082,18 @@ final class MacBoxView: NSTextView, EditorTarget {
         if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
     }
 
+    /// The move bar shows: on the box being edited, and on any box under the pointer where the page can be edited (the
+    /// web's `.canvas-box:hover .canvas-box-move`; picture boxes too). Not in task selection mode.
+    private var showsMoveBar: Bool { !inSelectMode && (chrome || (resizable && !selectedBox)) }
+
     /// The move bar of an edited box (12 high, 9 above it), view coordinates.
     private var moveBarRect: CGRect {
         let b = boxRect
         return CGRect(x: b.minX - 1, y: b.minY - 9, width: b.width + 2, height: 12)
     }
 
-    /// Page-link pills always, and addresses when the box can't be edited (in a box being edited a click puts the caret in
-    /// the link, as in the web's editor): the pointing hand over them.
+    /// Page-link pills and addresses: the pointing hand over them, in the box being edited too (a click there opens the
+    /// link, `mouseDown`; the I-beam there said it would put the caret in it).
     private func linkRects() -> [CGRect] {
         let str = rendering.string
         guard str.length > 0 else { return [] }
@@ -1042,10 +1102,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         str.enumerateAttribute(.nvPageLink, in: all) { v, r, _ in
             if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
         }
-        if !isEditable {
-            str.enumerateAttribute(.nvHref, in: all) { v, r, _ in
-                if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
-            }
+        str.enumerateAttribute(.nvHref, in: all) { v, r, _ in
+            if v != nil { out += segments(r.location, r.location + r.length, type: .standard) }
         }
         return out
     }
@@ -1111,16 +1169,21 @@ final class MacBoxView: NSTextView, EditorTarget {
             || mediaItem(at: p) != nil || controlRects().contains { $0.contains(p) }
     }
 
-    /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
-    /// over text): the pointing hand over task lines in selection mode (a click picks the line) and over a task's circle (a
-    /// click ticks it), the arrow over the other drawn controls.
-    private func ownCursor(at p: CGPoint) -> NSCursor? {
+    /// The cursor for the pointer at `p` (view coordinates), the same rules as the cursor rects (`resetCursorRects`) and
+    /// for every point, so each move sets it and none is left over from the last thing hovered (Devon: the hand stayed over
+    /// text after a link, and a link showed the I-beam; NSTextView's own `mouseMoved` only sets the I-beam when it is the
+    /// first responder, and never the hand). In order: the box's width handles, a picture's resize handles, task lines in
+    /// selection mode, the move bar (open hand), a task's circle and links (pointing hand: a click ticks or opens), the
+    /// other drawn controls (arrow), else the I-beam (over the text, and over the gutters where the canvas's I-beam is).
+    func ownCursor(at p: CGPoint) -> NSCursor {
         if let h = resizeHandle(at: p) { return Self.cursor(for: h) }
-        if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
+        if let h = imageHandle(at: p) { return Self.cursor(for: h.handle) }
+        let plain: NSCursor = isEditable || resizable || boxRect.contains(p) ? .iBeam : .arrow
+        if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : plain }
+        if showsMoveBar, moveBarRect.contains(p) { return .openHand }
         if taskCircle(at: p) != nil { return .pointingHand }
-        // A click on a link opens it (mouseDown): the pointing hand says so, as over a read-only box's link.
-        if editor != nil, isEditable, linkTarget(at: p) != nil { return .pointingHand }
-        return overControl(p) ? .arrow : nil
+        if linkTarget(at: p) != nil { return .pointingHand }
+        return overControl(p) ? .arrow : plain
     }
 
     /// The box's own pointer tracking: mouse moves and cursor updates reach this view whether or not it is the first
@@ -1144,6 +1207,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func mouseExited(with event: NSEvent) {
         hovering = false
+        hoveredImage = nil
         super.mouseExited(with: event)
     }
 
@@ -1153,14 +1217,28 @@ final class MacBoxView: NSTextView, EditorTarget {
         cursor.set()
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
-            let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if self.visibleRect.contains(p), self.pointerCursor(at: p) === cursor { cursor.set() }
+            let w = window.mouseLocationOutsideOfEventStream
+            let p = self.convert(w, from: nil)
+            if self.visibleRect.contains(p), !self.covered(at: w), self.pointerCursor(at: p) === cursor { cursor.set() }
         }
+    }
+
+    /// Whether a view over the box takes the mouse at window point `w` (the canvas's row handle beside the line, which sits
+    /// in the box's left gutter; another box in front; a drop hint): that view's cursor rects and tracking set the pointer
+    /// there, never the box's. Without this every move over the row handle put the box's I-beam back (Mac 1.99.692).
+    private func covered(at w: CGPoint) -> Bool {
+        guard let s = superview, let i = s.subviews.firstIndex(of: self), i + 1 < s.subviews.count else { return false }
+        // `hitTest` takes a point in the view's superview's coordinates: the canvas surface's, for all of them.
+        let p = s.convert(w, from: nil)
+        for v in s.subviews[(i + 1)...].reversed() where !v.isHidden && v.alphaValue > 0.01 {
+            if v.hitTest(p) != nil { return true }
+        }
+        return false
     }
 
     /// Under a menu, sheet or popup over the page (`CanvasCover`) the box's tracking still sees the pointer: that view's
     /// cursor (the arrow, the I-beam over its text fields), never the box's. Elsewhere the box's own (`ownCursor`).
-    private func pointerCursor(at p: CGPoint) -> NSCursor? {
+    private func pointerCursor(at p: CGPoint) -> NSCursor {
         if let window {
             let w = convert(p, to: nil)
             if CanvasCover.covers(w, in: window) { return CanvasCover.cursor(at: w, in: window) }
@@ -1168,23 +1246,36 @@ final class MacBoxView: NSTextView, EditorTarget {
         return ownCursor(at: p)
     }
 
+    /// Every move over the box sets its cursor (`ownCursor`), never NSTextView's: the I-beam came back late or not at all
+    /// after the hand, and the hand never came over a link in the box being edited. The hovered picture's handles follow.
     override func mouseMoved(with event: NSEvent) {
         followCovers()
-        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
-            hold(c)
+        let p = convert(event.locationInWindow, from: nil)
+        // As the first responder the box also gets the window's moves elsewhere: those aren't its to set.
+        guard visibleRect.contains(p) else {
+            hoveredImage = nil
+            super.mouseMoved(with: event)
             return
         }
-        super.mouseMoved(with: event)
+        hovering = true
+        // Over the row handle (or another view in front): its pointer, not the box's.
+        if covered(at: event.locationInWindow) {
+            hoveredImage = nil
+            return
+        }
+        hoveredImage = imageForHandles(at: p)
+        hold(pointerCursor(at: p))
+        onHover?(self, p)
     }
 
     override func cursorUpdate(with event: NSEvent) {
         followCovers()
-        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
-            hold(c)
-            return
-        }
-        super.cursorUpdate(with: event)
+        guard !covered(at: event.locationInWindow) else { return }
+        hold(pointerCursor(at: convert(event.locationInWindow, from: nil)))
     }
+
+    /// The pointer moved over the box (this view's coordinates): the canvas shows the row handle beside the line there.
+    var onHover: ((MacBoxView, CGPoint) -> Void)?
 
     /// The link (address or page-link pill) under `point` (this view's coordinates), if any.
     func linkTarget(at point: CGPoint) -> LinkTarget? {
@@ -1569,6 +1660,20 @@ final class MacBoxView: NSTextView, EditorTarget {
     func offset(at point: CGPoint) -> Int { closestOffset(to: point) }
     /// The line at a view offset (view coordinates).
     func lineRect(at offset: Int) -> CGRect { caretRect(at: offset) }
+
+    /// The right end of the drawn text near `p` (view coordinates): the furthest row end on the rows at `p.y` and 14 pt
+    /// above and below it. Nil when no row is there (above the text, between paragraphs, below the last line).
+    func textEndX(near p: CGPoint) -> CGFloat? {
+        guard let lm = textLayoutManager, let cs = textContentStorage else { return nil }
+        let inset = textContainerInset
+        var end: CGFloat?
+        for dy: CGFloat in [-14, 0, 14] {
+            let q = CGPoint(x: p.x - inset.width, y: p.y + dy - inset.height)
+            guard q.y >= 0, let row = LineHit.row(at: q, layout: lm, storage: cs, text: text) else { continue }
+            end = max(end ?? 0, row.endX + inset.width)
+        }
+        return end
+    }
 
     /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
     /// (`LineDrop`). Nil: no drop here.

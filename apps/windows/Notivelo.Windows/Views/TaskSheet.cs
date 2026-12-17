@@ -26,7 +26,8 @@ internal sealed class TaskSheet
     private readonly Button _tick = new();
     private readonly Button _assignee = new();
     private readonly Button _team = new();
-    private readonly Button _tags = new();
+    private readonly Button _tags = new();   // "Add tag": opens the picker (id task-sheet-tags)
+    private readonly WrapPanel _tagsRow = new() { HorizontalSpacing = 4, VerticalSpacing = 4, MaxWidth = 320 };
     private readonly Button _dueBtn = new();
     private readonly TimePicker _time = new();
     private readonly Button _clearTime = new();
@@ -101,7 +102,8 @@ internal sealed class TaskSheet
         body.Children.Add(Prop("user-round", "Assignee", assigneeCol, null));
         _assignee.IsTabStop = true; AutomationProperties.SetAutomationId(_assignee, "task-sheet-assignee");
         body.Children.Add(Prop("users", "Team", _team, "task-sheet-team"));
-        body.Children.Add(Prop("tag", "Tags", _tags, "task-sheet-tags"));
+        AutomationProperties.SetAutomationId(_tags, "task-sheet-tags");
+        body.Children.Add(Prop("tag", "Tags", _tagsRow, null));
         body.Children.Add(Prop("calendar-days", "Due date", _dueBtn, "task-sheet-due"));
 
         // the clock follows the region settings (12- or 24-hour), as the web's time input follows the locale
@@ -265,15 +267,18 @@ internal sealed class TaskSheet
 
             var known = _h.Source.Tags();
             var own = (d.TagIds ?? Array.Empty<string>()).Select(id => known.FirstOrDefault(t => t.Id == id)).Where(t => t is not null).Select(t => t!).ToList();
-            if (own.Count == 0) _tags.Content = Chip(null, "No tags", true);
-            else
+            // Chips with an x that removes just that tag, then "Add tag"; plain chips or "No tags" when read-only (task-tag-picker.md).
+            _tagsRow.Children.Clear();
+            foreach (var t in own) _tagsRow.Children.Add(TagChip(t, d.Editable, () => Patch(new TaskPatch(TagIds: own.Where(o => o.Id != t.Id).Select(o => o.Id).ToArray()))));
+            if (d.Editable)
             {
-                var wrap = new WrapPanel { HorizontalSpacing = 4, VerticalSpacing = 4, MaxWidth = 300 };
-                foreach (var t in own) wrap.Children.Add(TagChip(t));
-                _tags.Content = wrap;
+                _tags.MinHeight = 22; _tags.Height = 22; _tags.Padding = new Thickness(0); _tags.Background = B("TextMuted") is SolidColorBrush mb ? new SolidColorBrush(mb.Color) { Opacity = 0.14 } : null;
+                _tags.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(7, 0, 7, 0), Children = { new Icon("plus", 12, B("TextMuted")), Ui.Text("Add tag", 12, B("TextMuted"), 500) } };
+                _tagsRow.Children.Add(_tags);
             }
+            else if (own.Count == 0) _tagsRow.Children.Add(Chip(null, "No tags", true));
             AutomationProperties.SetItemStatus(_tags, "tags=" + string.Join(",", own.Select(t => t.Name)));
-            AutomationProperties.SetName(_tags, own.Count == 0 ? "Tags" : "Tags: " + string.Join(", ", own.Select(t => t.Name)));
+            AutomationProperties.SetName(_tags, "Add tag");
 
             var p = d.Priority is >= 1 and <= 3 ? d.Priority : 0;
             _priority.Content = Chip(new Icon("flag", 15, p > 0 ? TaskParts.PriorityBrush(B, p) : B("TextMuted")) { Fill = p > 0 ? TaskParts.PriorityBrush(B, p) : null }, p > 0 ? "Priority " + p : "No priority", p == 0);
@@ -330,11 +335,28 @@ internal sealed class TaskSheet
         _note.Visibility = Visibility.Visible;
     }
 
-    private UIElement TagChip(TagInfo t) => new Border
+    private UIElement TagChip(TagInfo t, bool removable, Action remove)
     {
-        Height = 22, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 0, 7, 0), Background = new SolidColorBrush(Ui.ColorOf(t.Color)) { Opacity = 0.16 },
-        Child = Ui.Text(t.Name, 12, B("Text"), 500).With(x => x.VerticalAlignment = VerticalAlignment.Center),
-    };
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(Ui.Text(t.Name, 12, B("Text"), 500).With(x => x.VerticalAlignment = VerticalAlignment.Center));
+        if (removable)
+        {
+            var x = new Button
+            {
+                Width = 16, Height = 16, MinHeight = 16, MinWidth = 16, Padding = new Thickness(0), CornerRadius = new CornerRadius(8), Style = Ui.Style("GhostButtonStyle"),
+                Opacity = 0.7, Content = new Icon("x", 11, B("Text")),
+            };
+            AutomationProperties.SetName(x, "Remove tag " + t.Name);
+            AutomationProperties.SetAutomationId(x, "task-sheet-tag-x-" + PopupMenu.Slug(t.Name));
+            x.Click += (_, _) => remove();
+            sp.Children.Add(x);
+        }
+        return new Border
+        {
+            Height = 22, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 0, removable ? 2 : 7, 0), Background = new SolidColorBrush(Ui.ColorOf(t.Color)) { Opacity = 0.16 },
+            Child = sp,
+        };
+    }
 
     private void SyncReminders(TaskDetailItem d)
     {

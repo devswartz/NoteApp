@@ -158,6 +158,7 @@ internal sealed partial class TasksView
             return;
         }
         Focus(FocusState.Programmatic);
+        Host?.OpenTask(id);   // empty row space (padding, beside the title, the meta line's background) opens the detail panel; items and the title handle their own taps
     }
 
     /// <summary>The list's keys (the web's task keyboard): J / K or Down / Up move the row (Shift extends the pick), X or Space picks it, 1-4 set the priority and D opens the date
