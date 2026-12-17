@@ -25,6 +25,7 @@ import { takeOAuth } from '../ratelimit.ts';
 import { APP_NAME } from '../../shared/config.ts';
 import type { ConnectedApp, ConnectorReconnect, OAuthConsentInfo } from '../../shared/types.ts';
 import { ALL_SCOPE_NAMES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
+import { verifiedForRequest } from './knownClients.ts';
 import { OAuthError, getStoredClient, redirectMatches, registerClient, resolveClient } from './clients.ts';
 import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
 import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
@@ -332,7 +333,7 @@ async function requestInfo(db: Db, id: string, origin: string, userId: string): 
   }
   return {
     ...(suiteInfo ? { suite: suiteInfo } : {}),
-    client: { id: client.id, name: client.name, kind: client.kind, uri: client.clientUri, idHost: client.kind === 'cimd' ? host(client.id) : null },
+    client: { id: client.id, name: client.name, kind: client.kind, uri: client.clientUri, idHost: client.kind === 'cimd' ? host(client.id) : null, verifiedName: verifiedForRequest(client.redirectUris, r.redirect_uri) },
     redirectHost: host(r.redirect_uri) ?? '',
     scopes: scopeList(r.scopes),
     resource: r.resource,
