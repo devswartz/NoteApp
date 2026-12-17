@@ -1,0 +1,7 @@
+# Code owners (docs/ci/private-flip-go-no-go.md). GitHub asks the owner to review any pull request that touches these
+# paths. It is a review request, not a gate: the "Main Protection" ruleset does not require code-owner review (an agent's
+# pull request is authored with the owner's own account, which cannot approve it), and on a private repo on GitHub Free
+# neither rulesets nor code-owner enforcement apply.
+/.github/                @devswartz
+/scripts/ci/             @devswartz
+/deploy/                 @devswartz
