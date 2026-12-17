@@ -167,7 +167,7 @@ function ConsentForm({ requestId }: { requestId: string }) {
       <p className="muted small oauth-claim">
         {info.client.verifiedName ? (
           <>
-            <strong>Verified:</strong> {APP_NAME} recognises this as {info.client.verifiedName} from where it returns you.
+            <strong>{t('oauthConsent.verifiedLabel')}</strong> {t('oauthConsent.verifiedText', { app: APP_NAME, name: info.client.verifiedName })}
           </>
         ) : (
           <>
