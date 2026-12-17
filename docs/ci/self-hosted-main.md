@@ -30,6 +30,8 @@ the `NV_LINUX_LABEL` runners (and back), without a pull request:
 
     gh variable set NV_PUSH_CI_SELF_HOSTED --repo devswartz/NoteApp --body true   # delete it to return to GitHub-hosted
 
+**Set to `true` on 2026-12-17** (Devon accepts main CI at about 11.5 min). Pushes to main and tags now run ci.yml and publish.yml on the `NV_LINUX_LABEL` runners.
+
 **Release runner: label `notivelo-release`** (CT133, `gh-release-ct133`; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
 Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
 release.yml's plan, promote, tag, verify and finish jobs and all of release-finish.yml's own jobs run there; the gates (e2e.yml,
