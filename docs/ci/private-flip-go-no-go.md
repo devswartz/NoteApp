@@ -25,7 +25,7 @@ PENDING-VERIFY.
 ## Update 2026-12-17 (afternoon): merged, soak started, capacity is the blocker
 
 **Verdict: NO-GO. Planned flip date: Thursday 2026-12-24**, if by then (1) main's CI runs self-hosted about as fast as
-hosted (it needs about 8 parallel light runners; see "Capacity" below), (2) one release has finished on the release runner,
+self-hosted, either faster than today through more homelab CPU or with Devon accepting ~11–20 min (see "Capacity" below; flip `NV_PUSH_CI_SELF_HOSTED`), (2) one release has finished on the release runner,
 and (3) Devon's items E, F, G, K and L are closed. The repo stays public until then. Nobody flips without Devon's explicit OK.
 
 **Merged today (merge commits on main / rewrite/native):**
@@ -37,9 +37,10 @@ and (3) Devon's items E, F, G, K and L are closed. The repo stays public until t
 | #401 | Hourly storage janitor (`actions-storage-janitor.yml`, `scripts/ci/actions-storage-janitor.sh`) | `70a91087` |
 | #402 | Every non-emulator self-hosted Linux job takes its label from repo variable `NV_LINUX_LABEL` (now `notivelo-light`) | `7a6f50d3` |
 | #403 | release.yml's own jobs and release-finish.yml run on `notivelo-release` (CT133). New `dry_run` input. `NV_RELEASE_HOSTED=true` goes back to hosted. CODEOWNERS. The janitor keeps only Store packages, for 3 days | `6fcbd662` |
+| #404 | `NV_PUSH_CI_SELF_HOSTED=true` moves ci.yml and publish.yml on pushes to main and tags to the light runners (unset = hosted, as before; left unset) | `50867239` |
 
-**Runners now** (2026-12-17): homelab-linux-1-a..d `notivelo-linux, kvm` (emulator and old-label jobs), homelab-linux-1-e/f/g
-`notivelo-light` (VM132 at 12 vCPU), gh-release-ct133 `notivelo-release` (job-started guard: this repo, main or v* tags,
+**Runners now** (2026-12-17): homelab-linux-1-a..d `notivelo-linux, kvm` (emulator and old-label jobs), homelab-linux-1-e..i
+`notivelo-light` (VM132 at 16 vCPU; e/f/g since the morning, h/i since ~13:30), gh-release-ct133 `notivelo-release` (job-started guard: this repo, main or v* tags,
 release.yml and release-finish.yml only; outbound 443; no Docker), buildmac2014-build/ui, workpc, homepc (offline).
 Fork pull requests need approval for all outside contributors (`all_external_contributors`, read back 2026-12-17).
 
@@ -56,6 +57,38 @@ wall time **about 23 minutes** (12:39:57 → 13:02:46 UTC). Jobs waited up to 17
 5–11 minutes (slower while all runners were busy) and the run used about 55 runner-minutes. Hosted on main: 7m45s
 (50053517730, publish and verify deploy green). Main can leave hosted when about 8 light runners are online (one per shard)
 and a PR run is under ~10 minutes. Homelab has been asked for 4–5 more.
+
+**Capacity, re-measured with 5 light runners** (homelab-linux-1-e..i, VM132 at 16 vCPU, 2026-12-17 13:37 UTC). Two PRs
+were pushed together (#396 and #404), so this is the "two PRs at once" case. Each CI has 11 jobs, 7 of them in
+parallel after `changes`, and both PRs' Rust workflows ran at the same time.
+
+| Run | Wall time | Longest wait for a runner | Postgres shards | Check shards | docker |
+|---|---|---|---|---|---|
+| #396 CI 50065653765 (first in) | **16m27s** | 6m10s (check shard 2/2) | 7.5–9.5 min | 4.1–4.6 min | 3.6 min |
+| #404 CI 50065792056 (second) | **20m06s** | 7m42s (`changes`) | 7.6–9.7 min | 4.2–4.4 min | 1.3 min |
+| Hosted main push 50064088689 (13:29) | **7m45s** incl. publish + verify deploy | 0 | 4.1–6.5 min | 4.4–4.6 min | 1.8 min |
+
+All jobs were green. Each PR CI used about 46 runner-minutes.
+
+The finding that matters: **the Postgres shards are CPU-bound.** They take 5–6 min when the VM is quiet and 7.5–10 min when
+all its runners are busy, against 4–6.5 min hosted. More runners on the same 16 vCPU VM remove the queueing but not this
+slowdown.
+
+**Estimate with 8 light runners on the same VM:**
+
+- One PR's CI could start all 7 parallel jobs at once, so a lone PR would take about 9–11 min (the slowest Postgres shard
+  under load, plus the summaries).
+- Two PRs at once would still queue: about 14–17 min.
+- A main push self-hosted adds publish (docker build 1.5–3.5 min on light) and verify deploy, so about **11–14 min alone**
+  and more when a PR is running, against **7m45s hosted**. That is 3–6 min slower, outside the 2–3 min margin.
+
+Getting within the margin needs more CPU, not more runners: a second VM, or more vCPU per Postgres shard.
+
+**Main-push switch (#404, merge `50867239`):** repo variable `NV_PUSH_CI_SELF_HOSTED=true` moves ci.yml and publish.yml
+on pushes to main and tags to the light runners. Unset (today) means GitHub-hosted, as before. **It stays unset**, because
+self-hosted is outside the 2–3 min margin. Estimate (a) below shows that main CI can't stay hosted after the flip. So
+before the flip, Devon either accepts main CI at ~11–20 min self-hosted, or homelab adds CPU. Either way, flip the variable
+about a day before the private flip and watch one main push (publish, then verify deploy against staging) end to end.
 
 ### Estimate (a): hosted minutes per month if main and tag CI and the release gates stay hosted
 

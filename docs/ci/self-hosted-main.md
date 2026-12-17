@@ -25,7 +25,10 @@ without a pull request, and back the same way:
     gh variable delete NV_LINUX_LABEL --repo devswartz/NoteApp   # back to notivelo-linux
 
 Emulator jobs keep `[self-hosted, Linux, X64, notivelo-linux, kvm]` (one at a time, concurrency group `nv-android-emulator`).
-Pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now (docs/ci/private-flip-go-no-go.md).
+Pushes to main and tags (ci.yml, publish.yml) stay GitHub-hosted for now (docs/ci/private-flip-go-no-go.md). To move them to
+the `NV_LINUX_LABEL` runners (and back), without a pull request:
+
+    gh variable set NV_PUSH_CI_SELF_HOSTED --repo devswartz/NoteApp --body true   # delete it to return to GitHub-hosted
 
 **Release runner: label `notivelo-release`** (CT133, `gh-release-ct133`; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
 Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
