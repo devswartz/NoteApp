@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.102
+### Changed
+- AI connector (Suite gateway): the static Suite tool listing (`MCP_GATEWAY_STATIC_TOOLS=on`) is merged (#388): checked-in snapshots, a call before connecting answers "isn't connected yet; call connect_suite_apps", and `connect_suite_apps` is reworded for it (no "tools appear later"). Off by default; no prod env change.
+
 ## v1.5.101
 ### Added
 - AI connector, one-step Suite consent (behind `MCP_GATEWAY_ONE_STEP`, off by default): Notivelo's consent page also offers Docs, Sheets, Slides and Files as pre-ticked checkboxes, with each app's access and a link to Core's Connected apps. One Allow connects Notivelo and the ticked apps in the same browser trip. `two-screen` works with today's Core (Core shows its screen once; unticking doesn't revoke earlier Core access). `single` needs core-v1.16.4: the request goes by PAR with the user's Core account as `login_hint`, Core shows no screen, and the ticked set replaces the earlier grant. Apps Core doesn't allow are turned off. Unticked apps get no grant and no token. If the Core step fails, the Notivelo connection still completes. The consent answer refuses cross-site requests, and the consent page can't be framed. Spec and Core request: docs/design/one-step-suite-consent.md.
