@@ -1,0 +1,43 @@
+name: Actions storage janitor
+
+# Keeps Actions artifacts and caches under the private Free plan's caps (500 MB artifacts, 10 GB cache;
+# docs/ci/private-flip-go-no-go.md). Every hour: deletes artifacts older than 6 hours (and the oldest past 1 hour while the
+# rest is over 400 MB), caches unused for 2 days and the least recently used over 8 GB. Never touches runs still in
+# progress or the newest Microsoft Store packages (scripts/ci/actions-storage-janitor.sh).
+# By hand: Actions -> Actions storage janitor -> Run workflow (dry_run lists what it would delete).
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be deleted
+        type: boolean
+        default: false
+
+permissions:
+  actions: write # delete artifacts and caches
+  contents: read
+
+concurrency:
+  group: actions-storage-janitor
+  cancel-in-progress: false
+
+jobs:
+  janitor:
+    name: janitor
+    if: ${{ github.repository == 'devswartz/NoteApp' }}
+    # Self-hosted (docs/ci/self-hosted-main.md): an hourly hosted job would use ~720 of the private plan's 2,000 minutes a month.
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Delete old artifacts and caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then bash scripts/ci/actions-storage-janitor.sh; else bash scripts/ci/actions-storage-janitor.sh --delete; fi
