@@ -2,7 +2,7 @@
 
 Compiled 2026-12-15 from the audits and the live repo state (read-only; nothing was changed, dispatched or cancelled).
 **Re-checked 2026-12-16 (about 01:00 UTC)** against the live repo, the downloads host and new CI runs; see "Update
-2026-12-16" right below. Where the two disagree, the update wins.
+2026-12-16". **Updated again 2026-12-17**: see "Update 2026-12-17" right below; the newest update wins.
 Target: `devswartz/NoteApp` private by 2026-12-22, GitHub Actions at $0, every CI job on self-hosted runners (homelab
 VM132, buildmac2014, homepc). Xcode Cloud free tier is the fallback. Prod is on v1.5.93.
 
@@ -21,6 +21,84 @@ Sources (short names used in the Evidence column):
 
 Status key: OK, BREAKS→fix in place (a fix exists on a branch or is done), BREAKS→fix needed, ACCEPTED, UNKNOWN,
 PENDING-VERIFY.
+
+## Update 2026-12-17: fixes on branches, what is left
+
+**Verdict: still NO-GO.** All CI work that could be done on branches is done, and both self-hosted branches are synced with
+their bases in two PRs. The flip waits on the merges, a few release.yml lines, Devon's clicks and decisions, and the soak.
+Re-read 2026-12-17 about 00:30–01:30 UTC.
+
+**PRs (open, not merged; the manager merges on the go):**
+
+- **#394** `casa/4bb9b214-main-ci-sync` → `main`: `ci/self-hosted` + `main` merged.
+  - Conflicts in ci.yml, site.yml, mobile.yml and tests/onenote.test.ts are resolved.
+  - New `desktop-linux.yml` moves to `notivelo-linux` in an `ubuntu:22.04` container (it used hosted ubuntu-22.04 and sudo apt).
+  - **release.yml is left exactly as on main** (another change owns its gating). See "release.yml" below.
+- **#395** `casa/4bb9b214-rewrite-ci-sync` → `rewrite/native`: `rewrite/ci-self-hosted` + `rewrite/native` merged.
+  - Conflicts in apple-native.yml (manual signing and the temp keychain side by side) and mobile.yml are resolved.
+  - The scroll-test watchdog is fixed, and start-hang diagnostics are added.
+  - New `linux.yml` and `apple-signing-inventory.yml` move to `notivelo-linux`. linux.yml's apt jobs run in containers.
+  - The `linux-uno-spike-*` jobs run only on their own spike branch.
+- This update and `scripts/ci/flip-day-cleanup.sh` (artifact/cache report and flip-day delete) are on `casa/4bb9b214-flip-checklist`.
+
+Hosted `runs-on` lines (grep for ubuntu-/macos-/windows-/xcode-27 and matrix os/runner):
+
+| Branch | Hosted lines |
+|---|---|
+| main | 42 |
+| rewrite/native | 55 |
+| #394 | 6, all in release.yml |
+| #395 | 2 + a matrix, the spike workflows, guarded to their own spike branches |
+
+**release.yml (not edited here; needed before the flip).** Six jobs still say `runs-on: ubuntu-latest`: plan (l.59), promote
+(l.175), tag (l.229), apps "start builds" (l.280), verify (l.338) and "hand over to Release results" (l.362), line numbers on
+#394. Each needs:
+
+- `runs-on: [self-hosted, Linux, X64, notivelo-linux]`.
+- In **promote**, before `imjasonh/setup-crane`, a step that sets a per-job `DOCKER_CONFIG`, so registry logins never land in
+  the shared `~/.docker`:
+  `mkdir -p "$RUNNER_TEMP/docker-config"; echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"`
+
+`ci/self-hosted` had exactly this as 18 lines of diff. Whoever owns the release gating change (worker c62d43e2) applies it, or
+the manager applies it after that change merges.
+
+**Items left, with owners:**
+
+| # | Item | Owner | Blocks flip? |
+|---|---|---|---|
+| A | Merge #394 and #395 (then grep: only the guarded spike lines may stay) | manager (us) | yes |
+| B | release.yml: the 6 runs-on lines and the promote DOCKER_CONFIG step above | us (c62d43e2 / manager) | yes |
+| C | apple-native checks green on the Intel Mac: watchdog fix in #395 (run 49946811693); `LegacyIDBTests.testPlantedPageDatabasesAreReadAndDeleted` fails on the iOS 26.2 x86_64 simulator (app code, `apps/apple`) | us (apple owner) | only if Devon wants a green Mac check before the flip; the store path does not depend on it |
+| D | Artifacts **34,243 MB in 1,375 live artifacts** (cap 500 MB; was 10,434 MB on 12-16; mostly rewrite/native Windows builds of 12-16 with 14–90 day retention) and cache **10.72 GB / 171 entries** (cap 10 GB). Flip day, after A: `bash scripts/ci/flip-day-cleanup.sh --delete-artifacts` then `--delete-caches`, then re-read | us (manager/CI) | yes (flip day) |
+| E | Billing: plan Free, no payment method or $0 budgets with stop-usage, no larger runners | Devon (click) | yes |
+| F | Soak length for the bridge (Latest since 2026-12-15 18:11Z): 7 days = 12-22, 2 weeks = **12-29**, 4 weeks = 2027-01-12 | Devon (decision) | yes |
+| G | `apple-artifacts`: `NOTEAPP_READ_TOKEN` still not set (secret list empty 2026-12-17); its daily package workflow will fail once private. Retire it or set the token | manager + Devon | yes (or accept the failure) |
+| H | Five homelab questions (item 15: anonymous ghcr pull, ghcr login, git clones, raw/release downloads, `sync-downloads.sh`) | homelab | yes |
+| I | homepc 0.0.1.497 removed, Devon's own install intact (6c / 19f) | homelab | no |
+| J | VM132 22 GB restart (19d) | homelab | no |
+| K | Xcode Cloud GitHub App access to the private repo (item 13) | Devon (click) | yes if Xcode Cloud is the store path |
+| L | GHCR packages `noteapp`/`notivelo-site` Public; PATs not "public repositories only" (item 12) | Devon (click) | yes |
+| M | ASC Marketing URL / Partner Center website not the repo URL (9c) | Devon (click) | no (cosmetic 404) |
+| N | `legal/privacy.md:106` wording (9b) | Devon + manager | no |
+| O | Secret scanning mitigation (gitleaks hook or self-hosted job) or accept (17) | Devon (decision) | no |
+| P | MS Store gating on win-ui (19c), verify-deploy hairpin (25), docs/design/core-org-import.md:122 (23) | us | no |
+| Q | Spike branches `rewrite/linux-uno*` carry their own hosted workflow copies: delete the branches or leave them idle (a push there after the flip bills hosted minutes) | Devon/manager | no (just don't push) |
+| R | After the flip: anonymous checks and one job per runner pool (go/no-go step 20) | us + homelab | after |
+
+**Closed since 12-16:**
+
+- **Site downloads (item 22, old blocker 5).** `notiveloapp.com/download/Notivelo-mac.dmg` and `/Notivelo-Setup-x64.exe` now answer
+  **302 → downloads.notiveloapp.com/latest/...** (checked 2026-12-17), and `downloads.notiveloapp.com/latest/latest.json` is 1.5.93.
+- **Scroll test hang, root cause in CI.** In run 49712628228 (2026-12-16) build-for-testing passed. Then both simulators printed only
+  `IDERunDestination: Supported platforms for the buildables in the current scheme is empty.` and hung for 30 minutes each. No
+  "automation mode" text appeared. The watchdog never fired because its start regex matched xcodebuild's own banner "Running
+  tests repeatedly up to 2 times". #395 fixes the regex and logs a diagnosis on a start hang. If that diagnosis shows "Timed out
+  while enabling automation mode", that is Incident 3 (homelab kills testmanagerd while the Mac is idle). It is not worked
+  around in CI.
+
+**Realistic earliest flip date: Tuesday 2026-12-29** (2 weeks of soak). That needs A, B, D, E, G, H, K and L closed by then, which
+is realistic: none of them needs more than a merge, a click or an answer. **2026-12-22** is possible only if Devon accepts a
+7-day soak and every blocker above closes by 2026-12-21.
 
 ## Update 2026-12-16: fresh verdict
 
@@ -174,8 +252,8 @@ Ordered. Each line: owner, and whether it is done as of 2026-12-15. "Open" means
 1. **Devon**: set `DOWNLOADS_ACCESS_KEY_ID` and `DOWNLOADS_SECRET_ACCESS_KEY` as repo secrets (R2 token scoped to `notivelo-downloads`). `DOWNLOADS_S3_ENDPOINT` is already a variable. **Open.**
 2. **Manager/CI**: re-run "Release v1.5.93 results" so v1.5.93 is published to R2 and as GitHub Latest; check `downloads.notiveloapp.com/latest/latest.json` says 1.5.93. **Open** (R2 is on 1.5.88, release is a draft).
 3. **Devon (decision)**: accept the soak length. DOWNLOADS recommends 2 to 4 weeks public after step 2; the 2026-12-22 target leaves days. Anyone who skips the window must reinstall from notiveloapp.com/download. **Open.**
-4. **Manager/CI**: confirm the site download page and `/download/<file>` redirect use the downloads host. **Open / PENDING-VERIFY.**
-5. **Manager**: merge `ci/self-hosted` into main and `rewrite/ci-self-hosted` into `rewrite/native`; then grep all workflows for hosted `runs-on` labels (expect none). **Open** (on hold for the go).
+4. **Manager/CI**: confirm the site download page and `/download/<file>` redirect use the downloads host. **DONE 2026-12-17** (302 to downloads.notiveloapp.com/latest/...).
+5. **Manager**: merge `ci/self-hosted` into main and `rewrite/ci-self-hosted` into `rewrite/native`; then grep all workflows for hosted `runs-on` labels (expect none). **Open** (on hold for the go). Synced PRs ready: #394 (main) and #395 (`rewrite/native`); release.yml's 6 lines still to do (Update 2026-12-17, item B).
 6. **Manager/CI + homelab**: fill in "Runner verification" above, with at least one real green run per workflow family on VM132, buildmac2014 and homepc. **Partly done** (tables filled 2026-12-15; Mac UI BDD, desktop windows-native, desktop macOS and apple-native still open; 2026-12-16: apple-native compiles once now, blocked by an app test failure (LegacyIDBTests) and an iPad start hang, run 49712628228 pending).
    - 6a. **Devon (decision) / homelab**: Mac UI BDD green on buildmac2014-ui, or accepted as not blocking the flip (Devon's call). **DONE**: Mac scenarios in 49664631469 had 10 passed, 0 failed, 25 pending; the iPad passed in 49632743594; e64a427a and 8ddd0beb (`apple_targets` and the summary fix on `rewrite/ci-self-hosted`).
    - 6b. **Manager/CI**: desktop windows-native + macOS green on the new Rust config. **DONE**: desktop 49632775106 at 8ba74cbd fully green, incl. macOS universal with `CARGO_HOME` under `_work/_nv-rust`; windows-native 49623736292 green; fixes 49d0eee1, d2b22382, cb9fd65d, 8ba74cbd.
