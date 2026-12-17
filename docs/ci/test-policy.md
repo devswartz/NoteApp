@@ -119,8 +119,9 @@ known gap, n/a and flaky (passed on retry) do not.
   `start windows build` / `start apple build` add a `⚠️` warning; the builds, TestFlight upload, installers and the
   GitHub release go ahead. One exception: a Microsoft Store submission is only made when the Windows BDD passed (the
   installers are built without it). The Apple build still starts after the Apple BDD (one Apple job at a time on the
-  Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and looks for the
-  apple-release.yml run for up to `APPLE_START_WAIT_MIN` (180) minutes. Note: under `workflow_call` bdd.yml's Windows
+  Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and a separate job,
+  `Apple build results`, follows the Apple build to TestFlight afterwards (the release runner is a single runner, so
+  `start apple build` can only run once `follow, publish, record` has let go of it). Note: under `workflow_call` bdd.yml's Windows
   (FlaUI) job is skipped (no `notivelo-win-ui` runner), so `bdd windows` always reports "no results" until that runner
   exists. Prod never waits on any of this. Android (the Capacitor wrapper) is retired and not released.
 - **Store release (`apple-release.yml`)**: job `bdd` (`platforms: apple`, same commit as `checks`) after `checks` (one Apple

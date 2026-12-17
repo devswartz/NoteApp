@@ -9,6 +9,9 @@
 # START_WAIT_MIN (default 15: how long a planned build without a run id is looked for), APPLE_START_WAIT_MIN (default 180:
 # the Apple build starts only after the Apple BDD, which may first wait for a sleeping Mac),
 # DRY_RUN=1 (read only: no publish, no tags), GITHUB_STEP_SUMMARY (else stdout).
+# FOLLOW (default all): no-apple = everything but the Apple build, which another job follows (release-finish.yml's
+# "Apple build results": the release runner is a single runner, so the Apple build, started after the Apple BDD, can't
+# start while this job holds it); apple = only the Apple build (its rows and tags; no publish, no web/Windows rows).
 #
 # Publishing: only when a target with installers (Windows, Android) built. The draft is published as Latest when Desktop's
 # "Draft release" job succeeded, or for an Android-only release when Android succeeded. Files the new release lacks are first
@@ -32,6 +35,14 @@ VERSION="${TAG#v}"
 TIMEOUT_MIN="${TIMEOUT_MIN:-300}"
 START_WAIT_MIN="${START_WAIT_MIN:-15}"
 APPLE_START_WAIT_MIN="${APPLE_START_WAIT_MIN:-180}"
+FOLLOW="${FOLLOW:-all}"
+APPLE_ELSEWHERE=""
+case "$FOLLOW" in
+  all) ;;
+  no-apple) [ "${PLAN_APPLE:-false}" = true ] || [ "${STORE_APPLE:-false}" = true ] && APPLE_ELSEWHERE=1; PLAN_APPLE=false; STORE_APPLE=false ;;
+  apple) PLAN_WINDOWS=false; PLAN_ANDROID=false; STORE_WINDOWS=false; RUN_RELEASE="" ;;
+  *) echo "::error::FOLLOW '$FOLLOW' is not all, no-apple or apple"; exit 1 ;;
+esac
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 DRY="${DRY_RUN:-}"
 started=$(date +%s)
@@ -205,6 +216,7 @@ link() { [ -n "${URL[$1]:-}" ] && echo "[run](${URL[$1]})" || echo ""; }
   echo "| Target | Result | Details |"
   echo "|---|---|---|"
 } >> "$SUMMARY"
+if [ "$FOLLOW" != apple ]; then
 [ -n "${RUN_RELEASE:-}" ] && { PROMOTE=$(job release 'promote image'); VERIFY=$(job release 'verify prod'); }
 row "Web / server (prod)" "$(mark "${PROMOTE:-}")" "image promoted; prod health check: $(mark "${VERIFY:-}") $(link release)"
 if [ "${PLAN_WINDOWS:-false}" = true ]; then
@@ -219,6 +231,7 @@ if [ "${STORE_WINDOWS:-false}" = true ]; then
 else
   row "Microsoft Store" "⏭️ not submitted" "$([ "${STORE:-false}" = true ] && echo 'unchanged since its last Store submission' || echo 'not a store release')"
 fi
+fi # FOLLOW != apple
 if [ "${PLAN_APPLE:-false}" = true ]; then
   if not_started apple; then
     row "TestFlight iOS + Mac" "❌ not started" "no apple-release.yml run of $TAG within $APPLE_START_WAIT_MIN min (Apple BDD still waiting for a Mac?); it may still start later"
@@ -226,15 +239,19 @@ if [ "${PLAN_APPLE:-false}" = true ]; then
   row "TestFlight iOS" "$(mark "$(job apple 'Native iOS \+ Mac.* > iPhone/iPad archive, check and upload')")" "$(link apple)"
   row "TestFlight Mac" "$(mark "$(job apple 'Native iOS \+ Mac.* > Mac archive, check and upload')")" ""
   fi
+elif [ -n "$APPLE_ELSEWHERE" ]; then
+  row "Apple (TestFlight, App Store)" "⏩ followed separately" "see the job \"Apple build results\" of this run (it starts after the Apple BDD)"
 else
   row "Apple (TestFlight)" "⏭️ not built" "unchanged since its last release"
 fi
-if [ "${STORE_APPLE:-false}" = true ]; then
+if [ -n "$APPLE_ELSEWHERE" ]; then :
+elif [ "${STORE_APPLE:-false}" = true ]; then
   row "App Store iOS" "$(mark "$(job apple 'App Store submit / Submit iOS')")" "submitted for review, released automatically after approval"
   row "App Store Mac" "$(mark "$(job apple 'App Store submit / Submit macOS')")" ""
 else
   row "App Store iOS + Mac" "⏭️ not submitted" "$([ "${STORE:-false}" = true ] && echo 'unchanged since its last App Store submission' || echo 'not a store release')"
 fi
+if [ "$FOLLOW" != apple ]; then
 if [ "${PLAN_ANDROID:-false}" = true ]; then
   row "Android (APK)" "$(mark "$(job mobile 'android.*')")" "$(link mobile)"
 else
@@ -245,6 +262,7 @@ if publish_due; then
 else
   row "GitHub release + downloads host" "published, not Latest" "no installer built: downloads unchanged"
 fi
+fi # FOLLOW != apple
 
 # Fail the job when something the release planned failed, so the Release run shows it.
 failed=$(grep -E '\| ❌|NOT published|FAILED' "$SUMMARY" 2>/dev/null | wc -l)
