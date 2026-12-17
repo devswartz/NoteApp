@@ -17,9 +17,10 @@ fixed there. Nothing was retried, skipped or loosened on the security side.
 | e2e shard: `listen EADDRINUSE` on a test server (`config.webServer was not able to start`) | The free-port step picked a base in 20000–60000 and checked it on 127.0.0.1 only. Most of that range is the kernel's ephemeral range, which the shared host hands out to outgoing connections and Docker's published ports. The last test server binds minutes later (after the build), on `::`. Two shards could also pick the same block. | `e2e.yml` picks below `ip_local_port_range`, checks 127.0.0.1 and `::`, and reserves the block with a lock directory in `/tmp` (stale after 3 h). |
 | `events`: "hello comes after the replay" | Already fixed on 2026-12-17 (2d4bea6a, 0df571c6): the coalesced `activity` event (300 ms after a change) may arrive first. | — |
 
-## Follow-up for the server (not changed here)
+## Follow-up for the server (fixed)
 
-On Postgres the version sweep (`server/data/versions/repo.ts` `sweep`) handles every recently changed page in one go
-without yielding, and `/me/export` builds the whole export synchronously. In production they block every other request
-for as long as they run. That is worth fixing in the server, e.g. by yielding between pages in the sweep. The tests no
-longer depend on it.
+On Postgres the version sweep (`server/data/versions/repo.ts` `sweep`) and `/me/export` used to run every query through
+the synchronous compat connection (Atomics.wait) and held the event loop for their whole run. They now read through the
+asynchronous read-only pool (`readAsync`, `server/platform/db/asyncRead.ts`, the `with*ReadScope` helpers), yield
+between pages, and compress the zip off the main thread (`writeZipAsync`). `tests/event-loop-blocking.test.ts` guards it
+with a 750 ms bound (a 5 ms heartbeat timer as well as `monitorEventLoopDelay`, whose histogram misses Atomics.wait stalls).

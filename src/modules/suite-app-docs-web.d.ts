@@ -8,4 +8,6 @@ declare module '@suite-app/docs-web' {
   const Routes: ComponentType<ModuleProps>;
   export default Routes;
   export const manifest: ModuleManifest;
+  /** The doc id of a module path ('/doc/<id>', ModuleProps.path), else null. */
+  export function docIdOf(path: string): string | null;
 }

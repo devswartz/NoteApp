@@ -16,7 +16,8 @@
 // other workspaces and anyone else's settings never appear. Unlike the workspace export
 // (server/export.ts, owners and admins), this is not a restorable backup.
 import { now } from './db.ts';
-import { withAccountScope, type Db } from './data/db.ts';
+import { withAccountReadScope, type Db } from './data/db.ts';
+import { yielder } from './platform/db/index.ts';
 import { notebookAccess, pageAccess } from './data/access/repo.ts';
 import * as repo from './data/export/repo.ts';
 import { PUBLIC_URL, VERSION } from './config.ts';
@@ -24,7 +25,7 @@ import { readFileBytes } from './storage/files.ts';
 import { pageMarkdown, safeName } from './export.ts';
 import { canReadFileAsync } from './routes/files.ts';
 import { currentViewer } from './viewer.ts';
-import { writeZip, type ZipEntry } from './zip.ts';
+import { writeZipAsync, type ZipEntry } from './zip.ts';
 import { APP_NAME } from '../shared/config.ts';
 import { sectionAncestry } from '../shared/sections.ts';
 
@@ -36,11 +37,16 @@ export const MAX_EXPORT_FILE_BYTES = 250 * 1024 * 1024;
 
 const json = (v: unknown) => Buffer.from(JSON.stringify(v, null, 2));
 
+/**
+ * Reads only, on a read scope (on Postgres the asynchronous read pool), and the event loop runs between pages and while
+ * the zip is compressed: a big export no longer holds up every other request (it did for seconds on Postgres).
+ */
 export async function exportUserData(userId: string): Promise<{ zip: Buffer; filename: string }> {
-  return withAccountScope(userId, (db) => exportIn(db, userId));
+  return withAccountReadScope(userId, (db) => exportIn(db, userId));
 }
 
 async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename: string }> {
+  const breathe = yielder();
   const user = (await repo.profile(db, userId))!;
   const memberships = await repo.memberships(db, userId);
   const wsName = new Map(memberships.map((w) => [w.id as string, w.name as string]));
@@ -78,6 +84,7 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
   const viewer = currentViewer();
   const sid = viewer && viewer.userId === userId ? viewer.sid : null; // as canReadFile's default
   for (const f of uploaded) {
+    await breathe();
     if (!(await canReadFileAsync(db, f.id, userId, sid))) continue;
     const meta = { id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, path: `files/${f.id}${f.ext}` };
     if (bytes + f.size > MAX_EXPORT_FILE_BYTES) {
@@ -96,6 +103,7 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
   const used = new Set<string>();
   const pageList: Row[] = [];
   for (const pg of pages) {
+    await breathe();
     const a = await pageAccess(db, pg.id, userId);
     if (!a) continue;
     const folders = a.viaPageShare
@@ -124,6 +132,7 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
   // ── Tasks they created or are assigned (and can still see) ──
   const tasks: Row[] = [];
   for (const t of await repo.myTasks(db, userId)) {
+    await breathe();
     // The page's title only when they can open the page.
     const canOpen = !!t.page_id && !!(await pageAccess(db, t.page_id, userId));
     tasks.push({
@@ -139,7 +148,10 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
 
   // ── Comments they wrote, on pages they can still open ──
   const comments: Row[] = [];
-  for (const c of await repo.myComments(db, userId)) if (await pageAccess(db, c.page_id, userId)) comments.push(c);
+  for (const c of await repo.myComments(db, userId)) {
+    await breathe();
+    if (await pageAccess(db, c.page_id, userId)) comments.push(c);
+  }
 
   // ── Requests to open a notebook they made (migration 033); the notebook's name only where they can open it now ──
   const accessRequests: Row[] = [];
@@ -198,5 +210,5 @@ whole workspace, including a backup that can be imported again, from Settings.
   );
   entries.push(...fileEntries);
   const stamp = new Date().toISOString().slice(0, 10);
-  return { zip: writeZip(entries), filename: `${APP_NAME} data ${stamp}.zip` };
+  return { zip: await writeZipAsync(entries), filename: `${APP_NAME} data ${stamp}.zip` };
 }

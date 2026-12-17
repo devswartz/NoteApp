@@ -9,15 +9,15 @@
     "tag": "files-web-v0.6.0",
     "sha256": "d0add2067435b448af2615a95e70fc383a1bd96cbacba3e997309577c9f1fd5d"
   },
-  "suite-app-docs-web-0.1.14.tgz": {
+  "suite-app-docs-web-0.1.15.tgz": {
     "repo": "devswartz/suite-docs",
-    "tag": "docs-web-v0.1.14",
-    "sha256": "e820158b832b1def4a339d7f45b11f970829bb5ada20fbf69f4d9062366e393a"
+    "tag": "docs-web-v0.1.15",
+    "sha256": "ce4ae346d833fa1841e85d4e8c6cc2cfb6418626866f694d9a2d6a5f73c79745"
   },
-  "suite-app-sheets-web-0.1.12.tgz": {
+  "suite-app-sheets-web-0.1.13.tgz": {
     "repo": "devswartz/suite-sheets",
-    "tag": "sheets-web-v0.1.12",
-    "sha256": "e57a60919e8926295a67bec5ed71fa1fb5f544e508f474ac3dcd141878147a55"
+    "tag": "sheets-web-v0.1.13",
+    "sha256": "4b98b047c3aa4fa2994ad1e30e0af1a7ba350d52803f7e45b02e5a3132d49e0f"
   },
   "suite-app-slides-web-0.1.7.tgz": {
     "repo": "devswartz/suite-slides",
