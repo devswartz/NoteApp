@@ -14,6 +14,13 @@ Only a manual **Store submit** run (an older tag) falls back, when a section is 
 
 Newest version first.
 
+## v1.5.101
+
+- New in the Windows app: edit your tags in Settings (rename, recolour, delete, with task counts).
+- Move a notebook to another workspace from its menu, or drag it onto a workspace group.
+- Tasks: click anywhere on a task row to open its details, and tags now show on tasks in your pages.
+- Other fixes and polish since 1.5.88.
+
 ## v1.5.88
 
 A new, faster Notivelo app, built natively for iPhone, iPad, Mac and Windows.
