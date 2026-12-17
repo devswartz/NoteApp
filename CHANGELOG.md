@@ -4,6 +4,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## Unreleased
 ### Changed
+- Deploy only, no app change: `noteapp-update@.service` runs pull, `up -d --remove-orphans` and a non-fatal prune as one command under `flock /run/noteapp-update.lock` (fixes the 2026-11-11 containerd lease race between prod and staging). `capacity-stat.sh` moves to its own `noteapp-capacity-stat` service and 15-minute timer, and no longer runs `du` on /var/lib/containerd (image totals come from `docker system df`). The homelab can drop its local drop-in.
 - AI connector consent page: ChatGPT and Claude are shown as verified, under Notivelo's own name for them, when every redirect URI they registered is https on their documented exact host and path (`OAUTH_KNOWN_CLIENTS` overrides the list). Any other client, a lookalike host or a mixed set stays unverified as before. This does not change the identity core's consent screen for the Suite apps.
 
 ## v1.5.104

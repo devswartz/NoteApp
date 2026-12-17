@@ -14,9 +14,11 @@ WorkingDirectory=/opt/noteapp/%i
 # the resolved config changed (compose file, override file, or .env). So an edit
 # to any of those is applied within about a minute (the timer interval), not only
 # on a new release.
-ExecStart=/usr/bin/docker compose pull --quiet
-ExecStart=/usr/bin/docker compose up -d --remove-orphans
-# Drop dangling (superseded) images older than 2 hours (:prod/:staging are moved
-# tags, so every build leaves one; rollback re-pulls the :sha from ghcr).
-ExecStartPost=/usr/bin/docker image prune -f --filter until=2h
-ExecStartPost=-/opt/noteapp/capacity-stat.sh
+# pull, up and prune are ONE command under one lock shared by every instance
+# (prod and staging): one env's prune must not race the other's pull (containerd
+# lease race, 2026-11-11). The prune drops dangling (superseded) images older than
+# 2 hours (:prod/:staging are moved tags, so every build leaves one; rollback
+# re-pulls the :sha from ghcr) and is non-fatal (`|| true`).
+# capacity-stat.sh is not run here: it has its own unit and timer
+# (noteapp-capacity-stat.*), outside the lock.
+ExecStart=/usr/bin/flock /run/noteapp-update.lock /bin/sh -c '/usr/bin/docker compose pull --quiet && /usr/bin/docker compose up -d --remove-orphans && (/usr/bin/docker image prune -f --filter until=2h || true)'
