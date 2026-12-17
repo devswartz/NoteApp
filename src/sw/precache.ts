@@ -26,8 +26,10 @@ export function suiteModuleFiles(bundle: Record<string, BuildFile>): Set<string>
   return out;
 }
 
-/** The bundle files to precache (paths without the leading slash). */
-export function precacheFiles(bundle: Record<string, BuildFile>): string[] {
+/** The bundle files to precache (paths without the leading slash). `alsoSkip`: more suite module files, e.g. the
+ *  package assets the `suiteModuleAssets` plugin copies in (src/modules/packageAssets.ts). */
+export function precacheFiles(bundle: Record<string, BuildFile>, alsoSkip: Iterable<string> = []): string[] {
   const skip = suiteModuleFiles(bundle);
+  for (const f of alsoSkip) skip.add(f);
   return Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js' && !skip.has(f));
 }
