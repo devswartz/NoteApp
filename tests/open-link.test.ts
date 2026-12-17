@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveOpen, splitReturn, stashReturnHash, takeReturnHash } from '../src/openLink.ts';
+import { modulePath } from '../src/modules/registry.ts';
 
 const ORG = '0b7d6c1e-4f6a-4c55-9a51-2f0f3b1c9e01';
 const wss = [{ id: 'w1' }, { id: 'w2', orgId: ORG.toUpperCase() }];
@@ -14,6 +15,20 @@ function mem() {
 test('a matching core org goes to /w/<wsId>/<app> with the same hash', () => {
   assert.deepEqual(resolveOpen('docs', ORG, '#/doc/abc', wss), { kind: 'go', to: '/w/w2/docs#/doc/abc' });
   assert.deepEqual(resolveOpen('sheets', ORG, '', wss), { kind: 'go', to: '/w/w2/sheets' });
+});
+
+// Docs (@suite-app/docs-web) takes the #/doc/<id> it was opened with off the URL and moves to its own route,
+// /w/<wsId>/docs/doc/<id> (its in-app links use that form too). That path form has to open the same doc when it is
+// loaded cold: the host hands the module the path below basePath, and the module reads the doc id from it.
+test('a docs link ends on /w/<wsId>/docs/doc/<id>, which opens that doc', async () => {
+  const { docIdOf } = await import('@suite-app/docs-web');
+  const to = resolveOpen('docs', ORG, '#/doc/abc123', wss);
+  assert.deepEqual(to, { kind: 'go', to: '/w/w2/docs#/doc/abc123' });
+  assert.equal(modulePath('/w/w2/docs/doc/abc123', '/w/w2/docs'), '/doc/abc123');
+  assert.equal(docIdOf(modulePath('/w/w2/docs/doc/abc123', '/w/w2/docs')), 'abc123');
+  assert.equal(docIdOf(modulePath('/w/w2/docs', '/w/w2/docs')), null, 'the list');
+  // Signed out on the path form: no hash to keep, the whole path goes back after sign-in.
+  assert.deepEqual(splitReturn('/w/w2/docs/doc/abc123'), { back: '/w/w2/docs/doc/abc123', hash: '' });
 });
 
 test('unknown app, and no workspace for the org', () => {
