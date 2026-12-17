@@ -191,7 +191,7 @@ jobs:
     # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
-    timeout-minutes: 25
+    timeout-minutes: 55 # the CI wait below is up to 45 min
     permissions:
       contents: read
       packages: write
@@ -203,7 +203,9 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      # Run right after a merge, main's CI may still be testing and publishing this commit: wait for it.
+      # Run right after a merge, main's CI may still be testing and publishing this commit: wait for it, up to 45 min (the
+      # light runners are often saturated by PR runs; v1.5.105's CI took over 20 min). A CI run that ended red is waited on
+      # for up to 15 more minutes, in case its failed jobs are re-run (flaky shards; v1.5.104), then the release stops.
       - name: Wait for main's CI to publish ${{ needs.plan.outputs.short }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,18 +214,30 @@ jobs:
           SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
         run: |
           set -uo pipefail
-          for i in $(seq 1 80); do
+          WAIT_MIN=45 RERUN_GRACE_MIN=15
+          start=$(date +%s) failed_at=""
+          i=0
+          while :; do
+            i=$((i + 1))
             if crane digest "$SRC" >/dev/null 2>&1; then echo "$SRC is published"; exit 0; fi
+            now=$(date +%s)
             state=$(gh run list --workflow ci.yml --commit "$SHA" --event push --limit 1 --json status,conclusion -q '.[0] | "\(.status) \(.conclusion)"' || true)
             case "$state" in
-              "completed success"|"") ;; # just published (the next check sees it), or CI not started yet
-              completed*) echo "::error::main's CI for ${SHA::7} ended '$state' without publishing $SRC; nothing to release"; exit 1 ;;
+              "completed success"|"") failed_at="" ;; # just published (the next check sees it), or CI not started yet
+              completed*)
+                [ -n "$failed_at" ] || { failed_at=$now; echo "::warning::main's CI for ${SHA::7} ended '$state'; waiting up to $RERUN_GRACE_MIN min for a re-run"; }
+                if [ $(( now - failed_at )) -ge $(( RERUN_GRACE_MIN * 60 )) ]; then
+                  echo "::error::main's CI for ${SHA::7} ended '$state' without publishing $SRC (no re-run within $RERUN_GRACE_MIN min); nothing to release"; exit 1
+                fi ;;
+              *) failed_at="" ;; # queued / in progress (again, after a re-run)
             esac
-            echo "[$i] waiting for $SRC (CI: ${state:-not started})"
-            sleep 15
+            if [ $(( now - start )) -ge $(( WAIT_MIN * 60 )) ]; then
+              echo "::error::$SRC did not appear within $WAIT_MIN minutes (CI: ${state:-not started}); re-run this job once main's CI has published it"
+              exit 1
+            fi
+            echo "[$i] waiting for $SRC (CI: ${state:-not started}, $(( (now - start) / 60 ))/$WAIT_MIN min)"
+            sleep 20
           done
-          echo "::error::$SRC did not appear within 20 minutes"
-          exit 1
 
       - name: Tag ${{ needs.plan.outputs.tag }} and prod
         if: inputs.dry_run != true

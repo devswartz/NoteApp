@@ -6,6 +6,8 @@
 # Environment (from release.yml): GH_TOKEN, GH_REPO, TAG, NATIVE_SHA, PLAN_WINDOWS / PLAN_APPLE / PLAN_ANDROID,
 # STORE_WINDOWS / STORE_APPLE (true|false), RUN_DESKTOP / RUN_APPLE / RUN_MOBILE (run ids, empty = not started),
 # RUN_RELEASE (the Release run: its promote and verify jobs are the web row), PREV_LATEST (the tag that was Latest before), TIMEOUT_MIN (default 300),
+# START_WAIT_MIN (default 15: how long a planned build without a run id is looked for), APPLE_START_WAIT_MIN (default 180:
+# the Apple build starts only after the Apple BDD, which may first wait for a sleeping Mac),
 # DRY_RUN=1 (read only: no publish, no tags), GITHUB_STEP_SUMMARY (else stdout).
 #
 # Publishing: only when a target with installers (Windows, Android) built. The draft is published as Latest when Desktop's
@@ -28,25 +30,36 @@ set -uo pipefail
 : "${TAG:?}" "${GH_REPO:?}"
 VERSION="${TAG#v}"
 TIMEOUT_MIN="${TIMEOUT_MIN:-300}"
+START_WAIT_MIN="${START_WAIT_MIN:-15}"
+APPLE_START_WAIT_MIN="${APPLE_START_WAIT_MIN:-180}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 DRY="${DRY_RUN:-}"
 started=$(date +%s)
 
 declare -A RUN=([desktop]="${RUN_DESKTOP:-}" [apple]="${RUN_APPLE:-}" [mobile]="${RUN_MOBILE:-}" [release]="${RUN_RELEASE:-}")
 
-# A build the release started but whose run id it couldn't find in time (GitHub can take minutes to list a queued run):
-# look it up here by workflow and tag.
+# A build the release started (or is still about to start: the Apple build waits for the Apple BDD) whose run id isn't
+# known: look it up by workflow and tag, on every pass of the follow loop below, for up to START_WAIT_MIN
+# (APPLE_START_WAIT_MIN for Apple) minutes. Until then the target counts as not done; publishing waits only for desktop.
 find_run() { # find_run <workflow file>
   # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group.
   gh run list --repo "$GH_REPO" --workflow "$1" --event workflow_dispatch --limit 30 --json databaseId,headBranch     -q "[.[] | select(.headBranch == \"$TAG\")][0].databaseId // empty" 2>/dev/null
 }
-for pair in "desktop:desktop.yml:${PLAN_WINDOWS:-false}" "apple:apple-release.yml:${PLAN_APPLE:-false}" "mobile:mobile.yml:${PLAN_ANDROID:-false}"; do
-  IFS=: read -r k wf planned <<<"$pair"
-  if [ "$planned" = true ] && [ -z "${RUN[$k]}" ]; then
-    for _ in 1 2 3 4 5 6 7 8 9 10; do RUN[$k]=$(find_run "$wf"); [ -n "${RUN[$k]}" ] && break; sleep 30; done
-    echo "Looked up the $wf run of $TAG: ${RUN[$k]:-not found}"
+declare -A WF=([desktop]=desktop.yml [apple]=apple-release.yml [mobile]=mobile.yml)
+declare -A PLANNED=([desktop]="${PLAN_WINDOWS:-false}" [apple]="${PLAN_APPLE:-false}" [mobile]="${PLAN_ANDROID:-false}")
+declare -A WAIT_MIN=([desktop]="$START_WAIT_MIN" [apple]="$APPLE_START_WAIT_MIN" [mobile]="$START_WAIT_MIN")
+declare -A GAVE_UP=()
+lookup() { # lookup <key>: find a planned build's run id, or give up on it after its wait
+  local k="$1"
+  [ "${PLANNED[$k]}" = true ] && [ -z "${RUN[$k]}" ] && [ -z "${GAVE_UP[$k]:-}" ] || return 0
+  RUN[$k]=$(find_run "${WF[$k]}")
+  if [ -n "${RUN[$k]}" ]; then
+    echo "Found the ${WF[$k]} run of $TAG: ${RUN[$k]}"
+  elif [ $(( $(date +%s) - started )) -gt $(( WAIT_MIN[$k] * 60 )) ]; then
+    GAVE_UP[$k]=1
+    echo "::warning::no ${WF[$k]} run of $TAG after ${WAIT_MIN[$k]} minutes; not waiting for it"
   fi
-done
+}
 declare -A JOBS STATUS URL
 
 refresh() { # refresh <key>: STATUS[key]=status/conclusion, JOBS[key]=lines "name|conclusion" (steps as "name > step|conclusion")
@@ -60,7 +73,11 @@ refresh() { # refresh <key>: STATUS[key]=status/conclusion, JOBS[key]=lines "nam
   URL[$k]=$(sed -n 2p <<<"$j")
   JOBS[$k]=$(sed -n '3,$p' <<<"$j")
 }
-done_() { [ -z "${RUN[$1]}" ] || [[ "${STATUS[$1]:-}" == completed/* ]]; }
+done_() { # a build is done when it completed, or when there is none to wait for (not planned, or given up on)
+  if [ -z "${RUN[$1]:-}" ]; then [ "$1" = release ] || [ "${PLANNED[$1]}" != true ] || [ -n "${GAVE_UP[$1]:-}" ]; return; fi
+  [[ "${STATUS[$1]:-}" == completed/* ]]
+}
+not_started() { [ "${PLANNED[$1]}" = true ] && [ -z "${RUN[$1]}" ]; }
 job() { # job <key> <name regex>: conclusion of the first matching job/step, or "not run"
   local line
   line=$(grep -E "^($2)\|" <<<"${JOBS[$1]:-}" | head -1)
@@ -153,6 +170,7 @@ publish() {
 }
 
 # ---- follow the builds ----
+for k in desktop apple mobile; do lookup "$k"; done
 for k in desktop apple mobile release; do refresh "$k"; done
 publish_due() { [ "${PLAN_WINDOWS:-false}" = true ] || [ "${PLAN_ANDROID:-false}" = true ]; }
 while :; do
@@ -163,6 +181,7 @@ while :; do
     break
   fi
   sleep 60
+  for k in desktop apple mobile; do lookup "$k"; done
   for k in desktop apple mobile release; do done_ "$k" || refresh "$k"; done
 done
 if publish_due && [ -z "$published" ]; then published="NOT published: the builds did not finish in time"; fi
@@ -189,7 +208,8 @@ link() { [ -n "${URL[$1]:-}" ] && echo "[run](${URL[$1]})" || echo ""; }
 [ -n "${RUN_RELEASE:-}" ] && { PROMOTE=$(job release 'promote image'); VERIFY=$(job release 'verify prod'); }
 row "Web / server (prod)" "$(mark "${PROMOTE:-}")" "image promoted; prod health check: $(mark "${VERIFY:-}") $(link release)"
 if [ "${PLAN_WINDOWS:-false}" = true ]; then
-  row "Windows installer + portable" "$(mark "$(job desktop 'Windows native installer.*')")" "$(link desktop)"
+  if not_started desktop; then row "Windows installer + portable" "❌ not started" "no desktop.yml run of $TAG found"
+  else row "Windows installer + portable" "$(mark "$(job desktop 'Windows native installer.*')")" "$(link desktop)"; fi
   row "Desktop (Tauri macOS dmg, Windows) + auto-update" "$(mark "$(job desktop 'Draft release')")" "Tauri: macOS $(mark "$(job desktop 'macOS \(universal\)')"), Windows $(mark "$(job desktop 'Windows \(x64\)')")"
 else
   row "Windows" "⏭️ not built" "unchanged since its last release"
@@ -200,8 +220,12 @@ else
   row "Microsoft Store" "⏭️ not submitted" "$([ "${STORE:-false}" = true ] && echo 'unchanged since its last Store submission' || echo 'not a store release')"
 fi
 if [ "${PLAN_APPLE:-false}" = true ]; then
+  if not_started apple; then
+    row "TestFlight iOS + Mac" "❌ not started" "no apple-release.yml run of $TAG within $APPLE_START_WAIT_MIN min (Apple BDD still waiting for a Mac?); it may still start later"
+  else
   row "TestFlight iOS" "$(mark "$(job apple 'Native iOS \+ Mac.* > iPhone/iPad archive, check and upload')")" "$(link apple)"
   row "TestFlight Mac" "$(mark "$(job apple 'Native iOS \+ Mac.* > Mac archive, check and upload')")" ""
+  fi
 else
   row "Apple (TestFlight)" "⏭️ not built" "unchanged since its last release"
 fi
