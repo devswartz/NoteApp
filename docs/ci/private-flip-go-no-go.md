@@ -24,8 +24,8 @@ PENDING-VERIFY.
 
 ## Update 2026-12-17 (afternoon): merged, soak started, capacity is the blocker
 
-**Verdict: NO-GO. Planned flip date: Thursday 2026-12-24**, if by then (1) main's CI runs self-hosted about as fast as
-self-hosted, either faster than today through more homelab CPU or with Devon accepting ~11–12 min (see "Capacity" below; flip `NV_PUSH_CI_SELF_HOSTED`), (2) one release has finished on the release runner,
+**Verdict: NO-GO. Planned flip date: Thursday 2026-12-24**, if by then (1) main's CI runs
+self-hosted (proven green on 2026-12-17 in 11m23s, run 50081810906): either about 9 min with 2 more light runners or more CPU, or with Devon accepting ~11.5 min; then `NV_PUSH_CI_SELF_HOSTED=true` stays set (see "Capacity" below), (2) one release has finished on the release runner,
 and (3) Devon's items E, F, G, K and L are closed. The repo stays public until then. Nobody flips without Devon's explicit OK.
 
 **Merged today (merge commits on main / rewrite/native):**
@@ -102,10 +102,34 @@ The bottleneck is CPU in the Postgres shards. Either of these would close the ga
 - VM132 at ~28–32 vCPU (4 per busy job);
 - or a fifth and sixth Postgres shard (more, shorter jobs).
 
+**Six Postgres shards, and one real self-hosted main push** (2026-12-17 afternoon; #396 merge `fe2fa620` changed ci.yml from
+4 to 6 Postgres shards, everywhere, with the authz slices balanced on route counts):
+
+| Run | What | Wall time | Notes |
+|---|---|---|---|
+| 50079785504 | PR CI, 6 Postgres shards, 8 light runners | 8m31s | Postgres shards 6–8.3 min (were 8–9 min); total VM CPU is the limit |
+| **50081810906** | **main push of `fe2fa620`, self-hosted** (`NV_PUSH_CI_SELF_HOSTED=true` for this push only) | **11m23s, green** | checks done at 9m28s; Postgres shard 3/6 waited 3.7 min for a runner (10 parallel jobs, 8 runners); publish 56 s on homelab-linux-1-f; verify deploy 49 s on homelab-linux-1-k; staging then served `fe2fa62` |
+| 50069862846 | main push of #404, hosted | 8m56s | earlier hosted push today: 7m45s |
+
+Self-hosted main works end to end (publish to GHCR, staging deploy and verify from the homelab, no hairpin problem). But it
+is 2.5–3.5 min slower than hosted and over the ~9 min bar, so **the variable was deleted again** (main pushes are back on
+hosted). A release check on self-hosted main was therefore not run.
+
+What would get it to ~9 min:
+
+- Two more light runners (10), so all 10 parallel jobs start at once. Without the 3.7 min wait, this push would have
+  taken about 9.5 min.
+- Or more vCPU on VM132.
+- Not tried: test sign-ups spend ~1.6 s each on bcrypt (cost 10, pure JS) under load. A lower cost in the test server only
+  would cut the authz shards' CPU, but it touches auth code and needs its own review.
+
+Before the flip, main CI must leave hosted (estimate (a) below). So the choice is: accept ~11.5 min main CI, or add the
+runners/CPU first. Then set the variable, watch one main push and one release end to end, and flip.
+
 **Main-push switch (#404, merge `50867239`):** repo variable `NV_PUSH_CI_SELF_HOSTED=true` moves ci.yml and publish.yml
-on pushes to main and tags to the light runners. Unset (today) means GitHub-hosted, as before. **It stays unset**, because
-self-hosted is outside the 2–3 min margin. Estimate (a) below shows that main CI can't stay hosted after the flip. So
-before the flip, Devon either accepts main CI at ~11–12 min self-hosted (more when a PR runs at the same time), or homelab adds CPU. Either way, flip the variable
+on pushes to main and tags to the light runners. Unset (today) means GitHub-hosted, as before. **It stays unset** (set for one measured push only, see above),
+because self-hosted is outside the 2–3 min margin. Estimate (a) below shows that main CI can't stay hosted after the flip. So
+before the flip, Devon either accepts main CI at ~11.5 min self-hosted (more when a PR runs at the same time), or homelab adds CPU. Either way, flip the variable
 about a day before the private flip and watch one main push (publish, then verify deploy against staging) end to end.
 
 ### Estimate (a): hosted minutes per month if main and tag CI and the release gates stay hosted
