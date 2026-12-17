@@ -76,6 +76,9 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   if (opts.serveWeb !== false && fs.existsSync(dist)) {
     // Hashed assets can be cached forever; index.html and sw.js must revalidate.
     app.use('/assets', express.static(path.join(dist, 'assets'), { maxAge: '1y', immutable: true }));
+    // A missing asset is a plain 404, never index.html: served as HTML, a missing worker or chunk fails with a
+    // misleading error (Sheets showed "the file could not be read" when its import worker was missing).
+    app.use('/assets', (_req, res) => res.status(404).type('text/plain').send('Not found'));
     app.use(express.static(dist, { index: false, maxAge: 0 }));
     app.get(SPA_FALLBACK, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }
