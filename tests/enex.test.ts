@@ -240,13 +240,17 @@ test('large and pathological files are read in linear time', async () => {
     for (let k = 0; k < 3; k++) best = Math.min(best, await once(xml));
     return best;
   };
+  // Generous absolute ceiling for 4 MB: ~1 s on a quiet machine; quadratic reading would take tens of seconds.
+  const CEILING_MS = 10_000;
   // Warm up the JIT on a smaller input first, so the first case is not measured cold.
   await time(cases['one big note'](MB / 4));
   for (const [name, make] of Object.entries(cases)) {
     let small = await time(make(MB));
     let full = await time(make(4 * MB));
     // Shared self-hosted runners (other jobs on the same host): a failing case is measured once more before it fails.
-    if (small > 50 && full >= 8 * small) {
+    // The absolute ceiling below is re-measured too: on a saturated self-hosted VM (8 runners on 20 vCPU, 2026-12-17) one big
+    // note took 5.2 s at 4 MB while growing linearly.
+    if ((small > 50 && full >= 8 * small) || full >= CEILING_MS) {
       small = await time(make(MB));
       full = await time(make(4 * MB));
     }
@@ -256,6 +260,6 @@ test('large and pathological files are read in linear time', async () => {
     // to compare, so the ratio is only checked above that.
     if (small > 50) assert.ok(full < 8 * small, `${name}: ${Math.round(small)} ms at 1 MB → ${Math.round(full)} ms at 4 MB`);
     // Generous absolute ceiling: catches a pathological case that is slow in itself, not just one that grows.
-    assert.ok(full < 5000, `${name}: ${Math.round(full)} ms`);
+    assert.ok(full < CEILING_MS, `${name}: ${Math.round(full)} ms`);
   }
 });
