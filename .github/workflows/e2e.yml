@@ -16,6 +16,10 @@ on:
         description: 'Commit or ref to test (default: the calling run''s commit)'
         type: string
         default: ''
+      hosted:
+        description: 'Run on GitHub-hosted ubuntu-latest instead of the self-hosted Linux runners (release.yml: the web release path stays hosted)'
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       ref:
@@ -30,7 +34,7 @@ jobs:
   # Four shards (two workers each) keep the slowest one near `check`'s length.
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shards finish: a failure in one shouldn't hide the others'
@@ -79,11 +83,19 @@ jobs:
 
       # Self-hosted Linux runner: Chromium's system packages are installed once on the host
       # (sudo npx playwright install-deps chromium), never per run (no sudo/apt in jobs).
+      # GitHub-hosted (inputs.hosted): installed here only if Chromium fails to launch, time-limited (apt mirror hangs).
       - name: Check Chromium launches
-        timeout-minutes: 2
+        timeout-minutes: 12
         run: |
           probe='require("@playwright/test").chromium.launch().then(b => b.close())'
           if node -e "$probe"; then exit 0; fi
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            for attempt in 1 2; do
+              if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
+              echo "::warning::install-deps attempt $attempt failed or timed out"
+            done
+            exit 1
+          fi
           echo "::error::Chromium does not launch on this runner: install its system packages once on the host (sudo npx playwright install-deps chromium; docs/ci/self-hosted-main.md)"
           exit 1
 
@@ -137,7 +149,7 @@ jobs:
     name: e2e
     needs: e2e-shards
     if: always()
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 5
     steps:
       - name: All shards passed

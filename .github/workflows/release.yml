@@ -63,7 +63,7 @@ jobs:
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.v.outputs.sha }}
@@ -156,6 +156,7 @@ jobs:
       SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       ref: ${{ needs.plan.outputs.sha }}
+      hosted: true # the web release path stays GitHub-hosted: fast, never queued behind CI (docs/ci/private-flip-go-no-go.md)
 
   # Release gate 2: the shared BDD scenarios (docs/testing/bdd.md section 12) on WEB only. The native platforms' scenarios
   # (Windows, Mac + iPad, Android) run after the promote in release-finish.yml and gate only their own builds and store
@@ -170,6 +171,7 @@ jobs:
     with:
       platforms: web
       ui_suites: false
+      hosted: true # as e2e above
       web_ref: ${{ needs.plan.outputs.sha }}
       native_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
       features_ref: ${{ needs.plan.outputs.native_sha || needs.plan.outputs.sha }}
@@ -178,19 +180,13 @@ jobs:
   promote:
     name: promote image
     needs: [plan, e2e, bdd]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
       packages: write
       actions: read
     steps:
-      # Self-hosted runner: keep this job's registry login out of the shared ~/.docker.
-      - name: Per-job Docker config
-        run: |
-          mkdir -p "$RUNNER_TEMP/docker-config"
-          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
-
       # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
       - uses: imjasonh/setup-crane@v0.4
 
@@ -238,7 +234,7 @@ jobs:
   tag:
     name: tag and release
     needs: [plan, promote]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
@@ -287,7 +283,7 @@ jobs:
   verify:
     name: verify prod
     needs: [plan, promote]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Wait for prod to run ${{ needs.plan.outputs.short }}
@@ -313,7 +309,7 @@ jobs:
     name: hand over to Release results
     needs: [plan, promote, tag]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write

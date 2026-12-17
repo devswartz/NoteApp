@@ -54,6 +54,10 @@ on:
       ui_suites:
         type: boolean
         default: true # releases run the full set
+      hosted:
+        type: boolean
+        default: false
+        description: 'web and summary on GitHub-hosted ubuntu-latest instead of the self-hosted Linux runners (release.yml: the web release path stays hosted)'
       web_ref:
         type: string
         required: true
@@ -95,7 +99,7 @@ jobs:
   web:
     name: web (Playwright)
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',web,') }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -170,6 +174,7 @@ jobs:
       # System libraries are installed once on the self-hosted Linux host (no sudo/apt per run).
       - name: Chromium
         run: |
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then npx playwright install --with-deps chromium; exit 0; fi
           npx playwright install chromium
           node -e 'require("@playwright/test").chromium.launch().then(b => b.close())'             || { echo "::error::Chromium does not launch: install its system packages once on the runner host (sudo npx playwright install-deps chromium)"; exit 1; }
       # main's playwright.bdd.config.ts starts the server (npx tsx server/index.ts) with NODE_ENV=test and
@@ -729,7 +734,7 @@ jobs:
     name: summary
     needs: [web, windows, apple, android]
     if: ${{ always() }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
     timeout-minutes: 10
     steps:
       - name: Scenarios and BDD kit (features_ref) into .bdd/

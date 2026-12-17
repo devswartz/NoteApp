@@ -22,12 +22,12 @@ windows and android-native, are not covered here.)
 |---|---|---|---|---|
 | ci.yml | changes, check, check-pg, docker, e2e, verify-deploy | ubuntu-latest | notivelo-linux | fork pull requests: every job skipped (the guard below). Required check names unchanged. |
 | ci.yml | e2e-suite, publish | reusable (e2e.yml, publish.yml) | (see those) | none |
-| e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux | none (dispatch, workflow_call) |
+| e2e.yml | e2e-shards (4), e2e | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
 | publish.yml | publish | ubuntu-latest | notivelo-linux | none |
 | rust.yml | rust, ink-wasm | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | site.yml | site | ubuntu-latest | notivelo-linux | fork pull requests skipped |
 | flow-ci.yml | check, e2e-flow | ubuntu-latest | notivelo-linux | none (push feat/flow, dispatch) |
-| release.yml | plan, promote, tag, apps, verify, finish | ubuntu-latest | notivelo-linux | none |
+| release.yml | plan, promote, tag, apps, verify, finish | ubuntu-latest | **ubuntu-latest (kept hosted, 2026-12-17)** | none; passes `hosted: true` to e2e.yml and bdd.yml |
 | release-finish.yml | finish | ubuntu-latest | notivelo-linux | none |
 | microsoft-store.yml | store | ubuntu-latest | notivelo-linux | none |
 | store-screenshots.yml | screenshots | ubuntu-latest | notivelo-linux | none |
@@ -35,7 +35,7 @@ windows and android-native, are not covered here.)
 | apple-checks.yml | checks | xcode-27 (hosted) | notivelo-mac, xcode-26 | none (workflow_call) |
 | apple-release.yml | source | ubuntu-latest | notivelo-linux | none (dispatch) |
 | apple-release.yml | build | xcode-27 (hosted) | notivelo-mac, xcode-26 | none |
-| bdd.yml | web, summary | ubuntu-latest | notivelo-linux | none (dispatch, workflow_call) |
+| bdd.yml | web, summary | ubuntu-latest | notivelo-linux; **ubuntu-latest when release.yml calls it** (input `hosted`) | none (dispatch, workflow_call) |
 | bdd.yml | android | ubuntu-latest | notivelo-linux, kvm | none |
 | bdd.yml | apple | xcode-27 (hosted) | notivelo-mac, xcode-26 | none |
 | bdd.yml | windows | windows-latest | notivelo-win-ui | none; **manual BDD dispatch only** (guard `github.workflow == 'BDD'`), no notivelo-win-ui runner yet, so releases skip it |
@@ -51,6 +51,11 @@ The fork guard is `if: github.event_name != 'pull_request' || github.event.pull_
 It is added to every job of workflows with a `pull_request` trigger (ci, rust, site, mobile). No workflow uses
 `pull_request_target`.
 
+**The web release path stays GitHub-hosted** (decision 2026-12-17, docs/ci/private-flip-go-no-go.md): the tag→prod run
+(release.yml with its e2e and BDD-web gates) takes about 9–10 minutes on hosted runners. On the four self-hosted Linux runners
+the same gates waited in the queue behind one pull request's CI for more than 7 minutes before starting, so the release
+would get slower. It uses roughly 30 hosted minutes per release, inside the Free plan's 2,000 minutes a month once private.
+
 **Windows jobs** are already release or dispatch only: desktop.yml runs on `v*.*.*` tags and by hand, and bdd.yml
 runs by hand or from a release. No Windows job runs per push or per pull request. A tag still waits in the queue until
 the Windows host is awake.
@@ -65,7 +70,7 @@ the Windows host is awake.
 - **Docker**:
   - ci's docker job tags `noteapp:ci-<run>-<attempt>` and removes the image in an `always()` step.
   - site uses per-run image and container names and removes the container and all its tags in `always()`.
-  - Registry logins (site, release promote including setup-crane's own) go to a per-job `DOCKER_CONFIG` under
+  - Registry logins (site) go to a per-job `DOCKER_CONFIG` under
     `RUNNER_TEMP`, never `~/.docker`.
   - publish.yml keeps docker/login-action, which logs out in its post step.
 - **No sudo/apt per run**:
