@@ -129,6 +129,8 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `nav.page_list_has` | `the page list has a page {string}` | |
 | `nav.page_list_lacks` | `the page list does not have a page {string}` | |
 | `nav.page_is_open` | `the page {string} is open` | The open page's title reads exactly this. |
+| `nav.shows_entry` | `the navigation shows {string}` | Value: `Notes`, `Tasks` or `Files`. The main navigation (rail; phone: tab bar) has an entry with this label. |
+| `nav.lacks_entry` | `the navigation does not show {string}` | Same values. No such entry once the app has settled (signed in, `/api/health` features known). |
 | `page.create` | `I create a new page` | The page list's add button (not a shortcut); the new page opens. |
 | `page.set_title` | `I set the page title to {string}` | Click the title, select all, type, Enter. |
 | `page.rename_in_list` | `I rename the page {string} to {string} in the page list` | Row menu (right-click or the row's ⋯) › Rename, select all, type, Enter. |
@@ -140,7 +142,7 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 
 | Id | Phrase | Notes |
 |---|---|---|
-| `menu.choose` | `I choose {string} in the open menu` | Values: `Make task`, `Plain checkbox`, `Duplicate`, `Save as template…`, `Import PDF…`, `Lock now`, `Remove lock…`, `Rename`, `Version history`. |
+| `menu.choose` | `I choose {string} in the open menu` | Values: `Make task`, `Plain checkbox`, `Duplicate`, `Save as template…`, `Import PDF…`, `Lock now`, `Remove lock…`, `Rename`, `Version history`, `Move to workspace…`. |
 | `menu.has` | `the open menu has {string}` | Item visible (hidden or absent counts as not having it; disabled counts as having it). |
 | `menu.lacks` | `the open menu does not have {string}` | Waits until the menu is fully open, then checks. |
 | `ribbon.click` | `I click the {string} ribbon button` | Values: `Task`, `Task menu` (the arrow beside Task), `Bullets`, `Numbering`, `Table`, `Image`, `Draw`. One click (iPad: one tap); never moves the caret first. |
@@ -198,6 +200,21 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `inbox.dismiss` | `I dismiss the notification {string}` | The row's × (Dismiss) button, not a swipe. |
 | `inbox.shows` / `inbox.lacks` | `the notifications list shows {string}` / `the notifications list does not show {string}` | Row text contains the value. |
 
+**Workspaces, moving a notebook**
+
+| Id | Phrase | Notes |
+|---|---|---|
+| `ws.add` | `I also have the workspace {string}` | Made through the API as the signed-in user (owner), then the app reloads. |
+| `nb.open_menu` | `I open the notebook menu` | Right-click (iPad: long-press) the open notebook's row at the top of the sidebar. |
+| `move.pick_workspace` | `I pick the workspace {string} to move to` | An option in the "Move to workspace…" dialog's list. |
+| `move.says` | `the move confirmation says {string}` | The confirm step's text contains the value. |
+| `move.confirm` | `I confirm the move` | "Move notebook"; waits until the dialog closes. |
+| `move.notebook_in` | `the notebook {string} is in the workspace {string}` | The notebook picker lists it under that workspace's heading. |
+| `nb.drag_over_ws` | `I drag the notebook {string} over the workspace {string} in the notebook switcher` | Web only. Opens the switcher, presses the mouse on the notebook's row and moves onto the workspace's group; held until `I release the mouse button`. |
+| `ws.drop_target` | `the workspace {string} shows as a drop target` | The group has the drop highlight while the drag is held. |
+| `ws.not_drop_target` | `the workspace {string} does not show as a drop target` | No highlight on that group. |
+| `move.none` | `no move confirmation is showing` | No move dialog is open. |
+
 **Locked pages, layout, ink**
 
 | Id | Phrase | Notes |
@@ -212,6 +229,22 @@ The fixed list. `features/vocabulary.json` is the machine-readable copy that `ge
 | `ink.stroke` | `I draw a stroke across the page` | One drag of about 200 logical pixels in empty page space below the boxes. |
 | `ink.stop` | `I stop drawing` | |
 | `ink.count` | `the page has {int} ink stroke(s)` | |
+
+**Tag editor**
+
+| Id | Phrase | Notes |
+|---|---|---|
+| `tags.seed` | `I have a tag {string} on {int} task(s)` | Through the app's API (not the UI): creates the tag in the signed-in user's workspace and that many tasks carrying it, then reloads the app. The user is the workspace owner. |
+| `tags.open` | `I open the tag editor` | Settings > Workspaces > Tags for the workspace. |
+| `tags.create` | `I add the tag {string}` | New tag, type the name, confirm (Enter). Waits until the list shows it. |
+| `tags.rename` | `I rename the tag {string} to {string}` | Click the tag's name in the list, replace the text, Enter. |
+| `tags.says` | `the tag editor says {string}` | The tag editor shows this text (an inline message, e.g. a duplicate-name warning). |
+| `tags.shows` | `the tag list shows {string}` |  |
+| `tags.lacks` | `the tag list does not show {string}` |  |
+| `tags.usage` | `the tag {string} is on {int} task(s)` | The tag's row reads its task count: "No tasks", "1 task", "N tasks". |
+| `tags.delete` | `I delete the tag {string}` | The row's delete button; the confirmation dialog opens. |
+| `tags.confirm_says` | `the tag delete confirmation says {string}` | The open confirmation dialog contains this text (it says how many tasks lose the tag). |
+| `tags.confirm` | `I confirm the tag delete` | Presses the dialog's "Delete tag" and waits until it closes. |
 
 Adding a step: needed only when no existing phrase can express the behaviour. Add it to `vocabulary.json` and this table in one commit, with an id `<area>.<verb_object>`. Implementing it on all platforms is not required in the same commit (undefined = pending), but the commit message names the step for the driver owners.
 

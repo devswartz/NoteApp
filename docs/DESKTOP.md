@@ -1,4 +1,4 @@
-# Desktop app (macOS + Windows)
+# Desktop app (macOS, Windows, Linux)
 
 A [Tauri 2](https://v2.tauri.app) app around the same React build as the web app. The window loads the bundled `dist/` from disk, so it starts instantly and opens offline. Only the API is remote, on a server the user picks (default `https://app.notiveloapp.com`).
 
@@ -8,6 +8,7 @@ A [Tauri 2](https://v2.tauri.app) app around the same React build as the web app
 | `apps/desktop/scripts/tauri.mjs` | Wraps the Tauri CLI: product name from `APP_NAME`, version from the tag, updater config only when signing secrets exist |
 | `apps/desktop/scripts/latest-json.mjs` | Writes the updater manifest for a release |
 | `src/platform/tauri.ts`, `src/platform/tauri/` | The desktop implementation of the platform adapter, plus the internal builds' server switch, the quick-capture window, the dock badge, the menu bridge and the updater UI |
+| `.github/workflows/desktop-linux.yml` | Builds the Linux AppImage + .deb and smoke-tests them under Xvfb (workflow artifacts only, see Linux) |
 | `.github/workflows/desktop.yml` | Builds macOS (universal) and Windows on tags `v*.*.*` or by hand → draft GitHub Release |
 
 ## Retiring the Tauri app on Windows (since v1.5.61)
@@ -16,7 +17,7 @@ Windows users move to the native WinUI app (Microsoft Store, Store ID 9P4N50QX0D
 `latest.json` under `windows-native-*`). Inside the Tauri app on Windows only (`src/components/NewWindowsAppBanner.tsx`:
 platform kind `tauri` and a Windows user agent), a banner at the bottom says "A new Notivelo app for Windows is here.
 Install it to keep signing in." with an **Install** button that downloads the newest native installer for this PC's
-architecture from the website in the browser (`https://notiveloapp.com/download/Notivelo-Setup-x64.exe` or `-arm64.exe`, the
+architecture from the download host in the browser (`https://downloads.notiveloapp.com/latest/Notivelo-Setup-x64.exe` or `-arm64.exe`, the
 download page's files; arm64 when WebView2's `architecture` client hint says `arm`). Never the Store: it is often behind, and the
 Tauri app was never in the Store (every copy came from the website / GitHub). Closing it hides it for
 a day. It never shows on the web, in the Tauri Mac build, the Capacitor apps or the native apps. The Tauri updater
@@ -31,7 +32,7 @@ it any more. The server log also has a line per Tauri sign-in or refresh: `docke
 
 ## Running it
 
-Prerequisites: Node 22 and Rust (stable, via [rustup](https://rustup.rs)). On macOS, the Xcode command-line tools; on Windows, the MSVC build tools and WebView2 (preinstalled on Windows 11). On Linux (development only), `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`.
+Prerequisites: Node 22 and Rust (stable, via [rustup](https://rustup.rs)). On macOS, the Xcode command-line tools; on Windows, the MSVC build tools and WebView2 (preinstalled on Windows 11). On Linux, `libwebkit2gtk-4.1-dev libdbus-1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`.
 
 ```bash
 npm ci
@@ -56,7 +57,25 @@ In development the app uses the Vite proxy (same origin). `NOTEAPP_SERVER_URL=ht
 - **Quick capture.** ⌥⌘N (Ctrl+Alt+N on Windows), also File → Quick Capture on macOS and the tray, toggles a small always-on-top window (`quick.rs`, `src/platform/tauri/quickCapture.tsx`). It parses natural language like the in-app quick add (`shared/quickadd.ts`). Enter adds a task to the last-used workspace; Tab switches to a note, which creates a page in the first section and opens it in the main window. Esc or clicking away hides it (only after the window has actually had focus, so a slow activation can't hide it straight away). Signed out: it says so, and Enter opens the main window to sign in. Offline: it keeps the text and says to try again.
 - **Tray / menu-bar icon** (`tray.rs`). Shows how many of your tasks are due today or overdue, as text next to the icon on macOS and in the tooltip on Windows. The menu has Open, Quick Capture, Today, Upcoming, New Page and Quit. The same count is the **dock badge** on macOS (`src/platform/tauri/badge.ts` keeps it in sync with the task store). Windows has no taskbar badge API in Tauri yet.
 - **Window behaviour.** Size, position, maximised and full-screen state are saved (`tauri-plugin-window-state`); a position on a monitor that's gone falls back to the main screen. Visibility isn't saved, so the app always starts with its window showing. A second launch focuses the running app (`tauri-plugin-single-instance`; on Windows it also forwards the deep link). Closing the main window keeps the app running in the tray / menu bar; on macOS it hides the window and clicking the dock icon brings it back. Quit is in the menus.
-- **Auto-update** (`tauri-plugin-updater`, Cargo feature `updater`, on by default; the Mac App Store build compiles it out, see `docs/MAC_APP_STORE.md`). Configured only in builds made with the signing secrets below. The app checks every time it opens, and on **Check for Updates…**, against `https://github.com/devswartz/NoteApp/releases/latest/download/latest.json`. If an update exists, it asks, installs and restarts.
+- **Auto-update** (`tauri-plugin-updater`, Cargo feature `updater`, on by default; the Mac App Store build compiles it out, see `docs/MAC_APP_STORE.md`). Configured only in builds made with the signing secrets below. The app checks every time it opens, and on **Check for Updates…**, against `https://downloads.notiveloapp.com/latest/latest.json` (builds up to v1.5.92: the GitHub Releases copy; docs/DOWNLOADS.md). The download itself is checked against the minisign key compiled into the app, whatever host it comes from. If an update exists, it asks, installs and restarts.
+
+## Linux (preview, since PR #360)
+
+CI (`desktop-linux.yml`, Ubuntu 22.04, on PRs touching the desktop app and by hand) builds `Notivelo_<version>_amd64.AppImage` and `.deb`, locked to `https://app.notiveloapp.com` like the Mac/Windows release builds, and uploads them as the `desktop-linux` workflow artifact. It is **not** in `release.yml`, `latest.json` or the download page yet.
+
+**Install.** AppImage: `chmod +x Notivelo_*.AppImage && ./Notivelo_*.AppImage` (needs FUSE 2, or run with `--appimage-extract-and-run`). Debian/Ubuntu: `sudo apt install ./Notivelo_*.deb`. Needs WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 38+).
+
+**What works.** Everything the Windows build does except the Windows-only bits: Ctrl shortcuts, palette commands, native title bar following the theme, notifications, single instance, window state, `notivelo://` links (the .deb's launcher declares the scheme; the AppImage registers it on first run), and the CI smoke test (the AppImage starts under Xvfb, opens its window and renders the UI; `desktop-linux-smoke` has the screenshot and log).
+
+**Degrades softly.**
+- *Keychain:* the refresh token goes to the Secret Service (GNOME Keyring, KWallet) via the `keyring` crate. With none running it is kept in memory: sign-in works for that run, nothing persists, no crash (`secure.rs`).
+- *Tray:* needs an AppIndicator host (KDE, XFCE and others have one; GNOME needs the AppIndicator extension). A failed tray setup is logged and ignored. Because an unsupported tray gives no error and would leave an invisible app, **closing the main window quits the app on Linux** (it does not stay in the tray).
+- *Quick-capture shortcut (Ctrl+Alt+N):* if registration fails (Wayland has no global shortcuts), it is logged and skipped; the tray item still opens quick capture.
+- *Updater:* only the AppImage self-updates (`updater_enabled` is false unless `$APPIMAGE` is set); the .deb never offers an update.
+
+**Known limits.** x86_64 only; no arm64. No dock/launcher badge guarantee. Unsigned `.deb`/AppImage (no repository, no Flatpak/Snap). Not tested on a real desktop yet (see the PR).
+
+**To publish:** add Linux to `release.yml`/`desktop.yml` (upload `*.AppImage`, `*.AppImage.sig`, `*.deb`; extend the file glob in the release job and `latest-json.mjs` with a `linux-x86_64` entry from the signed `.AppImage`: Tauri 2 updates from the AppImage itself, signature in `.AppImage.sig`, built when `TAURI_SIGNING_PRIVATE_KEY` is set), then add the files to the download page (docs/DOWNLOADS.md).
 
 ## First signed Mac build: checklist
 

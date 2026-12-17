@@ -7,6 +7,7 @@ import { readPrintouts, type PrintoutPage } from '../../shared/printout.ts';
 import { boxField, boxGeoms, fragmentIsEmpty, pageInk } from '../../shared/pageDoc.ts';
 import { TOOL, loadInk } from '../ink/engine.ts';
 import { canvasView, toPage } from '../editor/canvasGeom.ts';
+import type { FontManifest, PdfFontSource } from './pdfFonts.ts';
 import { buildPrintoutPdf, type ExportInk, type ExportPage, type ExportText } from './exportPdf.ts';
 
 async function fetchBytes(path: string): Promise<Uint8Array | null> {
@@ -17,6 +18,27 @@ async function fetchBytes(path: string): Promise<Uint8Array | null> {
     return null;
   }
 }
+
+/** The Noto font slices the export embeds for text Helvetica can't draw: the app's own static files, fetched as needed. */
+const FONT_DIR = `${import.meta.env.BASE_URL}fonts/pdf/`;
+const fontSource: PdfFontSource = {
+  async manifest() {
+    try {
+      const res = await fetch(`${FONT_DIR}manifest.json`);
+      return res.ok ? ((await res.json()) as FontManifest) : null;
+    } catch {
+      return null;
+    }
+  },
+  async load(file) {
+    try {
+      const res = await fetch(FONT_DIR + file);
+      return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+    } catch {
+      return null;
+    }
+  },
+};
 
 /** The ink as filled outlines (stored colours, highlighters under pens). */
 async function inkOutlines(doc: Y.Doc): Promise<ExportInk[]> {
@@ -75,10 +97,11 @@ function screenText(surface: HTMLElement, pages: PrintoutPage[]): { runs: Export
       let run: ExportText | null = null;
       let lastTop = NaN;
       let lastRight = NaN;
-      for (let i = 0; i < text.length; i++) {
-        const ch = text[i]!;
+      for (let i = 0, n = 0; i < text.length; i += n) {
+        const ch = String.fromCodePoint(text.codePointAt(i)!);
+        n = ch.length; // a code point, not a UTF-16 unit: emoji are two
         range.setStart(node, i);
-        range.setEnd(node, i + 1);
+        range.setEnd(node, i + ch.length);
         const r = range.getBoundingClientRect();
         if (!r.width && !r.height) continue;
         const newLine = Math.abs(r.top - lastTop) > size * 0.5 || r.left < lastRight - 1;
@@ -184,5 +207,5 @@ export async function exportPrintoutPdf(doc: Y.Doc, title: string, surface: HTML
   }));
   const shown = surface ? screenText(surface, printed) : { runs: [], done: new Set<string>() };
   const text = [...shown.runs, ...docText(doc, shown.done, printed)];
-  return buildPrintoutPdf({ pages, originals, ink: await inkOutlines(doc), text, title });
+  return buildPrintoutPdf({ pages, originals, ink: await inkOutlines(doc), text, title, fonts: fontSource });
 }

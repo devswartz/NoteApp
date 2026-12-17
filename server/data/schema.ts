@@ -218,6 +218,41 @@ export interface CoreWebhookEventsTable {
   next_attempt_at: Iso | null;
 }
 
+/** Migration 044: core account erasure tasks (server/identity/accountErasure.ts). */
+/** MCP gateway D′ grants (migration 046; server/mcpGateway/). One per user; the refresh token is sealed. */
+export interface McpGatewayGrantsTable {
+  user_id: string;
+  sub: string;
+  refresh_enc: string;
+  /** JSON {"docs":"write",…}. */
+  apps: string;
+  created_at: Iso;
+  updated_at: Iso;
+  refreshed_at: Iso | null;
+  refresh_lock_id: string | null;
+  refresh_lock_until: Iso | null;
+}
+
+export interface CoreAccountDeletionsTable {
+  deletion_id: string;
+  sub: string | null;
+  status: 'open' | 'erased' | 'confirmed' | 'closed' | 'failed';
+  result: 'erased' | 'no_data' | null;
+  /** JSON object text (ints). */
+  counts: string | null;
+  deleted_at: Iso | null;
+  erase_by: Iso | null;
+  source: string;
+  attempts: number;
+  next_attempt_at: Iso | null;
+  last_error: string | null;
+  received_at: Iso;
+  erased_at: Iso | null;
+  confirmed_at: Iso | null;
+  /** Migration 045: JSON array of org ids (former_member_ids keys, personal orgs found); cleared with `sub`. */
+  org_ids: string | null;
+}
+
 export interface WebhookSubscriptionsTable {
   id: string;
   workspace_id: string;
@@ -300,6 +335,8 @@ export interface Schema {
   core_memberships: CoreMembershipsTable;
   core_revocations: CoreRevocationsTable;
   core_webhook_events: CoreWebhookEventsTable;
+  core_account_deletions: CoreAccountDeletionsTable;
+  mcp_gateway_grants: McpGatewayGrantsTable;
   oidc_login_states: OidcLoginStatesTable;
   org_workspaces: OrgWorkspacesTable;
   webhook_deliveries: WebhookDeliveriesTable;

@@ -1,6 +1,7 @@
 // Instance admin (domain 13e): who the first account is, and the usage counts on /admin/stats. Same SQL as before.
 import { value } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
+import { notExcluded } from '../metrics/repo.ts';
 import { CLIENT_KINDS, clientKindPattern, type ClientKind } from '../../clientKind.ts';
 
 /** The first account ever created (the admin when ADMIN_EMAILS is unset). */
@@ -10,7 +11,7 @@ const count = async (exec: Db, text: string, params: unknown[] = []) => (await v
 
 export async function stats(exec: Db, nowIso: string) {
   return {
-    users: await count(exec, "SELECT COUNT(*) AS n FROM users WHERE id <> 'deleted-user'"),
+    users: await count(exec, `SELECT COUNT(*) AS n FROM users WHERE id <> 'deleted-user' AND ${notExcluded().sql}`, notExcluded().params),
     workspaces: await count(exec, 'SELECT COUNT(*) AS n FROM workspaces'),
     notebooks: await count(exec, 'SELECT COUNT(*) AS n FROM notebooks'),
     pages: await count(exec, 'SELECT COUNT(*) AS n FROM pages'),

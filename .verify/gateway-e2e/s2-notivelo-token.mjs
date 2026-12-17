@@ -1,0 +1,24 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { browser, ensureSignedIn, snap, BASE, SECRETS } from './lib.mjs';
+const REDIRECT = 'http://127.0.0.1:53999/cb';
+const reg = await (await fetch(BASE + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'gateway-e2e test client', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) })).json();
+console.log('registered client', reg.client_id ? 'ok' : JSON.stringify(reg));
+const verifier = crypto.randomBytes(48).toString('base64url');
+const state = crypto.randomBytes(16).toString('hex');
+const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, scope: 'notes:read notes:write', state, resource: BASE + '/mcp', code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+const { b, page, save } = await browser();
+await ensureSignedIn(page);
+let code = null;
+await page.route('http://127.0.0.1:53999/**', async (route) => { const u = new URL(route.request().url()); if (u.searchParams.get('state') === state) code = u.searchParams.get('code'); await route.fulfill({ status: 200, body: 'ok' }); });
+await page.goto(BASE + '/oauth/authorize?' + q, { waitUntil: 'networkidle' });
+await snap(page, '03-notivelo-consent');
+console.log('consent page', page.url().split('?')[0], await page.locator('button').allInnerTexts());
+const btn = page.getByRole('button', { name: /allow|approve|connect/i }).first();
+await btn.click();
+for (let i = 0; i < 50 && !code; i++) await page.waitForTimeout(200);
+if (!code) { console.log('no code'); await snap(page, '03b-after'); process.exit(1); }
+const t = await (await fetch(BASE + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: reg.client_id, code_verifier: verifier, resource: BASE + '/mcp' }) })).json();
+fs.writeFileSync(SECRETS + 'notivelo-token.json', JSON.stringify({ ...t, client_id: reg.client_id }));
+console.log('token', t.access_token ? `ok scope=${t.scope} expires_in=${t.expires_in}` : JSON.stringify(t));
+await save(); await b.close();

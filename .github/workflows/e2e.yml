@@ -8,6 +8,9 @@ name: E2E
 # It builds the app itself (playwright.config.ts' webServer runs `npm run build && npm start`).
 on:
   workflow_call:
+    secrets:
+      SUITE_PACKAGES_TOKEN:
+        required: false # docs/combined-app/suite-packages.md
     inputs:
       ref:
         description: 'Commit or ref to test (default: the calling run''s commit)'
@@ -43,6 +46,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       # Persistent self-hosted runner: shards and other jobs share the host, so the test servers get free ports

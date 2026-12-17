@@ -13,6 +13,7 @@ import { inTx } from '../platform/db/index.ts';
 import { withAccountScope, type Db } from '../data/db.ts';
 import * as repo from '../data/mcp/repo.ts';
 import * as tasksRepo from '../data/tasks/repo.ts';
+import * as authorityRepo from '../data/coreAuthority/repo.ts';
 import { nextPos, sectionChain } from '../data/tree/repo.ts';
 // AI connectors never see locked pages (server/locks.ts), not even their titles, nor the tasks on them: every
 // listing here uses the NO_LOCKED predicates, and pageAccess refuses a locked page when there is no unlocked viewer
@@ -35,6 +36,7 @@ import { matchName, viewFilterGaps, viewMatcher, viewStatus } from '../../shared
 import type { PMNode as PMNodeJson, Todo } from '../onenoteHtml.ts';
 import { appendBlocks, capText, estimateBoxHeight, fillTasks, pageBoxes, prepareContent, READ_DEFAULT_CHARS, type Format } from './content.ts';
 import { APP_NAME } from '../../shared/config.ts';
+import { PUBLIC_URL } from '../config.ts';
 
 /** Who is calling: the token's user, and the AI app it was issued to. */
 export interface McpCtx {
@@ -306,6 +308,11 @@ function docForWrite(pageId: string): { cur: Y.Doc; canvas: boolean } {
 
 // ───────── Task output ─────────
 
+/** An absolute link into the web app (path starts with /w/…), or {} when the public origin is not configured, so the field is left out. */
+const webUrl = (path: string): { url?: string } => (PUBLIC_URL ? { url: `${PUBLIC_URL}${path}` } : {});
+/** The in-app link of a task: its line on its page, else the workspace's task list with the task open. */
+const taskUrl = (t: Task) => webUrl(t.pageId ? `/w/${t.workspaceId}/p/${t.pageId}?task=${t.id}` : `/w/${t.workspaceId}/tasks/today?task=${t.id}`);
+
 interface TaskOut {
   id: string;
   title: string;
@@ -318,6 +325,7 @@ interface TaskOut {
   /** The page the task lives on, when the user can open it; `in_trash` when that page is in Trash. */
   page: { id: string; title: string } | { in_trash: true } | null;
   parent_task_id: string | null;
+  completed_at: string | null;
   /** The box of its page its line is in (read_page lists box ids); null without a line. */
   box_id: string | null;
   workspace_id: string;
@@ -341,6 +349,7 @@ async function taskOut(db: Db, t: Task, userId: string): Promise<TaskOut> {
     assignee: t.assigneeId ? { id: t.assigneeId, name: await userName(db, t.assigneeId) } : null,
     page,
     parent_task_id: t.parentId,
+    completed_at: t.completedAt,
     box_id: page && 'id' in page ? (t.boxId ?? null) : null,
     workspace_id: t.workspaceId,
   };
@@ -359,10 +368,21 @@ async function defaultWorkspace(db: Db, userId: string): Promise<string> {
   return ws;
 }
 
+/** The people in one workspace the caller belongs to: id, name, role (so an assignee_id can be chosen). No emails. */
+export const listWorkspaceMembers = (ctx: McpCtx, workspaceId: string) => withAccountScope(ctx.userId, (db) => listWorkspaceMembersIn(db, ctx, workspaceId));
+async function listWorkspaceMembersIn(db: Db, ctx: McpCtx, workspaceId: string) {
+  await requireRole(db, workspaceId, ctx.userId, 'viewer');
+  const members = (await repo.workspaceMembers(db, workspaceId)).map((m) => ({ ...m, you: m.id === ctx.userId }));
+  return { workspace_id: workspaceId, members };
+}
+
 export const listWorkspaces = (ctx: McpCtx) => withAccountScope(ctx.userId, (db) => listWorkspacesIn(db, ctx));
 async function listWorkspacesIn(db: Db, ctx: McpCtx) {
   const def = await repo.defaultWorkspaceId(db, ctx.userId);
-  const workspaces = (await repo.myWorkspaces(db, ctx.userId)).map((w) => ({ ...w, default: w.id === def }));
+  const mine = await repo.myWorkspaces(db, ctx.userId);
+  // The core org a workspace is linked to (null when none): the suite tools' `workspace` argument.
+  const maps = new Map((await authorityRepo.orgMapsOfWorkspaces(db, mine.map((w) => w.id))).map((m) => [m.workspace_id, m.org_id]));
+  const workspaces = mine.map((w) => ({ ...w, default: w.id === def, core_org_id: maps.get(w.id) ?? null }));
   const shared = await repo.pagesSharedWith(db, ctx.userId);
   const sharedPages: { id: string; title: string; workspace_name: string; can_edit: boolean }[] = [];
   for (const p of shared) {
@@ -479,6 +499,9 @@ export interface TaskFilter {
   /** Default: open (with a view: the view's own status filter). */
   status?: 'open' | 'done' | 'all';
   assignedToMe: boolean;
+  /** Only tasks completed at or after / before this moment (ISO date or date-time); newest completion first. */
+  completedAfter?: string;
+  completedBefore?: string;
   /** A saved view (list_task_views): its workspaces, base and filters apply. */
   viewId?: string;
   limit: number;
@@ -502,7 +525,19 @@ export async function listTaskViews(ctx: McpCtx) {
 /** Most tasks a view is matched against (open, plus the finished ones the view asks for). */
 const VIEW_SCAN = 2000;
 
-export const listTasks = async (ctx: McpCtx, f: TaskFilter) => {
+/** An ISO date or date-time as the UTC ISO string completed_at is stored in. */
+function isoInstant(v: string | undefined, what: string): string | undefined {
+  if (v === undefined) return undefined;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new HttpError(400, `${what} must be an ISO date or date-time (for example 2026-12-07 or 2026-12-07T09:00:00Z)`);
+  return d.toISOString();
+}
+
+export const listTasks = async (ctx: McpCtx, f0: TaskFilter) => {
+  const completedAfter = isoInstant(f0.completedAfter, 'completed_after');
+  const completedBefore = isoInstant(f0.completedBefore, 'completed_before');
+  // Asking for a completion window means finished tasks (unless a status is named).
+  const f: TaskFilter = { ...f0, completedAfter, completedBefore, status: f0.status ?? (completedAfter || completedBefore ? 'done' : undefined) };
   // The view is read through its own (account) scope first.
   const view = f.viewId ? (await listSavedViews(ctx.userId)).find((v) => v.id === f.viewId) : undefined;
   if (f.viewId && !view) throw new HttpError(404, 'View not found (list_task_views lists the views you have)');
@@ -524,7 +559,7 @@ async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTa
   const viewSt = viewStatus(view.query);
   const status = f.status ?? (viewSt === 'any' ? 'all' : viewSt);
   // Candidates in the connector's order (open first, by due date; never a task on a locked page), then the view.
-  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: VIEW_SCAN + 1, offset: 0 });
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, completedAfter: f.completedAfter, completedBefore: f.completedBefore, limit: VIEW_SCAN + 1, offset: 0 });
   const tags = new Map((await repo.tagNamesIn(db, mine)).map((t) => [t.id, matchName(t.name)]));
   const teams = new Map((await repo.teamsIn(db, mine)).map((t) => [t.id, { name: matchName(t.name), parentId: t.parent_id }]));
   const match = viewMatcher(
@@ -564,7 +599,7 @@ async function listTasksIn(db: Db, ctx: McpCtx, f: TaskFilter) {
     workspaceId = f.workspaceId;
     wsIds = [workspaceId];
   } else wsIds = await myWorkspaceIds(db, ctx.userId);
-  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, limit: f.limit + 1, offset: f.offset });
+  const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, completedAfter: f.completedAfter, completedBefore: f.completedBefore, limit: f.limit + 1, offset: f.offset });
   const tasks: TaskOut[] = [];
   for (const id of ids.slice(0, f.limit)) tasks.push(await taskOut(db, (await tasksRepo.getTask(db, id))!, ctx.userId));
   return { workspace_id: workspaceId, tasks, next_offset: ids.length > f.limit ? f.offset + f.limit : null };
@@ -580,7 +615,6 @@ async function getTaskDetailsIn(db: Db, ctx: McpCtx, taskId: string) {
     ...(await taskOut(db, t, ctx.userId)),
     description: capText(t.description, 20_000).text,
     reminder_at: t.reminderAt,
-    completed_at: t.completedAt,
     created_at: t.createdAt,
     updated_at: t.updatedAt,
     subtasks,
@@ -616,7 +650,7 @@ async function createPageIn(db: Db, ctx: McpCtx, sectionId: string, title: strin
   }
   publish({ type: 'tree', workspaceId: a.workspaceId });
   await recordVia(db, ctx, await activityRepo.pageActivityCtx(db, id), 'created', 'page', id, `created page ${q(clean)}`);
-  return { page_id: id, title: clean, box_id: boxId, workspace_id: a.workspaceId };
+  return { page_id: id, title: clean, box_id: boxId, workspace_id: a.workspaceId, ...webUrl(`/w/${a.workspaceId}/p/${id}`) };
 }
 
 export const appendBox = (ctx: McpCtx, pageId: string, content: string, format: Format, boxId?: string) =>
@@ -708,7 +742,17 @@ export interface NewTask {
 }
 
 export const createTaskTool = (ctx: McpCtx, n: NewTask) => withAccountScope(ctx.userId, (db) => createTaskToolIn(db, ctx, n));
-async function createTaskToolIn(db: Db, ctx: McpCtx, n: NewTask) {
+/** A task ready to create: where it goes and what it holds, resolved and permission-checked as far as the page and parent go. */
+interface TaskPlan {
+  title: string;
+  workspaceId: string;
+  page: Access | null;
+  pageId: string | undefined;
+  target: Target | null;
+  patch: TaskPatch & { title: string };
+}
+
+async function planTask(db: Db, ctx: McpCtx, n: NewTask): Promise<TaskPlan> {
   const title = n.title.replace(/\s+/g, ' ').trim();
   if (!title) throw new HttpError(400, 'A task needs a title');
   let workspaceId: string;
@@ -741,18 +785,79 @@ async function createTaskToolIn(db: Db, ctx: McpCtx, n: NewTask) {
     ...(n.assigneeId ? { assigneeId: n.assigneeId === 'me' ? ctx.userId : n.assigneeId } : {}),
     ...(n.parentTaskId ? { parentId: n.parentTaskId } : n.pageId ? { pageId: n.pageId } : {}),
   };
-  if (page && n.pageId) beforeEdit(n.pageId);
+  return { title, workspaceId, page, pageId: n.pageId, target, patch };
+}
+
+async function createTaskToolIn(db: Db, ctx: McpCtx, n: NewTask) {
+  const { workspaceId, page, pageId, target, patch } = await planTask(db, ctx, n);
+  if (page && pageId) beforeEdit(pageId);
   const task = await tasksRepo.createTask(db, ctx.userId, workspaceId, patch);
-  if (page && n.pageId && target) {
+  if (page && pageId && target) {
     const t = target;
-    editPageDoc(n.pageId, (doc) => {
+    editPageDoc(pageId, (doc) => {
       doc.getXmlFragment(t.field).push([taskRefEl(task.id)]);
       if (t.geom) doc.getMap(BOXES_KEY).set(t.id, newBoxMap(t.geom));
     }, QUIET);
-    await afterEdit(db, ctx, n.pageId, page, await editedTitle(db, n.pageId));
+    await afterEdit(db, ctx, pageId, page, await editedTitle(db, pageId));
   }
   await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
-  return taskOut(db, task, ctx.userId);
+  return { ...(await taskOut(db, task, ctx.userId)), ...taskUrl(task) };
+}
+
+/** Most tasks one create_tasks call may hold. */
+export const MAX_BATCH_TASKS = 100;
+
+/**
+ * Up to MAX_BATCH_TASKS tasks in one call, all or nothing. Every task is resolved and permission-checked first (the
+ * same checks as create_task); if any is refused nothing is created and the error names each refused task by its
+ * position. Then all rows are written in one database transaction; the page lines of tasks on pages are added after
+ * it, one edit (and one Version history entry) per page.
+ */
+export const createTasksTool = (ctx: McpCtx, items: NewTask[]) => withAccountScope(ctx.userId, (db) => createTasksToolIn(db, ctx, items));
+async function createTasksToolIn(db: Db, ctx: McpCtx, items: NewTask[]) {
+  if (!items.length) throw new HttpError(400, 'Give at least one task');
+  if (items.length > MAX_BATCH_TASKS) throw new HttpError(400, `At most ${MAX_BATCH_TASKS} tasks per call (got ${items.length}). Split them into several calls.`);
+  const plans: TaskPlan[] = [];
+  const refused: string[] = [];
+  for (const [i, n] of items.entries()) {
+    try {
+      const plan = await planTask(db, ctx, n);
+      await tasksRepo.checkCreate(db, ctx.userId, plan.workspaceId, plan.patch);
+      plans.push(plan);
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err;
+      refused.push(`task ${i + 1} (${q(n.title)}): ${err.message}`);
+    }
+  }
+  if (refused.length) {
+    const shown = refused.slice(0, 20).join('; ');
+    throw new HttpError(400, `Nothing was created. ${refused.length} of ${items.length} tasks were refused: ${shown}${refused.length > 20 ? `; and ${refused.length - 20} more` : ''}`);
+  }
+  const pages = [...new Set(plans.flatMap((p) => (p.page && p.pageId ? [p.pageId] : [])))];
+  for (const p of pages) beforeEdit(p);
+  const created = await inTx(db, async (tx) => {
+    const out: Task[] = [];
+    for (const p of plans) out.push(await tasksRepo.createTask(tx, ctx.userId, p.workspaceId, p.patch));
+    return out;
+  });
+  // The page lines, grouped by page.
+  for (const pageId of pages) {
+    const mine = plans.flatMap((p, i) => (p.pageId === pageId && p.target ? [{ task: created[i], t: p.target }] : []));
+    editPageDoc(pageId, (doc) => {
+      for (const { task, t } of mine) {
+        doc.getXmlFragment(t.field).push([taskRefEl(task.id)]);
+        if (t.geom) doc.getMap(BOXES_KEY).set(t.id, newBoxMap(t.geom));
+      }
+    }, QUIET);
+    const a = plans.find((p) => p.pageId === pageId)!.page!;
+    await afterEdit(db, ctx, pageId, a, await editedTitle(db, pageId));
+  }
+  const outs: (TaskOut & { url?: string })[] = [];
+  for (const task of created) {
+    await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
+    outs.push({ ...(await taskOut(db, task, ctx.userId)), ...taskUrl(task) });
+  }
+  return { created: outs.length, tasks: outs };
 }
 
 export interface TaskChange {

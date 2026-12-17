@@ -172,5 +172,5 @@ test('quick add understands #tag and +team; task details show team, tags and ass
   await expect(page.getByRole('tab', { name: 'Teams', selected: true })).toBeVisible(); // (B) the old link opens Settings → Workspaces → Teams
   await expect(page.locator('.team-row[data-team="Staff"]')).toContainText('1 member');
   await page.goto(`/w/${ws}/settings?s=tags`);
-  await expect(page.locator('[data-tag="Waiting"]')).toContainText('1 open task');
+  await expect(page.locator('[data-tag="Waiting"]')).toContainText('1 task');
 });

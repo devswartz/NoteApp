@@ -223,6 +223,24 @@ export async function insertBffSession(exec: Db, s: BffSessionsTable): Promise<v
   );
 }
 
+/**
+ * Keep at most `max` live (not revoked, not expired) sessions for `userId`: delete the ones used longest ago
+ * (last_seen_at, then created_at), so the newest `max` survive. Returns how many were deleted.
+ */
+export async function evictExcessBffSessions(exec: Db, userId: string, max: number, nowIso: string): Promise<number> {
+  const live = await all<{ id: string }>(
+    exec,
+    'SELECT id FROM bff_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC, created_at DESC, id DESC',
+    [userId, nowIso],
+  );
+  const doomed = live.slice(Math.max(1, max)).map((r) => r.id);
+  for (const id of doomed) {
+    await run(exec, 'DELETE FROM bff_sessions WHERE id = ?', [id]);
+    await run(exec, 'DELETE FROM lock_unlocks WHERE family_id = ?', [`bff:${id}`]);
+  }
+  return doomed.length;
+}
+
 export async function bffSessionByHash(exec: Db, tokenHash: string): Promise<BffSessionRow | undefined> {
   return first(exec, 'SELECT * FROM bff_sessions WHERE token_hash = ?', [tokenHash]);
 }

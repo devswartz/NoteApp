@@ -13,7 +13,7 @@ import { runAsync } from '../platform/db/dual.ts';
 import * as pages from '../data/pages/repo.ts';
 import * as versions from '../data/versions/repo.ts';
 import { backlinks } from '../data/pages/links.ts';
-import { nextPos, notebookVisibility, positionAt } from '../data/tree/repo.ts';
+import { nextPos, notebookVisibility, pagePositionsAt, positionAt } from '../data/tree/repo.ts';
 import { tasksOnPage } from '../data/workspaces/repo.ts';
 import { trashPage } from '../data/trash/repo.ts';
 import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate } from '../data/templates/repo.ts';
@@ -288,6 +288,42 @@ pageRoutes.post(
     after();
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { ok: true, sectionId, position };
+  }),
+);
+
+/**
+ * POST /pages/move { pageIds: string[], sectionId, index? } → { ok, moved, sectionId }
+ * Move several pages into one section in a single transaction (all or nothing), keeping their relative order
+ * (the order of `pageIds`), at `index` among the section's other pages (default: the end). Needs manage rights on
+ * every page and edit rights on the target section; all in one workspace. Used by multi-select drag-and-drop.
+ */
+pageRoutes.post(
+  '/pages/move',
+  h(async (req) => {
+    const { pageIds, sectionId } = req.body ?? {};
+    if (!Array.isArray(pageIds) || !pageIds.length || !pageIds.every((x) => typeof x === 'string') || typeof sectionId !== 'string')
+      throw new HttpError(400, 'pageIds (a list) and sectionId are required');
+    if (pageIds.length > 500) throw new HttpError(400, 'Too many pages at once');
+    const ids = [...new Set(pageIds as string[])];
+    const index = typeof req.body.index === 'number' ? req.body.index : Infinity;
+    const accesses: Access[] = [];
+    for (const id of ids) accesses.push(mustManage(await accessTo(id, req.user.id, { ignoreLock: true })));
+    const wsId = accesses[0].workspaceId;
+    if (accesses.some((a) => a.workspaceId !== wsId)) throw new HttpError(400, 'Cannot move between workspaces');
+    const afters = await withOrgScope(wsId, (db) =>
+      inTx(db, async (tx) => {
+        const out: (() => void)[] = [];
+        mustAccess(await sectionAccess(tx, sectionId, req.user.id), true); // may not edit it: nothing moves
+        for (const [i, id] of ids.entries()) if ((await pages.sectionOf(tx, id)) !== sectionId) out.push(await movePageTo(tx, id, accesses[i], sectionId, req.user.id));
+        // Pages already in the target stay in the batch: the move also places them in order.
+        const positions = await pagePositionsAt(tx, sectionId, index, ids.length, ids);
+        for (const [i, id] of ids.entries()) await pages.setPosition(tx, id, positions[i]);
+        return out;
+      }),
+    );
+    for (const f of afters) f();
+    publish({ type: 'tree', workspaceId: wsId });
+    return { ok: true, moved: ids.length, sectionId };
   }),
 );
 

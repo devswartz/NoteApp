@@ -13,7 +13,7 @@ import Database from 'better-sqlite3';
 
 process.env.DB_FILE = ':memory:';
 const { db, loadMigrations, migrate } = await import('../server/db.ts');
-const { buildPlan, coreRole, inviteKey, PlanError } = await import('../scripts/core-import/plan.ts');
+const { buildPlan, coreRole, filterPlan, inviteKey, PlanError } = await import('../scripts/core-import/plan.ts');
 const { buildAccounts, normalizeEmail } = await import('../scripts/core-import/accounts.ts');
 const { CoreClient, coreTarget } = await import('../scripts/core-import/core-client.ts');
 const { runPlan } = await import('../scripts/core-import/run.ts');
@@ -661,4 +661,121 @@ test('CLI export-accounts: 0600, never overwrites, prints counts only (no email,
   assert.ok(!all.includes('$2'), 'no hash printed');
   assert.ok(!/Accountname/.test(all), 'no name printed');
   assert.ok(!Object.values(A).some((id) => all.includes(id)), 'no user id printed');
+});
+
+test('--only / --exclude: filterPlan keeps the included calls untouched; unknown ids, both lists and an empty result are errors', () => {
+  const p = buildPlan(db, resolved);
+  assert.equal(filterPlan(p).plan, p, 'no filter: the very same plan');
+  assert.equal(filterPlan(p).filter, null);
+  const only = filterPlan(p, { only: [W.shared, W.b1] });
+  assert.deepEqual(only.filter!.included, [W.b1, W.shared].sort());
+  assert.equal(only.filter!.filtered_out.length, p.workspaces.length - 2);
+  assert.ok(only.plan.ops.length > 0 && only.plan.ops.every((o) => o.workspace_id === W.shared || o.workspace_id === W.b1));
+  assert.deepEqual(only.plan.ops, p.ops.filter((o) => o.workspace_id === W.shared || o.workspace_id === W.b1), 'same calls, same order');
+  assert.equal(only.plan.plan_sha256, p.plan_sha256);
+  const ex = filterPlan(p, { exclude: [W.d1] });
+  assert.equal(ex.plan.workspaces.length, p.workspaces.length - 1);
+  assert.deepEqual(ex.filter!.filtered_out, [W.d1]);
+  assert.ok(ex.plan.ops.every((o) => o.workspace_id !== W.d1));
+  // --only and --exclude together: only minus exclude (different ids).
+  assert.deepEqual(filterPlan(p, { only: [W.shared, W.b1], exclude: [W.a1] }).filter!.included, [W.b1, W.shared].sort());
+  assert.throws(() => filterPlan(p, { only: [W.b1, 'nope'] }), /--only: not a workspace of this plan: nope/);
+  assert.throws(() => filterPlan(p, { exclude: ['nope'] }), /--exclude: not a workspace/);
+  assert.throws(() => filterPlan(p, { only: [W.b1], exclude: [W.b1] }), /in both --only and --exclude/);
+  assert.throws(() => filterPlan(p, { exclude: p.workspaces.map((w) => w.id) }), /no workspace/);
+});
+
+test('--only / --exclude: an unknown account elsewhere no longer blocks the included workspaces; the receipt records the filter', async () => {
+  freshCore();
+  accounts.delete(SUB(U.dave)); // d1 (dave) is the workspace with no core account
+  try {
+    const p = buildPlan(db, resolved);
+    const full = await runPlan(p, opCore(), { dryRun: true });
+    assert.equal(full.totals.unknown_account, 1);
+    assert.equal(full.filter, undefined);
+    await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: full }), /1 unknown_account/);
+
+    for (const f of [{ exclude: [W.d1] }, { only: p.workspaces.map((w) => w.id).filter((id) => id !== W.d1) }]) {
+      const dry = await runPlan(p, opCore(), { dryRun: true, ...f });
+      assert.equal(dry.totals.unknown_account, 0);
+      assert.equal(dry.totals.errors + dry.totals.conflicts, 0);
+      assert.deepEqual(dry.filter!.filtered_out, [W.d1]);
+      assert.ok(dry.rows.every((r) => r.workspace_id !== W.d1), 'nothing was sent for the filtered-out workspace');
+      const text = summaryLines(p, [{ file: 'r.json', receipt: dry }]).join('\n');
+      assert.match(text, /FILTERED \(--only\/--exclude\): \d+ workspace\(s\) processed, 1 filtered out/);
+      assert.match(text, new RegExp(`filtered out: ${W.d1} "Handed to Dave"`));
+      assert.match(text, /CLEAN/);
+      // The real run must use the same filter as its dry run.
+      await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry }), /dry-run again with the same --only\/--exclude/);
+      await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: full, ...f }), /covered all workspaces/);
+      await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry, exclude: [W.d1, W.b1] }), /dry-run again/);
+      requests.length = 0;
+      const real = await runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry, ...f });
+      assert.equal(real.totals.conflicts + real.totals.unknown_account + real.totals.errors + real.totals.dry_run_dependent, 0);
+      assert.ok(requests.length > 0 && requests.every((r) => !r.url.includes(W.d1)));
+      assert.equal(state.orgs.has(W.d1), false, 'the filtered-out workspace was not created at the core');
+    }
+    await assert.rejects(runPlan(p, opCore(), { dryRun: true, only: ['nope'] }), /--only: not a workspace/);
+  } finally {
+    accounts.add(SUB(U.dave));
+  }
+});
+
+test('--only / --exclude: safety refusals still apply to the included set (ambiguous workspaces)', async () => {
+  freshCore();
+  const p = buildPlan(db); // c1, c2, d1, e1 are ambiguous
+  const dry = await runPlan(p, opCore(), { dryRun: true, only: [W.shared, W.c1] });
+  await assert.rejects(runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry, only: [W.shared, W.c1] }), /1 ambiguous/);
+  const dry2 = await runPlan(p, opCore(), { dryRun: true, only: [W.shared, W.b1] });
+  const real = await runPlan(p, opCore(), { dryRun: false, dryRunReceipt: dry2, only: [W.shared, W.b1] });
+  assert.equal(real.totals.errors + real.totals.conflicts + real.totals.unknown_account, 0, 'ambiguous workspaces outside the set do not block');
+});
+
+test('CLI: import --only / --exclude (comma lists and repeats), errors exit 2, other commands refuse them', async () => {
+  const lines: string[] = [];
+  const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), openDb: () => ({ db, driver: 'test', close: () => {} }), env: {} };
+  const planFile = path.join(tmp, 'cli-only', 'plan.json');
+  assert.equal(await main(['export', '--out', planFile, ...resolved.team.flatMap((t) => ['--team', t])], io), 0);
+  freshCore();
+  const tokenFile = path.join(tmp, 'op-token-only');
+  fs.writeFileSync(tokenFile, 'op-token\n');
+  const receipts = path.join(tmp, 'cli-only', 'receipts');
+  const core = ['--core-url', api, '--token-file', tokenFile];
+  const base = ['import', '--plan', planFile, '--receipts', receipts];
+  assert.equal(await main([...base, '--dry-run', '--only', `${W.shared},${W.b1}`, '--only', W.a1, ...core], io), 0);
+  const dryFile = path.join(receipts, fs.readdirSync(receipts).find((f) => f.startsWith('receipt-dry-run-'))!);
+  const rec = JSON.parse(fs.readFileSync(dryFile, 'utf8')) as Receipt;
+  assert.deepEqual(rec.filter!.included, [W.a1, W.b1, W.shared].sort());
+  assert.ok(lines.some((l) => l.includes('filtered out:')));
+  assert.equal(await main([...base, '--dry-run-receipt', dryFile, ...core], io), 2, 'the real run needs the same filter');
+  assert.equal(await main([...base, '--dry-run-receipt', dryFile, '--only', `${W.shared},${W.b1},${W.a1}`, ...core], io), 0);
+  assert.equal(await main([...base, '--dry-run', '--only', 'nope', ...core], io), 2, 'an unknown id in --only is an error');
+  assert.equal(await main(['import', '--plan', planFile, '--receipts', path.join(tmp, 'cli-only', 'receipts2'), '--dry-run', '--exclude', W.d1, ...core], io), 0);
+  assert.equal(await main(['summary', '--plan', planFile, '--only', W.a1], io), 2);
+});
+
+test('CLI args: load-mapping takes exactly one --receipt; summary takes several', async () => {
+  const out: string[] = [];
+  const io = { out: (l: string) => out.push(l), err: (l: string) => out.push(l), openDb: () => ({ db, driver: 'test', close: () => {} }), env: {} };
+  const planFile = path.join(tmp, 'cli', 'plan.json');
+  fs.mkdirSync(path.dirname(planFile), { recursive: true });
+  if (!fs.existsSync(planFile)) assert.equal(await main(['export', '--out', planFile], io), 0);
+  const missing = path.join(tmp, 'cli', 'no-such-receipt.json');
+  const bk = path.join(tmp, 'cli', 'bk');
+  // One --receipt is accepted: the failure is the unreadable file, not "--receipt is required".
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--backup-dir', bk], io), 2);
+  assert.ok(!out.join(' | ').includes('--receipt is required'), out.join(' | '));
+  // None, or two: usage errors.
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--backup-dir', bk], io), 2);
+  assert.match(out.join(' | '), /--receipt is required/);
+  out.length = 0;
+  assert.equal(await main(['load-mapping', '--plan', planFile, '--receipt', missing, '--receipt', missing, '--backup-dir', bk], io), 2);
+  assert.match(out.join(' | '), /only once/);
+  // summary: zero, or repeated --receipt, both reach the receipt reader (repeats are not a usage error).
+  assert.equal(await main(['summary', '--plan', planFile], io), 0);
+  out.length = 0;
+  assert.equal(await main(['summary', '--plan', planFile, '--receipt', missing, '--receipt', missing], io), 2);
+  assert.ok(!/only once|is required/.test(out.join(' | ')), out.join(' | '));
 });

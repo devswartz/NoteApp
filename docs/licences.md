@@ -7,7 +7,7 @@ CI enforces it; Settings → About → Third-party notices shows the result to u
 
 | | Licences |
 |---|---|
-| **Allowed**, shipped unmodified | MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, MPL-2.0, 0BSD, Unlicense, CC0-1.0, Zlib |
+| **Allowed**, shipped unmodified | MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, MPL-2.0, 0BSD, Unlicense, CC0-1.0, Zlib, OFL-1.1 (fonts, shipped unmodified) |
 | **Banned** in shipped code | GPL (any version), AGPL, LGPL-3.0, and source-available licences: BUSL (Business Source), SSPL, Elastic, Commons Clause, PolyForm, Confluent Community, CC non-commercial / no-derivatives |
 | Anything else | fails the check until it is reviewed and recorded as a **named exception** |
 
@@ -27,6 +27,7 @@ They live in `scripts/licence-policy.json` (npm, NuGet, Gradle, SwiftPM) and `de
 |---|---|---|---|
 | elkjs | EPL-2.0 | Flow auto-layout (web, server) | Approved (Devon, 2026-12-08). EPL-2.0 is treated like MPL-2.0: weak copyleft, unmodified use only, notice shown. Fallback if it must go: @dagrejs/dagre (MIT). |
 | dejavu-fonts-ttf | Bitstream Vera font licence + public domain | Flow snapshot PNGs (server) | Approved (Devon, 2026-12-08): unmodified, notice shown. |
+| Noto fonts (Noto Sans, Symbols, Math, Sans JP, Emoji) | OFL-1.1 | PDF export (web), `public/fonts/pdf/` | **Approved by Devon (2026-12-16).** Not an npm dependency (copied by `scripts/pdf-fonts.mjs`), so `npm run licences` doesn't see it; shipped unmodified (woff slices) with `LICENSE.txt` beside them. OFL allows embedding in documents. @pdf-lib/fontkit (MIT) is the only new package. |
 | unicode-ident (crate) | (MIT OR Apache-2.0) AND Unicode-3.0 | build-time only (proc-macros) | Approved (Devon, 2026-12-09): permissive data licence, shipped unmodified, notice shown. |
 | webpki-root-certs (crate) | CDLA-Permissive-2.0 | Rust core TLS roots (Android, Linux) | Approved (Devon, 2026-12-09): permissive data licence, shipped unmodified, notice shown. |
 | Microsoft.WindowsAppSDK, Microsoft.Web.WebView2, Microsoft.Graphics.Win2D (NuGet) | Microsoft licence terms | Windows app | Approved (Devon, 2026-12-09): Microsoft's own platform SDK licences, required for the Windows app, unmodified, notice shown. Win2D could move to Vortice.Direct2D1 (MIT). |

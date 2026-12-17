@@ -33,6 +33,23 @@ export async function positionAt(exec: Db, table: Table, col: string, parentId: 
   return between(sibs, index);
 }
 
+/**
+ * Positions for `count` items inserted together at `index` among a section's pages, keeping their order. `exclude` are
+ * the ids being moved (not counted as siblings).
+ */
+export async function pagePositionsAt(exec: Db, sectionId: string, index: number, count: number, exclude: string[]): Promise<number[]> {
+  const skip = new Set(exclude);
+  const sibs = (
+    await all<{ id: string; position: number }>(exec, 'SELECT id, position FROM pages WHERE section_id = ? AND deleted_at IS NULL ORDER BY position, id', [sectionId])
+  ).filter((s) => !skip.has(s.id));
+  const i = !Number.isFinite(index) || index >= sibs.length ? sibs.length : Math.max(0, Math.floor(index));
+  const lo = i > 0 ? sibs[i - 1].position : undefined;
+  const hi = i < sibs.length ? sibs[i].position : undefined;
+  return Array.from({ length: count }, (_, k) =>
+    lo === undefined && hi === undefined ? 1 + k : hi === undefined ? lo! + 1 + k : lo === undefined ? hi - count + k : lo + ((hi - lo) * (k + 1)) / (count + 1),
+  );
+}
+
 function between(sibs: { position: number }[], index: number): number {
   if (!sibs.length) return 1;
   if (!Number.isFinite(index) || index >= sibs.length) return sibs[sibs.length - 1].position + 1;

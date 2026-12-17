@@ -2,6 +2,90 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.101
+### Added
+- AI connector, one-step Suite consent (behind `MCP_GATEWAY_ONE_STEP`, off by default): Notivelo's consent page also offers Docs, Sheets, Slides and Files as pre-ticked checkboxes, with each app's access and a link to Core's Connected apps. One Allow connects Notivelo and the ticked apps in the same browser trip. `two-screen` works with today's Core (Core shows its screen once; unticking doesn't revoke earlier Core access). `single` needs core-v1.16.4: the request goes by PAR with the user's Core account as `login_hint`, Core shows no screen, and the ticked set replaces the earlier grant. Apps Core doesn't allow are turned off. Unticked apps get no grant and no token. If the Core step fails, the Notivelo connection still completes. The consent answer refuses cross-site requests, and the consent page can't be framed. Spec and Core request: docs/design/one-step-suite-consent.md.
+- Files: Open in Docs/Sheets action, hidden until enabled.
+### Changed
+- Suite modules: Files 0.6.0 (shared workspace picker, member names).
+- Suite modules: Sheets 0.1.11: XLSX chart and picture import, Open-from-Files hand-off, connector fixes.
+
+## v1.5.100
+### Added
+- PDF export embeds Noto fonts, so non-Latin text (Cyrillic, Greek, Vietnamese and more) renders; the fonts (OFL-1.1) are listed in the third-party notices.
+- Settings → Workspaces → Tags: a tag editor to rename, recolour and delete tags.
+- AI connector (Suite gateway): `MCP_GATEWAY_STATIC_TOOLS=on` (default off) lists the Suite apps' tools (`docs_*`, `sheets_*`, `slides_*`, `files_*`) to every caller, granted or not, from checked-in snapshots (`server/mcpGateway/schemas/<app>.tools.json`, Suite's tools.json shape, pinned by sha256), so OpenAI's scan can see and approve them. Names, schemas and annotations are the apps' own. A call before connecting answers "Docs isn't connected yet; call connect_suite_apps to get a link…"; with a grant calls are proxied as before. 132 tools with all four apps on. docs/design/mcp-gateway.md §Static Suite tools.
+- Notebook switcher: drag a notebook onto another workspace's group to move it there. The target group highlights, groups that can't take it (you're a viewer there, or you can't Manage the notebook) show a not-allowed cursor, the same workspace does nothing, Esc cancels. Releasing opens the same confirm step as "Move to workspace…" (access lost, tasks unassigned, tags dropped); nothing moves without it. Spec: docs/design/drag-notebook-to-workspace.md.
+### Changed
+- AI connector: honest tool annotations after OpenAI held `move_task` (it can unassign, drop the team and tags across workspaces). Now `destructiveHint: true`: `move_task`, `detach_task`, `flow_arrange` (clear mode) and `flow_restore`; `idempotentHint: false`: `move_task`, `update_task`, `update_tasks`, `flow_restore`; `connect_suite_apps` is no longer read-only (it issues a single-use link) and is open-world. Tests pin them. Design for listing Suite tools to every user: docs/design/mcp-gateway.md.
+- Suite modules: Files 0.5.0 (shared workspace picker, member names).
+- Suite modules: Docs 0.1.14.
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
+- Suite modules: Slides 0.1.7.
+
+## v1.5.99
+### Added
+- Suite apps: a workspace picker inside each app. The host now passes `workspaces` (id, coreOrgId, name, kind, current; same order as the workspace switcher) and `onSelectWorkspace(id)` to every module (MODULE_PROPS_VERSION 2, src/modules/workspaces.ts). Switching keeps the app open when the other workspace has it and a core org, otherwise opens that workspace's home with a note. Notivelo's own workspace switcher does the same while an app is open, and apps' nav entries are hidden for a workspace without a core org. Modules that ignore the new props work as before.
+- Sidebar app icons are now always in the order Notes, Tasks, Docs, Sheets, Slides, Files (apps that are switched off are skipped), whatever order the server lists them in.
+- AI connector: `list_tasks` takes `completed_after` and `completed_before` (ISO date or date-time, filtering on completed_at). With either, status defaults to done and tasks come newest completion first, so an AI can build a weekly status report without paging through every done task. Without them nothing changes.
+- AI connector: `create_page`, `create_task` and `create_tasks` return `url`, the absolute web link (`/w/<workspace>/p/<page>`, or `…/p/<page>?task=<id>` and `…/tasks/today?task=<id>` for tasks) under PUBLIC_URL. Left out when no public origin is configured.
+- Links from the Suite apps: `/open/<app>/<core org id>#<item route>` (app = files, docs, sheets or slides) opens the item in your workspace linked to that organisation. Signed out, you sign in first and come back to the same link. A workspace you aren't in shows "You don't have access to this workspace"; an app that isn't switched on shows "not available".
+- Suite apps (combined mode): new `POST /api/internal/org/members` gives the per-app BFFs the member list of a core org (sub, name, email, role) for a user who belongs to it, so embedded Docs, Sheets and Slides can show names and fill share and mention pickers. Same service token as session verify; contract in docs/combined-app/org-members.md.
+### Fixed
+- AI connector (Notivelo's own OAuth, the notes tools): when the core suspends or deletes an account (`account.suspended` / `account.deleted`, webhook or poll), every connection the user made with Notivelo's own authorization server is revoked at once: grants, access and refresh tokens. An access token already issued gets 401 on its next /mcp call and refresh answers `invalid_grant`; before, both kept working (staging: 13+ minutes after the suspension). `account.deleted` also ends web sessions and core tokens as soon as the notice arrives, not only at erasure. A reactivated account must reconnect its connectors.
+- AI connector (Suite gateway): when the core deletes an account, its stored gateway grants are now revoked at the core (best effort) and removed as soon as the notice arrives, instead of only when the erasure finishes.
+- Sign-in with the Notivelo account (core) now returns to the page that needed it, not home: deep links (`/open/…`, `/w/…`) and their #hash survive the round trip.
+
+## v1.5.98
+### Added
+- Pages: a task line (and a subtask line) now shows the task's tags after its due date and assignee: up to three, then +N with every name in its tooltip. Clicking them opens the tag picker, as in the Tasks view.
+- Switching back to a workspace reopens it where you were: its view (Notes or Tasks) and its page, falling back to the page's section, then its notebook, per user on this device. Spec in docs/design/remember-page-per-workspace.md.
+- AI connector: `list_workspaces` now includes `core_org_id` for each workspace linked to an organisation (null if none), so an assistant can pass it as `workspace` to the Suite app tools (Slides, Sheets, Docs). The connector skill and docs cover `create_tasks`, `list_workspace_members`, `completed_at` and the Suite tools.
+- AI connector: new `create_tasks` tool creates up to 100 tasks in one call, all or nothing (every task is checked first; a refused one is named by position and nothing is created). It counts one write per ten tasks against the write limit.
+- AI connector: new `list_workspace_members` tool (id, name, role of the people in a workspace you belong to, no emails), so an assistant can choose an `assignee_id`.
+- AI connector: `list_tasks` and the other task tools now include `completed_at` (it was only in `get_task`).
+- Import from Evernote: pick one or more .enex files (Notes ribbon → Import → Evernote, or Settings → General). Each file becomes a private notebook named after the file; notes become pages with their titles and dates, checkboxes become tasks, pictures and attachments become files, tags a "Tags:" line, and encrypted text a placeholder. Files are uploaded in chunks and read as a stream; DTDs and entity declarations are refused, notes that can't be imported are skipped and listed.
+### Changed
+- Suite modules: Docs 0.1.5, Sheets 0.1.3 and Files 0.1.5 (theme fixes: Docs hybrid is a light page with dark chrome, Sheets menus and dialogs are opaque and themed, Files nav items are styled).
+- Suite modules: Docs 0.1.7 and Slides 0.1.3: portaled menus, dialogs and tooltips keep the module CSS (Docs Share dialog and context menus were unstyled and transparent).
+- Suite modules: Docs 0.1.10, Sheets 0.1.5, Files 0.3.1 and Slides 0.1.5: Docs cold-loads `#/doc/<id>` (and `?comment=`), Sheets cold-loads `#/doc/<workbookId>`.
+- Suite modules: Sheets 0.1.9 (@mentions use the workspace members route).
+- Pages: Enter on a task line starts the next task with the same assignee, tags, team, priority and due date/time (title, done state, notes and reminders are not copied).
+- Web sessions are capped per user: a new sign-in beyond 20 live sessions (BFF_SESSIONS_MAX_PER_USER) deletes the least recently used ones, so the newest 20 survive. Expired and long-revoked sessions were already swept every 6 hours.
+
+## v1.5.97
+### Fixed
+- Web: people who signed in before the move to the central sign-in (OIDC) kept a local session without the cookie session, so the Files, Docs, Sheets and Slides modules stayed stuck. The web app now moves to the cookie session (or runs a silent sign-in) at start or when a module answers 401; native apps are unchanged (#351).
+
+## v1.5.96
+### Added
+- Tasks: grouped task lists can be folded and opened from the group heading on the web, as on the Mac app; the state is kept per view and grouping (#336).
+- Select several pages (Ctrl/Cmd/Shift-click) and move them together in one all-or-nothing move (#337).
+- A notebook can be moved to another workspace, with its sections, pages, files, comments and tasks (#339).
+
+### Fixed
+- Core account.deleted now erases the account's data and then confirms; this includes the personal organisation's workspace when the core closed it before the deletion arrived (#346, #349).
+- Files, Docs, Sheets and Slides modules: switching workspace before the CSRF token loaded no longer fails with "workspace not available" (#347).
+- core-import: load-mapping --receipt works again (#348).
+
+## v1.5.95
+### Changed
+- Combined app: Files, Docs, Sheets and Slides can show in the sidebar as modules, only where the server enables them (SUITE_MODULES; off in production, so nothing changes there). The service worker no longer precaches their files (#341).
+
+## v1.5.94
+### Fixed
+- Native apps: notebooks vanished from every workspace (tasks stayed) after the server's switch to core membership authority on 2026-12-15. The switch rewrote each membership, and the change feed told the apps their members had left and joined again; the apps then dropped the workspace's notebooks. The feed no longer sends a "left" for a workspace you are still in, the rebuild only changes what differs, and every app fetches everything once after this update (migration 043), which brings the notebooks back (#342).
+
+### Changed
+- Combined app: session verify now says, for each workspace, whether it is personal or team and whether it is active or closing (#343).
+
+## v1.5.93
+
+### Changed
+- Downloads and app updates now come from our own host, downloads.notiveloapp.com; the desktop app checks it for updates (#334).
+- Security: the server checks the Origin of cookie-authenticated write requests (CSRF); native apps and token-based API calls are unaffected (#335).
+- Web: groundwork for the combined app (#335).
+
 ## v1.5.92
 ### Changed
 - Pictures: web images A+B. Pictures float as their own boxes and a click beside one starts a new text box.

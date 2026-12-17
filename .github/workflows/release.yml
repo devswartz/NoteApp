@@ -56,7 +56,7 @@ jobs:
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.v.outputs.sha }}
@@ -145,6 +145,8 @@ jobs:
     name: e2e
     needs: plan
     uses: ./.github/workflows/e2e.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
@@ -157,6 +159,8 @@ jobs:
     name: bdd
     needs: plan
     uses: ./.github/workflows/bdd.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
     with:
       platforms: web${{ needs.plan.outputs.windows == 'true' && ',windows' || '' }}${{ needs.plan.outputs.apple == 'true' && ',apple' || '' }}${{ needs.plan.outputs.android == 'true' && ',android' || '' }}
       ui_suites: false
@@ -168,7 +172,7 @@ jobs:
   promote:
     name: promote image
     needs: [plan, e2e, bdd]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
@@ -176,12 +180,6 @@ jobs:
       actions: read
     steps:
       # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
-      # Self-hosted runner: registry logins (setup-crane's own too) go to a per-job config wiped with RUNNER_TEMP, never ~/.docker.
-      - name: Per-job registry config
-        run: |
-          mkdir -p "$RUNNER_TEMP/docker-config"
-          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
-
       - uses: imjasonh/setup-crane@v0.4
 
       - name: Log in to GHCR
@@ -228,7 +226,7 @@ jobs:
   tag:
     name: tag and release
     needs: [plan, promote]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
@@ -253,7 +251,7 @@ jobs:
           git push origin "refs/tags/$TAG"
 
       # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
-      # "Latest", which the desktop updater (releases/latest/download/latest.json), README and the site's download mirror
+      # "Latest" after copying its downloads to https://downloads.notiveloapp.com (docs/DOWNLOADS.md), which the updaters and site
       # follow. Releases without installers (server, Apple): published at once but never "Latest", so downloads don't change.
       - name: GitHub release
         env:
@@ -279,7 +277,7 @@ jobs:
     name: start builds
     needs: [plan, tag]
     if: needs.plan.outputs.any_apps == 'true'
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: write
@@ -337,7 +335,7 @@ jobs:
   verify:
     name: verify prod
     needs: [plan, promote]
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Wait for prod to run ${{ needs.plan.outputs.short }}
@@ -361,7 +359,7 @@ jobs:
     name: hand over to Release results
     needs: [plan, promote, tag, apps]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write

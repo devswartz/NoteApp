@@ -240,6 +240,51 @@ test('pages: move to an index within a section and into another section', async 
   assert.equal(tasks.find((x) => x.id === t.id)!.pageId, a);
 });
 
+test('pages: batch move keeps relative order, lands at an index, and works across notebooks and nested sections', async () => {
+  const u = await setup('Batcher');
+  const [a, b, c, d] = [await newPage(u, u.s1, 'A'), await newPage(u, u.s1, 'B'), await newPage(u, u.s1, 'C'), await newPage(u, u.s1, 'D')];
+  const x = await newPage(u, u.s2, 'X');
+  const y = await newPage(u, u.s2, 'Y');
+  // To the end of another section: the order given is kept (not the order they were in).
+  const r = await app.call('POST', '/pages/move', u.token, { pageIds: [c, a, d], sectionId: u.s2 });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.moved, 3);
+  assert.deepEqual((await pagesIn(u, u.s2)).map((p) => p.title), ['X', 'Y', 'C', 'A', 'D']);
+  assert.deepEqual((await pagesIn(u, u.s1)).map((p) => p.title), ['B']);
+  // At an index, within the same section (the moved ones are not counted as siblings).
+  await app.call('POST', '/pages/move', u.token, { pageIds: [d, x], sectionId: u.s2, index: 1 });
+  assert.deepEqual((await pagesIn(u, u.s2)).map((p) => p.title), ['Y', 'D', 'X', 'C', 'A']);
+  await app.call('POST', '/pages/move', u.token, { pageIds: [a, c], sectionId: u.s2, index: 0 });
+  assert.deepEqual((await pagesIn(u, u.s2)).map((p) => p.title), ['A', 'C', 'Y', 'D', 'X']);
+  // Into a nested section of another notebook, with a task that follows its page.
+  const nb2 = (await app.call('POST', `/workspaces/${u.wsId}/notebooks`, u.token, { name: 'Other' })).data;
+  const sub = (await app.call('POST', `/notebooks/${nb2.id}/sections`, u.token, { name: 'Sub', parentId: nb2.sectionId })).data.id as string;
+  const t = (await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title: 'On Y', pageId: y })).data;
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [y, b, a], sectionId: sub })).status, 200);
+  assert.deepEqual((await pagesIn(u, sub)).map((p) => p.title), ['Y', 'B', 'A']);
+  const tasks = (await app.call('GET', `/workspaces/${u.wsId}/tasks`, u.token)).data as { id: string; pageId: string }[];
+  assert.equal(tasks.find((q) => q.id === t.id)!.pageId, y);
+});
+
+test('pages: a batch move is all or nothing, and checks every page and the target', async () => {
+  const u = await setup('Atomic');
+  const other = await setup('Stranger');
+  const a = await newPage(u, u.s1, 'A');
+  const b = await newPage(u, u.s1, 'B');
+  const theirs = await newPage(other, other.s1, 'Theirs');
+  // One page the caller can't see: nothing moves.
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [a, theirs, b], sectionId: u.s2 })).status, 404);
+  // A section the caller can't see: nothing moves.
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [a, b], sectionId: other.s1 })).status, 404);
+  assert.deepEqual((await pagesIn(u, u.s1)).map((p) => p.title), ['A', 'B']);
+  assert.deepEqual(await pagesIn(u, u.s2), []);
+  // Bad input.
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [], sectionId: u.s2 })).status, 400);
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [a] })).status, 400);
+  // Duplicates count once.
+  assert.equal((await app.call('POST', '/pages/move', u.token, { pageIds: [a, a, b], sectionId: u.s2 })).data.moved, 2);
+});
+
 test("pages: can't move into another workspace or a section you can't see", async () => {
   const u = await setup('Fence');
   const other = await setup('Neighbour');

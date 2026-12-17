@@ -43,8 +43,9 @@ jobs:
       - name: Check the output
         run: python3 site/check.py site/dist
 
+      # Base images from the ECR Public mirror: Docker Hub's anonymous pull limit (429) was failing CI. Same images and tags.
       - name: Build the image (runs nginx -t)
-        run: docker build -f site/Dockerfile -t "$TEST_IMAGE" site
+        run: docker build -f site/Dockerfile --build-arg REGISTRY=public.ecr.aws/docker/library/ -t "$TEST_IMAGE" site
 
       - name: Smoke-test the container
         run: |
@@ -56,6 +57,9 @@ jobs:
           code() { curl -s -o /dev/null -w '%{http_code}' -H "$2" "http://127.0.0.1:$P$1"; }
           test "$(code / 'X-Forwarded-Proto: https')" = 200
           test "$(code /features 'X-Forwarded-Proto: https')" = 200
+          test "$(code /ai 'X-Forwarded-Proto: https')" = 200
+          # the old AI guide URL redirects to /ai (relative Location)
+          test "$(curl -sI -H 'X-Forwarded-Proto: https' http://127.0.0.1:8088/guide/connected-apps | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')" = "/ai"
           test "$(code /no-such-page 'X-Forwarded-Proto: https')" = 404
           test "$(code /404 'X-Forwarded-Proto: https')" = 404
           test "$(code / 'X-Forwarded-Proto: http')" = 301

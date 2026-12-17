@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { APP_DESCRIPTION, APP_NAME } from './shared/config.ts';
+import { precacheFiles, type BuildFile } from './src/sw/precache.ts';
 
 // The web bundle reads the product name as VITE_APP_NAME; set it from the one config value (APP_NAME).
 process.env.VITE_APP_NAME = APP_NAME;
@@ -49,20 +50,22 @@ function appIdentity(): Plugin {
   };
 }
 
-/** Emits dist/sw.js from src/sw/sw.template.js with the build's file list and a content-derived version. */
+/** Emits dist/sw.js from src/sw/sw.template.js with the build's file list and a content-derived version.
+ *  The suite modules (@suite-app/*) are left out of the precache: src/sw/precache.ts. */
 function serviceWorker(): Plugin {
   return {
     name: 'service-worker',
     apply: 'build',
     generateBundle(_opts, bundle) {
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
+      const all = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
+      const files = precacheFiles(bundle as unknown as Record<string, BuildFile>);
       // public/ files aren't in the bundle: list the ones the shell needs offline.
       // (Only existing ones: one missing file would make the whole install fail.)
       const publicFiles = ['/icon.svg', '/theme-init.js', '/icons/favicon.ico', '/icons/favicon-32.png', '/icons/icon-192.png', '/icons/apple-touch-icon.png'].filter((f) =>
         existsSync(`public${f}`),
       );
       const precache = ['/index.html', ...publicFiles, ...files.filter((f) => f !== 'index.html').map((f) => `/${f}`)];
-      const version = createHash('sha256').update(files.sort().join('|')).update(JSON.stringify(precache)).digest('hex').slice(0, 12);
+      const version = createHash('sha256').update(all.sort().join('|')).update(JSON.stringify(precache)).digest('hex').slice(0, 12);
       const source = readFileSync('src/sw/sw.template.js', 'utf8')
         .replace('__VERSION__', version)
         .replace('__PRECACHE__', JSON.stringify([...new Set(precache)]));
@@ -75,6 +78,9 @@ export default defineConfig({
   // The client's own version, sent with error reports (src/lib/errorReporting.ts); the server reports its GIT_SHA.
   define: { __APP_VERSION__: JSON.stringify(process.env.GIT_SHA || pkgVersion) },
   plugins: [react(), appIdentity(), serviceWorker()],
+  // Combined-app plan N4: the suite modules (src/modules/, @suite/* packages) bring their own React peer ranges; one
+  // copy of React, ReactDOM, the icon set and Yjs (a peer of the modules: two copies break its type checks) in the bundle.
+  resolve: { dedupe: ['react', 'react-dom', 'lucide-react', 'yjs'] },
   server: {
     port: 5173,
     host: true,

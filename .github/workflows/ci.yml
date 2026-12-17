@@ -73,6 +73,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - run: npm run typecheck
@@ -101,7 +106,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:17
+        image: public.ecr.aws/docker/library/postgres:17
         env:
           POSTGRES_PASSWORD: pg
           POSTGRES_DB: nvtest
@@ -122,6 +127,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        shell: bash
+        run: if [ -f scripts/fetch-suite-packages.mjs ]; then node scripts/fetch-suite-packages.mjs; fi
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
       - name: Test suite on Postgres
@@ -162,7 +172,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Into the build context, so the image build needs no token (the Dockerfile only checks them against the lockfile).
+      - name: Suite packages (docs/combined-app/suite-packages.md)
+        run: node scripts/fetch-suite-packages.mjs
+        env:
+          SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
+
+      # Mirrors, not Docker Hub: its anonymous pull limit (429) was failing CI. Same images and tags.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1
 
       - uses: docker/build-push-action@v6
         with:
@@ -171,7 +190,9 @@ jobs:
           push: false
           load: true
           tags: noteapp:ci-${{ github.run_id }}-${{ github.run_attempt }}
-          build-args: GIT_SHA=${{ github.sha }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            NODE_REGISTRY=public.ecr.aws/docker/library/
           cache-from: |
             type=gha,scope=noteapp
             type=gha,scope=noteapp-ci
@@ -207,6 +228,8 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     uses: ./.github/workflows/e2e.yml
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
 
   # The single "e2e" status that branch protection requires. On pull requests it passes at once (e2e runs on demand and
   # on releases only), so the ruleset needs no change; on dispatch and tag runs it reports the suite's result.
@@ -248,6 +271,9 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/publish.yml
+    # publish.yml fetches the private suite packages (docs/combined-app/suite-packages.md).
+    secrets:
+      SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
 
   # After an image is published, the homelab's update timer (deploy/systemd, every minute) should pull it
   # within a minute or two. Fail loudly if the server doesn't report the new build, so a

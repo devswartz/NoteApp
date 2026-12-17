@@ -217,6 +217,8 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/auth/reset', path: () => '/auth/reset', body: () => ({ token: 'not-a-token', password: 'password1234' }), expect: { anon: 400, stranger: 400, viewer: 400, member: 400, private: 400 } },
   { method: 'GET', route: '/invites/:token', path: (f) => `/invites/${f.invite}`, expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } },
   { method: 'POST', route: '/client-errors', path: () => '/client-errors', body: () => ({ kind: 'error', message: 'audit probe' }), expect: { anon: 204, stranger: 204, viewer: 204, member: 204, private: 204 } }, // public by design: logs only, rate limited, 16 KB cap
+  { method: 'POST', route: '/internal/session/verify', path: () => '/internal/session/verify', body: () => ({ session: 'x' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // core service token only (tests/session-verify-csrf.test.ts); off here (no SESSION_VERIFY_CLIENT_IDS): 404
+  { method: 'POST', route: '/internal/org/members', path: () => '/internal/org/members', body: () => ({ org_id: 'x', sub: 'x' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // core service token only (tests/session-verify-csrf.test.ts); off here: 404
   { method: 'GET', route: '/admin/metrics', path: () => '/admin/metrics', expect: { anon: 403, stranger: 403, viewer: 403, member: 403, private: 403 } }, // core service token only (tests/admin-metrics.test.ts); off here (no METRICS_API): 403 metrics_disabled, a user token never counts
   { method: 'POST', route: '/auth/verify-email', path: () => '/auth/verify-email', body: () => ({ token: 'not-a-token' }), expect: { anon: 400, stranger: 400, viewer: 400, member: 400, private: 400 } },
 
@@ -363,6 +365,8 @@ const ROWS: Row[] = [
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──
   { method: 'PATCH', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
   { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
+  // Moving to another workspace needs Manage on the notebook (and member or above in the target: tests/move-notebook-workspace.test.ts).
+  { method: 'POST', route: '/notebooks/:id/move-workspace', path: (f) => `/notebooks/${f.nb}/move-workspace`, body: (f) => ({ workspaceId: f.ws, dryRun: true }), expect: inPrivate(MANAGE) },
   { method: 'POST', route: '/notebooks/:id/move', path: (f) => `/notebooks/${f.nb}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/notebooks/:id/sections', path: (f) => `/notebooks/${f.nb}/sections`, body: () => ({ name: 'S2' }), expect: inPrivate(WRITE) },
   { method: 'GET', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, expect: inPrivate(READ) },
@@ -380,6 +384,7 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/pages/:id/backlinks', path: (f) => `/pages/${f.page}/backlinks`, expect: shared(inPrivate(READ), 200) },
   { method: 'PATCH', route: '/pages/:id', path: (f) => `/pages/${f.page}`, body: () => ({ title: 'Renamed' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/pages/:id/convert', path: (f) => `/pages/${f.page}/convert`, body: () => ({ kind: 'canvas' }), expect: shared(inPrivate(WRITE), 403, 200) },
+  { method: 'POST', route: '/pages/move', path: () => '/pages/move', body: (f) => ({ pageIds: [f.page], sectionId: f.sec }), expect: shared(inPrivate(WRITE), 403) },
   { method: 'POST', route: '/pages/:id/move', path: (f) => `/pages/${f.page}/move`, body: () => ({ index: 0 }), expect: shared(inPrivate(WRITE), 403) },
   { method: 'POST', route: '/pages/:id/copy', path: (f) => `/pages/${f.page}/copy`, body: () => ({}), expect: shared(inPrivate(WRITE), 403) },
   { method: 'DELETE', route: '/pages/:id', path: (f) => `/pages/${f.page}`, expect: shared(inPrivate(WRITE), 403) },
@@ -493,6 +498,17 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/import/onenote/connections/:id/import', path: () => `/import/onenote/connections/${crypto.randomUUID()}/import`, body: () => ({ notebookIds: ['x'] }), expect: { viewer: 404, member: 404 } },
   { method: 'POST', route: '/import/onenote/jobs/:id/cancel', path: () => `/import/onenote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
   { method: 'GET', route: '/import/onenote/jobs/:id', path: () => `/import/onenote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  // Import from Evernote (.enex). Starting writes notebooks into the workspace: members only, checked before anything
+  // else (here a member gets 413, the files being too large, so no job is left running). Jobs belong to whoever started them.
+  { method: 'POST', route: '/import/evernote', path: () => '/import/evernote', body: (f) => ({ workspaceId: f.ws, files: [{ name: 'a.enex', size: 2 ** 40 }] }), expect: { viewer: 403, member: 413 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/files/:n', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/files/0?offset=0`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/import/evernote/jobs/:id', path: () => `/import/evernote/jobs/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/import/evernote/jobs/:id/cancel', path: () => `/import/evernote/jobs/${crypto.randomUUID()}/cancel`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/mcp-gateway/authorize', plain: true, path: () => '/mcp-gateway/authorize?ticket=not-a-ticket', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'GET', route: '/mcp-gateway/callback', plain: true, path: () => '/mcp-gateway/callback?code=c&state=not-a-state', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'GET', route: '/mcp-gateway', path: () => '/mcp-gateway', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'POST', route: '/mcp-gateway/start', path: () => '/mcp-gateway/start', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
+  { method: 'DELETE', route: '/mcp-gateway', path: () => '/mcp-gateway', expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // MCP gateway D′: off here (no MCP_GATEWAY), 404 for everyone (tests/mcp-gateway.test.ts covers it on)
   // Feedback to the admins: any verified, signed-in user (not tied to a workspace).
   { method: 'POST', route: '/feedback', path: () => '/feedback', body: () => ({ message: 'Audit feedback', page: '/w/x/tasks/today', client: { version: 'test', platform: 'web' } }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // AI connector consent and Connected apps (server/oauth/routes.ts): personal, not tied to a workspace. Requests are
@@ -701,13 +717,15 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   // (tests/oauth.test.ts). /mcp takes only OAuth access tokens, refuses unverified users and checks every tool
   // through server/access.ts (tests/mcp.test.ts). /s/<token> serves only a page whose share link is live and whose
   // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts). serveLocalStorage takes only the disk store's own signed URLs (an HMAC per key, method, expiry and checksum), and only PUTs into the staging area (tests/object-store.test.ts, tests/file-storage.test.ts).
+  // refuseSuiteInternal only ever refuses: /x/<app>/internal/* (the suite apps' LAN-only endpoints) gets a 404 and goes
+  // nowhere else; every other request passes through untouched (server/internalPaths.ts, tests/suite-internal.test.ts).
   const { createServer } = await import('../server/app.ts');
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
     // The third 'router' is /auth (GET /auth/callback only: the Universal Core's redirect after a web sign-in; 404 unless
     // AUTH_MODE enables OIDC; it creates a session only for a valid, browser-bound, single-use login state: tests/core-auth.test.ts).
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'serveLocalStorage', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    assert.deepEqual(names, ['refuseSuiteInternal', 'securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'serveLocalStorage', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }

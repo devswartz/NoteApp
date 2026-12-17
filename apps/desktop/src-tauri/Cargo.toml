@@ -44,8 +44,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 keyring = { version = "3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Linux isn't a release target; the kernel keyring keeps `cargo check` and dev runs working.
-keyring = { version = "3", features = ["linux-native"] }
+# Linux: the Secret Service (GNOME Keyring, KWallet) over D-Bus, libdbus linked statically and the
+# session encryption in pure Rust, so the AppImage needs no libdbus. With no Secret Service running
+# the calls fail and secure.rs keeps the token in memory (sign-in works, nothing persists).
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
 [profile.release]
 codegen-units = 1

@@ -402,6 +402,27 @@ test('a workspace left or deleted is one remove; joining brings its content with
   );
 });
 
+test('a membership deleted and inserted again (the core-authority cutover rebuild) is no remove, and its content comes again', async () => {
+  const ws = (await ok<{ id: string }>('POST', '/workspaces', owner, { name: 'Rebuilt' })).id;
+  await ok('POST', `/workspaces/${ws}/members`, owner, { email: bob.user.email, role: 'member' });
+  const shared = await notebook(ws, owner, 'shared');
+  const c = new Client(bob, 1000);
+  await c.bootstrap();
+  const from = await head(bob);
+  // What server/identity/cutover.ts rebuild --apply did before it diffed: every row of the workspace out, then in again.
+  const rows = db.prepare('SELECT * FROM workspace_members WHERE workspace_id = ?').all(ws) as Record<string, unknown>[];
+  db.prepare('DELETE FROM workspace_members WHERE workspace_id = ?').run(ws);
+  for (const r of rows) {
+    const cols = Object.keys(r);
+    db.prepare(`INSERT INTO workspace_members (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map((k) => r[k]));
+  }
+  const seen = await everything(bob, from);
+  assert.ok(!seen.some((e) => e.kind === 'workspace' && e.op === 'remove'), 'still a member: no workspace remove');
+  assert.ok(seen.some((e) => e.kind === 'workspace' && e.id === ws && e.op === 'upsert'));
+  assert.ok(seen.some((e) => e.kind === 'notebook' && e.id === shared.nb && e.op === 'upsert'));
+  await assertSame(c, 'membership rebuilt');
+});
+
 test('locked pages: the locker sees the page marked locked and its tasks redacted; nobody else hears of it', async () => {
   const u = await app.signUp('FdLocker');
   await ok('POST', '/locked-notes/password', u, { password: 'locker-pass' });

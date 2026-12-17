@@ -32,13 +32,13 @@ export function computedConfig(env = process.env) {
   // CI sets APP_VERSION from the tag (v1.2.3 → 1.2.3); otherwise package.json's version is used.
   if (env.APP_VERSION) config.version = env.APP_VERSION.replace(/^v/, '');
   if (env.TAURI_SIGNING_PRIVATE_KEY && env.TAURI_UPDATER_PUBKEY) {
-    const repo = env.GITHUB_REPOSITORY || 'devswartz/NoteApp';
     config.bundle = { createUpdaterArtifacts: true };
     config.plugins = {
       updater: {
         pubkey: env.TAURI_UPDATER_PUBKEY,
-        // "latest" skips drafts: an update reaches users when the draft release is published.
-        endpoints: [env.TAURI_UPDATER_ENDPOINT || `https://github.com/${repo}/releases/latest/download/latest.json`],
+        // Our own download host (docs/DOWNLOADS.md), not GitHub Releases (the repo goes private). latest/latest.json
+        // changes only when release-finish.sh publishes a release as Latest, so drafts never reach users.
+        endpoints: [env.TAURI_UPDATER_ENDPOINT || 'https://downloads.notiveloapp.com/latest/latest.json'],
       },
     };
   }

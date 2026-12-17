@@ -4,8 +4,8 @@
 //   node --import tsx scripts/core-import/cli.ts export       --out <plan.json> [--personal <ws>]… [--team <ws>]… [--app-roles legacy|none] [--force]
 //   node --import tsx scripts/core-import/cli.ts export-accounts --out <users.json>   (the core's account import file, 0600, never overwritten)
 //   node --import tsx scripts/core-import/cli.ts summary      --plan <plan.json> [--receipt <receipt.json>]…
-//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run [--on-conflict keep_higher]                       <core options>
-//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher] [--allow-ambiguous] <core options>
+//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run [--on-conflict keep_higher] [--only <ws>[,<ws>…]] [--exclude <ws>[,<ws>…]] <core options>
+//   node --import tsx scripts/core-import/cli.ts import       --plan <plan.json> --receipts <dir> --dry-run-receipt <file> [--on-conflict keep_higher] [--allow-ambiguous] [same --only/--exclude as the dry run] <core options>
 //   node --import tsx scripts/core-import/cli.ts load-mapping --plan <plan.json> --receipt <real receipt> --backup-dir <dir>
 //   node --import tsx scripts/core-import/cli.ts diff         [--out <report.json>] <core options>
 //   node --import tsx scripts/core-import/cli.ts restore-mapping --backup <org_workspaces-backup-….json>   (rollback)
@@ -27,7 +27,7 @@ import { type Db, openDb } from './db.ts';
 import { diffAll, diffLines } from './diff.ts';
 import { readJson, stamp, writePrivateJson } from './files.ts';
 import { loadMapping, restoreMapping } from './load-mapping.ts';
-import { buildPlan, checkPlan, type Plan } from './plan.ts';
+import { buildPlan, checkPlan, type Plan, splitIds } from './plan.ts';
 import { type Receipt, runPlan } from './run.ts';
 import { summaryLines } from './summary.ts';
 
@@ -41,7 +41,7 @@ export interface Io {
 
 class UsageError extends Error {}
 
-const MULTI = new Set(['personal', 'team', 'receipt']);
+const MULTI = new Set(['personal', 'team', 'receipt', 'only', 'exclude']);
 const FLAGS = new Set(['dry-run', 'force', 'allow-ambiguous']);
 
 function parseArgs(argv: string[]): { cmd: string; one: Map<string, string>; many: Map<string, string[]>; flags: Set<string> } {
@@ -69,6 +69,14 @@ function need(one: Map<string, string>, name: string): string {
   const v = one.get(name);
   if (!v) throw new UsageError(`--${name} is required`);
   return v;
+}
+
+// `receipt` is in MULTI because `summary` takes it repeatedly; load-mapping wants exactly one.
+function singleReceipt(many: Map<string, string[]>): string {
+  const r = many.get('receipt') ?? [];
+  if (r.length === 0) throw new UsageError('--receipt is required');
+  if (r.length > 1) throw new UsageError('--receipt may be given only once for load-mapping');
+  return r[0];
 }
 
 function coreClient(one: Map<string, string>, env: NodeJS.ProcessEnv, defaults: { clientId: string; scope: string; keyFromEnv: boolean }): CoreClient {
@@ -102,6 +110,10 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
     return 2;
   }
   const { cmd, one, many, flags } = args;
+  if (cmd !== 'import' && (many.has('only') || many.has('exclude'))) {
+    io.err('core-import: --only and --exclude belong to the import command');
+    return 2;
+  }
   try {
     switch (cmd) {
       case 'export': {
@@ -146,6 +158,10 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
         return 0;
       }
       case 'import': {
+        const only = splitIds(many.get('only'));
+        const exclude = splitIds(many.get('exclude'));
+        if (many.has('only') && !only.length) throw new UsageError('--only needs at least one workspace id');
+        if (many.has('exclude') && !exclude.length) throw new UsageError('--exclude needs at least one workspace id');
         const plan = loadPlan(need(one, 'plan'));
         const dir = need(one, 'receipts');
         const dryRun = flags.has('dry-run');
@@ -160,6 +176,8 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
           onConflict,
           allowAmbiguous: flags.has('allow-ambiguous'),
           dryRunReceipt: drFile ? readJson<Receipt>(drFile) : undefined,
+          only,
+          exclude,
           log: io.err,
         });
         const file = path.join(dir, `receipt-${dryRun ? 'dry-run' : 'real'}-${stamp()}.json`);
@@ -171,7 +189,7 @@ export async function main(argv: string[], io: Io = { out: (l) => console.log(l)
       }
       case 'load-mapping': {
         const plan = loadPlan(need(one, 'plan'));
-        const receipt = readJson<Receipt>(need(one, 'receipt'));
+        const receipt = readJson<Receipt>(singleReceipt(many));
         const h = open(false);
         try {
           const r = loadMapping(h.db, plan, receipt, { backupDir: need(one, 'backup-dir') });

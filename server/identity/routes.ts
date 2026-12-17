@@ -23,6 +23,8 @@ import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, replaceS
 import { coreWritesActive } from './authority.ts';
 import { coreWrite } from './coreWrites.ts';
 import { applyInviteGrantsFor, writeThroughJoins } from './writeThrough.ts';
+import { csrfRefusal } from './authenticate.ts';
+import { csrfSetCookie, newCsrfToken } from './csrf.ts';
 
 /** The user-bound /v1 scope (contract §1: membership management on a user's behalf). */
 export const CORE_MANAGE_SCOPE = 'core:orgs.manage';
@@ -32,6 +34,7 @@ import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
 import { workspaceAuthority } from './authority.ts';
 import { INBOX_TYPES, enqueue, webhookSecrets } from './webhookInbox.ts';
+import { deletionNotice, recordDeletion } from './accountErasure.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -66,10 +69,12 @@ async function beginLogin(req: Request, res: Response) {
   const browser = crypto.randomBytes(24).toString('base64url');
   const ts = new Date();
   // Core-first writes (docs/design/core-org-authority.md): the sign-in also asks for the user-bound /v1 token's
-  // resource and scope (ADR-080 option A). `silent=1`: the re-authorisation of a session from before that (prompt=none);
+  // resource and scope (ADR-080 option A). `silent=1`: a re-authorisation without asking the user (prompt=none);
   // remembered in the login state as a "silent:" prefix of the return path.
   const writes = coreWritesActive() && !!s.coreApiEnabled && !!s.coreApi;
-  const silent = writes && req.query.silent === '1';
+  // Also used without core writes: moving a pre-cutover local web sign-in onto a web session (src/api.ts
+  // migrateToWebSession), so the suite modules' session-verify finds it. Falls back to the normal sign-in either way.
+  const silent = req.query.silent === '1';
   // `reauth=1`: a fresh authentication for account deletion (server/identity/accountDelete.ts): max_age=0 and
   // prompt=login make the core ask again and put a new auth_time in the ID token. Remembered as a "reauth:" prefix.
   const reauth = !silent && req.query.reauth === '1';
@@ -178,7 +183,13 @@ async function completeLogin(req: Request, res: Response) {
     if (reauth && (typeof c.auth_time !== 'number' || Math.floor(Date.now() / 1000) - c.auth_time > 120))
       log.warn('step-up sign-in without a fresh auth_time', { userId, hasAuthTime: typeof c.auth_time === 'number' });
     await afterCoreSignIn(cookie, userId, c.sub);
-    res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
+    // The CSRF token for this session (server/identity/csrf.ts), readable by our scripts, sent back on every write.
+    const created = await sessionByCookie(cookie);
+    res.setHeader('Set-Cookie', [
+      clear,
+      `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`,
+      ...(created ? [csrfSetCookie(newCsrfToken(created.id))] : []),
+    ]);
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, returnTo);
   } catch (err) {
@@ -244,6 +255,9 @@ oidcRoutes.post(
     const sess = await sessionFromCookieHeader(req.headers.cookie);
     let endSessionUrl: string | null = null;
     if (sess) {
+      // Same CSRF rules as any other write (N7): another site, or a sibling subdomain, cannot sign the user out.
+      const refused = csrfRefusal(req, sess.id);
+      if (refused) throw refused;
       const idToken = await signOutSession(sess);
       try {
         const d = await getDiscovery();
@@ -258,7 +272,7 @@ oidcRoutes.post(
         /* the core is unreachable: the local session is over anyway */
       }
     }
-    res.setHeader('Set-Cookie', `${sessionCookieName()}=; ${cookieAttrs(0)}`);
+    res.setHeader('Set-Cookie', [`${sessionCookieName()}=; ${cookieAttrs(0)}`, csrfSetCookie('')]);
     return { ok: true, endSessionUrl };
   }),
 );
@@ -311,6 +325,8 @@ oidcRoutes.post(
 //   membership.added | membership.role_changed | membership.removed   subject = sub → re-fetch /v1/memberships, reconcile
 //   account.suspended                                                 subject = sub → revoke every sign-in, close sockets
 //   entitlement.changed                                               subject = org → re-fetch /v1/entitlements
+//   account.deleted                                                   subject = sub → erasure task, erase, confirm
+//                                                                     (every mode; server/identity/accountErasure.ts)
 // Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
 // Unknown types: 202, ignored.
 
@@ -388,6 +404,20 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
     return void res.status(400).json({ error: 'Invalid JSON' });
   }
   if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  // account.deleted (every mode; docs/design/core-account-erasure.md): recorded as an erasure task (keyed by the
+  // deletion id), answered at once (2xx = received only), erased and confirmed by server/identity/accountErasure.ts.
+  if (ev.type === 'account.deleted') {
+    const data: Record<string, unknown> = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    const n = deletionNotice(data.deletion_id, ev.subject, data.deleted_at, data.erase_by, data.former_member_ids);
+    if (!n) return void res.status(400).json({ error: 'Invalid event: subject or deletion_id' });
+    try {
+      const r = await recordDeletion(n, 'webhook');
+      return void res.status(r === 'queued' ? 202 : 200).json({ ok: true, ...(r === 'duplicate' ? { duplicate: true } : { queued: true }) });
+    } catch (err) {
+      log.warn('core account.deleted not recorded; the core will retry', { err: err instanceof Error ? err.message : String(err) });
+      return void res.status(503).json({ error: 'Temporarily unavailable' });
+    }
+  }
   // shadow/core (docs/design/core-org-authority.md): the inbox. Stored (de-duplicated on id), answered at once,
   // applied by the worker. local: the synchronous handling below, as before.
   if (workspaceAuthority() !== 'local') {

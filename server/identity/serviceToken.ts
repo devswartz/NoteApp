@@ -10,6 +10,9 @@
 //                                               is refused, invalid_scope; then the request is retried once without
 //                                               it and the alert core_service_scope_dropped is raised)
 //   resource    the /v1 resource (CORE_API_URL, no trailing slash)
+//   lifecycle   a second token with scope core:accounts.lifecycle only (account erasure: GET /v1/deletions and the
+//               confirm; server/identity/accountErasure.ts), cached separately, so a core without that grant never
+//               breaks the directory token
 //   switch      CORE_SERVICE_AUTH               unset/auto: the key in shadow/core, the legacy token in local (below);
 //                                               private_key_jwt: the key in every mode, local too, never the legacy
 //                                               token (a core that refuses client_credentials on the web client, e.g.
@@ -100,18 +103,23 @@ export function clientAssertion(aud: string, cfg: ServiceKeyConfig = serviceKeyC
 
 // ── The token itself ──
 
-let cachedToken: { key: string; token: string; exp: number } | null = null;
-let inFlight: Promise<string> | null = null;
+// One cached token (and one request in flight) per issuer/client/kid/resource/scopes: the lifecycle token
+// (core:accounts.lifecycle, server/identity/accountErasure.ts) is a separate token next to the directory one.
+const cachedTokens = new Map<string, { token: string; exp: number }>();
+const inFlight = new Map<string, Promise<string>>();
 
-/** Forget the cached token (after a 401 from /v1, and in tests). */
+/** The scope of the account-lifecycle token (deletion tasks and confirms; contract v0.10 §2.5, §8). */
+export const LIFECYCLE_SCOPE = 'core:accounts.lifecycle';
+
+/** Forget the cached tokens (after a 401 from /v1, and in tests). */
 export function dropServiceKeyToken() {
-  cachedToken = null;
+  cachedTokens.clear();
 }
 
-/** Tests: forget the token and the key. */
+/** Tests: forget the tokens and the key. */
 export function resetServiceKeyCache() {
-  cachedToken = null;
-  inFlight = null;
+  cachedTokens.clear();
+  inFlight.clear();
   keyCache = null;
 }
 
@@ -128,11 +136,16 @@ export function serviceKeyToken(
   s: OidcSettings,
   tokenEndpoint: () => Promise<string>,
   post: (url: string, body: URLSearchParams) => Promise<{ status: number; body: unknown }>,
+  scopes?: string,
 ): Promise<string> {
-  const cfg = serviceKeyConfig();
+  const base = serviceKeyConfig();
+  const cfg = scopes ? { ...base, scopes } : base;
   const cacheKey = `${s.issuer} ${cfg.clientId} ${cfg.kid} ${s.coreApi} ${cfg.scopes}`;
-  if (cachedToken && cachedToken.key === cacheKey && cachedToken.exp - 30_000 > Date.now()) return Promise.resolve(cachedToken.token);
-  inFlight ??= (async () => {
+  const cached = cachedTokens.get(cacheKey);
+  if (cached && cached.exp - 30_000 > Date.now()) return Promise.resolve(cached.token);
+  const pending = inFlight.get(cacheKey);
+  if (pending) return pending;
+  const p = (async () => {
     try {
       const endpoint = await tokenEndpoint();
       const request = (scope: string) =>
@@ -168,11 +181,12 @@ export function serviceKeyToken(
         throw new CoreError(`core service token refused (${r.status}${p.error ? ` ${p.error}` : ''})`, r.status, out);
       }
       const ttl = Number(out.expires_in);
-      cachedToken = { key: cacheKey, token: out.access_token as string, exp: Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 300) * 1000 };
+      cachedTokens.set(cacheKey, { token: out.access_token as string, exp: Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 300) * 1000 });
       return out.access_token as string;
     } finally {
-      inFlight = null;
+      inFlight.delete(cacheKey);
     }
   })();
-  return inFlight;
+  inFlight.set(cacheKey, p);
+  return p;
 }

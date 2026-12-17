@@ -51,26 +51,26 @@ export class Limiter {
     while (this.buckets.size > this.maxKeys) this.buckets.delete(this.buckets.keys().next().value!);
   }
 
-  /** Take one token for `key`. Returns 0 if allowed, else seconds until one is available. */
-  take(key: string): number {
+  /** Take `cost` tokens (default one) for `key`. Returns 0 if allowed, else seconds until they are available. */
+  take(key: string, cost = 1): number {
     const t = this.now();
     const refillPerMs = this.spec.perMinute / 60_000;
     const b = this.buckets.get(key) ?? { tokens: this.spec.capacity, at: t };
     b.tokens = Math.min(this.spec.capacity, b.tokens + (t - b.at) * refillPerMs);
     b.at = t;
-    if (b.tokens >= 1) {
-      b.tokens -= 1;
+    if (b.tokens >= cost) {
+      b.tokens -= cost;
       this.put(key, b);
       return 0;
     }
     this.put(key, b);
-    return Math.max(1, Math.ceil((1 - b.tokens) / refillPerMs / 1000));
+    return Math.max(1, Math.ceil((cost - b.tokens) / refillPerMs / 1000));
   }
 
-  /** Give a token back (e.g. a login that succeeded shouldn't count against the account). */
-  refund(key: string) {
+  /** Give tokens back (e.g. a login that succeeded shouldn't count against the account). */
+  refund(key: string, cost = 1) {
     const b = this.buckets.get(key);
-    if (b) b.tokens = Math.min(this.spec.capacity, b.tokens + 1);
+    if (b) b.tokens = Math.min(this.spec.capacity, b.tokens + cost);
   }
 
   /** Drop buckets that have refilled completely. */
@@ -166,8 +166,8 @@ export function resetRateLimits() {
 
 /** Workspace imports running at once, server-wide (each holds up to the body cap plus the unpacked archive). */
 export const MAX_IMPORTS = 1;
-/** Imports running per kind. OneNote imports (#117) have their own slot, so a slow one never blocks a workspace import. */
-const importsRunning = { workspace: 0, onenote: 0 };
+/** Imports running per kind. OneNote (#117) and Evernote imports have their own slots, so a slow one never blocks a workspace import. */
+const importsRunning = { workspace: 0, onenote: 0, evernote: 0 };
 
 /**
  * Admission for POST /workspaces/import, run BEFORE the body is read, so a refused request never buffers it.
@@ -213,13 +213,13 @@ export function takeDataExport(userId: string): number {
 /**
  * Rate limit for the AI connector (/mcp). Each request draws from the user's bucket and the access token's
  * (`tokenKey`: a hash of the token, never the token itself); with `write`, a tool call that changes something
- * also draws from the user's write bucket. 0 if allowed, else seconds to wait. A refused request costs nothing.
+ * also draws `cost` tokens (a batch tool: one per ten items) from the user's write bucket. 0 if allowed, else seconds to wait. A refused request costs nothing.
  * Not exempt on loopback: the caller is an AI app, not a person typing.
  */
-export function takeMcp(userId: string, tokenKey: string, write = false): number {
+export function takeMcp(userId: string, tokenKey: string, write = false, cost = 1): number {
   if (process.env.RATE_LIMIT === 'off') return 0;
   const checks: Check[] = write
-    ? [{ limiter: 'mcpWriteUser', key: userId }]
+    ? [{ limiter: 'mcpWriteUser', key: userId, cost }]
     : [
         { limiter: 'mcpUser', key: userId },
         { limiter: 'mcpToken', key: tokenKey },
@@ -227,11 +227,11 @@ export function takeMcp(userId: string, tokenKey: string, write = false): number
   let wait = 0;
   const taken: Check[] = [];
   for (const c of checks) {
-    const w = limiters[c.limiter].take(c.key);
+    const w = limiters[c.limiter].take(c.key, c.cost);
     if (w) wait = Math.max(wait, w);
     else taken.push(c);
   }
-  if (wait) taken.forEach((c) => limiters[c.limiter].refund(c.key));
+  if (wait) taken.forEach((c) => limiters[c.limiter].refund(c.key, c.cost));
   return wait;
 }
 
@@ -295,6 +295,7 @@ const emailKey = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase()
 interface Check {
   limiter: keyof typeof LIMITS;
   key: string;
+  cost?: number;
 }
 
 /** Which buckets a request draws from (none = not rate limited). */

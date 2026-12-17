@@ -16,6 +16,8 @@ import { MenuItem, MenuLabel } from '../ui.tsx';
 import type { OtherNotebook, TreeNotebook } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
 import { dragProps, dropClass, dropProps, moveNotebook, useDnd } from './treeDnd.ts';
+import { canMoveNotebook, workspaceDropFilter, workspaceDropVerdict } from './notebookDrop.ts';
+import { startMoveNotebook } from './MoveNotebookDialog.tsx';
 import { notebookTarget } from './navState.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openNotebookAccess } from '../sharing/NotebookAccess.tsx';
@@ -40,7 +42,7 @@ export function openOtherNotebook(nb: OtherNotebook & { workspaceId: string }) {
   openNotebookAccess(nb);
 }
 
-export function NotebookGroups({ currentNbId, canDrag }: { currentNbId: string | null; canDrag: boolean }) {
+export function NotebookGroups({ currentNbId, canDrag, onClose }: { currentNbId: string | null; canDrag: boolean; onClose?: () => void }) {
   const tree = useUnified((s) => s.tree);
   const order = useWorkspaceOrder((s) => s.order);
   const groups = notebooksByWorkspace(tree, order);
@@ -54,7 +56,7 @@ export function NotebookGroups({ currentNbId, canDrag }: { currentNbId: string |
   return (
     <div className="nb-ws-groups" ref={box}>
       {groups.map((g) => (
-        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} reorder={groups.length > 1 ? reorder : null} />
+        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} reorder={groups.length > 1 ? reorder : null} onClose={onClose} />
       ))}
       {reorder.indicator}
     </div>
@@ -66,11 +68,13 @@ function WorkspaceNotebooks({
   currentNbId,
   canDrag,
   reorder,
+  onClose,
 }: {
   group: WorkspaceGroup;
   currentNbId: string | null;
   canDrag: boolean;
   reorder: ListReorder | null;
+  onClose?: () => void;
 }) {
   const { workspace: w, notebooks, otherNotebooks } = group;
   const closed = useSidebar((s) => !!s.collapsed[groupKey(w.id)]);
@@ -80,16 +84,38 @@ function WorkspaceNotebooks({
   const canCreate = w.role !== 'viewer';
   // Reordering by drag works on the open workspace's tree (treeDnd.ts), so only there.
   const draggable = canDrag && w.id === wsId;
+  // A notebook the user can Manage can also be dragged onto another workspace's group to move it there.
+  const myRole = (id: string) => useUnified.getState().tree?.workspaces.flatMap((x) => x.notebooks).find((n) => n.id === id)?.myRole;
+  const dragging = useDnd((s) => s.drag);
+  const verdict = workspaceDropVerdict(dragging, w, myRole);
+  const groupDrop = dropProps(
+    'workspace',
+    `ws-${w.id}`,
+    () => {
+      const drag = useDnd.getState().drag;
+      const nb = useUnified.getState().tree?.workspaces.flatMap((x) => x.notebooks).find((n) => n.id === drag?.id);
+      if (!drag?.wsId || !nb) return;
+      onClose?.();
+      void startMoveNotebook({ id: nb.id, name: nb.name, workspaceId: drag.wsId }, w);
+    },
+    workspaceDropFilter(w, myRole),
+  );
   const item = (n: TreeNotebook) => (
     <div
       key={n.id}
       className={`nb-option ${dropClass(`pick-${n.id}`, drop)}`}
-      {...dragProps('notebook', n.id, draggable)}
+      {...dragProps('notebook', n.id, draggable || canMoveNotebook(n.myRole), w.id)}
       {...(draggable
-        ? dropProps('notebook', `pick-${n.id}`, (where) => {
-            const drag = useDnd.getState().drag;
-            if (drag?.kind === 'notebook') void moveNotebook(drag.id, n.id, where === 'inside' ? 'after' : where);
-          })
+        ? dropProps(
+            'notebook',
+            `pick-${n.id}`,
+            (where) => {
+              const drag = useDnd.getState().drag;
+              if (drag?.kind === 'notebook') void moveNotebook(drag.id, n.id, where === 'inside' ? 'after' : where);
+            },
+            // Reordering is within one workspace; a notebook from another one is for the group's drop (move).
+            (drag) => drag.wsId === w.id,
+          )
         : {})}
     >
       <MenuItem
@@ -115,7 +141,8 @@ function WorkspaceNotebooks({
   );
   return (
     <div
-      className={`nb-ws-group ${closed ? 'is-closed' : ''} ${reorder?.dragging === w.id ? 'is-reordering' : ''}`}
+      className={`nb-ws-group ${closed ? 'is-closed' : ''} ${reorder?.dragging === w.id ? 'is-reordering' : ''} ${dropClass(`ws-${w.id}`, drop)} ${verdict === 'deny' ? 'is-no-drop' : ''}`}
+      {...groupDrop}
       data-ws-id={w.id}
       data-reorder-id={w.id}
       role="group"

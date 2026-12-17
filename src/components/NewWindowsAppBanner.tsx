@@ -22,7 +22,7 @@ export type WindowsArch = 'x64' | 'arm64';
 
 /**
  * The newest native installer for this architecture: the website's download page links the same files
- * (site/src/build.py, /download/ is the homelab's mirror of the latest GitHub release's Notivelo-Setup-<v>-<arch>.exe,
+ * (site/src/build.py; https://downloads.notiveloapp.com/latest/ holds the latest release's Notivelo-Setup-<v>-<arch>.exe,
  * i.e. latest.json's windows-native-* entries). Exported for tests.
  */
 export function installerUrl(arch: WindowsArch): string {
