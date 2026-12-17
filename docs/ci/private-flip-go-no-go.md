@@ -2,8 +2,8 @@
 
 Compiled 2026-12-15 from the audits and the live repo state (read-only; nothing was changed, dispatched or cancelled).
 **Re-checked 2026-12-16 (about 01:00 UTC)** against the live repo, the downloads host and new CI runs; see "Update
-2026-12-16". **Updated again 2026-12-17**: see "Update 2026-12-17" right below; the newest update wins.
-Target: `devswartz/NoteApp` private by 2026-12-22, GitHub Actions at $0, every CI job on self-hosted runners (homelab
+2026-12-16". **Updated again 2026-12-17** (morning and afternoon): see the updates right below; the newest update wins.
+Target: `devswartz/NoteApp` private by 2026-12-24 (was 2026-12-22), GitHub Actions at $0, every CI job on self-hosted runners (homelab
 VM132, buildmac2014, homepc). Xcode Cloud free tier is the fallback. Prod is on v1.5.93.
 
 Sources (short names used in the Evidence column):
@@ -22,7 +22,108 @@ Sources (short names used in the Evidence column):
 Status key: OK, BREAKS→fix in place (a fix exists on a branch or is done), BREAKS→fix needed, ACCEPTED, UNKNOWN,
 PENDING-VERIFY.
 
-## Update 2026-12-17: fixes on branches, what is left
+## Update 2026-12-17 (afternoon): merged, soak started, capacity is the blocker
+
+**Verdict: NO-GO. Planned flip date: Thursday 2026-12-24**, if by then (1) main's CI runs self-hosted about as fast as
+hosted (it needs about 8 parallel light runners; see "Capacity" below), (2) one release has finished on the release runner,
+and (3) Devon's items E, F, G, K and L are closed. The repo stays public until then. Nobody flips without Devon's explicit OK.
+
+**Merged today (merge commits on main / rewrite/native):**
+
+| PR | What | Merge commit |
+|---|---|---|
+| #394 | `ci/self-hosted` + main. The web release path stays GitHub-hosted: release.yml's gates get `hosted: true`. ci.yml and publish.yml stay GitHub-hosted on pushes to main and tags; PRs and manual runs are self-hosted. tests/enex re-measures a failing timing once | `bb293e62` |
+| #395 | `rewrite/ci-self-hosted` + rewrite/native. Linux artifact retention 14/30 → 5 days | `10d543ec` (rewrite/native) |
+| #401 | Hourly storage janitor (`actions-storage-janitor.yml`, `scripts/ci/actions-storage-janitor.sh`) | `70a91087` |
+| #402 | Every non-emulator self-hosted Linux job takes its label from repo variable `NV_LINUX_LABEL` (now `notivelo-light`) | `7a6f50d3` |
+| #403 | release.yml's own jobs and release-finish.yml run on `notivelo-release` (CT133). New `dry_run` input. `NV_RELEASE_HOSTED=true` goes back to hosted. CODEOWNERS. The janitor keeps only Store packages, for 3 days | `6fcbd662` |
+
+**Runners now** (2026-12-17): homelab-linux-1-a..d `notivelo-linux, kvm` (emulator and old-label jobs), homelab-linux-1-e/f/g
+`notivelo-light` (VM132 at 12 vCPU), gh-release-ct133 `notivelo-release` (job-started guard: this repo, main or v* tags,
+release.yml and release-finish.yml only; outbound 443; no Docker), buildmac2014-build/ui, workpc, homepc (offline).
+Fork pull requests need approval for all outside contributors (`all_external_contributors`, read back 2026-12-17).
+
+**Release path timing (why the gates stay hosted):**
+
+- Hosted baseline: release run 49958530627 took ~9m45s from dispatch to the prod tag; main's hosted CI takes ~7m45s.
+- On the four notivelo-linux runners, the release gates waited in the queue for more than 16 minutes behind one PR's CI
+  (e2e run 50043917949, cancelled). The hosted gates took 4m17s (e2e, 50045900946) and 2m15s (bdd web, 50045905467).
+- release.yml's own jobs (plan, promote, tag, verify, finish) are light (gh, crane, curl) and now run on the release runner,
+  which runs nothing else, so they never queue behind CI. **Proven on main:** release.yml dry run 50064098672 (2026-12-17, right after merging #403, so it also waited for main's CI to publish) took **7m30s** and was green. plan, promote and verify ran on gh-release-ct133 with ~2 s queue; the hosted gates took 4–5 min. release-finish.yml on CT133 is unproven until the next real release; it also needs HTTPS to the R2 endpoint (`DOWNLOADS_S3_ENDPOINT`) and downloads.notiveloapp.com, and curl ≥ 7.75.
+
+**Capacity, measured on PR #402** (CI run 50054315869, 3 light runners, also shared with that PR's Desktop Linux/Mobile/Rust runs):
+wall time **about 23 minutes** (12:39:57 → 13:02:46 UTC). Jobs waited up to 17 minutes for a runner. Postgres shards took
+5–11 minutes (slower while all runners were busy) and the run used about 55 runner-minutes. Hosted on main: 7m45s
+(50053517730, publish and verify deploy green). Main can leave hosted when about 8 light runners are online (one per shard)
+and a PR run is under ~10 minutes. Homelab has been asked for 4–5 more.
+
+### Estimate (a): hosted minutes per month if main and tag CI and the release gates stay hosted
+
+From the last 30 days (2026-11-17 → 2026-12-17), job durations rounded up per job as GitHub bills them (Linux 1×):
+
+| What | Runs in 30 days | Minutes counted | At today's job shape |
+|---|---|---|---|
+| ci.yml on pushes to main (incl. publish, verify deploy) | 203 | 4,316 | ~33 min/push (8 shards + docker + publish + verify) → **~6,700** |
+| ci.yml on hand-pushed tags | 16 | 86 | release tags are pushed with GITHUB_TOKEN and start no CI → ~0–100 |
+| release.yml gates (e2e 4 shards + summary, bdd web + summary) | 84 (78 green) | 903 (gates existed for only part of the month) | ~21 min/release × 78 → **~1,640** |
+| **Total** | | **~5,300** | **~8,400** |
+
+The private Free plan includes **2,000 minutes/month**, so **keeping main CI hosted doesn't fit: it is 2.5–4 times the
+allowance.** The release gates on their own (~1,640) would just fit at today's release rate, with nothing else hosted
+and no headroom. So main CI must be self-hosted before the flip. The gates should follow once light capacity allows,
+or stay hosted as the only hosted use if Devon accepts the risk of hitting the cap in a busy month (then, with $0 budget,
+releases stop until the month rolls over).
+
+### Estimate (b): can artifacts be under 500 MB at the flip?
+
+**Yes.** Today: 1,429 artifacts / 33,982 MB at the start → 1,426 deleted by hand (33,721 MB) → the janitor (hourly since #401)
+holds **880 MB / 49 artifacts** (13:15 UTC). The rest are under an hour old (PR builds: desktop-linux 123 MB per run,
+Android APKs 25–34 MB) plus the protected Store run. With #403's janitor change, a dry run leaves **557 MB**.
+
+- **The protected Store run** is Desktop run 49948055195 (workflow_dispatch on main, 2026-12-17 01:09, the v1.5.103 store
+  build). It holds desktop-windows-store-msix (146 MB, the x64 + arm64 MSIX) and desktop-windows-native (101 MB, 90-day
+  retention). microsoft-store.yml downloads the MSIX by run id only to upload it to Partner Center. That happened in runs
+  49947052848…49950395166 (all green, 2026-12-17 01:03–01:25), and certification works from Partner Center's copy. So it
+  doesn't need to move to a Release asset: it can be deleted after the upload. #403 keeps only the store-msix/store-submission
+  artifacts, and only for 3 days (`STORE_KEEP_DAYS`), so they go on 2026-12-20. If certification fails, the fix is a new
+  store build anyway.
+- **On flip day** (after any release in flight): `KEEP_HOURS=0 MIN_HOURS=0 bash scripts/ci/actions-storage-janitor.sh --delete`
+  leaves only the artifacts of runs in progress. Then re-read the total.
+- **Steady state after the flip:** each PR push makes about 150–200 MB. The janitor deletes everything older than 6 hours, and
+  anything older than 1 hour while over 400 MB, so a busy hour can peak above 500 MB. GitHub counts artifact storage over
+  time (hourly), not as a hard instant cap. If a peak ever blocks uploads, lower `KEEP_HOURS` or stop uploading
+  desktop-linux on PRs.
+
+**Cache:** 10.9 GB / 192 entries → janitor → 7.7 GB (budget 8 GB, cap 10 GB; GitHub also evicts above 10 GB on its own).
+
+**Retention:** every upload on main has `retention-days` of 1–7, and rewrite/native's Linux uploads went from 14/30 to 5.
+The store MSIX upload is 7 days, desktop-windows-native 90 days on older runs (the janitor removes these, so retention is a
+backstop, not the control).
+
+**Soak:** started 2026-12-17 on PR and rewrite/native traffic (all self-hosted now, on notivelo-light). Main and tag CI and the
+release gates stay hosted until capacity allows. Day 7 is 2026-12-24.
+
+**Branch protection (checked 2026-12-17):** main has no classic branch protection. It has one ruleset, "Main Protection"
+(active, no bypass): no deletion, no force-push, required checks `check`, `docker` and `e2e`. **Rulesets and branch
+protection are not enforced on private repos on GitHub Free**, so after the flip main is unprotected unless Devon moves to Pro
+($4/month) or accepts it. CODEOWNERS (#403) only asks for the owner's review; it isn't a gate.
+
+**Left for Devon (clicks and decisions; agents do none of these):**
+
+- E. Billing: plan Free, no payment method or $0 budgets with stop-usage, no larger runners.
+- F. Soak length: is 7 days (2026-12-24) enough for the downloads bridge?
+- G. `apple-artifacts`: set `NOTEAPP_READ_TOKEN` or retire it.
+- K. Give the Xcode Cloud GitHub App access to the private repo.
+- L. GHCR `noteapp` / `notivelo-site` stay Public; PATs not "public repositories only".
+- M, N, O (cosmetic URLs, privacy wording, secret scanning): not blocking.
+- New: accept that rulesets stop applying on a private Free repo (or go Pro).
+- New: accept the hosted-minutes risk of the release gates (estimate (a)), or wait until they can move to light runners.
+- Q. Spike branches `rewrite/linux-uno*`: delete them or leave them idle.
+
+The rest of the table above (A, B, D) is done: A and B by #394/#395/#403, D by the cleanup and janitor. H (homelab
+questions) is answered.
+
+## Update 2026-12-17 (morning, superseded): fixes on branches, what is left
 
 **Verdict: still NO-GO.** All CI work that could be done on branches is done, and both self-hosted branches are synced with
 their bases in two PRs. The flip waits on the merges, a few release.yml lines, Devon's clicks and decisions, and the soak.
@@ -180,7 +281,7 @@ Also: DOWNLOADS-doc step 7 asks for a **2 to 4 week soak** with the repo public 
 | 19d | VM132 memory and Android emulator limits | OK (in place) | sh-rewrite "Rules every job follows": memory raised to 22 GB (8 GB swap first; applies after the homelab restart), one emulator job at a time via concurrency group `nv-android-emulator`, Gradle capped (`-Xmx2g`, workers 2, `--no-daemon`). Caveat: one pending job per group; the older pending job is cancelled and needs a re-dispatch. | Manager: confirm the 22 GB restart happened (PENDING-VERIFY). | no |
 | 19e | VM132 check suites ~5x slower than hosted | OK (known cost); Apple checks limits raised | **2026-12-16:** `apple-checks.yml` on `rewrite/ci-self-hosted` (25745d0a): compile once (build-for-testing) and test-without-building, limits raised (job 330 min); see Runner verification. Earlier: Manager-supplied figure; sh-main "e2e shards run one after another (about 4x longer)" with one runner. Apple: 143 runs/30 days at ~30 min on an Intel 2014 Mac (inventory §3.2) may exceed the 150-minute `apple-checks` timeout. | Manager/CI: raise timeouts or accept slower merges. The required-check discipline is gone anyway (item 16). | no |
 | 19f | homepc is Devon's desktop; installer smoke test left a CI copy (0.0.1.497) | PENDING-VERIFY | sh-rewrite "Other homepc rules": the smoke test is OFF by default and uses its own AppId `{5F0C9A7E-...}` and folder, never the real install. A previous test left CI copy 0.0.1.497; homelab is removing it (removal not yet confirmed). | Homelab removes it and confirms; the smoke test now uses CI-only AppIds (0a3f61ce, 83deeb93), see Runner verification incidents; Devon confirms Apps & features shows no `Notivelo CI smoke` or 0.0.1.497 entry. Windows jobs only run on a tag, a release or a dispatch and wait while the PC sleeps. | no |
-| 20 | Xcode 26.3 on Intel vs Xcode-27-assuming code | UNKNOWN (risk) | facts §A: Xcode 26.x is accepted today (iOS 26 SDK minimum since 2026-04-28); **iOS 27 SDK required from about April 2027** (probably ~2027-04-27/28, no exact date given; macOS is not on Apple's list). macOS 27 is Apple silicon only; buildmac2014 is Intel and tops out at Xcode 26.3 (inventory §5.1, R3). Code written against Xcode 27 (more than 10 `Commands`, long type-check expressions) will fail on 26.3. | Manager/CI: keep new code compiling on 26.3 (gate it with `#available` or split expressions), and have the first real self-hosted Apple runs prove it (sh-main: nothing has run there yet). Devon: plan store builds on his own Mac or Xcode Cloud before April 2027. | no for the flip; yes for April 2027 |
+| 20 | Xcode 26.3 on Intel vs Xcode-27-assuming code | UNKNOWN (risk) | facts §A: Xcode 26.x is accepted today (iOS 26 SDK minimum since 2026-04-28); **iOS 27 SDK required from about April 2027** (probably ~2027-04-27/28, no exact date given; macOS is not on Apple's list). macOS 27 is Apple silicon only; buildmac2014 is Intel and tops out at Xcode 26.3 (inventory §5.1, R3). Code written against Xcode 27 (more than 10 `Commands`, long type-check expressions) will fail on 26.3. | Manager/CI: keep new code compiling on 26.3 (gate it with `#available` or split expressions), and have the first real self-hosted Apple runs prove it (sh-main: nothing has run there yet). Devon: plan store builds on Devon's own Mac or Xcode Cloud before April 2027. | no for the flip; yes for April 2027 |
 | 21 | Extra: GitHub Releases still carry installer assets | OK | consumers §C; DOWNLOADS ("Releases are still made as the release record"). Publishers work on private. | None. | no |
 | 22 | Extra: site `/download/` mirror | BREAKS→fix needed (still its own copy) | **2026-12-16 00:44Z:** `notiveloapp.com/download` lists `/download/Notivelo-mac.dmg`, `/download/Notivelo-Setup-x64.exe`, `/download/Notivelo-Setup-arm64.exe`; they are served by the site itself (200, no redirect; nginx-style etag `"6b218337-7be6ae"`, last-modified 2026-12-15 18:13Z) and differ from the downloads host's `latest/` files (dmg 8,119,982 vs 13,601,887 bytes; x64 exe 54,633,442 vs 55,263,212). The copy updated right after v1.5.93, so something syncs it; if it pulls from GitHub anonymously it stops after the flip (homelab question 5). Earlier: DOWNLOADS step 6: site download page and `/download/<file>` redirect move to the downloads host. Not confirmed deployed (v1.5.93 is on prod, but R2 holds only 1.5.88). | Manager/CI: after item 4, check `notiveloapp.com/download` and `/download/Notivelo-mac.dmg` redirect to the downloads host. | yes (visible download buttons) |
 | 23 | Extra: README / docs links to releases | Mostly fixed on main; one doc line left (cosmetic) | **2026-12-16:** `git grep` on main finds no `github.com/devswartz/NoteApp` or `releases/latest` in `README.md` or `docs/ANDROID-SIGNING.md`; left: `docs/design/core-org-import.md:122` (`codeload.github.com/devswartz/NoteApp/tar.gz/$SHA`, needs a token after the flip) and `docs/store/app-store-listing.md:17` (item 9c). Earlier: audit-A rows 2, 3, 20; consumers B2, B5. `README.md:9,59,61`, `docs/ANDROID-SIGNING.md:4`, `docs/design/core-org-import.md:122` (needs a token after the flip). | Manager/CI edit links to `notiveloapp.com/download`. | no |
