@@ -66,7 +66,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/2', '2/2']
+        # authz: this shard's slice of tests/authz-audit.test.ts (see "Test suite on Postgres" below for why it is split).
+        include:
+          - { shard: '1/2', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-m]' }
+          - { shard: '2/2', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-m]' }
     steps:
       - uses: actions/checkout@v4
 
@@ -93,9 +96,15 @@ jobs:
       - run: npm run i18n
         if: matrix.shard == '1/2'
 
-      # The same files as `npm test` (package.json), one shard of them.
+      # The same files as `npm test` (package.json): one shard of the other files, and a slice of authz-audit.
       - name: npm test (shard ${{ matrix.shard }})
-        run: node --import tsx --test --test-shard=${{ matrix.shard }} tests/*.test.ts
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - run: npm run build
         if: matrix.shard == '1/2'
@@ -134,7 +143,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        # authz: this shard's slice of tests/authz-audit.test.ts (below). Contiguous ranges of the route's first letter; the last
+        # slice skips what the others run, so every test (incl. the non-route ones and any new route) runs exactly once.
+        include:
+          - { shard: '1/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-c]' }
+          - { shard: '2/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[d-m]' }
+          - { shard: '3/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[n-s]' }
+          - { shard: '4/4', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-s]' }
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:17
@@ -162,9 +177,17 @@ jobs:
           SUITE_PACKAGES_TOKEN: ${{ secrets.SUITE_PACKAGES_TOKEN }}
       - run: npm ci --no-audit --no-fund
 
-      # The same files as `npm test` (package.json), one shard of them.
+      # The same files as `npm test` (package.json). --test-shard splits by FILE, and tests/authz-audit.test.ts alone takes ~15
+      # minutes on Postgres (278 route cells; PR #392's first run), so it is left out of the file shards and split by test
+      # name instead: ~4 minutes per shard.
       - name: Test suite on Postgres (shard ${{ matrix.shard }})
-        run: node --import tsx --test --test-shard=${{ matrix.shard }} tests/*.test.ts
+        env:
+          AUTHZ: ${{ matrix.authz }}
+        run: |
+          rc=0
+          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          exit $rc
 
       - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)
         if: matrix.shard == '1/4'
