@@ -661,7 +661,12 @@ mcpRoutes.use(async (req, res, next) => {
 });
 
 // A write is at most MAX_WRITE_CHARS characters (up to 4 bytes each in UTF-8), plus JSON escaping and the envelope.
-mcpRoutes.use(express.json({ limit: '1mb' }));
+// With the MCP gateway on, a Suite tool call may carry a file inline (sheets_import_xlsx: `file.content_base64` up to
+// 20 MiB = ~26.7 MiB of base64, or the `file_base64` fallback up to 5 MiB): up to 28 MiB then, Suite's own ceiling for
+// that tool. Only signed-in callers get here (the bearer is checked above).
+const jsonSmall = express.json({ limit: '1mb' });
+const jsonGateway = express.json({ limit: '28mb' });
+mcpRoutes.use((req, res, next) => (gatewayConfig() ? jsonGateway : jsonSmall)(req, res, next));
 
 mcpRoutes.all('/', async (req, res) => {
   const authed = res.locals.mcp as Authed;
