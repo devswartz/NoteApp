@@ -443,7 +443,7 @@
       "annotations": {
         "title": "Move a workbook to the Trash",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false
       }
@@ -630,8 +630,8 @@
       "annotations": {
         "title": "Write cells",
         "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       }
     },
@@ -808,8 +808,8 @@
       "annotations": {
         "title": "Format cells",
         "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       }
     },
@@ -1261,8 +1261,8 @@
       "annotations": {
         "title": "Sort a range",
         "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
+        "destructiveHint": true,
+        "idempotentHint": false,
         "openWorldHint": false
       }
     },

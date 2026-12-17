@@ -270,6 +270,30 @@ limits, to re-check on staging before prod:
 - Mitigations if a limit bites: switch the flag on per client id (the scan's and ChatGPT's) rather than globally,
   or ship a trimmed snapshot per app (fewer tools = must still be the apps' own names and schemas).
 
+**OpenAI review fixes (v1.5.103, 2026-12-16).** The review rescan reported two findings; both are now fixed in the
+gateway, so a snapshot refresh can't bring them back:
+- *"Tool name appears more than once"* (docs/sheets/slides/files `_list_workspaces`, `_list_comments`,
+  `_list_versions`, `_list_templates`, `_add_comment`): the names were unique; the **titles** were not. The apps share
+  titles ("List workspaces" in all four, and in Notivelo's own `list_workspaces`), and the gateway passed `title` and
+  `annotations.title` through unchanged. The 14 flagged tools are exactly the Suite tools whose title another Suite tool
+  also has. Now every Suite tool's title (both fields) is `"<App>: <title>"` ("Docs: List workspaces"), and a final pass
+  over the whole list (`uniqueTools`) drops a repeated name (the first wins) and makes a repeated title unique.
+- *"destructiveHint: false but causes material loss"*: `server/mcpGateway/annotations.ts` (`ANNOTATION_OVERRIDES`)
+  sets `destructiveHint: true, idempotentHint: false` over the app's hints for every Suite tool that overwrites,
+  deletes, trashes, replaces or moves content: `sheets_trash_workbook`, `sheets_write_range`, `sheets_sort_range`,
+  `sheets_format_range`, `slides_update_slide`, `slides_update_objects`, `slides_set_text`, `slides_apply_theme`,
+  `slides_set_animations`, `slides_set_attribution`, `slides_find_replace`, `slides_move_slide`, `slides_set_section`,
+  `files_move`, `files_write_text`, `files_restore_version`. The checked-in snapshots carry the same values (sums
+  updated); the override still wins if Suite ships the old hints again. Notivelo's own tools already followed the rule.
+- *128-tool cap* (OpenAI's function-calling limit): `HIDDEN_TOOLS` in `tools.ts` leaves out `files_quota`,
+  `files_get_activity`, `files_list_starred`, `files_star` and `slides_get_snapshot` (not listed, and refused when
+  called, so nothing callable is missing from the list). All four apps: 22 + 17 Flow + 1 + 87 Suite = **127 tools**.
+- *CI guard* (`tests/mcp-gateway.test.ts`, "prod tools/list"): builds the full list through `/mcp` with all four apps
+  and the checked-in snapshots, static on (not connected; all four granted) and static off (all four granted), and
+  fails on a repeated name or title, missing annotations, more than 128 tools, or a write tool whose name or
+  description says overwrite/delete/trash/replace/sort/apply/set/update/move/write/clear while `destructiveHint` is
+  not true (exceptions, each with its reason, in `NOT_DESTRUCTIVE`).
+
 **Risks.**
 - *Stale schemas:* the snapshot is only as new as the last Notivelo release. A tool Suite renames or removes still
   shows until the snapshot is updated (calls then say "has no tool called …"); a changed argument shape makes the

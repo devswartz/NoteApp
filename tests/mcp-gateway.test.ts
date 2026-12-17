@@ -773,10 +773,10 @@ test('static tools: flag on, no grant → every app’s tools listed (names, sch
   assert.equal(appCalls.length, 0, 'listing never asks the apps');
   const create = list.find((t) => t.name === 'docs_create')!;
   assert.deepEqual(create.inputSchema, SNAP.docs[0].inputSchema);
-  assert.deepEqual(create.annotations, SNAP.docs[0].annotations);
-  assert.equal(create.title, 'Create');
+  assert.deepEqual(create.annotations, { ...SNAP.docs[0].annotations, title: 'Docs: Create' }, 'the app’s annotations, titled with its label');
+  assert.equal(create.title, 'Docs: Create');
   assert.match(create.description!, /^\[Docs\] Create a document$/);
-  assert.deepEqual(list.find((t) => t.name === 'sheets_write_range')!.annotations, SNAP.sheets[1].annotations);
+  assert.deepEqual(list.find((t) => t.name === 'sheets_write_range')!.annotations, { ...SNAP.sheets[1].annotations, idempotentHint: false }, 'plus the gateway’s override');
   const cd = list.find((t) => t.name === 'connect_suite_apps')!;
   assert.match(cd.description!, /^Reports which Notivelo Suite apps \(.*\) the user has authorised, and returns a sign-in link/);
   assert.match(cd.description!, /runs no Suite operations itself.*each tells you when its app isn't connected yet/);
@@ -840,7 +840,7 @@ test('static tools: snapshot fallback: a missing or tampered snapshot leaves onl
   // And with the default dir the gateway lists them (docs, sheets, slides configured here).
   delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
   const all = await toolNames(none);
-  assert.equal(all.filter((n) => /^(docs|sheets|slides)_/.test(n)).length, 17 + 26 + 30);
+  assert.equal(all.filter((n) => /^(docs|sheets|slides)_/.test(n)).length, 17 + 26 + 30 - 1, 'all but the hidden slides_get_snapshot');
 });
 
 test('static tools: an app that is down → still listed; a call says it can’t be reached', async () => {
@@ -854,4 +854,209 @@ test('static tools: an app that is down → still listed; a call says it can’t
   assert.match(r.content![0].text, /Docs can't be reached right now/);
   // Other apps are unaffected.
   assert.equal((await callTool(c.mcp, 'sheets_read_range', { range: 'B2' })).content![0].text, 'sheets:read_range:{"range":"B2"}');
+});
+
+// ── Unique names and titles; annotation overrides (OpenAI app review, 2026-12-16) ──
+
+type Listed = { name: string; title?: string; annotations?: Record<string, unknown> };
+const listOf = async (token: string) => ((await rpc(token, 'tools/list')).tools ?? []) as Listed[];
+
+/** No name twice, and no title twice (top-level or annotations.title, case-insensitive), across the whole list. */
+function assertUnique(list: Listed[], mode: string) {
+  const names = list.map((t) => t.name);
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], `${mode}: repeated names`);
+  for (const key of ['title', 'annotations.title'] as const) {
+    const titles = list.map((t) => (key === 'title' ? t.title : (t.annotations?.title as string | undefined))).filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase());
+    assert.deepEqual(titles.filter((n, i) => titles.indexOf(n) !== i), [], `${mode}: repeated ${key}`);
+  }
+}
+
+// Every app with tools that share an unprefixed name and a title ("list_workspaces" / "List workspaces"), and a pair
+// that collide once prefixed (docs "list_workspaces" + "docs_list_workspaces").
+const SHARED = (app: string): SnapTool[] => [
+  { name: 'list_workspaces', title: 'List workspaces', description: 'Workspaces', inputSchema: { type: 'object' }, annotations: { title: 'List workspaces', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: `${app}_list_workspaces`, title: 'List workspaces', description: 'Again', inputSchema: { type: 'object' }, annotations: { title: 'List workspaces', readOnlyHint: true } },
+  { name: 'list_comments', title: 'List comments', description: 'Comments', inputSchema: { type: 'object' }, annotations: { title: 'List comments', readOnlyHint: true } },
+  { name: 'add_comment', title: 'Add a comment', description: 'Comment', inputSchema: { type: 'object' }, annotations: { title: 'Add a comment', readOnlyHint: false, destructiveHint: false } },
+  { name: 'list_workspaces', title: 'List workspaces', description: 'Same name twice in one list', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
+];
+
+test('unique: tools/list never repeats a name or a title: static on/off, connected or not, partial and read-only grants', async () => {
+  // Static on, the checked-in snapshots (the four apps share titles such as "List workspaces", like Notivelo's own).
+  process.env.MCP_GATEWAY_STATIC_TOOLS = 'on';
+  const none = await unconnected('Gw Uniq None');
+  const all = await listOf(none);
+  assert.equal(all.filter((t) => /^(docs|sheets|slides)_/.test(t.name)).length, 17 + 26 + 30 - 1);
+  assertUnique(all, 'static, checked-in, not connected');
+  for (const n of ['docs_list_workspaces', 'sheets_list_workspaces', 'slides_list_workspaces']) {
+    const t = all.find((x) => x.name === n)!;
+    assert.equal(t.title, `${n[0].toUpperCase()}${n.slice(1, n.indexOf('_'))}: List workspaces`);
+    assert.equal(t.annotations!.title, t.title);
+  }
+  assert.equal(all.find((t) => t.name === 'list_workspaces')!.title, 'List workspaces', 'Notivelo’s own title is kept');
+  assertUnique(await listOf(await unconnected('Gw Uniq Reader', ['notes:read'])), 'static, read-only Notivelo token');
+  assertUnique(await listOf((await connectUser('Gw Uniq Partial', { docs: 'write', sheets: 'read' })).mcp), 'static, partial grant');
+
+  // Static on, snapshots whose tools collide on name and title within and across apps.
+  staticOn(snapshotDir({ docs: SHARED('docs'), sheets: SHARED('sheets'), slides: SHARED('slides') }));
+  const clash = await listOf(none);
+  assertUnique(clash, 'static, colliding snapshots');
+  assert.equal(clash.filter((t) => t.name === 'docs_list_workspaces').length, 1);
+  assert.equal(clash.find((t) => t.name === 'docs_list_workspaces')!.annotations!.idempotentHint, true, 'the first of a repeated name is kept');
+
+  // Static off: not connected (only Notivelo's tools and connect), then live lists with full, partial and read-only grants.
+  process.env.MCP_GATEWAY_STATIC_TOOLS = 'off';
+  delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
+  assertUnique(await listOf(none), 'live, not connected');
+  const saved = { ...APP_TOOLS };
+  try {
+    Object.assign(APP_TOOLS, { docs: SHARED('docs'), sheets: SHARED('sheets'), slides: SHARED('slides') });
+    W.resetGatewayTools();
+    for (const [who, apps] of [
+      ['Gw Uniq Live All', { docs: 'write', sheets: 'write', slides: 'write' }],
+      ['Gw Uniq Live Part', { docs: 'write', sheets: 'read' }],
+      ['Gw Uniq Live Ro', { docs: 'read', slides: 'read' }],
+    ] as const) {
+      const list = await listOf((await connectUser(who, apps)).mcp);
+      assertUnique(list, `live, ${who}`);
+      assert.equal(list.filter((t) => t.name === 'list_workspaces').length, 1, 'Notivelo’s own list_workspaces once');
+      for (const app of Object.keys(apps)) assert.ok(list.some((t) => t.name === `${app}_list_workspaces`), `${who}: ${app}`);
+    }
+  } finally {
+    Object.assign(APP_TOOLS, saved);
+    W.resetGatewayTools();
+  }
+});
+
+test('uniqueTools: drops a repeated name; makes a repeated title unique', () => {
+  const t = (name: string, title?: string) => ({ name, ...(title ? { title, annotations: { title } } : {}), inputSchema: { type: 'object' as const } });
+  const out = W.uniqueTools([t('a', 'Same'), t('b', 'Same'), t('a', 'Other'), t('c'), t('d', 'same')]);
+  assert.deepEqual(out.map((x) => x.name), ['a', 'b', 'c', 'd']);
+  assert.deepEqual(out.map((x) => x.title), ['Same', 'Same (b)', undefined, 'same (d)']);
+  assert.equal(out[1].annotations?.title, 'Same (b)');
+});
+
+test('annotations: the gateway’s overrides win over the app’s hints (snapshot and live), and the checked-in snapshots agree', async () => {
+  const A = await import('../server/mcpGateway/annotations.ts');
+  const flagged = ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'];
+  for (const n of flagged) assert.deepEqual(A.ANNOTATION_OVERRIDES[n], { destructiveHint: true, idempotentHint: false }, n);
+
+  // The checked-in snapshots already carry the overrides, and every override names a real write tool.
+  const snap = new Map<string, Listed>();
+  for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t as Listed);
+  for (const [n, o] of Object.entries(A.ANNOTATION_OVERRIDES)) {
+    const t = snap.get(n);
+    assert.ok(t, `${n} is in a snapshot`);
+    assert.equal(t.annotations!.readOnlyHint, false, `${n} is a write tool`);
+    for (const [k, v] of Object.entries(o)) assert.equal(t.annotations![k], v, `${n} ${k} in the snapshot`);
+  }
+
+  // Listed: an old snapshot (Suite's hints) still comes out destructive.
+  staticOn(
+    snapshotDir({
+      sheets: [{ name: 'sheets_write_range', title: 'Write cells', description: 'Write', inputSchema: { type: 'object' }, annotations: { title: 'Write cells', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }],
+    }),
+  );
+  const none = await unconnected('Gw Ann');
+  const wr = (await listOf(none)).find((t) => t.name === 'sheets_write_range')!;
+  assert.deepEqual(wr.annotations, { title: 'Sheets: Write cells', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
+
+  // Live list too (the mock's write_range has no hints).
+  process.env.MCP_GATEWAY_STATIC_TOOLS = 'off';
+  const c = await connectUser('Gw Ann Live', { sheets: 'write' });
+  const live = (await listOf(c.mcp)).find((t) => t.name === 'sheets_write_range')!;
+  assert.equal(live.annotations!.destructiveHint, true);
+  assert.equal(live.annotations!.idempotentHint, false);
+});
+
+// ── The full tools/list as prod serves it (CI guard; OpenAI app review findings, 2026-12-16) ──
+//
+// Prod: MCP_GATEWAY_APPS docs,sheets,slides,files, the checked-in snapshots, a full Notivelo token. Built through the
+// real /mcp route in every mode: static on (not connected; connected with all four apps granted for writing) and static
+// off (connected, all four granted; the apps serve their snapshot tools). Fails on a repeated name or title, missing
+// annotations, more than 128 tools, or a write tool whose name or description says it overwrites, deletes, trashes,
+// replaces, sorts, applies, sets, updates, moves or writes but is destructiveHint: false.
+
+const MAX_TOOLS = 128; // OpenAI's function-calling cap (W.MAX_LISTED_TOOLS)
+const DESTRUCTIVE_WORDS = /\b(overwrit\w*|delet\w*|trash\w*|replac\w*|sort\w*|appl(?:y|ies|ied)|sets?|updat\w*|mov(?:e|es|ed|ing)|writ(?:e|es|ing)|clear\w*)\b/i;
+// Write tools that match a word above but don't destroy or move content, each with the reason. A new entry here needs
+// the same scrutiny as an annotation: when in doubt, mark the tool destructive instead.
+const NOT_DESTRUCTIVE: Record<string, string> = {
+  create_tasks: 'only creates tasks ("write" is the write rate limit)',
+  restore_task: 'brings a deleted task back from the Trash',
+  files_restore: 'brings trashed items back (a name clash renames the restored item, nothing is overwritten)',
+};
+
+function auditList(list: Listed[], mode: string) {
+  const problems: string[] = [];
+  if (list.length > MAX_TOOLS) problems.push(`${list.length} tools (more than ${MAX_TOOLS})`);
+  const seenNames = new Set<string>();
+  const seenTitles = new Set<string>();
+  for (const t of list) {
+    if (seenNames.has(t.name)) problems.push(`${t.name}: name repeated`);
+    seenNames.add(t.name);
+    for (const title of new Set([t.title, t.annotations?.title as string | undefined].filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()))) {
+      if (seenTitles.has(title)) problems.push(`${t.name}: title "${title}" repeated`);
+      seenTitles.add(title);
+    }
+    const a = t.annotations;
+    const missing = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'].filter((h) => typeof a?.[h] !== 'boolean');
+    if (missing.length) problems.push(`${t.name}: annotations missing ${missing.join(', ')}`);
+    if (a?.readOnlyHint === true || a?.destructiveHint === true || t.name in NOT_DESTRUCTIVE) continue;
+    const said = `${t.name.replace(/_/g, ' ')} ${(t as { description?: string }).description ?? ''}`;
+    const m = DESTRUCTIVE_WORDS.exec(said);
+    if (m) problems.push(`${t.name}: says "${m[0]}" but destructiveHint is not true`);
+  }
+  assert.deepEqual(problems, [], `${mode}: ${list.length} tools`);
+}
+
+test('prod tools/list: unique names and titles, complete annotations, destructive where it says so, at most 128 tools (every mode)', async () => {
+  const saved = { env: { ...process.env }, tools: { ...APP_TOOLS } };
+  try {
+    Object.assign(process.env, {
+      MCP_GATEWAY_APPS: 'docs,sheets,slides,files',
+      MCP_GATEWAY_RESOURCE_FILES: RES('files'),
+      MCP_GATEWAY_URL_FILES: process.env.MCP_GATEWAY_URL_DOCS!.replace('/docs/', '/files/'),
+    });
+    delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
+    const ALL = { docs: 'write', sheets: 'write', slides: 'write', files: 'write' } as const;
+    // The live apps serve what the snapshots hold (prefixed names, Suite's own annotations).
+    for (const id of Object.keys(ALL)) APP_TOOLS[id] = SN.appSnapshot(id)!.tools;
+
+    process.env.MCP_GATEWAY_STATIC_TOOLS = 'on';
+    const none = await unconnected('Gw Prod None');
+    const staticNone = await listOf(none);
+    assert.equal(W.MAX_LISTED_TOOLS, MAX_TOOLS);
+    assert.equal(staticNone.filter((t) => /^(docs|sheets|slides|files)_/.test(t.name)).length, 17 + 26 + 30 + 19 - W.HIDDEN_TOOLS.size, 'every Suite tool but the hidden');
+    for (const n of W.HIDDEN_TOOLS) assert.ok(!staticNone.some((t) => t.name === n), `${n} hidden`);
+    auditList(staticNone, 'static on, not connected');
+    const c = await connectUser('Gw Prod All', ALL);
+    const staticAll = await listOf(c.mcp);
+    auditList(staticAll, 'static on, all four granted');
+    assert.deepEqual(staticAll.map((t) => t.name), staticNone.map((t) => t.name));
+
+    process.env.MCP_GATEWAY_STATIC_TOOLS = 'off';
+    W.resetGatewayTools();
+    const live = await listOf(c.mcp);
+    auditList(live, 'static off, all four granted');
+    assert.deepEqual(live.map((t) => t.name).sort(), staticAll.map((t) => t.name).sort(), 'live and static list the same tools');
+    // The ten tools of the finding are destructive in every mode.
+    for (const list of [staticNone, staticAll, live])
+      for (const n of ['sheets_trash_workbook', 'sheets_write_range', 'sheets_sort_range', 'slides_update_slide', 'slides_update_objects', 'slides_set_text', 'slides_apply_theme', 'slides_set_animations', 'slides_set_attribution', 'slides_find_replace'])
+        assert.equal(list.find((t) => t.name === n)?.annotations?.destructiveHint, true, n);
+    // A hidden tool is refused when called too (connected, granted), and never reaches the app.
+    appCalls.length = 0;
+    for (const n of W.HIDDEN_TOOLS) {
+      const r = await callTool(c.mcp, n, {});
+      assert.equal(r.isError, true, n);
+      assert.match(r.content![0].text, /has no tool called .* on this connector/, n);
+    }
+    assert.equal(appCalls.filter((x) => x.method === 'tools/call').length, 0);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved.env)) delete process.env[k];
+    Object.assign(process.env, saved.env);
+    for (const k of Object.keys(APP_TOOLS)) if (!(k in saved.tools)) delete APP_TOOLS[k];
+    Object.assign(APP_TOOLS, saved.tools);
+    W.resetGatewayTools();
+  }
 });
