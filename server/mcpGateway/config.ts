@@ -17,8 +17,8 @@
 //   MCP_GATEWAY_SNAPSHOT_DIR    where the snapshots are (default server/mcpGateway/schemas; tests)
 //   MCP_GATEWAY_FILE_HOSTS      host suffixes a tool's file download_url may use, comma-separated (default
 //                               oaiusercontent.com,openai.com,chatgpt.com: ChatGPT's file links; server/mcpGateway/files.ts)
-//   MCP_GATEWAY_FILE_MAX_BYTES  most bytes of files the gateway downloads for one tool call (default 5242880 = 5 MB,
-//                               at most 20 MB)
+//   MCP_GATEWAY_FILE_MAX_BYTES  most bytes of files the gateway downloads for one tool call (default 20971520 = 20 MiB,
+//                               also the most)
 //   MCP_GATEWAY_ONE_STEP        off (default) | two-screen | single: the AI connector's own consent page (/oauth/consent)
 //                               also offers the Suite apps, one checkbox each, and chains into the core authorization
 //                               before going back to the AI app (docs/design/one-step-suite-consent.md).

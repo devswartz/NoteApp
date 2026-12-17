@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type dns from 'node:dns';
 import type { AddressInfo } from 'node:net';
-import { allowedFileHost, blockedAddress, checkFileUrl, DEFAULT_FILE_HOSTS, downloadFile, fileParamsOf, guardedLookup, resolveFileArgs, setFileFetcher, type DownloadDeps } from '../server/mcpGateway/files.ts';
+import { allowedFileHost, blockedAddress, checkFileUrl, DEFAULT_FILE_HOSTS, DEFAULT_FILE_MAX_BYTES, downloadFile, fileParamsOf, guardedLookup, resolveFileArgs, setFileFetcher, type DownloadDeps } from '../server/mcpGateway/files.ts';
 
 const HOSTS = DEFAULT_FILE_HOSTS;
 
@@ -178,4 +178,24 @@ test('resolveFileArgs: only the tool’s file params; content_base64 added; othe
   } finally {
     setFileFetcher(undefined);
   }
+});
+
+test('limits: the default is Suite’s 20 MiB for `file`, and a configured cap is clamped to it', async () => {
+  const { gatewayConfig } = await import('../server/mcpGateway/config.ts');
+  assert.equal(DEFAULT_FILE_MAX_BYTES, 20 * 1024 * 1024);
+  const files = (v: string) => gatewayConfig({ ...process.env, MCP_GATEWAY_FILE_MAX_BYTES: v })?.files.maxBytes;
+  // gatewayConfig is null when the gateway isn't configured in this process; the constant above is what counts then.
+  if (files('') !== undefined) {
+    assert.equal(files(''), 20 * 1024 * 1024);
+    assert.equal(files('999999999'), 20 * 1024 * 1024);
+    assert.equal(files('1000'), 1000);
+  }
+});
+
+test('downloadFile: the cap is exact (a file of the limit passes, one byte less is refused)', async () => {
+  const exact = await downloadFile(`${F}/big-declared`, { hosts: HOSTS, maxBytes: big.length }, deps());
+  assert.equal(exact.ok && exact.bytes.length, big.length);
+  const over = await downloadFile(`${F}/big-declared`, { hosts: HOSTS, maxBytes: big.length - 1 }, deps());
+  assert.equal(over.ok, false);
+  if (!over.ok) assert.match(over.reason, /larger than/);
 });

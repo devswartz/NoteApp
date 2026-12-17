@@ -43,7 +43,7 @@ export const MAX_LISTED_TOOLS = 128;
  * Suite tools left out of this connector (names as listed here), to keep the full list (Notivelo, Flow, four apps) under
  * MAX_LISTED_TOOLS: the least needed by an assistant. Not listed and refused when called; the apps themselves keep them.
  */
-export const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['files_quota', 'files_get_activity', 'files_list_starred', 'files_star', 'slides_get_snapshot']);
+export const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['files_quota', 'files_get_activity', 'files_list_starred', 'files_star', 'slides_get_snapshot', 'sheets_autofit_columns']);
 const LIST_TTL_MS = 5 * 60_000;
 /** A call that carries files (an import) may take longer than the usual 30 s at the app. */
 const FILE_CALL_TIMEOUT_MS = 120_000;

@@ -9,7 +9,7 @@
 //   - every address the host resolves to must be public (no loopback, private, link-local, CGNAT, multicast …), checked
 //     in the socket's own lookup, so a DNS answer that changes between check and connect can't slip through
 //   - at most 3 redirects, each re-checked like the first URL
-//   - at most MCP_GATEWAY_FILE_MAX_BYTES (default 5 MB) in total per call, 20 s per file; no cookies, no auth headers
+//   - at most MCP_GATEWAY_FILE_MAX_BYTES (default 20 MiB, Suite's limit for `file`) in total per call, 60 s per file; no cookies, no auth headers
 // Neither the URL (it is a bearer link) nor the bytes are logged; a refusal logs the host and the reason.
 import dns from 'node:dns';
 import type { IncomingMessage, ClientRequest, RequestOptions } from 'node:http';
@@ -21,8 +21,8 @@ import { log } from '../log.ts';
 export const FILE_PARAMS_META = 'openai/fileParams';
 /** Host suffixes ChatGPT's download_url may use (a host matches when it equals one or ends with "." + one). */
 export const DEFAULT_FILE_HOSTS = ['oaiusercontent.com', 'openai.com', 'chatgpt.com'];
-export const DEFAULT_FILE_MAX_BYTES = 5 * 1024 * 1024;
-export const FILE_TIMEOUT_MS = 20_000;
+export const DEFAULT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const FILE_TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 3;
 
 export interface FileOptions {
@@ -188,7 +188,7 @@ function getOnce(url: URL, maxBytes: number, timeoutMs: number, deps: DownloadDe
   });
 }
 
-const mb = (n: number) => `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`;
+const mb = (n: number) => `${Math.round((n / (1024 * 1024)) * 10) / 10} MiB`;
 
 // ── Tool arguments ──
 
