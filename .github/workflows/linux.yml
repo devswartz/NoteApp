@@ -3,7 +3,7 @@ name: Linux (Uno)
 # The Linux app (apps/linux/Notivelo.Linux, an Uno Platform Skia/X11 head that links the Windows app's C# sources) and its checks.
 # Self-hosted homelab Linux runners (notivelo-linux, VM132; private repo at $0, docs/ci/self-hosted-rewrite.md). The runners
 # allow no sudo or system installs, so the jobs that need system packages run in a throwaway container and apt-get there:
-# core in ubuntu:22.04 (the glibc baseline), app in ubuntu:24.04 (what ubuntu-latest was), parity in python:3.12-slim.
+# core in ubuntu:22.04 (the glibc baseline), app in ubuntu:26.04 (what ubuntu-latest is now; 24.04 has no ibus-anthy, so the IME phase failed), parity in python:3.12-slim.
 # Container jobs give the workspace back to the runner user at the end (root-owned files would break the next checkout).
 # Status and run ids: docs/rewrite/status/linux.md.
 #   core  - libnv_core.so + C# bindings on ubuntu-22.04 (glibc baseline: the .so then runs on 22.04 and newer)
@@ -168,7 +168,7 @@ jobs:
     name: app (build + Xvfb run)
     needs: core
     runs-on: [self-hosted, Linux, X64, notivelo-linux]
-    container: { image: 'ubuntu:24.04' }
+    container: { image: 'ubuntu:26.04' }
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
     env:
@@ -177,7 +177,9 @@ jobs:
       - name: Base tools (in the container)
         run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git curl ca-certificates procps python3 libicu74 >/dev/null
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates procps python3 >/dev/null
+          # ICU for .NET: whichever libicuNN this release ships
+          apt-get install -y -qq --no-install-recommends "$(apt-cache search --names-only '^libicu[0-9]+$' | awk '{print $1}' | sort -V | tail -n1)" >/dev/null
       - uses: actions/checkout@v4
         with: { clean: true, persist-credentials: false }
       - uses: actions/download-artifact@v4

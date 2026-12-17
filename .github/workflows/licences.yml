@@ -63,6 +63,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      # cargo itself: hosted runners had it preinstalled, the self-hosted Linux runners don't have it on PATH.
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1' # as in rust.yml, so the runner's toolchain is reused
       # the prebuilt binary (not EmbarkStudios/cargo-deny-action, which builds a Docker image from Docker Hub: its anonymous pulls were refused, 401/429)
       - uses: taiki-e/install-action@v2
         with:
