@@ -44,7 +44,7 @@ own version of this page with the same rule.
 | | `publish` → `verify deploy` | runs (`:staging`) | — | — | tag: `:prod`, only if e2e passed |
 | `e2e.yml` (new) | `e2e shard 1/4…4/4`, `e2e` | — | — | runs | called by `release.yml` (`promote` needs it) and by `ci.yml` on a tag |
 | `release.yml` | `plan` → `e2e` + `bdd` (web) → `promote` → `tag` → `verify prod` / `finish` (hands over) | — | — | it **is** the release run | `promote` needs `[plan, e2e, bdd]` |
-| `release-finish.yml` | `bdd windows` / `bdd apple` → `start windows build` / `start apple build` → `follow, publish, record` | — | — | runs (follow only, or with `start`) | dispatched by `release.yml` after the promote; each native BDD gates only its own platform's build |
+| `release-finish.yml` | `bdd windows` / `bdd apple` → `start windows build` / `start apple build` → `follow, publish, record` | — | — | runs (follow only, or with `start`) | dispatched by `release.yml` after the promote; native BDD reports, it gates nothing (only a Microsoft Store submission needs a passed Windows BDD) |
 | `bdd.yml` (reusable) | `web`, `windows`, `apple`, `android`, `summary` | — | — | runs (`platforms`, `suite`) | called by `release.yml` (web), `release-finish.yml` (windows, apple) and `apple-release.yml` on a store release |
 | `flow-ci.yml` | `check` | push to `feat/flow` | — | runs | — |
 | | `e2e-flow` (Playwright Flow spec + screenshots) | **— (was: every push to `feat/flow`)** | — | runs | — |
@@ -112,11 +112,17 @@ known gap, n/a and flaky (passed on retry) do not.
 - **Prod gate (`release.yml`)**: job `bdd` next to `e2e` (both `needs: plan`), `platforms: web`, `web_ref` = the release
   commit, `ui_suites: false`. `promote` has `needs: [plan, e2e, bdd]`, so nothing is promoted or tagged unless both pass
   (~2 min, in parallel with e2e).
-- **App gates (`release-finish.yml`, after the promote)**: `bdd windows` / `bdd apple` (`bdd.yml` with that one platform,
-  `native_ref` and `features_ref` = the plan's `native_sha`, own summary artifact) run only for the targets the plan builds,
-  so a server-only release runs none. `start windows build` / `start apple build` each need their own BDD: a failure fails
-  the job with an `::error::` and a `❌` summary line and that platform's build, TestFlight upload and store submission are
-  not started. Prod never waits on them. Android (the Capacitor wrapper) is retired and not released.
+- **App BDD (`release-finish.yml`, after the promote): reports, doesn't gate** (Devon, 2026-12-17: Apple, Windows and
+  Android tests never block a release). `bdd windows` / `bdd apple` (`bdd.yml` with that one platform, `native_ref` and
+  `features_ref` = the plan's `native_sha`, own summary artifact) run only for the targets the plan builds, so a
+  server-only release runs none. A failed BDD, or one whose platform runner never came, makes its bdd jobs red and
+  `start windows build` / `start apple build` add a `⚠️` warning; the builds, TestFlight upload, installers and the
+  GitHub release go ahead. One exception: a Microsoft Store submission is only made when the Windows BDD passed (the
+  installers are built without it). The Apple build still starts after the Apple BDD (one Apple job at a time on the
+  Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and looks for the
+  apple-release.yml run for up to `APPLE_START_WAIT_MIN` (180) minutes. Note: under `workflow_call` bdd.yml's Windows
+  (FlaUI) job is skipped (no `notivelo-win-ui` runner), so `bdd windows` always reports "no results" until that runner
+  exists. Prod never waits on any of this. Android (the Capacitor wrapper) is retired and not released.
 - **Store release (`apple-release.yml`)**: job `bdd` (`platforms: apple`, same commit as `checks`) after `checks` (one Apple
   job at a time), when `submit` or `run_ui_tests`; `build` has `needs: [source, checks, bdd]` and runs on a store release
   only if both succeeded. On a store release Release results skips its own `bdd apple` and leaves the Apple BDD to this job.
