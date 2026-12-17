@@ -1,4 +1,5 @@
 // Combined-app plan N1: /x/<app>/* reaches the per-app backends, so it is not part of the SPA.
+import './helpers/env.ts'; // before any server module: no default data/noteapp.db
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

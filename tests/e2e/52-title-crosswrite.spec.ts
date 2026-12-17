@@ -7,6 +7,12 @@ import { api, createPage, createUser, signInContext } from './helpers.ts';
 // and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
 test.use({ serviceWorkers: 'block' });
 
+// A route handler still in route.fetch() when a test ends throws "route.fetch: Test ended" and fails the run
+// although the test passed (see 82-open-link.spec.ts).
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('a new page opened from a shared page never shows or saves the shared page\'s title; going back leaves it untouched', async ({ page, context, request }) => {
   const scott = await createUser(request, 'Scott Sharer');
   const devon = await createUser(request, 'Devon Editor');

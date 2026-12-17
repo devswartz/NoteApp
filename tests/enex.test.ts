@@ -1,5 +1,6 @@
 // Evernote .enex reading and ENML → editor JSON (server/enex.ts): every mapping, the XXE / entity guard, chunk
 // boundaries anywhere, and linear time on large and pathological files.
+import './helpers/env.ts'; // before any server module: no default data/noteapp.db
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -240,26 +241,31 @@ test('large and pathological files are read in linear time', async () => {
     for (let k = 0; k < 3; k++) best = Math.min(best, await once(xml));
     return best;
   };
-  // Generous absolute ceiling for 4 MB: ~1 s on a quiet machine; quadratic reading would take tens of seconds.
-  const CEILING_MS = 10_000;
+  // Reference: a plain 4 MB export of ordinary notes, which every case is compared with. A fixed number of
+  // milliseconds failed on saturated self-hosted runners (8 runners on 20 vCPU, 2026-12-17: "many notes" took
+  // 9.8 s at 4 MB while growing linearly); the reference is slowed down just the same.
+  const reference = cases['one big note'](4 * MB);
   // Warm up the JIT on a smaller input first, so the first case is not measured cold.
   await time(cases['one big note'](MB / 4));
+  let ref = await time(reference);
+  const SLOWER = 10; // every case takes at most ~1.1× the reference on a quiet machine, ~2× on CI
   for (const [name, make] of Object.entries(cases)) {
     let small = await time(make(MB));
     let full = await time(make(4 * MB));
-    // Shared self-hosted runners (other jobs on the same host): a failing case is measured once more before it fails.
-    // The absolute ceiling below is re-measured too: on a saturated self-hosted VM (8 runners on 20 vCPU, 2026-12-17) one big
-    // note took 5.2 s at 4 MB while growing linearly.
-    if ((small > 50 && full >= 8 * small) || full >= CEILING_MS) {
+    // Shared self-hosted runners (other jobs on the same host): a failing case is measured once more, together with
+    // the reference, before it fails.
+    if ((small > 50 && full >= 8 * small) || full >= SLOWER * ref) {
       small = await time(make(MB));
       full = await time(make(4 * MB));
+      ref = await time(reference);
     }
     // Quadrupling the input about quadruples the time when reading is linear, and sixteen-folds it when it is
     // quadratic. The 8× cut-off leaves room for GC and runner noise (a 2 MB → 4 MB check flaked at 3.3× on CI,
     // where linear growth is only 2×), yet still catches quadratic blowup. Timings under ~50 ms are too noisy
     // to compare, so the ratio is only checked above that.
     if (small > 50) assert.ok(full < 8 * small, `${name}: ${Math.round(small)} ms at 1 MB → ${Math.round(full)} ms at 4 MB`);
-    // Generous absolute ceiling: catches a pathological case that is slow in itself, not just one that grows.
-    assert.ok(full < CEILING_MS, `${name}: ${Math.round(full)} ms`);
+    // Catches a pathological case that is slow in itself, not just one that grows: no 4 MB file may take much longer
+    // than a plain one of the same size (quadratic reading would take hundreds of times as long).
+    assert.ok(full < SLOWER * ref, `${name}: ${Math.round(full)} ms at 4 MB, a plain 4 MB export ${Math.round(ref)} ms`);
   }
 });

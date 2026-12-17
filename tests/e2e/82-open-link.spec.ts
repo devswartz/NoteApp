@@ -21,6 +21,12 @@ async function coreOrg(page: Page) {
   });
 }
 
+// The page goes on loading after a test's last check: a handler still in route.fetch() when the test ends threw
+// "route.fetch: Test ended" and failed the run although every test passed (dispatch run 50130445215, 2026-12-17).
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('signed in: /open/docs/<orgId>#… lands in the matching workspace with the same hash', async ({ page, context, request }) => {
   const u = await createUser(request, 'Open Link');
   await signInContext(context, u);

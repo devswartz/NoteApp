@@ -5,7 +5,7 @@ import { startTestApp, type TestApp } from './helpers/app.ts';
 let app: TestApp;
 before(async () => {
   delete process.env.SMTP_HOST; // mail goes to the outbox
-  app = await startTestApp();
+  app = await startTestApp({ prodBcryptCost: true }); // the timing test below needs real bcrypt work
 });
 after(() => app.close());
 
@@ -79,23 +79,42 @@ test("passwords longer than bcrypt's 72 bytes are refused everywhere", async () 
 
 test('login takes about as long for an unknown email as for a wrong password (no account enumeration by timing)', async () => {
   await app.signUp('Tim', 'tim@example.com');
+  const bcrypt = (await import('bcryptjs')).default;
+  const realCompare = bcrypt.compare;
+  const checked: string[] = []; // hashes the server compared against
+  (bcrypt as { compare: unknown }).compare = (pw: string, hash: string) => (checked.push(hash), realCompare(pw, hash));
   const time = async (email: string) => {
     const t = performance.now();
     const r = await app.call('POST', '/auth/login', undefined, { email, password: 'wrong-password-1' });
     assert.equal(r.status, 401);
     return performance.now() - t;
   };
-  await time('tim@example.com'); // warm up
-  const known: number[] = [];
-  const unknown: number[] = [];
-  for (let i = 0; i < 5; i++) {
-    known.push(await time('tim@example.com'));
-    unknown.push(await time(`nobody${i}@example.com`));
+  try {
+    // The same work either way: exactly one bcrypt check, against a hash of the production cost.
+    checked.length = 0;
+    await time('tim@example.com');
+    assert.equal(checked.length, 1, 'a wrong password is checked once');
+    const real = checked[0];
+    assert.match(real, /^\$2[aby]\$10\$/, 'passwords are hashed at the production cost (10)');
+    checked.length = 0;
+    await time('nobody@example.com');
+    assert.equal(checked.length, 1, 'an unknown email still runs one bcrypt check (against the dummy hash)');
+    assert.equal(checked[0].slice(0, 7), real.slice(0, 7), 'the dummy hash has the same cost as real ones');
+
+    // And it takes as long. Interleaved samples, compared by their minimum: other work on a busy machine only
+    // ever adds time, so the fastest run of each is the closest to the real cost of the request.
+    const known: number[] = [];
+    const unknown: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      known.push(await time('tim@example.com'));
+      unknown.push(await time(`nobody${i}@example.com`));
+    }
+    const [k, u] = [Math.min(...known), Math.min(...unknown)];
+    // Both run one bcrypt check; without the dummy hash the unknown case is ~1 ms vs ~50 ms.
+    assert.ok(u > k * 0.5 && u < k * 2, `unknown ${u.toFixed(1)} ms vs known ${k.toFixed(1)} ms`);
+  } finally {
+    (bcrypt as { compare: unknown }).compare = realCompare;
   }
-  const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  const [k, u] = [median(known), median(unknown)];
-  // Both run one bcrypt comparison; without the dummy hash the unknown case is ~1 ms vs ~50 ms.
-  assert.ok(u > k * 0.5 && u < k * 2, `unknown ${u.toFixed(1)} ms vs known ${k.toFixed(1)} ms`);
   assert.equal((await app.call('POST', '/auth/login', undefined, { email: 'tim@example.com', password: 'password123' })).status, 200);
 });
 
