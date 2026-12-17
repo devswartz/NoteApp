@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   ime:
+    # Hosted runners: only on the spike's own branch (its push or a dispatch there). Once the repo is private every other ref
+    # runs on self-hosted runners only (docs/ci/self-hosted-rewrite.md); linux.yml is the self-hosted Linux check.
+    if: github.ref == 'refs/heads/rewrite/linux-uno-spike-ime'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -68,4 +71,4 @@ jobs:
           name: linux-uno-spike-ime-${{ github.run_id }}
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 5 # private Free plan: 500 MB artifacts (docs/ci/private-flip-go-no-go.md)

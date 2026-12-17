@@ -11,10 +11,12 @@ name: Rust
 #   apple     builds the core for iOS and macOS as the NotiveloCore Swift package (an XCFramework plus
 #             the uniffi Swift bindings; crates/nv-core/build-xcframework.sh), runs its Swift tests
 #             against the page corpus, and uploads it as the `NotiveloCore` artifact; on a push it also
-#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). macOS minutes
-#             are dear, so on pull requests it runs only for the rewrite (branches rewrite/*).
+#             publishes it as the prebuilt core (reusable apple-core.yml, once per key). The build Mac
+#             is one machine, so on pull requests it runs only for the rewrite (branches rewrite/*).
+# Runners: self-hosted only (docs/ci/self-hosted-rewrite.md): rust and ink wasm on notivelo-linux, the core
+# on notivelo-mac-build. No job runs for a pull request from a fork.
 # Fuzzing (crates/nv-ink/fuzz, cargo +nightly fuzz run decode) runs by hand, not here.
-# Pull requests and pushes that touch the Rust core or its build (hosted-minute budget: a web- or app-only PR skips it).
+# Pull requests and pushes that touch the Rust core or its build (a web- or app-only PR skips it).
 on:
   pull_request:
     paths:
@@ -60,15 +62,23 @@ env:
 jobs:
   rust:
     name: rust
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -76,17 +86,23 @@ jobs:
   ink-wasm:
     name: ink wasm
     # The rewrite doesn't touch the ink engine: skip it on rewrite feature branches (it still runs on PRs, main and rewrite/native).
-    if: github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native'
-    runs-on: ${{ vars.NV_RUNNER_LINUX != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.NV_RUNNER_LINUX) || 'ubuntu-latest' }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native') }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
           key: wasm
       - uses: taiki-e/install-action@v2
         with:
@@ -126,11 +142,14 @@ jobs:
     # Rewrite feature branches skip it: apple-native.yml calls apple-core.yml itself when it builds ([apple]/[testflight] pushes
     # there), and a key nobody needs is not worth macOS minutes.
     # It runs on rewrite/native (after a merge), on main, other branches and on PRs to or from rewrite/*.
-    if: (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/')))
+    # Never for a pull request from a fork (apple-core.yml's `key` job checks too).
+    if: ${{ (github.event_name != 'pull_request' && (!startsWith(github.ref_name, 'rewrite/') || github.ref_name == 'rewrite/native')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'rewrite/') || startsWith(github.base_ref, 'rewrite/'))) }}
     permissions:
       contents: write # publish the prebuilt core (a fork pull request's token stays read-only; apple-core.yml never publishes on a PR)
     uses: ./.github/workflows/apple-core.yml
+    # The downloads host copy for Xcode Cloud (optional: apple-core.yml skips it until these exist).
+    secrets:
+      DOWNLOADS_ACCESS_KEY_ID: ${{ secrets.DOWNLOADS_ACCESS_KEY_ID }}
+      DOWNLOADS_SECRET_ACCESS_KEY: ${{ secrets.DOWNLOADS_SECRET_ACCESS_KEY }}
     with:
       swift_tests: true
-    secrets:
-      APPLE_ARTIFACTS_DISPATCH_TOKEN: ${{ secrets.APPLE_ARTIFACTS_DISPATCH_TOKEN }}

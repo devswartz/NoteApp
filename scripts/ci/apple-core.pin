@@ -1,0 +1,9 @@
+# Pinned SHA-256 of published prebuilt Apple cores, one "<key> <sha256>" per line (newest last).
+# scripts/ci/apple-core-fetch.sh checks a download against this when it has no GitHub token (Xcode Cloud: from the downloads
+# host, https://downloads.notiveloapp.com/core/<key>/) and fails hard on a mismatch. A key not listed here is checked only
+# against the host's own .sha256 (weaker, with a warning; NV_CORE_REQUIRE_PIN=1 refuses it instead).
+# Not an input of the key (scripts/ci/apple-core-key.sh), so adding a line does not change the key it pins.
+# Add a line after apple-core.yml publishes a new key: its `publish` job prints the exact line in the run summary, or
+#   bash scripts/ci/apple-core-pin.sh            (the key of HEAD, read from the published .sha256 with gh)
+# Keep the newest ~20 lines.
+nvcore1-53ebeeabdc0cadc9f814 7fc92d8d63b96d61dc2d0cc65be0acf0aa92f14c9b9ff87c83533bbed1d6d89e

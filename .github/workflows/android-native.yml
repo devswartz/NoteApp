@@ -9,6 +9,8 @@ name: Android native
 # default on). A [testflight] push does not run them (TestFlight is the fast dev loop), and the old [checks] tag no longer starts
 # them. There is no Android store release/upload job yet; when one is added it must run the slow suites and `needs: [android,
 # ui-tests]` (plus `bdd`, see the hook at the end of this file).
+# Runners: self-hosted only (docs/ci/self-hosted-rewrite.md): the build on notivelo-linux, the emulator UI tests on
+# notivelo-linux + kvm (the runner user opens /dev/kvm through group kvm; no sudo per run).
 on:
   push:
     branches: ['rewrite/**']
@@ -37,6 +39,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Bounded Gradle memory on the shared Linux host (VM132: 4 runners, 16 GB; homelab-linux-1-d was OOM-killed on 2026-12-15).
+  # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
+  # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
+  GRADLE_OPTS: >-
+    "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+    -Dorg.gradle.workers.max=2
+    -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx1g
+    -Dkotlin.daemon.jvmargs=-Xmx1g
   # The same toolchain as rust.yml and android-core.yml.
   RUST_TOOLCHAIN: '1.99.1'
   CARGO_TERM_COLOR: always
@@ -46,16 +56,22 @@ env:
 jobs:
   android:
     name: android app
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
           key: android-native
       - uses: actions/setup-java@v4
         with:
@@ -67,7 +83,7 @@ jobs:
         id: ndk-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-ndk
+          path: ${{ env.CARGO_HOME || '~/.cargo' }}/bin/cargo-ndk
           key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
       - name: Install cargo-ndk
         if: steps.ndk-cache.outputs.cache-hit != 'true'
@@ -102,10 +118,11 @@ jobs:
       - name: Name the shots like the references, side-by-sides
         if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         run: |
-          pip install --quiet pillow
-          if [ -d apps/android-native/app/src/test/snapshots/images ]; then
-            python3 apps/android-native/scripts/collect-shots.py apps/android-native/app/src/test/snapshots/images shots
-            python3 docs/rewrite/look/side-by-side.py docs/rewrite/look/reference shots side-by-side
+          # No pip on the self-hosted runners and no system installs: scripts/ci/py-pillow.sh finds or makes a python with
+          # Pillow (per-runner venv); without one the shots and side-by-sides are skipped with a warning (a look aid, not a gate).
+          if [ -d apps/android-native/app/src/test/snapshots/images ] && PY="$(bash scripts/ci/py-pillow.sh)"; then
+            "$PY" apps/android-native/scripts/collect-shots.py apps/android-native/app/src/test/snapshots/images shots
+            "$PY" docs/rewrite/look/side-by-side.py docs/rewrite/look/reference shots side-by-side
           fi
 
       - name: Upload the debug APK
@@ -113,7 +130,7 @@ jobs:
         with:
           name: notivelo-android-debug
           path: apps/android-native/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
       - name: Upload the shots
         if: always()
         uses: actions/upload-artifact@v4
@@ -121,7 +138,7 @@ jobs:
           name: android-shots
           path: shots
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload the side-by-sides
         if: always()
         uses: actions/upload-artifact@v4
@@ -129,7 +146,7 @@ jobs:
           name: android-side-by-side
           path: side-by-side
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
@@ -145,18 +162,30 @@ jobs:
     name: emulator UI tests
     # On demand only (docs/ci/test-policy.md); a future store release job runs them as its gate.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 60
+    # One Android emulator at a time on the Linux host (all notivelo-linux runners share VM132): every job that boots an
+    # emulator, in every workflow and on every branch, uses this exact group, so they queue behind each other. A group holds
+    # ONE pending job: a newer pending one replaces (cancels) an older pending one (docs/ci/self-hosted-rewrite.md).
+    concurrency:
+      group: nv-android-emulator
+      cancel-in-progress: false
     env:
       NV_ABIS: 'x86_64'
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
           key: android-native-x86_64
       - uses: actions/setup-java@v4
         with:
@@ -168,7 +197,7 @@ jobs:
         id: ndk-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-ndk
+          path: ${{ env.CARGO_HOME || '~/.cargo' }}/bin/cargo-ndk
           key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
       - name: Install cargo-ndk
         if: steps.ndk-cache.outputs.cache-hit != 'true'
@@ -186,21 +215,34 @@ jobs:
       - name: Third-party notices and the Gradle licence check
         run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
 
-      # Hardware acceleration for the emulator on the hosted Linux runner (the action's README).
-      - name: Enable KVM
+      # Hardware acceleration for the emulator: the runner user must already be able to open /dev/kvm (group kvm, set up once on
+      # the VM: docs/ci/self-hosted-rewrite.md). No sudo udevadm per run.
+      - name: Check KVM
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+          [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "::error::/dev/kvm is not usable by $(id -un) on ${RUNNER_NAME:-?} (add the user to group kvm)"; ls -l /dev/kvm || true; exit 1; }
+          echo "KVM ok for $(id -un)"
+      # A stale emulator or adb server from an earlier run on this runner would take the port.
+      - name: Stop leftover emulators
+        run: |
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
 
-      - name: AVD cache
-        uses: actions/cache@v4
+      # The AVD and its quick-boot snapshot stay on the host: the notivelo-linux runners share one user and one $HOME
+      # (VM132), so ~/.android/avd survives between jobs. actions/cache is not used here: saving the 2.7 GB snapshot ran at
+      # ~1.3 MB/s (~35 min in the post step, holding the nv-android-emulator group) and never completed. A marker file with
+      # the AVD key says the local AVD is complete; a different key or a missing snapshot recreates it.
+      - name: AVD on this host
         id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api34-x86_64-google_apis-pixel6-v1
+        env:
+          AVD_KEY: avd-api34-x86_64-google_apis-pixel6-v1
+        run: |
+          m="$HOME/.android/avd/nv-avd-key"; echo "key=$AVD_KEY" >> "$GITHUB_OUTPUT"
+          if [ "$(cat "$m" 2>/dev/null)" = "$AVD_KEY" ] && [ -d "$HOME/.android/avd/test.avd/snapshots/default_boot" ]; then
+            echo "local AVD $AVD_KEY with its snapshot"; echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no complete local AVD for $AVD_KEY: creating it"; rm -rf "$m" "$HOME/.android/avd/test.avd" "$HOME/.android/avd/test.ini"
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create the AVD snapshot (cache miss only)
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -214,6 +256,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "Generated the AVD snapshot for caching."
+      - name: Mark the local AVD complete
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        run: echo "${{ steps.avd-cache.outputs.key }}" > "$HOME/.android/avd/nv-avd-key"
 
       - name: Run the UI tests
         uses: reactivecircus/android-emulator-runner@v2.35.0
@@ -242,7 +287,13 @@ jobs:
             apps/android-native/app/build/outputs/androidTest-results
             apps/android-native/ui-test-out
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
+      - name: Stop the emulator
+        if: always()
+        run: |
+          adb emu kill 2>/dev/null || true
+          adb kill-server 2>/dev/null || true
+          pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
 
   # Release hook (none yet): a future Android STORE release/upload job (Play Store; a release input or a call from release.yml,
   # never a [testflight] push) goes here with

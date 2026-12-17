@@ -6,7 +6,8 @@
 # 2. For a BDD workflow (its name contains "BDD"): generates the scenarios and the BDD sample data, as bdd.yml does.
 # 3. Generates Notivelo.xcodeproj with XcodeGen (the project is not committed).
 # Environment (set in the workflow's Environment section in App Store Connect):
-#   NV_CORE_TOKEN  secret: a fine-grained GitHub token with Contents read-only on the NoteApp repository (the repo is private)
+#   NV_CORE_TOKEN  optional secret: a fine-grained GitHub token (Contents read-only on NoteApp); without it the core comes from
+#                  the public downloads host, checked against scripts/ci/apple-core.pin (the recommended setup)
 #   NV_CORE_WAIT   optional, seconds to wait for the prebuilt core (default 0)
 #   BDD_TAGS       optional, a tag expression for the BDD scenarios (e.g. @smoke; empty = all)
 set -eu
@@ -19,15 +20,16 @@ echo "repo: $ROOT  workflow: ${CI_WORKFLOW:-?}  commit: ${CI_COMMIT:-$(git rev-p
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 
 # Xcode Cloud clones shallow: apple-core-key.sh only needs HEAD's tree, so that is enough.
-if [ -z "${NV_CORE_TOKEN:-}" ]; then
-  echo "error: NV_CORE_TOKEN is not set (a secret environment variable of this Xcode Cloud workflow)" >&2
-  exit 1
-fi
-export NV_CORE_TOKEN
+# The prebuilt core comes from the public downloads host (https://downloads.notiveloapp.com/core/<key>/), checked against the
+# SHA-256 pinned in scripts/ci/apple-core.pin (unpinned key: the host's .sha256, with a warning; NV_CORE_REQUIRE_PIN=1 refuses) (docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch").
+# NV_CORE_TOKEN (optional secret environment variable, a read-only GitHub token) switches to the GitHub release instead.
+if [ -n "${NV_CORE_TOKEN:-}" ]; then export NV_CORE_TOKEN; fi
 bash scripts/ci/apple-core-fetch.sh --wait "${NV_CORE_WAIT:-0}" || {
   rc=$?
   if [ "$rc" = 3 ]; then
     echo "error: no prebuilt core for key $(bash scripts/ci/apple-core-key.sh). Push this commit to GitHub and let rust.yml or apple-native.yml publish it, then start the build again." >&2
+  elif [ "$rc" = 4 ]; then
+    echo "error: the core key $(bash scripts/ci/apple-core-key.sh) is not pinned in scripts/ci/apple-core.pin. Commit its line (apple-core.yml's publish summary, or bash scripts/ci/apple-core-pin.sh), then start the build again." >&2
   fi
   exit "$rc"
 }

@@ -4,6 +4,9 @@ name: Mobile
 # ci.yml so the main PR check stays fast: PRs run this only when they touch the
 # mobile project. Secrets are optional and documented in docs/MOBILE.md; steps
 # that need a missing secret are skipped, never failed.
+# Runners (self-hosted only, docs/ci/self-hosted-rewrite.md): android on [self-hosted, Linux, X64, notivelo-linux]; ios on the
+# self-hosted Mac [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3 through DEVELOPER_DIR, no sudo), never for a pull
+# request (a pull request builds android only). Never for a pull request from a fork.
 #
 # iOS is RETIRED from releases (2026-12-08, as on main since PR #235): the App Store gets the native app (apps/apple,
 # apple-native.yml / apple-release.yml). The ios job only compiles the old Capacitor shell; it never archives, signs or
@@ -54,8 +57,9 @@ env:
 jobs:
   android:
     name: android (debug APK; signed release APK on tags)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    if: ${{ github.repository == 'devswartz/NoteApp' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    timeout-minutes: 40
     permissions:
       contents: write # attach Notivelo.apk to the tag's release
     env:
@@ -63,17 +67,18 @@ jobs:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          clean: true
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
 
       - run: npm ci --no-audit --no-fund
 
@@ -101,7 +106,7 @@ jobs:
         with:
           name: noteapp-android-debug-${{ env.VERSION_NAME }}-${{ github.run_number }}
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 5
 
       # Signed release build: the .aab for Play internal testing and a .apk for direct download.
       # Without the keystore secrets (docs/ANDROID-SIGNING.md) this is skipped with a warning.
@@ -130,7 +135,7 @@ jobs:
           path: |
             apps/mobile/android/app/build/outputs/bundle/release/*.aab
             ${{ runner.temp }}/apk/Notivelo.apk
-          retention-days: 30
+          retention-days: 7
 
       # Attach the APK to the tag's GitHub release. The Desktop workflow makes a draft release for
       # the same tag at about the same time, so create it here if it isn't there yet and retry:
@@ -150,26 +155,31 @@ jobs:
           echo "::error::Could not attach Notivelo.apk to release $TAG"
           exit 1
 
+      # Self-hosted: the keystore and the release APK copy never stay on the runner.
+      - name: Remove the keystore
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/apk" apps/mobile/android/app/google-services.json
+
   # Compile check of the retired Capacitor iOS shell (see the top). Never on tags: releases build Android only here.
   ios:
     name: ios (simulator build only; retired from releases)
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: macos-15
-    timeout-minutes: 45
+    # The single self-hosted Mac: never for a pull request, never on a tag.
+    if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 90 # Intel 2014 Mac
+    env:
+      NV_XCODE_VERSION: '26.3'
     # No signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
+          clean: true
+          persist-credentials: false
 
-      # Newest stable Xcode on the image (App Store uploads need the current SDK).
-      - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+      # Xcode 26.3 through DEVELOPER_DIR (no sudo) and the disk check (fails below 20 GB free). App Store uploads need the
+      # current SDK: docs/ci/self-hosted-rewrite.md, risks.
+      - name: Xcode and disk
+        run: bash scripts/ci/apple-xcode.sh
 
       - run: npm ci --no-audit --no-fund
 

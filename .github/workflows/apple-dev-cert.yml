@@ -18,6 +18,8 @@ name: Apple development certificate (one-off)
 # replacements approved 2026-12-05 and 2026-12-08), and while an Apple upload workflow is running (its revoke step
 # would delete the new certificate before the serial allow-list is set). If anything fails after Apple created the certificate
 # and before the artifact is uploaded, the certificate is revoked again.
+# Runner: the self-hosted Apple Mac [self-hosted, macOS, notivelo-mac, xcode-26] (docs/ci/self-hosted-rewrite.md; no hosted xcode-27).
+# Everything secret lives under $RUNNER_TEMP/devcert and the throwaway check keychain, both removed in the last step whatever happened.
 on:
   workflow_dispatch:
     inputs:
@@ -45,13 +47,19 @@ defaults:
 
 jobs:
   create:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'devswartz/NoteApp'
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 15
     env:
       OPENSSL: /usr/bin/openssl # the system LibreSSL: its .p12 files import cleanly with `security import`
+      NV_XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Xcode and tools
+        run: bash scripts/ci/apple-xcode.sh
 
       - name: Guards
         env:
@@ -206,4 +214,7 @@ jobs:
 
       - name: Remove the working files
         if: always()
-        run: rm -rf "$RUNNER_TEMP/devcert"
+        run: |
+          security delete-keychain "$RUNNER_TEMP/devcert/check.keychain" 2>/dev/null || true
+          security delete-keychain "$RUNNER_TEMP/devcert/check.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/devcert"

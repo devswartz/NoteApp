@@ -13,12 +13,16 @@ permissions:
 
 jobs:
   inventory:
-    runs-on: ubuntu-latest
+    # Self-hosted homelab Linux (private repo at $0, docs/ci/self-hosted-rewrite.md): node 22 via setup-node's tool cache,
+    # python3 and openssl from the runner image. Temporary profile files go to $RUNNER_TEMP (cleared per job), not /tmp.
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: scripts/ci
+          clean: true
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -31,6 +35,7 @@ jobs:
       - name: Describe the stored certificates and profiles (subjects, serials, dates; never keys)
         if: always()
         env:
+          TMPDIR: ${{ runner.temp }}
           APPLE_MAS_APP_CERTIFICATE: ${{ secrets.APPLE_MAS_APP_CERTIFICATE }}
           APPLE_MAS_APP_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_MAS_APP_CERTIFICATE_PASSWORD }}
           APPLE_MAS_INSTALLER_CERTIFICATE: ${{ secrets.APPLE_MAS_INSTALLER_CERTIFICATE }}

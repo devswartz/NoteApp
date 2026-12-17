@@ -5,6 +5,8 @@ name: Android core
 # library module NotiveloCore with an .aar. crates/nv-core/build-android.sh makes the layout; it is the same
 # script to run by hand. A second job runs the Kotlin bindings on a plain JVM (JUnit 5, JNA) against the core
 # built for the host, on the page corpus: crates/nv-core/test-kotlin-jvm.sh. No emulator.
+# Runners: self-hosted only, notivelo-linux (Android SDK + NDK installed once, ANDROID_HOME / ANDROID_NDK_HOME set in the runner's
+# .env: docs/ci/self-hosted-rewrite.md). No job for a pull request from a fork.
 on:
   push:
     paths:
@@ -30,6 +32,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
+  # Bounded Gradle memory on the shared Linux host (VM132: 4 runners, 16 GB; homelab-linux-1-d was OOM-killed on 2026-12-15).
+  # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
+  # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
+  GRADLE_OPTS: >-
+    "-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8"
+    -Dorg.gradle.workers.max=2
+    -Dorg.gradle.project.kotlin.daemon.jvmargs=-Xmx1g
+    -Dkotlin.daemon.jvmargs=-Xmx1g
   # The same toolchain as rust.yml.
   RUST_TOOLCHAIN: '1.99.1'
   GRADLE_VERSION: '8.10.2'
@@ -38,16 +48,23 @@ env:
 jobs:
   android:
     name: android core
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
           key: android
       - uses: actions/setup-java@v4
         with:
@@ -61,7 +78,7 @@ jobs:
         id: ndk-cache
         uses: actions/cache@v4
         with:
-          path: ~/.cargo/bin/cargo-ndk
+          path: ${{ env.CARGO_HOME || '~/.cargo' }}/bin/cargo-ndk
           key: cargo-ndk-v1-${{ env.RUST_TOOLCHAIN }}
       - name: Install cargo-ndk
         if: steps.ndk-cache.outputs.cache-hit != 'true'
@@ -100,19 +117,26 @@ jobs:
         with:
           name: NotiveloCoreAndroid
           path: target/android/NotiveloCore/
-          retention-days: 14
+          retention-days: 5
 
   jvm:
     name: kotlin smoke test (JVM)
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
+      - name: Per-runner CARGO_HOME
+        run: bash scripts/ci/linux-cargo-home.sh
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@v2
         with:
+          # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
+          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          cache-bin: false
           key: kotlin-jvm
       - uses: actions/setup-java@v4
         with:

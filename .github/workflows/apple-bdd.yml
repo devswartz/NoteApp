@@ -1,0 +1,25 @@
+name: Apple BDD (test Mac)
+# The full Apple BDD suite (XCUITest, iPad simulator + Mac) on the dedicated self-hosted test Mac (docs/ci/mac-runner.md).
+# Starts on every push to rewrite/native that touches the Apple app, the core, the scenarios or the BDD kit, next to (never
+# inside) the TestFlight build of apple-native.yml: TestFlight is not gated on this and does not wait for it.
+# Runs queue on the one Mac (group apple-bdd-self-hosted-mac in bdd.yml); a failed scenario, a missing result or a setup failure
+# turns the job red, and the job summary lists each failure with its device (ipad / mac).
+# By hand: Actions -> BDD -> Run workflow, platforms=apple (always this Mac; there is no hosted fallback).
+on:
+  push:
+    branches: [rewrite/native]
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', 'features/**', 'scripts/bdd/**', '.github/workflows/apple-bdd.yml', '.github/workflows/bdd.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  bdd:
+    uses: ./.github/workflows/bdd.yml
+    with:
+      platforms: apple
+      suite: all
+      ui_suites: false
+      web_ref: main
+      native_ref: ${{ github.sha }}
+      runner: self

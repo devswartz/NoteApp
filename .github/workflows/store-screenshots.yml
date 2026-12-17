@@ -7,15 +7,18 @@ name: Store screenshots
 #   gh workflow run store-screenshots.yml --ref <branch> -f platforms=apple|windows|both
 # A push to rewrite/store-screenshots runs it only when the head commit message has [storeshots] (one Apple run at a time: check
 # `gh run list` for queued Apple runs first).
+# Runners (docs/ci/self-hosted-rewrite.md): apple on the self-hosted Mac [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3,
+# the store devices are made for this run and deleted after it); windows on Devon's Home PC [self-hosted, Windows, X64,
+# notivelo-win-ui] by hand only (never on a push), with its own demo-server port (4518) so it never meets a local server on 4417.
 # Artifacts: store-screenshots-apple (iphone-6.9/, iphone-6.3/, ipad-13/, mac/, sizes.txt), store-screenshots-windows.
 on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: apple, windows or both
+        description: apple, windows or both (windows needs the notivelo-win-ui runner)
         type: choice
         options: [both, apple, windows]
-        default: both
+        default: apple
       only:
         description: 'Apple devices only (comma-separated: iphone-6.9, iphone-6.3, ipad-13, mac; empty = all)'
         type: string
@@ -44,16 +47,19 @@ env:
 jobs:
   apple:
     name: apple (iPhone 6.9/6.3, iPad 13, Mac)
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.platforms != 'windows') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[storeshots]')) }}
-    runs-on: xcode-27
-    timeout-minutes: 120
+    if: ${{ github.repository == 'devswartz/NoteApp' && ((github.event_name == 'workflow_dispatch' && inputs.platforms != 'windows') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[storeshots]'))) }}
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 180
+    env:
+      NV_XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
-          xcodebuild -version
+      # Also the disk check (fails below 20 GB free); DerivedData, shots and the demo server's data are all under RUNNER_TEMP.
+      - name: Xcode and tools
+        run: bash scripts/ci/apple-xcode.sh
 
       # The prebuilt core (apple-core.yml, docs/ci/apple-core-prebuilt.md) if it is published; otherwise built below as before.
       - name: Prebuilt core
@@ -62,30 +68,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if bash scripts/ci/apple-core-fetch.sh; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: dtolnay/rust-toolchain@master
+      - name: Rust (per user, size-capped target dir)
         if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        if: steps.prebuilt.outputs.ok != 'true'
-        with:
-          key: apple-native
+        run: bash scripts/ci/apple-rust.sh apple
 
       - name: Build the core
         if: steps.prebuilt.outputs.ok != 'true'
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen
+        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
+        # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
         run: |
-          brew install xcodegen
+          if [ "$(uname -m)" = x86_64 ]; then
+            sed -i '' '/EXCLUDED_ARCHS\[sdk=iphonesimulator\*\]: x86_64/d' apps/apple/project.yml
+            ! grep -n 'EXCLUDED_ARCHS\[sdk=iphonesimulator' apps/apple/project.yml || { echo "::error::the simulator exclusion is still in project.yml"; exit 1; }
+          fi
           cd apps/apple && xcodegen generate
 
       # Debug (the store hooks in ShotArgs.swift are Debug-only) with APP_STORE, as the store build: no preview wording, no updater.
       - name: iPhone/iPad simulator build
         working-directory: apps/apple
         run: |
+          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
+          # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
+          # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
+          SIM_ARCH=(); [ "$(uname -m)" = x86_64 ] && SIM_ARCH=(EXCLUDED_ARCHS=)
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            ${SIM_ARCH[@]+"${SIM_ARCH[@]}"} \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) APP_STORE' \
             build > "$RUNNER_TEMP/ios-build.log" 2>&1 \
@@ -102,10 +114,6 @@ jobs:
             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
           tail -n 3 "$RUNNER_TEMP/mac-build.log"
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
       - run: npm ci --no-audit --no-fund
 
       # The server runs in this step's background, so the shots are in the same step.
@@ -127,42 +135,43 @@ jobs:
           name: store-screenshots-apple
           path: ${{ runner.temp }}/store-shots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
+
+      # The store devices apple-shots.sh made ("store <device>") and any per-run simulator: deleted, with unavailable ones.
+      - name: Delete the simulators and the build output
+        if: always()
+        run: |
+          xcrun simctl list devices -j | jq -r '.devices[][] | select(.name | startswith("store ")) | .udid' |
+            while read -r u; do xcrun simctl shutdown "$u" 2>/dev/null || true; xcrun simctl delete "$u" 2>/dev/null || true; done
+          bash scripts/ci/apple-sim.sh cleanup || true
+          [ -f "$RUNNER_TEMP/demo/server.pid" ] && kill "$(cat "$RUNNER_TEMP/demo/server.pid")" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-mac" "$RUNNER_TEMP/demo" "$RUNNER_TEMP/store-shots"
 
   windows:
     name: windows (Microsoft Store, 1600x900)
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[storeshots]')) }}
-    runs-on: windows-latest
-    timeout-minutes: 60
+    # By hand only: never on a push (homepc is Devon's own PC).
+    if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple' }}
+    runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
+    timeout-minutes: 90
     env:
+      PORT: '4518' # not 4417: a local Notivelo server on homepc may use that
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       STORE_SHOTS: ${{ github.workspace }}\store-shots
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-uitest
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Cache uniffi-bindgen-cs
-        id: bindgen-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
-          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
-      - name: Install uniffi-bindgen-cs
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+          clean: true
+          persist-credentials: false
+      - name: Git Bash and LF checkout (self-hosted bootstrap)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
+      - name: Check the Windows runner
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1
+      - name: Toolchain (check the installed tools, no installs)
+        run: bash scripts/ci/self-hosted-env.sh setup
 
       - name: Build nv_core.dll (x64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
@@ -178,19 +187,15 @@ jobs:
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
           -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
 
-      - name: Raise the display resolution to 1920x1080
-        shell: pwsh
+      # Devon's PC: the resolution is never changed here, only checked.
+      - name: Check the display resolution (1600x960 or more)
+        shell: powershell
         run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution failed: $_" }
           Add-Type -AssemblyName System.Windows.Forms
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           "desktop: $($b.Width)x$($b.Height)"
           if ($b.Width -lt 1600 -or $b.Height -lt 960) { throw "the desktop is only $($b.Width)x$($b.Height)" }
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
       # better-sqlite3 (the server's database) has to compile here when no prebuilt binary is found, and the node-gyp bundled
       # with npm does not recognise this image's Visual Studio: install without scripts, then the prebuilt binary, else a
       # current node-gyp.
@@ -221,4 +226,11 @@ jobs:
             store-shots/
             uitest-shots/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
+
+      - name: Stop the demo server
+        if: always()
+        run: '[ -f "$RUNNER_TEMP/demo/server.pid" ] && kill "$(cat "$RUNNER_TEMP/demo/server.pid")" 2>/dev/null || true'
+      - name: Keep the cargo target dir (self-hosted)
+        if: always()
+        run: bash scripts/ci/self-hosted-env.sh save

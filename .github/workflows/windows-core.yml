@@ -3,39 +3,22 @@ name: Windows core
 # The Rust core for Windows (docs/rewrite/PLAN.md M8): nv_core.dll for x64 and arm64 (ffi profile), the
 # uniffi-bindgen-cs C# bindings (uniffi 0.32), a Notivelo.Core project and NuGet package, and an xunit
 # smoke test on the page corpus. crates/nv-core/build-windows.sh makes the layout; it is the same
-# script to run by hand. Two jobs:
-#   windows          x64 build + the C# smoke test, on Devon's own PCs (self-hosted, label notivelo-win; docs/ci/local-runners.md)
-#                    for pushes, manual runs and pull requests from branches of THIS repo. Fork pull requests never run there
-#                    (they get windows-latest). The hosted-only setup actions are replaced there by scripts/ci/self-hosted-env.sh.
-#   windows-package  GitHub-hosted: x64 + arm64 (workpc has no MSVC ARM64 tools) and the NuGet package layout (artifact NotiveloCoreWindows).
-# Runs on every branch push that touches the core (no rewrite/* skip), and on pull requests.
+# script to run by hand. Two jobs, both on Devon's Home PC (homepc, [self-hosted, Windows, X64, notivelo-win];
+# docs/ci/self-hosted-rewrite.md), each starting with scripts/ci/check-windows-runner.ps1:
+#   windows          x64 build + the C# smoke test.
+#   windows-package  x64 + arm64 (arm64 cross-compiled on x64) and the NuGet package layout (artifact NotiveloCoreWindows).
+# Manual runs and workflow_call only: never a branch push or pull request (homepc is Devon's own PC). Core changes are still
+# checked on every push by rust.yml (Linux) and the Apple core build.
 on:
-  push:
-    paths:
-      - 'crates/**'
-      - 'tests/corpus/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'scripts/ci/self-hosted-env.sh'
-      - 'scripts/ci/self-hosted-bootstrap.ps1'
-      - '.github/workflows/windows-core.yml'
-  pull_request:
-    paths:
-      - 'crates/**'
-      - 'tests/corpus/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'scripts/ci/self-hosted-env.sh'
-      - 'scripts/ci/self-hosted-bootstrap.ps1'
-      - '.github/workflows/windows-core.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-core-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: windows-core-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # The same toolchain as rust.yml.
@@ -47,7 +30,8 @@ env:
 jobs:
   windows:
     name: windows core (x64 build + C# smoke test)
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","Windows","notivelo-win"]') || 'windows-latest' }}
+    if: github.repository == 'devswartz/NoteApp'
+    runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 40
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
@@ -58,39 +42,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
-
-      - name: Git Bash and LF checkout on the self-hosted runner
-        if: runner.environment == 'self-hosted'
+          persist-credentials: false
+      - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
-
-      - name: Toolchain on the self-hosted runner (check the installed tools, no installs)
-        if: runner.environment == 'self-hosted'
+      - name: Check the Windows runner
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1
+      - name: Toolchain (check the installed tools, no installs)
         run: bash scripts/ci/self-hosted-env.sh setup
-
-      - uses: dtolnay/rust-toolchain@master
-        if: runner.environment == 'github-hosted'
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
-        with:
-          key: windows-x64
-      - uses: actions/setup-dotnet@v4
-        if: runner.environment == 'github-hosted'
-        with:
-          dotnet-version: '8.0.x'
-      - name: Cache uniffi-bindgen-cs
-        id: bindgen-cache
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
-          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
-      - name: Install uniffi-bindgen-cs
-        if: runner.environment == 'github-hosted' && steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
 
       - name: Build nv_core.dll (x64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
@@ -100,41 +60,31 @@ jobs:
         run: NV_CORPUS_DIR="$GITHUB_WORKSPACE/tests/corpus" dotnet test Tests/Notivelo.Core.Tests --configuration Release
 
       - name: Keep the cargo target dir (self-hosted)
-        if: always() && runner.environment == 'self-hosted'
+        if: always()
         run: bash scripts/ci/self-hosted-env.sh save
 
   windows-package:
     name: windows core (x64 + arm64, NuGet layout)
-    # Hosted minutes: the x64 + arm64 package layout only on main and rewrite/native, manual runs and PRs into main
-    # (a feature-branch push or PR gets the self-hosted x64 build + smoke test above, which is what catches breakage).
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rewrite/native' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
-    runs-on: windows-latest
+    needs: windows # one runner: after the x64 job, reusing its cargo target dir
+    if: github.repository == 'devswartz/NoteApp'
+    runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - name: Cache uniffi-bindgen-cs
-        id: bindgen-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
-          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
-      - name: Install uniffi-bindgen-cs
-        if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+          clean: true
+          persist-credentials: false
+      - name: Git Bash and LF checkout (self-hosted bootstrap)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
+      - name: Check the Windows runner
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\check-windows-runner.ps1 -Arm64
+      - name: Toolchain (check the installed tools, no installs)
+        run: bash scripts/ci/self-hosted-env.sh setup
 
       - name: Build nv_core.dll (x64, arm64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
@@ -153,4 +103,8 @@ jobs:
         with:
           name: NotiveloCoreWindows
           path: target/windows/NotiveloCore/
-          retention-days: 14
+          retention-days: 3
+
+      - name: Keep the cargo target dir (self-hosted)
+        if: always()
+        run: bash scripts/ci/self-hosted-env.sh save

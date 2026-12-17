@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   draw:
+    # Hosted runners: only on the spike's own branch (its push or a dispatch there). Once the repo is private every other ref
+    # runs on self-hosted runners only (docs/ci/self-hosted-rewrite.md); linux.yml is the self-hosted Linux check.
+    if: github.ref == 'refs/heads/rewrite/linux-uno-spike-draw'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

@@ -30,7 +30,8 @@ jobs:
     name: publish
     # Manual runs only publish from main (other refs would get no tags).
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Self-hosted only (docs/ci/self-hosted-rewrite.md); called by ci.yml on pushes only.
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -80,3 +81,10 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Self-hosted Docker: drop old dangling layers (the buildx builder and the ghcr.io login are removed by the actions' post steps).
+      - name: Docker cleanup
+        if: always()
+        run: |
+          docker image prune -f --filter "until=24h" || true
+          docker builder prune -f --filter "until=168h" || true

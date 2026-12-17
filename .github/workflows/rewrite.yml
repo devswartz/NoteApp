@@ -29,7 +29,9 @@ concurrency:
 jobs:
   editor-suite:
     name: editor suite (TipTap)
-    runs-on: ubuntu-latest
+    # Self-hosted only (docs/ci/self-hosted-rewrite.md); never for a pull request from a fork.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -62,16 +64,12 @@ jobs:
           done
           exit 1
 
-      - name: Check Chromium launches (install system packages only if needed)
-        timeout-minutes: 12
+      # Self-hosted: no sudo per run. Chromium's system packages are installed once on the runner
+      # (as root: npx playwright install-deps chromium; docs/ci/self-hosted-rewrite.md).
+      - name: Check Chromium launches
+        timeout-minutes: 2
         run: |
           probe='require("@playwright/test").chromium.launch().then(b => b.close())'
-          if node -e "$probe"; then exit 0; fi
-          echo "::warning::Chromium needs system packages on this runner; installing them"
-          for attempt in 1 2; do
-            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
-            echo "::warning::install-deps attempt $attempt failed or timed out"
-          done
-          exit 1
+          node -e "$probe" || { echo "::error::Chromium does not launch on ${RUNNER_NAME:-?}: its system packages are missing (install once as root: npx playwright install-deps chromium)"; exit 1; }
 
       - run: node --import tsx tests/editor/run-tiptap.ts

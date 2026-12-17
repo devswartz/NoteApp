@@ -14,19 +14,17 @@ The Rust core for Apple (the `NotiveloCore` Swift package: `nv_coreFFI.xcframewo
 | Piece | What it does |
 |---|---|
 | `scripts/ci/apple-core-key.sh` | Key `nvcore1-<20 hex>`: hash of `crates/`, `tests/corpus`, `Cargo.*`, `scripts/ci/apple-core.env` (toolchain 1.99.1) and the notices inputs. |
-| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (macOS, only if not): builds, runs the Swift tests on the corpus, publishes. Or `dispatch` to buildmac2014 (below). |
+| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (buildmac2014, only if not): builds and runs the Swift tests on the corpus; `publish` (Linux) uploads. |
 | GitHub release `apple-core-prebuilt` | Prerelease, never "latest" (the updaters' `releases/latest/download/latest.json` is untouched). Assets `NotiveloCore-<key>.tar.gz` + `.sha256`. |
 | `scripts/ci/apple-core-fetch.sh [--wait S] [--check]` | Downloads through the GitHub API with a token (`NV_CORE_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`), so it works with a private repo. Exit 3 = not published. |
 | Callers | `rust.yml` (job `apple`), `apple-native.yml` (job `core`, then `apple` fetches), `apple-checks.yml`, `bdd.yml` (Apple), `store-screenshots.yml`, Xcode Cloud (`apps/apple/ci_scripts/ci_post_clone.sh`). If the download fails they build the core as before: never worse than today. |
 
-Where the core is built (repository variables; none set yet, so it is hosted `macos-15`, a standard runner, not `xcode-27`):
-
-| Variable | Effect |
-|---|---|
-| (none) | `macos-15`, once per key: ~15 min × 10 = ~150 billed minutes per core change. |
-| `NV_RUNNER_APPLE_CORE` = `["self-hosted","macOS","notivelo-mac"]` | Builds on buildmac2014 registered on NoteApp. **Only once the repo is private** (fork PRs always get `macos-15`). |
-| `NV_APPLE_CORE_VIA` = `apple-artifacts` (+ secret `APPLE_ARTIFACTS_DISPATCH_TOKEN`, optional `NV_APPLE_CORE_WAIT_MIN`, default 75) | While NoteApp is public: sends `repository_dispatch` `nv-core-build` to the private `devswartz/apple-artifacts`, whose buildmac2014 runner builds and uploads; this side waits for the assets. Template: `docs/ci/apple-artifacts-core.yml`. |
-| `NV_RUNNER_LINUX` = `["self-hosted","Linux","notivelo-linux"]` | The small Linux jobs (`key`, `publish`, `dispatch`, and `rust.yml`/`licences.yml` jobs) run on a homelab runner. Fork PRs stay on `ubuntu-latest`. |
+Where the core is built (since `rewrite/ci-self-hosted`, 2026-12-15; docs/ci/self-hosted-rewrite.md): no repository variable
+any more and no hosted fallback. `key` and `publish` run on `[self-hosted, Linux, X64, notivelo-linux]`, `build` on
+`[self-hosted, macOS, notivelo-mac-build]` (buildmac2014, user `ghrunner`; Xcode 26.3, target dir capped by `NV_TARGET_CAP_GB`).
+The old variables `NV_RUNNER_APPLE_CORE` (it had to be `["self-hosted","macOS","notivelo-mac-build"]`, not `notivelo-mac`),
+`NV_RUNNER_LINUX`, `NV_APPLE_CORE_HOSTED` and `NV_APPLE_CORE_VIA` (the `apple-artifacts` dispatch) are no longer read; the
+tables below that mention them and hosted minutes are history.
 
 Xcode version: the XCFramework is static libraries + Swift sources, so any Xcode that builds the app can consume one built by
 `macos-15`'s default Xcode or buildmac2014's Xcode 26.3, as long as `swiftc` of the consumer is not older than the producer's
@@ -69,7 +67,8 @@ $49.99, 250 h $99.99, 500 h $199.99, 1000 h $399.99 per month.
 ### What it runs
 
 - `apps/apple/ci_scripts/ci_post_clone.sh` (Xcode Cloud runs it from `ci_scripts/` next to the project): downloads the
-  prebuilt core (`NV_CORE_TOKEN`, `NV_CORE_WAIT` seconds to wait for it), for a workflow whose name contains `BDD` also
+  prebuilt core from the downloads host, checked against the SHA-256 pinned in `scripts/ci/apple-core.pin` (no token;
+  `NV_CORE_WAIT` seconds to wait for it; see docs/ci/self-hosted-rewrite.md, "Private flip: Xcode Cloud core fetch"), for a workflow whose name contains `BDD` also
   generates the BDD tests and fixtures (`node`, `BDD_TAGS`), then `xcodegen generate`.
 - Schemes: `Notivelo` / `NotiveloMac` (build), `NotiveloBdd` / `NotiveloMacBdd` (BDD XCTest).
 
@@ -82,12 +81,13 @@ $49.99, 250 h $99.99, 500 h $199.99, 1000 h $399.99 per month.
    - Name: **`BDD`**. Start Conditions: delete "Branch Changes", add **"Manual Start"**, any branch or tag (the GitHub gate
      starts it through the API; nothing starts on its own, so no hours burn on pushes).
    - Environment: Xcode = the newest release Xcode (same rule as the GitHub jobs: newest non-beta); macOS = latest.
-     Environment variables: **`NV_CORE_TOKEN`** (tick **Secret**; value = the token from step 4), `NV_CORE_WAIT` = `1800`.
+     Environment variables: `NV_CORE_WAIT` = `1800`. (No token needed: the core comes from the downloads host.)
    - Actions: **Test** with scheme `NotiveloBdd`, destination iPad (newest iPad simulator); a second **Test** with scheme
      `NotiveloMacBdd`, platform macOS. No Archive.
 3. **Grant access to source code**: Xcode opens App Store Connect → "Connect to GitHub" → install the **Xcode Cloud** GitHub
    App on `devswartz` with **Only select repositories → NoteApp**. Works for public and private repos.
-4. Token for `NV_CORE_TOKEN`: github.com → Settings → Developer settings → Fine-grained tokens → Generate: resource owner
+4. Optional, not recommended (only to read the GitHub release instead of the downloads host): a token for a secret
+   `NV_CORE_TOKEN`: github.com → Settings → Developer settings → Fine-grained tokens → Generate: resource owner
    `devswartz`, repository `NoteApp` only, permission **Contents: Read-only**, expiry 1 year. Paste it only into Xcode Cloud.
 5. Optional second workflow **`Build`** (Manual Start, actions: Build `Notivelo` iOS + Build `NotiveloMac`) for an
    on-demand build check that costs no GitHub minutes.
