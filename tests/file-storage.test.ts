@@ -130,7 +130,11 @@ test('presigned upload through the disk store: presign → PUT → commit', asyn
   assert.equal((await fetch(putUrl, { method: 'PUT', body, headers: p.data.upload.headers })).status, 200);
   // Someone else's commit, a forged token.
   assert.equal((await app.call('POST', '/files/commit', bob.token, { commitToken: p.data.commitToken })).status, 400);
-  assert.equal((await app.call('POST', '/files/commit', alice.token, { commitToken: p.data.commitToken.slice(0, -2) + '00' })).status, 400);
+  // Forged: the last hex digit of the tag changed. (Setting the last two to '00' left 1 token in 256 unchanged, and then
+  // the "forged" commit was accepted: a flake on 2026-12-17.)
+  const forged = p.data.commitToken.slice(0, -1) + (p.data.commitToken.endsWith('0') ? '1' : '0');
+  assert.notEqual(forged, p.data.commitToken);
+  assert.equal((await app.call('POST', '/files/commit', alice.token, { commitToken: forged })).status, 400);
 
   const c = await app.call('POST', '/files/commit', alice.token, { commitToken: p.data.commitToken });
   assert.equal(c.status, 200, JSON.stringify(c.data));
