@@ -173,6 +173,10 @@ The web app resolves them (`src/pages/OpenLink.tsx`, `src/openLink.ts`):
   state `from`. Core (OIDC) sign-in sends `return` = path + search to the server (`safeReturn` still applies there);
   the hash never reaches the server, so it waits in `sessionStorage` (`noteapp.returnHash`, one hour, for that exact
   path only) and is put back on the URL after the return.
+- **Where a docs link ends:** Docs takes the `#/doc/<id>[?comment=…]` it was opened with off the URL (`replaceState`)
+  and moves to its own route, `/w/<wsId>/docs/doc/<id>`, which its in-app links use too. So `/w/<wsId>/docs#/doc/<id>`
+  only lasts until the module mounts; the path form is the canonical one, opens the doc cold and after a reload, and
+  survives a password sign-in as a plain path (tests/e2e/82-open-link.spec.ts, tests/open-link.test.ts).
 
 ### Adding a module
 
