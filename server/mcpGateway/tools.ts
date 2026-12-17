@@ -17,6 +17,9 @@
 //   LAN with X-Trace-Id. Errors are tool errors with a clear next step (a connect link when the user must act).
 //   Writes are capped at 60 a minute per (user, app). One audit line per call ("mcp gateway call"): never arguments,
 //   results or tokens.
+//   A tool with `_meta["openai/fileParams"]` (ChatGPT hands the user's file over as { download_url, file_id, … }):
+//   the gateway downloads each file within its guards (files.ts) and forwards it as `content_base64` in the same
+//   object; the apps never fetch outside URLs. `_meta` is listed as the app serves it.
 //
 // The SDK's McpServer registers its tools/list and tools/call handlers privately; the originals are read from the
 // protocol's handler map (pinned by tests/mcp-gateway.test.ts, so an SDK change fails CI, not production).
@@ -28,6 +31,7 @@ import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
 import { withAnnotationOverride } from './annotations.ts';
+import { fileParamsOf, resolveFileArgs } from './files.ts';
 import { appSnapshot, DEFAULT_SNAPSHOT_DIR } from './snapshot.ts';
 import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
 
@@ -39,8 +43,10 @@ export const MAX_LISTED_TOOLS = 128;
  * Suite tools left out of this connector (names as listed here), to keep the full list (Notivelo, Flow, four apps) under
  * MAX_LISTED_TOOLS: the least needed by an assistant. Not listed and refused when called; the apps themselves keep them.
  */
-export const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['files_quota', 'files_get_activity', 'files_list_starred', 'files_star', 'slides_get_snapshot']);
+export const HIDDEN_TOOLS: ReadonlySet<string> = new Set(['files_quota', 'files_get_activity', 'files_list_starred', 'files_star', 'slides_get_snapshot', 'sheets_autofit_columns']);
 const LIST_TTL_MS = 5 * 60_000;
+/** A call that carries files (an import) may take longer than the usual 30 s at the app. */
+const FILE_CALL_TIMEOUT_MS = 120_000;
 
 export interface GatewayCaller {
   userId: string;
@@ -253,6 +259,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     const started = Date.now();
     const traceId = crypto.randomUUID();
     let write = false;
+    let fileBytes = 0;
     const audit = (outcome: 'success' | 'denied' | 'error', errorCode?: string, status?: number) =>
       log.info('mcp gateway call', {
         action: 'mcp.gateway_call',
@@ -266,6 +273,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         outcome,
         ...(errorCode ? { errorCode } : {}),
         ...(status !== undefined ? { status } : {}),
+        ...(fileBytes ? { fileBytes } : {}),
         durationMs: Date.now() - started,
       });
 
@@ -306,8 +314,18 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         return fail(`Too many changes in ${app.label} in a short time. Try again in ${wait} seconds.`);
       }
     }
+    if (fileParamsOf(tool).length) {
+      const f = await resolveFileArgs(tool, args, cfg.files);
+      if (!f.ok) {
+        audit('denied', 'file_refused');
+        return fail(f.message);
+      }
+      args = f.args;
+      fileBytes = f.bytes;
+    }
     const params = { name: tool.name, arguments: args };
-    let r = await callApp(app.url, t.token, 'tools/call', params, traceId);
+    const timeout = fileParamsOf(tool).length ? FILE_CALL_TIMEOUT_MS : undefined;
+    let r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout);
     if (r.status === 401) {
       // The token may have been revoked or the app's keys rotated: one fresh token, one retry.
       dropAccessToken(who.userId, app.id);
@@ -316,7 +334,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         audit('denied', t.error, 401);
         return fail(tokenMessage(t.error, app, who.userId));
       }
-      r = await callApp(app.url, t.token, 'tools/call', params, traceId);
+      r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout);
       if (r.status === 401) {
         dropAccessToken(who.userId, app.id);
         audit('denied', 'unauthorized', 401);

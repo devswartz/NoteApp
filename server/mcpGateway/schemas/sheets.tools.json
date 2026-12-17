@@ -1,6 +1,6 @@
 {
   "app": "sheets",
-  "version": "suite-sheets@102b414",
+  "version": "suite-sheets@b906072",
   "tools": [
     {
       "name": "sheets_list_workspaces",
@@ -296,7 +296,7 @@
     {
       "name": "sheets_create_workbook",
       "title": "Create a workbook",
-      "description": "New workbook in a workspace, optionally with sheets and starting values (top-left A1; <= 2000 cells in total). The result carries a `url` a person can open (when the deployment has a public origin).",
+      "description": "New workbook in a workspace, optionally with sheets and starting data. To fill it, either pass each sheet's data here (`values` as rows from A1, or `cells` with only the filled cells, up to 10,000 filled cells in total) or create it empty and call sheets_write_range. For bigger data, write in blocks (e.g. 500 rows × 20 columns) with one sheets_write_range call per block. To bring in a user's .xlsx file, use sheets_import_xlsx instead. Columns are widened to fit the starting values unless autofit is false. The result carries a `url` a person can open (when the deployment has a public origin).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -332,10 +332,10 @@
                 },
                 "values": {
                   "type": "array",
-                  "maxItems": 2000,
+                  "maxItems": 20000,
                   "items": {
                     "type": "array",
-                    "maxItems": 2000,
+                    "maxItems": 20000,
                     "items": {
                       "type": [
                         "string",
@@ -348,9 +348,68 @@
                     }
                   },
                   "description": "Rows of cell values (2D array)."
+                },
+                "cells": {
+                  "description": "Only the cells to write (sparse), instead of values: a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "maxItems": 20000,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "ref"
+                        ],
+                        "properties": {
+                          "ref": {
+                            "type": "string",
+                            "maxLength": 16,
+                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                            "description": "One A1 cell, e.g. \"B7\"."
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "maxLength": 10000,
+                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 20000,
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                        "description": "One A1 cell, e.g. \"B7\"."
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ],
+                        "maxLength": 10000,
+                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                      }
+                    }
+                  ]
                 }
               }
             }
+          },
+          "autofit": {
+            "type": "boolean",
+            "default": true,
+            "description": "Widen (never narrow) the columns you touched so the text fits, by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths alone."
           },
           "idempotency_key": {
             "type": "string",
@@ -366,6 +425,90 @@
         "destructiveHint": false,
         "idempotentHint": false,
         "openWorldHint": false
+      }
+    },
+    {
+      "name": "sheets_import_xlsx",
+      "title": "Import an Excel file",
+      "description": "Import an Excel (.xlsx) file the user attached in the chat as a new workbook in a workspace, keeping sheets, values, formulas, formatting, merged cells, charts and pictures where supported. Use this whenever the user gives you a spreadsheet file to bring into Sheets; don't re-type its cells with sheets_write_range. Pass the attached file as `file`. Clients that can't attach files may send the bytes as `file_base64` (≤ 5 MB). Returns the new workbook's link and a report of anything that couldn't be imported. Supports .xlsx only (not .xls or .csv; for CSV, create a workbook and write the rows).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id (from sheets_list_workspaces)."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The new workbook's title. Default: the file name without .xlsx."
+          },
+          "file": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "download_url",
+              "file_id"
+            ],
+            "description": "The .xlsx file the user attached in the chat.",
+            "properties": {
+              "download_url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "file_id": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "mime_type": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "file_name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "content_base64": {
+                "type": "string",
+                "maxLength": 27962028,
+                "description": "The file bytes, base64 (added by the gateway)."
+              }
+            }
+          },
+          "file_base64": {
+            "type": "string",
+            "maxLength": 6990508,
+            "description": "The .xlsx file's bytes, base64 (at most 5 MB decoded), for clients that can't attach files."
+          },
+          "file_name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Name of the file sent as file_base64 (used for the default title)."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Import an Excel file",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "openai/fileParams": [
+          "file"
+        ]
       }
     },
     {
@@ -489,7 +632,7 @@
     {
       "name": "sheets_write_range",
       "title": "Write cells",
-      "description": "Write values and formulas (strings starting with \"=\") into a range: give the top-left cell or a range matching the values' shape. <= 2000 cells and <= 50 blocks (data) per call. Optional if_unchanged (same shape: the values you read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Formats are kept. Edits merge live with people editing the workbook.",
+      "description": "Write values and formulas (strings starting with \"=\") into cells. Up to 10,000 filled cells per call. `range` is the top-left cell (e.g. \"A1\") or a block like \"A1:T100\"; `values` is a list of rows, which may be shorter than the block (missing trailing cells are left as they are). For sparse data send `cells` with only the filled cells ([{ref:\"B7\", value:12.5}] or {\"B7\":12.5}). null or \"\" clears a cell's value and keeps its formatting. For more data, call again with the next block. Every call saves a version the user can restore. To import a user's .xlsx file, use sheets_import_xlsx. `data` writes up to 50 blocks (each with range + values, or cells) in one call. Optional if_unchanged (with values; same shape: the values you read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Edits merge live with people editing the workbook. The written columns are widened (never narrowed) to fit the new text unless autofit is false.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -520,10 +663,10 @@
           },
           "values": {
             "type": "array",
-            "maxItems": 2000,
+            "maxItems": 20000,
             "items": {
               "type": "array",
-              "maxItems": 2000,
+              "maxItems": 20000,
               "items": {
                 "type": [
                   "string",
@@ -537,12 +680,66 @@
             },
             "description": "Rows of cell values (2D array)."
           },
+          "cells": {
+            "description": "Only the cells to write (sparse), instead of values: a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
+            "anyOf": [
+              {
+                "type": "array",
+                "maxItems": 20000,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ref"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                      "description": "One A1 cell, e.g. \"B7\"."
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "maxLength": 10000,
+                      "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "maxProperties": 20000,
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                  "description": "One A1 cell, e.g. \"B7\"."
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ],
+                  "maxLength": 10000,
+                  "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                }
+              }
+            ]
+          },
           "if_unchanged": {
             "type": "array",
-            "maxItems": 2000,
+            "maxItems": 20000,
             "items": {
               "type": "array",
-              "maxItems": 2000,
+              "maxItems": 20000,
               "items": {
                 "type": [
                   "string",
@@ -562,10 +759,7 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "range",
-                "values"
-              ],
+              "required": [],
               "properties": {
                 "sheet": {
                   "type": "string",
@@ -580,10 +774,10 @@
                 },
                 "values": {
                   "type": "array",
-                  "maxItems": 2000,
+                  "maxItems": 20000,
                   "items": {
                     "type": "array",
-                    "maxItems": 2000,
+                    "maxItems": 20000,
                     "items": {
                       "type": [
                         "string",
@@ -597,12 +791,66 @@
                   },
                   "description": "Rows of cell values (2D array)."
                 },
+                "cells": {
+                  "description": "Only the cells to write (sparse), instead of values: a list [{\"ref\":\"B7\",\"value\":12.5}] or a map {\"B7\":12.5,\"C7\":\"=B7*2\"}. null or \"\" clears a cell's value and keeps its format.",
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "maxItems": 20000,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "ref"
+                        ],
+                        "properties": {
+                          "ref": {
+                            "type": "string",
+                            "maxLength": 16,
+                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                            "description": "One A1 cell, e.g. \"B7\"."
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ],
+                            "maxLength": 10000,
+                            "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 20000,
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "pattern": "^\\$?[A-Za-z]{1,3}\\$?\\d{1,7}$",
+                        "description": "One A1 cell, e.g. \"B7\"."
+                      },
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ],
+                        "maxLength": 10000,
+                        "description": "A value; strings starting with \"=\" are formulas; null clears the value (keeps the format)."
+                      }
+                    }
+                  ]
+                },
                 "if_unchanged": {
                   "type": "array",
-                  "maxItems": 2000,
+                  "maxItems": 20000,
                   "items": {
                     "type": "array",
-                    "maxItems": 2000,
+                    "maxItems": 20000,
                     "items": {
                       "type": [
                         "string",
@@ -619,6 +867,11 @@
               }
             }
           },
+          "autofit": {
+            "type": "boolean",
+            "default": true,
+            "description": "Widen (never narrow) the columns you touched so the text fits, by estimate (no fonts server-side; formula results are not counted). Default true; false leaves widths alone."
+          },
           "idempotency_key": {
             "type": "string",
             "minLength": 1,
@@ -632,6 +885,58 @@
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "sheets_autofit_columns",
+      "title": "Auto-fit column widths",
+      "description": "Widen (never narrow) columns so their text fits: width = displayed text length x average character width for the cell font size + padding, clamped to 88-400 px; merged, wrapped and hidden cells/columns are skipped; at most ~2000 rows per column are looked at. An estimate (no fonts server-side): formula results are not counted. Give columns (\"A:D\", \"C\") or all: true; with neither, every column with data is fitted. The change is saved with a restore point; people can also use Auto-fit column width in the editor for an exact fit.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "workbook"
+        ],
+        "properties": {
+          "workbook": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workbook id (from sheets_list_workbooks)."
+          },
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id (from sheets_list_workspaces). Optional for workbook tools: found from the workbook."
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Sheet name or id. Default: the first visible sheet."
+          },
+          "columns": {
+            "type": "string",
+            "maxLength": 16,
+            "pattern": "^\\$?[A-Za-z]{1,3}(:\\$?[A-Za-z]{1,3})?$",
+            "description": "Column span such as \"A:D\" or \"C\". Default (with all absent): every column with data."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Fit every column with data on the sheet."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Auto-fit column widths",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": false
       }
     },

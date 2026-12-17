@@ -1,0 +1,12 @@
+# Runs noteapp-capacity-stat.service every 15 minutes.
+#   systemctl enable --now noteapp-capacity-stat.timer
+[Unit]
+Description=NoteApp host capacity stat every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

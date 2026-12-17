@@ -9,9 +9,10 @@ here contains secrets.
 | `compose.yaml` | `/opt/noteapp/<env>/compose.yaml` | One environment. Same file for staging and prod. |
 | `.env.example` | `/opt/noteapp/<env>/.env` (mode 600) | Every contract variable plus `NOTEAPP_ENV`, `NOTEAPP_TAG`, `HOST_PORT`. |
 | `compose.override.r2.example.yaml` | `/opt/noteapp/<env>/compose.override.yaml` | Optional: uploaded files in R2 (key files from `/opt/noteapp/<env>/secrets/`); see `docs/design/file-storage.md`. |
-| `systemd/noteapp-update@.service` | `/etc/systemd/system/` | `docker compose pull && docker compose up -d` for `/opt/noteapp/<env>`. |
+| `systemd/noteapp-update@.service` | `/etc/systemd/system/` | For `/opt/noteapp/<env>`: `docker compose pull`, `up -d --remove-orphans` and a non-fatal image prune as ONE command under `flock /run/noteapp-update.lock`, shared by every env (a prune must not race another env's pull). |
 | `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every minute. |
-| `capacity-stat.sh` | `/opt/noteapp/capacity-stat.sh` (mode 755) | Run after each update (`ExecStartPost`, failures ignored). Writes `/opt/noteapp/capacity.json`: `disk_total`, `disk_used`, `images_total`, `images_reclaimable`, `containerd_bytes`, `other_bytes` (disk used minus containerd), `updated_at`. For the admin capacity screen: the app container cannot see docker/containerd. Mount it read-only into the app to read it. |
+| `systemd/noteapp-capacity-stat.service` + `.timer` | `/etc/systemd/system/` | Runs `capacity-stat.sh` every 15 minutes, outside the update lock. |
+| `capacity-stat.sh` | `/opt/noteapp/capacity-stat.sh` (mode 755) | Run by `noteapp-capacity-stat.timer`. Writes `/opt/noteapp/capacity.json`: `disk_total`, `disk_used`, `images_total`, `images_reclaimable` (both from `docker system df`), `containerd_bytes` (= `images_total`; no `du` of `/var/lib/containerd`), `other_bytes` (disk used minus that), `updated_at`. For the admin capacity screen: the app container cannot see docker/containerd. Mount it read-only into the app to read it. |
 
 ## Set up one environment
 
@@ -59,7 +60,18 @@ sudo cp <repo>/deploy/systemd/noteapp-update@.* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now noteapp-update@staging.timer
 sudo systemctl enable --now noteapp-update@prod.timer
+
+# host capacity stat (own unit and timer, every 15 minutes)
+sudo install -m 755 <repo>/deploy/capacity-stat.sh /opt/noteapp/capacity-stat.sh
+sudo cp <repo>/deploy/systemd/noteapp-capacity-stat.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now noteapp-capacity-stat.timer
 ```
+
+The update service takes `flock /run/noteapp-update.lock` around pull, `up -d` and prune, so prod and
+staging never overlap (one env's prune racing the other's pull caused a containerd lease race on
+2026-11-11). A host that carries its own drop-in for this can delete it after installing these files
+(`systemctl cat noteapp-update@prod` to check, then `daemon-reload`).
 
 **Both timers are required.** Prod only changes when a `vX.Y.Z` tag moves `:prod`, and the
 desktop and mobile apps update themselves on release, so a prod server left behind gives

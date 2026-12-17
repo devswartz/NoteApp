@@ -114,6 +114,14 @@ const APP_TOOLS: Record<string, unknown[]> = {
   sheets: [
     { name: 'read_range', description: 'Read cells', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
     { name: 'write_range', description: 'Write cells', inputSchema: { type: 'object' } },
+    // A file tool (OpenAI Apps SDK file params): the gateway downloads `file` and forwards it as content_base64.
+    {
+      name: 'import_xlsx',
+      description: 'Import an .xlsx',
+      inputSchema: { type: 'object', properties: { file: { type: 'object' }, file_base64: { type: 'string' } } },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      _meta: { 'openai/fileParams': ['file'] },
+    },
   ],
   slides: [{ name: 'list_decks', description: 'Decks', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } }],
 };
@@ -144,7 +152,7 @@ const appServer = http.createServer((req, res) => {
       msg.method === 'tools/list'
         ? { tools: (APP_TOOLS[app] ?? []).filter((t) => !readOnlyToken || (t as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true) }
         : msg.method === 'tools/call'
-          ? { content: [{ type: 'text', text: `${app}:${msg.params?.name}:${JSON.stringify(msg.params?.arguments ?? {})}` }] }
+          ? { content: [{ type: 'text', text: (() => { const t = JSON.stringify(msg.params?.arguments ?? {}); return t.length > 4_000_000 ? `${app}:${msg.params?.name}:received ${t.length} chars` : `${app}:${msg.params?.name}:${t}`; })() }] }
           : {};
     const out = JSON.stringify({ jsonrpc: '2.0', id: msg.id, result });
     if (app === 'sheets') {
@@ -836,11 +844,11 @@ test('static tools: snapshot fallback: a missing or tampered snapshot leaves onl
     }
     counts[id] = s.tools.length;
   }
-  assert.deepEqual(counts, { docs: 17, sheets: 26, slides: 30, files: 19 });
+  assert.deepEqual(counts, { docs: 17, sheets: 28, slides: 30, files: 19 });
   // And with the default dir the gateway lists them (docs, sheets, slides configured here).
   delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
   const all = await toolNames(none);
-  assert.equal(all.filter((n) => /^(docs|sheets|slides)_/.test(n)).length, 17 + 26 + 30 - 1, 'all but the hidden slides_get_snapshot');
+  assert.equal(all.filter((n) => /^(docs|sheets|slides)_/.test(n)).length, 17 + 28 + 30 - 2, 'all but the hidden slides_get_snapshot and sheets_autofit_columns');
 });
 
 test('static tools: an app that is down → still listed; a call says it can’t be reached', async () => {
@@ -886,7 +894,7 @@ test('unique: tools/list never repeats a name or a title: static on/off, connect
   process.env.MCP_GATEWAY_STATIC_TOOLS = 'on';
   const none = await unconnected('Gw Uniq None');
   const all = await listOf(none);
-  assert.equal(all.filter((t) => /^(docs|sheets|slides)_/.test(t.name)).length, 17 + 26 + 30 - 1);
+  assert.equal(all.filter((t) => /^(docs|sheets|slides)_/.test(t.name)).length, 17 + 28 + 30 - 2);
   assertUnique(all, 'static, checked-in, not connected');
   for (const n of ['docs_list_workspaces', 'sheets_list_workspaces', 'slides_list_workspaces']) {
     const t = all.find((x) => x.name === n)!;
@@ -985,6 +993,8 @@ const NOT_DESTRUCTIVE: Record<string, string> = {
   create_tasks: 'only creates tasks ("write" is the write rate limit)',
   restore_task: 'brings a deleted task back from the Trash',
   files_restore: 'brings trashed items back (a name clash renames the restored item, nothing is overwritten)',
+  sheets_create_workbook: 'creates a new workbook ("write" is only how to fill it)',
+  sheets_import_xlsx: 'creates a new workbook from the file and never overwrites one',
 };
 
 function auditList(list: Listed[], mode: string) {
@@ -1027,7 +1037,7 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     const none = await unconnected('Gw Prod None');
     const staticNone = await listOf(none);
     assert.equal(W.MAX_LISTED_TOOLS, MAX_TOOLS);
-    assert.equal(staticNone.filter((t) => /^(docs|sheets|slides|files)_/.test(t.name)).length, 17 + 26 + 30 + 19 - W.HIDDEN_TOOLS.size, 'every Suite tool but the hidden');
+    assert.equal(staticNone.filter((t) => /^(docs|sheets|slides|files)_/.test(t.name)).length, 17 + 28 + 30 + 19 - W.HIDDEN_TOOLS.size, 'every Suite tool but the hidden');
     for (const n of W.HIDDEN_TOOLS) assert.ok(!staticNone.some((t) => t.name === n), `${n} hidden`);
     auditList(staticNone, 'static on, not connected');
     const c = await connectUser('Gw Prod All', ALL);
@@ -1059,4 +1069,61 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     Object.assign(APP_TOOLS, saved.tools);
     W.resetGatewayTools();
   }
+});
+
+test('file params: _meta["openai/fileParams"] is listed as served; ChatGPT’s download_url is fetched by the gateway and forwarded as content_base64', async () => {
+  const F = await import('../server/mcpGateway/files.ts');
+  const c = await connectUser('Gw Files', { sheets: 'write' });
+  const listed = (await rpc(c.mcp, 'tools/list')).tools!.find((t) => t.name === 'sheets_import_xlsx') as { _meta?: Record<string, unknown> } | undefined;
+  assert.deepEqual(listed?._meta, { 'openai/fileParams': ['file'] }, 'the app’s _meta passes through');
+  const asked: unknown[] = [];
+  F.setFileFetcher(async (url) => {
+    asked.push(url);
+    return String(url).endsWith('/expired') ? { ok: false, reason: 'the file host answered 403 (the link may have expired; ask the user to attach the file again)' } : { ok: true, bytes: Buffer.from('PK\u0003\u0004xlsx'), mimeType: null };
+  });
+  try {
+    appCalls.length = 0;
+    const file = { download_url: 'https://files.oaiusercontent.com/file-1?sig=s', file_id: 'file-1', file_name: 'Budget.xlsx' };
+    const r = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file });
+    assert.equal(r.isError ?? false, false, r.content?.[0].text ?? '');
+    const sent = JSON.parse(r.content![0].text.replace(/^sheets:import_xlsx:/, '')) as { file: Record<string, unknown> };
+    assert.deepEqual(sent.file, { ...file, content_base64: Buffer.from('PK\u0003\u0004xlsx').toString('base64') });
+    assert.deepEqual(asked, [file.download_url]);
+    // A failed download is a tool error and never reaches the app.
+    appCalls.length = 0;
+    const bad = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file: { download_url: 'https://files.oaiusercontent.com/expired', file_id: 'f' } });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content![0].text, /^Couldn't get the attached file \(file\): the file host answered 403/);
+    assert.equal(appCalls.filter((x) => x.method === 'tools/call').length, 0);
+    // Other tools never trigger a fetch, even with a download_url-shaped argument.
+    asked.length = 0;
+    await callTool(c.mcp, 'sheets_write_range', { file: { download_url: 'https://files.oaiusercontent.com/x', file_id: 'x' } });
+    assert.equal(asked.length, 0);
+    // The base64 fallback (other clients) passes through unchanged; /mcp takes bodies over 1 MB with the gateway on.
+    const b64 = Buffer.alloc(1_500_000, 1).toString('base64');
+    const fb = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file_base64: b64 });
+    assert.equal(fb.isError ?? false, false, fb.content?.[0].text.slice(0, 200) ?? '');
+    assert.ok(fb.content![0].text.includes(b64));
+    assert.equal(asked.length, 0);
+  } finally {
+    F.setFileFetcher(undefined);
+  }
+});
+
+test('file params: a download_url off the allowlist (or an internal address) is refused with no fetch and no call to the app; a 21 MB inline body fits /mcp', async () => {
+  const F = await import('../server/mcpGateway/files.ts');
+  const c = await connectUser('Gw Files Ssrf', { sheets: 'write' });
+  F.setFileFetcher(undefined); // the real downloader: these URLs are refused before any connection
+  appCalls.length = 0;
+  for (const url of ['https://evil.example.com/file.xlsx', 'https://169.254.169.254/latest/meta-data', 'http://files.oaiusercontent.com/f', 'https://localhost/f', 'https://files.oaiusercontent.com@evil.example.com/f']) {
+    const r = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file: { download_url: url, file_id: 'f' } });
+    assert.equal(r.isError, true, url);
+    assert.match(r.content![0].text, /^Couldn't get the attached file \(file\): /, url);
+  }
+  assert.equal(appCalls.filter((x) => x.method === 'tools/call').length, 0);
+  // Over the old 8 MB limit: the base64 of a 15 MB file, and Suite's ceiling for the tool is 28 MiB.
+  const b64 = Buffer.alloc(15 * 1024 * 1024, 1).toString('base64');
+  const fb = await callTool(c.mcp, 'sheets_import_xlsx', { workspace: 'w', file_base64: b64 });
+  assert.equal(fb.isError ?? false, false, fb.content?.[0].text.slice(0, 200) ?? '');
+  assert.match(fb.content![0].text, /received 2\d{7} chars/, 'the whole 20 MB body reached the app');
 });
