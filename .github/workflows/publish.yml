@@ -33,8 +33,8 @@ jobs:
     name: publish
     # Manual runs only publish from main (other refs would get no tags).
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    # Pushes to main and tags (ci.yml) stay GitHub-hosted for now, as ci.yml's jobs; manual runs are self-hosted.
-    runs-on: ${{ github.event_name == 'push' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
+    # Pushes to main and tags (ci.yml) stay GitHub-hosted unless NV_PUSH_CI_SELF_HOSTED=true, as ci.yml's jobs; manual runs are self-hosted.
+    runs-on: ${{ github.event_name == 'push' && vars.NV_PUSH_CI_SELF_HOSTED != 'true' && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
