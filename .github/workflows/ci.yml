@@ -152,11 +152,16 @@ jobs:
       matrix:
         # authz: this shard's slice of tests/authz-audit.test.ts (below). Contiguous ranges of the route's first letter; the last
         # slice skips what the others run, so every test (incl. the non-route ones and any new route) runs exactly once.
+        # Six shards (2026-12-17): on the shared homelab VM a shard is CPU-bound, so shorter shards keep main within ~9 min.
+        # Slices balanced on route counts then (a-c 53, d-i 43, j-o 50, p-s 45, t-v 33, rest ~46 tests); the TLS and cutover
+        # steps go on 5/6, the lightest.
         include:
-          - { shard: '1/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-c]' }
-          - { shard: '2/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[d-m]' }
-          - { shard: '3/4', authz: '--test-name-pattern=^authz: [A-Z]+ /[n-s]' }
-          - { shard: '4/4', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-s]' }
+          - { shard: '1/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[a-c]' }
+          - { shard: '2/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[d-i]' }
+          - { shard: '3/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[j-o]' }
+          - { shard: '4/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[p-s]' }
+          - { shard: '5/6', authz: '--test-name-pattern=^authz: [A-Z]+ /[t-v]' }
+          - { shard: '6/6', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-v]' }
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:17
@@ -200,12 +205,12 @@ jobs:
           exit $rc
 
       - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '5/6'
         # A free port, not a fixed one: other jobs on the same self-hosted host may hold 55433.
         run: bash scripts/pg-cutover/ci/tls-check.sh "$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 
       - name: Cutover rehearsal (copy, verify, API equivalence, reverse)
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '5/6'
         env:
           T: node scripts/pg-cutover/cutover.mjs
         run: |
