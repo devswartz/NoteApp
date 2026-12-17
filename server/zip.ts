@@ -15,13 +15,36 @@ const DOS_EPOCH = (d: Date) => ({
 });
 
 export function writeZip(entries: ZipEntry[]): Buffer {
+  return assemble(entries, entries.map((e) => zlib.deflateRawSync(e.data)));
+}
+
+const deflateRaw = promisify(zlib.deflateRaw);
+
+/**
+ * writeZip without blocking the event loop: each entry is compressed on libuv's thread pool, a few at a time. The
+ * same bytes as writeZip (same zlib, same settings).
+ */
+export async function writeZipAsync(entries: ZipEntry[], concurrency = 4): Promise<Buffer> {
+  const deflated: Buffer[] = new Array(entries.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < entries.length) {
+      const i = next++;
+      deflated[i] = await deflateRaw(entries[i]!.data);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, lane));
+  return assemble(entries, deflated);
+}
+
+function assemble(entries: ZipEntry[], deflatedData: Buffer[]): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
   const { time, date } = DOS_EPOCH(new Date());
-  for (const e of entries) {
+  for (const [i, e] of entries.entries()) {
     const name = Buffer.from(e.name, 'utf8');
-    const deflated = zlib.deflateRawSync(e.data);
+    const deflated = deflatedData[i]!;
     const useDeflate = deflated.length < e.data.length;
     const body = useDeflate ? deflated : e.data;
     const crc = zlib.crc32(e.data);

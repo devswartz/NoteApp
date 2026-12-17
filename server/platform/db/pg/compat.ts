@@ -9,6 +9,11 @@
 // on Atomics.wait until the result is back (one network round trip per statement, no event-loop turn). SQL is
 // translated once per statement text (translate.ts) and kept as a named prepared statement on the server.
 //
+// Reads that may take long (the version sweep's candidates, "Export my data") can instead go through readAsync():
+// a small pool of ordinary asynchronous `pg` connections in the main thread, read-only on the server side
+// (default_transaction_read_only), so the event loop keeps running while Postgres works. They see committed data
+// only: never use them for a read that must see the caller's own open transaction.
+//
 // Semantics kept from better-sqlite3:
 // - db.transaction(fn): BEGIN/COMMIT, nested calls are SAVEPOINTs, a throw rolls back (to the savepoint) and
 //   rethrows; a transaction function may not return a promise.
@@ -18,6 +23,8 @@
 // - Errors: constraint failures carry SQLite's codes and messages (SQLITE_CONSTRAINT_UNIQUE, "UNIQUE constraint
 //   failed: t.c", …), plus the Postgres code as `pgCode`.
 import { MessageChannel, Worker, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
+import pg from 'pg';
+import { connectionConfig, sessionSetup, types } from './connect.mjs';
 import { translate, type Catalog, type Translated } from './translate.ts';
 
 export interface PgSyncOptions {
@@ -33,6 +40,8 @@ export interface PgSyncOptions {
   /** Translated statements kept. Default 2000. */
   cacheSize?: number;
   applicationName?: string;
+  /** Connections in the asynchronous read pool (readAsync). Default 4. */
+  readPoolSize?: number;
 }
 
 interface WireResult {
@@ -57,6 +66,8 @@ export interface PgStats {
   statements: number;
   roundTrips: number;
   waitMs: number;
+  /** Statements run on the asynchronous read pool (readAsync). */
+  asyncReads: number;
 }
 
 export class SqliteCompatError extends Error {
@@ -108,7 +119,7 @@ export class PgSyncClient {
   readonly #sleep = new Int32Array(new SharedArrayBuffer(4));
   #seq = 0;
   readonly #waitMs: number;
-  readonly stats: PgStats = { statements: 0, roundTrips: 0, waitMs: 0 };
+  readonly stats: PgStats = { statements: 0, roundTrips: 0, waitMs: 0, asyncReads: 0 };
   #closed = false;
 
   constructor(opts: PgSyncOptions) {
@@ -304,6 +315,17 @@ export class PgStatement {
     return r.rows.map((row) => this.#shape(row, r.fields));
   }
 
+  /**
+   * all(), on the asynchronous read pool: the event loop runs while Postgres works. Read-only statements only, and
+   * only committed data is seen (not the synchronous connection's open transaction).
+   */
+  async allAsync(...args: Param[]) {
+    if (!this.#tr.reader || this.#tr.control || !['select', 'with', 'values'].includes(this.#tr.verb))
+      throw new TypeError(`Only a read-only statement can run on the read pool: ${this.source}`);
+    const r = await this.#db._readAsync(this.#tr, this.#values(args));
+    return r.rows.map((row) => this.#shape(row, r.fields));
+  }
+
   *iterate(...args: Param[]) {
     yield* this.all(...args);
   }
@@ -339,6 +361,12 @@ export class PgCompatDatabase {
   readonly #pk = new Map<string, string[] | undefined>();
   readonly #cols = new Map<string, string[] | undefined>();
   readonly #identity = new Map<string, string | null>();
+  /** The asynchronous read pool (readAsync), opened on first use. */
+  #readPool: pg.Pool | null = null;
+  /** Named statements already prepared on each read connection. */
+  readonly #readNames = new Map<string, string>();
+  #readSetup: string[] = [];
+  readonly #readReady = new WeakSet<pg.PoolClient>();
   readonly catalog: Catalog;
 
   constructor(opts: PgSyncOptions) {
@@ -446,6 +474,72 @@ export class PgCompatDatabase {
       if (this.#depth > 0 && !wrap) this.#aborted = true;
       throw e;
     }
+  }
+
+  #pool(): pg.Pool {
+    if (this.#readPool) return this.#readPool;
+    const o = this.#opts;
+    const setup = sessionSetup({ searchPath: o.searchPath, statementTimeoutMs: o.statementTimeoutMs ?? 30_000, readOnly: true });
+    const pool = new pg.Pool({
+      ...connectionConfig(o.connectionString),
+      types,
+      application_name: `${o.applicationName ?? 'notivelo'}-read`,
+      max: o.readPoolSize ?? 4,
+      idleTimeoutMillis: 30_000,
+      // Idle read connections never keep the process alive (tests, shutdown).
+      allowExitOnIdle: true,
+    });
+    this.#readSetup = setup;
+    // An idle connection that drops is removed by the pool; the next query opens a new one.
+    pool.on('error', () => {});
+    this.#readPool = pool;
+    return pool;
+  }
+
+  /** A read connection with the session settings applied (a failed setup discards the connection and throws). */
+  async #readClient(): Promise<pg.PoolClient> {
+    const c = await this.#pool().connect();
+    if (this.#readReady.has(c)) return c;
+    try {
+      for (const q of this.#readSetup) await c.query(q);
+    } catch (e) {
+      c.release(e as Error);
+      throw e;
+    }
+    this.#readReady.add(c);
+    return c;
+  }
+
+  /** @internal Run a translated read on the asynchronous pool. */
+  async _readAsync(tr: Translated, values: unknown[]): Promise<WireResult> {
+    if (!this.#open) throw new SqliteCompatError('The database connection is not open', 'SQLITE_MISUSE');
+    let name = this.#readNames.get(tr.sql);
+    if (!name) {
+      name = `nr${this.#readNames.size + 1}`;
+      this.#readNames.set(tr.sql, name);
+    }
+    this.client.stats.asyncReads++;
+    let c: pg.PoolClient | undefined;
+    let broken: Error | undefined;
+    try {
+      c = await this.#readClient();
+      const r = await c.query({ name, text: tr.sql, values });
+      if (TRACE) process.stderr.write(`[pg read] ${tr.sql.replace(/\s+/g, ' ').slice(0, 400)} ${JSON.stringify(values).slice(0, 200)} -> ${r.rowCount}
+`);
+      return { rows: r.rows.map(fromWire), fields: r.fields.map((f) => f.name), rowCount: r.rowCount ?? 0, command: r.command };
+    } catch (e) {
+      // A connection-level failure (no SQLSTATE): don't hand that connection out again.
+      if (!(e as WireError).code) broken = e as Error;
+      const err = e as WireError;
+      throw mapError({ message: err.message ?? String(e), code: err.code, detail: err.detail, constraint: err.constraint, table: err.table, column: err.column, hint: err.hint, position: err.position }, tr.sql);
+    } finally {
+      c?.release(broken);
+    }
+  }
+
+  /** Every row of a read-only statement (better-sqlite3 SQL and parameters), on the asynchronous read pool. */
+  readAsync(sql: string, ...args: Param[]): Promise<unknown[]> {
+    return this.prepare(sql).allAsync(...args);
   }
 
   #control(tr: Translated): WireResult {
@@ -644,6 +738,8 @@ export class PgCompatDatabase {
     if (!this.#open) return this;
     this.#open = false;
     this.client.close();
+    void this.#readPool?.end().catch(() => {});
+    this.#readPool = null;
     return this;
   }
 }

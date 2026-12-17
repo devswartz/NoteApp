@@ -9,7 +9,7 @@
 //                                        housekeeping); audited
 // On SQLite they change nothing (no transaction, no RLS); on Postgres they set the RLS context.
 import type { Kysely } from 'kysely';
-import { createDb, createScopes, type DbMode, type Scoped } from '../platform/db/index.ts';
+import { createDb, createReadDb, createScopes, type DbMode, type ScopeEvent, type Scoped } from '../platform/db/index.ts';
 import { db as sqlite } from '../db.ts';
 import { IS_PROD } from '../config.ts';
 import { log } from '../log.ts';
@@ -36,23 +36,32 @@ const systemUses = new Map<string, { count: number; loggedAt: number }>();
 /** Scopes opened since start, by kind, and system scopes by reason (for /api/admin/stats and tests). */
 export const scopeStats = { org: 0, 'two-org': 0, account: 0, system: 0, systemReasons: systemUses };
 
-export const { withOrgScope, withTwoOrgScope, withAccountScope, withSystemScope } = createScopes<Schema>({
-  root: () => sqliteDb,
-  onScope: (e) => {
-    scopeStats[e.kind]++;
-    if (e.kind !== 'system') return;
-    const reason = e.reason!;
-    const now = Date.now();
-    const u = systemUses.get(reason);
-    if (!u) {
-      systemUses.set(reason, { count: 1, loggedAt: now });
-      log.info('db system scope', { reason, count: 1 });
-    } else {
-      u.count++;
-      if (now - u.loggedAt >= AUDIT_EVERY_MS) {
-        u.loggedAt = now;
-        log.info('db system scope', { reason, count: u.count });
-      }
+function onScope(e: ScopeEvent) {
+  scopeStats[e.kind]++;
+  if (e.kind !== 'system') return;
+  const reason = e.reason!;
+  const now = Date.now();
+  const u = systemUses.get(reason);
+  if (!u) {
+    systemUses.set(reason, { count: 1, loggedAt: now });
+    log.info('db system scope', { reason, count: 1 });
+  } else {
+    u.count++;
+    if (now - u.loggedAt >= AUDIT_EVERY_MS) {
+      u.loggedAt = now;
+      log.info('db system scope', { reason, count: u.count });
     }
-  },
-});
+  }
+}
+
+export const { withOrgScope, withTwoOrgScope, withAccountScope, withSystemScope } = createScopes<Schema>({ root: () => sqliteDb, onScope });
+
+// Read-only scopes for long runs of reads (the version sweep's candidates, "Export my data"). On Postgres their
+// queries go to the asynchronous read pool, so other requests run meanwhile (server/platform/db/asyncRead.ts); on
+// SQLite they are the scopes above. Reads only, no transactions, committed data only.
+const readDb: Kysely<Schema> = createReadDb<Schema>(sqlite, sqliteDb);
+export const {
+  withOrgScope: withOrgReadScope,
+  withAccountScope: withAccountReadScope,
+  withSystemScope: withSystemReadScope,
+} = createScopes<Schema>({ root: () => readDb, onScope });

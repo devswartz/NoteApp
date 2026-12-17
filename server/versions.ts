@@ -5,7 +5,7 @@
 // canvas data migration, the AI connector, tests); the page routes use server/data/versions/repo.ts.
 import { db } from './db.ts';
 import { runSync } from './platform/db/dual.ts';
-import { withSystemScope } from './data/db.ts';
+import { withSystemReadScope, withSystemScope } from './data/db.ts';
 import * as core from './data/versions/core.ts';
 import * as repo from './data/versions/repo.ts';
 
@@ -29,8 +29,14 @@ let timer: NodeJS.Timeout | null = null;
 /** Start the background sweep (idempotent; doesn't keep the process alive). */
 export function startVersionSweep() {
   if (timer) return;
+  let running = false;
   timer = setInterval(() => {
-    withSystemScope('housekeeping', (exec) => repo.sweep(exec)).catch((e) => console.error('version sweep failed', e));
+    // The sweep yields between pages, so a very long one could still be running at the next tick: never two at once.
+    if (running) return;
+    running = true;
+    withSystemReadScope('housekeeping', (read) => withSystemScope('housekeeping', (exec) => repo.sweep(exec, Date.now(), read)))
+      .catch((e) => console.error('version sweep failed', e))
+      .finally(() => (running = false));
   }, core.SWEEP_MS);
   timer.unref();
 }

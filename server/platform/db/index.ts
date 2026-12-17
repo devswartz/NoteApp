@@ -10,6 +10,7 @@
 import { Kysely, sql, type Transaction } from 'kysely';
 import type BetterSqlite3 from 'better-sqlite3';
 import { SqliteHybridDialect } from './sqlite.ts';
+import { AsyncReadDialect, hasAsyncReads } from './asyncRead.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type RootDb = Kysely<any>;
@@ -34,6 +35,30 @@ export function createDb<T = unknown>(config: DbConfig): Kysely<T> {
   if (config.mode === 'pg') throw new Error('DB_MODE=pg is not available yet (docs/design/postgres-migration.md, phase P3)');
   const dialect = new SqliteHybridDialect({ database: config.database, strict: config.strict, onWarning: config.onWarning });
   return new Kysely<T>({ dialect, plugins: [dialect.plugin] });
+}
+
+/**
+ * The read-only handle over the same database (server/platform/db/asyncRead.ts): on Postgres its queries go to the
+ * asynchronous read pool and don't block the event loop; on SQLite (in-process, nothing to wait for) it is `main`.
+ */
+export function createReadDb<T>(database: unknown, main: Kysely<T>): Kysely<T> {
+  return hasAsyncReads(database) ? new Kysely<T>({ dialect: new AsyncReadDialect(database) }) : main;
+}
+
+/** Let the event loop run (I/O, timers, other requests) before going on. Never inside a transaction. */
+export const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/**
+ * For a long loop of synchronous work: `await breathe()` in each round lets the event loop run once at least every
+ * `everyMs` (and costs nothing in between). Never inside a transaction.
+ */
+export function yielder(everyMs = 10): () => Promise<void> {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < everyMs) return;
+    await yieldToLoop();
+    last = performance.now();
+  };
 }
 
 /**

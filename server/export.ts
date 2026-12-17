@@ -30,7 +30,7 @@ import { VERSION } from './config.ts';
 import { readFileBytes, storeBlob } from './storage/files.ts';
 import { toMarkdown, type TaskLookup } from './markdown.ts';
 import { SAFE_TYPES } from './routes/files.ts';
-import { readZip, writeZip, type ZipEntry } from './zip.ts';
+import { readZip, writeZipAsync, type ZipEntry } from './zip.ts';
 import { sanitizeYDoc } from './sanitizeDoc.ts';
 import { cleanNotes } from './taskPlacement.ts';
 import type { PmJson } from './taskTrash.ts';
@@ -159,7 +159,7 @@ export async function exportWorkspace(workspaceId: string, userId: string): Prom
   entries.unshift({ name: 'workspace.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) });
   entries.push(...fileEntries);
   const stamp = new Date().toISOString().slice(0, 10);
-  return { zip: writeZip(entries), filename: `${safeName(ws.name)} ${stamp}.zip` };
+  return { zip: await writeZipAsync(entries), filename: `${safeName(ws.name)} ${stamp}.zip` };
 }
 
 /** Largest total unpacked size of an import (the body itself is capped at 100 MB by the route). */
