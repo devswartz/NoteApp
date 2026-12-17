@@ -163,9 +163,17 @@ function ConsentForm({ requestId }: { requestId: string }) {
   const canWrite = info.scopes.includes('notes:write');
   return (
     <>
-      <h1>Allow “{info.client.name}” to use your {APP_NAME} account?</h1>
+      <h1>Allow “{info.client.verifiedName ?? info.client.name}” to use your {APP_NAME} account?</h1>
       <p className="muted small oauth-claim">
-        The name “{info.client.name}” is provided by the app itself; {APP_NAME} hasn’t verified it.
+        {info.client.verifiedName ? (
+          <>
+            <strong>Verified:</strong> {APP_NAME} recognises this as {info.client.verifiedName} from where it returns you.
+          </>
+        ) : (
+          <>
+            The name “{info.client.name}” is provided by the app itself; {APP_NAME} hasn’t verified it.
+          </>
+        )}
         {info.client.idHost ? ` The app is identified by ${info.client.idHost}.` : ''} After you choose, you’ll go back to <strong>{info.redirectHost}</strong>.
       </p>
       <p className="small">
