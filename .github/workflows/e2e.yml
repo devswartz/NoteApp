@@ -26,6 +26,10 @@ on:
         description: 'Commit or ref to test (default: the branch it is run on)'
         type: string
         default: ''
+      hosted:
+        description: 'Run on GitHub-hosted ubuntu-latest (as when release.yml calls it)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read

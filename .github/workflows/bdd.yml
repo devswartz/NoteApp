@@ -28,6 +28,10 @@ on:
         type: boolean
         default: false
         description: "Also run the platform's existing slow UI suite in the same job (FlaUI, emulator, XCUITest, Playwright e2e)"
+      hosted:
+        type: boolean
+        default: false
+        description: 'web and summary on GitHub-hosted ubuntu-latest (as when release.yml calls it)'
       web_ref:
         type: string
         default: main
