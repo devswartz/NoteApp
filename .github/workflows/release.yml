@@ -46,6 +46,10 @@ on:
         description: 'STORE release: also submit to the App Store (iOS + Mac) and the Microsoft Store'
         type: boolean
         default: false
+      dry_run:
+        description: 'DRY RUN: plan, gates and promote checks only. Moves no image tag, pushes no git tag, writes no release, builds nothing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,7 +67,9 @@ jobs:
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.v.outputs.sha }}
@@ -92,8 +98,11 @@ jobs:
         id: v
         env:
           INPUT_SHA: ${{ inputs.sha }}
+          DRY: ${{ inputs.dry_run == true }}
         run: |
           set -euo pipefail
+          # A dry run reports what a real release would refuse, but goes on.
+          refuse() { if [ "$DRY" = true ]; then echo "::warning::(dry run) $*"; else echo "::error::$*"; exit 1; fi; }
           sha=$(git rev-parse --verify "${INPUT_SHA:-origin/main}^{commit}")
           if ! git merge-base --is-ancestor "$sha" origin/main; then echo "::error::$sha is not on main"; exit 1; fi
           version=$(git show "$sha:package.json" | jq -r .version)
@@ -104,8 +113,7 @@ jobs:
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             at=$(git rev-parse "$tag^{commit}")
             if [ "$at" != "$sha" ]; then
-              echo "::error::$tag already exists (at ${at::7}). Bump the version in a pull request first: node scripts/release-prep.mjs patch"
-              exit 1
+              refuse "$tag already exists (at ${at::7}). Bump the version in a pull request first: node scripts/release-prep.mjs patch"
             fi
             tag_exists=true
           fi
@@ -114,8 +122,8 @@ jobs:
           # once CHANGELOG.md is bigger than the pipe buffer (64 KB).
           git show "$sha:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
           awk -v h="## $tag" '$0==h{f=1;next} f&&/^## /{exit} f' "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "::error::CHANGELOG.md has no '## $tag' section at ${sha::7}"; exit 1; fi
-          if grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then echo "::error::The '## $tag' section of CHANGELOG.md still has a TODO"; exit 1; fi
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then refuse "CHANGELOG.md has no '## $tag' section at ${sha::7}"; echo "(dry run)" > "$RUNNER_TEMP/notes.md"; fi
+          if grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then refuse "The '## $tag' section of CHANGELOG.md still has a TODO"; fi
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude "$tag" "$sha" 2>/dev/null || true)
           { echo "sha=$sha"; echo "short=${sha::7}"; echo "version=$version"; echo "tag=$tag"; echo "prev=$prev"; echo "tag_exists=$tag_exists"; } >> "$GITHUB_OUTPUT"
           echo "Releasing $tag = ${sha::7} (previous release: ${prev:-none})"
@@ -124,7 +132,7 @@ jobs:
       - name: Which targets to build
         id: apps
         env:
-          TARGETS: ${{ inputs.targets || 'auto' }}
+          TARGETS: ${{ inputs.dry_run == true && 'none' || inputs.targets || 'auto' }}
           STORE: ${{ inputs.store == true }}
           NATIVE_REF: ${{ vars.NATIVE_REF || vars.NATIVE_WINDOWS_REF || 'rewrite/native' }}
           SHA: ${{ steps.v.outputs.sha }}
@@ -180,7 +188,9 @@ jobs:
   promote:
     name: promote image
     needs: [plan, e2e, bdd]
-    runs-on: ubuntu-latest
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -216,6 +226,7 @@ jobs:
           exit 1
 
       - name: Tag ${{ needs.plan.outputs.tag }} and prod
+        if: inputs.dry_run != true
         env:
           SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
           TAG: ${{ needs.plan.outputs.tag }}
@@ -230,11 +241,24 @@ jobs:
           done
           echo "### Promoted \`$SRC\` ($want) to \`:$TAG\` and \`:prod\`" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: (dry run) would tag ${{ needs.plan.outputs.tag }} and prod
+        if: inputs.dry_run == true
+        env:
+          SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          want=$(crane digest "$SRC"); prod=$(crane digest "$IMAGE:prod")
+          echo "### Dry run: would promote \`$SRC\` ($want) to \`:$TAG\` and \`:prod\` (now $prod); nothing moved" >> "$GITHUB_STEP_SUMMARY"
+
   # Git tag + GitHub release. The tag is pushed with GITHUB_TOKEN, so it starts no tag-triggered workflow.
   tag:
     name: tag and release
     needs: [plan, promote]
-    runs-on: ubuntu-latest
+    if: inputs.dry_run != true
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
     permissions:
       contents: write
@@ -283,14 +307,22 @@ jobs:
   verify:
     name: verify prod
     needs: [plan, promote]
-    runs-on: ubuntu-latest
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 25
     steps:
       - name: Wait for prod to run ${{ needs.plan.outputs.short }}
         env:
           URL: https://app.notiveloapp.com
           WANT: ${{ needs.plan.outputs.short }}
+          DRY: ${{ inputs.dry_run == true }}
         run: |
+          if [ "$DRY" = true ]; then
+            got=$(curl -fsS -m 10 --retry 3 "$URL/api/health" | jq -r ".version // empty")
+            [ -n "$got" ] || { echo "::error::$URL/api/health is unreachable from this runner"; exit 1; }
+            echo "### Dry run: prod answers from this runner (runs ${got::7}); not waiting for $WANT" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
           for i in $(seq 1 120); do
             got=$(curl -fsS -m 10 "$URL/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
             if [ "${got::7}" = "$WANT" ]; then echo "$URL runs $WANT after ~$((i * 10))s"; echo "### Prod runs $WANT" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
@@ -308,8 +340,10 @@ jobs:
   finish:
     name: hand over to Release results
     needs: [plan, promote, tag]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && inputs.dry_run != true && needs.plan.result == 'success' && needs.tag.result == 'success' }}
+    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
     permissions:
       actions: write
