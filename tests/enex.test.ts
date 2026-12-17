@@ -243,8 +243,13 @@ test('large and pathological files are read in linear time', async () => {
   // Warm up the JIT on a smaller input first, so the first case is not measured cold.
   await time(cases['one big note'](MB / 4));
   for (const [name, make] of Object.entries(cases)) {
-    const small = await time(make(MB));
-    const full = await time(make(4 * MB));
+    let small = await time(make(MB));
+    let full = await time(make(4 * MB));
+    // Shared self-hosted runners (other jobs on the same host): a failing case is measured once more before it fails.
+    if (small > 50 && full >= 8 * small) {
+      small = await time(make(MB));
+      full = await time(make(4 * MB));
+    }
     // Quadrupling the input about quadruples the time when reading is linear, and sixteen-folds it when it is
     // quadratic. The 8× cut-off leaves room for GC and runner noise (a 2 MB → 4 MB check flaked at 3.3× on CI,
     // where linear growth is only 2×), yet still catches quadratic blowup. Timings under ~50 ms are too noisy
