@@ -19,7 +19,7 @@ jobs:
   # Copied from ci.yml's `check` job: install, typecheck, unit/integration tests, build.
   check:
     name: check
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
   e2e-flow:
     name: e2e-flow
     if: github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

@@ -54,7 +54,7 @@ env:
 jobs:
   state:
     name: Plan (${{ fromJSON(inputs.state).tag }})
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.s.outputs.tag }}
@@ -139,7 +139,7 @@ jobs:
     name: start windows build
     needs: [state, bdd-windows]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.windows == 'true' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 10
     permissions:
       actions: write
@@ -172,7 +172,7 @@ jobs:
     name: start apple build
     needs: [state, bdd-apple]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 10
     permissions:
       actions: write
@@ -210,7 +210,7 @@ jobs:
     name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
     needs: [state, start-windows, start-apple]
     if: ${{ !cancelled() && needs.state.result == 'success' }}
-    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    runs-on: [self-hosted, Linux, X64, "${{ vars.NV_LINUX_LABEL || 'notivelo-linux' }}"]
     timeout-minutes: 320
     steps:
       - uses: actions/checkout@v4

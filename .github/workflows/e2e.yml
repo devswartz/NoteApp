@@ -38,7 +38,7 @@ jobs:
   # Four shards (two workers each) keep the slowest one near `check`'s length.
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shards finish: a failure in one shouldn't hide the others'
@@ -153,7 +153,7 @@ jobs:
     name: e2e
     needs: e2e-shards
     if: always()
-    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-linux"]') }}
+    runs-on: ${{ inputs.hosted && 'ubuntu-latest' || fromJSON(format('["self-hosted","Linux","X64","{0}"]', vars.NV_LINUX_LABEL || 'notivelo-linux')) }}
     timeout-minutes: 5
     steps:
       - name: All shards passed
