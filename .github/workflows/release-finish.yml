@@ -224,8 +224,9 @@ jobs:
 
   finish:
     name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
-    # Not start-apple: that waits for the Apple BDD, which can sit queued while the Mac sleeps. release-finish.sh finds the
-    # apple-release.yml run by tag itself (up to APPLE_START_WAIT_MIN), so the installers are published without waiting.
+    # Not start-apple: that waits for the Apple BDD, which can sit queued while the Mac sleeps, and the release runner is a
+    # single runner, so start-apple can't even run while this job holds it. When this run starts the Apple build, this job
+    # leaves it to "Apple build results" (FOLLOW=no-apple) and publishes the installers without waiting for a Mac.
     needs: [state, start-windows]
     if: ${{ !cancelled() && needs.state.result == 'success' }}
     # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
@@ -243,6 +244,7 @@ jobs:
           STATE: ${{ inputs.state }}
           # Run ids of the builds started above (else the ones given in the state).
           STARTED_DESKTOP: ${{ needs.start-windows.outputs.run }}
+          FOLLOW: ${{ (needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true') && 'no-apple' || 'all' }}
           # The downloads host (docs/DOWNLOADS.md): an R2 token for the bucket notivelo-downloads. Without them the release
           # is not published as Latest (its latest.json names files there).
           DOWNLOADS_S3_ENDPOINT: ${{ vars.DOWNLOADS_S3_ENDPOINT }}
@@ -258,4 +260,32 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.tag '$TAG' is not vX.Y.Z"; exit 1; }
           [ -z "$NATIVE_SHA" ] || [[ "$NATIVE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.native_sha is not a commit"; exit 1; }
           for v in RUN_DESKTOP RUN_APPLE RUN_MOBILE RUN_RELEASE; do [[ "${!v}" =~ ^[0-9]*$ ]] || { echo "::error::$v is not a run id"; exit 1; }; done
+          bash scripts/release-finish.sh
+
+  # The Apple build this run started (after the Apple BDD): follow it to TestFlight (and App Store on a store release),
+  # record native-apple-* / store-apple-*, and write its rows. After finish, which holds the single release runner first.
+  apple-results:
+    name: Apple build results (${{ fromJSON(inputs.state).tag }})
+    needs: [state, start-apple, finish]
+    if: ${{ !cancelled() && needs.start-apple.result == 'success' }}
+    runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
+    timeout-minutes: 320
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Follow the Apple build, record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: ${{ inputs.state }}
+          STARTED_APPLE: ${{ needs.start-apple.outputs.run }}
+          FOLLOW: apple
+        run: |
+          get() { jq -r --arg k "$1" '.[$k] // ""' <<<"$STATE"; }
+          export TAG=$(get tag) NATIVE_SHA=$(get native_sha) PLAN_APPLE=$(get apple) STORE=$(get store) \
+                 STORE_APPLE=$(get store_apple) RUN_APPLE=${STARTED_APPLE:-} DRY_RUN=$(get dry_run)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.tag '$TAG' is not vX.Y.Z"; exit 1; }
+          [ -z "$NATIVE_SHA" ] || [[ "$NATIVE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.native_sha is not a commit"; exit 1; }
+          [[ "$RUN_APPLE" =~ ^[0-9]*$ ]] || { echo "::error::RUN_APPLE is not a run id"; exit 1; }
           bash scripts/release-finish.sh
