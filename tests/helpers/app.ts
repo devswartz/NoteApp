@@ -32,7 +32,34 @@ export interface TestUser {
   fileKey: FileKey;
 }
 
-export async function startTestApp() {
+/** bcrypt cost for test servers: the minimum (4) instead of production's 10, i.e. ~64x less CPU per hash. */
+export const TEST_BCRYPT_ROUNDS = 4;
+
+/**
+ * Hash passwords at TEST_BCRYPT_ROUNDS. Every sign-up and login hashes or checks a password; at the production
+ * cost that is most of the CPU a test file uses, and with many test files in parallel on a shared runner it made
+ * unrelated timing assertions flaky. Nothing but the cost changes: hashes and checks are real bcrypt. The production
+ * cost is asserted in tests/password.test.ts, which keeps it (startTestApp({ prodBcryptCost: true })).
+ */
+async function useTestBcryptCost() {
+  const bcrypt = (await import('bcryptjs')).default as unknown as Record<string, unknown> & { testCost?: true };
+  if (bcrypt.testCost) return;
+  bcrypt.testCost = true;
+  const cap = (rounds: unknown) => (typeof rounds === 'number' ? Math.min(rounds, TEST_BCRYPT_ROUNDS) : rounds);
+  for (const name of ['hash', 'hashSync', 'genSalt', 'genSaltSync']) {
+    const real = bcrypt[name] as (...args: unknown[]) => unknown;
+    bcrypt[name] = (...args: unknown[]) => {
+      // hash(s, rounds|salt, ...), genSalt(rounds, ...)
+      const i = name.startsWith('hash') ? 1 : 0;
+      args[i] = cap(args[i]);
+      return real(...args);
+    };
+  }
+}
+
+export async function startTestApp(opts: { prodBcryptCost?: boolean } = {}) {
+  // Before the server modules are imported: server/routes/auth.ts makes its dummy hash at import time.
+  if (!opts.prodBcryptCost) await useTestBcryptCost();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noteapp-test-'));
   // Must be set before the server modules are first imported.
   process.env.DB_FILE = ':memory:';
@@ -42,6 +69,13 @@ export async function startTestApp() {
 
   const { createServer } = await import('../../server/app.ts');
   const { server, collab, events } = createServer({ serveWeb: false });
+  // The test client (fetch) shares this process and its event loop with the server. When the loop
+  // stalls for longer than the server's idle keep-alive timeout (5 s; a busy CI runner, a big
+  // synchronous Postgres export), the server's timer and the client's next request wake up together:
+  // the server closes the idle socket as the client reuses it, and fetch fails with ECONNRESET. Two
+  // separate processes can't race like that, so leave closing idle sockets to the client here
+  // (undici drops them after 4 s on its own).
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
   const origin = `http://127.0.0.1:${port}`;
@@ -52,6 +86,9 @@ export async function startTestApp() {
       method,
       headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch((e: Error & { cause?: { code?: string; message?: string } }) => {
+      // undici only says "fetch failed"; the cause (connect timeout, reset, refused) is what tells flakes apart.
+      throw new Error(`${method} ${url}: ${e.message} (${e.cause?.code ?? ''} ${e.cause?.message ?? ''})`, { cause: e });
     });
     const text = await res.text();
     return { status: res.status, data: (text ? JSON.parse(text) : null) as T };

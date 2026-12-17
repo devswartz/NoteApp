@@ -1,0 +1,21 @@
+# Flaky tests on the self-hosted runners (2026-12-17): causes and fixes
+
+When pushes to `main` moved to the self-hosted light runners, the unit/API suite and above all its Postgres shards
+started to fail now and then: 8 runners share one 20-vCPU / 22 GB VM. Every failure below was traced to its cause and
+fixed there. Nothing was retried, skipped or loosened on the security side.
+
+| Failure (as seen in CI) | Cause | Fix |
+| --- | --- | --- |
+| `authz-audit`: `TypeError: fetch failed` around test 38, ~5 min into the file (Postgres shards); `export-limits` "small server-wide budget": `fetch failed` in sign-up | The test client (fetch) and the server share one process and event loop. When the loop stalls for longer than the server's 5 s idle keep-alive timeout, the server's timer and the client's next request wake up together: the server closes the idle socket just as the client reuses it, and the request fails with `ECONNRESET`. What stalls the loop: the 5-minute version sweep and `/me/export`, which on Postgres run synchronously (the pg compat layer blocks with `Atomics.wait`; locally 1.8 s for the sweep, 2–6 s for an export), and the CPU starvation below. Reproduced locally: a forced 8 s stall gave 2–3 resets in 4 rounds. | `tests/helpers/app.ts` sets `server.keepAliveTimeout = 0` on the test server, so only the client closes idle sockets (undici drops them after 4 s). Two separate processes can't race like that, so production keeps Node's default. Same experiment afterwards: 0 resets in 6 rounds. `call()` now also prints the undici cause (`ECONNRESET`, `ECONNREFUSED`, …), not just "fetch failed". |
+| `password`: "unknown 190.0 ms vs known 467.3 ms" (no account enumeration by timing) | Medians of 5 samples on a busy machine: one slow sample could swing either side. | The test now first checks the fact itself: an unknown email runs exactly one `bcrypt.compare`, against a hash with the same cost as a real one (and real hashes use the production cost, 10). The timing check compares the **fastest** of 9 interleaved samples per side, because load only ever adds time. |
+| `ratelimit`: "owner waited 5817 ms" (300 IPs, owner signs in within ~2 s) | An absolute wall-clock bound on a starved runner. The thing it stood for is that the owner isn't queued behind the attack. | The attackers' password checks are held open until the owner is in, and the test asserts they were still held when the owner got their 200. A queued owner would never be answered, so there is a 30 s deadline for that case instead of the 2 s wall clock. The 429 counts and the "at most 20 reach bcrypt" assertion are unchanged. |
+| `enex`: "many notes: 9792 ms" (linear-time parsing) | A 10 s absolute ceiling for a 4 MB file. On the saturated VM, perfectly linear parsing took that long. | The ceiling is now relative to a plain 4 MB export parsed in the same run (at most 10× that; every case is at most ~1.1× on a quiet machine, ~2× on CI). The 1 MB→4 MB growth check is unchanged. |
+| Everything above, more often under load | CPU oversubscription: `node --test` runs one test file per CPU minus one by default, i.e. 19 per job, so ~150 test processes when all 8 shards share the 20 vCPUs. | `ci.yml` runs `--test-concurrency=nproc/4` (at least 2; `vars.NV_TEST_CONCURRENCY` overrides it) and logs `nproc` and the load average before and after. Test servers also hash passwords at bcrypt cost 4 instead of 10 (`TEST_BCRYPT_ROUNDS` in `tests/helpers/app.ts`, ~64× less CPU per sign-up/login; hashes and checks are still real bcrypt). `tests/password.test.ts` keeps the production cost (`startTestApp({ prodBcryptCost: true })`) and asserts it. |
+| `events`: "hello comes after the replay" | Already fixed on 2026-12-17 (2d4bea6a, 0df571c6): the coalesced `activity` event (300 ms after a change) may arrive first. | — |
+
+## Follow-up for the server (not changed here)
+
+On Postgres the version sweep (`server/data/versions/repo.ts` `sweep`) handles every recently changed page in one go
+without yielding, and `/me/export` builds the whole export synchronously. In production they block every other request
+for as long as they run. That is worth fixing in the server, e.g. by yielding between pages in the sweep. The tests no
+longer depend on it.

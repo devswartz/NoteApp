@@ -107,10 +107,18 @@ jobs:
       - name: npm test (shard ${{ matrix.shard }})
         env:
           AUTHZ: ${{ matrix.authz }}
+          NV_TEST_CONCURRENCY: ${{ vars.NV_TEST_CONCURRENCY }}
+        # Test files at once: node --test defaults to one per CPU minus one, which is 19 per job on the self-hosted VM
+        # (20 vCPU shared by 8 runners), ~150 test processes on the host when all shards run. Timing-sensitive tests
+        # then starved (docs/ci/flaky-timing-tests.md), so each job takes a quarter of the CPUs (at least 2).
+        # vars.NV_TEST_CONCURRENCY overrides it.
         run: |
           rc=0
-          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          jobs=${NV_TEST_CONCURRENCY:-$(( $(nproc) / 4 ))}; [ "$jobs" -ge 2 ] || jobs=2
+          echo "nproc $(nproc), load $(cut -d' ' -f1-3 /proc/loadavg), --test-concurrency=$jobs"
+          node --import tsx --test --test-concurrency="$jobs" --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
           node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          echo "load $(cut -d' ' -f1-3 /proc/loadavg)"
           exit $rc
 
       - run: npm run build
@@ -198,10 +206,18 @@ jobs:
       - name: Test suite on Postgres (shard ${{ matrix.shard }})
         env:
           AUTHZ: ${{ matrix.authz }}
+          NV_TEST_CONCURRENCY: ${{ vars.NV_TEST_CONCURRENCY }}
+        # Test files at once: node --test defaults to one per CPU minus one, which is 19 per job on the self-hosted VM
+        # (20 vCPU shared by 8 runners), ~150 test processes on the host when all shards run. Timing-sensitive tests
+        # then starved (docs/ci/flaky-timing-tests.md), so each job takes a quarter of the CPUs (at least 2).
+        # vars.NV_TEST_CONCURRENCY overrides it.
         run: |
           rc=0
-          node --import tsx --test --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
+          jobs=${NV_TEST_CONCURRENCY:-$(( $(nproc) / 4 ))}; [ "$jobs" -ge 2 ] || jobs=2
+          echo "nproc $(nproc), load $(cut -d' ' -f1-3 /proc/loadavg), --test-concurrency=$jobs"
+          node --import tsx --test --test-concurrency="$jobs" --test-shard=${{ matrix.shard }} $(ls tests/*.test.ts | grep -vx 'tests/authz-audit.test.ts') || rc=1
           node --import tsx --test "$AUTHZ" tests/authz-audit.test.ts || rc=1
+          echo "load $(cut -d' ' -f1-3 /proc/loadavg)"
           exit $rc
 
       - name: TLS (verify-full, sslrootcert, DATABASE_URL_FILE)

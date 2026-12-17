@@ -100,7 +100,7 @@ test('one IP guessing one account is limited (429 + Retry-After); the owner can 
   assert.equal((await post('/auth/login', { email: u.user.email, password: 'password123' }, '10.9.9.9')).status, 200);
 });
 
-test('300 parallel wrong passwords from 300 IPs: most refused before bcrypt; the owner from a known IP gets in within ~2 s', async () => {
+test('300 parallel wrong passwords from 300 IPs: most refused before bcrypt; the owner from a known IP gets in while the attack is still running', async () => {
   const u = await app.signUp('Dina');
   const home = '172.31.0.1';
   assert.equal((await post('/auth/login', { email: u.user.email, password: 'password123' }, home)).status, 200); // known-good from now on
@@ -115,16 +115,22 @@ test('300 parallel wrong passwords from 300 IPs: most refused before bcrypt; the
       post('/auth/login', { email: u.user.email, password: 'nope-nope' }, `172.16.${i >> 8}.${i & 255}`).then((r) => (answered++, r.status)),
     );
     await until(() => hold.state.held > 0 && hold.state.held + answered >= 300); // every attempt has reached the server
+    // The attackers' checks are released only after the owner is in, so the owner can't be queued behind them:
+    // a regression that queues them would never answer, hence the deadline. (This used to be "within 2 s" of
+    // wall-clock time, which failed on loaded CI runners without anything being queued.)
     const t = Date.now();
-    owner = await post('/auth/login', { email: u.user.email, password: 'password123' }, home);
+    owner = await Promise.race([
+      post('/auth/login', { email: u.user.email, password: 'password123' }, home),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the owner is stuck behind the attack')), 30_000).unref()),
+    ]);
     ownerMs = Date.now() - t;
+    assert.ok(hold.state.held > 0, 'attack checks were still held open while the owner signed in');
     hold.release();
     codes = await Promise.all(attack);
   } finally {
     hold.release();
   }
-  assert.equal(owner.status, 200);
-  assert.ok(ownerMs <= 2000, `owner waited ${ownerMs} ms`);
+  assert.equal(owner.status, 200, `owner answered after ${ownerMs} ms`);
   const reachedBcrypt = codes.filter((c) => c === 401).length;
   assert.ok(reachedBcrypt <= 20, `${reachedBcrypt} of 300 attack attempts reached a password check`);
   assert.equal(codes.filter((c) => c === 429).length, 300 - reachedBcrypt);
