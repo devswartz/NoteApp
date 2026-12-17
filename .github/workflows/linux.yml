@@ -1,7 +1,11 @@
 name: Linux (Uno)
 
 # The Linux app (apps/linux/Notivelo.Linux, an Uno Platform Skia/X11 head that links the Windows app's C# sources) and its checks.
-# GitHub-hosted runners only (public repo: free). Status and run ids: docs/rewrite/status/linux.md.
+# Self-hosted homelab Linux runners (notivelo-linux, VM132; private repo at $0, docs/ci/self-hosted-rewrite.md). The runners
+# allow no sudo or system installs, so the jobs that need system packages run in a throwaway container and apt-get there:
+# core in ubuntu:22.04 (the glibc baseline), app in ubuntu:24.04 (what ubuntu-latest was), parity in python:3.12-slim.
+# Container jobs give the workspace back to the runner user at the end (root-owned files would break the next checkout).
+# Status and run ids: docs/rewrite/status/linux.md.
 #   core  - libnv_core.so + C# bindings on ubuntu-22.04 (glibc baseline: the .so then runs on 22.04 and newer)
 #   tests - Notivelo.Core.Tests and Notivelo.Windows.Tests on Linux against that .so
 #   app   - builds the app, starts it under Xvfb in the offline sample (NOTIVELO_SOURCE=offline), drives it with xdotool
@@ -56,11 +60,18 @@ env:
 jobs:
   core:
     name: core (.so, ubuntu-22.04)
-    runs-on: ubuntu-22.04
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    container: { image: 'ubuntu:22.04' }
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
     steps:
+      - name: Build tools (in the container)
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates build-essential binutils pkg-config >/dev/null
       - uses: actions/checkout@v4
+        with: { clean: true, persist-credentials: false }
       # restore/save explicitly: rust-cache's post step prunes target/, and it runs before actions/cache's own post-save would
       - name: Cached core
         id: core-cache
@@ -105,15 +116,22 @@ jobs:
           name: linux-core
           path: target/linux/NotiveloCore/
           retention-days: 7
+      - name: Workspace back to the runner user
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP/..")" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 2>/dev/null || true
 
   tests:
     name: Core.Tests + Windows.Tests on Linux
     needs: core
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
+    env:
+      # setup-dotnet's default /usr/share/dotnet needs root; this runner's own tool cache does not.
+      DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet-nv
     steps:
       - uses: actions/checkout@v4
+        with: { clean: true, persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: linux-core, path: target/linux/NotiveloCore }
       - uses: actions/setup-dotnet@v4
@@ -149,11 +167,19 @@ jobs:
   app:
     name: app (build + Xvfb run)
     needs: core
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    container: { image: 'ubuntu:24.04' }
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Base tools (in the container)
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates procps python3 libicu74 >/dev/null
       - uses: actions/checkout@v4
+        with: { clean: true, persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: linux-core, path: target/linux/NotiveloCore }
       - uses: actions/setup-dotnet@v4
@@ -161,15 +187,14 @@ jobs:
           dotnet-version: '10.0.x'
       - name: X11, xdotool, screenshots, fonts
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick x11-utils dbus-x11 libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
+          apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick x11-utils dbus-x11 libgl1 libegl1 libgl1-mesa-dri libglx-mesa0 \
             libfontconfig1 libx11-6 libxi6 libxrandr2 libxcursor1 libxext6 libice6 libsm6 fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
             libsecret-tools unzip >/dev/null
       - name: Input methods (IBus anthy/libpinyin, Fcitx5 pinyin, CJK fonts) for the IME phases
         run: |
           ime="xclip dconf-service dconf-gsettings-backend ibus ibus-gtk3 ibus-anthy ibus-libpinyin fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 fonts-noto-cjk"
-          if ! sudo apt-get install -y -qq --no-install-recommends $ime >/dev/null; then
-            for p in $ime; do sudo apt-get install -y -qq --no-install-recommends "$p" >/dev/null || echo "::warning::$p not installed"; done
+          if ! apt-get install -y -qq --no-install-recommends $ime >/dev/null; then
+            for p in $ime; do apt-get install -y -qq --no-install-recommends "$p" >/dev/null || echo "::warning::$p not installed"; done
           fi
           ibus version || true
       - name: Fonts (Selawik)
@@ -239,15 +264,22 @@ jobs:
             out/
             !out/run/*.png
           retention-days: 14
+      - name: Workspace back to the runner user
+        if: always()
+        run: |
+          pkill Xvfb || true
+          chown -R "$(stat -c %u:%g "$RUNNER_TEMP/..")" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 2>/dev/null || true
 
   parity:
     name: look parity (Windows | Linux | difference)
     needs: app
     if: ${{ always() && needs.app.result != 'skipped' && inputs.windows_run_id != '' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, notivelo-linux]
+    container: { image: 'python:3.12-slim' }
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with: { clean: true, persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: linux-look-screenshots, path: linux-shots }
       - uses: actions/download-artifact@v4
@@ -263,3 +295,6 @@ jobs:
           name: look-parity-pairs
           path: parity-pairs/
           retention-days: 14
+      - name: Workspace back to the runner user
+        if: always()
+        run: chown -R "$(stat -c %u:%g "$RUNNER_TEMP/..")" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" 2>/dev/null || true
