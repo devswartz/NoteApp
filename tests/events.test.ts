@@ -103,7 +103,10 @@ test('reconnecting with ?since= replays exactly what was missed', async () => {
 
   // Nothing missed → nothing replayed.
   const third = await listen(others[0], cursorOf(again));
-  assert.equal(third.msgs.findIndex((m) => m.type === 'hello'), 0, 'nothing is replayed before hello');
+  // 'activity' is sent a moment after a change, so on a slow machine it can land after again's hello and be replayed here.
+  const beforeHello = third.msgs.slice(0, third.msgs.findIndex((m) => m.type === 'hello'));
+  assert.deepEqual(beforeHello.map((m) => m.type).filter((t) => t !== 'activity'), [], 'nothing else is replayed');
+  assert.ok(third.hello(), 'hello arrives');
 });
 
 test('replay is filtered by current permissions; strangers get nothing', async () => {
