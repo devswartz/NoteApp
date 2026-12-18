@@ -138,7 +138,11 @@ test('full flow: register → authorize → consent → token → refresh rotati
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM oauth_tokens WHERE token_hash = ? OR token_hash = ?').get(t.data.access_token, t.data.refresh_token) as { n: number }).n, 0);
 
   const v = await verify.verifyAccessToken(t.data.access_token);
-  assert.deepEqual(v, { userId: u.user.id, scopes: ['notes:read', 'notes:write'], clientId: reg.data.client_id, clientName: 'Test Assistant' });
+  assert.deepEqual(v, { userId: u.user.id, scopes: ['notes:read', 'notes:write'], clientId: reg.data.client_id, clientName: 'Test Assistant', clientVerified: false });
+  // Verified by the consent page's allowlist (registered redirect URIs), which the gateway forwards to the Suite apps.
+  db.prepare('UPDATE oauth_clients SET redirect_uris = ? WHERE id = ?').run(JSON.stringify(['https://chatgpt.com/connector_platform_oauth_redirect']), reg.data.client_id);
+  assert.equal((await verify.verifyAccessToken(t.data.access_token))?.clientVerified, true);
+  db.prepare('UPDATE oauth_clients SET redirect_uris = ? WHERE id = ?').run(JSON.stringify([REDIRECT]), reg.data.client_id);
   assert.equal(await verify.verifyAccessToken('nvo_at_nope'), null);
   // An app session token is not an OAuth token.
   assert.equal(await verify.verifyAccessToken(u.token), null);

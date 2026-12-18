@@ -6,6 +6,7 @@ import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/oauth/repo.ts';
 import { ACCESS_PREFIX, MCP_PATH, hashToken, isOwnResource, scopeList } from './config.ts';
 import { mcpChallengeScope } from '../identity/mcpAs.ts';
+import { verifiedClientName } from './knownClients.ts';
 
 /** last_used_at is written at most this often per connection. */
 const LAST_USED_EVERY_MS = 60_000;
@@ -17,7 +18,7 @@ const LAST_USED_EVERY_MS = 60_000;
  */
 export async function verifyAccessToken(
   token: string,
-): Promise<{ userId: string; scopes: ('notes:read' | 'notes:write')[]; clientId: string; clientName: string } | null> {
+): Promise<{ userId: string; scopes: ('notes:read' | 'notes:write')[]; clientId: string; clientName: string; clientVerified: boolean } | null> {
   if (typeof token !== 'string' || !token.startsWith(ACCESS_PREFIX) || token.length > 200) return null;
   // One run, as before: the lookup and the (throttled) last-used write.
   return withSystemScope('ai connector token', (db) =>
@@ -28,7 +29,16 @@ export async function verifyAccessToken(
       if (r.expires_at <= ts) return null;
       if (!isOwnResource(r.resource)) return null;
       if (!r.last_used_at || Date.parse(ts) - Date.parse(r.last_used_at) >= LAST_USED_EVERY_MS) await repo.touchGrant(tx, r.grant_id, ts);
-      return { userId: r.user_id, scopes: scopeList(r.scopes), clientId: r.client_id, clientName: r.client_name };
+      // Same allowlist as the consent page's "Verified" badge: the client's registered redirect URIs.
+      const c = await repo.clientById(tx, r.client_id);
+      let uris: string[] = [];
+      try {
+        const v: unknown = c ? JSON.parse(c.redirect_uris) : [];
+        if (Array.isArray(v)) uris = v.filter((x): x is string => typeof x === 'string');
+      } catch {
+        /* unreadable registration: unverified */
+      }
+      return { userId: r.user_id, scopes: scopeList(r.scopes), clientId: r.client_id, clientName: r.client_name, clientVerified: verifiedClientName(uris) !== null };
     }),
   );
 }
