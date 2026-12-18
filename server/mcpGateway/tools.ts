@@ -7,8 +7,8 @@
 //   token itself is read only. A name that clashes with a Notivelo tool is skipped.
 //   Every listed name and title is unique (OpenAI's review rejects a repeated one): a Suite tool's title gets its app's
 //   label ("Docs: List workspaces"; the apps share titles such as "List workspaces"), and a final pass drops a repeated
-//   name and makes a repeated title unique. Annotations get the gateway's overrides (annotations.ts), descriptions its
-//   wording fixes (descriptions.ts).
+//   name and makes a repeated title unique. Annotations get the gateway's overrides (annotations.ts), descriptions are the
+//   apps' own (tests/mcp-gateway.test.ts scans the snapshots for banned wording).
 //   HIDDEN_TOOLS are never listed and are refused when called (OpenAI caps a connector at 128 tools, and a callable tool
 //   missing from the list is itself a review finding).
 //   With MCP_GATEWAY_STATIC_TOOLS=on: every configured app's tools from the checked-in snapshot (snapshot.ts), for
@@ -32,7 +32,6 @@ import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
 import { withAnnotationOverride } from './annotations.ts';
-import { withDescriptionFix } from './descriptions.ts';
 import { fileParamsOf, resolveFileArgs } from './files.ts';
 import { appSnapshot, DEFAULT_SNAPSHOT_DIR } from './snapshot.ts';
 import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
@@ -253,7 +252,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         ...t,
         name,
         ...(title ? { title } : {}),
-        description: `[${app.label}] ${withDescriptionFix(name, t.description) ?? ''}`.trim(),
+        description: `[${app.label}] ${t.description ?? ''}`.trim(),
         ...(annotations ? { annotations: title && annotations.title !== undefined ? { ...annotations, title } : annotations } : {}),
       });
     }

@@ -968,27 +968,20 @@ test('static tools: STATIC_LIVE on → a full-access live list replaces the snap
   assert.ok((await toolNames(none)).includes('sheets_read_range'), 'other apps keep their snapshots');
 });
 
-test('descriptions: gateway wording fixes still apply to old text; a reworded snapshot (the app fixed its own text) is left as is', async () => {
-  const D = await import('../server/mcpGateway/descriptions.ts');
-  const snap = new Map<string, { description?: string }>();
-  for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t);
-  for (const [n, fixes] of Object.entries(D.DESCRIPTION_FIXES)) {
-    const d = snap.get(n)?.description;
-    assert.ok(d, `${n} is in a snapshot`);
-    // The snapshot may already carry the app's own neutral wording (then the fix is a no-op, and stays for prod apps that aren't reworded yet).
-    const fixed = D.withDescriptionFix(n, d)!;
-    for (const [find, replace] of fixes) if (!replace.includes(find)) assert.ok(!fixed.includes(find), `${n}: "${find}" is gone`);
-    // Old text from an app that is not reworded yet still gets the fix.
-    const old = fixes.map(([find]) => find).join(' ');
-    const patched = D.withDescriptionFix(n, old)!;
-    for (const [find, replace] of fixes) if (!replace.includes(find)) assert.ok(!patched.includes(find), `${n}: old "${find}" is replaced`);
-  }
-  // A phrase the app no longer serves is a no-op.
-  assert.equal(D.withDescriptionFix('sheets_trash_workbook', 'Moves a workbook to the Trash.'), 'Moves a workbook to the Trash.');
-  assert.equal(D.withDescriptionFix('no_such_tool', 'x'), 'x');
-  // Every Suite tool in the checked-in snapshots is clean once fixed (static off lists the same text).
+test('wording: every checked-in Suite snapshot (tool and parameter descriptions, titles) is free of banned wording', () => {
+  // The apps own their wording (the gateway no longer patches it): a refresh that brings back a directive ("ask the
+  // user before …", "call this first", "use this whenever …") fails here, not on ChatGPT's approval card.
   const problems: string[] = [];
-  for (const [n, t] of snap) problems.push(...bannedWording(n, wordingOf({ ...t, description: D.withDescriptionFix(n, t.description) })));
+  let params = 0;
+  for (const id of ['docs', 'sheets', 'slides', 'files']) {
+    const tools = SN.appSnapshot(id)!.tools;
+    assert.ok(tools.length > 0, `${id} has a snapshot`);
+    for (const t of tools) {
+      problems.push(...bannedWording(t.name, wordingOf(t)));
+      params += wordingOf((t as { inputSchema?: unknown }).inputSchema).length;
+    }
+  }
+  assert.ok(params > 100, 'parameter descriptions are scanned too');
   assert.deepEqual(problems, []);
 });
 
@@ -1101,7 +1094,7 @@ test('prod tools/list: unique names and titles, complete annotations, destructiv
     const live = await listOf(c.mcp);
     auditList(live, 'static off, all four granted');
     assert.deepEqual(live.map((t) => t.name).sort(), staticAll.map((t) => t.name).sort(), 'live and static list the same tools');
-    // Docs tools say they work on documents in Notivelo Docs; the Suite wording fixes apply in every mode.
+    // Docs tools say they work on documents in Notivelo Docs.
     for (const list of [staticNone, staticAll, live]) {
       const desc = (n: string) => ((list.find((t) => t.name === n) as { description?: string } | undefined)?.description ?? '');
       assert.match(desc('docs_create_document'), /^\[Docs\] Creates a document in Notivelo Docs \(not a page in a Notes notebook\)/);
