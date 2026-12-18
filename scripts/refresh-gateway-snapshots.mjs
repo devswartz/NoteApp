@@ -71,6 +71,8 @@ async function gatewayToken() {
     const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, scope: 'notes:read notes:write', state, resource: `${BASE}/mcp`, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
     await page.goto(`${BASE}/oauth/authorize?${q}`, { waitUntil: 'networkidle' });
     for (let i = 0; i < 6 && !code; i++) {
+      const sso = page.getByText('Sign in with Notivelo account');
+      if (page.url().includes('/login') && (await sso.count())) { await sso.click(); await page.waitForLoadState('networkidle'); }
       if (await page.locator('input[type=password]').count()) {
         await page.fill('input[type=email]', user);
         await page.fill('input[type=password]', pw);
