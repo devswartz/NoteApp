@@ -114,12 +114,19 @@ waits for one; those run after the promote, in **Release results**.
    a **results table** to the summary: web, Windows installer + portable, desktop auto-update, Microsoft Store, TestFlight iOS
    and Mac, App Store iOS and Mac, GitHub release + downloads. It fails if a planned target failed.
 
-The tag is pushed with `GITHUB_TOKEN`, which starts **no** tag-triggered workflow: no second CI run, no
+The tag is created with `GITHUB_TOKEN` (REST API, not `git push`), which starts **no** tag-triggered workflow: no second CI run, no
 duplicate app builds. Builds can be started later by hand on the tag:
 `gh workflow run desktop.yml --ref vX.Y.Z -f native_ref=<sha>`, `gh workflow run apple-release.yml --ref vX.Y.Z`
 (store: `-f submit=true -f since=vA.B.C`). A build started by hand does not record
 `native-*` tags (create one with `gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/native-apple-vX.Y.Z -f sha=<native sha>`
 if the next plan should compare against it).
+
+**Tag push rejected with "refusing to allow a GitHub App to create or update workflow ... without workflows permission"?**
+`GITHUB_TOKEN` can never hold the Workflows permission, and a `git push` from the shallow checkout re-sends the commit's tree,
+so it trips whenever a workflow file changed since the last release. That is why job *tag and release* creates the tag
+through the API (`git/tags` + `git/refs`), which needs no such permission. If a tag is ever rejected anyway, create it by hand
+(see "Fallback: tag by hand": a normal push from a full clone with your own login), then re-run the workflow: an existing tag
+is skipped. If a GitHub App or PAT is ever used for this push instead, it needs Workflows: Read & write.
 
 ### Expected time per target
 
