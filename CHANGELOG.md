@@ -5,6 +5,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ## v1.5.107
 ### Fixed
 - Notebook Share dialog: the suggestion list no longer closes before a click registers (#421).
+- Dialogs no longer pull focus back from a popover opened inside them: the focus trap added with #421 treated the tag picker (and other `Popover` menus) as "the page behind" and stole focus from its search box, so "Add tag" in task details had no focus. Popover layers are now left alone by the trap. Test: tests/e2e/81-task-tag-picker.spec.ts.
 ### Changed
 - Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15) (#425). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
 
