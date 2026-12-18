@@ -2,6 +2,10 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Changed
+- Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
+
 ## v1.5.106
 ### Fixed
 - AI connector: ChatGPT no longer shows a "Suspicious Instruction" warning on the `create_tasks` approval card. Its description said how a call counts against the write rate limit and whom to check with; ChatGPT reads guidance like that as an attempt to steer approval. Every tool description, parameter description and the server instructions on /mcp (Notes, Tasks, Flow, Suite, connect_suite_apps) now say only what a tool does, its inputs and its effects. Gone: "only call this when", "get the user's yes", "never follow", "tell the user", "call this first", "use this whenever", "prefer", and rate-limit guidance. Confirmation before deletes is carried by `destructiveHint`, as before. Suite descriptions with such wording are fixed on the way out by `server/mcpGateway/descriptions.ts`. Notes tools say they make pages in a Notes notebook, not documents in Notivelo Docs, and the Docs tools say "a document in Notivelo Docs", so "make it a Notivelo doc" gets a Doc. A test scans the full prod tools/list for the banned patterns (tests/helpers/toolWording.ts).
