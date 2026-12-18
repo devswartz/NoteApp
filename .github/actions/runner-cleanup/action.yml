@@ -6,6 +6,6 @@ description: >-
   Docker containers/volumes/images/build cache, and over-size tool caches. See docs/ci-runners.md.
 runs:
   using: node20
-  main: main.js
-  post: post.js
+  main: main.cjs
+  post: post.cjs
   post-if: always()
