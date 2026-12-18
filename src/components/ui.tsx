@@ -337,10 +337,31 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       e.preventDefault();
       items[target].focus();
     };
+    // A modal keeps focus: when the page behind grabs it (a new page's editor autofocusing while Share opens), take it back to
+    // where it was, so the field being typed in keeps its focus. Menus/popups of other layers are left alone.
+    let lastInside: HTMLElement | null = null;
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      const box = ref.current;
+      if (!t || !box) return;
+      if (box.contains(t)) {
+        lastInside = t;
+        return;
+      }
+      if (t.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"],[popover]')) return;
+      const back = lastInside && box.contains(lastInside) ? lastInside : (focusables(box)[0] ?? box);
+      back.focus({ preventScroll: true });
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocusIn);
     return () => {
       document.removeEventListener('keydown', onKey);
-      if (previous && document.contains(previous)) previous.focus({ preventScroll: true });
+      document.removeEventListener('focusin', onFocusIn);
+      // Hand focus back only when it is still in this dialog or nowhere. A dialog opened meanwhile (New notebook → Share) has
+      // already moved focus into itself; stealing it back blurred its field and closed its suggestion list under the user's click.
+      const now = document.activeElement;
+      const focusLost = !now || now === document.body || !!el?.contains(now);
+      if (focusLost && previous && document.contains(previous)) previous.focus({ preventScroll: true });
     };
   }, [active, ref]);
 }

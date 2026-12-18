@@ -1,7 +1,7 @@
 // Who can open a notebook (unified workspaces): people, Teams and "Everyone in <workspace>", each with
 // View, Edit or Manage. A controlled editor over a NotebookGrant[] draft; ShareDialog loads and saves it
 // (GET/PUT /notebooks/:id/grants). Copy: "Teams" (decision 4), "Everyone in <workspace>", "Only you".
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, Search, Users, X } from 'lucide-react';
 import { Avatar } from '../ui.tsx';
 import type { GrantRole, Member, NotebookGrant, Team } from '../../../shared/types.ts';
@@ -44,6 +44,7 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLDivElement>(null);
 
   const has = useMemo(() => new Set(grants.map(grantKey)), [grants]);
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
@@ -71,6 +72,9 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
     onChange([...grants, g]);
     setQ('');
     setActive(0);
+    // Close the list: left open it would push the dialog's buttons down, and the blur that a press on one of them causes would
+    // close it (moving the button back up) between mousedown and mouseup, losing the click. Typing or clicking the field reopens it.
+    setOpen(false);
     inputRef.current?.focus();
   };
   const setRole = (key: string, role: GrantRole) => onChange(grants.map((g) => (grantKey(g) === key ? { ...g, role } : g)));
@@ -91,11 +95,19 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
       const rank = (g: NotebookGrant) => (g.principalKind === 'team' ? 3 : g.principalId === meId ? 0 : g.principalId === createdBy ? 1 : 2);
       return rank(a) - rank(b) || (a.name ?? '').localeCompare(b.name ?? '');
     });
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!addRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('click', away, true);
+    return () => document.removeEventListener('click', away, true);
+  }, [open]);
   const showList = open && !disabled && (needle.length > 0 || suggestions.length > 0);
 
   return (
     <div className="grants">
-      <div className="grants-add">
+      <div ref={addRef} className="grants-add">
         <div className="grants-search">
           <Search size={15} className="muted" aria-hidden />
           <input
@@ -110,7 +122,11 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
             value={q}
             disabled={disabled}
             onFocus={() => setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 150)}
+            onClick={() => setOpen(true)}
+            // Never closes on blur (not delayed, not immediate): focus taken by the page (another dialog closing, an editor
+            // autofocusing) must not drop the list under the user's click, and a button pressed elsewhere in the dialog blurs the
+            // field on mousedown, so closing then would move the layout before mouseup and lose that click. It closes after a
+            // completed outside click (effect above), on Tab, and on Escape.
             onChange={(e) => {
               setQ(e.target.value);
               setActive(0);
@@ -120,6 +136,7 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
               if (e.key === 'ArrowDown') (e.preventDefault(), setActive((i) => Math.min(i + 1, suggestions.length - 1)));
               else if (e.key === 'ArrowUp') (e.preventDefault(), setActive((i) => Math.max(i - 1, 0)));
               else if (e.key === 'Enter' && suggestions[active]) (e.preventDefault(), add(suggestions[active]));
+              else if (e.key === 'Tab') setOpen(false);
               else if (e.key === 'Escape' && q) (e.preventDefault(), e.stopPropagation(), setQ(''));
             }}
           />
@@ -129,6 +146,7 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
           aria-label="Access for people you add"
           value={newRole}
           disabled={disabled}
+          onFocus={() => setOpen(false)}
           onChange={(e) => setNewRole(e.target.value as GrantRole)}
         >
           {ROLES.map((r) => (
@@ -147,6 +165,8 @@ export function GrantsEditor({ grants, onChange, members, teams, workspaceId, wo
                 role="option"
                 aria-selected={i === active}
                 className={`grants-suggestion ${i === active ? 'is-active' : ''}`}
+                tabIndex={-1}
+                onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => add(s)}
