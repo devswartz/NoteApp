@@ -45,6 +45,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
       - name: Per-runner Rust homes
         shell: bash
@@ -69,6 +70,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
       # Per-runner CARGO_HOME and RUSTUP_HOME: the user's real ~/.cargo and ~/.rustup are never written (scripts/ci/rust-home.sh).
       - name: Per-runner Rust homes
         shell: bash

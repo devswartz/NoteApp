@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - name: Short SHA
         id: sha

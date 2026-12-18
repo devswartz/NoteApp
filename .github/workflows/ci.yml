@@ -79,6 +79,7 @@ jobs:
           - { shard: '2/2', authz: '--test-skip-pattern=^authz: [A-Z]+ /[a-m]' }
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - uses: actions/setup-node@v4
         with:
@@ -187,6 +188,7 @@ jobs:
         run: echo "DATABASE_URL=postgres://postgres:pg@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/nvtest" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - uses: actions/setup-node@v4
         with:
@@ -271,6 +273,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       # Into the build context, so the image build needs no token (the Dockerfile only checks them against the lockfile).
       - name: Suite packages (docs/combined-app/suite-packages.md)

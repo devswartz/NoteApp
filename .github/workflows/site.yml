@@ -36,6 +36,7 @@ jobs:
       SMOKE: site-smoke-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - name: Build the pages
         run: python3 site/src/build.py
