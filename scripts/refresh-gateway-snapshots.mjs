@@ -14,9 +14,7 @@
 // app (which makes the gateway fetch and remember the app's live list when MCP_GATEWAY_STATIC_LIVE is on; with static
 // tools off the listing is live anyway), then reads tools/list and turns it back into snapshot shape: the "[Label] "
 // description prefix and "Label: " title prefix are removed, tools the gateway hides (HIDDEN_TOOLS in
-// server/mcpGateway/tools.ts, copied below) are kept from the old file. The gateway's wording fixes (descriptions.ts)
-// are applied in what it lists, so a snapshot refreshed from an app that is not reworded yet holds the patched text;
-// a reworded app's text is the app's own. The patch stays either way.
+// server/mcpGateway/tools.ts, copied below) are kept from the old file. Descriptions are the app's own (the gateway does not rewrite them).
 // A dry run on an unchanged app reports "unchanged": that is the check that the round trip is faithful.
 //
 // Credentials, never on a command line or in the repo:
@@ -67,7 +65,9 @@ async function gatewayToken() {
   try {
     const page = await (await browser.newContext()).newPage();
     let code = null;
-    await page.route(`http://127.0.0.1:${PORT}/**`, async (r) => { const u = new URL(r.request().url()); if (u.searchParams.get('state') === state) code = u.searchParams.get('code'); await r.fulfill({ status: 200, body: 'ok' }); });
+    // The redirect is read from the request event (a route fulfil is not reliable for a redirect target) and then aborted.
+    page.on('request', (req) => { const u = new URL(req.url()); if (u.origin === `http://127.0.0.1:${PORT}` && u.searchParams.get('state') === state) code = u.searchParams.get('code'); });
+    await page.route(`http://127.0.0.1:${PORT}/**`, (r) => r.abort());
     const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, scope: 'notes:read notes:write', state, resource: `${BASE}/mcp`, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
     await page.goto(`${BASE}/oauth/authorize?${q}`, { waitUntil: 'networkidle' });
     for (let i = 0; i < 6 && !code; i++) {

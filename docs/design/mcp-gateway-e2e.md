@@ -70,3 +70,21 @@ No Core faults were found. The core's consent screen, multi-resource grant, per-
   `e8095552-…` with `sheets_trash_workbook`, and the deck `c4dd75c1-…` in the Slides web UI (no MCP tool trashes a
   deck; `17-slides-after-trash.png`). End state: the gateway is disconnected for suite-e2e-stg-1, and the test DCR
   client's Notivelo token was revoked.
+
+## Prod check, 2026-12-18
+
+Against https://app.notiveloapp.com (v1.5.108) with the prod gateway test account; scripts in `.verify/gateway-prod-e2e/`
+(password from the vault into the environment, never printed). The prod gateway's PAR requirement at the core did not
+affect an MCP client.
+
+- **Connect:** a registered client signed in, `connect_suite_apps` returned the link, one core consent screen with Read /
+  Read and edit / None per app (Docs, Sheets, Slides, Files), all set to Read and edit, callback "Connected". `tools/list`
+  then 128 tools (docs 17, sheets 27, slides 29, files 15 listed; the hidden ones are not), `docs_list_workspaces` ok.
+- **Labels (Docs version author):** a client named "ChatGPT" registered with exactly
+  `https://chatgpt.com/connector_platform_oauth_redirect` → author "A member (via ChatGPT)" and "Before AI edit (ChatGPT)";
+  a client also named "ChatGPT" with another redirect → "A member (via ChatGPT (unverified))". The redirect was read from the
+  request, never followed. Test documents trashed.
+- **Wording:** all tool and parameter descriptions of the four apps scanned against `tests/helpers/toolWording.ts`: clean. The
+  source at the deployed commits (docs 16cd02e, sheets 2e05d066, slides af12aa5, files 18ed57f) has none of the old phrases,
+  so `descriptions.ts` was removed; the snapshots are scanned by `tests/mcp-gateway.test.ts`.
+- **Snapshots:** regenerated with `--env prod --write`; only Sheets changed (4 descriptions: the old directive phrases are gone).

@@ -1,6 +1,6 @@
 {
   "app": "sheets",
-  "version": "suite-sheets@b906072",
+  "version": "suite-sheets@b906072+live-2026-12-18",
   "tools": [
     {
       "name": "sheets_list_workspaces",
@@ -296,7 +296,7 @@
     {
       "name": "sheets_create_workbook",
       "title": "Create a workbook",
-      "description": "New workbook in a workspace, optionally with sheets and starting data. To fill it, either pass each sheet's data here (`values` as rows from A1, or `cells` with only the filled cells, up to 10,000 filled cells in total) or create it empty and call sheets_write_range. For bigger data, write in blocks (e.g. 500 rows × 20 columns) with one sheets_write_range call per block. To bring in a user's .xlsx file, use sheets_import_xlsx instead. Columns are widened to fit the starting values unless autofit is false. The result carries a `url` a person can open (when the deployment has a public origin).",
+      "description": "New workbook in a workspace, optionally with sheets and starting data. To fill it, either pass each sheet's data here (`values` as rows from A1, or `cells` with only the filled cells, up to 10,000 filled cells in total) or create it empty and call sheets_write_range. For bigger data, write in blocks (e.g. 500 rows × 20 columns) with one sheets_write_range call per block. sheets_import_xlsx brings in a user's .xlsx file. Columns are widened to fit the starting values unless autofit is false. The result carries a `url` a person can open (when the deployment has a public origin).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -430,7 +430,7 @@
     {
       "name": "sheets_import_xlsx",
       "title": "Import an Excel file",
-      "description": "Import an Excel (.xlsx) file the user attached in the chat as a new workbook in a workspace, keeping sheets, values, formulas, formatting, merged cells, charts and pictures where supported. Use this whenever the user gives you a spreadsheet file to bring into Sheets; don't re-type its cells with sheets_write_range. Pass the attached file as `file`. Clients that can't attach files may send the bytes as `file_base64` (≤ 5 MB). Returns the new workbook's link and a report of anything that couldn't be imported. Supports .xlsx only (not .xls or .csv; for CSV, create a workbook and write the rows).",
+      "description": "Import an Excel (.xlsx) file the user attached in the chat as a new workbook in a workspace, keeping sheets, values, formulas, formatting, merged cells, charts and pictures where supported. It brings a whole spreadsheet file into Sheets in one call (an alternative to writing its cells with sheets_write_range). Pass the attached file as `file`. Clients that can't attach files may send the bytes as `file_base64` (≤ 5 MB). Returns the new workbook's link and a report of anything that couldn't be imported. Supports .xlsx only (not .xls or .csv; for CSV, create a workbook and write the rows).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -557,7 +557,7 @@
     {
       "name": "sheets_trash_workbook",
       "title": "Move a workbook to the Trash",
-      "description": "Moves a workbook to the Trash (soft delete): it disappears from the workspace and nobody can open it, and people editing it are disconnected. It is kept for 30 days and then deleted for good; restoring is done by a person in the app (Workbooks > Trash), not through this connection. Nothing is deleted now. Ask the user before trashing.",
+      "description": "Moves a workbook to the Trash (soft delete): it disappears from the workspace and nobody can open it, and people editing it are disconnected. It is kept for 30 days and then deleted for good; restoring is done by a person in the app (Workbooks > Trash), not through this connection. Nothing is deleted now.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -632,7 +632,7 @@
     {
       "name": "sheets_write_range",
       "title": "Write cells",
-      "description": "Write values and formulas (strings starting with \"=\") into cells. Up to 10,000 filled cells per call. `range` is the top-left cell (e.g. \"A1\") or a block like \"A1:T100\"; `values` is a list of rows, which may be shorter than the block (missing trailing cells are left as they are). For sparse data send `cells` with only the filled cells ([{ref:\"B7\", value:12.5}] or {\"B7\":12.5}). null or \"\" clears a cell's value and keeps its formatting. For more data, call again with the next block. Every call saves a version the user can restore. To import a user's .xlsx file, use sheets_import_xlsx. `data` writes up to 50 blocks (each with range + values, or cells) in one call. Optional if_unchanged (with values; same shape: the values you read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Edits merge live with people editing the workbook. The written columns are widened (never narrowed) to fit the new text unless autofit is false.",
+      "description": "Write values and formulas (strings starting with \"=\") into cells. Up to 10,000 filled cells per call. `range` is the top-left cell (e.g. \"A1\") or a block like \"A1:T100\"; `values` is a list of rows, which may be shorter than the block (missing trailing cells are left as they are). For sparse data send `cells` with only the filled cells ([{ref:\"B7\", value:12.5}] or {\"B7\":12.5}). null or \"\" clears a cell's value and keeps its formatting. For more data, call again with the next block. Every call saves a version the user can restore. sheets_import_xlsx imports a user's .xlsx file. `data` writes up to 50 blocks (each with range + values, or cells) in one call. Optional if_unchanged (with values; same shape: the values you read, formulas as \"=...\"): if any cell changed since, nothing is written and the current values come back (conflict). Edits merge live with people editing the workbook. The written columns are widened (never narrowed) to fit the new text unless autofit is false.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
