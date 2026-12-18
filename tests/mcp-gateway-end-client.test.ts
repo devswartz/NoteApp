@@ -52,3 +52,25 @@ test('end client: a spoofed incoming header is never forwarded; only the gateway
   await callApp(url, 'tok', 'tools/call', {}, 'trace-4', 5000, null);
   assert.equal('x-notivelo-end-client' in seen, false);
 });
+
+test('end client verified: sent as "1" only for a verified client', async () => {
+  seen = {};
+  await callApp(url, 'tok', 'tools/call', {}, 'trace-5', 5000, 'ChatGPT (OpenAI)', true);
+  assert.equal(seen['x-notivelo-end-client-verified'], '1');
+  for (const v of [false, undefined]) {
+    seen = {};
+    await callApp(url, 'tok', 'tools/call', {}, 'trace-6', 5000, 'Some client', v);
+    assert.equal('x-notivelo-end-client-verified' in seen, false);
+    assert.equal(seen['x-notivelo-end-client'], 'Some client');
+  }
+});
+
+test('end client verified: never without a name, and a spoofed incoming copy is not forwarded', async () => {
+  // The proxy builds its headers from scratch: a client's own X-Notivelo-End-Client-Verified has no way in.
+  seen = {};
+  await callApp(url, 'tok', 'tools/call', {}, 'trace-7', 5000, null, true);
+  assert.equal('x-notivelo-end-client-verified' in seen, false);
+  seen = {};
+  await callApp(url, 'tok', 'tools/call', {}, 'trace-8', 5000, 'Evil', false);
+  assert.equal('x-notivelo-end-client-verified' in seen, false);
+});

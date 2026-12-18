@@ -183,6 +183,19 @@ assistant. On every proxied call to a Suite app's `/mcp` (`tools/list` and `tool
 - The Suite apps honour the header only when the verified bearer token's client is the gateway client, and otherwise
   fall back to "Notivelo AI connector". That check is on their side.
 
+#### Verified flag (`X-Notivelo-End-Client-Verified`)
+Next to the name the gateway sends `X-Notivelo-End-Client-Verified: 1`, and only when the end client counts as verified;
+otherwise the header is absent (never `0`, never any other value). Apps show "via <name>" for a verified client and
+"via <name> (unverified)" otherwise.
+
+- "Verified" is the same logic as the "Verified" badge on the OAuth consent screen: `verifiedClientName` in
+  `server/oauth/knownClients.ts`. A client is verified when every redirect URI it registered is https on the exact host
+  and path of one allowlist entry (ChatGPT (OpenAI), Claude (Anthropic), Gemini Enterprise (Google), Microsoft 365
+  Copilot (Microsoft); `OAUTH_KNOWN_CLIENTS` replaces the list). The client-supplied name proves nothing and is not
+  used. Tokens issued by the core use the core's `client_verified` claim instead.
+- Never sent without a name. Built from scratch like the name header, so an incoming copy is never forwarded.
+- As with the name, apps honour it only when the bearer token's client is the gateway client.
+
 Code: `endClientValue` and `callApp` in `server/mcpGateway/proxy.ts`; tests in `tests/mcp-gateway-end-client.test.ts`.
 
 ### LAN hop

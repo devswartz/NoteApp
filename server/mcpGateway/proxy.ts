@@ -39,6 +39,8 @@ let seq = 0;
 
 /** Header that tells a Suite app which assistant is behind the gateway's own OAuth client. */
 export const END_CLIENT_HEADER = 'x-notivelo-end-client';
+/** `1` only when the end client is verified (the consent page's allowlist, or the core's verified claim). */
+export const END_CLIENT_VERIFIED_HEADER = 'x-notivelo-end-client-verified';
 
 /** Display name for the header: control characters stripped, trimmed, at most 64 characters; null when empty. */
 export function endClientValue(name: string | null | undefined): string | null {
@@ -49,7 +51,7 @@ export function endClientValue(name: string | null | undefined): string | null {
 }
 
 /** One JSON-RPC request to an app's /mcp. Never throws. */
-export async function callApp(url: string, token: string, method: string, params: unknown, traceId: string, timeoutMs = TIMEOUT_MS, endClient?: string | null): Promise<AppReply> {
+export async function callApp(url: string, token: string, method: string, params: unknown, traceId: string, timeoutMs = TIMEOUT_MS, endClient?: string | null, endClientVerified?: boolean): Promise<AppReply> {
   const id = ++seq;
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
@@ -61,6 +63,7 @@ export async function callApp(url: string, token: string, method: string, params
   // included) reaches the app; only our value is set.
   const ec = endClientValue(endClient);
   if (ec) headers[END_CLIENT_HEADER] = ec;
+  if (ec && endClientVerified === true) headers[END_CLIENT_VERIFIED_HEADER] = '1';
   let res: Response;
   try {
     res = await fetch(url, {

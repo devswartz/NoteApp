@@ -696,7 +696,7 @@ mcpRoutes.all('/', async (req, res) => {
   const server = buildServer(authed);
   // MCP gateway D′: the Suite apps' tools next to ours (server/mcpGateway/tools.ts; off unless MCP_GATEWAY=on).
   const gateway = gatewayConfig();
-  if (gateway) attachGateway(server, { userId: ctx.userId, clientId: ctx.clientId, clientName: ctx.clientName, canWrite: scopes.has('notes:write') }, gateway);
+  if (gateway) attachGateway(server, { userId: ctx.userId, clientId: ctx.clientId, clientName: ctx.clientName, clientVerified: authed.clientVerified, canWrite: scopes.has('notes:write') }, gateway);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();
