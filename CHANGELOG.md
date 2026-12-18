@@ -2,9 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.107
+### Fixed
+- Notebook Share dialog: the suggestion list no longer closes before a click registers (#421).
 ### Changed
-- Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
+- Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15) (#425). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
 
 ## v1.5.106
 ### Fixed
