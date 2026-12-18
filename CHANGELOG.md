@@ -8,6 +8,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - Server on Postgres: the 5-minute page-version sweep and "Export my data" (GET /me/export) no longer block every other request while they run (before: 2–3 s and 1.5–1.8 s stalls for 240 pages locally; after: under 40 ms). Their reads go over a new asynchronous read-only connection pool (`default_transaction_read_only`, committed data only) instead of the synchronous compat connection; the sweep snapshots page by page with a yield between pages (same retention rules), the export yields while it builds, and zip compression runs off the main thread (same bytes). The workspace export also compresses off the main thread. Writes stay on the one synchronous connection. SQLite is unchanged in behaviour. Regression test: tests/event-loop-blocking.test.ts.
 
 ### Changed
+- AI connector gateway: requests to Suite apps now carry an `X-Notivelo-End-Client` header naming the connecting client (#424).
 - Docs and Sheets web bundles updated (docs-web 0.1.15, sheets-web 0.1.13). Tests and CI only otherwise: 82-open-link checks, and release-finish follows the Apple build in its own job.
 
 ## v1.5.105
