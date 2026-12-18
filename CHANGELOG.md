@@ -6,8 +6,12 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Added
 - AI connector (Suite tools): the gateway logs `mcp gateway snapshot drift` when an app's live tool list (full-access grant) differs from the checked-in snapshot; opt-in `MCP_GATEWAY_STATIC_LIVE=on` lists that live list instead of the snapshot (memory only, full-access lists only); `node scripts/refresh-gateway-snapshots.mjs --env staging|prod [--write|--check]` regenerates the snapshot files through the gateway. The description patches in `descriptions.ts` stay. See docs/design/mcp-gateway.md, Refreshing the snapshots.
 
+
+## v1.5.107
+### Fixed
+- Notebook Share dialog: the suggestion list no longer closes before a click registers (#421).
 ### Changed
-- Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
+- Docs module pinned to `@suite-app/docs-web` 0.1.16 (was 0.1.15) (#425). The ODT import/export menus show only when the Docs BFF reports a converter, which is off in prod, so nothing new appears there.
 
 ## v1.5.106
 ### Fixed
