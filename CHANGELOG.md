@@ -2,12 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
-### Added
-- AI connector (Suite tools): the gateway logs `mcp gateway snapshot drift` when an app's live tool list (full-access grant) differs from the checked-in snapshot; opt-in `MCP_GATEWAY_STATIC_LIVE=on` lists that live list instead of the snapshot (memory only, full-access lists only); `node scripts/refresh-gateway-snapshots.mjs --env staging|prod [--write|--check]` regenerates the snapshot files through the gateway. The description patches in `descriptions.ts` stay. See docs/design/mcp-gateway.md, Refreshing the snapshots.
-
+## v1.5.108
+### Changed
+- AI connector gateway: requests to Suite apps also carry `X-Notivelo-End-Client-Verified: 1` when the end client is verified (#429).
 
 ## v1.5.107
+### Added
+- AI connector (Suite tools): the gateway logs `mcp gateway snapshot drift` when an app's live tool list (full-access grant) differs from the checked-in snapshot; opt-in `MCP_GATEWAY_STATIC_LIVE=on` lists that live list instead of the snapshot (memory only, full-access lists only); `node scripts/refresh-gateway-snapshots.mjs --env staging|prod [--write|--check]` regenerates the snapshot files through the gateway. The description patches in `descriptions.ts` stay. See docs/design/mcp-gateway.md, Refreshing the snapshots. (#426)
 ### Fixed
 - Notebook Share dialog: the suggestion list no longer closes before a click registers (#421).
 - Dialogs no longer pull focus back from a popover opened inside them: the focus trap added with #421 treated the tag picker (and other `Popover` menus) as "the page behind" and stole focus from its search box, so "Add tag" in task details had no focus. Popover layers are now left alone by the trap. Test: tests/e2e/81-task-tag-picker.spec.ts.
