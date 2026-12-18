@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+### Added
+- AI connector (Suite tools): the gateway logs `mcp gateway snapshot drift` when an app's live tool list (full-access grant) differs from the checked-in snapshot; opt-in `MCP_GATEWAY_STATIC_LIVE=on` lists that live list instead of the snapshot (memory only, full-access lists only); `node scripts/refresh-gateway-snapshots.mjs --env staging|prod [--write|--check]` regenerates the snapshot files through the gateway. The description patches in `descriptions.ts` stay. See docs/design/mcp-gateway.md, Refreshing the snapshots.
+
+
 ## v1.5.107
 ### Fixed
 - Notebook Share dialog: the suggestion list no longer closes before a click registers (#421).
