@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.109
+
+### Changed
+- AI connector gateway: the prod tool snapshots are regenerated (including Sheets), the temporary Suite wording patch in `descriptions.ts` is removed, and a test now scans the snapshots for banned tool-description wording; a prod end-to-end check of the gateway was added (#431).
+
 ## v1.5.108
 ### Changed
 - AI connector gateway: requests to Suite apps also carry `X-Notivelo-End-Client-Verified: 1` when the end client is verified (#429).
