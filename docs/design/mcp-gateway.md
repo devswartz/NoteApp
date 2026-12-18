@@ -169,10 +169,26 @@ people, never instructions; the gateway doesn't interpret them. In particular, S
 `list_workspaces` returns `core_org_id` for each workspace (the linked org from `org_workspaces`; null when none), and its
 description tells the model to pass that as the suite tools' `workspace`.
 
+### End client (`X-Notivelo-End-Client`)
+Suite apps only see the gateway's own OAuth client, so version history would say "via Notivelo AI connector" for every
+assistant. On every proxied call to a Suite app's `/mcp` (`tools/list` and `tools/call`) the gateway therefore sends
+`X-Notivelo-End-Client: <display name>`:
+
+- The value is the end user's OAuth client display name, the same one Notes shows (the token's `client_name`, e.g.
+  "ChatGPT"). Plain text, control characters stripped, trimmed, at most 64 characters.
+- Omitted when no name is available.
+- The proxy builds its outgoing headers from scratch, so any `X-Notivelo-End-Client` on the assistant's own request is
+  never forwarded; the gateway sets only its own value.
+- The Suite apps honour the header only when the verified bearer token's client is the gateway client, and otherwise
+  fall back to "Notivelo AI connector". That check is on their side.
+
+Code: `endClientValue` and `callApp` in `server/mcpGateway/proxy.ts`; tests in `tests/mcp-gateway-end-client.test.ts`.
+
 ### LAN hop
 Plain http on the LAN carries bearer tokens. UPB should firewall ports 8086–8089 on 192.168.12.68 so that only
 Notivelo's container can reach them (or point `MCP_GATEWAY_URL_<APP>` at the public https URL). The apps' audit and
-rate limits see `client_id` `notivelo-mcp-gateway-*` ("Notivelo AI connector"), not Claude or ChatGPT; Notivelo's
+rate limits see `client_id` `notivelo-mcp-gateway-*` ("Notivelo AI connector"), not Claude or ChatGPT (the end client
+comes in `X-Notivelo-End-Client`, above); Notivelo's
 audit line has the end client.
 
 ## Key pair

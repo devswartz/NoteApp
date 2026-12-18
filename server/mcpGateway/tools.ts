@@ -134,7 +134,7 @@ const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text
 
 // ── The app's own tool list ──
 
-async function appTools(app: GatewayAppConfig, token: string, access: Access, userId: string): Promise<Tool[] | null> {
+async function appTools(app: GatewayAppConfig, token: string, access: Access, userId: string, endClient?: string | null): Promise<Tool[] | null> {
   const lk = listKey(app.id, access);
   const hit = lists.get(lk);
   if (hit && hit.exp > Date.now()) {
@@ -144,7 +144,7 @@ async function appTools(app: GatewayAppConfig, token: string, access: Access, us
   const tools: Tool[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 10; page++) {
-    const r = await callApp(app.url, token, 'tools/list', cursor ? { cursor } : {}, crypto.randomUUID(), 10_000);
+    const r = await callApp(app.url, token, 'tools/list', cursor ? { cursor } : {}, crypto.randomUUID(), 10_000, endClient);
     const result = r.message?.result as { tools?: unknown; nextCursor?: unknown } | undefined;
     if (r.status !== 200 || !result || !Array.isArray(result.tools)) {
       log.warn('mcp gateway tools/list failed', { app: app.id, status: r.status, userId, error: r.message?.error?.message });
@@ -233,7 +233,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
       const per = await Promise.all(
         cfg.apps.map(async (app) => {
           const t = await accessToken(who.userId, app, cfg);
-          return t.ok ? { app, access: t.access, tools: (await appTools(app, t.token, t.access, who.userId)) ?? [] } : null;
+          return t.ok ? { app, access: t.access, tools: (await appTools(app, t.token, t.access, who.userId, who.clientName)) ?? [] } : null;
         }),
       );
       // Renamed in config order, after every fetch, so `seen` is filled in one fixed order.
@@ -284,7 +284,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
       audit('denied', t.error);
       return fail(tokenMessage(t.error, app, who.userId, cfg.staticTools));
     }
-    const tools = await appTools(app, t.token, t.access, who.userId);
+    const tools = await appTools(app, t.token, t.access, who.userId, who.clientName);
     if (!tools) {
       audit('error', 'unavailable');
       // (With the static listing the tool is still listed: the app is down, not gone.)
@@ -327,7 +327,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     }
     const params = { name: tool.name, arguments: args };
     const timeout = fileParamsOf(tool).length ? FILE_CALL_TIMEOUT_MS : undefined;
-    let r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout);
+    let r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout, who.clientName);
     if (r.status === 401) {
       // The token may have been revoked or the app's keys rotated: one fresh token, one retry.
       dropAccessToken(who.userId, app.id);
@@ -336,7 +336,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         audit('denied', t.error, 401);
         return fail(tokenMessage(t.error, app, who.userId));
       }
-      r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout);
+      r = await callApp(app.url, t.token, 'tools/call', params, traceId, timeout, who.clientName);
       if (r.status === 401) {
         dropAccessToken(who.userId, app.id);
         audit('denied', 'unauthorized', 401);
