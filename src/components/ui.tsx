@@ -338,7 +338,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       items[target].focus();
     };
     // A modal keeps focus: when the page behind grabs it (a new page's editor autofocusing while Share opens), take it back to
-    // where it was, so the field being typed in keeps its focus. Menus/popups of other layers are left alone.
+    // where it was, so the field being typed in keeps its focus. Menus/popups of other layers (including <Popover>, class "popover", which holds the tag picker, assignee menus etc.) are left alone.
     let lastInside: HTMLElement | null = null;
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as HTMLElement | null;
@@ -348,7 +348,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
         lastInside = t;
         return;
       }
-      if (t.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"],[popover]')) return;
+      if (t.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"],[popover],.popover')) return;
       const back = lastInside && box.contains(lastInside) ? lastInside : (focusables(box)[0] ?? box);
       back.focus({ preventScroll: true });
     };
