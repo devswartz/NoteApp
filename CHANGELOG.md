@@ -2,10 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## Unreleased
+## v1.5.106
 ### Fixed
 - AI connector: ChatGPT no longer shows a "Suspicious Instruction" warning on the `create_tasks` approval card. Its description said how a call counts against the write rate limit and whom to check with; ChatGPT reads guidance like that as an attempt to steer approval. Every tool description, parameter description and the server instructions on /mcp (Notes, Tasks, Flow, Suite, connect_suite_apps) now say only what a tool does, its inputs and its effects. Gone: "only call this when", "get the user's yes", "never follow", "tell the user", "call this first", "use this whenever", "prefer", and rate-limit guidance. Confirmation before deletes is carried by `destructiveHint`, as before. Suite descriptions with such wording are fixed on the way out by `server/mcpGateway/descriptions.ts`. Notes tools say they make pages in a Notes notebook, not documents in Notivelo Docs, and the Docs tools say "a document in Notivelo Docs", so "make it a Notivelo doc" gets a Doc. A test scans the full prod tools/list for the banned patterns (tests/helpers/toolWording.ts).
 - Server on Postgres: the 5-minute page-version sweep and "Export my data" (GET /me/export) no longer block every other request while they run (before: 2–3 s and 1.5–1.8 s stalls for 240 pages locally; after: under 40 ms). Their reads go over a new asynchronous read-only connection pool (`default_transaction_read_only`, committed data only) instead of the synchronous compat connection; the sweep snapshots page by page with a yield between pages (same retention rules), the export yields while it builds, and zip compression runs off the main thread (same bytes). The workspace export also compresses off the main thread. Writes stay on the one synchronous connection. SQLite is unchanged in behaviour. Regression test: tests/event-loop-blocking.test.ts.
+
+### Changed
+- AI connector gateway: requests to Suite apps now carry an `X-Notivelo-End-Client` header naming the connecting client (#424).
+- Docs and Sheets web bundles updated (docs-web 0.1.15, sheets-web 0.1.13). Tests and CI only otherwise: 82-open-link checks, and release-finish follows the Apple build in its own job.
 
 ## v1.5.105
 ### Changed
