@@ -289,12 +289,16 @@ jobs:
       - name: Push ${{ needs.plan.outputs.tag }}
         if: needs.plan.outputs.tag_exists != 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        # Created through the REST API, not `git push`: the checkout is shallow, so a push re-sends the commit's whole tree and
+        # GitHub refuses it ("refusing to allow a GitHub App to create or update workflow ... without workflows permission")
+        # whenever a workflow file changed. GITHUB_TOKEN cannot be granted that permission; the API call needs none.
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "$TAG" -m "$TAG"
-          git push origin "refs/tags/$TAG"
+          set -euo pipefail
+          obj=$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit --jq .sha)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent
 
       # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
       # "Latest" after copying its downloads to https://downloads.notiveloapp.com (docs/DOWNLOADS.md), which the updaters and site
