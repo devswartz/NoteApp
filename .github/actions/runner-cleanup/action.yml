@@ -1,0 +1,11 @@
+name: Runner cleanup
+description: >-
+  Self-hosted Linux runners only (a no-op on GitHub-hosted runners and macOS/Windows). Put it right after the job's first
+  checkout. Its post step runs LAST (post steps run in reverse order, so after rust-cache, setup-node and the other
+  actions have saved their caches) and bounds what a persistent runner keeps: the checkout's contents, RUNNER_TEMP, stale
+  Docker containers/volumes/images/build cache, and over-size tool caches. See docs/ci-runners.md.
+runs:
+  using: node20
+  main: main.cjs
+  post: post.cjs
+  post-if: always()

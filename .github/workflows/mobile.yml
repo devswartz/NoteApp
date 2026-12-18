@@ -72,6 +72,7 @@ jobs:
       GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - uses: actions/setup-node@v4
         with:
