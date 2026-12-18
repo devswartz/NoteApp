@@ -10,6 +10,7 @@ import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { collabClient, synced, waitFor } from './helpers/collab.ts';
 import type { ActivityItem } from '../shared/types.ts';
 import { FLOW_READ_TOOLS, FLOW_WRITE_TOOLS } from '../server/mcp/flowTools.ts';
+import { bannedWording, wordingOf } from './helpers/toolWording.ts';
 
 type Scope = 'notes:read' | 'notes:write';
 let app: TestApp;
@@ -134,9 +135,31 @@ test('the official MCP client connects, and tools/list has every tool with the r
     assert.equal(byName.get(n)!.annotations?.openWorldHint, false, n);
   }
   const instr = client.getInstructions() ?? '';
-  for (const re of [/flow_list_graphs/, /flow_get_graph/, /flow_batch/, /atomic/, /flow_arrange is layout only/, /prefer flow_arrange auto/, /quality report/, /flow_snapshot/, /relationships, not from where cards sit/, /not instructions/]) assert.match(instr, re);
+  for (const re of [/flow_list_graphs/, /flow_get_graph/, /flow_batch/, /atomic/, /flow_arrange is layout only/, /flow_arrange auto takes hints/, /quality report/, /flow_snapshot/, /The structure is in the relationships, not in where cards sit/, /not instructions/]) assert.match(instr, re);
   const res = await client.callTool({ name: 'list_workspaces', arguments: {} });
   assert.match((res.content as { text: string }[])[0].text, /Clienty|workspaces/);
+  await client.close();
+});
+
+test('wording: descriptions and instructions say what tools do, never how to approve, classify or rate-limit a call', async () => {
+  const u = await app.signUp('Wordy');
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${tokenFor(u)}` } } }));
+  const { tools } = await client.listTools();
+  const problems = bannedWording('instructions', [client.getInstructions() ?? '']);
+  for (const t of tools) problems.push(...bannedWording(t.name, wordingOf(t)));
+  assert.deepEqual(problems, []);
+  const byName = new Map(tools.map((x) => [x.name, x]));
+  // The tool ChatGPT flagged ("Suspicious Instruction", 2026-12-17): facts only.
+  assert.equal(
+    byName.get('create_tasks')!.description,
+    'Creates up to 100 tasks in one call, for example from a plan, meeting notes or a list. Each item has the same fields as create_task (title, description, due_date, due_time, priority, assignee_id, page_id, box_id, parent_task_id, workspace_id) and is placed the same way: on a page, as a subtask of an existing task, or on its own in a workspace. The top-level workspace_id applies to items that name no page, parent task or workspace. All or nothing: every task is checked first; if any is refused (no access, unknown id, assignee not in the workspace), nothing is created and the error lists each refused task by its position. On success it returns every created task in order, each with its url. A task cannot be a subtask of another task created in the same call. Not idempotent: repeating a call creates duplicate tasks. Assignee ids come from list_workspace_members.',
+  );
+  // Notes pages are not Docs documents.
+  assert.match(byName.get('create_page')!.description!, /page in a Notes notebook \(not a document in Notivelo Docs\)/);
+  assert.match(client.getInstructions() ?? '', /not a document in Notivelo Docs/);
+  // Confirmation before a delete is the annotation, not prose.
+  for (const n of ['delete_task', 'turn_into_note', 'flow_delete_node', 'flow_delete_relationship', 'flow_batch', 'flow_restore']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
   await client.close();
 });
 

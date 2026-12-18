@@ -7,7 +7,8 @@
 //   token itself is read only. A name that clashes with a Notivelo tool is skipped.
 //   Every listed name and title is unique (OpenAI's review rejects a repeated one): a Suite tool's title gets its app's
 //   label ("Docs: List workspaces"; the apps share titles such as "List workspaces"), and a final pass drops a repeated
-//   name and makes a repeated title unique. Annotations get the gateway's overrides (annotations.ts).
+//   name and makes a repeated title unique. Annotations get the gateway's overrides (annotations.ts), descriptions its
+//   wording fixes (descriptions.ts).
 //   HIDDEN_TOOLS are never listed and are refused when called (OpenAI caps a connector at 128 tools, and a callable tool
 //   missing from the list is itself a review finding).
 //   With MCP_GATEWAY_STATIC_TOOLS=on: every configured app's tools from the checked-in snapshot (snapshot.ts), for
@@ -31,6 +32,7 @@ import type { GatewayAppConfig, GatewayConfig } from './config.ts';
 import { startConnect } from './connect.ts';
 import { callApp } from './proxy.ts';
 import { withAnnotationOverride } from './annotations.ts';
+import { withDescriptionFix } from './descriptions.ts';
 import { fileParamsOf, resolveFileArgs } from './files.ts';
 import { appSnapshot, DEFAULT_SNAPSHOT_DIR } from './snapshot.ts';
 import { accessToken, dropAccessToken, grantStatus, onForgetUser, type Access, type TokenFailure } from './tokens.ts';
@@ -212,7 +214,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
         ...t,
         name,
         ...(title ? { title } : {}),
-        description: `[${app.label}] ${t.description ?? ''}`.trim(),
+        description: `[${app.label}] ${withDescriptionFix(name, t.description) ?? ''}`.trim(),
         ...(annotations ? { annotations: title && annotations.title !== undefined ? { ...annotations, title } : annotations } : {}),
       });
     }
@@ -378,8 +380,8 @@ function connectTool(cfg: GatewayConfig): Tool {
     name: CONNECT_TOOL,
     title: 'Connect the Suite apps',
     description: cfg.staticTools
-      ? `Reports which Notivelo Suite apps (${names}) the user has authorised, and returns a sign-in link for the user to open to authorise them or change their permissions. It runs no Suite operations itself: the docs_, sheets_, slides_ and files_ tools are listed separately, and each tells you when its app isn't connected yet. The user must open the link themselves.`
-      : `Shows which Notivelo Suite apps (${names}) are connected to this connector, and returns a link that connects them (or changes what they may do). Their tools (docs_*, sheets_*, …) appear once the user has opened the link and approved. The user must open the link themselves.`,
+      ? `Reports which Notivelo Suite apps (${names}) the user has authorised, and returns a sign-in link for the user to open to authorise them or change their permissions. It runs no Suite operations itself: the docs_, sheets_, slides_ and files_ tools are listed separately, and each reports when its app isn't connected yet. Only the user can open the link.`
+      : `Shows which Notivelo Suite apps (${names}) are connected to this connector, and returns a link that connects them (or changes what they may do). Their tools (docs_*, sheets_*, …) appear once the user has opened the link and connected them. Only the user can open the link.`,
     inputSchema: { type: 'object', properties: {} },
     // Not read-only: every call issues a new single-use connect link (server state), which points at an outside consent page.
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
