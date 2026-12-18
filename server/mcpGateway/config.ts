@@ -14,6 +14,9 @@
 //   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
 //   MCP_GATEWAY_STATIC_TOOLS    on | off (default off): list every app's tools for every caller from the checked-in
 //                               snapshots (server/mcpGateway/snapshot.ts), not only after a grant
+//   MCP_GATEWAY_STATIC_LIVE     on | off (default off): with static tools, an app's tools/list fetched with a full-access (read+write)
+//                               grant replaces its snapshot in the listing (in memory, until a restart), so a Suite release
+//                               shows without a Notivelo release; drift from the snapshot is logged either way
 //   MCP_GATEWAY_SNAPSHOT_DIR    where the snapshots are (default server/mcpGateway/schemas; tests)
 //   MCP_GATEWAY_FILE_HOSTS      host suffixes a tool's file download_url may use, comma-separated (default
 //                               oaiusercontent.com,openai.com,chatgpt.com: ChatGPT's file links; server/mcpGateway/files.ts)
@@ -60,6 +63,8 @@ export interface GatewayConfig {
   scope: string;
   /** MCP_GATEWAY_STATIC_TOOLS: list the Suite tools from the snapshots for every caller. */
   staticTools: boolean;
+  /** MCP_GATEWAY_STATIC_LIVE: with static tools, list an app's newest full-access live list (seen on a call) instead of its snapshot. */
+  staticLive: boolean;
   /** The snapshots' directory (null = the default). */
   snapshotDir: string | null;
   /** File arguments (`openai/fileParams`): allowed download hosts and the bytes per call. */
@@ -184,6 +189,7 @@ function resolve(env: NodeJS.ProcessEnv): GatewayConfig | string {
     apps,
     scope,
     staticTools: isOn(env.MCP_GATEWAY_STATIC_TOOLS),
+    staticLive: isOn(env.MCP_GATEWAY_STATIC_LIVE),
     snapshotDir: (env.MCP_GATEWAY_SNAPSHOT_DIR ?? '').trim() || null,
     files: fileSettings(env),
   };

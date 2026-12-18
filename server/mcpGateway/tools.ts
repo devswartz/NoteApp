@@ -70,11 +70,47 @@ onForgetUser((userId) => {
   for (const [k, v] of lists) if (v.by.has(userId)) lists.delete(k);
 });
 const writes = new Map<string, number[]>();
+// The newest tools/list seen with a full-access (write) grant, per app: the same for every full-access user (the apps
+// filter by scope only), so it can stand in for the snapshot when MCP_GATEWAY_STATIC_LIVE is on. Never filled from a
+// read-only list. Memory only: a restart goes back to the checked-in snapshot until the next call.
+const observed = new Map<string, Tool[]>();
+const driftLogged = new Map<string, string>();
 
 /** Tests: forget the tool lists and the write counts. */
 export function resetGatewayTools() {
   lists.clear();
   writes.clear();
+  observed.clear();
+  driftLogged.clear();
+}
+
+/** Compact fingerprint of what a listing shows (name, description, schema, annotations), to compare lists. */
+const fingerprint = (tools: Tool[]) =>
+  crypto.createHash('sha256').update(JSON.stringify([...tools].sort((a, b) => a.name.localeCompare(b.name)).map((t) => [t.name, t.description, t.inputSchema, t.annotations, t._meta]))).digest('hex');
+
+/** Remember a full-access live list and log (once per distinct list) when it differs from the checked-in snapshot. */
+function observe(app: GatewayAppConfig, raw: Tool[], snapshotDir: string | null) {
+  // The checked-in snapshots carry the gateway's annotation overrides, so compare (and list) with them applied.
+  const tools = raw.map((t) => {
+    const annotations = withAnnotationOverride(namespaced(app.id, t.name), t.annotations);
+    return { ...t, name: namespaced(app.id, t.name), ...(annotations ? { annotations } : {}) };
+  });
+  observed.set(app.id, tools);
+  let snap = appSnapshot(app.id, snapshotDir ?? DEFAULT_SNAPSHOT_DIR);
+  const live = fingerprint(tools);
+  if (snap) snap = { ...snap, tools: snap.tools.map((t) => ({ ...t, name: namespaced(app.id, t.name) })) };
+  if (!snap || fingerprint(snap.tools) === live || driftLogged.get(app.id) === live) return;
+  driftLogged.set(app.id, live);
+  const have = new Map(snap.tools.map((t) => [t.name, t]));
+  const names = new Set(tools.map((t) => t.name));
+  log.warn('mcp gateway snapshot drift', {
+    app: app.id,
+    snapshot: snap.version,
+    added: tools.filter((t) => !have.has(t.name)).map((t) => t.name),
+    removed: snap.tools.filter((t) => !names.has(t.name)).map((t) => t.name),
+    changed: tools.filter((t) => have.has(t.name) && fingerprint([have.get(t.name)!]) !== fingerprint([t])).map((t) => t.name),
+    hint: 'node scripts/refresh-gateway-snapshots.mjs --write',
+  });
 }
 
 /** Take one write for (user, app): 0 when allowed, else the seconds to wait. */
@@ -134,7 +170,7 @@ const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text
 
 // ── The app's own tool list ──
 
-async function appTools(app: GatewayAppConfig, token: string, access: Access, userId: string, endClient?: string | null): Promise<Tool[] | null> {
+async function appTools(app: GatewayAppConfig, token: string, access: Access, userId: string, snapshotDir: string | null, endClient?: string | null): Promise<Tool[] | null> {
   const lk = listKey(app.id, access);
   const hit = lists.get(lk);
   if (hit && hit.exp > Date.now()) {
@@ -156,6 +192,7 @@ async function appTools(app: GatewayAppConfig, token: string, access: Access, us
     if (!cursor) break;
   }
   lists.set(lk, { tools, exp: Date.now() + LIST_TTL_MS, by: new Set([userId]) });
+  if (access === 'write') observe(app, tools, snapshotDir);
   return tools;
 }
 
@@ -228,12 +265,12 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
     const seen = new Set([...taken, ...base.tools.map((t) => t.name)]);
     const extraTools: Tool[] = [];
     if (cfg.staticTools) {
-      for (const app of cfg.apps) extraTools.push(...listed(app, appSnapshot(app.id, cfg.snapshotDir ?? DEFAULT_SNAPSHOT_DIR)?.tools ?? [], null, seen));
+      for (const app of cfg.apps) extraTools.push(...listed(app, (cfg.staticLive ? observed.get(app.id) : undefined) ?? appSnapshot(app.id, cfg.snapshotDir ?? DEFAULT_SNAPSHOT_DIR)?.tools ?? [], null, seen));
     } else if ((await grantStatus(who.userId)).connected) {
       const per = await Promise.all(
         cfg.apps.map(async (app) => {
           const t = await accessToken(who.userId, app, cfg);
-          return t.ok ? { app, access: t.access, tools: (await appTools(app, t.token, t.access, who.userId, who.clientName)) ?? [] } : null;
+          return t.ok ? { app, access: t.access, tools: (await appTools(app, t.token, t.access, who.userId, cfg.snapshotDir, who.clientName)) ?? [] } : null;
         }),
       );
       // Renamed in config order, after every fetch, so `seen` is filled in one fixed order.
@@ -284,7 +321,7 @@ export function attachGateway(server: McpServer, who: GatewayCaller, cfg: Gatewa
       audit('denied', t.error);
       return fail(tokenMessage(t.error, app, who.userId, cfg.staticTools));
     }
-    const tools = await appTools(app, t.token, t.access, who.userId, who.clientName);
+    const tools = await appTools(app, t.token, t.access, who.userId, cfg.snapshotDir, who.clientName);
     if (!tools) {
       audit('error', 'unavailable');
       // (With the static listing the tool is still listed: the app is down, not gone.)

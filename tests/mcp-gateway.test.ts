@@ -230,6 +230,7 @@ beforeEach(() => {
   fake.delayMs = 0;
   for (const k of Object.keys(appMode)) delete appMode[k];
   delete process.env.MCP_GATEWAY_STATIC_TOOLS;
+  delete process.env.MCP_GATEWAY_STATIC_LIVE;
   delete process.env.MCP_GATEWAY_SNAPSHOT_DIR;
   SN.resetSnapshots();
   W.resetGatewayTools();
@@ -945,16 +946,42 @@ test('uniqueTools: drops a repeated name; makes a repeated title unique', () => 
   assert.equal(out[1].annotations?.title, 'Same (b)');
 });
 
-test('descriptions: every gateway wording fix matches the checked-in snapshot (remove a fix once Suite serves neutral text)', async () => {
+test('refresh script: its hidden-tools list is the gateway’s', async () => {
+  const T2 = await import('../server/mcpGateway/tools.ts');
+  const src = fs.readFileSync(new URL('../scripts/refresh-gateway-snapshots.mjs', import.meta.url), 'utf8');
+  const m = /const HIDDEN = new Set\(\[([^\]]*)\]\)/.exec(src);
+  assert.ok(m, 'HIDDEN is in the script');
+  assert.deepEqual([...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort(), [...T2.HIDDEN_TOOLS].sort());
+});
+
+test('static tools: STATIC_LIVE on → a full-access live list replaces the snapshot for everyone; a read-only one never does', async () => {
+  staticOn();
+  process.env.MCP_GATEWAY_STATIC_LIVE = 'on';
+  const none = await unconnected('Gw Static Live None');
+  assert.ok(!(await toolNames(none)).includes('docs_search_pages'), 'the snapshot has no search_pages');
+  const ro = await connectUser('Gw Static Live RO', { docs: 'read' });
+  await callTool(ro.mcp, 'docs_search_pages', {});
+  assert.ok(!(await toolNames(none)).includes('docs_search_pages'), 'a read-only list is not shared');
+  const rw = await connectUser('Gw Static Live RW', { docs: 'write' });
+  await callTool(rw.mcp, 'docs_search_pages', {});
+  assert.ok((await toolNames(none)).includes('docs_search_pages'), 'the live list is shown to an unconnected caller');
+  assert.ok((await toolNames(none)).includes('sheets_read_range'), 'other apps keep their snapshots');
+});
+
+test('descriptions: gateway wording fixes still apply to old text; a reworded snapshot (the app fixed its own text) is left as is', async () => {
   const D = await import('../server/mcpGateway/descriptions.ts');
   const snap = new Map<string, { description?: string }>();
   for (const id of ['docs', 'sheets', 'slides', 'files']) for (const t of SN.appSnapshot(id)!.tools) snap.set(t.name, t);
   for (const [n, fixes] of Object.entries(D.DESCRIPTION_FIXES)) {
     const d = snap.get(n)?.description;
     assert.ok(d, `${n} is in a snapshot`);
-    for (const [find] of fixes) assert.ok(d.includes(find), `${n}: "${find}" is in its snapshot description`);
+    // The snapshot may already carry the app's own neutral wording (then the fix is a no-op, and stays for prod apps that aren't reworded yet).
     const fixed = D.withDescriptionFix(n, d)!;
     for (const [find, replace] of fixes) if (!replace.includes(find)) assert.ok(!fixed.includes(find), `${n}: "${find}" is gone`);
+    // Old text from an app that is not reworded yet still gets the fix.
+    const old = fixes.map(([find]) => find).join(' ');
+    const patched = D.withDescriptionFix(n, old)!;
+    for (const [find, replace] of fixes) if (!replace.includes(find)) assert.ok(!patched.includes(find), `${n}: old "${find}" is replaced`);
   }
   // A phrase the app no longer serves is a no-op.
   assert.equal(D.withDescriptionFix('sheets_trash_workbook', 'Moves a workbook to the Trash.'), 'Moves a workbook to the Trash.');
