@@ -5,6 +5,7 @@ import { newId, now, pickColor } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
 import * as users from '../data/users/repo.ts';
+import { isFirstDayOfWeek, isSupportedLocale, isTimeFormat } from '../../shared/locales.ts';
 import * as workspaceRepo from '../data/workspaces/repo.ts';
 import {
   forkRefreshToken,
@@ -14,6 +15,7 @@ import {
   revokeRefreshToken,
   rotateRefreshToken,
   signResetToken,
+  toUser,
   verifyResetToken,
 } from '../auth.ts';
 import { escapeHtml, sendMail } from '../mail.ts';
@@ -171,7 +173,7 @@ publicAuthRoutes.post(
     logLegacyClient(req, 'sign-in', row.id);
     return {
       ...(await issueSession(row.id, sessionClient(req))),
-      user: { id: row.id, email: row.email, name: row.name, color: row.color, emailVerified: !!row.email_verified_at },
+      user: toUser(row),
     } satisfies AuthSession;
   }),
 );
@@ -371,8 +373,13 @@ authRoutes.patch(
   }),
 );
 
-/** PATCH /me: name, colour, default workspace. */
+/** PATCH /me: name, colour, default workspace, language and display preferences (null clears one back to "follow the device"). */
 async function updateProfile(exec: Db, req: Request) {
+  const b = req.body;
+  if (b.locale !== undefined && b.locale !== null && !isSupportedLocale(b.locale)) throw new HttpError(400, 'Unsupported language');
+  if (b.firstDayOfWeek !== undefined && b.firstDayOfWeek !== null && !isFirstDayOfWeek(b.firstDayOfWeek)) throw new HttpError(400, 'First day of the week must be 0 (Sunday) to 6');
+  if (b.timeFormat !== undefined && b.timeFormat !== null && !isTimeFormat(b.timeFormat)) throw new HttpError(400, "Time format must be '12' or '24'");
+  await users.setDisplayPrefs(exec, req.user.id, { locale: b.locale, firstDayOfWeek: b.firstDayOfWeek, timeFormat: b.timeFormat });
   if (req.body.name !== undefined) await users.setProfile(exec, req.user.id, { name: str(req.body.name, 'Name', 100) });
   if (req.body.color !== undefined && /^#[0-9a-f]{6}$/i.test(req.body.color)) await users.setProfile(exec, req.user.id, { color: req.body.color });
   // Unified workspaces: where new notebooks and standalone tasks land (one of the user's workspaces).

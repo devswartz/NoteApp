@@ -77,6 +77,12 @@ export interface User {
   color: string;
   /** False until the address is confirmed by email; unverified users only get the "check your email" screen. */
   emailVerified: boolean;
+  /** Saved language (a tag from shared/locales.ts), or null/absent to follow the device. Synced across devices. */
+  locale?: string | null;
+  /** First day of the week, 0 = Sunday … 6 = Saturday; null/absent follows the language. */
+  firstDayOfWeek?: number | null;
+  /** '12' or '24'; null/absent follows the language. */
+  timeFormat?: '12' | '24' | null;
 }
 
 /** Returned by /auth/register, /auth/login and /auth/refresh. */
