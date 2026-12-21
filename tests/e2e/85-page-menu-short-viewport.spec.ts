@@ -10,7 +10,7 @@ test.describe('page menu on a short viewport', () => {
     const { pageId } = await createPage(request, user, { page: 'Menu page' });
     await signInContext(context, user);
     await openPage(page, user.wsId, pageId);
-    await page.getByRole('button', { name: 'Page options', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'Page options', exact: true }).click();
     const menu = page.locator('.popover.menu-scroll');
     await expect(menu).toBeVisible();
     const box = (await menu.boundingBox())!;
