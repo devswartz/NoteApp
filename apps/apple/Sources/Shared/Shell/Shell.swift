@@ -95,7 +95,19 @@ final class Shell {
         case taskRow(String, TaskPick)
     }
 
-    var route: Route
+    var route: Route {
+        didSet { if let pin = panePin, route != .page(pin.pageId) { panePin = nil } }
+    }
+    /// Set when the open page is moved to another section: the panes stay on the section it came from (the user is organising
+    /// that one) while the page stays open. Cleared by opening something else (web `usePanePin`).
+    var panePin: (pageId: String, sectionId: String)?
+
+    /// The section the panes show for an open page: its own, or the pinned source section after a move.
+    func paneSectionId(ofPage id: String, in tree: Tree) -> String? {
+        let own = tree.pages.first(where: { $0.id == id })?.sectionId
+        if let pin = panePin, pin.pageId == id, pin.sectionId != own, tree.sections.contains(where: { $0.id == pin.sectionId }) { return pin.sectionId }
+        return own
+    }
     /// The notification inbox behind the bell.
     let inbox = InboxModel()
     /// The bell's Catch up tab, the follow levels and the return toast (`CatchUp.swift`).

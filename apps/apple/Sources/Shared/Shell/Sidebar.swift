@@ -26,7 +26,7 @@ func currentNotebook(_ tree: Tree?, _ shell: Shell) -> Notebook? {
     let index = TreeIndex(tree)
     var sectionId: String?
     switch shell.route {
-    case let .page(id): sectionId = tree.pages.first(where: { $0.id == id })?.sectionId
+    case let .page(id): sectionId = shell.paneSectionId(ofPage: id, in: tree)
     case let .section(id): sectionId = id
     default: break
     }
@@ -429,7 +429,9 @@ struct SectionNode: View {
     /// The open page is in this section (or it is the open section).
     private var isSelected: Bool {
         switch shell.route {
-        case let .page(id): return index.pages(in: section).contains { $0.id == id }
+        case let .page(id):
+            if let pin = shell.panePin, pin.pageId == id { return pin.sectionId == section.id }
+            return index.pages(in: section).contains { $0.id == id }
         case let .section(id): return id == section.id
         default: return false
         }

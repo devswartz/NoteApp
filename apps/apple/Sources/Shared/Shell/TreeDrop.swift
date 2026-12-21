@@ -49,6 +49,7 @@ extension Shell {
             }
         }
         guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
+        if kind == "page" { pinIfOpenMoved(id, to: target, tree) }
         switch (kind, target) {
         case let ("page", .page(over)):
             guard id != over, let dest = tree.pages.first(where: { $0.id == over }) else { return false }
@@ -89,6 +90,21 @@ extension Shell {
         }
         return true
     }
+
+    /// The open page dragged to another section: keep the panes on the section it came from (the web's `pinIfOpenMoved`).
+    func pinIfOpenMoved(_ ids: [String], to target: DropTarget, _ tree: Tree) {
+        guard case let .page(open) = route, ids.contains(open),
+              let from = tree.pages.first(where: { $0.id == open })?.sectionId else { return }
+        let to: String?
+        switch target {
+        case let .section(s): to = s
+        case let .page(p): to = tree.pages.first(where: { $0.id == p })?.sectionId
+        default: to = nil
+        }
+        if let to, to != from { panePin = (open, from) }
+    }
+
+    func pinIfOpenMoved(_ id: String, to target: DropTarget, _ tree: Tree) { pinIfOpenMoved([id], to: target, tree) }
 
     private func treeMove(_ session: SessionModel, _ done: String, expand: String?, _ work: @escaping (Core) throws -> Void) {
         session.changeTree({ core, _ -> Void in try work(core) }) { result in
