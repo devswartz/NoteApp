@@ -22,7 +22,13 @@ for ca in "$@"; do
   got="$(shasum -a 256 "$TMP/$ca.cer" | cut -d' ' -f1 | tr a-f A-F)"
   # fingerprint of the DER file equals the certificate's SHA-256 fingerprint
   if [ "$got" != "$want" ]; then echo "::error::$ca SHA-256 mismatch: got $got, want $want"; exit 1; fi
-  security import "$TMP/$ca.cer" -k "$KEYCHAIN" -T /usr/bin/codesign
+  # A .p12 can already carry the intermediate; security then fails with "already exists", which is what we want anyway.
+  if ! out="$(security import "$TMP/$ca.cer" -k "$KEYCHAIN" -T /usr/bin/codesign 2>&1)"; then
+    case "$out" in
+      *"already exists"*) echo "$ca already in the keychain ($got)"; continue ;;
+      *) echo "$out"; echo "::error::could not import $ca"; exit 1 ;;
+    esac
+  fi
   echo "imported $ca ($got)"
 done
 echo "--- Apple roots in System Roots ---"
