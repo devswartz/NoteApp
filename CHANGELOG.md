@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.110
+
+### Changed
+- Dragging a page to another section now keeps the navigation pane on the section it came from, so you can keep organising it; the open page stays open.
+- Fixed: the drop-target outline could stay stuck after a drag (page, section or notebook moves, refused drops, Esc).
+
+
 ## v1.5.109
 
 ### Changed

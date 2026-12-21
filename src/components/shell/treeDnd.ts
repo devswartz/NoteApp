@@ -16,18 +16,12 @@ import { canNestUnder, sectionDescendants } from '../../../shared/sections.ts';
 import { sidebar } from './sidebarState.ts';
 import { byPos, positionAt } from './treePosition.ts';
 
-export type DragKind = 'page' | 'section' | 'notebook' | 'favorite' | 'view';
-export type Where = 'before' | 'after' | 'inside';
-
-interface DndState {
-  /** `ids`: the whole multi-page selection, in display order, when a selected page is dragged. */
-  drag: { kind: DragKind; id: string; ids?: string[]; /** A notebook drag: the workspace it comes from (the switcher's groups). */ wsId?: string } | null;
-  drop: { kind: DragKind | 'favorites' | 'workspace'; id: string; where: Where } | null;
-}
-
-export const useDnd = create<DndState>(() => ({ drag: null, drop: null }));
+import { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd, type DragKind, type Where, type DndState } from './dndState.ts';
+export { useDnd, usePanePin, clearPanePin, installDndSafetyNet, clearDnd };
+export type { DragKind, Where };
 
 const MIME = 'application/x-noteapp-tree';
+
 
 // ───────────── Multi-page selection (Ctrl/Cmd-click, Shift-click) ─────────────
 
@@ -160,7 +154,10 @@ export function dropProps(kind: DragKind | 'favorites' | 'workspace', id: string
     onDrop: (e: DragEvent) => {
       const drop = useDnd.getState().drop;
       const drag = useDnd.getState().drag;
-      if (!drop || drop.id !== id || (drag && filter && filter(drag) !== true)) return;
+      if (!drop || drop.id !== id || (drag && filter && filter(drag) !== true)) {
+        if (drop) useDnd.setState({ drop: null });
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       onDrop(drop.where);
@@ -194,8 +191,16 @@ const indexFor = (sibs: { id: string }[], targetId: string, where: Where) => {
   return i < 0 ? sibs.length : where === 'after' ? i + 1 : i;
 };
 
+function pinIfOpenMoved(moved: string[], toSection: string) {
+  const open = openPageId();
+  if (!open || !moved.includes(open)) return;
+  const from = useStore.getState().tree.pages.find((p) => p.id === open)?.sectionId;
+  if (from && from !== toSection) usePanePin.setState({ pin: { pageId: open, sectionId: from } });
+}
+
 export function movePage(pageId: string, sectionId: string, targetId: string | null, where: Where) {
   const { tree } = useStore.getState();
+  pinIfOpenMoved([pageId], sectionId);
   const sibs = tree.pages.filter((p) => p.sectionId === sectionId && p.id !== pageId).sort(byPos);
   const index = targetId && where !== 'inside' ? indexFor(sibs, targetId, where) : sibs.length;
   const position = positionAt(sibs, index);
@@ -211,6 +216,7 @@ export function movePage(pageId: string, sectionId: string, targetId: string | n
 export function movePages(pageIds: string[], sectionId: string, targetId: string | null, where: Where) {
   if (pageIds.length < 2) return movePage(pageIds[0], sectionId, targetId, where);
   const { tree } = useStore.getState();
+  pinIfOpenMoved(pageIds, sectionId);
   const moving = new Set(pageIds);
   const sibs = tree.pages.filter((p) => p.sectionId === sectionId && !moving.has(p.id)).sort(byPos);
   const index = targetId && where !== 'inside' ? indexFor(sibs, targetId, where) : sibs.length;
