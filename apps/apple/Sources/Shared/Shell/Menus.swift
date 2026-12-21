@@ -23,6 +23,11 @@ extension EnvironmentValues {
     }
 }
 
+private struct MenuContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// A popover in the web's menu style (LOOK.md 4.9): `--bg-elevated`, 1 pt border, radius 12,
 /// `--shadow-lg`, padding 6.
 struct MenuCard<Content: View>: View {
@@ -36,20 +41,29 @@ struct MenuCard<Content: View>: View {
     var scrolls = false
     @ViewBuilder let content: () -> Content
 
+    /// The content's own height, measured, so a scrolling card is as tall as its items up to `maxHeight`.
+    @State private var contentHeight: CGFloat = 0
+
     var body: some View {
         Group {
-            if scrolls, maxHeight != nil {
-                ScrollView(.vertical, showsIndicators: false) { VStack(alignment: .leading, spacing: 0) { content() } }
+            if scrolls, let maxHeight {
+                // The ScrollView must not be `fixedSize`d (that gives it its whole content height, which the frame then only
+                // clips: nothing scrolls, Devon 2026-12-21). It gets an explicit height: the content's, capped at `maxHeight`.
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) { content() }
+                        .background(GeometryReader { g in Color.clear.preference(key: MenuContentHeightKey.self, value: g.size.height) })
+                }
+                .onPreferenceChange(MenuContentHeightKey.self) { contentHeight = $0 }
+                .frame(height: contentHeight > 0 ? min(contentHeight, maxHeight) : maxHeight, alignment: .top)
             } else {
                 VStack(alignment: .leading, spacing: 0) { content() }
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Any other card is as tall as its items, cut at `maxHeight` (the saved views menu had empty space under
+                    // Delete view, Mac audit 90).
+                    .frame(maxHeight: maxHeight, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-            .fixedSize(horizontal: false, vertical: true)
-            // A scrolling card fills its height; any other card is as tall as its items, cut at `maxHeight` (the saved views
-            // menu had empty space under Delete view, Mac audit 90).
-            .frame(height: scrolls ? maxHeight : nil, alignment: .top)
-            .frame(maxHeight: scrolls ? nil : maxHeight, alignment: .top)
-            .fixedSize(horizontal: false, vertical: true)
             .clipped()
             .padding(padding)
             .frame(width: width, alignment: .leading)
@@ -626,7 +640,9 @@ struct MenuLayer: View {
         let canEdit = session.preview || (id.map { session.canEdit(page: $0) } ?? false)
         let canManage = session.preview || session.canEditTree
         let sectionId = id.flatMap { pid in session.shownTree?.pages.first { $0.id == pid }?.sectionId }
-        return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil, scrolls: true) {
+        // Phones: never taller than the room under the ⋯ button (landscape, small screens), then it scrolls inside.
+        let room = height - anchorFrame("page-options").maxY - 6 - 16
+        return MenuCard(palette: p, width: 300, maxHeight: phone ? max(160, min(492, room)) : nil, scrolls: true) {
             // Phones: the Task menu's items come first, under "Tasks" (docs/design/notes-task-dropdown.md; no shortcuts).
             if phone, id != nil {
                 TaskMenuList(palette: p, pageId: id, heading: true)
