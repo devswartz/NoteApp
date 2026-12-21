@@ -46,13 +46,37 @@ export function Popover({ anchor, point, open, onClose, children, placement = 'b
     const place = () => {
       if (!ref.current || (!point && !anchor.current)) return;
       const a = point ? new DOMRect(point.x, point.y, 0, 0) : anchor.current!.getBoundingClientRect();
+      // Measure the menu's natural height (an earlier cap would hide that it overflows).
+      ref.current.style.maxHeight = '';
+      ref.current.style.overflowY = '';
       const p = ref.current.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       let left = placement === 'bottom-end' ? a.right - p.width : placement === 'right-end' ? a.right + 8 : a.left;
       let top = placement === 'top-start' ? a.top - p.height - 6 : placement === 'right-end' ? a.bottom - p.height : a.bottom + 6;
+      let height = p.height;
       if (placement === 'right-end') top = Math.min(Math.max(8, top), vh - p.height - 8);
       else if (top + p.height > vh - 8) top = Math.max(8, a.top - p.height - 6);
+      // Taller than the room (phone in landscape, or many items): cap the height to the room below or above
+      // the anchor, whichever is larger, and let the menu scroll inside it instead of running off screen.
+      if (top + height > vh - 8 || top < 8) {
+        const below = vh - 8 - (a.bottom + 6);
+        const above = a.top - 6 - 8;
+        if (placement === 'right-end' || Math.max(below, above) < 120) {
+          top = 8;
+          height = vh - 16;
+        } else if (below >= above) {
+          top = a.bottom + 6;
+          height = below;
+        } else {
+          top = 8;
+          height = above;
+        }
+        if (height < p.height) {
+          ref.current.style.maxHeight = `${Math.floor(height)}px`;
+          ref.current.style.overflowY = 'auto';
+        }
+      }
       left = Math.min(Math.max(8, left), vw - p.width - 8);
       setPos({ top, left });
     };
