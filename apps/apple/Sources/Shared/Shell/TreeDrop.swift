@@ -49,6 +49,7 @@ extension Shell {
             }
         }
         guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
+        if kind == "page" { pinIfOpenMoved([id], to: target, tree) }
         switch (kind, target) {
         case let ("page", .page(over)):
             guard id != over, let dest = tree.pages.first(where: { $0.id == over }) else { return false }
@@ -88,6 +89,19 @@ extension Shell {
             return false
         }
         return true
+    }
+
+    /// The open page dragged to another section: keep the panes on the section it came from (the web's `pinIfOpenMoved`).
+    func pinIfOpenMoved(_ ids: [String], to target: DropTarget, _ tree: Tree) {
+        guard case let .page(open) = route, ids.contains(open),
+              let from = tree.pages.first(where: { $0.id == open })?.sectionId else { return }
+        let to: String?
+        switch target {
+        case let .section(s): to = s
+        case let .page(p): to = tree.pages.first(where: { $0.id == p })?.sectionId
+        default: to = nil
+        }
+        if let to, to != from { panePin = (open, from) }
     }
 
     private func treeMove(_ session: SessionModel, _ done: String, expand: String?, _ work: @escaping (Core) throws -> Void) {
@@ -259,7 +273,11 @@ struct TouchTreeDrag: ViewModifier {
     @State private var moved = false
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(
+        content
+        // The dragged row can leave the tree mid-drag (a refresh, a move): the ring must not outlive it. A gesture that is
+        // cancelled never calls `onEnded`.
+        .onDisappear { if shell.treeDrag?.payload == drag { shell.treeDrag = nil } }
+        .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("shell")))
                 .onChanged { value in

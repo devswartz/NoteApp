@@ -164,6 +164,10 @@ public sealed partial class ShellView : UserControl
         Action<string> sectionOpened = id => { _openSection = id; _openSectionAt = _pageId; _route = AppRoute.Notes; Refresh(); };
         _sidebar.SectionOpened += sectionOpened;
         _pagesPanel.SectionOpened += sectionOpened;
+        // The same hold as a clicked section, without leaving the page: it lasts until another page is opened. The move's tree change redraws.
+        Action<string> sectionKept = id => { _openSection = id; _openSectionAt = _pageId; };
+        _sidebar.SectionKept += sectionKept;
+        _pagesPanel.SectionKept += sectionKept;
         Action pagesPanel = () => DispatcherQueue.TryEnqueue(ApplySidebar);
         Loaded += (_, _) => AppSettings.PagesPanelChanged += pagesPanel;
         Unloaded += (_, _) => AppSettings.PagesPanelChanged -= pagesPanel;

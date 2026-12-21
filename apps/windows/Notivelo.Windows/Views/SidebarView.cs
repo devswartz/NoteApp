@@ -40,6 +40,8 @@ internal sealed class SidebarView : ThemedControl
     public event Action<TaskViewKind>? TaskViewSelected;
     /// <summary>A section was clicked (the web's sectionTarget): the shell makes it the open section; its last page opens through <see cref="PageSelected"/>.</summary>
     public event Action<string>? SectionOpened;
+    /// <summary>The open page was dragged to another section: the shell keeps the panes on this one, its source.</summary>
+    public event Action<string>? SectionKept;
     /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
     public event Action<string, string>? NotebookOpened;
     internal ShellHost? Host { get; set; }
@@ -233,7 +235,12 @@ internal sealed class SidebarView : ThemedControl
             if (d.Kind == TreeKind.Page && kind == TreeKind.Section) zone = ShellRules.Zone.Into;   // a page can only go into a section
             return Host.Tree.DropPlan(d.Kind, d.Id, kind, id, zone) is { } p ? (p.NotebookId, p.ParentId, p.Index) : null;
         }
-        DropOn(row, kind == TreeKind.Section, (d, z) => Plan(d, z) is not null, (d, z) => { if (Plan(d, z) is { } p) Host!.Tree.Drop(d.Kind, d.Id, p.Item1, p.Item2, p.Item3); });
+        DropOn(row, kind == TreeKind.Section, (d, z) => Plan(d, z) is not null, (d, z) =>
+        {
+            if (Plan(d, z) is not { } p) return;
+            if (d.Kind == TreeKind.Page && Left9Rules.KeepSection(d.Id, SelectedPageId, Left9Rules.SectionOfPage(_source.Notebooks, d.Id), p.Item2) is { } from) SectionKept?.Invoke(from);
+            Host!.Tree.Drop(d.Kind, d.Id, p.Item1, p.Item2, p.Item3);
+        });
     }
 
     /// <summary>The Favourites as a drop target: a page dragged from the tree is pinned (before / after a favourite, or at the end on the heading); a favourite moves.</summary>

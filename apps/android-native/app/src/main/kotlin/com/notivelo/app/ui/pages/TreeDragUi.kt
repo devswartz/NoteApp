@@ -49,7 +49,11 @@ class TreeDragState(private val slopPx: Float = 12f) {
     private fun key(kind: NodeKind, id: String) = "${kind.name}:$id"
 
     fun register(kind: NodeKind, id: String, r: Rect) { bounds[key(kind, id)] = r }
-    fun forget(kind: NodeKind, id: String) { bounds.remove(key(kind, id)) }
+    /** A row left the tree. When it is the one being dragged its gesture is gone with it (no end or cancel callback comes): the drag and its highlight must end too. */
+    fun forget(kind: NodeKind, id: String) {
+        bounds.remove(key(kind, id))
+        if (dragging == (kind to id)) cancel()
+    }
 
     fun start(kind: NodeKind, id: String, localY: Float) {
         val r = bounds[key(kind, id)] ?: return

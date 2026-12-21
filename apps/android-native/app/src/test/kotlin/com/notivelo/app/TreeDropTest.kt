@@ -9,6 +9,9 @@ import com.notivelo.core.Tree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import com.notivelo.app.ui.pages.TreeDragState
+import androidx.compose.ui.geometry.Rect
+import org.junit.Assert.assertTrue
 
 /** Drag to reorder in the tree (row 83): the zone under the finger and the move a drop makes. */
 class TreeDropTest {
@@ -75,5 +78,31 @@ class TreeDropTest {
         // s4 is on the third level: nothing may go under it, and s1 (height 2) may not go under s2.
         assertNull(dropSection("s5", "s4", DropZone.Into))
         assertNull(dropSection("s1", "s2", DropZone.Into))
+    }
+
+    @Test fun `the highlight is cleared when the dragged row leaves the tree`() {
+        val drag = TreeDragState()
+        drag.register(NodeKind.Page, "p1", Rect(0f, 0f, 100f, 20f))
+        drag.register(NodeKind.Page, "p2", Rect(0f, 20f, 100f, 40f))
+        drag.start(NodeKind.Page, "p1", 10f)
+        drag.move(25f)
+        assertTrue("over p2", drag.hit?.id == "p2")
+        drag.forget(NodeKind.Page, "p1")
+        assertNull(drag.dragging)
+        assertNull(drag.hit)
+    }
+
+    @Test fun `a gap or an ended drag leaves no highlight`() {
+        val drag = TreeDragState()
+        drag.register(NodeKind.Page, "p1", Rect(0f, 0f, 100f, 20f))
+        drag.register(NodeKind.Page, "p2", Rect(0f, 40f, 100f, 60f))
+        drag.start(NodeKind.Page, "p1", 10f)
+        drag.move(25f)
+        assertNull("the gap between rows", drag.hit)
+        drag.move(20f)
+        assertTrue(drag.hit != null)
+        drag.end { }
+        assertNull(drag.hit)
+        assertNull(drag.dragging)
     }
 }

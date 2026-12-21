@@ -122,4 +122,13 @@ public class Left9RulesTests
         Assert.Equal("s2", Left9Rules.SectionOfPage(nbs, "p2"));
         Assert.Null(Left9Rules.SectionOfPage(nbs, "elsewhere"));
     }
+
+    [Fact]
+    public void The_panes_stay_on_the_source_section_of_the_moved_open_page()
+    {
+        Assert.Equal("app", Left9Rules.KeepSection("p1", "p1", "app", "archive"));
+        Assert.Null(Left9Rules.KeepSection("p2", "p1", "app", "archive"));   // not the open page
+        Assert.Null(Left9Rules.KeepSection("p1", "p1", "app", "app"));       // reordered in its section
+        Assert.Null(Left9Rules.KeepSection("p1", "p1", null, "archive"));
+    }
 }

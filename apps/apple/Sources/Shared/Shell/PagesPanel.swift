@@ -127,7 +127,7 @@ struct PagesPanel: View {
     private func selectedSection(_ tree: Tree) -> CoreSection? {
         switch shell.route {
         case let .page(id):
-            if let sid = tree.pages.first(where: { $0.id == id })?.sectionId { return tree.sections.first { $0.id == sid } }
+            if let sid = shell.paneSectionId(ofPage: id, in: tree) { return tree.sections.first { $0.id == sid } }
         case let .section(id):
             return tree.sections.first { $0.id == id }
         default:

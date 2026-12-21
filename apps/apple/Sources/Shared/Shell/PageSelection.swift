@@ -112,6 +112,7 @@ extension Shell {
         default:
             return false
         }
+        pinIfOpenMoved(ids, to: .section(sectionId), tree)
         // Where each page is now, to undo with.
         let origins: [(id: String, section: String, index: Int)] = moving.map { page in
             let sibs = tree.pages.filter { $0.sectionId == page.sectionId }.sorted { $0.position < $1.position }
