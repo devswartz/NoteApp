@@ -111,6 +111,11 @@ public static class Left9Rules
         return notebooks.SelectMany(n => n.Sections).Select(s => Find(s, pageId)).FirstOrDefault(x => x is not null);
     }
 
+    /// <summary>The section the panes must stay on when the open page is dragged to another section (the one it came from: the user is organising that
+    /// one, and the page stays open), or null when nothing is to be held. The web's <c>pinIfOpenMoved</c>.</summary>
+    public static string? KeepSection(string movedId, string? openPageId, string? from, string? to) =>
+        movedId == openPageId && from is not null && to is not null && from != to ? from : null;
+
     // ---- F6 region cycling (the web's useF6Regions) ----
 
     /// <summary>The next region index from <paramref name="current"/> (-1: none has the focus). Forward from none gives the first, back gives the last.</summary>
