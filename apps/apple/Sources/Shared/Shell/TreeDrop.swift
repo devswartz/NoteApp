@@ -49,7 +49,7 @@ extension Shell {
             }
         }
         guard session.canEditTree, !session.preview, let tree = session.tree else { return false }
-        if kind == "page" { pinIfOpenMoved(id, to: target, tree) }
+        if kind == "page" { pinIfOpenMoved([id], to: target, tree) }
         switch (kind, target) {
         case let ("page", .page(over)):
             guard id != over, let dest = tree.pages.first(where: { $0.id == over }) else { return false }
@@ -103,8 +103,6 @@ extension Shell {
         }
         if let to, to != from { panePin = (open, from) }
     }
-
-    func pinIfOpenMoved(_ id: String, to target: DropTarget, _ tree: Tree) { pinIfOpenMoved([id], to: target, tree) }
 
     private func treeMove(_ session: SessionModel, _ done: String, expand: String?, _ work: @escaping (Core) throws -> Void) {
         session.changeTree({ core, _ -> Void in try work(core) }) { result in
@@ -275,7 +273,11 @@ struct TouchTreeDrag: ViewModifier {
     @State private var moved = false
 
     func body(content: Content) -> some View {
-        content.simultaneousGesture(
+        content
+        // The dragged row can leave the tree mid-drag (a refresh, a move): the ring must not outlive it. A gesture that is
+        // cancelled never calls `onEnded`.
+        .onDisappear { if shell.treeDrag?.payload == drag { shell.treeDrag = nil } }
+        .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("shell")))
                 .onChanged { value in
