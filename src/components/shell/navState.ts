@@ -1,10 +1,12 @@
 // Where each rail view opens and the Notes selection (notebook → section → page)
 // derived from the route. The pure rules are in navRules.ts.
+import { useEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useStore } from '../../store.ts';
 import { unifiedFlatTree, workspaceOfNotebook, workspaceOfPage, workspaceOfSection } from '../../store/unified.ts';
 import { useSidebar, type RailView } from './sidebarState.ts';
 import { byPos } from './treePosition.ts';
+import { clearPanePin, usePanePin } from './dndState.ts';
 import { resolveNotes, wsKey, type Existence } from './wsMemory.ts';
 import { childSections, resolveSelection, VIEW_HOME, type NotesSelection } from './navRules.ts';
 
@@ -92,7 +94,13 @@ export function useNotesSelection(wsId: string): NotesSelection {
   const me = useStore((s) => s.user?.id ?? '');
   const stored = useSidebar((s) => s.notesSel[wsId]);
   const lastSection = useSidebar((s) => s.lastSection);
-  return resolveSelection(tree, me, pathname, params, stored, lastSection);
+  const pin = usePanePin((s) => s.pin);
+  // The pin lasts until the user opens something else.
+  const openId = pathname.match(/\/p\/([^/?#]+)/)?.[1] ?? null;
+  useEffect(() => {
+    if (pin && pin.pageId !== openId) clearPanePin();
+  }, [pin, openId]);
+  return resolveSelection(tree, me, pathname, params, stored, lastSection, pin);
 }
 
 /** The tree that holds a section / notebook: the current workspace's, else the cross-workspace /tree. */

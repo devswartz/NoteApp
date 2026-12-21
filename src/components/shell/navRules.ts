@@ -41,11 +41,15 @@ export function resolveSelection(
   params: URLSearchParams,
   stored: { nb?: string; sec?: string } | undefined,
   lastSection: Record<string, string>,
+  /** Set when the open page was moved to another section: the panes stay on the section it came from. */
+  pin?: { pageId: string; sectionId: string } | null,
 ): NotesSelection {
   const pageId = pathname.match(/\/p\/([^/?#]+)/)?.[1] ?? null;
   const secById = new Map(tree.sections.map((s) => [s.id, s]));
   const nbIds = new Set(tree.notebooks.map((n) => n.id));
   const page = pageId ? tree.pages.find((p) => p.id === pageId) : undefined;
+  if (page && pin && pin.pageId === page.id && pin.sectionId !== page.sectionId && secById.has(pin.sectionId))
+    return { notebookId: secById.get(pin.sectionId)!.notebookId, sectionId: pin.sectionId, pageId };
   if (page && secById.has(page.sectionId)) return { notebookId: secById.get(page.sectionId)!.notebookId, sectionId: page.sectionId, pageId };
 
   const onNotes = /\/notes\/?$/.test(pathname);
