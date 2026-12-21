@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.111
+
+### Changed
+- The page ⋯ menu (and other popovers) now fit short screens, such as a phone in landscape, and scroll inside themselves (#436).
+
 ## v1.5.110
 
 ### Changed
