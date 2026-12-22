@@ -122,4 +122,23 @@ public class UpdateScheduleTests
         Assert.False(UpdateRules.MayUpdate(false, null, "1", "1.5.90"));
         Assert.False(UpdateRules.MayUpdate(false, null, null, "1.0.0"));
     }
+
+    /// <summary>The installer closes the app, so Cancel has to hold until the moment it starts, also while the download is being written to disk.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelling_while_the_installer_is_written_does_not_start_it(bool cancel)
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "update-" + Guid.NewGuid().ToString("N"));
+        var started = 0;
+        try
+        {
+            var written = () => Directory.Exists(dir) && Directory.EnumerateFiles(dir).Any();
+            var err = await UpdateRules.RunInstallerAsync(new byte[1000], Offer("9.0.0"), dir, () => !(cancel && written()), (_, _, _) => started++);
+            Assert.Equal(cancel ? 0 : 1, started);
+            Assert.Equal(cancel, err is not null);
+            Assert.Equal(!cancel, Directory.Exists(dir));   // a cancelled download leaves nothing behind
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
 }

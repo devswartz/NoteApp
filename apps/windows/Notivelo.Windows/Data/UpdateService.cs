@@ -73,17 +73,7 @@ internal static class UpdateService
         // nothing is written to disk, let alone run, before the signature matches
         if (!UpdateRules.VerifyOffer(data, offer, UpdateRules.PublicKey, CurrentVersion)) return "The update could not be verified, so it was not installed.";
 
-        try
-        {
-            var dir = Path.Combine(Path.GetTempPath(), "Notivelo-update-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, UpdateRules.FileName(offer.Version, offer.Kind));
-            if (!stillWanted()) return "The update was cancelled.";
-            await File.WriteAllBytesAsync(path, data);
-            var (file, args, shell) = UpdateRules.InstallCommand(path, offer.Kind);
-            Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = shell });
-            return null;
-        }
-        catch (Exception) { return "The update could not be started."; }
+        return await UpdateRules.RunInstallerAsync(data, offer, Path.Combine(Path.GetTempPath(), "Notivelo-update-" + Guid.NewGuid().ToString("N")), stillWanted,
+            (file, args, shell) => Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = shell }));
     }
 }

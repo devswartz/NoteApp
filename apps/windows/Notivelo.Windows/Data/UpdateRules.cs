@@ -119,6 +119,27 @@ internal static class UpdateRules
         return $"Notivelo-{safe}" + kind switch { InstallerKind.Exe => ".exe", InstallerKind.Msi => ".msi", _ => ".msix" };
     }
 
+    /// <summary>Write the verified installer to the new folder <paramref name="dir"/> and start it. Returns an error sentence, or null once it is running.
+    /// <paramref name="stillWanted"/> is asked last, after the write: a slow disk or a virus scan leaves time to cancel there too.</summary>
+    public static async Task<string?> RunInstallerAsync(byte[] data, UpdateOffer offer, string dir, Func<bool> stillWanted, Action<string, string, bool> start)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, FileName(offer.Version, offer.Kind));
+            await File.WriteAllBytesAsync(path, data);
+            if (!stillWanted())
+            {
+                Directory.Delete(dir, true);
+                return "The update was cancelled.";
+            }
+            var (file, args, shell) = InstallCommand(path, offer.Kind);
+            start(file, args, shell);
+            return null;
+        }
+        catch (Exception) { return "The update could not be started."; }
+    }
+
     /// <summary>The command to run the downloaded installer: file name, arguments and whether the shell opens it. An .exe is the Inno Setup installer (installer/Notivelo.iss): silent with a progress window,
     /// no prompts, no reboot, closes a running Notivelo, and /RELAUNCH (our own switch, read by the script's [Run] entry) starts the app again when done. msiexec passive; an MSIX opens in App Installer.</summary>
     public static (string File, string Args, bool Shell) InstallCommand(string path, InstallerKind kind) => kind switch
