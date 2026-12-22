@@ -160,6 +160,14 @@ jobs:
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       STORE_SHOTS: ${{ github.workspace }}\store-shots
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -196,14 +204,13 @@ jobs:
           "desktop: $($b.Width)x$($b.Height)"
           if ($b.Width -lt 1600 -or $b.Height -lt 960) { throw "the desktop is only $($b.Width)x$($b.Height)" }
 
-      # better-sqlite3 (the server's database) has to compile here when no prebuilt binary is found, and the node-gyp bundled
-      # with npm does not recognise this image's Visual Studio: install without scripts, then the prebuilt binary, else a
-      # current node-gyp.
+      # better-sqlite3 (the server's database) 13 ships its prebuilt binaries inside the npm package (prebuilds/), so nothing is
+      # downloaded or compiled and no install script is needed. (prebuild-install found no release asset for it, and the
+      # node-gyp fallback needs a Python this runner does not have: run 51150538946.) The last line loads it.
       - name: npm ci (server only)
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
           cd node_modules/better-sqlite3
-          npx --yes prebuild-install --verbose || npx --yes node-gyp@latest rebuild --release
           node -e "require('./')(':memory:').prepare('select 1').get(); console.log('better-sqlite3 ok')"
 
       - name: Demo server and screenshots

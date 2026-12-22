@@ -69,6 +69,15 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY || secrets.TAURI_UPDATER_PUBKEY }}
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       # Per-run keychain path (runner.temp is not available in job-level env).
       - name: Keychain path
         if: runner.os == 'macOS'

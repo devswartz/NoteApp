@@ -28,7 +28,7 @@ target_cache="$cache/cargo-target"
 
 case "${1:-}" in
   setup)
-    echo "runner: ${RUNNER_NAME:-?}  cache: $(cygpath -w "$cache")"
+    echo "cache: $(cygpath -w "$cache")"
 
     # .NET: whatever SDK is installed (>= 8; the hosted job also used the newest SDK on the image), plus the .NET 8 runtime for the tests.
     command -v dotnet >/dev/null || die "dotnet is not installed (scripts/ci/homepc-tools.ps1)"

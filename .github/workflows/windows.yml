@@ -84,6 +84,14 @@ jobs:
     env:
       NV_TARGETS: ${{ matrix.target }}
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -192,6 +200,14 @@ jobs:
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 30
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -513,6 +529,14 @@ jobs:
     env:
       STORE_VERSION: ${{ inputs.store_version }}
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -629,6 +653,14 @@ jobs:
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - name: Which tests
         shell: powershell
         run: |
@@ -752,6 +784,14 @@ jobs:
       NV_SHOT_CLIENT_W: '1920'
       NV_SHOT_CLIENT_H: '1000'
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -890,6 +930,14 @@ jobs:
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 10
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - name: Remove a CI-marked Notivelo leftover
         shell: powershell
         run: |
