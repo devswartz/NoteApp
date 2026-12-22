@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.112
+
+### Changed
+- AI connector gateway: the Suite tool snapshots (Docs, Sheets, Slides, Files) are refreshed for the 0.8.0 apps: new idempotency-key wording, and Files read tools no longer require a workspace (#442).
+
 ## v1.5.111
 
 ### Changed
