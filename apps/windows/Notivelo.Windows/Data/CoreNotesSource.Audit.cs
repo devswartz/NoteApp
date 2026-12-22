@@ -6,12 +6,21 @@ namespace Notivelo.Windows.Data;
 // Each call runs on the core's call queue (off the UI thread) and an error is one sentence.
 internal sealed partial class CoreNotesSource
 {
-    public IReadOnlyList<TaskFact> TaskFacts()
+    public IReadOnlyList<TaskFact> TaskFacts() => Facts(Visible());
+
+    private IReadOnlyList<TaskFact> Facts(IEnumerable<N.Task> tasks)
     {
         var today = Today();
-        return Visible().Select(t => new TaskFact(ToItem(t, today), t.Priority, t.DueDate, t.DueTime, t.AssigneeId, _details.GetValueOrDefault(t.Id)?.TeamId,
-            t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt, t.Description, t.AssignedBy, t.WorkspaceId)).ToList();
+        return tasks.Select(t =>
+        {
+            var full = _details.GetValueOrDefault(t.Id);
+            return new TaskFact(ToItem(t, today), t.Priority, t.DueDate, t.DueTime, t.AssigneeId, full?.TeamId, t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt,
+                t.Description, t.AssignedBy, t.WorkspaceId, full?.CreatedBy, full?.CompletedBy);
+        }).ToList();
     }
+
+    /// <summary>What the counts read: who I am and the day.</summary>
+    private TaskContext CountContext() => new(_user.Id, Today(), Array.Empty<MemberInfo>(), Array.Empty<TeamInfo>(), _ => null);
 
     public void LoadTaskTeams() => _ = LoadAllTeamsAndTags();
 

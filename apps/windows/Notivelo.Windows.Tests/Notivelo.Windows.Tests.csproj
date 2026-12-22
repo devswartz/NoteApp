@@ -47,6 +47,8 @@
     <Compile Include="..\Notivelo.Windows\Data\TauriRescueRules.cs" Link="Data\TauriRescueRules.cs" />
     <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
     <Content Include="$(NvCoreDir)runtimes\win-x64\native\nv_core.dll" Link="nv_core.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(NvCoreDir)runtimes\win-x64\native\nv_core.dll')" />
+    <!-- The shared task-view cases (tests/contracts/README.md): TaskViewContractTests runs them. -->
+    <Content Include="..\..\..\tests\contracts\task-views.json" Link="task-views.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />

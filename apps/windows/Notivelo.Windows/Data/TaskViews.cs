@@ -16,7 +16,7 @@ public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority, Place }
 /// <summary>A task with what the filters read (the list row alone carries labels). <see cref="Priority"/> is the core's 1 urgent .. 4 none.</summary>
 public sealed record TaskFact(
     TaskItem Item, int Priority, string? Due, string? DueTime, string? AssigneeId, string? TeamId, IReadOnlyList<string> TagIds, string? PageId,
-    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null)
+    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null, string? CreatedBy = null, string? CompletedBy = null)
 {
     public bool Done => Item.Done;
 }
@@ -25,7 +25,7 @@ public sealed record TaskFact(
 /// <paramref name="Workspaces"/>: the workspaces in the user's order (id, name), for My Tasks' groups.
 /// <paramref name="Tags"/>: every tag of the selected workspaces (one per id); tag and team picks match by name across them (design §4).</summary>
 public sealed record TaskContext(string? Me, DateOnly Today, IReadOnlyList<MemberInfo> Members, IReadOnlyList<TeamInfo> Teams, Func<string, string?> PageTitle, TreeIndex? Tree = null,
-    IReadOnlyList<(string Id, string Name)>? Workspaces = null, IReadOnlyList<TagInfo>? Tags = null);
+    IReadOnlyList<(string Id, string Name)>? Workspaces = null, IReadOnlyList<TagInfo>? Tags = null, TimeZoneInfo? Zone = null);
 
 /// <summary>Where pages sit in the notebooks (the Notebook and Section filters read it): the section of a page, the notebook of a section, a section with its subsections.</summary>
 public sealed class TreeIndex
@@ -268,7 +268,10 @@ public static class TaskViewLogic
     /// <summary>The days Upcoming covers: tomorrow … today + <see cref="UpcomingSpan"/> (its day strip).</summary>
     public static IReadOnlyList<DateOnly> UpcomingDays(DateOnly today) => Enumerable.Range(1, UpcomingSpan).Select(today.AddDays).ToList();
 
-    private static bool Mine(TaskFact t, TaskContext ctx) => t.AssigneeId is not null && t.AssigneeId == ctx.Me;
+    /// <summary>Whose task it is (the web's isMine): assigned to <paramref name="me"/>, or assigned to nobody and created by them.</summary>
+    public static bool IsMine(string? assigneeId, string? createdBy, string? me) => me is not null && (assigneeId ?? createdBy) == me;
+
+    private static bool Mine(TaskFact t, TaskContext ctx) => IsMine(t.AssigneeId, t.CreatedBy, ctx.Me);
 
     /// <summary>Whether a task (open or done) belongs to a view's starting set: Today (mine, due today or earlier), Upcoming (mine, due tomorrow through 14 days
     /// ahead), My Tasks (mine, any date or none), All and Team (everyone's). The web's inBase.</summary>
@@ -294,7 +297,7 @@ public static class TaskViewLogic
     {
         bool Fits(TaskFact t) => view switch
         {
-            TaskViewKind.Today => Mine(t, ctx) && CompletedDay(t) == ctx.Today,
+            TaskViewKind.Today => Mine(t, ctx) && CompletedDay(t, ctx.Zone) == ctx.Today,
             _ => InBase(view, t, ctx),
         };
         var done = all.Where(t => t.Done && Fits(t));
@@ -302,8 +305,8 @@ public static class TaskViewLogic
     }
 
     /// <summary>The local day a task was completed (null: not known).</summary>
-    public static DateOnly? CompletedDay(TaskFact t) =>
-        t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(o.LocalDateTime) : null;
+    public static DateOnly? CompletedDay(TaskFact t, TimeZoneInfo? zone = null) =>
+        t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(o, zone ?? TimeZoneInfo.Local).DateTime) : null;
 
     /// <summary>The finished tasks by completion day, newest first: "Today", "Yesterday", then the date.</summary>
     public static IReadOnlyList<TaskGroup> CompletedGroups(IEnumerable<TaskFact> done, DateOnly today)
@@ -351,7 +354,7 @@ public static class TaskViewLogic
             {
                 var hit = s.Assignee.Any(v => v switch
                 {
-                    "me" => t.AssigneeId is not null && t.AssigneeId == ctx.Me,
+                    "me" => Mine(t, ctx),
                     "unassigned" => t.AssigneeId is null,
                     "others" => t.AssigneeId is not null && t.AssigneeId != ctx.Me,
                     _ => t.AssigneeId == v,
@@ -543,10 +546,33 @@ public static class TaskViewLogic
         return (open.Count, overdue, done);
     }
 
+    /// <summary>The panel's counts: Today (and whether any is overdue), My Tasks and Upcoming.</summary>
+    public static TaskCounts Counts(IEnumerable<TaskFact> all, TaskContext ctx)
+    {
+        var today = Day(ctx.Today); var week = Day(ctx.Today.AddDays(7));
+        var open = all.Where(t => !t.Done && Mine(t, ctx)).ToList();
+        var due = open.Where(t => t.Due is { } d && string.CompareOrdinal(d, today) <= 0).ToList();
+        return new TaskCounts(due.Count, due.Any(t => string.CompareOrdinal(t.Due, today) < 0), open.Count,
+            open.Count(t => t.Due is { } d && string.CompareOrdinal(d, today) > 0 && string.CompareOrdinal(d, week) <= 0));
+    }
+
+    /// <summary>The numbers on Today: done today, left, the streak and the last seven days.</summary>
+    public static TodayStats Stats(IEnumerable<TaskFact> all, TaskContext ctx)
+    {
+        var mine = all.Where(t => Mine(t, ctx)).ToList();
+        var days = mine.Where(t => t.Done).Select(t => CompletedDay(t, ctx.Zone)).Where(d => d is not null).Select(d => d!.Value).ToList();
+        var done = days.Count(d => d == ctx.Today);
+        var left = mine.Count(t => !t.Done && t.Due is { } d && string.CompareOrdinal(d, Day(ctx.Today)) <= 0);
+        var streak = 0;
+        for (var d = days.Contains(ctx.Today) ? ctx.Today : ctx.Today.AddDays(-1); days.Contains(d); d = d.AddDays(-1)) streak++;
+        var week = Enumerable.Range(0, 7).Select(i => days.Contains(ctx.Today.AddDays(i - 6))).ToList();
+        return new TodayStats(done, left, streak, week, done + left == 0 ? 0 : (double)done / (done + left));
+    }
+
     /// <summary>My open tasks due today or earlier (the taskbar badge: Apple's AppBadge, the web's dueTodayCount).</summary>
     public static int DueTodayCount(IEnumerable<TaskFact> all, TaskContext ctx)
     {
         var today = Day(ctx.Today);
-        return all.Count(t => !t.Done && t.AssigneeId is not null && t.AssigneeId == ctx.Me && t.Due is { } d && string.CompareOrdinal(d, today) <= 0);
+        return all.Count(t => !t.Done && Mine(t, ctx) && t.Due is { } d && string.CompareOrdinal(d, today) <= 0);
     }
 }
