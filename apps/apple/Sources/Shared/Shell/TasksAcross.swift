@@ -4,9 +4,10 @@ import SwiftUI
 
 // Tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md §4, the web's src/pages/tasks/scope.ts,
 // scopeFacets.ts and rights.ts): "selected" is the workspaces of the Tasks filter (none picked = every workspace). Pickers
-// list the people, tags and teams of the selected workspaces; tags and teams are merged by name (trimmed, any case, the
-// first workspace's colour), and a stored tag or team id stands for its name, so it matches the tag or team of that name in
-// every selected workspace. Edit rights come from each task's own workspace (and notebook), never the open one.
+// list the people, tags and teams of the selected workspaces; tags are merged by name and teams by full label ("Parent ›
+// Child"; trimmed, any case, the first workspace's colour), and a stored tag or team id stands for that name, so it matches the
+// tag or team of that name in every selected workspace. Edit rights come from each task's own workspace
+// (and notebook), never the open one.
 
 /// Tag and team names across workspaces.
 enum TaskNames {
@@ -19,42 +20,29 @@ enum TaskNames {
         return names.filter { seen.insert(key($0)).inserted }
     }
 
-    /// `ids`, and every tag of `pool` named as one of them (their names looked up in `all`).
-    static func sameNamed(_ ids: Set<String>, in pool: [TaskTag], all: [TaskTag]) -> Set<String> {
-        TaskScopeRules.sameNamed(ids, pool: pool.map { (id: $0.id, name: $0.name) }, all: all.map { (id: $0.id, name: $0.name) })
-    }
-
-    /// `ids`, and every team of `pool` named as one of them.
-    static func sameNamedTeams(_ ids: Set<String>, in pool: [TaskTeam], all: [TaskTeam]) -> Set<String> {
-        TaskScopeRules.sameNamed(ids, pool: pool.map { (id: $0.id, name: $0.name) }, all: all.map { (id: $0.id, name: $0.name) })
-    }
-
     /// One tag per name, in the order given (the first one's id and colour).
     static func mergedTags(_ list: [TaskTag]) -> [TaskTag] {
         TaskScopeRules.firstOfEachName(list.map(\.name)).map { list[$0] }
     }
 
-    /// One team per name, in the order given (the first one's id and colour, everyone of every team of that name); a subteam
-    /// hangs under the merged team of its parent's name.
+    /// One team per full label ("Parent › Child"), in the order given: the first one's id and colour, everyone of every team of
+    /// that label; a subteam hangs under the merged team of its parent.
     static func mergedTeams(_ list: [TaskTeam]) -> [TaskTeam] {
-        let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let keys = TaskTeams.labelKeys(list)
         var out: [TaskTeam] = []
         var index: [String: Int] = [:]
-        var parentName: [String: String] = [:]
         for t in list {
-            let k = key(t.name)
+            let k = keys[t.id] ?? key(t.name)
             if let i = index[k] {
                 let more = t.memberIds.filter { !out[i].memberIds.contains($0) }
                 out[i].memberIds += more
             } else {
                 index[k] = out.count
                 out.append(t)
-                if let p = t.parentId.flatMap({ byId[$0] }) { parentName[k] = key(p.name) }
             }
         }
         for i in out.indices {
-            let k = key(out[i].name)
-            out[i].parentId = parentName[k].flatMap { index[$0] }.map { out[$0].id }
+            out[i].parentId = out[i].parentId.flatMap { keys[$0] }.flatMap { index[$0] }.map { out[$0].id }
         }
         return out
     }
@@ -74,16 +62,18 @@ enum TaskNames {
         }
     }
 
-    static func isPickedTeam(_ name: String, _ picked: Set<String>, all: [TaskTeam]) -> Bool {
-        all.contains { picked.contains($0.id) && key($0.name) == key(name) }
+    /// The teams of `all` with the full label of `team` (a merged entry: looked up by its id).
+    private static func sameTeam(_ team: TaskTeam, _ all: [TaskTeam]) -> Set<String> {
+        TaskTeams.scope([team.id], subteams: false, in: all)
+    }
+
+    static func isPickedTeam(_ team: TaskTeam, _ picked: Set<String>, all: [TaskTeam]) -> Bool {
+        !picked.isDisjoint(with: sameTeam(team, all))
     }
 
     static func toggleTeam(_ team: TaskTeam, _ picked: inout Set<String>, all: [TaskTeam]) {
-        if isPickedTeam(team.name, picked, all: all) {
-            picked.subtract(Set(all.filter { key($0.name) == key(team.name) }.map(\.id)))
-        } else {
-            picked.insert(team.id)
-        }
+        let ids = sameTeam(team, all)
+        if picked.isDisjoint(with: ids) { picked.insert(team.id) } else { picked.subtract(ids) }
     }
 }
 
@@ -274,7 +264,9 @@ extension SessionModel {
     func bulkTeamNames(_ list: [CoreTask]) -> [TaskTeam] {
         if preview { return LookData.teams }
         let ws = Set(list.map(\.workspaceId))
-        return TaskNames.mergedTeams(scopeWorkspaceIds(ws).filter { ws.contains($0) }.flatMap { teamsBy[$0] ?? [] })
+        // The core's bulk change finds each workspace's team by its own name: one entry per name.
+        let teams = scopeWorkspaceIds(ws).filter { ws.contains($0) }.flatMap { teamsBy[$0] ?? [] }
+        return TaskScopeRules.firstOfEachName(teams.map(\.name)).map { teams[$0] }
     }
 
     /// Every task of `list` has a tag named `name`.

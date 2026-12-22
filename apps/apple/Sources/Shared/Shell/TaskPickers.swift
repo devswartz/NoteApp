@@ -127,7 +127,7 @@ private struct PickField: View {
     }
 }
 
-/// Teams, top level first and each followed by its subteams (the web's `orderedTeams`).
+/// Teams in display order (`TaskTeams.ordered`): by position, each top team followed by its subteams.
 struct TeamEntry: Identifiable {
     let team: TaskTeam
     let depth: Int
@@ -135,22 +135,12 @@ struct TeamEntry: Identifiable {
 }
 
 func orderedTeams(_ teams: [TaskTeam]) -> [TeamEntry] {
-    let top = teams.filter { t in t.parentId == nil || !teams.contains(where: { $0.id == t.parentId }) }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    var out: [TeamEntry] = []
-    for t in top {
-        out.append(TeamEntry(team: t, depth: 0))
-        for c in teams.filter({ $0.parentId == t.id }).sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
-            out.append(TeamEntry(team: c, depth: 1))
-        }
-    }
-    return out
+    TaskTeams.ordered(teams).map { TeamEntry(team: $0.team, depth: $0.depth) }
 }
 
 /// A team's name; a subteam is "Parent › Child" (the web's `teamLabel`).
 func teamLabel(_ team: TaskTeam, _ teams: [TaskTeam]) -> String {
-    if let parent = team.parentId.flatMap({ id in teams.first(where: { $0.id == id }) }) { return "\(parent.name) › \(team.name)" }
-    return team.name
+    TaskTeams.label(team, in: teams)
 }
 
 func colorDot(_ css: String, _ size: CGFloat = 10) -> some View {

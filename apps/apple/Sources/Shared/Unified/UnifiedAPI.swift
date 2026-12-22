@@ -276,15 +276,15 @@ extension Core {
 
     // MARK: Tasks
 
-    /// `account_tasks`: one task list over these workspaces (offline: the stored copies).
-    func uwAccountTasks(_ workspaceIds: [String]) -> [CoreTask] {
+    /// `account_tasks`: one task list over these workspaces, with every field (offline: the stored copies).
+    func uwAccountTasks(_ workspaceIds: [String]) -> [TaskDetail] {
         let list = (try? accountTasks(workspaceIds: workspaceIds)) ?? cachedAccountTasks(workspaceIds: workspaceIds) ?? []
-        return list.map { UnifiedAPI.listTask($0.task) }
+        return list.map(\.task)
     }
 
     /// `cached_account_tasks`.
-    func uwCachedAccountTasks(_ workspaceIds: [String]) -> [CoreTask]? {
-        cachedAccountTasks(workspaceIds: workspaceIds)?.map { UnifiedAPI.listTask($0.task) }
+    func uwCachedAccountTasks(_ workspaceIds: [String]) -> [TaskDetail]? {
+        cachedAccountTasks(workspaceIds: workspaceIds)?.map(\.task)
     }
 
     /// Every task with all its fields, over these workspaces.
