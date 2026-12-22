@@ -201,12 +201,12 @@ internal sealed partial class TasksView
         UIElement? team = null;
         var facts = View == TaskViewKind.Team ? Array.Empty<TaskFact>() : _source.TaskFacts();
         if (View == TaskViewKind.Team) { groups = Array.Empty<TaskGroup>(); team = TeamBody(); }
-        // Upcoming (14 days, a group per day) and My Tasks (by workspace and page) are worked out here, as the web does; the others show the source's lists until changed
-        else if (s.IsDefault && (View is TaskViewKind.Today or TaskViewKind.All || facts.Count == 0)) groups = _source.GetTaskGroups(View);
+        // the lists are worked out here, as the web does; a source without facts (the sample's empty lists) shows its own
+        else if (facts.Count == 0) groups = _source.GetTaskGroups(View);
         else groups = Computed();
         var total = groups.Sum(g => g.Count);
         _listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
-        _order = groups.SelectMany(g => g.Tasks).Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
+        _order = groups.SelectMany(g => g.Tasks).Where(t => t.Done || !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
         _byId = new Dictionary<string, TaskItem>();
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();
@@ -220,7 +220,7 @@ internal sealed partial class TasksView
         UpdateHead();
         if (_count is not null)
         {
-            var of = narrowed ? TaskViewLogic.Filter(TaskViewLogic.Base(View, facts, Context()), TaskViewLogic.LockedFilters(View, opened), Context()).Count : 0;
+            var of = narrowed ? TaskViewLogic.OwnRows(TaskViewLogic.Filter(TaskViewLogic.Base(View, facts, Context()), TaskViewLogic.LockedFilters(View, opened), Context())).Count : 0;
             var text = View == TaskViewKind.Team ? "" : narrowed && total <= of ? L10n.TasksCountOf(total, of) : $"{total} task{(total == 1 ? "" : "s")}";
             _count.Text = text;
             AutomationProperties.SetName(_count, text);
@@ -262,7 +262,7 @@ internal sealed partial class TasksView
         var facts = _source.TaskFacts();
         var open = TaskViewLogic.Base(View, facts, ctx);
         var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, TaskViewLogic.LockedFilters(View, s), ctx);
-        var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
+        var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(shown), s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
         if (View == TaskViewKind.All && s.Status != TaskStatusFilter.Open)
         {
             var done = TaskViewLogic.Filter(facts.Where(t => t.Done), s, ctx).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Select(t => t.Item).ToList();
@@ -297,7 +297,7 @@ internal sealed partial class TasksView
         var open = all.Where(t => !t.Done).ToList();
         if (byTeam)
         {
-            var groups = TaskViewLogic.Grouped(TaskViewLogic.Filter(open, s, ctx), TaskGrouping.Team, TaskSort.Due, ctx);
+            var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(TaskViewLogic.Filter(open, s, ctx)), TaskGrouping.Team, TaskSort.Due, ctx);
             if (groups.Count == 0) root.Children.Add(Ui.Text("No open tasks.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 30, 0, 30); }));
             foreach (var g in groups) root.Children.Add(GroupBlock(g));
             return root;
@@ -345,9 +345,10 @@ internal sealed partial class TasksView
             grid.Children.Add(btn);
         }
         root.Children.Add(grid);
+        var own = TaskViewLogic.OwnRows(TaskViewLogic.Filter(open, s, ctx));
         foreach (var p in people.Where(p => s.TeamFocus is null || s.TeamFocus == p.Id))
         {
-            var rows = TaskViewLogic.Sorted(TaskViewLogic.Filter(Theirs(p).Where(t => !t.Done), s, ctx), TaskSort.Due);
+            var rows = TaskViewLogic.Sorted(own.Where(t => p.Id == "none" ? t.AssigneeId is null : t.AssigneeId == p.Id), TaskSort.Due);
             if (s.TeamFocus is null && rows.Count == 0) continue;
             var g = new TaskGroup(p.Name, rows.Count, false, rows.Select(t => t.Item).ToList());
             var block = GroupBlock(g);

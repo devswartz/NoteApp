@@ -163,7 +163,8 @@ internal sealed partial class TasksView : ThemedControl
         var hs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         hs.Children.Add(Ui.Text(g.Title, 13.5, g.IsOverdue ? B("Danger") : B("Text"), 650));
         // task model: an undated subtask whose parent is listed shows only under its parent; a dated one keeps its row, with "↳ Parent"
-        var rows = g.Tasks.Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).ToList();
+        // (a finished one is in Completed whoever its parent is)
+        var rows = g.Tasks.Where(t => t.Done || !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).ToList();
         hs.Children.Add(Ui.Text((rows.Count == g.Tasks.Count ? g.Count : rows.Count).ToString(), 12, B("TextMuted"), 500));
         head.Children.Add(hs);
         if (g.Title.Length > 0) panel.Children.Add(head);

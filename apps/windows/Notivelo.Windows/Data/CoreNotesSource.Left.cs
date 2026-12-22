@@ -193,8 +193,8 @@ internal sealed partial class CoreNotesSource
     {
         var ws = _wsId;
         if (ws is null) return Array.Empty<ReminderEntry>();
-        // assigned to me first: my unassigned ones don't push those out of the 80
-        var mine = Mine().Where(t => !t.Done).OrderBy(t => t.AssigneeId is null).Take(80).ToList();
+        // assigned to me first, undated subtasks last: they don't push the others out of the 80
+        var mine = Mine().Where(t => !t.Done).OrderBy(t => t.AssigneeId is null).ThenBy(t => t.ParentId is not null && t.DueDate is null).Take(80).ToList();
         try
         {
             var found = await _session.CallAsync(c =>

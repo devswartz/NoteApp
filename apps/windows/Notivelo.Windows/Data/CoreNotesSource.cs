@@ -924,9 +924,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return (d.ToString("d MMM", CultureInfo.CurrentCulture), DueTone.Later);
     }
 
-    /// <summary>Top-level tasks this person can see.
-    /// Task model: a dated subtask is listed in its date group too (with "↳ Parent"); undated ones fold under their parent.</summary>
-    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || (NoteTasks.Supported && t.DueDate is not null)) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
+    /// <summary>The tasks this person can see, subtasks too (task model). Which of them get a row of their own is TaskViewLogic.OwnRows': an undated subtask folds under
+    /// its parent when that is listed.</summary>
+    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || NoteTasks.Supported) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
     /// <summary>The web's isMine: assigned to me, or unassigned and created by me.</summary>
     private IEnumerable<N.Task> Mine() => Visible().Where(t => TaskViewLogic.IsMine(t.AssigneeId, _details.GetValueOrDefault(t.Id)?.CreatedBy, _user.Id));
 
@@ -963,9 +963,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e) { return MediaResult<MediaBytes>.Fail(ErrorText.Media(e, Path.GetFileName(stored))); }
     }
 
-    public TaskCounts GetTaskCounts() => TaskViewLogic.Counts(Facts(Mine()), CountContext());
+    public TaskCounts GetTaskCounts() => TaskViewLogic.Counts(TaskFacts(), CountContext());
 
-    public TodayStats GetTodayStats() => TaskViewLogic.Stats(Facts(Mine()), CountContext());
+    public TodayStats GetTodayStats() => TaskViewLogic.Stats(TaskFacts(), CountContext());
 
     public string TasksSubtitle(TaskViewKind view) => view switch
     {
@@ -976,48 +976,14 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         _ => "Tasks assigned to your teams.",
     };
 
+    /// <summary>The view's open tasks as it opens, and on All tasks the 20 finished last (the search palette lists those too). The Tasks page works its lists out itself.</summary>
     public IReadOnlyList<TaskGroup> GetTaskGroups(TaskViewKind view)
     {
-        var today = Today();
-        var groups = new List<TaskGroup>();
-        void Add(string title, bool overdue, IEnumerable<N.Task> tasks, GroupAdds? adds = null)
-        {
-            var items = tasks.OrderBy(t => t.DueTime ?? "99").ThenByDescending(t => t.Priority).ThenBy(t => t.CreatedAt, StringComparer.Ordinal).Select(t => ToItem(t, today)).ToList();
-            if (items.Count > 0) groups.Add(new TaskGroup(title, items.Count, overdue, items, Adds: adds));
-        }
-        var todayAdds = new GroupAdds(SetsDue: true, DueDate: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        string Day(DateOnly d) => d.ToString("ddd d MMM", CultureInfo.CurrentCulture);
-        switch (view)
-        {
-            case TaskViewKind.Today:
-            {
-                var open = Mine().Where(t => !t.Done).ToList();
-                Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
-                break;
-            }
-            case TaskViewKind.Upcoming:
-            {
-                var week = today.AddDays(7);
-                var open = Mine().Where(t => !t.Done && Due(t) is { } d && d > today && d <= week).ToList();
-                foreach (var g in open.GroupBy(t => Due(t)!.Value).OrderBy(g => g.Key))
-                    Add(g.Key.ToString("dddd d MMM", CultureInfo.CurrentCulture), false, g, new GroupAdds(SetsDue: true, DueDate: g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-                break;
-            }
-            case TaskViewKind.Team:
-                break;
-            default:
-            {
-                var all = view == TaskViewKind.MyTasks ? Mine() : Visible();
-                var open = all.Where(t => !t.Done).ToList();
-                Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
-                Add("Later", false, open.Where(t => Due(t) is { } d && d > today), new GroupAdds());
-                Add("No date", false, open.Where(t => Due(t) is null), new GroupAdds(SetsDue: true));
-                if (view == TaskViewKind.All) Add("Done", false, all.Where(t => t.Done).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Take(20));
-                break;
-            }
-        }
+        if (view == TaskViewKind.Team) return Array.Empty<TaskGroup>();
+        var facts = TaskFacts(); var ctx = CountContext();
+        var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(TaskViewLogic.Base(view, facts, ctx)), TaskGrouping.Due, TaskSort.Due, ctx, perDay: view == TaskViewKind.Upcoming).ToList();
+        if (view == TaskViewKind.All && facts.Where(t => t.Done).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Take(20).Select(t => t.Item).ToList() is { Count: > 0 } done)
+            groups.Add(new TaskGroup("Done", done.Count, false, done));
         return groups;
     }
 
