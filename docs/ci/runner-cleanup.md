@@ -7,7 +7,8 @@ jobs' pulls, loads, builds and containers.
 
 On 2026-12-22 the `docker` check of a pull request failed with `lease does not exist` while another runner's cleanup ran its prunes.
 
-Cause: with Docker's containerd image store, `docker image prune` first deletes **every** lease labelled `moby/prune.images`
+Cause (strongly supported: the host runs Docker 29 with the containerd image store, and the failure is reproduced below): with that
+store, `docker image prune` first deletes **every** lease labelled `moby/prune.images`
 ([image_prune.go](https://github.com/moby/moby/blob/docker-v29.7.2/daemon/containerd/image_prune.go)). A pull in progress holds such a
 lease, and in current Docker 29 so does a load. No filter helps: the leases go before `until=` or `dangling` is looked at.
 
