@@ -70,7 +70,9 @@ function sweep({ docker, usedPct, log = () => {}, now = Date.now() }) {
   const TAGGED = '{{json .Metadata.LastTagTime}}|{{json .Created}}';
   for (const id of new Set(lines(docker(['image', 'ls', '-q', '--no-trunc', '--filter', 'dangling=true'])))) {
     const i = inspect('image', id, TAGGED);
-    if (i && older(time(i[0]) ?? time(i[1]), STALE_MS)) remove('images', ['image', 'rm', id]);
+    // By the name the containerd store gives an untagged image, not by id: when a job tags it after the inspect (a cached build gives
+    // the same id), that name is gone and Docker refuses, while `image rm <id>` would delete the job's tag and the image.
+    if (i && older(time(i[0]) ?? time(i[1]), STALE_MS)) remove('images', ['image', 'rm', `moby-dangling@${id}`]);
   }
   for (const ref of lines(docker(['image', 'ls', '--format', '{{.Repository}}:{{.Tag}}']))) {
     if (ref.includes('<none>') || !(CI_IMAGE.test(ref) || (hard && !KEEP_IMAGE.test(ref)))) continue;

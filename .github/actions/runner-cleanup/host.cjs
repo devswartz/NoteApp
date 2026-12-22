@@ -6,8 +6,11 @@ const { execFileSync } = require('child_process');
 
 const usedPct = (p) => { try { const s = fs.statfsSync(p); return Math.round(100 * (1 - s.bavail / s.blocks)); } catch { return 0; } };
 
-const hostDocker = (log) => (args) => {
-  try { return execFileSync('docker', args, { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+/** The docker CLI. After budgetMs every call returns null, so a hanging daemon can't hold a job until its timeout fails it. */
+const hostDocker = (log, budgetMs = 5 * 60e3, end = Date.now() + budgetMs) => (args) => {
+  const left = end - Date.now();
+  if (left <= 0) return null;
+  try { return execFileSync('docker', args, { encoding: 'utf8', timeout: Math.min(120000, left), stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
   catch (e) {
     const why = String(e.stderr || e.message).trim().split('\n')[0];
     // Another runner's sweep got there first: not worth a line.
