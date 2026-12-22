@@ -204,3 +204,19 @@ test('no job that uses Docker or the cleanup may run as long as the age at which
   }
   assert.ok(seen >= 3);
 });
+
+test('a job that logs in to a registry does so in its own Docker config: the runners share ~/.docker', () => {
+  let seen = 0;
+  for (const f of ciFiles.filter((x) => x.startsWith('.github/workflows/'))) {
+    for (const job of read(f).split(/^jobs:\s*$/m)[1]?.split(/^(?=  [\w-]+:\s*$)/m) ?? []) {
+      const login = job.search(/\bdocker login\b|docker\/login-action@/);
+      if (login < 0) continue;
+      seen++;
+      const own = job.search(/\bDOCKER_CONFIG="?\$RUNNER_TEMP\//);
+      assert.ok(own >= 0 && own < login, `${f}: ${job.split('\n')[0]}`);
+      const buildx = job.indexOf('docker/setup-buildx-action@'); // its builder must be found again by the steps after it
+      assert.ok(buildx < 0 || own < buildx, `${f}: DOCKER_CONFIG changes after setup-buildx`);
+    }
+  }
+  assert.ok(seen >= 2);
+});
