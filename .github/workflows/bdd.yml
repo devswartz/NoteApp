@@ -155,6 +155,8 @@ jobs:
               base = random.randrange(20000, 60000, 4)
               if all(free(base + i) for i in range(4)):
                   print("BDD_PORT=%d" % base)
+                  # "Existing e2e suite" below runs after the BDD server has stopped: the same free block.
+                  print("E2E_PORT=%d" % base)
                   break
           else:
               raise SystemExit("no free ports")
