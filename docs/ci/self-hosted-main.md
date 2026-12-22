@@ -161,7 +161,8 @@ the Windows host is awake.
   BDD android. Hosted images shipped it; the setup actions do not install it.
 - kvm-labelled runner: `/dev/kvm` readable and writable by the runner user (kvm group or a udev rule), and the
   emulator's system image (reactivecircus/android-emulator-runner downloads it).
-- Disk: Docker images and Rust/Gradle caches grow, so prune now and then (`docker system prune` with a filter).
+- Disk: Docker images and Rust/Gradle caches grow; every job's `runner-cleanup` step bounds them. Never run `docker image prune` or
+  `docker system prune` while jobs run, not even with a filter: it breaks their pulls and loads (docs/ci/runner-cleanup.md).
 
 **notivelo-mac / xcode-26 (buildmac2014-ui)**
 - macOS 15.6 or newer (Xcode 26.3 needs it), with Xcode 26.3 at `/Applications/Xcode_26.3.app` or `/Applications/Xcode.app`.

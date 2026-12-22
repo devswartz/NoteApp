@@ -40,10 +40,12 @@ old Playwright browsers; runner `_diag` logs and `_work/_tool`.
 post steps run in reverse order, so after rust-cache and setup-node have saved their caches). On self-hosted Linux it:
 
 - empties the checkout (keeps `.git`) and `RUNNER_TEMP` (keeps the runner's own `_*` entries);
-- Docker: prunes containers older than 2 h, stale buildx builders (> 3 h) with their state volume, **unused volumes**
-  (the Postgres leak), dangling images, the build cache older than 24 h beyond 8 GB, networks older than 2 h; if the
-  Docker disk is ≥ 70 % full it also drops every unused image and all build cache older than 1 h;
-- wipes `~/.npm/_cacache` above 3 GB and the per-runner cargo registry/git above 4/2 GB.
+- Docker (one daemon shared by all runners of the host): removes leftovers **one by one, by id or name**, once they are too old to
+  belong to a running job: unused anonymous volumes (the Postgres leak) after 10 min; stopped containers, killed builders, empty job
+  networks, untagged images and CI's own images after 3 h; build cache older than 24 h beyond 8 GB. If the Docker disk is ≥ 70 %
+  full, also the other unused images and more build cache. Details, and why it never runs `docker image prune`:
+  docs/ci/runner-cleanup.md;
+- npm's cache (`~/.npm/_cacache`) above 3 GB: deletes the oldest content files. Per-runner cargo registry/git above 4/2 GB: wiped.
 
 It is a no-op on GitHub-hosted and Apple/Windows runners, never fails a job, and is used by ci (check, check-pg, docker),
 publish, rust, site, e2e, flow-ci, bdd web, mobile android and desktop-linux. Fork guards are untouched. Not covered
@@ -55,14 +57,19 @@ publish, rust, site, e2e, flow-ci, bdd web, mobile android and desktop-linux. Fo
   so more runners mostly add queue-free but slower jobs, and disk.
 - **Disk: hard cap, no growth.** Fix the VM disk at 128 GB (no thin-provision overcommit on the host pool; alert at 70 %).
   Budget: OS and tools 20 GB, Docker 25 GB, shared caches 15 GB, 8 runners × 8 GB work dir. Per runner, cap `_work` at
-  8 GB: the host cron below removes the idle runner's workspace above it.
+  8 GB: the job-completed hook below empties the workspace after every job.
 - **Runner hook:** set `ACTIONS_RUNNER_HOOK_JOB_COMPLETED` in each runner's `.env` to a script that removes the job's
   `_work/<repo>/<repo>` contents and `_work/_temp`; it also covers jobs killed before post steps run.
-- **Backstop cron (hourly, as the runner user):**
-  `docker container prune -f --filter until=3h; docker volume prune -f; docker image prune -f; docker builder prune -af --filter until=24h --keep-storage 8GB`;
-  when the disk is over 75 %: `docker system prune -af --volumes`, and for each runner with no active job (no `Runner.Worker`
-  process) delete `_work/*/*` and `_work/_temp/*`; delete `/tmp/notivelo-e2e-ports-*` and `/tmp` files older than 2 days;
-  truncate `_diag` logs older than 3 days. Page when usage stays above 85 %.
+- **Backstop (hourly, as the runner user), safe while jobs run:** `node <dir>/docker-sweep.cjs --ci-host`. It applies the rules above
+  and goes harder by itself from 70 % disk use. Install `docker-sweep.cjs` and `host.cjs` from main's
+  `.github/actions/runner-cleanup` in a directory of the host (Node 20 or newer), and copy them again when they change. Do not run
+  them from a runner's `_work`: that holds whatever branch ran last. The same job may delete `/tmp/notivelo-e2e-ports-*` and `/tmp`
+  files older than 2 days, and truncate `_diag` logs older than 3 days. Page when usage stays above 85 %.
+- **Never in that job: `docker image prune` or `docker system prune`, at any filter.** They break the pulls and loads of running
+  jobs ("lease does not exist"; an earlier version of this page recommended them). "No job is running" is no safe condition either:
+  the next job can start pulling a second later.
+- **Disk still too full after a sweep (by hand):** stop the runner services, wait until no `Runner.Worker` process is left, then
+  `docker system prune -af --volumes` and delete `_work/*/*` and `_work/_temp/*`; start the runners again.
 
 ## Are 4 runners enough?
 
