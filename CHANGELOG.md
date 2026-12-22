@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.113
+
+### Fixed
+- An open document in Docs scrolls again, to the end and back, with the wheel and by touch; the blank strip above it, the stray scrollbar under the toolbar, the cut-off title and the unstyled Export button are fixed too (`@suite-app/docs-web` 0.1.17).
+
 ## v1.5.112
 
 ### Changed
