@@ -104,16 +104,7 @@ internal sealed class BddApp : IDisposable
         try { Directory.Delete(_stateDir, true); } catch { }
     }
 
-    public void Screenshot(string path)
-    {
-        try { Host.Picture(path); } catch { }
-        try
-        {
-            var log = Path.Combine(AppHost.RunTemp, "notivelo-text.log");
-            if (File.Exists(log)) File.WriteAllLines(path + ".log", File.ReadAllLines(log).TakeLast(150));
-        }
-        catch { }
-    }
+    public void Screenshot(string path) => Host.Evidence(path);
 
     // ---- waiting ----
 

@@ -9,7 +9,7 @@ namespace Notivelo.Windows.UiTests;
 /// Files are <c>screen-theme.png</c> in LOOK_SHOTS. Never fails: a screen that can't be opened is logged to look-log.txt and skipped.</summary>
 public class LookShots
 {
-    private static string Dir => Environment.GetEnvironmentVariable("LOOK_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "look-shots");
+    private static string Dir => Environment.GetEnvironmentVariable("LOOK_SHOTS") is { Length: > 0 } d ? d : Path.Combine(AppHost.UserTemp, "look-shots");
 
     private static void Log(string line)
     {

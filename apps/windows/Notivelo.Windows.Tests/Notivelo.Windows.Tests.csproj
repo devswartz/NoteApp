@@ -15,6 +15,7 @@
     <Compile Include="..\Notivelo.Windows\Text\*.cs" Link="Text\%(Filename)%(Extension)" />
     <Compile Include="..\Notivelo.Windows\Data\Account.cs" Link="Data\Account.cs" />
     <Compile Include="..\Notivelo.Windows\Data\AppSettings.cs" Link="Data\AppSettings.cs" />
+    <Compile Include="..\Notivelo.Windows.UiTests\RunRules.cs" Link="UiTests\RunRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\InkTool.cs" Link="Data\InkTool.cs" />
     <Compile Include="..\Notivelo.Windows\Data\Models.cs" Link="Data\Models.cs" />
     <Compile Include="..\Notivelo.Windows\Data\ContentMapper.cs" Link="Data\ContentMapper.cs" />

@@ -12,7 +12,7 @@ namespace Notivelo.Windows.UiTests;
 /// Never fails on a screen it can't open: that is written to store-log.txt and skipped.</summary>
 public class StoreShots
 {
-    private static string Dir => Environment.GetEnvironmentVariable("STORE_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "store-shots");
+    private static string Dir => Environment.GetEnvironmentVariable("STORE_SHOTS") is { Length: > 0 } d ? d : Path.Combine(AppHost.UserTemp, "store-shots");
 
     private static void Log(string line)
     {
@@ -38,6 +38,8 @@ public class StoreShots
             ["NOTIVELO_PAGE"] = "Kickoff meeting",
             ["NV_SHOT_X"] = "-8",
         };
+        // checked here too, so that it fails the test: a launch that fails is only logged below
+        Assert.Null(RunRules.Refusal(env["NOTIVELO_SOURCE"], server, "the harness's own"));
         AppHost host;
         // outer 1616x908: the visible frame is 1600 wide and 900 high (31 of it the title bar), at x = 0 (the 8 px invisible border off screen)
         try { host = AppHost.Launch(env, 1616, 908, readyWhen: h => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("rail-tasks")) is not null); }
