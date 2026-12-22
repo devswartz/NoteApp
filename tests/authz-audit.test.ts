@@ -180,6 +180,8 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
 /**
  * A counter that moves whenever a row is inserted, updated or deleted in this process's database (any table, by any
  * code, committed or rolled back). Only equality means anything.
+ * Not seen: TRUNCATE on Postgres (its statistics skip it; no server code uses it), and a write that a request leaves
+ * for after its response, if it lands between this count and the next request. It counts from the next cell on.
  */
 async function writeCount(): Promise<string> {
   const { db } = await import('../server/db.ts');
