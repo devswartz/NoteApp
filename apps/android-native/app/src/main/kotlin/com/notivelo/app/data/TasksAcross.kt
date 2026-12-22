@@ -68,7 +68,9 @@ object TasksAcross {
     }
 
     fun mergedTags(tags: List<TaskTag>): List<MergedName> = mergeByName(tags.map { Triple(it.id, it.name, it.color) })
-    fun mergedTeams(teams: List<TaskTeam>): List<MergedName> = mergeByName(teams.map { Triple(it.id, it.name, it.color) })
+
+    /** Teams merge by their full name ("Sales › North"): same-named subteams of two teams stay two. */
+    fun mergedTeams(teams: List<TaskTeam>): List<MergedName> = mergeByName(teams.map { Triple(it.id, TaskEdit.teamLabel(it, teams), it.color) })
 
     /**
      * Stored ids → every id with the same names among [items] (the selected workspaces' tags or teams). An id that isn't among them (a
@@ -165,13 +167,14 @@ object TasksAcross {
         return QuickAddTargets(offered, start)
     }
 
-    /** A team picked in one workspace as the team of the same name in [target] (none when it has none). */
+    /** A team picked in one workspace as the team of the same full name in [target] (none when it has none). */
     fun teamIn(teamId: String?, teamsBy: Map<String, List<TaskTeam>>, target: String): String? {
         val id = teamId ?: return null
         val list = teamsBy[target].orEmpty()
         if (list.any { it.id == id }) return id
-        val name = teamsBy.values.flatten().firstOrNull { it.id == id }?.name ?: return null
-        return list.firstOrNull { nameKey(it.name) == nameKey(name) }?.id
+        val from = teamsBy.values.firstOrNull { teams -> teams.any { it.id == id } } ?: return null
+        val name = nameKey(TaskEdit.teamLabel(from.first { it.id == id }, from))
+        return list.firstOrNull { nameKey(TaskEdit.teamLabel(it, list)) == name }?.id
     }
 
     /** Tags picked in one workspace as the tags of the same names in [target] (existing ones only). */

@@ -2,15 +2,10 @@ package com.notivelo.app.tasks
 
 import com.notivelo.app.data.TaskBuckets
 import com.notivelo.app.data.TaskList
-import com.notivelo.app.data.TaskModelRules
-import com.notivelo.app.ui.tasks.ManualOrder
 import com.notivelo.app.ui.tasks.Productivity
 import com.notivelo.app.ui.tasks.TaskBlock
 import com.notivelo.app.ui.tasks.TaskContext
-import com.notivelo.app.ui.tasks.TaskGrouping
-import com.notivelo.app.ui.tasks.TaskSort
-import com.notivelo.app.ui.tasks.TaskStatusFilter
-import com.notivelo.app.ui.tasks.TaskView
+import com.notivelo.app.ui.tasks.ViewContents
 import com.notivelo.app.ui.tasks.ViewQuery
 import com.notivelo.core.Notebook
 import com.notivelo.core.PageMeta
@@ -67,39 +62,30 @@ class TaskViewContractTest {
         )
     }
 
-    /** What this app shows for a case, put together as TasksScreen does. */
+    /** What this app shows for a case, from the calls TasksScreen and the Tasks sidebar make. */
     private fun answer(c: JSONObject): String {
         val zone = ZoneId.of(c.getString("zone"))
         val today = Instant.parse(c.getString("now")).atZone(zone).toLocalDate()
         val details = objects(c.getJSONArray("tasks")).map(::detail)
         val tasks = details.map(::row)
         val ctx = context(today, details)
-        val query = c.getJSONObject("view")
-        val view = ViewQuery.decode(query.toString())
-        val list = when (query.optString("base")) { "today" -> TaskList.Today; "upcoming" -> TaskList.Upcoming; "my" -> TaskList.My; else -> TaskList.All }
-        val buckets = TaskBuckets(tasks, me, today, zone) { ctx.details[it.id]?.createdBy }
-        val shown = TaskBuckets(view.filter(tasks, ctx), me, today, zone) { ctx.details[it.id]?.createdBy }
-        val blocks = when {
-            list == TaskList.All -> if (view.status == TaskStatusFilter.Done) emptyList() else TaskView.grouped(view.filter(tasks.filter { !it.done }, ctx, includeSearch = true), view.group, view.sort, ctx, view.order)
-            list == TaskList.My && query.has("group") -> TaskView.grouped(shown.list(TaskList.My), view.group, TaskSort.Due, ctx)
-            else -> TaskView.fromGroups(shown.groups(list)).let { all -> if (view.sort == TaskSort.Manual) all.map { it.withTasks(ManualOrder.apply(it.tasks, view.order)) } else all }
-        }
-        val listed = blocks.flatMap { b -> b.tasks.map { it.id } }.toSet()
-        val done = if (list != TaskList.All || view.status == TaskStatusFilter.Open) null
-        else view.filter(tasks.filter { it.done }, ctx, includeSearch = true).sortedByDescending { it.completedAt ?: "" }.map { it.id }
-        val stats = Productivity.of(tasks, me, today, zone) { ctx.details[it.id]?.completedBy ?: it.assigneeId }
+        val query = c.getJSONObject("view").toString()
+        val shown = ViewContents.of(tasks, ViewQuery.baseOf(query), ViewQuery.decode(query), ctx, zone)
+        val buckets = TaskBuckets(tasks, me, today) { ctx.details[it.id]?.createdBy }
+        val stats = Productivity.of(tasks, me, today, zone) { ctx.details[it.id]?.completedBy }
         return text(
-            today.toString(), blocks.map { name(it, today) to TaskModelRules.visible(it.tasks, listed).map { t -> t.id } }.filter { it.second.isNotEmpty() },
-            done, buckets.list(TaskList.My).map { it.id },
+            today.toString(), shown.blocks.map { name(it) to it.tasks.map { t -> t.id } },
+            shown.completed?.map { it.id }, buckets.list(TaskList.My).map { it.id },
             listOf(buckets.count(TaskList.Today), buckets.count(TaskList.Upcoming), buckets.count(TaskList.My), buckets.list(TaskList.Today).size, stats.doneToday, stats.streak),
         )
     }
 
     /** The group's name as the cases write it. */
-    private fun name(b: TaskBlock, today: LocalDate): String = when {
+    private fun name(b: TaskBlock): String = when {
+        b.workspace != null -> "${b.workspace} / ${b.title}"
         b.overdue -> "overdue"
         b.date != null -> b.date!!
-        b.key.startsWith("~") || b.key == "No date" -> "none"
+        b.key.startsWith("~") -> "none"
         b.key == "all" || b.key.length == 1 -> b.key
         else -> b.title
     }
@@ -141,6 +127,7 @@ class TaskViewContractTest {
             teams = list("teams").sortedBy { it.getInt("position") }.map { TaskTeam(id = it.getString("id"), name = it.getString("name"), color = "", parentId = it.parent(), memberIds = emptyList()) },
             members = list("members").map { WorkspaceMember(id = it.getString("id"), name = it.getString("name"), email = "", color = "", role = "member") },
             tags = list("tags").map { TaskTag(id = it.getString("id"), name = it.getString("name"), color = "") },
+            workspaceNames = list("workspaces").map { it.getString("id") to it.getString("name") },
         )
     }
 }

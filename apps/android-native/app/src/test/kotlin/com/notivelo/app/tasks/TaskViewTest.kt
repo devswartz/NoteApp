@@ -1,5 +1,6 @@
 package com.notivelo.app.tasks
 
+import com.notivelo.app.data.TaskList
 import com.notivelo.app.notebook
 import com.notivelo.app.page
 import com.notivelo.app.section
@@ -137,6 +138,45 @@ class TaskViewTest {
         assertEquals(listOf("No priority"), TaskView.grouped(all, TaskGrouping.Priority, TaskSort.Due, context).map { it.title })
         assertEquals(listOf("p1", "Not on a page"), TaskView.grouped(all, TaskGrouping.Note, TaskSort.Due, context).map { it.title })
         assertEquals(1, TaskView.grouped(all, TaskGrouping.None, TaskSort.Due, context).size)
+    }
+
+    @Test
+    fun pageIsAndIsNot() {
+        val tasks = listOf(task("a", page = "p1"), task("b", page = "p2"), task("c"))
+        val v = TaskView().copy(pages = setOf("p1"))
+        assertEquals(listOf("a"), ids(v.filter(tasks, ctx())))
+        assertEquals(listOf("b", "c"), ids(v.negate(FilterKind.Page, true).filter(tasks, ctx())))
+    }
+
+    @Test
+    fun aSubteamMatchesOnlyUnderItsOwnTeam() {
+        val two = listOf(team("staff", name = "Staff"), team("staffMusic", parent = "staff", name = "Music"), team("youth", name = "Youth"), team("youthMusic", parent = "youth", name = "Music"), team("staff2", name = "staff"), team("staff2Music", parent = "staff2", name = "music"))
+        val a = task("a")
+        val b = task("b")
+        val c = task("c")
+        val context = TaskContext("me", today, listOf(a to "staffMusic", b to "youthMusic", c to "staff2Music").associate { (t, tm) -> t.id to detail(t, team = tm) }, two)
+        // The same team of another workspace counts; the one under Youth does not.
+        assertEquals(listOf("a", "c"), ids(TaskView(teams = setOf("staffMusic")).filter(listOf(a, b, c), context)))
+        assertEquals(listOf("b"), ids(TaskView(teams = setOf("youthMusic")).filter(listOf(a, b, c), context)))
+        assertEquals(listOf(listOf("a", "c"), listOf("b")), TaskView.grouped(listOf(a, b, c), TaskGrouping.Team, TaskSort.Due, context).map { ids(it.tasks) })
+    }
+
+    @Test
+    fun twoPeopleOfOneNameAreTwoGroups() {
+        val people = listOf(WorkspaceMember("s1", "Sam Lee", "s1@x", "#000", "member"), WorkspaceMember("s2", "Sam Lee", "s2@x", "#000", "member"), WorkspaceMember("b", "bo", "b@x", "#000", "member"))
+        val groups = TaskView.grouped(listOf(task("x", assignee = "s2"), task("y", assignee = "s1"), task("z", assignee = "b")), TaskGrouping.Assignee, TaskSort.Due, TaskContext("me", today, members = people))
+        assertEquals(listOf("bo", "Sam Lee", "Sam Lee"), groups.map { it.title })
+        assertEquals(listOf("b", "s1", "s2"), groups.map { it.assigneeId })
+    }
+
+    @Test
+    fun myTasksStartByWorkspaceAndPage() {
+        assertEquals(TaskGrouping.Place, TaskView.of(TaskList.My).group)
+        val context = TaskContext("me", today, tree = tree, workspaceNames = listOf("w" to "Work", "h" to "Home"))
+        val groups = TaskView.grouped(
+            listOf(task("home").copy(workspaceId = "h"), task("free"), task("unseen", page = "gone"), task("onPage", page = "p1")), TaskGrouping.Place, TaskSort.Due, context,
+        )
+        assertEquals(listOf("Work" to "Work › p1", "Work" to "Other pages", "Work" to "Standalone", "Home" to "Standalone"), groups.map { it.workspace to it.title })
     }
 
     @Test
