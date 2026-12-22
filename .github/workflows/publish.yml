@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - name: Short SHA
         id: sha
@@ -50,6 +51,13 @@ jobs:
             type=raw,value=sha-${{ steps.sha.outputs.short }},enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' }}
             type=raw,value=prod,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+
+      # Login and builder state in this job's own folder, never ~/.docker: runners share it, and the logout at the end of one
+      # publish would take away the login of another that is still pushing. Before buildx, which keeps its builder there.
+      - name: Docker config of this job only
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -81,10 +89,3 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      # Self-hosted Docker: drop old dangling layers (the buildx builder and the ghcr.io login are removed by the actions' post steps).
-      - name: Docker cleanup
-        if: always()
-        run: |
-          docker image prune -f --filter "until=24h" || true
-          docker builder prune -f --filter "until=168h" || true
