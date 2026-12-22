@@ -17,6 +17,7 @@ on:
     paths:
       - 'apps/android-native/**'
       - 'crates/**'
+      - 'tests/contracts/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'docs/rewrite/look/side-by-side.py'
