@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.tasks
 
+import com.notivelo.app.data.AppState
 import com.notivelo.core.Task
 import java.time.Instant
 import java.time.LocalDate
@@ -12,7 +13,10 @@ import java.time.ZoneId
  */
 data class Productivity(val doneToday: Int, val streak: Int, val week: List<Int>) {
     companion object {
-        /** [completedBy]: who ticked a task (the full record's `completedBy`; the list falls back to the assignee). */
+        /** The viewer's numbers, from the tasks and full records on this device. */
+        fun of(s: AppState, today: LocalDate, zone: ZoneId): Productivity = of(s.tasks, s.user?.id, today, zone) { s.details[it.id]?.completedBy }
+
+        /** [completedBy]: who ticked a task (the full record's `completedBy`); not known: counts for nobody, not for the assignee. */
         fun of(all: List<Task>, me: String?, today: LocalDate, zone: ZoneId, completedBy: (Task) -> String?): Productivity {
             val perDay = HashMap<LocalDate, Int>()
             for (t in all) {

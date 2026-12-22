@@ -1120,6 +1120,7 @@ class AppViewModel(
     override fun toggleTask(id: String) {
         val before = _state.value.tasks.firstOrNull { it.id == id } ?: return
         if (before.locked) return
+        val beforeDetail = _state.value.details[id]
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
         // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
@@ -1136,7 +1137,12 @@ class AppViewModel(
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
                 if (offerUndo) undoSteps = emptyList()
-                _state.update { it.copy(notice = "Could not update the task.", undoLabel = if (offerUndo) null else it.undoLabel) }
+                _state.update {
+                    it.copy(
+                        details = if (beforeDetail != null) it.details + (id to beforeDetail) else it.details,
+                        notice = "Could not update the task.", undoLabel = if (offerUndo) null else it.undoLabel,
+                    )
+                }
             }
         }
     }
@@ -1149,7 +1155,7 @@ class AppViewModel(
         val beforeDetail = s.details[id]
         val c = TaskEdit.complete(changes, before.dueDate, today()) { rule, from -> backend.firstOccurrence(rule, from) }
         setTasks { list -> list.map { if (it.id == id) it.with(c) else it } }
-        if (beforeDetail != null) _state.update { it.copy(details = it.details + (id to beforeDetail.with(c))) }
+        if (beforeDetail != null) _state.update { it.copy(details = it.details + (id to (it.details[id] ?: beforeDetail).with(c))) }
         viewModelScope.launch {
             try {
                 val saved = blocking { backend.updateTask(id, c) }
@@ -1365,7 +1371,7 @@ class AppViewModel(
     }
 
     private fun setTasks(f: (List<com.notivelo.core.Task>) -> List<com.notivelo.core.Task>) {
-        _state.update { val t = f(it.tasks); it.copy(tasks = t, taskCounts = openTaskCounts(t)) }
+        _state.update { val t = f(it.tasks); it.copy(tasks = t, taskCounts = openTaskCounts(t), details = it.details.ticked(it.tasks, t, it.user?.id)) }
     }
 
     // Members screen

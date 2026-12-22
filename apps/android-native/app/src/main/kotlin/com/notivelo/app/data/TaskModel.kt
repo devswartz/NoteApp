@@ -1,6 +1,7 @@
 package com.notivelo.app.data
 
 import com.notivelo.core.Task
+import com.notivelo.core.TaskDetail
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -161,3 +162,14 @@ class TaskBuckets(
 /** The task list as the user ticks one: the task with `done` flipped (the core sets `completedAt` on the server). */
 fun List<Task>.withDone(id: String, done: Boolean, completedAt: String?): List<Task> =
     map { if (it.id == id) it.copy(done = done, completedAt = if (done) completedAt else null) else it }
+
+/** The full records after the viewer's own change turned [before] into [after]: a task just ticked was finished by [me] (Done today counts it at once). */
+fun Map<String, TaskDetail>.ticked(before: List<Task>, after: List<Task>, me: String?): Map<String, TaskDetail> {
+    val was = before.associate { it.id to it.done }
+    val changed = after.mapNotNull { t ->
+        val d = this[t.id]
+        if (d == null || was[t.id] == null || was[t.id] == t.done) null
+        else t.id to d.copy(done = t.done, completedAt = t.completedAt, completedBy = if (t.done) me else null)
+    }
+    return if (changed.isEmpty()) this else this + changed
+}
