@@ -84,15 +84,17 @@ by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`
 waits for one; those run after the promote, in **Release results**.
 
 1. **plan**: reads the version from `package.json` at the commit, refuses if `vX.Y.Z` already exists on another commit
-   or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and decides the targets (above).
+   or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and decides the targets (above). Last, it creates the branch
+   `release-hold/vX.Y.Z` on the release commit, so that the tag can still be created later (below).
 2. **e2e** and **bdd** (the release gates, in parallel): the Playwright suite (`e2e.yml`, four shards) and the shared BDD
    scenarios on **web only** (`bdd.yml`, `platforms: web`), both on the release commit, in parallel with the wait below.
    Nothing after them runs unless both pass (`docs/ci/test-policy.md`).
 3. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
    copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt:
    prod runs exactly the image staging ran.
-4. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes:
-   a **draft** when Windows builds (it uploads into it), otherwise published at once, not marked Latest.
+4. **tag and release**: creates the annotated git tag (REST API) and the GitHub release with the CHANGELOG section as
+   notes: a **draft** when Windows builds (it uploads into it), otherwise published at once, not marked Latest. It keeps
+   the five newest `release-hold/*` branches and deletes older ones.
 5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
 6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan, so
    this run ends minutes after the promote and the next release isn't held up by native work.
@@ -121,12 +123,32 @@ duplicate app builds. Builds can be started later by hand on the tag:
 `native-*` tags (create one with `gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/native-apple-vX.Y.Z -f sha=<native sha>`
 if the next plan should compare against it).
 
-**Tag push rejected with "refusing to allow a GitHub App to create or update workflow ... without workflows permission"?**
-`GITHUB_TOKEN` can never hold the Workflows permission, and a `git push` from the shallow checkout re-sends the commit's tree,
-so it trips whenever a workflow file changed since the last release. That is why job *tag and release* creates the tag
-through the API (`git/tags` + `git/refs`), which needs no such permission. If a tag is ever rejected anyway, create it by hand
-(see "Fallback: tag by hand": a normal push from a full clone with your own login), then re-run the workflow: an existing tag
-is skipped. If a GitHub App or PAT is ever used for this push instead, it needs Workflows: Read & write.
+### The tag step failed with 403, or the push was refused
+
+`GITHUB_TOKEN` can never hold the Workflows permission, and GitHub limits what it may tag without it:
+
+- A `git push` from the shallow checkout re-sends the commit's tree and is refused ("refusing to allow a GitHub App to
+  create or update workflow ... without workflows permission"). That is why job *tag and release* uses the API.
+- **The API needs the permission too** (403 "Resource not accessible by integration", with `contents: write` granted) when
+  no branch head in the repository has the release commit's `.github/workflows`. This happens when a pull request that
+  changes a workflow is merged while the release runs (v1.5.118). Job *plan* prevents it with the branch
+  `release-hold/vX.Y.Z`, which keeps those files on a branch head.
+
+If job *tag and release* still fails this way (the branch could not be created because the commit's workflows had already
+left every branch head, or somebody deleted it), prod is already released and only the tag and GitHub release are missing.
+Create the branch with your own login, then re-run the failed jobs:
+
+```sh
+git fetch origin main
+git push origin <release sha>:refs/heads/release-hold/vX.Y.Z     # starts no release, build or deploy
+gh run rerun <Release run id> --failed                           # within 7 days (the release notes artifact)
+```
+
+**Do not just push the missing `vX.Y.Z` tag yourself**: a tag pushed with your own login starts the tag workflows (CI
+rebuilds and deploys `:prod`, `desktop.yml` builds and drafts a Microsoft Store submission).
+
+If a GitHub App or PAT is ever used to create the tag instead, it needs Workflows: Read & write, and its tags start those
+workflows too.
 
 ### Expected time per target
 
