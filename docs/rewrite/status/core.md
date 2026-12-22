@@ -482,6 +482,11 @@ target/windows/NotiveloCore/            (CI artifact `NotiveloCoreWindows`)
    makes the file, with its `-wal`/`-shm` files beside it); unpackaged, a folder under
    `Environment.SpecialFolder.LocalApplicationData` (create it first). One account per store;
    sign-out clears it.
+   A file the core can't use (from a newer app, busy, damaged) is **never deleted**: it stays (a damaged
+   one as `<name>.damaged-<ms>`) and the core works in another file beside it (`<stem>.v5.<ext>`); its
+   queued edits move over when the main file opens again. Sign-out clears the account from all of these
+   files (one that is busy then: when it next opens), except a newer app's. **A schema change needs a new file name**: the
+   rule is at `SCHEMA_VERSION` in `crates/nv-store/src/lib.rs` (all platforms).
 6. **TLS.** `rustls-platform-verifier` (nv-api's ureq and nv-sync's collab socket) uses the Windows
    certificate store and the OS's chain building and revocation, so a corporate or user-installed
    root works. **No init call on Windows** (the Android init is the only one): `with_platform_verifier()`

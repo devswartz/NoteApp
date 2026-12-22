@@ -269,14 +269,15 @@ pub(crate) fn tree(t: nv_api::Tree) -> Tree {
     }
 }
 
-/// Open the database at `path`, replacing it when it can't be used (it is only a cache). If even
-/// that fails, an in-memory store, so the app still works (just without an offline copy).
+/// Open the database at `path`. One that can't be used is never deleted (it may hold edits the
+/// server hasn't seen): `Store::open_safely` works in another file beside it. If even that fails,
+/// an in-memory store, so the app still works (just without an offline copy).
 fn open_store(path: &Path) -> Option<Arc<Store>> {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    Store::open_or_reset(path)
-        .or_else(|_| Store::open_in_memory())
+    Store::open_safely(path)
+        .or_else(|e| Store::open_in_memory_instead(&e))
         .ok()
         .map(Arc::new)
 }
@@ -579,8 +580,9 @@ impl Core {
     }
 
     /// A core talking to `server_url` that keeps an on-device copy of the account's data in the
-    /// SQLite database at `db_path` (created if missing, with its folder; replaced if it can't be
-    /// read). Use one file per app install, e.g. in Application Support, excluded from backups.
+    /// SQLite database at `db_path` (created if missing, with its folder). A file there that can't
+    /// be used (from a newer app, damaged, busy) is kept, another beside it is used, and
+    /// `store_error` says why. Use one file per app install, e.g. in Application Support, excluded from backups.
     #[uniffi::constructor]
     pub fn with_store(server_url: String, db_path: String) -> Arc<Core> {
         Arc::new(Core {
@@ -598,8 +600,8 @@ impl Core {
         self.store.is_some()
     }
 
-    /// The last store write that failed, if any (the store is a cache, so the calls that wrote
-    /// carried on), for diagnostics.
+    /// The last store write that failed, if any (the calls that wrote carried on), or why the
+    /// usual database file isn't the one in use, for diagnostics.
     pub fn store_error(&self) -> Option<String> {
         self.store.as_ref()?.last_error()
     }
@@ -681,7 +683,8 @@ impl Core {
 
     /// The workspace list as last stored on this device, or none (local, instant).
     pub fn cached_workspaces(&self) -> Option<Vec<Workspace>> {
-        let ws = self.store.as_ref()?.workspaces().ok()??;
+        let store = self.store.as_ref().filter(|s| !s.account_in_doubt())?;
+        let ws = store.workspaces().ok()??;
         Some(ws.into_iter().map(workspace).collect())
     }
 

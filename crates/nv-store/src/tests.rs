@@ -108,6 +108,12 @@ fn task(id: &str, locked: bool) -> Task {
     }
 }
 
+thread_local! {
+    /// How long this thread's stores wait for a lock.
+    pub(crate) static BUSY: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::from_millis(300)) };
+}
+
 #[test]
 fn empty_store_has_nothing() {
     let s = Store::open_in_memory().unwrap();
@@ -204,21 +210,426 @@ fn migrates_an_unversioned_database_and_refuses_a_newer_one() {
         SCHEMA_VERSION as usize,
         "one upgrade per version"
     );
+}
 
-    // The app's way in: a database it can't use is replaced by an empty one.
-    let s = Store::open_or_reset(&db.0).unwrap();
-    assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
-    assert_eq!(s.workspaces().unwrap(), None);
+/// A fresh folder for a store and the files beside it, removed when dropped.
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new(name: &str) -> TempDir {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("nv-store-{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+    fn db(&self) -> PathBuf {
+        self.0.join("notivelo-host.sqlite")
+    }
+    fn beside(&self) -> PathBuf {
+        self.0
+            .join(format!("notivelo-host.v{SCHEMA_VERSION}.sqlite"))
+    }
+    fn damaged(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.to_string_lossy().contains(".damaged-"))
+            .collect();
+        v.sort();
+        v
+    }
+}
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Sign `account` in and queue one of each kind of change.
+fn queue_changes(s: &Store, account: &str, edit: &[u8]) {
+    s.set_account(account).unwrap();
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    assert!(s.queue_updates("p1", &[edit.to_vec()]).unwrap().is_some());
+    s.write(|tx| {
+        tx.execute("INSERT INTO task_ops (workspace_id, task_id, op, queued_at) VALUES ('w1', 't1', '{\"op\":\"delete\"}', 1)", [])?;
+        tx.execute("INSERT INTO tree_ops (workspace_id, kind, node_id, op, queued_at) VALUES ('w1', 'page', 'p1', '{}', 1)", [])?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn edits(s: &Store) -> Vec<Vec<u8>> {
+    let q = s.queued_updates("p1").unwrap();
+    q.into_iter().map(|(_, u)| u).collect()
+}
+
+fn count(s: &Store, table: &str) -> i64 {
+    s.conn()
+        .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+fn set_version(path: &Path, version: u32) {
+    let c = Connection::open(path).unwrap();
+    c.execute(
+        "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+        [version.to_string()],
+    )
+    .unwrap();
+}
+
+/// The main database and its write-ahead log (looking may leave an empty one), with their bytes.
+fn main_files(dir: &TempDir) -> Vec<(PathBuf, Vec<u8>)> {
+    ["", "-wal"]
+        .iter()
+        .map(|ext| PathBuf::from(format!("{}{ext}", dir.db().display())))
+        .filter(|p| p.exists())
+        .map(|p| (p.clone(), std::fs::read(&p).unwrap()))
+        .filter(|(_, bytes)| !bytes.is_empty())
+        .collect()
 }
 
 #[test]
-fn a_damaged_file_is_replaced() {
-    let db = TempDb::new("damaged");
-    std::fs::write(&db.0, [0xAB; 4096]).unwrap();
-    assert!(Store::open(&db.0).is_err());
-    let s = Store::open_or_reset(&db.0).unwrap();
+fn a_newer_apps_database_and_its_unsent_edits_are_left_alone() {
+    let dir = TempDir::new("newer");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"newer app's edit");
+    set_version(&dir.db(), SCHEMA_VERSION + 1);
+    let before = main_files(&dir);
+
+    for _ in 0..2 {
+        let s = Store::open_safely(dir.db()).unwrap();
+        assert!(s.last_error().unwrap().contains("schema version"));
+        assert!(main_files(&dir) == before, "not a byte changed");
+        s.set_account("u1").unwrap();
+    }
+    // The older build still keeps its own offline edits, over a restart too.
+    queue_changes(
+        &Store::open_safely(dir.db()).unwrap(),
+        "u1",
+        b"older app's edit",
+    );
+    assert_eq!(
+        edits(&Store::open_safely(dir.db()).unwrap()),
+        [b"older app's edit"]
+    );
+    assert!(main_files(&dir) == before);
+    // Signing out of the older build doesn't reach the newer app's file either.
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.clear().unwrap();
+    assert!(main_files(&dir) == before);
+}
+
+#[test]
+fn edits_still_in_the_write_ahead_log_of_a_newer_database_are_left_alone() {
+    let dir = TempDir::new("newer-wal");
+    let live = Store::open(dir.db()).unwrap();
+    queue_changes(&live, "u1", b"in the log");
+    live.write(|tx| {
+        tx.execute(
+            "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+            [(SCHEMA_VERSION + 1).to_string()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    // As a crash leaves it: a copy of the database and its log, not checkpointed.
+    let crashed = TempDir::new("newer-wal-copy");
+    for (p, bytes) in main_files(&dir) {
+        std::fs::write(crashed.0.join(p.file_name().unwrap()), bytes).unwrap();
+    }
+    let before = main_files(&crashed);
+    assert_eq!(before.len(), 2);
+    drop(Store::open_safely(crashed.db()).unwrap());
+    assert!(main_files(&crashed) == before);
+}
+
+#[test]
+fn edits_made_beside_an_unusable_file_are_taken_over_once_when_it_opens_again() {
+    let dir = TempDir::new("adopt");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"first");
+    set_version(&dir.db(), SCHEMA_VERSION + 1);
+    queue_changes(&Store::open_safely(dir.db()).unwrap(), "u1", b"second");
+    assert!(dir.beside().exists());
+    let copy = std::fs::read(dir.beside()).unwrap();
+    set_version(&dir.db(), SCHEMA_VERSION); // a build that knows the main file's format
+
+    for _ in 0..2 {
+        let s = Store::open_safely(dir.db()).unwrap();
+        assert_eq!(s.last_error(), None);
+        assert_eq!(edits(&s), [b"first".to_vec(), b"second".to_vec()]);
+        assert_eq!((count(&s, "task_ops"), count(&s, "tree_ops")), (2, 2));
+        assert!(!dir.beside().exists());
+        drop(s);
+        // As if the app had been killed after taking them over, before the file was gone.
+        std::fs::write(dir.beside(), &copy).unwrap();
+    }
+}
+
+#[test]
+fn another_accounts_edits_beside_the_file_are_kept_for_it() {
+    let dir = TempDir::new("adopt-other");
+    Store::open(dir.db()).unwrap().set_account("u1").unwrap();
+    queue_changes(&Store::open(dir.beside()).unwrap(), "u2", b"theirs");
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), Vec::<Vec<u8>>::new());
+    assert!(dir.beside().exists());
+    s.set_account("u2").unwrap();
+    drop(s);
+    assert_eq!(edits(&Store::open_safely(dir.db()).unwrap()), [b"theirs"]);
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_now_is_kept() {
+    let dir = TempDir::new("busy");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"mine");
+    let lock = Connection::open(dir.db()).unwrap();
+    lock.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert!(s.last_error().is_some());
+    assert_eq!(edits(&s), Vec::<Vec<u8>>::new());
+    drop(s);
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    assert_eq!(edits(&Store::open_safely(dir.db()).unwrap()), [b"mine"]);
+}
+
+#[test]
+fn a_damaged_file_is_set_aside_with_its_log_until_sign_out() {
+    let dir = TempDir::new("damaged");
+    let wal = PathBuf::from(format!("{}-wal", dir.db().display()));
+    std::fs::write(dir.db(), [0xAB; 4096]).unwrap();
+    std::fs::write(&wal, b"the log").unwrap();
+    assert!(Store::open(dir.db()).is_err());
+    let s = Store::open_safely(dir.db()).unwrap();
     s.put_workspaces(&[workspace("w1")]).unwrap();
     assert_eq!(s.workspaces().unwrap().unwrap().len(), 1);
+    let kept = dir.damaged();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), [0xAB; 4096]);
+    assert_eq!(std::fs::read(&kept[1]).unwrap(), b"the log");
+    drop(s);
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(s.workspaces().unwrap().unwrap().len(), 1);
+    assert_eq!(dir.damaged().len(), 2);
+    s.clear().unwrap();
+    assert_eq!(dir.damaged().len(), 0);
+}
+
+/// Hold the main file so that `open_safely` can't use it, as another process would.
+fn lock_main(dir: &TempDir) -> Connection {
+    let lock = Connection::open(dir.db()).unwrap();
+    lock.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    lock
+}
+
+fn holds(path: &Path, text: &[u8]) -> bool {
+    ["", "-wal"].iter().any(|ext| {
+        std::fs::read(format!("{}{ext}", path.display()))
+            .is_ok_and(|b| b.windows(text.len()).any(|w| w == text))
+    })
+}
+
+#[test]
+fn signing_out_while_the_file_is_busy_clears_it_when_it_opens_again() {
+    let dir = TempDir::new("signout-busy");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"signed-out edit");
+    let lock = lock_main(&dir);
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    s.clear().unwrap();
+    drop(s);
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(s.account().unwrap(), None);
+    assert_eq!(s.workspaces().unwrap(), None);
+    assert_eq!(count(&s, "outbox"), 0);
+    assert!(!holds(&dir.db(), b"signed-out edit"));
+    // Only once: what is stored after a new sign-in stays.
+    queue_changes(&s, "u1", b"new");
+    drop(s);
+    assert_eq!(edits(&Store::open_safely(dir.db()).unwrap()), [b"new"]);
+}
+
+#[test]
+fn signing_out_beside_the_file_clears_the_file_too() {
+    let dir = TempDir::new("signout-beside");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"signed-out edit");
+    let lock = lock_main(&dir);
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    s.clear().unwrap();
+    assert!(!holds(&dir.db(), b"signed-out edit"));
+}
+
+#[test]
+fn signing_out_leaves_no_edits_or_damaged_copies_beside_the_file() {
+    let dir = TempDir::new("signout-files");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    // Queued by another process of the app that couldn't use the main file.
+    queue_changes(
+        &Store::open(dir.beside()).unwrap(),
+        "u1",
+        b"signed-out edit",
+    );
+    let copy = PathBuf::from(format!("{}.damaged-1", dir.beside().display()));
+    std::fs::write(copy, b"old").unwrap();
+    s.clear().unwrap();
+    assert!(!dir.beside().exists());
+    assert_eq!(dir.damaged(), Vec::<PathBuf>::new());
+    drop(s);
+    assert_eq!(count(&Store::open_safely(dir.db()).unwrap(), "outbox"), 0);
+}
+
+#[test]
+fn signing_out_keeps_another_accounts_edits_beside_the_file() {
+    let dir = TempDir::new("signout-other");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    queue_changes(&Store::open(dir.beside()).unwrap(), "u2", b"theirs");
+    s.clear().unwrap();
+    // Their own sign-in brings them back, without another start of the app.
+    s.set_account("u2").unwrap();
+    assert_eq!(edits(&s), [b"theirs"]);
+    assert!(!dir.beside().exists());
+}
+
+#[test]
+fn edits_left_by_a_signed_out_account_are_dropped_and_newer_ones_kept() {
+    let dir = TempDir::new("signout-side-busy");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    let beside = Store::open(dir.beside()).unwrap();
+    queue_changes(&beside, "u1", b"before");
+    drop(beside);
+    let lock = Connection::open(dir.beside()).unwrap();
+    lock.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    s.clear().unwrap();
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop((lock, s));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let beside = Store::open(dir.beside()).unwrap();
+    beside.queue_updates("p1", &[b"after".to_vec()]).unwrap();
+    drop(beside);
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"after"]);
+    assert_eq!(count(&s, "task_ops"), 0);
+    assert!(!dir.beside().exists());
+}
+
+/// Someone else signed in while the main file was busy: until the core knows who it is, the
+/// main file's data is not to be shown, on later starts too.
+#[test]
+fn a_newer_sign_in_beside_the_file_puts_its_account_in_doubt() {
+    let dir = TempDir::new("doubt");
+    Store::open(dir.db()).unwrap().set_account("u1").unwrap();
+    Store::open(dir.beside())
+        .unwrap()
+        .set_account("u2")
+        .unwrap();
+    for _ in 0..2 {
+        assert!(Store::open_safely(dir.db()).unwrap().account_in_doubt());
+        assert!(!dir.beside().exists());
+    }
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    assert!(!s.account_in_doubt());
+}
+
+/// A removed file another process still writes to would take that process's edits with it. (On
+/// Windows an open file can't be removed anyway.)
+#[test]
+fn a_file_another_process_still_uses_is_emptied_but_kept() {
+    let dir = TempDir::new("in-use");
+    Store::open(dir.db()).unwrap().set_account("u1").unwrap();
+    let other = Store::open(dir.beside()).unwrap();
+    queue_changes(&other, "u1", b"one");
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"one"]);
+    assert!(dir.beside().exists());
+    assert!(other
+        .queue_updates("p1", &[b"two".to_vec()])
+        .unwrap()
+        .is_some());
+    drop((s, other));
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"one".to_vec(), b"two".to_vec()]);
+    assert!(!dir.beside().exists());
+}
+
+#[test]
+fn a_damaged_file_beside_the_main_one_is_set_aside() {
+    let dir = TempDir::new("beside-damaged");
+    Store::open(dir.db()).unwrap();
+    std::fs::write(dir.beside(), [0xAB; 4096]).unwrap();
+    drop(Store::open_safely(dir.db()).unwrap());
+    assert!(!dir.beside().exists());
+    assert_eq!(
+        dir.damaged().len(),
+        1,
+        "kept, its edits may be saved by hand"
+    );
+    assert_eq!(Store::open_safely(dir.db()).unwrap().last_error(), None);
+}
+
+#[test]
+fn damaged_copies_do_not_pile_up() {
+    let dir = TempDir::new("pile");
+    for i in 0..12u8 {
+        std::fs::write(dir.db(), [0xA0 + i; 4096]).unwrap();
+        drop(Store::open_safely(dir.db()).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let kept = dir.damaged();
+    assert_eq!(kept.len(), files::MAX_SET_ASIDE);
+    // The first one (most likely to hold edits) and the newest.
+    assert_eq!(std::fs::read(&kept[0]).unwrap()[0], 0xA0);
+    assert_eq!(std::fs::read(kept.last().unwrap()).unwrap()[0], 0xA0 + 11);
+}
+
+#[test]
+fn two_processes_can_create_the_database_at_once() {
+    for _ in 0..10 {
+        let dir = TempDir::new("create");
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|t| {
+            for _ in 0..4 {
+                t.spawn(|| {
+                    // Four creations in a row can take longer than the short wait on a busy disk.
+                    BUSY.set(super::BUSY_TIMEOUT);
+                    start.wait();
+                    let s = Store::open_safely(dir.db()).unwrap();
+                    assert_eq!(s.last_error(), None);
+                });
+            }
+        });
+        assert!(!dir.beside().exists());
+    }
+}
+
+/// Apps already released delete a database newer than schema 5 under the name the apps pass in.
+/// If this fails you raised `SCHEMA_VERSION`: read the rule there, give the new format its own
+/// file name with the one-time move, and make this test check that instead.
+#[test]
+fn a_new_format_needs_a_new_file_name() {
+    assert_eq!(LAST_SHARED_FORMAT, 5, "fixed by the apps already released");
+    const { assert!(SCHEMA_VERSION <= LAST_SHARED_FORMAT) };
+    let path = files::format_path(Path::new("notivelo-host.sqlite"), 6);
+    assert_eq!(path, Path::new("notivelo-host.v6.sqlite"));
 }
 
 #[test]
