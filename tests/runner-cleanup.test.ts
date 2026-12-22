@@ -1,14 +1,15 @@
 // .github/actions/runner-cleanup: bounds disk use on a Docker daemon that several runners share, without breaking their jobs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { sweep, STALE_MS, KEEP_IMAGE } = require('../.github/actions/runner-cleanup/docker-sweep.cjs');
-const { evictOldest } = require('../.github/actions/runner-cleanup/host.cjs');
+const { evictOldest, hostDocker } = require('../.github/actions/runner-cleanup/host.cjs');
 
 const NOW = Date.parse('2026-12-22T12:00:00Z');
 const MIN = 60e3;
@@ -85,7 +86,7 @@ test('removes what killed jobs left, one by one and without forcing anything but
     `volume rm ${hex('a')}`,
     'volume rm buildx_buildkit_builder-1_state',
     'network rm n1',
-    'image rm sha256:1',
+    'image rm moby-dangling@sha256:1', // not by id: that would take a tag a job has just given it
     'image rm noteapp:ci-1-1',
     'image rm site-test:1-1',
   ]);
@@ -119,6 +120,23 @@ test('goes on when Docker refuses a removal or an object is gone meanwhile', () 
   assert.deepEqual(sweep({ docker: () => null, usedPct: () => 40, now: NOW }), {});
 });
 
+test('a hanging daemon gets no more calls once the time is used up', () => {
+  const said: string[] = [];
+  assert.equal(hostDocker((m: string) => said.push(m), 0)(['info']), null);
+  assert.deepEqual(said, []);
+});
+
+test('the post step never fails the job, whatever goes wrong', { skip: process.platform !== 'linux' }, () => {
+  const d = mkdtempSync(join(tmpdir(), 'cleanup-'));
+  try {
+    writeFileSync(join(d, 'file'), ''); // a workspace that is no directory makes readdir throw
+    const post = join(process.cwd(), '.github/actions/runner-cleanup/post.cjs');
+    const r = spawnSync(process.execPath, [post], { encoding: 'utf8', env: { PATH: '', HOME: d, RUNNER_ENVIRONMENT: 'self-hosted', GITHUB_WORKSPACE: join(d, 'file') } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /stopped: /);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
 test('the shared npm cache loses its oldest files only, down to the limit', () => {
   const d = mkdtempSync(join(tmpdir(), 'npmcache-'));
   try {
@@ -139,25 +157,50 @@ test('the shared npm cache loses its oldest files only, down to the limit', () =
 // --- rules for the workflows -------------------------------------------------------------------------------------------------
 
 const root = process.cwd();
-const ciFiles = ['.github', 'scripts'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' }).map((f) => join(dir, f)))
-  .filter((f) => /\.(ya?ml|[cm]?[jt]s|sh|ps1|py)$/.test(f));
-const read = (f: string) => readFileSync(join(root, f), 'utf8');
+const ciFiles = ['.github', 'scripts'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile() && /(^[^.]+|\.(ya?ml|[cm]?[jt]s|json|sh|bash|ps1|psm1|py))$/.test(e.name)).map((e) => relative(root, join(e.parentPath, e.name)).replaceAll('\\', '/')))
+  .concat('package.json');
+/** Without comment lines, and with continued shell lines joined. */
+const code = (text: string) => text.split(/\r?\n/).filter((l) => !/^\s*(#|\/\/|\*|\/\*)/.test(l)).join('\n').replace(/\\\n\s*/g, ' ');
+const read = (f: string) => code(readFileSync(join(root, f), 'utf8'));
 
-test('no workflow, action or script runs image, system, container, volume or network prune (docs/ci/runner-cleanup.md)', () => {
+/** Docker's prunes: CLI, argument lists, API paths; not `builder prune`. */
+const prunes = (text: string) => /\b(image|system|container|volume|network)s?[^\w\n]*\n?[^\w\n]*prune\b/.test(text);
+/** Lists the images, as `docker rmi $(docker images -q)` does: only the sweep may, which checks each one's age. */
+const lists = (text: string) => /\bdocker\W+(images\b|image\W+(ls|list)\b)/.test(text);
+
+test('the prune rule sees every way to write one', () => {
+  for (const bad of ['docker image prune -f --filter until=24h', '"docker" system  prune', 'docker image \\\n  prune -f', "run('docker', ['image', 'prune', '-f'])",
+    "docker([\n  'image',\n  'prune'])", 'docker --context x image prune', 'sudo $DOCKER volume prune', 'curl --unix-socket /s -X POST http://d/v1.44/images/prune',
+    'x || docker network prune # why', 'docker rmi $(docker images -q)', 'docker image ls -q | xargs docker image rm']) assert.ok(prunes(code(bad)) || lists(code(bad)), bad);
+  for (const good of ['docker builder prune -af', '# never docker image prune', '  // docker system prune', 'docker image rm "$IMG"', 'find . -name x -prune']) assert.ok(!prunes(code(good)) && !lists(code(good)), good);
+});
+
+test('no workflow, action or script prunes, or removes images from a listing (docs/ci/runner-cleanup.md)', () => {
   assert.ok(ciFiles.length > 30);
-  const prune = /docker\W+(image|system|container|volume|network)\W+prune/;
-  const bad = ciFiles.filter((f) => read(f).split('\n').some((l) => prune.test(l) && !/^\s*(#|\/\/)/.test(l)));
-  assert.deepEqual(bad, []);
+  assert.deepEqual(ciFiles.filter((f) => prunes(read(f))), []);
+  assert.deepEqual(ciFiles.filter((f) => lists(read(f))), ['.github/actions/runner-cleanup/docker-sweep.cjs']);
 });
 
 test('every image a job starts on the shared daemon survives a hard sweep', () => {
-  const started = ciFiles.filter((f) => f.startsWith('.github')).flatMap((f) => [...read(f).matchAll(/^[^#\n]*\bimage[:=]\s*['"]?([\w./-]+:[\w.-]+)/gm)].map((m) => m[1]));
+  const name = /^(?!\d+:\d)[a-z][\w./-]*:[\w.-]+$/;
+  const started = ciFiles.filter((f) => /\.(ya?ml|sh)$/.test(f)).flatMap((f) => [
+    ...[...read(f).matchAll(/\bimage[:=]\s*['"]?([\w./-]+:[\w.-]+)/g)].map((m) => m[1]),
+    ...[...read(f).matchAll(/\bdocker (?:run|create|pull) ([^\n|;&]*)/g)].flatMap((m) => m[1].split(/[\s'"]+/).filter((w) => name.test(w))),
+  ]);
   assert.ok(started.length >= 3, started.join());
   for (const i of started) assert.match(i, KEEP_IMAGE);
 });
 
-test('no job in a workflow that uses the cleanup may run as long as the age at which leftovers count as abandoned', () => {
-  const users = ciFiles.filter((f) => f.endsWith('.yml') && f.includes('workflows') && read(f).includes('./.github/actions/runner-cleanup'));
-  assert.ok(users.length >= 3);
-  for (const f of users) for (const m of read(f).matchAll(/timeout-minutes: (\d+)/g)) assert.ok(Number(m[1]) * MIN < STALE_MS, `${f}: ${m[0]}`);
+test('no job that uses Docker or the cleanup may run as long as the age at which leftovers count as abandoned', () => {
+  let seen = 0;
+  for (const f of ciFiles.filter((x) => x.startsWith('.github/workflows/'))) {
+    for (const job of read(f).split(/^jobs:\s*$/m)[1]?.split(/^(?=  [\w-]+:\s*$)/m) ?? []) {
+      if (!/\bdocker[ /]|^    (container|services):|actions\/runner-cleanup/m.test(job)) continue;
+      seen++;
+      const limit = job.match(/^    timeout-minutes: (\d+)/m); // none means GitHub's 6 hours
+      assert.ok(limit && Number(limit[1]) * MIN < STALE_MS, `${f}: ${job.split('\n')[0]} ${limit?.[0]}`);
+    }
+  }
+  assert.ok(seen >= 3);
 });

@@ -27,8 +27,10 @@ take the lock.
 ## What happens instead
 
 Jobs remove what they made by name (`ci.yml` its image, `site.yml` its container and the tags that run made). Then the post step of
-`.github/actions/runner-cleanup` calls `docker-sweep.cjs`, which removes objects **one by one, by id or name**. Only a killed job's running container is forced; otherwise Docker
-itself refuses whatever is in use. There is no lock to leave behind: a sweep that is killed is finished by the next job's.
+`.github/actions/runner-cleanup` calls `docker-sweep.cjs`, which removes objects **one by one, by id or name**. Only a killed job's
+running container is forced; otherwise Docker itself refuses whatever a container uses. Untagged images go by their
+`moby-dangling@<id>` name, so one that a job has just tagged stays. There is no lock to leave behind: a sweep that is killed is
+finished by the next job's.
 
 | What | Removed when |
 |---|---|
@@ -39,9 +41,16 @@ itself refuses whatever is in use. There is no lock to leave behind: a sweep tha
 | Images, disk ≥ 70 % | every unused one last tagged 3 h ago, except those jobs start (postgres, ubuntu, python, buildkit) |
 | Daemon build cache | `builder prune`: unused for 24 h and beyond 8 GB; disk ≥ 70 %: unused for 1 h and beyond 2 GB |
 
+Known remaining risk: removing an image at the very moment another job loads one with the same layers can leave the loaded image without
+them ("parent snapshot ... does not exist" when a container is created). Seen in 2 of 24 loads beside a non-stop load-and-remove loop on a
+slow disk, not in 312 loads on a fast one. It needs a hit within milliseconds, and the sweep removes images only hours after a killed job.
+
+The sweep stops after 5 minutes, so a hanging daemon does not use up the job's time.
+
 3 h is longer than any job that uses the cleanup may run. At 85 % after a sweep the job gets a warning annotation.
 
-The npm cache (`~/.npm`) is shared too: above 3 GB only content files older than 3 h go, oldest first. npm downloads a missing one again.
+The npm cache (`~/.npm`) is shared too: above 3 GB only content files older than 3 h go, oldest first, and
+unfinished downloads (`tmp`) that old. npm downloads a missing one again.
 
 `tests/runner-cleanup.test.ts` tests the rules and fails when a workflow or script brings a prune back, starts an image that a full disk
 would remove, or gets a timeout of 3 h or more.

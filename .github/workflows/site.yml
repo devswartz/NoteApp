@@ -18,7 +18,8 @@ permissions:
   packages: write
 
 concurrency:
-  group: site-${{ github.ref }}
+  # One group for all release tags: they all tag and push :prod, on one shared Docker host.
+  group: site-${{ startsWith(github.ref, 'refs/tags/') && 'release' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

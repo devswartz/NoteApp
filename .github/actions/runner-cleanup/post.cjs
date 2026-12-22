@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
+// Whatever goes wrong below, also while loading: the job's result stays.
+process.on('uncaughtException', (e) => { console.log(`[runner-cleanup] stopped: ${e.message}`); process.exit(0); });
 // Loaded now: step 1 below deletes the checkout, this action included.
 const { sweep } = require('./docker-sweep.cjs');
 const { usedPct, hostDocker, hostUsedPct, evictOldest } = require('./host.cjs');
@@ -43,6 +45,8 @@ if (tmp && fs.existsSync(tmp)) for (const e of fs.readdirSync(tmp)) if (!e.start
 // and cheap to refill, so wiped past a size cap.
 const npm = evictOldest(path.join(home, '.npm', '_cacache', 'content-v2'), 3 * GB, 3 * 3600e3);
 if (npm) log(`npm cache over 3 GB: freed ${Math.round(npm / 1048576)} MB`);
+// What killed installs left half-written (a running one's files are younger).
+evictOldest(path.join(home, '.npm', '_cacache', 'tmp'), 0, 3 * 3600e3);
 const caps = [
   [ws ? path.join(path.dirname(ws), '..', '_nv-rust', 'cargo', 'registry') : '', 4 * GB], // per-runner CARGO_HOME (scripts/ci/rust-home.sh)
   [ws ? path.join(path.dirname(ws), '..', '_nv-rust', 'cargo', 'git') : '', 2 * GB],
