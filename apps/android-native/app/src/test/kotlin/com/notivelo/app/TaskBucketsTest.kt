@@ -29,7 +29,7 @@ class TaskBucketsTest {
         updatedAt = "2026-11-20T00:00:00Z", locked = locked,
     )
 
-    private fun buckets(vararg tasks: Task) = TaskBuckets(tasks.toList(), "me", today, utc)
+    private fun buckets(vararg tasks: Task) = TaskBuckets(tasks.toList(), "me", today, utc) { if (it.id == "myOwn") "me" else "sam" }
 
     @Test
     fun todayHoldsMineDueTodayOrEarlier() {
@@ -49,8 +49,9 @@ class TaskBucketsTest {
 
     @Test
     fun myTasksAreAllMineOpen() {
-        val b = buckets(task("a", 5), task("b"), task("c", assignee = null), task("d", done = true))
-        assertEquals(listOf("a", "b"), b.list(TaskList.My).map { it.id })
+        val b = buckets(task("a", 5), task("b"), task("c", assignee = null), task("myOwn", assignee = null), task("d", done = true))
+        // An unassigned task is its maker's.
+        assertEquals(listOf("a", "b", "myOwn"), b.list(TaskList.My).map { it.id })
     }
 
     @Test

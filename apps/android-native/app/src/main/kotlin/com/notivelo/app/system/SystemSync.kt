@@ -16,6 +16,7 @@ import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.Phase
 import com.notivelo.app.data.SessionStore
 import com.notivelo.core.Task
+import com.notivelo.core.TaskDetail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -41,12 +42,14 @@ class SystemSync(
     /** The snapshot last handed to the widget (and the badge): only a change is published. */
     private var published: TodaySnapshot? = null
 
-    private data class Key(val phase: Phase, val userId: String?, val workspaceId: String?, val tasks: List<Task>)
+    private data class Key(val phase: Phase, val userId: String?, val workspaceId: String?, val tasks: List<Task>, val details: Map<String, TaskDetail>) {
+        fun createdBy(t: Task): String? = details[t.id]?.createdBy
+    }
 
     fun start() {
         Channels.ensure(context)
         activity.lifecycleScope.launch {
-            model.state.map { Key(it.phase, it.user?.id, it.workspaceId, it.tasks) }.distinctUntilChanged().collectLatest { onChange(it) }
+            model.state.map { Key(it.phase, it.user?.id, it.workspaceId, it.tasks, it.details) }.distinctUntilChanged().collectLatest { onChange(it) }
         }
     }
 
@@ -59,7 +62,7 @@ class SystemSync(
         val ws = k.workspaceId ?: return
         if (k.phase != Phase.SignedIn) return
         val appLock = try { com.notivelo.app.ui.palette.ShellPrefs(context).appLock } catch (e: Throwable) { false }
-        val snap = TodayFeed.build(k.tasks, me, ws, appLock, java.time.LocalDate.now())
+        val snap = TodayFeed.build(k.tasks, me, ws, appLock, java.time.LocalDate.now(), k::createdBy)
         publish(snap)
         if (snap.total > 0) askOnce()
         // A burst of changes (ticks, a sync, a workspace switch) plans once; a newer list cancels this one.
@@ -70,7 +73,7 @@ class SystemSync(
     private suspend fun planReminders(k: Key, me: String, ws: String) {
         // While a workspace is still loading (or nothing is stored offline) the list is empty: keep what is planned.
         if (k.tasks.isEmpty()) return
-        val read = ReminderPlan.tasksToRead(k.tasks, me)
+        val read = ReminderPlan.tasksToRead(k.tasks, me, createdBy = k::createdBy)
         val found = withContext(Dispatchers.IO) {
             val list = mutableListOf<PlannedReminder>()
             for (t in read) {
@@ -95,7 +98,7 @@ class SystemSync(
             ReminderAlarms.replace(context, ReminderPlan.keepOpen(ReminderAlarms.plan(context), k.tasks))
             return
         }
-        ReminderAlarms.replace(context, found)
+        ReminderAlarms.replace(context, found + ReminderPlan.keepUnsure(ReminderAlarms.plan(context), k.tasks) { it.id in k.details })
         if (found.isNotEmpty()) askOnce()
     }
 

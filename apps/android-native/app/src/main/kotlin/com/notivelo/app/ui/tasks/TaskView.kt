@@ -217,7 +217,7 @@ data class TaskView(
             if (query.isNotEmpty() && !t.title.lowercase().contains(query) && !t.description.lowercase().contains(query)) return@filter false
             val ok = hit(FilterKind.Assignee, assignee) { v ->
                 when (v) {
-                    "me" -> t.assigneeId != null && t.assigneeId == me
+                    "me" -> com.notivelo.app.data.CalendarGrid.isMine(t, me, ctx.details[t.id]?.createdBy)
                     "unassigned" -> t.assigneeId == null
                     "others" -> t.assigneeId != null && t.assigneeId != me
                     else -> t.assigneeId == v

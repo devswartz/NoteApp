@@ -32,7 +32,7 @@ object CalendarSet {
                 TaskStatusFilter.Any -> filtered
             }
             TaskList.Team -> filtered.filter { !it.done }
-            else -> TaskBuckets(filtered, ctx.me, today, zone).list(list, everyone)
+            else -> TaskBuckets(filtered, ctx.me, today, zone) { ctx.details[it.id]?.createdBy }.list(list, everyone)
         }
         return CalendarTasks(CalendarGrid.byDay(set), CalendarGrid.undated(set.filter { !it.done }))
     }

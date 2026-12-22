@@ -1,5 +1,6 @@
 package com.notivelo.app.system
 
+import com.notivelo.app.data.CalendarGrid
 import com.notivelo.app.data.Due
 import com.notivelo.core.Task
 import java.time.Instant
@@ -37,9 +38,9 @@ object ReminderPlan {
     /** The snooze choices of the notification (as the push reminders' `SnoozeReceiver`): label and option. */
     val snoozeOptions = listOf("10 min" to "10m", "1 hour" to "1h", "Tomorrow" to "tomorrow")
 
-    /** Tasks whose reminders to read: assigned to [meId], open, with a due date (a reminder without one never fires), soonest first. */
-    fun tasksToRead(tasks: List<Task>, meId: String?, max: Int = MAX_TASKS): List<Task> =
-        tasks.filter { !it.done && it.dueDate != null && meId != null && it.assigneeId == meId }
+    /** Tasks whose reminders to read: mine as the task lists have it (assigned to [meId], or unassigned and made by [meId]), open, with a due date (a reminder without one never fires), soonest first. */
+    fun tasksToRead(tasks: List<Task>, meId: String?, max: Int = MAX_TASKS, createdBy: (Task) -> String?): List<Task> =
+        tasks.filter { !it.done && it.dueDate != null && CalendarGrid.isMine(it, meId, createdBy(it)) }
             .sortedWith(compareBy({ it.dueDate }, { it.dueTime ?: "99" }))
             .take(max)
 
@@ -51,6 +52,12 @@ object ReminderPlan {
     fun keepOpen(plan: List<PlannedReminder>, tasks: List<Task>): List<PlannedReminder> {
         val open = tasks.filter { !it.done }.map { it.id }.toSet()
         return plan.filter { it.taskId in open }
+    }
+
+    /** What stays planned for open unassigned tasks whose maker isn't known yet (the list came from the offline store, without details). */
+    fun keepUnsure(plan: List<PlannedReminder>, tasks: List<Task>, known: (Task) -> Boolean): List<PlannedReminder> {
+        val unsure = tasks.filter { !it.done && it.assigneeId == null && !known(it) }.map { it.id }.toSet()
+        return plan.filter { it.taskId in unsure }
     }
 
     fun parseInstant(s: String?): Long? = if (s.isNullOrEmpty()) null else try { Instant.parse(s).toEpochMilli() } catch (e: Exception) { null }

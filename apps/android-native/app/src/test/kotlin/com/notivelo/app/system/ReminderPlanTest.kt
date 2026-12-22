@@ -23,9 +23,18 @@ class ReminderPlanTest {
             task("late", "2026-12-05"), task("soon", "2026-12-01", "09:00"), task("allDay", "2026-12-01"),
             task("done", "2026-12-01", done = true), task("noDate", null), task("theirs", "2026-12-01", assignee = "x"),
         )
-        assertEquals(listOf("soon", "allDay", "late"), ReminderPlan.tasksToRead(tasks, "me").map { it.id })
-        assertEquals(emptyList<String>(), ReminderPlan.tasksToRead(tasks, null).map { it.id })
-        assertEquals(1, ReminderPlan.tasksToRead(tasks, "me", max = 1).size)
+        assertEquals(listOf("soon", "allDay", "late"), ReminderPlan.tasksToRead(tasks, "me") { null }.map { it.id })
+        assertEquals(emptyList<String>(), ReminderPlan.tasksToRead(tasks, null) { null }.map { it.id })
+        assertEquals(1, ReminderPlan.tasksToRead(tasks, "me", max = 1) { null }.size)
+    }
+
+    @Test fun `an unassigned task's reminders are its maker's`() {
+        val tasks = listOf(task("mine", "2026-12-01", assignee = null), task("theirs", "2026-12-01", assignee = null), task("unknown", "2026-12-01", assignee = null), task("given", "2026-12-02"))
+        val makers = mapOf("mine" to "me", "theirs" to "sam", "given" to "sam")
+        assertEquals(listOf("mine", "given"), ReminderPlan.tasksToRead(tasks, "me") { makers[it.id] }.map { it.id })
+        // While the maker isn't known, what was planned stays.
+        val plan = listOf(planned("r1", 100, task = "unknown"), planned("r2", 100, task = "theirs"))
+        assertEquals(listOf("r1"), ReminderPlan.keepUnsure(plan, tasks) { it.id in makers }.map { it.id })
     }
 
     @Test fun `hands over future reminders, soonest first, capped`() {

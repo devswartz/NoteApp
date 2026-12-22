@@ -28,7 +28,7 @@ class TeamStatsTest {
 
     @Test
     fun teamListsEveryOpenTaskWithoutACount() {
-        val b = TaskBuckets(listOf(task("a", assignee = "sam"), task("b"), task("c", done = true)), "me", today, ZoneId.of("UTC"))
+        val b = TaskBuckets(listOf(task("a", assignee = "sam"), task("b"), task("c", done = true)), "me", today, ZoneId.of("UTC")) { null }
         assertEquals(listOf("a", "b"), b.list(TaskList.Team).map { it.id })
         assertEquals(0, b.count(TaskList.Team))
     }
