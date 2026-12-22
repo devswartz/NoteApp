@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - name: Build the pages
         run: python3 site/src/build.py
@@ -83,5 +84,11 @@ jobs:
         run: |
           docker logout ghcr.io >/dev/null 2>&1 || true
           docker rm -f "$SMOKE" >/dev/null 2>&1 || true
-          for img in $(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E "^($TEST_IMAGE|$IMAGE):" || true); do docker rmi -f "$img" >/dev/null 2>&1 || true; done
-          docker image prune -f --filter "until=24h" >/dev/null || true
+          docker image rm -f "$TEST_IMAGE" >/dev/null 2>&1 || true
+          # Only the tags this run made in "Publish": another ref's run may be pushing the others from the same Docker host.
+          case "$GITHUB_EVENT_NAME/$GITHUB_REF_TYPE" in
+            push/tag) tags="$GITHUB_REF_NAME prod" ;;
+            push/*) tags="staging sha-${GITHUB_SHA::7}" ;;
+            *) tags="" ;;
+          esac
+          for t in $tags; do docker image rm "$IMAGE:$t" >/dev/null 2>&1 || true; done

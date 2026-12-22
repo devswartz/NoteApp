@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/runner-cleanup
 
       - name: Short SHA
         id: sha
@@ -81,10 +82,3 @@ jobs:
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      # Self-hosted Docker: drop old dangling layers (the buildx builder and the ghcr.io login are removed by the actions' post steps).
-      - name: Docker cleanup
-        if: always()
-        run: |
-          docker image prune -f --filter "until=24h" || true
-          docker builder prune -f --filter "until=168h" || true
