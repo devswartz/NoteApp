@@ -52,6 +52,13 @@ jobs:
             type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' }}
             type=raw,value=prod,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
 
+      # Login and builder state in this job's own folder, never ~/.docker: runners share it, and the logout at the end of one
+      # publish would take away the login of another that is still pushing. Before buildx, which keeps its builder there.
+      - name: Docker config of this job only
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
