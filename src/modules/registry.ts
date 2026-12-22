@@ -86,8 +86,13 @@ export function moduleOfPath(pathname: string, ids: readonly string[] = KNOWN_MO
   return id && ids.includes(id) ? id : null;
 }
 
-/** Whether `pathname` is an open Doc (/w/:wsId/docs/doc/<id>, the path `@suite-app/docs-web`'s docIdOf reads). */
-export const isOpenDoc = (pathname: string) => /^\/w\/[^/]+\/docs\/doc\/[\w-]+\/?$/.test(pathname);
+/**
+ * Whether a module shows one open item: a Doc (/w/:wsId/docs/doc/<id>) or workbook (/w/:wsId/sheets/doc/<id>), by the
+ * path their packages' docIdOf reads, or a deck (/w/:wsId/slides#/doc/<id>), which `@suite-app/slides-web` keeps in the
+ * hash. Not Files: its preview is a full-screen viewer over the whole app.
+ */
+export const isOpenItem = (pathname: string, hash: string) =>
+  /^\/w\/[^/]+\/(docs|sheets)\/doc\/[\w-]+\/?$/.test(pathname) || (/^\/w\/[^/]+\/slides\/?$/.test(pathname) && /^#\/doc\/[\w-]+$/.test(hash));
 
 /** The path below `basePath` ('/', '/doc/1'), as ModuleProps.path wants it. */
 export function modulePath(pathname: string, basePath: string): string {

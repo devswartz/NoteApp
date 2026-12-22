@@ -13,7 +13,7 @@ import { useOpenedView } from '../../pages/tasks/savedViews.ts';
 import { TasksTopBar } from '../../pages/tasks/TasksTopBar.tsx';
 import { useUnified } from '../../store/unified.ts';
 import { useModuleLinks } from '../../modules/ModuleNav.tsx';
-import { isOpenDoc } from '../../modules/registry.ts';
+import { isOpenItem } from '../../modules/registry.ts';
 
 const VIEW_TITLES: Record<string, string> = {
   today: 'Today',
@@ -162,13 +162,29 @@ function GeneralTopBar() {
   );
 }
 
+/**
+ * The address's hash as a module that routes by it sees it: read again on `hashchange` and when the path changes, not
+ * when the router only drops the hash (Slides' own tab tapped with a deck open: the deck stays on screen).
+ */
+function useModuleHash(pathname: string) {
+  const [seen, setSeen] = useState(() => ({ pathname, hash: window.location.hash }));
+  if (seen.pathname !== pathname) setSeen({ pathname, hash: window.location.hash });
+  useEffect(() => {
+    const read = () => setSeen((s) => ({ ...s, hash: window.location.hash }));
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  return seen.hash;
+}
+
 export function MobileTabBar({ wsId }: { wsId: string }) {
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const paletteOpen = useStore((s) => s.paletteOpen);
   const { pathname } = useLocation();
+  const hash = useModuleHash(pathname);
   // Not on Settings, and not on a page: there the task sheet and inline tasks sit where the button would. Not on an
-  // open Doc either: it would cover the document.
-  const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname) && !isOpenDoc(pathname);
+  // open Doc, workbook or deck either: it would cover it.
+  const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname) && !isOpenItem(pathname, hash);
   // The same views as the desktop rail (Notes · Tasks · the suite modules the server has · Search; Calendar is inside
   // Tasks); each view reopens where you last were in it.
   const current = viewOf(pathname);
