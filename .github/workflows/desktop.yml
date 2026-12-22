@@ -103,7 +103,7 @@ jobs:
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin
           - name: Windows (x64)
-            runner: [self-hosted, Windows, X64, notivelo-win]
+            runner: [self-hosted, Windows, X64, notivelo-win-release]
             rust_targets: ''
             args: ''
     runs-on: ${{ matrix.runner }}
@@ -290,7 +290,7 @@ jobs:
   # Until that merge the tag does not pin the native source: it is rewrite/native's head when the job runs.
   windows-native:
     name: Windows native installer (x64 + arm64)
-    runs-on: [self-hosted, Windows, X64, notivelo-win]
+    runs-on: [self-hosted, Windows, X64, notivelo-win-release]
     timeout-minutes: 60
     defaults:
       run:
@@ -398,7 +398,7 @@ jobs:
       - name: Find Inno Setup
         shell: pwsh
         run: |
-          # Self-hosted notivelo-win: Inno Setup 6 is installed once on the host (machine-wide or per user, as on homepc); the
+          # Self-hosted notivelo-win-release: Inno Setup 6 is installed once on the host (machine-wide or per user, as on homepc); the
           # job installs nothing (the runner check above lists it when missing). Same lookup as windows.yml.
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
@@ -527,7 +527,7 @@ jobs:
     name: Windows Store package (x64 + arm64)
     # Store releases (release.yml: store=true), manual runs with store=true, and hand-pushed release tags (draft only).
     if: ${{ inputs.store || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
-    runs-on: [self-hosted, Windows, X64, notivelo-win]
+    runs-on: [self-hosted, Windows, X64, notivelo-win-release]
     timeout-minutes: 60
     defaults:
       run:

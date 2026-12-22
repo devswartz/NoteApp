@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  First step of every Windows job on the self-hosted runner (Devon's Home PC, labels notivelo-win / notivelo-win-ui):
+  First step of every Windows job on the self-hosted runner (Devon's Home PC, labels notivelo-win-release for the desktop.yml builds, notivelo-win-ui for UI jobs):
   checks that the machine has what the job needs, prints EVERYTHING that is missing, and fails.
 
 .DESCRIPTION

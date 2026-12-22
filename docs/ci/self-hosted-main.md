@@ -13,7 +13,8 @@ windows and android-native, are not covered here.)
 | `[self-hosted, Linux, X64, notivelo-linux, kvm]` | a notivelo-linux runner with `/dev/kvm` | Android emulator (BDD android) |
 | `[self-hosted, macOS, notivelo-mac, xcode-26]` | `buildmac2014-ui` (Intel, macOS 15, Xcode 26.3, GUI user `devonswartzentruber`) | Apple archive/sign/upload, XCUITest/BDD, Mac builds |
 | `[self-hosted, macOS, notivelo-mac-build]` | Mac build runner | Rust core prebuild only (no job on main uses it today) |
-| `[self-hosted, Windows, X64, notivelo-win]` | Windows host (probably the Home PC, which sleeps) | Windows builds and installers |
+| `[self-hosted, Windows, X64, notivelo-win-release]` | the Home PC only (a fixed label; the PC sleeps) | Windows release builds: installers and the Store package (desktop.yml) |
+| `[self-hosted, Windows, X64, notivelo-win]` | whichever Windows PC is not in use (the Homelab project moves the label) | other Windows jobs; none on `main` today |
 | `[self-hosted, Windows, X64, notivelo-win-ui]` | Windows host with an interactive, unlocked desktop | FlaUI UI tests and screenshots |
 
 **One label for the non-emulator Linux jobs: repository variable `NV_LINUX_LABEL`.** Every Linux job except the emulator
@@ -66,8 +67,8 @@ builds nothing): `gh workflow run release.yml -f dry_run=true`.
 | bdd.yml | apple | xcode-27 (hosted) | notivelo-mac, xcode-26 | none |
 | bdd.yml | windows | windows-latest | notivelo-win-ui | none; **manual BDD dispatch only** (guard `github.workflow == 'BDD'`), no notivelo-win-ui runner yet, so releases skip it |
 | desktop.yml | build: macOS (universal) | macos-15 | notivelo-mac, xcode-26 | none: tags v*.*.* and dispatch only (it never ran on push to main) |
-| desktop.yml | build: Windows (x64) | windows-latest | notivelo-win | as above |
-| desktop.yml | windows-native, windows-store | windows-latest | notivelo-win | as above |
+| desktop.yml | build: Windows (x64) | windows-latest | notivelo-win-release | as above |
+| desktop.yml | windows-native, windows-store | windows-latest | notivelo-win-release | as above |
 | desktop.yml | release | ubuntu-latest | notivelo-linux | as above |
 | mac-app-store.yml | mas | macos-15 | notivelo-mac, xcode-26 | none (dispatch, retired, never uploads) |
 | mobile.yml | android | ubuntu-latest | notivelo-linux | fork pull requests skipped |
@@ -175,7 +176,7 @@ the Windows host is awake.
   - Turn off screen lock and sleep.
 - No signing identities need to be in the login keychain: every signing job imports its own.
 
-**notivelo-win / notivelo-win-ui (Windows 11 x64)**
+**notivelo-win-release / notivelo-win-ui (Windows 11 x64)**
 - Git for Windows (Git Bash as `bash`), PowerShell 7 (`pwsh`).
 - Visual Studio 2022 Build Tools with the C++ workload and Windows 11 SDK (signtool, MSVC for Rust). WinAppSDK
   builds also need the Windows App SDK workload.
@@ -217,7 +218,9 @@ Private-repo artifact storage on GitHub Free is **500 MB**, so every `actions/up
 
 ## Windows = the Home PC
 
-The Windows runner is Devon's Home PC (runner `homepc`, label `notivelo-win`; it sleeps). Therefore **every Windows job runs
+The release builds run on Devon's Home PC (label `notivelo-win-release`; it sleeps). The label is fixed to that PC because
+it has the tools these builds need (PowerShell 7, the MSVC ARM64 tools); `notivelo-win` moves between PCs, so no
+release job may ask for it. Therefore **every Windows job runs
 only on a tag, a release, `workflow_dispatch` or `workflow_call`, never on push or pull request**:
 
 - desktop.yml (`build` Windows leg, `windows-native`, `windows-store`): triggers are `v*.*.*` tags and `workflow_dispatch`
