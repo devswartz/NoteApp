@@ -79,8 +79,9 @@ v1.5.88 (the Latest release on 2026-12-15) was copied this way, so the host alre
 | Website download page (`site/`) | `downloads.notiveloapp.com/latest/…`, `version.json` | yes |
 | Capacitor Android APK | no updater | n/a (no APK has been published) |
 
-Both the Tauri app and the native Windows app check **once per launch** (Tauri also on *Check for Updates…*) and ask before
-installing. An installed copy only reaches the new host if someone opens it, and accepts the update, during the bridge window.
+The Tauri app checks **once per launch** (also on *Check for Updates…*). The native Windows app checks shortly after launch, every
+4 hours while it runs and after the PC wakes up (older versions: once per launch); it asks once per version and day
+(`Data/UpdateSchedule.cs`). Both ask before installing. An installed copy only reaches the new host if someone opens it, and accepts the update, during the bridge window.
 
 ## The bridge release and going private
 

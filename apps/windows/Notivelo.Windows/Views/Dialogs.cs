@@ -79,7 +79,8 @@ internal static class Dialogs
         input.Loaded += (_, _) => { input.Focus(FocusState.Programmatic); input.SelectAll(); };
     }
 
-    public static void Confirm(OverlayHost host, string title, string body, string okText, bool danger, Func<Task<string?>> run)
+    /// <summary>A question with Cancel and one action. <paramref name="focusCancel"/>: for a question the user didn't ask for, so an Enter or Space meant for something else can't confirm it.</summary>
+    public static OverlayHost.Layer Confirm(OverlayHost host, string title, string body, string okText, bool danger, Func<Task<string?>> run, bool focusCancel = false)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var panel = new StackPanel { Spacing = 8 };
@@ -103,7 +104,9 @@ internal static class Dialogs
         };
         cancel.Click += (_, _) => layer.Close();
         // the confirm button has the focus (the web's autoFocus): Enter confirms, Esc cancels (the overlay closes the card)
-        ok.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);
+        var first = focusCancel ? cancel : ok;
+        first.Loaded += (_, _) => first.Focus(FocusState.Programmatic);
+        return layer;
     }
 
     /// <summary>A question with two answers (the web's chooseDialog): <paramref name="pick"/> gets true for the confirm button and false for the other; Escape answers neither.</summary>

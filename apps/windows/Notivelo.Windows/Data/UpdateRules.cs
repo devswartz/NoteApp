@@ -65,6 +65,10 @@ internal static class UpdateRules
         return (n[0] == 0 && n[1] == 0) || (n[0] == 1 && n[1] == 0 && n[2] == 0);
     }
 
+    /// <summary>Whether this copy may look for updates and install them: never the Microsoft Store's package (the Store updates it), a development version, or a test or screenshot mode.</summary>
+    public static bool MayUpdate(bool storePackage, string? sourceMode, string? noUpdate, string version) =>
+        !storePackage && string.IsNullOrEmpty(sourceMode) && string.IsNullOrEmpty(noUpdate) && !IsDevVersion(version);
+
     // ---- the feed ----
 
     /// <summary>The offer for this machine, or null: the feed is unreadable, has no installer for this architecture, the installer is not https or an unknown kind, or it is not newer than <paramref name="current"/>.
