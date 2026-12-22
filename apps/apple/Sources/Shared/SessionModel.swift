@@ -77,7 +77,8 @@ final class SessionModel {
     private(set) var membersBy: [String: [WorkspaceMember]] = [:]
     private(set) var tagsBy: [String: [TaskTag]] = [:]
     private(set) var teamsBy: [String: [TaskTeam]] = [:]
-    /// Tasks with every field, once a task sheet has asked for them (task id → task).
+    /// Tasks with every field (task id → task): they come with every task list. Who made or finished a task and its team are
+    /// only here, and "mine" and "done today" need them.
     private(set) var details: [String: TaskDetail] = [:]
     /// Your reminders on the tasks whose sheet was opened (task id → list).
     private(set) var reminders: [String: [TaskReminder]] = [:]
@@ -739,7 +740,7 @@ final class SessionModel {
             let trees = core.uwCachedTrees(workspaces)
             if !trees.isEmpty { setTrees(trees) }
         }
-        if let list = core.uwCachedAccountTasks(workspaces.map(\.id)) { tasks = list }
+        if let list = core.uwCachedAccountTasks(workspaces.map(\.id)) { showTasks(list) }
     }
 
     /// The combined tree (stored or synced): its workspace list, default workspace and trees.
@@ -1077,8 +1078,8 @@ final class SessionModel {
     func showSynced(_ r: UWSyncResult) {
         if let list = r.workspaces, !list.isEmpty { setWorkspaces(list, defaultId: r.defaultWorkspaceId) }
         if !r.trees.isEmpty || workspaces.isEmpty { setTrees(r.trees) }
+        keepDetails(r.details)
         tasks = r.tasks
-        for d in r.details { details[d.id] = d }
         loadError = nil
         pendingCount = Int(r.pending.total)
         let noticed = announceRemovedWorkspaces()
@@ -1101,7 +1102,16 @@ final class SessionModel {
         }
     }
 
-    fileprivate func setTasksFromStore(_ list: [CoreTask]) { tasks = list }
+    /// A list of every workspace's tasks, as the core gives it: the rows, and each task's other fields.
+    fileprivate func showTasks(_ list: [TaskDetail]) {
+        keepDetails(list)
+        tasks = list.map(UnifiedAPI.listTask)
+    }
+
+    /// In one go, so the views read them once.
+    private func keepDetails(_ list: [TaskDetail]) {
+        details.merge(list.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+    }
 
     /// A sync changed one workspace's stored lists: show them.
     func showStored(tree: Tree?, tasks list: [CoreTask]?, workspace ws: String) {
@@ -1148,8 +1158,8 @@ final class SessionModel {
         guard !preview, !workspaces.isEmpty else { return }
         let ids = workspaces.map(\.id)
         call({ $0.uwAccountTasks(ids) }) { result in
-            guard case let .success(tasks) = result, ids == self.workspaces.map(\.id) else { return }
-            self.tasks = tasks
+            guard case let .success(list) = result, ids == self.workspaces.map(\.id) else { return }
+            self.showTasks(list)
         }
     }
 
@@ -1165,6 +1175,13 @@ final class SessionModel {
             switch result {
             case let .success(updated):
                 if let i = self.tasks.firstIndex(where: { $0.id == id }) { self.tasks[i] = updated }
+                // Today's "done today" counts who finished it, before the list is read again.
+                if var d = self.details[id] {
+                    d.done = updated.done
+                    d.completedAt = updated.completedAt
+                    d.completedBy = updated.done ? self.user?.id : nil
+                    self.details[id] = d
+                }
                 self.pendingDone[id] = nil
                 self.refreshTasks()
                 self.refreshPending()
@@ -1232,7 +1249,7 @@ extension SessionModel {
                 let cached = core.uwCachedAccountTasks(ids)
                 DispatchQueue.main.async {
                     guard let self, ids == self.workspaces.map(\.id), core === self.core else { return }
-                    if let cached { self.setTasksFromStore(cached) }
+                    if let cached { self.showTasks(cached) }
                     self.refreshTasks()
                     self.refreshPending()
                 }
