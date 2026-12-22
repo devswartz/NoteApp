@@ -4,7 +4,8 @@
 #   1. its BDD scenarios (bdd.yml, platform alone, against the plan's native commit). They REPORT, they don't gate
 #      (Devon, 2026-12-17: Apple, Windows and Android tests never block a release): a failed BDD, or one that never got a
 #      runner, makes its bdd job red and adds a warning, nothing more. One exception: a Microsoft Store submission is only
-#      made when the Windows BDD passed (the installers are still built without it).
+#      made when the Windows BDD passed (the installers are still built without it). The Windows BDD job itself runs only
+#      on a manual BDD run (bdd.yml), so here it is skipped and reported as such, and no Store submission is made.
 #   2. its build on the tag: desktop.yml (native Windows installer, + Microsoft Store on a store release),
 #      apple-release.yml (TestFlight, + App Store on a store release; on a store release apple-release.yml runs and gates
 #      on its own Apple BDD). (Android: the Capacitor wrapper, mobile.yml, is retired and never started;
@@ -164,10 +165,15 @@ jobs:
         id: bdd
         env:
           RESULT: ${{ needs.bdd-windows.result }}
+          JOB_RESULT: ${{ needs.bdd-windows.outputs.windows_result }}
           STORE_WINDOWS: ${{ needs.state.outputs.store_windows }}
         run: |
           store=$STORE_WINDOWS
-          if [ "$RESULT" != success ]; then
+          # bdd.yml succeeds when its Windows job is skipped: only a Windows job that ran and passed counts as passed.
+          if [ "$RESULT" = success ] && [ "$JOB_RESULT" != success ]; then RESULT=${JOB_RESULT:-unknown}; fi
+          if [ "$RESULT" = skipped ] && [ "$STORE_WINDOWS" != true ]; then
+            echo "::notice::Windows BDD not run (manual BDD runs only): the Windows installers of $TAG are built without it"
+          elif [ "$RESULT" != success ]; then
             msg="Windows BDD $RESULT (see the bdd windows jobs): the Windows installers of $TAG are built anyway"
             if [ "$STORE_WINDOWS" = true ]; then msg="$msg, but NOT submitted to the Microsoft Store"; store=false; fi
             echo "::warning::$msg"
