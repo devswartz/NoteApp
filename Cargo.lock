@@ -754,6 +754,7 @@ dependencies = [
  "nv-store",
  "nv-sync",
  "regex",
+ "rusqlite",
  "rustls-platform-verifier",
  "serde",
  "serde_json",

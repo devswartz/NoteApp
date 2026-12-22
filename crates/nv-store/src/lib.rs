@@ -32,14 +32,16 @@
 //!
 //! Records are JSON columns (the `nv-api` types) keyed by id and workspace. The schema has a
 //! version (`SCHEMA_VERSION`) and explicit upgrade steps (`UPGRADES`): a database from an older
-//! app is upgraded in place on open; one from a newer app is refused (`StoreError::TooNew`), and
-//! since the store is only a cache the caller can delete the file and start again.
+//! app is upgraded in place on open; one from a newer app is refused (`StoreError::TooNew`) and
+//! never written to. The store is *not* only a cache: `outbox`, `task_ops` and `tree_ops` hold
+//! the only copy of changes the server has not seen. So a file that can't be used is never
+//! deleted (`open_safely`, `files.rs`; read the rule at `SCHEMA_VERSION` before changing it).
 //!
 //! Every write is one transaction. Deleted rows are overwritten on disk (`secure_delete`). The
 //! last write that failed is kept (`last_error`) and printed to stderr, for diagnostics: callers
 //! treat the store as a cache and carry on.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -51,7 +53,33 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The schema version this build writes. Add an upgrade step to `UPGRADES` with every bump.
+///
+/// # Rule: a new format gets a new file name
+///
+/// Every app released with schema 5 or lower and without `open_safely` **deletes** a database
+/// whose version it doesn't know, with the edits waiting in it. Those apps can't be changed, and
+/// an older one can meet a newer one's file: the Microsoft Store and direct-download Windows apps
+/// can share a data folder, and any app can be downgraded. So no version above
+/// `LAST_SHARED_FORMAT` may ever be written to the file name the apps pass in
+/// (`notivelo-<host>.sqlite`, `notivelo.db`). To make schema N (6 or higher):
+///
+/// 1. Open `files::format_path(path, N)` (`notivelo-<host>.vN.sqlite`) as the main file, never
+///    `path` itself. Older apps don't look for that name.
+/// 2. When it doesn't exist yet, move once: copy the newest older file with SQLite (`VACUUM INTO`
+///    a temporary name in the same folder; a plain file copy misses the write-ahead log), upgrade
+///    the copy, then rename it to the vN name. A crash before the rename just starts over. The
+///    copy has the queued changes, so record them as taken over (step 3's marker) in the copy
+///    before the rename.
+/// 3. Leave the old file in its own format: never upgrade it in place. An older app may still use
+///    it, and queue new changes in it, so take those over at every open
+///    (`Store::adopt_queued`: each change exactly once), but don't delete that file while an app
+///    that uses it may be installed.
+///
+/// `a_new_format_needs_a_new_file_name` fails when the version is raised without this.
 pub const SCHEMA_VERSION: u32 = 5;
+
+/// The last format kept under the file name the apps pass in (see `SCHEMA_VERSION`). Never raise it.
+pub const LAST_SHARED_FORMAT: u32 = 5;
 
 /// One step per version: `UPGRADES[n]` takes a database from version `n` to `n + 1`.
 const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] = &[
@@ -302,7 +330,13 @@ pub struct PageDoc {
 pub struct Store {
     conn: Mutex<Connection>,
     last_error: Mutex<Option<String>>,
+    /// The database file; None in memory.
+    path: Option<PathBuf>,
 }
+
+/// How long to wait for another process that has the file locked (short in this crate's tests).
+const BUSY_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -596,29 +630,26 @@ fn migrate(conn: &mut Connection) -> Result<()> {
 }
 
 impl Store {
-    /// Open (or create) the database at `path` and upgrade it to this build's schema.
+    /// Open (or create) the database at `path` and upgrade it to this build's schema. A database
+    /// from a newer app is refused without writing to it. The apps open with `open_safely`.
     pub fn open(path: impl AsRef<Path>) -> Result<Store> {
+        let path = path.as_ref();
+        // Read-only first: closing a writable connection would already fold the newer app's
+        // write-ahead log into its file.
+        if let Some(found) = files::peek_version(path)?.filter(|v| *v > SCHEMA_VERSION) {
+            return Err(StoreError::TooNew {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
         let conn = Connection::open(path)?;
+        // Before the first statement: another process may be using the file.
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         // WAL: readers don't wait for a writer. Returns the new mode as a row.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        Store::setup(conn)
-    }
-
-    /// Open the database at `path`; if it can't be used (written by a newer app, or damaged),
-    /// delete it and start an empty one. Everything in it is a copy of the server's, so nothing is lost.
-    pub fn open_or_reset(path: impl AsRef<Path>) -> Result<Store> {
-        let path = path.as_ref();
-        match Store::open(path) {
-            Ok(s) => Ok(s),
-            Err(_) => {
-                for ext in ["", "-wal", "-shm"] {
-                    let mut p = path.as_os_str().to_owned();
-                    p.push(ext);
-                    let _ = std::fs::remove_file(p);
-                }
-                Store::open(path)
-            }
-        }
+        let mut store = Store::setup(conn)?;
+        store.path = Some(path.to_path_buf());
+        Ok(store)
     }
 
     /// A store that lives only as long as this value (tests, or no database path).
@@ -628,11 +659,12 @@ impl Store {
 
     fn setup(mut conn: Connection) -> Result<Store> {
         conn.pragma_update(None, "secure_delete", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         migrate(&mut conn)?;
         Ok(Store {
             conn: Mutex::new(conn),
             last_error: Mutex::new(None),
+            path: None,
         })
     }
 
@@ -1150,7 +1182,8 @@ impl Store {
         })
     }
 
-    /// Delete everything (sign-out). The schema stays; so does nothing else.
+    /// Delete everything (sign-out), damaged files set aside earlier included: they hold the
+    /// account's text too. The schema stays; so does nothing else.
     pub fn clear(&self) -> Result<()> {
         self.write(|tx| {
             tx.execute_batch(
@@ -1172,6 +1205,9 @@ impl Store {
         let _ = self
             .conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        if let Some(path) = &self.path {
+            files::remove_set_aside(path);
+        }
         Ok(())
     }
 }
@@ -1273,6 +1309,7 @@ impl Store {
 }
 
 mod feed;
+mod files;
 pub use feed::{
     AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
     FeedPage, NodeKind, QueuedTreeOp, TreeOp,
