@@ -185,7 +185,7 @@ public static class SavedViewRules
         var plain = ToQueryJson(new TaskViewState { Group = TaskGrouping.None });
         var now = ToQueryJson(state);
         if (now == plain) return null;
-        return views.FirstOrDefault(v => ToQueryJson(FromQueryJson(v.QueryJson)) == now);
+        return views.FirstOrDefault(v => BaseOf(v.QueryJson) == TaskViewKind.All && ToQueryJson(FromQueryJson(v.QueryJson)) == now);   // the others open on their own view
     }
 
     /// <summary>The saved view the list shows once its sort was switched to Manual on a view the person may not change (its order is then kept on this device):
@@ -196,7 +196,7 @@ public static class SavedViewRules
         string Unsorted(TaskViewState s) { var was = s.Sort; s.Sort = TaskSort.Due; var j = ToQueryJson(s); s.Sort = was; return j; }
         var now = Unsorted(state);
         if (now == plain) return null;
-        return views.FirstOrDefault(v => Unsorted(FromQueryJson(v.QueryJson)) == now);
+        return views.FirstOrDefault(v => BaseOf(v.QueryJson) == TaskViewKind.All && Unsorted(FromQueryJson(v.QueryJson)) == now);
     }
 
     /// <summary>Most task ids a view's manual order holds (the server's limit).</summary>

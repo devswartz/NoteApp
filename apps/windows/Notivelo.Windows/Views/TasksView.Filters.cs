@@ -120,7 +120,7 @@ internal sealed partial class TasksView
 
     // ---- how the view opens, Reset, the open saved view ----
 
-    /// <summary>The saved view open on All tasks, kept per account on this device (AppSettings.LastSavedView) so it reopens after a restart, not only while the app runs.</summary>
+    /// <summary>The saved view that is open, kept per account on this device (AppSettings.LastSavedView) so it reopens after a restart, not only while the app runs.</summary>
     private string? _openedViewId
     {
         get { if (!_openedViewRead) { _openedViewRead = true; _openedViewIdValue = AppSettings.LastSavedView; } return _openedViewIdValue; }
@@ -129,9 +129,18 @@ internal sealed partial class TasksView
     private string? _openedViewIdValue;
     private bool _openedViewRead;
 
-    /// <summary>The saved view open on All tasks: the one opened (or saved) last, or one whose conditions are exactly these; null on the built-in views.</summary>
-    public SavedView? OpenView => View != TaskViewKind.All ? null
-        : (_openedViewId is { } id ? _source.SavedViews.FirstOrDefault(v => v.Id == id) : null) ?? SavedViewRules.Matching(_source.SavedViews, State);
+    /// <summary>The view the open saved view was put on (this run; null: read from the saved view).</summary>
+    private TaskViewKind? _openedOn;
+
+    private TaskViewKind OpenedKind => _openedOn
+        ?? (_openedViewId is { } id && _source.SavedViews.FirstOrDefault(v => v.Id == id) is { } v ? SavedViewRules.BaseOf(v.QueryJson) : TaskViewKind.All);
+
+    /// <summary>The saved view opened (or saved) last, when it belongs on <paramref name="kind"/>.</summary>
+    private SavedView? OpenedOn(TaskViewKind kind) =>
+        _openedViewId is { } id && _source.SavedViews.FirstOrDefault(v => v.Id == id) is { } v && SavedViewRules.BaseOf(v.QueryJson) == kind ? v : null;
+
+    /// <summary>The saved view open on this view: the one opened (or saved) last, or on All tasks one whose conditions are exactly these; null when none.</summary>
+    public SavedView? OpenView => OpenedOn(View) ?? (View == TaskViewKind.All ? SavedViewRules.Matching(_source.SavedViews, State) : null);
 
     /// <summary>How the view opens: a saved view as stored, a built-in view clean (<see cref="TaskViewState.Defaults"/>).</summary>
     public TaskViewState Opened => OpenView is { } v ? SavedViewRules.FromQueryJson(v.QueryJson) : TaskViewState.Defaults(View);
@@ -155,15 +164,16 @@ internal sealed partial class TasksView
         Apply();
     }
 
-    /// <summary>Leaving a saved view for a built-in one: All tasks opens clean again (the web drops what wasn't saved).</summary>
+    /// <summary>Leaving a saved view for a built-in one: the view it was open on is clean again (the web drops what wasn't saved).</summary>
     public void LeaveSavedView()
     {
         if (_openedViewId is null) return;
-        _openedViewId = null;
-        var all = StateOf(TaskViewKind.All);
-        all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
-        all.Calendar = false; all.CalendarWeek = false;
-        AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
+        var kind = OpenedKind;
+        _openedViewId = null; _openedOn = null;
+        var s = StateOf(kind);
+        s.ResetTo(TaskViewState.Defaults(kind));
+        s.Calendar = false; s.CalendarWeek = false;
+        AppSettings.SetTaskView(kind.ToString(), s.ToJson());
     }
 
     /// <summary>May the signed-in user save over this view? Their own; a shared one only as owner or admin (the web's useCanSaveOver).</summary>
@@ -173,11 +183,11 @@ internal sealed partial class TasksView
     private async void SaveOpenView(SavedView v)
     {
         // the query with its base and manual order, the workspaces on screen (a personal view's; a shared one stays in its workspace), list | calendar
-        var json = SavedViewRules.ToSaveJson(State, State.Sort == TaskSort.Manual ? CurrentOrder() : null);
+        var json = SavedViewRules.ToSaveJson(State, State.Sort == TaskSort.Manual ? CurrentOrder() : null, SavedViewRules.BaseKeyOf(v.QueryJson));
         var scope = v.SharedWorkspaceId is null ? TasksAcrossRules.ScopeOf(_source.TaskWorkspaceFilter, _source.Workspaces) : null;
         var err = await _source.ChangeSavedView(v.Id, new SavedViewChange(QueryJson: json, WorkspaceIds: scope, Calendar: State.Calendar, CalendarMode: State.CalendarWeek ? "week" : "month"));
         if (err is not null) { Host?.Toast(err, true); return; }
-        _openedViewId = v.Id;
+        _openedViewId = v.Id; _openedOn = SavedViewRules.BaseOf(v.QueryJson);
         Host?.Toast(L10n.TasksViewSaved);
         Rebuild(); StateChanged?.Invoke();
     }

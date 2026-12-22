@@ -90,11 +90,12 @@ public sealed partial class ShellView : UserControl
             OpenSettingsAt = section => { _overlay.CloseAll(); _settings.Show(section); GoTo(AppRoute.Settings); },
             OpenShortcuts = () => ShortcutSheet.Show(_host!),
             OpenFeedback = () => FeedbackDialog.Show(_host!, FeedbackPagePath),
-            OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
+            OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = SavedViewRules.BaseOf(v.QueryJson); _route = AppRoute.Tasks; Refresh(); },
             NewTasksView = () => { _overlay.CloseAll(); _tasks.NewView(); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             SaveTasksView = () => _tasks.SaveView(),
             OpenTasksForPage = id => { _overlay.CloseAll(); _tasks.ShowPage(id); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
-            TasksState = () => _tasks.StateOf(TaskViewKind.All),
+            TasksState = () => _tasks.StateOf(_taskView),
+            TasksShownView = () => _tasks.ShownOn(_taskView),
         };
         WireLeft9();
         _rail.Host = _host; _sidebar.Host = _host; _pagesPanel.Host = _host; _tasks.Host = _host; _page.Host = _host; _settings.Host = _host;
@@ -585,6 +586,7 @@ public sealed partial class ShellView : UserControl
                 break;
             case ShellKey.Notes: GoTo(AppRoute.Notes); break;
             default:
+                _tasks.LeaveSavedView();   // as a click on the view's name
                 _taskView = k switch { ShellKey.Today => TaskViewKind.Today, ShellKey.Upcoming => TaskViewKind.Upcoming, ShellKey.MyTasks => TaskViewKind.MyTasks, ShellKey.Team => TaskViewKind.Team, _ => TaskViewKind.All };
                 GoTo(AppRoute.Tasks);
                 break;
