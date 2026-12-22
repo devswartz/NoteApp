@@ -77,9 +77,9 @@ import java.time.ZoneId
 @Composable
 fun rememberBuckets(state: AppState): TaskBuckets {
     val today = LocalToday.current
-    return remember(state.tasks, state.user, today, state.taskWorkspaces) {
+    return remember(state.tasks, state.details, state.user, today, state.taskWorkspaces) {
         val chips = state.taskWorkspaces
-        TaskBuckets(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
+        TaskBuckets(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault()) { state.details[it.id]?.createdBy }
     }
 }
 
@@ -104,7 +104,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     // Manual order (ManualOrder.kt): Today, Upcoming and My Tasks keep their groups; within each the rows follow the order.
     val order = rememberTaskOrder(state, actions)
     val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone, order.on, order.order) {
-        val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
+        val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault()) { ctx.details[it.id]?.createdBy }
         val blocks = when {
             list == TaskList.All || list == TaskList.Team -> emptyList()
             list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)

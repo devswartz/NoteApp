@@ -76,8 +76,10 @@ internal sealed class ShellHost
     public Action NewTasksView { get; set; } = () => { };
     /// <summary>"Save view": name the filters of All tasks as a view.</summary>
     public Action SaveTasksView { get; set; } = () => { };
-    /// <summary>The conditions of All tasks (what a saved view stores, what the sidebar compares with).</summary>
+    /// <summary>The conditions of the Tasks view on screen (what a saved view stores, what the sidebar compares with).</summary>
     public Func<TaskViewState?> TasksState { get; set; } = () => null;
+    /// <summary>The saved view the Tasks list is showing (null: none).</summary>
+    public Func<SavedView?> TasksShownView { get; set; } = () => null;
     /// <summary>The outline of the page on screen (its headings in reading order), for the ribbon, the right-edge bars and the tests.</summary>
     public Func<IReadOnlyList<Notivelo.Windows.Text.OutlineEntry>> PageOutline { get; set; } = () => Array.Empty<Notivelo.Windows.Text.OutlineEntry>();
 }

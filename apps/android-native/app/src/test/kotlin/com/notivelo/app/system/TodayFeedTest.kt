@@ -22,8 +22,14 @@ class TodayFeedTest {
         task("theirs", "2026-12-01", assignee = "x"), task("noDate", null), task("locked", "2026-12-01", locked = true),
     )
 
+    @Test fun `an unassigned task is on its maker's widget and badge`() {
+        val s = TodayFeed.build(listOf(task("mine", "2026-12-01", assignee = null), task("theirs", "2026-12-01", assignee = null)), "me", "w1", false, today) { if (it.id == "mine") "me" else "sam" }
+        assertEquals(1, s.total)
+        assertEquals(listOf("mine"), s.items.map { it.id })
+    }
+
     @Test fun `lists my open tasks due today or overdue, by date then time`() {
-        val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today)
+        val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today) { null }
         assertTrue(s.signedIn)
         assertEquals(4, s.total)
         assertEquals(listOf("overdue", "early", "later", "allDay"), s.items.map { it.id })
@@ -34,31 +40,31 @@ class TodayFeedTest {
 
     @Test fun `at most five rows, the total counts all`() {
         val many = (1..8).map { task("t$it", "2026-12-01") }
-        val s = TodayFeed.build(many, "me", "w1", appLock = false, today = today)
+        val s = TodayFeed.build(many, "me", "w1", appLock = false, today = today) { null }
         assertEquals(8, s.total)
         assertEquals(TodayFeed.ROWS, s.items.size)
     }
 
     @Test fun `the app lock shows a count only`() {
-        val s = TodayFeed.build(tasks, "me", "w1", appLock = true, today = today)
+        val s = TodayFeed.build(tasks, "me", "w1", appLock = true, today = today) { null }
         assertEquals(4, s.total)
         assertTrue(s.items.isEmpty())
         assertEquals("🔒 Locked", TodayFeed.emptyText(s))
     }
 
     @Test fun `row text and empty lines`() {
-        val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today)
+        val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today) { null }
         assertEquals("○  T overdue  · Overdue", TodayFeed.rowText(s.items[0], s, today))
         assertEquals("○  T early  · 09:00", TodayFeed.rowText(s.items[1], s, today, java.util.Locale.UK))
         assertEquals("○  T allDay", TodayFeed.rowText(s.items[3], s, today))
         // A snapshot from yesterday: everything on it is overdue now.
         assertEquals("○  T allDay  · Overdue", TodayFeed.rowText(s.items[3], s, today.plusDays(1)))
         assertEquals("Open the app to sign in", TodayFeed.emptyText(TodayFeed.signedOut(today)))
-        assertEquals("All clear", TodayFeed.emptyText(TodayFeed.build(emptyList(), "me", "w1", false, today)))
+        assertEquals("All clear", TodayFeed.emptyText(TodayFeed.build(emptyList(), "me", "w1", false, today) { null }))
     }
 
     @Test fun `the snapshot survives being stored`() {
-        val s = TodayFeed.build(tasks, "me", "w 1", appLock = false, today = today)
+        val s = TodayFeed.build(tasks, "me", "w 1", appLock = false, today = today) { null }
         assertEquals(s, TodayFeed.decode(TodayFeed.encode(s)))
         val out = TodayFeed.signedOut(today)
         assertEquals(out, TodayFeed.decode(TodayFeed.encode(out)))

@@ -14,15 +14,15 @@ internal static class SavedViewsUi
     private static string? Me(ShellHost h) => h.Source.UserId;
 
     /// <summary>"Save view…": a name form (<paramref name="initial"/>, else a free "My view"); the view is made with the conditions of <paramref name="state"/> (and its
-    /// list | calendar) over the workspaces on screen, and <paramref name="saved"/> gets its id (the view is then the one open).</summary>
-    public static void Save(ShellHost h, TaskViewState state, string? initial = null, Action<string>? saved = null, IReadOnlyList<string>? order = null)
+    /// list | calendar), opening on <paramref name="baseKey"/>, over the workspaces on screen, and <paramref name="saved"/> gets its id (the view is then the one open).</summary>
+    public static void Save(ShellHost h, TaskViewState state, string baseKey, string? initial = null, Action<string>? saved = null, IReadOnlyList<string>? order = null)
     {
         if (!h.Source.CanSaveViews) { h.Toast("Saved views aren't available here.", true); return; }
         var first = initial ?? SavedViewRules.FreeName(h.Source.SavedViews, "My view");
         Dialogs.Prompt(h.Overlay, "Save view", "Name", first, "Save", async name =>
         {
             var scope = TasksAcrossRules.ScopeOf(h.Source.TaskWorkspaceFilter, h.Source.Workspaces);
-            var r = await h.Source.CreateSavedViewIn(name, SavedViewRules.ToSaveJson(state, order), scope, state.Calendar, state.CalendarWeek ? "week" : "month");
+            var r = await h.Source.CreateSavedViewIn(name, SavedViewRules.ToSaveJson(state, order, baseKey), scope, state.Calendar, state.CalendarWeek ? "week" : "month");
             if (!r.Ok) return r.Error;
             h.Toast("View saved");
             if (r.Value is { } made) saved?.Invoke(made.Id);
@@ -73,9 +73,9 @@ internal static class SavedViewsUi
         });
     }
 
-    /// <summary>The row menu of a saved view: open, rename, update to what is on screen, share in a workspace (or make it yours only), delete. <paramref name="current"/> is All
-    /// tasks' conditions (null: not on All tasks).</summary>
-    public static void RowMenu(ShellHost h, FrameworkElement anchor, SavedView v, TaskViewState? current)
+    /// <summary>The row menu of a saved view: open, rename, update to what is on screen, share in a workspace (or make it yours only), delete. <paramref name="current"/> is the
+    /// conditions on screen, for All tasks and for the view this one opens on (null: another view), <paramref name="on"/>.</summary>
+    public static void RowMenu(ShellHost h, FrameworkElement anchor, SavedView v, TaskViewState? current, TaskViewKind on)
     {
         var src = h.Source;
         var canChange = TasksAcrossRules.CanChange(v, src.UserId, src.RoleIn);
@@ -87,7 +87,7 @@ internal static class SavedViewsUi
             var differs = !SavedViewRules.Same(current, v.QueryJson) || TasksAcrossRules.PresentationDiffers(v, current.Calendar, current.CalendarWeek)
                 || TasksAcrossRules.ScopeDiffers(v, src.TaskWorkspaceFilter, src.Workspaces);
             if (differs)
-                items.Add(new("Update to the filters on screen", "rotate-cw", () => Change(h, v, new SavedViewChange(QueryJson: SavedViewRules.ToSaveJson(current), WorkspaceIds: scope,
+                items.Add(new("Update to the filters on screen", "rotate-cw", () => Change(h, v, new SavedViewChange(QueryJson: SavedViewRules.ToSaveJson(current, null, SavedViewRules.BaseOf(v.QueryJson) == on ? SavedViewRules.BaseKeyOf(v.QueryJson) : SavedViewRules.BaseKey(on)), WorkspaceIds: scope,
                     Calendar: current.Calendar, CalendarMode: current.CalendarWeek ? "week" : "month"), "View updated"), Id: "menu-view-update"));
         }
         if (v.Shared)
@@ -120,7 +120,7 @@ internal static class SavedViewsUi
         var src = h.Source;
         var sections = TasksAcrossRules.Sections(src.SavedViews, src.TaskWorkspaceFilter, src.Workspaces, Me(h));
         var all = sections.SelectMany(x => x.Views).ToList();
-        var now = current is null || !onAll ? null : open ?? SavedViewRules.Matching(all, current);
+        var now = open ?? (current is null || !onAll ? null : SavedViewRules.Matching(all, current));
         if (all.Count == 0) items.Add(new("No saved views yet", Id: "menu-views-none"));
         foreach (var sec in sections)
         {
@@ -131,7 +131,7 @@ internal static class SavedViewsUi
         }
         items.Add(MenuEntry.Sep());
         items.Add(new("New view", "plus", () => h.NewTasksView(), Id: "menu-views-new"));
-        if (onAll && current is not null && !current.IsDefaultFor(TaskViewKind.All)) items.Add(new("Save the filters as a view…", "bookmark-plus", () => { if (saveAs is not null) saveAs(); else Save(h, current); }, Id: "menu-views-save"));
+        if (onAll && current is not null && !current.IsDefaultFor(TaskViewKind.All)) items.Add(new("Save the filters as a view…", "bookmark-plus", () => { if (saveAs is not null) saveAs(); else Save(h, current, "all"); }, Id: "menu-views-save"));
         PopupMenu.Show(h.Overlay, items, anchor, id: "menu-saved-views", width: 260);
     }
 }

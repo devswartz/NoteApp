@@ -77,7 +77,24 @@ internal sealed partial class CoreNotesSource
     }
 
     /// <summary>Replace one workspace's share of the task list.</summary>
-    private void SetWorkspaceTasks(string ws, N.Task[] fresh) => _tasks = _tasks.Where(t => t.WorkspaceId != ws).Concat(fresh).ToArray();
+    private void SetWorkspaceTasks(string ws, N.Task[] fresh, N.TaskDetail[]? details)
+    {
+        _tasks = _tasks.Where(t => t.WorkspaceId != ws).Concat(fresh).ToArray();
+        KeepDetails(details);
+    }
+
+    /// <summary>The list rows don't say who created a task, and that decides whether an unassigned one is mine: every list comes with its details, from the store.</summary>
+    private void KeepDetails(IEnumerable<N.TaskDetail>? details)
+    {
+        if (details is not null) foreach (var d in details) _details[d.Id] = d;
+    }
+
+    /// <summary>A workspace's tasks from the server, with the details the core stored with them. Runs on the core's call queue.</summary>
+    private static (N.Task[] Tasks, N.TaskDetail[]? Details) TasksWithDetails(N.Core c, string ws)
+    {
+        var tasks = c.Tasks(ws);
+        return (tasks, Try(() => c.CachedTaskDetails(ws)));
+    }
 
     /// <summary>Every workspace's tree (and tasks) as the store has them, plus the account extras (roles, default workspace, admins' other notebooks).</summary>
     private async Task LoadAllStored(bool tasks)
@@ -87,7 +104,8 @@ internal sealed partial class CoreNotesSource
         var core = _session.Core;
         var r = await Task.Run(() =>
         {
-            var per = ids.Select(id => (Id: id, Tree: Try(() => core.CachedTree(id)), Tasks: tasks ? Try(() => core.CachedTasks(id)) : null)).ToList();
+            var per = ids.Select(id => (Id: id, Tree: Try(() => core.CachedTree(id)), Tasks: tasks ? Try(() => core.CachedTasks(id)) : null,
+                Details: tasks ? Try(() => core.CachedTaskDetails(id)) : null)).ToList();
 #if NV_UNIFIED
             var acct = Try(() => core.CachedAccountTree());
 #else
@@ -100,7 +118,7 @@ internal sealed partial class CoreNotesSource
         if (tasks)
         {
             var merged = new List<N.Task>();
-            foreach (var p in r.per) merged.AddRange(p.Tasks ?? _tasks.Where(t => t.WorkspaceId == p.Id));
+            foreach (var p in r.per) { merged.AddRange(p.Tasks ?? _tasks.Where(t => t.WorkspaceId == p.Id)); KeepDetails(p.Details); }
             _tasks = merged.ToArray(); _tasksVersion++;
         }
 #if NV_UNIFIED

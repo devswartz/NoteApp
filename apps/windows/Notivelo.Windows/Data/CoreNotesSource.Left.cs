@@ -193,7 +193,10 @@ internal sealed partial class CoreNotesSource
     {
         var ws = _wsId;
         if (ws is null) return Array.Empty<ReminderEntry>();
-        var mine = Mine().Where(t => !t.Done).Take(80).ToList();
+        // assigned to me first, undated subtasks last: they don't push the others out of the 80
+        // with a push channel the server's toast comes for an unassigned task of mine: a local one too would show it twice
+        var pushed = PushRegistration.Uri is not null;
+        var mine = Mine().Where(t => !t.Done && !(pushed && t.AssigneeId is null)).OrderBy(t => t.AssigneeId is null).ThenBy(t => t.ParentId is not null && t.DueDate is null).Take(80).ToList();
         try
         {
             var found = await _session.CallAsync(c =>

@@ -87,9 +87,11 @@ class TaskBuckets(
     private val meId: String?,
     private val today: LocalDate,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** Who made a task (its details): an unassigned task is its maker's. No default, so that no caller forgets it. */
+    private val createdBy: (Task) -> String?,
 ) {
     private val open = tasks.filter { !it.done && !it.locked }
-    private val mine = open.filter { it.assigneeId != null && it.assigneeId == meId }
+    private val mine = open.filter { CalendarGrid.isMine(it, meId, createdBy(it)) }
 
     val overdue: Int get() = mine.count { (Due.days(it.dueDate, today) ?: 0) < 0 && it.dueDate != null }
 

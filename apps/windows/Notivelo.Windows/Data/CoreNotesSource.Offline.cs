@@ -122,10 +122,10 @@ internal sealed partial class CoreNotesSource
     /// <summary>The tree (and tasks) of the workspace in hand as the store has them now.</summary>
     private async Task ReloadStored(string ws, bool tasks)
     {
-        var (t, ts) = await Task.Run(() => (_session.Core.CachedTree(ws), tasks ? _session.Core.CachedTasks(ws) : null));
+        var (t, ts, ds) = await Task.Run(() => (_session.Core.CachedTree(ws), tasks ? _session.Core.CachedTasks(ws) : null, tasks ? _session.Core.CachedTaskDetails(ws) : null));
         if (_disposed) return;
         if (t is not null) { _trees[ws] = t; if (ws == _wsId) { LoadError = null; Loading = false; } }
-        if (ts is not null) { SetWorkspaceTasks(ws, ts); _tasksVersion++; }
+        if (ts is not null) { SetWorkspaceTasks(ws, ts, ds); _tasksVersion++; }
         Rebuild();
     }
 

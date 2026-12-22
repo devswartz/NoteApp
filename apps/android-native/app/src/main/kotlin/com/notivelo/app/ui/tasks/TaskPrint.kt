@@ -19,7 +19,7 @@ import java.time.ZoneId
 /** The groups the task view on screen shows (Today, Upcoming, My Tasks, All tasks with its filters; Team by person). */
 fun viewBlocks(state: AppState, ctx: TaskContext, today: LocalDate, zone: ZoneId): List<TaskBlock> {
     val view = state.taskView
-    val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, zone)
+    val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, zone) { ctx.details[it.id]?.createdBy }
     return when (state.taskList) {
         TaskList.All -> TaskView.grouped(view.filter(state.tasks.filter { !it.done && !it.locked }, ctx, includeSearch = true), view.group, view.sort, ctx)
         TaskList.Team -> TaskView.grouped(view.filter(state.tasks.filter { !it.done && !it.locked }, ctx), TaskGrouping.Assignee, TaskSort.Due, ctx)

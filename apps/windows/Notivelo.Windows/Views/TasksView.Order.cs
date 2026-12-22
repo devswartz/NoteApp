@@ -53,10 +53,10 @@ internal sealed partial class TasksView
         TaskViewKind.Today => "today", TaskViewKind.Upcoming => "upcoming", TaskViewKind.MyTasks => "my", TaskViewKind.All => "all", _ => "team",
     };
 
-    /// <summary>The saved view the list's order belongs to: All tasks showing one (also after its sort became Manual on a view kept on this device).</summary>
+    /// <summary>The saved view the list's order belongs to: the one open on Today, Upcoming or My Tasks, or All tasks showing one (also after its sort became Manual on a view kept on this device).</summary>
     private SavedView? OrderView()
     {
-        if (View != TaskViewKind.All) return null;
+        if (View != TaskViewKind.All) return OpenView;
         return ShownView ?? (State.Sort == TaskSort.Manual ? SavedViewRules.MatchingButSort(_source.SavedViews, State) : null);
     }
 

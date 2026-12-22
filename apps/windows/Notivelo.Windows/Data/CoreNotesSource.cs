@@ -648,6 +648,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         try
         {
             var made = await _session.CallAsync(c => c.CreateTaskWith(ws, new N.NewTaskInput(title, id, pageId, null, done)));
+            await KeepDetailOf(made.Id);
             if (_disposed) return;
             _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++;
             Raise();
@@ -691,6 +692,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             var input = new N.NewTaskInput(title, null, t.PageId, null, false, t.Description.Length == 0 ? null : t.Description, t.Priority, t.DueDate, t.DueTime,
                 t.Recurrence, null, assignee, teamId, tagIds);
             var made = await CreateWithAudience(ws, input, t.PageId is null ? t.Audience : TaskAudienceKind.Workspace);
+            await KeepDetailOf(made.Id);
             if (!_disposed) { _tasks = _tasks.Where(x => x.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
             return null;
         }
@@ -705,6 +707,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private N.TaskTag[] _tags = Array.Empty<N.TaskTag>();
 
     private static T? Try<T>(Func<T> f) where T : class { try { return f(); } catch (Exception) { return null; } }
+
+    /// <summary>The details of a task just made (the list rows don't say who created it), from the store.</summary>
+    private async Task KeepDetailOf(string id)
+    {
+        var core = _session.Core;
+        if (await Task.Run(() => Try(() => core.CachedTaskDetail(id))) is { } d) _details[id] = d;
+    }
 
     public async void LoadTaskExtras(string? taskId)
     {
@@ -798,6 +807,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             var input = new N.NewTaskInput(q.Title.Trim().Length > 0 ? q.Title.Trim() : title, null, parent.PageId, parentId, false,
                 Priority: q.Priority ?? 4, DueDate: q.DueDate, DueTime: q.DueTime, AssigneeId: assignee);
             var made = await _session.CallAsync(c => c.CreateTaskWith(ws, input));
+            await KeepDetailOf(made.Id);
             if (!_disposed) { _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
             return null;
         }
@@ -813,7 +823,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     }
 
     public IReadOnlyList<CalendarTask> CalendarTasks(bool everyone) =>
-        (everyone ? Visible() : CalendarMine()).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
+        (everyone ? Visible() : Mine()).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
 
     public IReadOnlyList<CalendarTask> CalendarTasks() =>
         Mine().Where(t => !t.Done).Select(t => new CalendarTask(t.DueDate, ToItem(t, Today()), t.DueTime)).ToList();
@@ -877,6 +887,21 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     private static DateOnly? Due(N.Task t) => t.DueDate is { } d && DateOnly.TryParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var v) ? v : null;
 
+    private (N.Task[] Of, Dictionary<string, string> Titles)? _titles;
+
+    /// <summary>A task's title, looked up in an index of the current list (rebuilt when the list is replaced): every subtask row asks for its parent's.</summary>
+    private string? TitleOf(string id)
+    {
+        var now = _tasks;
+        if (_titles is not { } x || !ReferenceEquals(x.Of, now))
+        {
+            var titles = new Dictionary<string, string>(now.Length);
+            foreach (var t in now) titles.TryAdd(t.Id, t.Title);
+            _titles = x = (now, titles);
+        }
+        return x.Titles.GetValueOrDefault(id);
+    }
+
     private TaskItem ToItem(N.Task t, DateOnly today)
     {
         var due = Due(t);
@@ -890,7 +915,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, full?.Recurrence is not null, string.IsNullOrEmpty(page) ? null : page, team,
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
             UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
-            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
+            t.ParentId, t.ParentId is { } pid ? TitleOf(pid) : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
             t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime, t.TagIds.ToList());
     }
 
@@ -914,12 +939,11 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return (d.ToString("d MMM", CultureInfo.CurrentCulture), DueTone.Later);
     }
 
-    /// <summary>Top-level tasks this person can see.
-    /// Task model: a dated subtask is listed in its date group too (with "↳ Parent"); undated ones fold under their parent.</summary>
-    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || (NoteTasks.Supported && t.DueDate is not null)) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
-    private IEnumerable<N.Task> Mine() => Visible().Where(t => t.AssigneeId == _user.Id);
-    /// <summary>The Calendar's "Mine" (the web's isMine): assigned to me, or unassigned and created by me.</summary>
-    private IEnumerable<N.Task> CalendarMine() => Visible().Where(t => t.AssigneeId == _user.Id || (t.AssigneeId is null && _details.GetValueOrDefault(t.Id)?.CreatedBy == _user.Id));
+    /// <summary>The tasks this person can see, subtasks too (task model). Which of them get a row of their own is TaskViewLogic.OwnRows': an undated subtask folds under
+    /// its parent when that is listed.</summary>
+    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || NoteTasks.Supported) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
+    /// <summary>The web's isMine: assigned to me, or unassigned and created by me.</summary>
+    private IEnumerable<N.Task> Mine() => Visible().Where(t => TaskViewLogic.IsMine(t.AssigneeId, _details.GetValueOrDefault(t.Id)?.CreatedBy, _user.Id));
 
     // ---- images and attachments: the core's upload_file / file_url / download_file (online only; each runs on the core's call queue, off the UI thread) ----
 
@@ -954,29 +978,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e) { return MediaResult<MediaBytes>.Fail(ErrorText.Media(e, Path.GetFileName(stored))); }
     }
 
-    public TaskCounts GetTaskCounts()
-    {
-        var today = Today();
-        var open = Mine().Where(t => !t.Done).ToList();
-        var todayList = open.Where(t => Due(t) is { } d && d <= today).ToList();
-        var week = today.AddDays(7);
-        return new TaskCounts(todayList.Count, todayList.Any(t => Due(t)! < today), open.Count,
-            open.Count(t => Due(t) is { } d && d > today && d <= week));
-    }
+    public TaskCounts GetTaskCounts() => TaskViewLogic.Counts(TaskFacts(), CountContext());
 
-    public TodayStats GetTodayStats()
-    {
-        var today = Today();
-        var mine = Mine().ToList();
-        DateOnly? Completed(N.Task t) => t.CompletedAt is { } c && DateTimeOffset.TryParse(c, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(o.LocalDateTime) : null;
-        var days = mine.Where(t => t.Done).Select(Completed).Where(d => d is not null).Select(d => d!.Value).ToHashSet();
-        var done = mine.Count(t => t.Done && Completed(t) == today);
-        var left = mine.Count(t => !t.Done && Due(t) is { } d && d <= today);
-        var streak = 0;
-        for (var d = days.Contains(today) ? today : today.AddDays(-1); days.Contains(d); d = d.AddDays(-1)) streak++;
-        var week = Enumerable.Range(0, 7).Select(i => days.Contains(today.AddDays(i - 6))).ToList();
-        return new TodayStats(done, left, streak, week, done + left == 0 ? 0 : (double)done / (done + left));
-    }
+    public TodayStats GetTodayStats() => TaskViewLogic.Stats(TaskFacts(), CountContext());
 
     public string TasksSubtitle(TaskViewKind view) => view switch
     {
@@ -987,48 +991,14 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         _ => "Tasks assigned to your teams.",
     };
 
+    /// <summary>The view's open tasks as it opens, and on All tasks the 20 finished last (the search palette lists those too). The Tasks page works its lists out itself.</summary>
     public IReadOnlyList<TaskGroup> GetTaskGroups(TaskViewKind view)
     {
-        var today = Today();
-        var groups = new List<TaskGroup>();
-        void Add(string title, bool overdue, IEnumerable<N.Task> tasks, GroupAdds? adds = null)
-        {
-            var items = tasks.OrderBy(t => t.DueTime ?? "99").ThenByDescending(t => t.Priority).ThenBy(t => t.CreatedAt, StringComparer.Ordinal).Select(t => ToItem(t, today)).ToList();
-            if (items.Count > 0) groups.Add(new TaskGroup(title, items.Count, overdue, items, Adds: adds));
-        }
-        var todayAdds = new GroupAdds(SetsDue: true, DueDate: today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        string Day(DateOnly d) => d.ToString("ddd d MMM", CultureInfo.CurrentCulture);
-        switch (view)
-        {
-            case TaskViewKind.Today:
-            {
-                var open = Mine().Where(t => !t.Done).ToList();
-                Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
-                break;
-            }
-            case TaskViewKind.Upcoming:
-            {
-                var week = today.AddDays(7);
-                var open = Mine().Where(t => !t.Done && Due(t) is { } d && d > today && d <= week).ToList();
-                foreach (var g in open.GroupBy(t => Due(t)!.Value).OrderBy(g => g.Key))
-                    Add(g.Key.ToString("dddd d MMM", CultureInfo.CurrentCulture), false, g, new GroupAdds(SetsDue: true, DueDate: g.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
-                break;
-            }
-            case TaskViewKind.Team:
-                break;
-            default:
-            {
-                var all = view == TaskViewKind.MyTasks ? Mine() : Visible();
-                var open = all.Where(t => !t.Done).ToList();
-                Add("Overdue", true, open.Where(t => Due(t) is { } d && d < today));
-                Add("Today · " + Day(today), false, open.Where(t => Due(t) == today), todayAdds);
-                Add("Later", false, open.Where(t => Due(t) is { } d && d > today), new GroupAdds());
-                Add("No date", false, open.Where(t => Due(t) is null), new GroupAdds(SetsDue: true));
-                if (view == TaskViewKind.All) Add("Done", false, all.Where(t => t.Done).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Take(20));
-                break;
-            }
-        }
+        if (view == TaskViewKind.Team) return Array.Empty<TaskGroup>();
+        var facts = TaskFacts(); var ctx = CountContext();
+        var groups = TaskViewLogic.Grouped(TaskViewLogic.OwnRows(TaskViewLogic.Base(view, facts, ctx)), TaskGrouping.Due, TaskSort.Due, ctx, perDay: view == TaskViewKind.Upcoming).ToList();
+        if (view == TaskViewKind.All && facts.Where(t => t.Done).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Take(20).Select(t => t.Item).ToList() is { Count: > 0 } done)
+            groups.Add(new TaskGroup("Done", done.Count, false, done));
         return groups;
     }
 
@@ -1309,8 +1279,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             // refused or offline beyond what the core queues: show the list as the server has it
             try
             {
-                var fresh = await _session.CallAsync(c => c.Tasks(ws));
-                if (!_disposed) { SetWorkspaceTasks(ws, fresh); _tasksVersion++; Raise(); }
+                var (fresh, details) = await _session.CallAsync(c => TasksWithDetails(c, ws));
+                if (!_disposed) { SetWorkspaceTasks(ws, fresh, details); _tasksVersion++; Raise(); }
             }
             catch (Exception) { }
         }
