@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.114
+
+### Fixed
+- Docs: the page number in the footer follows scrolling, the page is centred when no comments are open, the toolbar shows that it scrolls sideways on phones, and a long document title shows in full on hover (`@suite-app/docs-web` 0.1.18).
+
 ## v1.5.113
 
 ### Fixed
