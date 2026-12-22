@@ -70,32 +70,31 @@ object TeamStats {
 }
 
 /**
- * Team (`ListViews.tsx` TeamView): "By person" (cards with open, overdue and done-this-week counts and a progress bar; a tap
- * shows only that person) or "By team" (open tasks grouped by team, then No team). The task view's filters apply.
+ * Team (`ListViews.tsx`): "By person" (cards with open, overdue and done-this-week counts and a progress bar; a tap shows only that
+ * person; under them each person's open tasks) or "By team". Another grouping, picked or from a saved view, shows as its groups. The
+ * task view's filters and sort apply.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TeamTasks(state: AppState, actions: ShellActions, phone: Boolean, ctx: TaskContext) {
+fun TeamTasks(state: AppState, actions: ShellActions, phone: Boolean, contents: ViewContents, order: TaskOrder) {
     val p = pal()
     val today = LocalToday.current
     val now = LocalNow.current
-    var byTeam by rememberSaveable { mutableStateOf(false) }
     var focus by rememberSaveable { mutableStateOf<String?>(ALL) }
     val view = state.taskView
-    val open = remember(state.tasks, view, ctx) { view.filter(state.tasks.filter { !it.done && !it.locked }, ctx) }
+    val byPerson = view.group == TaskGrouping.Assignee
+    val none: @Composable () -> Unit = {
+        Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) { WText("No open tasks.", 14f, p.textMuted, lineHeight = 1.4f) }
+    }
     Column(Modifier.fillMaxWidth()) {
-        if (state.teams.isNotEmpty()) {
+        if (state.teams.isNotEmpty() && (byPerson || view.group == TaskGrouping.Team)) {
             Box(Modifier.padding(top = 16.dp)) {
-                com.notivelo.app.ui.calendar.Segmented(listOf("By person", "By team"), if (byTeam) 1 else 0) { byTeam = it == 1 }
+                com.notivelo.app.ui.calendar.Segmented(listOf("By person", "By team"), if (byPerson) 0 else 1) { i ->
+                    actions.setTaskView(view.copy(group = if (i == 1) TaskGrouping.Team else TaskGrouping.Assignee))
+                }
             }
         }
-        if (byTeam && state.teams.isNotEmpty()) {
-            val blocks = remember(open, ctx) { TaskView.grouped(open, TaskGrouping.Team, TaskSort.Due, ctx) }
-            if (blocks.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) { WText("No open tasks.", 14f, p.textMuted, lineHeight = 1.4f) }
-            } else {
-                TaskBlocks(blocks, state, actions, phone, Modifier.padding(top = 20.dp))
-            }
+        if (!byPerson) {
+            if (contents.blocks.isEmpty()) none() else TaskBlocks(contents.blocks, state, actions, phone, Modifier.padding(top = 20.dp), order)
             return@Column
         }
         val people = remember(state.members, state.tasks) { TeamStats.people(state) }
@@ -106,17 +105,13 @@ fun TeamTasks(state: AppState, actions: ShellActions, phone: Boolean, ctx: TaskC
                 TeamCard(person, s, focus == key) { focus = if (focus == key) ALL else key }
             }
         }
-        val shown = if (focus == ALL) people else people.filter { (it.id ?: NONE) == focus }
-        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            for (person in shown) {
-                val list = TaskView.sorted(open.filter { it.assigneeId == person.id }, TaskSort.Due)
-                if (focus == ALL && list.isEmpty()) continue
-                Column {
-                    GroupHeading(person.name, list.size.takeIf { it > 0 }, false)
-                    for (t in list) TaskRow(t, state, actions, phone, today)
-                    if (list.isEmpty()) WText("No open tasks.", 12.5f, p.textMuted, Modifier.padding(12.dp), lineHeight = 1.4f)
-                }
-            }
+        val one = people.firstOrNull { focus != ALL && (it.id ?: NONE) == focus }
+        val blocks = if (one == null) contents.blocks else contents.blocks.filter { if (one.id == null) it.unassigned else it.assigneeId == one.id }
+        if (blocks.isNotEmpty()) {
+            TaskBlocks(blocks, state, actions, phone, order = order, addable = false)
+        } else if (one != null) {
+            GroupHeading(one.name, null, false)
+            WText("No open tasks.", 12.5f, p.textMuted, Modifier.padding(12.dp), lineHeight = 1.4f)
         }
     }
 }

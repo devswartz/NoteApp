@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
@@ -50,10 +52,11 @@ private data class RowDrag(val id: String, val group: Int, val y: Float)
 
 /**
  * Groups of rows: heading (none for an ungrouped list), rows, "Add task" (with the group's day) where it applies. With [order] each row
- * has a drag handle at its left (ManualOrder.kt): a drop, Move up / down or Alt+Up / Down moves it within its group.
+ * has a drag handle at its left (ManualOrder.kt): a drop, Move up / down or Alt+Up / Down moves it within its group. Groups of a workspace
+ * ("Workspace & page") stand under its name, which folds them.
  */
 @Composable
-fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier, order: TaskOrder? = null) {
+fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier, order: TaskOrder? = null, addable: Boolean = true) {
     val today = LocalToday.current
     // Task model (§2): an undated subtask whose parent is listed shows only under its parent ("▸ N subtasks", folded); a dated one
     // keeps its own row in its date group, with "↳ Parent".
@@ -88,11 +91,16 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
     }
     val accent = pal().accent
     val ringFill = pal().bg
-    val canAdd = canAddTasks(state)
+    val canAdd = addable && canAddTasks(state)
+    var foldedWorkspaces by rememberSaveable { mutableStateOf(listOf<String>()) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
         for ((gi, g) in blocks.withIndex()) {
             val rows = groupRows[gi]
             if (rows.isEmpty() && !(g.canAdd && canAdd)) continue
+            val ws = g.workspaceId.takeIf { g.workspace != null }
+            val wsHead = ws != null && blocks.getOrNull(gi - 1)?.workspaceId != ws
+            val folded = ws != null && ws in foldedWorkspaces
+            if (folded && !wsHead) continue
             Column(
                 Modifier
                     .onGloballyPositioned { groupAt[gi] = it }
@@ -114,6 +122,11 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
                         drawCircle(accent, r, Offset(r, y), style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
                     },
             ) {
+                if (ws != null && wsHead) {
+                    val n = blocks.indices.sumOf { if (blocks[it].workspaceId == ws) groupRows[it].size else 0 }
+                    WorkspaceHeading(g.workspace.orEmpty(), n, !folded) { foldedWorkspaces = if (folded) foldedWorkspaces - ws else foldedWorkspaces + ws }
+                }
+                if (folded) return@Column
                 if (g.title.isNotEmpty()) GroupHeading(g.title, rows.size, g.overdue)
                 for ((ri, t) in rows.withIndex()) {
                     if (order == null) {
@@ -156,6 +169,21 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
     }
 }
 
+/** A workspace's name over its groups ("Workspace & page"), with how many tasks it has; a tap folds them. */
+@Composable
+private fun WorkspaceHeading(name: String, count: Int, open: Boolean, onClick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier.fillMaxWidth().tappable(onClick).padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LIcon(if (open) Ic.chevronDown else Ic.chevronRight, 15.dp, p.textMuted)
+        WText(name, 15f, p.text, Modifier.weight(1f, fill = false), weight = 700, lineHeight = 1.4f)
+        WText("$count", 12f, p.textMuted, weight = 500, lineHeight = 1.3f)
+    }
+}
+
 /** "↳ Parent task" under a subtask's own row: opens the parent. */
 @Composable
 private fun ParentLink(parent: Task, onClick: () -> Unit) {
@@ -185,59 +213,74 @@ private fun SubtaskFold(n: Int, open: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * All tasks (`AllView.tsx`): "Filter tasks…" search, on phones Sort and Group selects and the filter chips; "N tasks" with
- * (tablets) the filters in words and Clear; the open tasks sorted and grouped; with Status Completed or All the finished ones,
- * newest first, under "Completed".
+ * Over the list of All tasks (and of any list a search text narrows): "Filter tasks…" search and, on All tasks, the phones' Sort and
+ * Group selects and filter chips, and "N tasks" with (tablets) the filters in words and Clear.
  */
 @Composable
-fun AllTasksBody(state: AppState, actions: ShellActions, phone: Boolean, ctx: TaskContext) {
+fun TaskSearchHead(state: AppState, actions: ShellActions, phone: Boolean, ctx: TaskContext, contents: ViewContents, order: TaskOrder) {
     val p = pal()
     val v = state.taskView
-    val open = remember(state.tasks, v, ctx) { if (v.status == TaskStatusFilter.Done) emptyList() else v.filter(state.tasks.filter { !it.done && !it.locked }, ctx, includeSearch = true) }
-    val order = rememberTaskOrder(state, actions)
-    val blocks = remember(open, v.group, v.sort, ctx, order.order) { TaskView.grouped(open, v.group, v.sort, ctx, order.order) }
-    val done = remember(state.tasks, v, ctx) {
-        if (v.status == TaskStatusFilter.Open) emptyList()
-        else v.filter(state.tasks.filter { it.done && !it.locked }, ctx, includeSearch = true).sortedByDescending { it.completedAt ?: "" }
+    val all = state.taskList == TaskList.All
+    // A saved view's search text shows in every list; once shown the field stays, also while it is emptied.
+    var searching by remember(state.taskList, state.openViewId) { mutableStateOf(v.q.isNotEmpty()) }
+    if (v.q.isNotEmpty() && !searching) searching = true
+    if (!all && !searching) return
+    Row(Modifier.padding(top = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SearchField(v.q, phone, Modifier.weight(1f)) { actions.setTaskView(v.copy(q = it)) }
+        if (phone && all) {
+            SelectChip("Sort", order.sort.label, TaskSort.entries.map { it.label }) { i -> order.pickSort(TaskSort.entries[i]) }
+            SelectChip("Group", v.group.label, TaskGrouping.entries.map { it.label }) { i -> actions.setTaskView(v.copy(group = TaskGrouping.entries[i])) }
+        }
     }
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SearchField(v.q, phone, Modifier.weight(1f)) { actions.setTaskView(v.copy(q = it)) }
-            if (phone) {
-                SelectChip("Sort", order.sort.label, order.choices.map { it.label }) { i -> order.pickSort(order.choices[i]) }
-                SelectChip("Group", v.group.label, TaskGrouping.entries.map { it.label }) { i -> actions.setTaskView(v.copy(group = TaskGrouping.entries[i])) }
+    if (!all) return
+    if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 10.dp))
+    Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val n = contents.ids.size
+        if (v.status != TaskStatusFilter.Done) WText("$n task${if (n == 1) "" else "s"}", 13f, p.textMuted, lineHeight = 1.4f)
+        if (!phone && v.activeKinds.isNotEmpty()) {
+            WText(v.activeKinds.joinToString(" · ") { v.summary(it, ctx) }, 13f, p.textMuted, Modifier.weight(1f, fill = false), lineHeight = 1.4f, maxLines = 2)
+            Box(Modifier.height(24.dp).tappable { actions.setTaskView(v.clearedAll()) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                WText("Clear", 13f, p.text2, weight = 500, lineHeight = 1f)
             }
         }
-        if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 10.dp))
-        Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (v.status != TaskStatusFilter.Done) WText("${open.size} task${if (open.size == 1) "" else "s"}", 13f, p.textMuted, lineHeight = 1.4f)
-            if (!phone && v.activeKinds.isNotEmpty()) {
-                WText(v.activeKinds.joinToString(" · ") { v.summary(it, ctx) }, 13f, p.textMuted, Modifier.weight(1f, fill = false), lineHeight = 1.4f, maxLines = 2)
-                Box(Modifier.height(24.dp).tappable { actions.setTaskView(v.clearedAll()) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                    WText("Clear", 13f, p.text2, weight = 500, lineHeight = 1f)
-                }
+    }
+}
+
+/**
+ * A view's finished tasks (`CompletedView.tsx`), by the day they were finished. From the Completed toggle they fold under "Completed · N"
+ * at the end of the list (closed until tapped); with Status All they stand under a plain heading, with Status Completed they are the list.
+ */
+@Composable
+fun CompletedSection(done: List<Task>, state: AppState, actions: ShellActions, phone: Boolean, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val p = pal()
+    val v = state.taskView
+    val today = LocalToday.current
+    val days = remember(done, today, state.preview) { ViewContents.byDay(done, today, state.zone()) }
+    val folds = v.status == TaskStatusFilter.Open
+    Column(modifier.fillMaxWidth().testTag("completed-list"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (folds) {
+            Row(
+                Modifier.fillMaxWidth().tappable(onToggle).padding(vertical = 8.dp).testTag("completed-toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LIcon(if (open) Ic.chevronDown else Ic.chevronRight, 15.dp, p.textMuted)
+                WText("Completed", 15f, p.text, weight = 700, lineHeight = 1.4f)
+                WText("· ${done.size}", 12f, p.textMuted, weight = 500, lineHeight = 1.3f)
             }
+        } else if (v.status == TaskStatusFilter.Any && done.isNotEmpty()) {
+            WText("Completed", 15f, p.text, weight = 700, lineHeight = 1.4f)
         }
-        if (v.status != TaskStatusFilter.Done) {
-            if (blocks.all { it.tasks.isEmpty() }) {
-                if (v.status == TaskStatusFilter.Open) EmptyState(TaskList.All, phone, Modifier.padding(top = 20.dp))
-            } else {
-                TaskBlocks(blocks, state, actions, phone, Modifier.padding(top = 14.dp), order)
-            }
+        if (folds && !open) return@Column
+        for ((title, rows) in days) Column {
+            GroupHeading(title, null, false)
+            for (t in rows) TaskRow(t, state, actions, phone, today)
         }
-        if (v.status != TaskStatusFilter.Open) {
-            if (done.isEmpty()) {
-                if (v.status == TaskStatusFilter.Done) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
-                        WText("No completed tasks match these filters.", 14f, p.textMuted, lineHeight = 1.4f)
-                    }
-                }
-            } else {
-                Column(Modifier.padding(top = if (v.status == TaskStatusFilter.Any) 22.dp else 14.dp)) {
-                    if (v.status == TaskStatusFilter.Any) GroupHeading("Completed", done.size, false)
-                    val today = LocalToday.current
-                    for (t in done) TaskRow(t, state, actions, phone, today)
-                }
+        if (done.isEmpty() && folds) WText("Nothing completed yet.", 13f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), lineHeight = 1.4f)
+        if (done.isEmpty() && v.status == TaskStatusFilter.Done) {
+            val narrowed = v.q.isNotBlank() || ViewContents.conditions(v, state.taskList, state.everyone).activeFilters.isNotEmpty()
+            Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                WText(if (narrowed) "No completed tasks match these filters." else "Nothing completed yet.", 14f, p.textMuted, lineHeight = 1.4f)
             }
         }
     }

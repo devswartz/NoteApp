@@ -230,7 +230,7 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     RbSeparator(m)
     com.notivelo.app.ui.tasks.SavedViewButtons(state, actions) { icon, enabled, pressed, caret, onClick -> RbButton(icon, m, enabled = enabled, pressed = pressed, caret = caret, onClick = onClick) }
     RbSeparator(m)
-    val printTasks = com.notivelo.app.ui.tasks.rememberTaskPrinter(state)
+    val printTasks = com.notivelo.app.ui.tasks.rememberTaskPrinter(state, actions)
     RbButton(Ic.printer, m) { printTasks() }
 }
 
