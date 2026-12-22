@@ -3,7 +3,6 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.UIA3;
@@ -117,6 +116,11 @@ internal sealed class AppHost : IDisposable
         try { return _app.GetAllTopLevelWindows(_auto).FirstOrDefault(w => w.Title == title); } catch (Exception) { return null; }
     }
 
+    /// <summary>This run's own temporary folder: the runner's (emptied after each job), else a new one. The app under test gets it as TEMP, so its
+    /// notivelo-*.log files never go into, and are never read from, the PC user's own %TEMP% (where their real Notivelo writes too).</summary>
+    public static string RunTemp { get; } = Directory.CreateDirectory(Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } r
+        ? r : Path.Combine(Path.GetTempPath(), "notivelo-uitest-" + Guid.NewGuid().ToString("N"))).FullName;
+
     public static string ExePath()
     {
         if (Environment.GetEnvironmentVariable("NOTIVELO_EXE") is { Length: > 0 } e) return e;
@@ -131,8 +135,10 @@ internal sealed class AppHost : IDisposable
     public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null, Func<AppHost, bool>? readyWhen = null)
     {
         var exe = ExePath();
-        var log = Path.Combine(Path.GetTempPath(), "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
+        var log = Path.Combine(RunTemp, "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!, Arguments = args ?? "" };
+        psi.Environment["TEMP"] = RunTemp;
+        psi.Environment["TMP"] = RunTemp;
         psi.Environment["NOTIVELO_SOURCE"] = "offline";
         psi.Environment["NOTIVELO_OFFLINE_LOG"] = log;
         psi.Environment["NOTIVELO_TRACE"] = "1";
@@ -191,8 +197,14 @@ internal sealed class AppHost : IDisposable
 
     public void Shot(string name)
     {
-        try { Directory.CreateDirectory(ScreenshotDir); Capture.Screen().ToFile(Path.Combine(ScreenshotDir, name + ".png")); } catch { }
+        try { Directory.CreateDirectory(ScreenshotDir); Picture(Path.Combine(ScreenshotDir, name + ".png")); } catch { }
     }
+
+    /// <summary>A PNG of the app's own windows, never of the desktop (<see cref="WindowShot"/>).</summary>
+    public void Picture(string path) => WindowShot.Save(_app.ProcessId, path);
+
+    /// <summary>A PNG of the main window's visible frame, with the app's menus and popups that lie over it.</summary>
+    public void PictureOfWindow(string path) => WindowShot.Save(_app.ProcessId, path, Window.Properties.NativeWindowHandle.Value);
 
     public void Dispose()
     {
@@ -200,7 +212,7 @@ internal sealed class AppHost : IDisposable
         try { _auto.Dispose(); } catch { }
     }
 
-    /// <summary>Run a test body against a fresh app; a failure leaves a screenshot of the desktop.</summary>
+    /// <summary>Run a test body against a fresh app; a failure leaves a picture of the app.</summary>
     public static void Run(string name, Action<AppHost> body, string? args = null)
     {
         using var host = Launch(args: args);

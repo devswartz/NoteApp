@@ -9,7 +9,7 @@ name: BDD
 #
 # Each platform job checks out the app (web_ref / native_ref) and, into .bdd/, the scenarios and the BDD kit (features_ref),
 # generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
-# bdd-<platform> whatever happened. Only the summary job decides pass or fail (scripts/bdd/summary.mjs): a failed scenario,
+# bdd-<platform> whatever happened (Windows: the test result files only, no screenshots or logs). Only the summary job decides pass or fail (scripts/bdd/summary.mjs): a failed scenario,
 # a failed existing UI suite (ui_suites) or a platform without results fails it; pending, known gap, n/a and flaky never do.
 #
 # Drivers (phase 2): web = Playwright against the Node server (tests/bdd/web, server/bddFixture.ts on main);
@@ -282,27 +282,27 @@ jobs:
       - name: Note a setup failure
         if: failure()
         run: bash .bdd/scripts/bdd/ci-setup-failed.sh windows || true
-      - name: Collect app logs
+      # This runner is a real PC with a signed-in desktop, and the repository is public: only the plain test results leave
+      # it. No screenshots (they can show the whole desktop) and nothing from the shared %TEMP% (logs). Files are listed by
+      # name, so anything new in bdd-out/ stays on the PC. Keep the windows/ folder: summary.mjs reads <platform>/.
+      # The computer name and account name are removed from the copies.
+      - name: Test results to upload
         if: always()
         run: |
-          mkdir -p "$BDD_OUT/windows/logs"
-          cp "$TEMP"/notivelo-*.log "$BDD_OUT/windows/logs/" 2>/dev/null || true
+          rm -rf bdd-upload
+          mkdir -p bdd-upload/windows
+          for f in junit.xml skips.tsv flaky.txt setup-failed.txt ui-suite-failed.txt; do
+            if [ -f "$BDD_OUT/windows/$f" ]; then
+              sed -E -e 's/ hostname="[^"]*"//g' -e 's#([Uu]sers[\\/])[^\\/"<>:]+#\1user#g' "$BDD_OUT/windows/$f" > "bdd-upload/windows/$f"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bdd-windows
-          path: bdd-out/
+          path: bdd-upload/
           if-no-files-found: ignore
           retention-days: 5
-      - uses: actions/upload-artifact@v4
-        if: ${{ always() && env.UI_SUITES == 'true' }}
-        with:
-          name: uisuite-windows-shots
-          path: |
-            uitest-shots/
-            look-shots/
-          if-no-files-found: ignore
-          retention-days: 7
       - name: Keep the cargo target dir (self-hosted)
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save

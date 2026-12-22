@@ -1,7 +1,5 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using Xunit;
 using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
@@ -14,9 +12,6 @@ namespace Notivelo.Windows.UiTests;
 /// Never fails on a screen it can't open: that is written to store-log.txt and skipped.</summary>
 public class StoreShots
 {
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect rect, int size);
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-
     private static string Dir => Environment.GetEnvironmentVariable("STORE_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "store-shots");
 
     private static void Log(string line)
@@ -67,9 +62,7 @@ public class StoreShots
             {
                 Directory.CreateDirectory(Dir);
                 var file = Path.Combine(Dir, $"{name}.png");
-                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-                else Capture.Element(w).ToFile(file);
+                h.PictureOfWindow(file);
                 using var img = Image.FromFile(file);
                 Log($"{name}.png {img.Width}x{img.Height}");
             }

@@ -281,6 +281,9 @@ Other homepc rules:
 
 - homepc has no `pwsh`, so every PowerShell step uses `shell: powershell` (5.1).
 - The screen resolution is only checked, never changed: 1600×960 or larger for store screenshots.
+- **Artifacts are public and these PCs are in use.** UI-test pictures are of the app under test's own windows (`WindowShot.cs`),
+  never of the screen, and logs come only from `$RUNNER_TEMP`. `bdd.yml` uploads test result files only, because `native_ref` can be
+  older than this.
 - **Devon's own copy of Notivelo is never touched** (manager rule, 2026-12-15). The installer smoke test is OFF by default
   (`-f installer_smoke=true` turns it on). It never installs the release setup: that one shares the release AppId
   `{8B4C2E1A-...}`, folder `%LOCALAPPDATA%\Programs\Notivelo` and Start-menu group `Notivelo` with a real install. Instead it builds

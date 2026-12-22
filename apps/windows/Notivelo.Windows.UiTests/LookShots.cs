@@ -1,7 +1,5 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using Xunit;
 using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
@@ -11,9 +9,6 @@ namespace Notivelo.Windows.UiTests;
 /// Files are <c>screen-theme.png</c> in LOOK_SHOTS. Never fails: a screen that can't be opened is logged to look-log.txt and skipped.</summary>
 public class LookShots
 {
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect rect, int size);
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-
     private static string Dir => Environment.GetEnvironmentVariable("LOOK_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "look-shots");
 
     private static void Log(string line)
@@ -45,9 +40,7 @@ public class LookShots
             {
                 Directory.CreateDirectory(Dir);
                 var file = Path.Combine(Dir, $"{name}-dark.png");
-                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-                else Capture.Element(w).ToFile(file);
+                h.PictureOfWindow(file);
             }
             catch (Exception e) { Log($"[auth] {name}: capture failed: {e.Message}"); }
         }
@@ -79,9 +72,7 @@ public class LookShots
             {
                 Directory.CreateDirectory(Dir);
                 var file = Path.Combine(Dir, $"{name}-light.png");
-                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-                else Capture.Element(w).ToFile(file);
+                h.PictureOfWindow(file);
             }
             catch (Exception e) { Log($"[narrow] {name}: capture failed: {e.Message}"); }
         }
@@ -115,9 +106,7 @@ public class LookShots
             Thread.Sleep(600);
             Directory.CreateDirectory(Dir);
             var file = Path.Combine(Dir, "offline-pill-hybrid.png");
-            if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-            else Capture.Element(w).ToFile(file);
+            h.PictureOfWindow(file);
         }
         catch (Exception e) { Log($"[offline] {e.GetType().Name}: {e.Message}"); }
     }
@@ -137,9 +126,7 @@ public class LookShots
             Thread.Sleep(600);
             Directory.CreateDirectory(Dir);
             var file = Path.Combine(Dir, "catchup-return-toast-hybrid.png");
-            if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-            else Capture.Element(w).ToFile(file);
+            h.PictureOfWindow(file);
         }
         catch (Exception e) { Log($"[return] {e.GetType().Name}: {e.Message}"); }
     }
@@ -176,11 +163,8 @@ public class LookShots
             try
             {
                 Directory.CreateDirectory(Dir);
-                // the visible frame only (DWM extended bounds), not the invisible resize border that GetWindowRect adds
                 var file = Path.Combine(Dir, $"{name}-{theme}.png");
-                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-                else Capture.Element(w).ToFile(file);
+                h.PictureOfWindow(file);
             }
             catch (Exception e) { Log($"[{theme}] {name}: capture failed: {e.Message}"); }
         }
