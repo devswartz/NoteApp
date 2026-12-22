@@ -151,11 +151,17 @@ jobs:
       # targets are added per user, the default toolchain is never changed. target/ lives outside the checkout (a symlink), so
       # checkout's clean keeps the incremental build: a warm build is minutes, not the ~40 min cold one.
       # Also the disk check: the 2014 Mac's disk is small and shared by both runners, fails clearly below 20 GB free.
+      # node writes third-party-notices.json (scripts/notices.mjs), which the apps bundle: a core without it breaks every app
+      # build that uses its key. buildmac2014 has no node of its own, so the job brings it (into the runner's tool cache).
+      - uses: actions/setup-node@v4
+        if: steps.pub.outputs.have != 'true'
+        with:
+          node-version: 22
       - name: Xcode and disk
         if: steps.pub.outputs.have != 'true'
         run: |
           bash scripts/ci/apple-xcode.sh --core
-          command -v node >/dev/null || echo "::warning::node not found: the core has no third-party-notices.json"
+          command -v node >/dev/null || { echo "::error::node not found: third-party-notices.json cannot be made"; exit 1; }
       # Target dir size-capped (NV_TARGET_CAP_GB, default 15: deleted and built cold when bigger).
       - name: Toolchain and target dir
         if: steps.pub.outputs.have != 'true'
@@ -166,6 +172,9 @@ jobs:
         run: |
           bash crates/nv-core/build-xcframework.sh
           test -f target/apple/NotiveloCore/Package.swift
+          # build-xcframework.sh only warns without node: never publish a core that lacks the notices (project.yml needs the file).
+          test -s target/apple/NotiveloCore/third-party-notices.json \
+            || { echo "::error::target/apple/NotiveloCore/third-party-notices.json is missing or empty: not publishing this core"; exit 1; }
 
       - name: Swift tests (the bindings on the page corpus)
         if: inputs.swift_tests && steps.pub.outputs.have != 'true'
