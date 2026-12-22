@@ -190,8 +190,8 @@ jobs:
       # view or gesture recognizer fails). A failure here fails `checks`, and on a release run that stops the TestFlight upload.
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
-        # No compile here: test-without-building against the build-for-testing above. Per simulator: up to 15 min boot + 30 min tests.
-        timeout-minutes: 95
+        # No compile here: test-without-building against the build-for-testing above. Per simulator: boot and settle (bounded, see the script) + up to 30 min tests, one retry.
+        timeout-minutes: 150
         run: bash scripts/ci/apple-scroll-test.sh "$RUNNER_TEMP/dd-ios" "$RUNNER_TEMP/dd-uitest"
       - uses: actions/upload-artifact@v4
         if: always() && env.CHECKS == 'true'

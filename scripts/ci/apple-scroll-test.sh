@@ -8,7 +8,8 @@
 # (** BUILD INTERRUPTED **, no test ran), then the 35-minute step limit cut the iPad off. The local script is unchanged.
 #   bash scripts/ci/apple-scroll-test.sh <derived data dir of the build-for-testing> <output prefix>
 # Writes <prefix>-scroll-<iphone|ipad>.log and screenshots to <prefix>-shots (TEST_RUNNER_SHOT_DIR, WelcomeSheetTests).
-# Limit per simulator: NV_SCROLL_LIMIT seconds (default 1800; tests only, the boot is counted separately).
+# Limit per try: NV_SCROLL_LIMIT seconds (default 1800; tests only, the boot and settle wait are counted separately).
+# The iPad leg is non-blocking for one known fault of the Intel Mac only (see "iPad on the Intel Mac" below).
 set -uo pipefail
 DD="${1:?derived data dir}"
 OUTP="${2:?output prefix}"
@@ -56,27 +57,79 @@ pick() {
   return 1
 }
 
-# Why a start hung, for the log (read-only): booted simulators, the test daemons, and the last minutes of testmanagerd /
-# XCTest messages on the host. "Timed out while enabling automation mode" there means the host's testmanagerd is stale or was
-# killed while the Mac sat idle (Incident 3 in docs/ci/private-flip-go-no-go.md): a homelab fix (kill gui/<uid>/com.apple.testmanagerd
-# while the Mac is idle), never worked around here.
+limit() { local s="$1"; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }   # macOS has no `timeout`
+
+# MTLCompilerService crash reports written since the file $1 was touched.
+compiler_reports() { find "$HOME/Library/Logs/DiagnosticReports" -name '*MTLCompilerService*.ips' -newer "$1" 2>/dev/null | wc -l | tr -d ' '; }
+
+# Why a start failed, for the log (read-only): booted simulators, test processes, and the lines of the host's and the
+# simulator's log that name a known cause. Each cause is matched only in the output of its own log query (never in this file,
+# whose headers and `log` command lines contain the search words themselves). Sets CAUSE (empty = none of the known ones).
 diagnose() {
-  local label="$1" udid="$2" d="$OUTP-scroll-$1-diagnose.txt"
+  local label="$1" udid="$2" stamp="$3" d="$OUTP-scroll-$1-diagnose.txt" mins host sim n
+  mins=$(( (SECONDS - ${4:-0}) / 60 + 2 ))
+  local q='(process == "testmanagerd" AND eventMessage CONTAINS[c] "requesting automation mode") OR eventMessage CONTAINS "Compiler encountered" OR eventMessage CONTAINS "XCTRunner Initialization"'
+  host="$(limit 180 /usr/bin/log show --last "${mins}m" --style compact --predicate "$q" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' | grep -vE ' log\[[0-9]+' | tail -n 60)"
+  sim="$(limit 180 xcrun simctl spawn "$udid" log show --last "${mins}m" --style compact --predicate "$q" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' | grep -vE ' log\[[0-9]+' | tail -n 60)"
+  n="$(compiler_reports "$stamp")"
   {
     echo "== booted simulators"; xcrun simctl list devices booted 2>&1 | head -n 20
+    echo "== load"; sysctl -n vm.loadavg
     echo "== test processes"; ps -axo pid,etime,stat,comm | grep -E "testmanagerd|xcodebuild|XCTRunner|Notivelo|simctl" | grep -v grep
-    echo "== host log, last 12 minutes (testmanagerd, XCTest, automation mode)"
-    /usr/bin/log show --last 12m --style compact --predicate 'process == "testmanagerd" OR process == "xcodebuild" OR eventMessage CONTAINS[c] "automation mode"' 2>/dev/null | tail -n 150
-    echo "== in the simulator, last 12 minutes (testmanagerd)"
-    xcrun simctl spawn "$udid" log show --last 12m --style compact --predicate 'process == "testmanagerd"' 2>/dev/null | tail -n 60
+    echo "== new MTLCompilerService crash reports: $n"
+    echo "== host log, last $mins minutes"; printf '%s\n' "$host"
+    echo "== simulator log, last $mins minutes"; printf '%s\n' "$sim"
   } > "$d" 2>&1
-  if grep -qi "automation mode" "$d"; then
-    echo "::error::$label: \"automation mode\" messages from testmanagerd while no test started; this is the homelab testmanagerd issue (stale or killed while the Mac was idle), report it, do not work around it. Details: $(basename "$d")"
-    grep -i "automation mode" "$d" | tail -n 5
+  CAUSE=""
+  local all; all="$(printf '%s\n%s\n' "$host" "$sim")"
+  if [ "$n" -gt 0 ] || echo "$all" | grep -q "Compiler encountered"; then
+    CAUSE=compiler
+    echo "::warning::$label: the simulator's shader compiler crashed (MTLCompilerService, \"Compiler encountered an internal error\"; $n new crash reports): the Intel GPU driver cannot compile a system shader, so SpringBoard may never start the app."
+    echo "$all" | grep "Compiler encountered" | tail -n 3 | cut -c1-300
   fi
-  echo "-- $label start diagnosis (tail; full file $(basename "$d") in the ui-test-logs artifact):"
-  grep -vE "^\s*$" "$d" | tail -n 25
+  if echo "$all" | grep -q "XCTRunner Initialization"; then
+    CAUSE="${CAUSE:-startup}"
+    echo "::warning::$label: the simulator's runningboardd killed the app at startup (\"XCTRunner Initialization\" took too long): a slow, freshly booted simulator."
+    echo "$all" | grep "XCTRunner Initialization" | tail -n 3 | cut -c1-300
+  fi
+  if echo "$all" | grep -E 'testmanagerd(\[|:)' | grep -qi "requesting automation mode"; then
+    echo "::warning::$label: testmanagerd logged \"requesting automation mode\". If no other cause is named above, the host's testmanagerd may be stale (Incident 3, docs/ci/private-flip-go-no-go.md): report it, do not work around it."
+    echo "$all" | grep -E 'testmanagerd(\[|:)' | grep -i "requesting automation mode" | tail -n 3 | cut -c1-300
+    CAUSE="${CAUSE:-automation}"
+  fi
+  [ -n "$CAUSE" ] || echo "$label: none of the known causes in the logs (full file $(basename "$d") in the ui-test-logs artifact)."
 }
+
+# Boot and wait until the simulator is usable, all bounded. `simctl bootstatus -b` has hung for 35 minutes here, so: boot,
+# poll for Booted (up to 15 min: a cold boot on the Intel Mac takes many minutes), then `bootstatus` (waits for the data
+# migration and the system app; up to 10 min), then until the host has settled (1-minute load under NV_SETTLE_LOAD; up to
+# 8 min, continues anyway) and a system app launches. The app killed at startup on a fresh simulator was run 51138909639.
+boot_ready() {
+  local label="$1" udid="$2" state="" i s=$SECONDS load max
+  xcrun simctl shutdown all || true
+  xcrun simctl boot "$udid" 2>&1 || true
+  for i in $(seq 1 300); do
+    state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+    [ "$state" = Booted ] && break
+    sleep 3
+  done
+  echo "boot state of the $label simulator: $state (after about $((SECONDS - s)) s)"
+  [ "$state" = Booted ] || return 1
+  limit 600 xcrun simctl bootstatus "$udid" > /dev/null 2>&1 || echo "::warning::$label: bootstatus did not finish within 10 minutes; continuing"
+  max="${NV_SETTLE_LOAD:-$(( $(sysctl -n hw.ncpu) * 2 ))}"
+  for i in $(seq 1 48); do
+    load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
+    [ "$i" -ge 3 ] && [ "$load" -lt "$max" ] && break
+    sleep 10
+  done
+  # Warm up: a launched system app means the launch services are up.
+  limit 120 xcrun simctl launch "$udid" com.apple.Preferences > /dev/null 2>&1 || echo "::warning::$label: Settings did not launch in the warm-up"
+  sleep 10
+  xcrun simctl terminate "$udid" com.apple.Preferences > /dev/null 2>&1 || true
+  echo "$label simulator ready after $((SECONDS - s)) s (load $load, settle limit $max)"
+}
+
+summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
 
 fail=0
 run() {
@@ -86,27 +139,18 @@ run() {
   udid="${dev%%|*}"
   log="$OUTP-scroll-$label.log"
   echo "== $label: ${dev#*|} ($udid)"
-  # Every other simulator off first; wait for Booted with a limit (`simctl bootstatus -b` has hung for 35 minutes here).
-  # A cold boot on the Intel Mac can take many minutes, so up to 15 minutes, outside the test limit.
-  xcrun simctl shutdown all || true
-  xcrun simctl boot "$udid" 2>&1 || true
-  state=""
-  for i in $(seq 1 300); do
-    state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
-    [ "$state" = Booted ] && break
-    sleep 3
-  done
-  echo "boot state of the $label simulator: $state (after about $((i * 3)) s)"
-  if [ "$state" != Booted ]; then echo "::error::the $label simulator did not boot ($state)"; fail=1; return; fi
-  sleep 10
+  # Start watchdog: in run 49685748210 the iPad's xcodebuild printed nothing after the destination check for 30 minutes
+  # ("Testing started" never came). If no test has started within START_LIMIT, stop it, reboot the simulator and try once
+  # more, with the same limit. One retry too when the test runner is killed while it starts (a slow, fresh simulator).
   # -retry-tests-on-failure: the first launch on a freshly booted simulator can hang past XCTest's launch limit (run 49140586842);
   # a real failure fails twice and still fails the step.
-  # Start watchdog: in run 49685748210 the iPad's xcodebuild printed nothing after the destination check for 30 minutes
-  # ("Testing started" never came). If no test has started within START_LIMIT, stop it, reboot the simulator and try once more.
-  local pid waited attempt started
+  local pid waited attempt started rc stamp="$OUTP-scroll-$label.stamp" t0=$SECONDS
+  touch "$stamp"
   for attempt in 1 2; do
-    TEST_RUNNER_SHOT_DIR="$OUTP-shots" xcodebuild test-without-building -xctestrun "$XCTESTRUN"       -destination "platform=iOS Simulator,id=$udid" "${TESTS[@]}" -retry-tests-on-failure -test-iterations 2 > "$log" 2>&1 &
-    pid=$! waited=0 started=0
+    if ! boot_ready "$label" "$udid"; then echo "::error::the $label simulator did not boot"; fail=1; return; fi
+    TEST_RUNNER_SHOT_DIR="$OUTP-shots" xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
+      -destination "platform=iOS Simulator,id=$udid" "${TESTS[@]}" -retry-tests-on-failure -test-iterations 2 > "$log" 2>&1 &
+    pid=$! waited=0 started=0 rc=""
     while kill -0 "$pid" 2>/dev/null; do
       sleep 20; waited=$((waited + 20))
       if [ "$waited" -eq 20 ] || [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
@@ -114,48 +158,68 @@ run() {
       # once, so the old "Running tests" pattern matched before any test ran and the watchdog never fired (run 49712628228:
       # iPhone and iPad each hung the full 30 minutes).
       if [ "$started" = 0 ] && grep -qiE "^Testing started|Test Suite '[^']+' started|Test Case '[^']+' started" "$log"; then started=1; fi   # -i: Xcode 15+ prints "Test case"
-      if [ "$started" = 0 ] && [ "$waited" -ge "$START_LIMIT" ] && [ "$attempt" = 1 ]; then
-        echo "::warning::no test started on the $label after $((START_LIMIT / 60)) minutes; stopping xcodebuild, rebooting the simulator, one more try"
-        diagnose "$label" "$udid"
-        kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
-        cp "$log" "$OUTP-scroll-$label-attempt1.log" 2>/dev/null || true
-        waited=-1
-        break
-      fi
-      if [ "$waited" -ge "$LIMIT" ]; then
-        echo "::error::xcodebuild test-without-building on the $label timed out after $((LIMIT / 60)) minutes"
-        [ "$started" = 0 ] && diagnose "$label" "$udid"
-        kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
-        break
-      fi
+      if [ "$started" = 0 ] && [ "$waited" -ge "$START_LIMIT" ]; then rc=nostart; break; fi
+      if [ "$waited" -ge "$LIMIT" ]; then rc=timeout; break; fi
     done
-    [ "$waited" != -1 ] && break
-    wait "$pid" 2>/dev/null || true
-    xcrun simctl shutdown "$udid" || true
-    xcrun simctl boot "$udid" 2>&1 || true
-    for i in $(seq 1 300); do
-      state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
-      [ "$state" = Booted ] && break
-      sleep 3
-    done
-    echo "boot state of the $label simulator (second try): $state"
-    sleep 10
+    if [ -n "$rc" ]; then
+      diagnose "$label" "$udid" "$stamp" "$t0"
+      kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+    elif wait "$pid"; then
+      rc=ok
+    else
+      rc=failed
+      # "Early unexpected exit ... before establishing connection": the runner was killed while starting, no test of it ran.
+      if grep -qE "before establishing connection|XCTRunner Initialization" "$log"; then
+        rc=killed
+        diagnose "$label" "$udid" "$stamp" "$t0"
+      fi
+    fi
+    case "$rc" in
+      nostart) echo "::warning::$label: no test started after $((START_LIMIT / 60)) minutes (try $attempt of 2)" ;;
+      killed) echo "::warning::$label: the test runner was killed at startup (try $attempt of 2)" ;;
+      *) break ;;
+    esac
+    [ "$attempt" = 1 ] || break
+    cp "$log" "$OUTP-scroll-$label-attempt1.log" 2>/dev/null || true
   done
-  if [ "$waited" -ge "$LIMIT" ]; then
-    tail -n 80 "$log"
-    fail=1
-  elif ! wait "$pid"; then
-    echo "::error::a UI test failed on the $label (or the tests could not run)"
-    grep -E "error:|XCTAssert|failed|Test Case" "$log" | sort -u | head -n 30
-    grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
-    tail -n 80 "$log"
-    fail=1
-  else
-    grep -E "Test Case.*(passed|failed)" "$log" | head
-    grep -cE "Test Case.*passed" "$log" | sed "s/^/$label: test cases passed: /"
-    grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
-    echo "UI tests ok on the $label (${waited}s)"
+  # iPad on the Intel Mac: the Intel Iris driver crashes compiling the iOS 26.3 system shaders, so SpringBoard cannot launch
+  # apps (probe of 2026-12-22: iPad A16, iPad mini A17 Pro and iPad Air 11-inch M4, first boot, warm boot and with Reduce
+  # Transparency/Motion all the same; 26.3 is the only runtime). The leg still runs every time (it passes when the Mac lets
+  # it) and is non-blocking ONLY with all of: x86_64, new shader compiler crash reports during this leg, not one UI test case
+  # passed, and no unit test failed. Anything else fails the job as before.
+  if [ "$rc" != ok ] && [ "$label" = ipad ] && [ "$(uname -m)" = x86_64 ] && [ "$(compiler_reports "$stamp")" -gt 0 ] \
+     && ! grep -qsE "Test [Cc]ase '.*NotiveloUITests.*' passed|Test [Cc]ase '.*NotiveloUnitTests.*' failed" "$log" "$OUTP-scroll-$label-attempt1.log"; then
+    tail -n 40 "$log"
+    echo "::warning title=iPad UI tests did NOT run (known infrastructure fault)::On this Intel Mac the GPU driver crashes compiling the iPad simulator's system shaders (MTLCompilerService), so no iPad UI test passed or failed. Not blocking; the iPhone leg is."
+    summary "- **$label (${dev#*|}): UI tests did NOT run** - known infrastructure fault of this Intel Mac (MTLCompilerService crashes compiling system shaders, $(compiler_reports "$stamp") crash reports; no UI test case passed). Not blocking."
+    xcrun simctl shutdown "$udid" || true
+    return
   fi
+  case "$rc" in
+    ok)
+      grep -E "Test Case.*(passed|failed)" "$log" | head
+      grep -cE "Test Case.*passed" "$log" | sed "s/^/$label: test cases passed: /"
+      grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
+      echo "UI tests ok on the $label (${waited}s)"
+      summary "- $label (${dev#*|}): UI and unit tests passed, $(grep -E "Test Case.*passed" "$log" | grep -c NotiveloUITests) UI test case passes"
+      ;;
+    nostart)
+      tail -n 40 "$log"
+      echo "::error::$label: no test started in two tries"
+      summary "- **$label (${dev#*|}): no test started**"
+      fail=1
+      ;;
+    *)
+      if [ "$rc" = timeout ]; then echo "::error::xcodebuild test-without-building on the $label timed out after $((LIMIT / 60)) minutes"
+      else echo "::error::a UI test failed on the $label (or the tests could not run)"; fi
+      grep -E "error:|XCTAssert|failed|Test Case" "$log" | sort -u | head -n 30
+      grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
+      tail -n 80 "$log"
+      summary "- **$label (${dev#*|}): UI or unit tests FAILED** ($rc)"
+      fail=1
+      ;;
+  esac
   xcrun simctl shutdown "$udid" || true
 }
 
