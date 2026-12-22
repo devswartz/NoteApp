@@ -85,6 +85,28 @@ class TaskListsAppTest {
         assertEquals(TaskView.of(TaskList.Today), vm.state.value.taskView)
     }
 
+    @Test
+    fun leavingASavedViewPutsYourOwnWorkspacesBack() {
+        fun only(id: String, ws: String) = savedView(id, """{"base":"my","filters":{},"sort":"due","group":"none"}""").copy(allWorkspaces = false, workspaceIds = listOf(ws))
+        backend.savedViews = listOf(only("first", "w1"), only("second", "w2"))
+        val vm = model()
+        vm.openSavedView("first")
+        vm.openSavedView("second")
+        assertEquals(setOf("w2"), vm.state.value.taskWorkspaces)
+        // Still so after the app was closed on the view.
+        val again = model()
+        assertEquals("second", again.state.value.openViewId)
+        again.selectTaskList(TaskList.Today)
+        assertEquals(emptySet<String>(), again.state.value.taskWorkspaces)
+        // Chips picked on a list are yours, and stay from list to list.
+        again.setTaskWorkspaces(setOf("w1"))
+        again.selectTaskList(TaskList.My)
+        assertEquals(setOf("w1"), again.state.value.taskWorkspaces)
+        again.openSavedView("second")
+        again.selectTaskList(TaskList.My)
+        assertEquals(setOf("w1"), again.state.value.taskWorkspaces)
+    }
+
     private fun doneToday(vm: AppViewModel) = ZoneId.systemDefault().let { Productivity.of(vm.state.value, LocalDate.now(it), it).doneToday }
 
     private fun tickable(): AppViewModel {

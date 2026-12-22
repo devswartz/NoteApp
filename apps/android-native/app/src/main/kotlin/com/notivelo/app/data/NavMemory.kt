@@ -27,6 +27,8 @@ data class NavMemory(
     /** The Tasks view's conditions, sort, group and Completed as a saved-view query (ViewQuery). */
     val view: String? = null,
     val taskWorkspaces: List<String> = emptyList(),
+    /** Your own workspace chips while a saved view's are on; null: the chips are yours. */
+    val ownTaskWorkspaces: List<String>? = null,
     /** Tasks shown as a calendar, and its week or month (the old Calendar tab reads as Tasks shown as a calendar). */
     val calendar: Boolean = false,
     val calendarWeek: Boolean = false,
@@ -47,6 +49,7 @@ data class NavMemory(
             "openViewId" to openViewId,
             "view" to view,
             "taskWorkspaces" to taskWorkspaces,
+            "ownTaskWorkspaces" to ownTaskWorkspaces,
             "calendar" to calendar,
             "calendarWeek" to calendarWeek,
             "lastPages" to lastPages,
@@ -63,6 +66,7 @@ data class NavMemory(
             openViewId = openViewId,
             taskView = view?.let(ViewQuery::decode) ?: TaskView.of(taskList),
             taskWorkspaces = taskWorkspaces.toSet(),
+            ownTaskWorkspaces = ownTaskWorkspaces?.toSet(),
             tasksCalendar = calendar,
             calendar = s.calendar.copy(mode = if (calendarWeek) CalendarMode.Week else CalendarMode.Month),
             lastPages = s.lastPages + lastPages,
@@ -122,6 +126,7 @@ data class NavMemory(
             openViewId = s.openViewId,
             view = ViewQuery.encode(s.taskView, s.taskList),
             taskWorkspaces = s.taskWorkspaces.sorted(),
+            ownTaskWorkspaces = s.ownTaskWorkspaces?.sorted(),
             calendar = s.tasksCalendar,
             calendarWeek = s.calendar.mode == CalendarMode.Week,
             lastPages = s.lastPages,
@@ -151,6 +156,7 @@ data class NavMemory(
                 openViewId = str("openViewId")?.takeIf { !v1 || list == TaskList.All },
                 view = if (v1) fromV1(view, list, root["myGroup"] as? String) else view,
                 taskWorkspaces = (root["taskWorkspaces"] as? List<*>).orEmpty().filterIsInstance<String>().take(50),
+                ownTaskWorkspaces = (root["ownTaskWorkspaces"] as? List<*>)?.filterIsInstance<String>()?.take(50),
                 calendar = root["calendar"] == true || root["tab"] == "Calendar",
                 calendarWeek = root["calendarWeek"] == true,
                 lastPages = pages,

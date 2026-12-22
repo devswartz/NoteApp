@@ -102,6 +102,8 @@ data class AppState(
     val lastQuickAddWs: String? = null,
     /** The task views' workspace chips (empty: all workspaces). */
     val taskWorkspaces: Set<String> = emptySet(),
+    /** Your own chips from before a saved view set its workspaces, put back when you leave it (the web's `prevWorkspaces`); null: untouched. */
+    val ownTaskWorkspaces: Set<String>? = null,
     /** The search palette's workspace chips (empty: all workspaces). */
     val searchWorkspaces: Set<String> = emptySet(),
     /** Each task's workspace name and audience. */
