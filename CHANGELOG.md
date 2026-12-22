@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.115
+
+### Fixed
+- Docs on phones: the floating + button no longer covers part of an open document; it is back when you leave the document.
+
 ## v1.5.114
 
 ### Fixed
