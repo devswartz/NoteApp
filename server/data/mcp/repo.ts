@@ -148,7 +148,20 @@ export const subtaskIds = (exec: Db, taskId: string) => column<string>(exec, 'SE
 export const taskOnLockedPage = async (exec: Db, taskId: string) =>
   !!(await first(exec, 'SELECT 1 FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ? AND p.locked_by IS NOT NULL', [taskId]));
 
-// ── Saved views (list_task_views, list_tasks({view_id})): tag and team names of the user's workspaces ──
+// ── Saved views (list_task_views, list_tasks({view_id})): where pages are, and the tag and team names of the user's workspaces ──
+export const sectionLinksIn = (exec: Db, wsIds: string[], userId: string) =>
+  all<{ id: string; notebookId: string; parentId: string | null }>(
+    exec,
+    `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId FROM sections s JOIN notebooks n ON n.id = s.notebook_id
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE}`,
+    { ws: JSON.stringify(wsIds), userId },
+  );
+export const unlockedPageSections = (exec: Db, pageIds: string[]) =>
+  all<{ id: string; sectionId: string }>(
+    exec,
+    'SELECT id, section_id AS sectionId FROM pages WHERE id IN (SELECT value FROM json_each(@ids)) AND deleted_at IS NULL AND locked_by IS NULL',
+    { ids: JSON.stringify(pageIds) },
+  );
 export const tagNamesIn = (exec: Db, wsIds: string[]) =>
   all<{ id: string; name: string }>(exec, 'SELECT id, name FROM tags WHERE workspace_id IN (SELECT value FROM json_each(@ws))', { ws: JSON.stringify(wsIds) });
 export const teamsIn = (exec: Db, wsIds: string[]) =>

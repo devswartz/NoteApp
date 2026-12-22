@@ -59,6 +59,23 @@ test('matching expands a stored tag or team id to every id with that name; unkno
   assert.deepEqual(hits.map((x) => x.id), ['a', 'b']);
 });
 
+test('a subteam goes by its full label: filtering and adding in its group keep same-named subteams apart', () => {
+  const teams = [
+    { id: 'staff', name: 'Staff', parentId: null },
+    { id: 'staffMusic', name: 'Music', parentId: 'staff' },
+    { id: 'youth', name: 'Youth', parentId: null },
+    { id: 'youthMusic', name: 'Music', parentId: 'youth' },
+    { id: 'youth2', name: 'youth', parentId: null }, // another workspace's
+    { id: 'youthMusic2', name: 'MUSIC', parentId: 'youth2' },
+  ];
+  const picked = (id: string) => expandFilters({ ...DEFAULT_FILTERS, teamId: { values: [id], not: false } }, [], teams).teamId.values.sort();
+  assert.deepEqual(picked('youthMusic'), ['youthMusic', 'youthMusic2'], 'also the one of another workspace, never Staff › Music');
+  assert.deepEqual(picked('staffMusic'), ['staffMusic']);
+  assert.deepEqual(picked('gone'), ['gone'], 'a saved view keeps a team that is not shown now');
+  const target = { teams: teams.slice(0, 4), memberIds: [] };
+  assert.deepEqual(carryGroupValues({ teamName: 'Youth › Music' }, target), { teamId: 'youthMusic' });
+});
+
 test('ticking a merged name puts all its ids in, or takes them all out', () => {
   assert.deepEqual(toggleNamed(['x'], ['t1', 't3']), ['x', 't1', 't3']);
   assert.deepEqual(toggleNamed(['x', 't3'], ['t1', 't3']), ['x'], 'one of them on counts as on');

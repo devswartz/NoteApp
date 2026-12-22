@@ -85,7 +85,10 @@ questions, and the places where the design left a choice open.
   - The matcher is a server-side copy of `src/lib/taskViews.ts` (`isMine`, `inBase`, the filter predicates). The web
     can switch to it later.
   - Tags and teams match by name. A team with includeSubteams also matches tasks whose team's parent has that name.
-  - Notebook and section filters are not applied. The result names them in `not_applied`.
+  - A section filter includes the sections inside it. Tasks on a page the user can't see, or on a locked page, are in no
+    notebook or section.
+  - Today, Upcoming and My tasks ignore a stored assignee filter, as on the web. "Today" and "finished today" use the
+    user's time zone (notification settings).
   - At most 2000 candidate tasks are checked. The result says so (`note`) when there were more.
 - **`list_tasks` `status`** no longer defaults in the schema. Without a view it is still `open`; with a view it is the
   view's own status.

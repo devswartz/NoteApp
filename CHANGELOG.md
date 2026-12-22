@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.118
+
+### Fixed
+- Tasks: a filter on a subteam shows that subteam's tasks only, not those of another subteam with the same name.
+- Tasks: grouped by assignee, two people with the same name are two groups.
+- Tasks: grouped by page, untitled pages are sorted as "Untitled".
+- AI connector: a saved task view lists the same tasks as the web app, also with notebook and section filters and in your own time zone.
+
 ## v1.5.117
 
 ### Fixed
