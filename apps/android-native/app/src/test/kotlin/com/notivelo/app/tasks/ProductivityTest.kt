@@ -1,5 +1,6 @@
 package com.notivelo.app.tasks
 
+import com.notivelo.app.data.AppState
 import com.notivelo.app.tasks.TaskFixtures.task
 import com.notivelo.app.tasks.TaskFixtures.today
 import com.notivelo.app.ui.tasks.Productivity
@@ -37,5 +38,18 @@ class ProductivityTest {
         val p = Productivity.of(tasks, "me", today, utc) { if (it.id == "a") "me" else "sam" }
         assertEquals(1, p.doneToday)
         assertEquals(0, Productivity.of(tasks, null, today, utc) { "me" }.doneToday)
+    }
+
+    @Test
+    fun aTaskNobodyIsRecordedAsTickingCountsForNobody() {
+        val mine = done("a", "2026-11-21")
+        val unknown = done("b", "2026-11-21")
+        val notLoaded = done("c", "2026-11-21")
+        val s = AppState(
+            user = com.notivelo.app.demoUser.copy(id = "me"), tasks = listOf(mine, unknown, notLoaded),
+            details = mapOf("a" to TaskFixtures.detail(mine).copy(completedBy = "me"), "b" to TaskFixtures.detail(unknown)),
+        )
+        assertEquals(1, Productivity.of(s, today, utc).doneToday)
+        assertEquals(1, Productivity.of(s, today, utc).streak)
     }
 }

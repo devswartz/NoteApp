@@ -15,11 +15,11 @@ class AssigneeGroupsTest {
             listOf(team("eng", "Eng", listOf("a")), team("plat", "Platform", listOf("b", "a"), parent = "eng"), team("des", "Design", listOf("c"))),
             people,
         )
-        assertEquals(listOf("Design", "Eng", "Platform", "No team"), g.map { it.name })
-        assertEquals(listOf(0, 0, 1, 0), g.map { it.depth })
-        assertEquals(listOf("a", "b"), g[2].direct)
-        assertEquals(listOf("a", "b"), g[1].all) // the team's own people plus its subteam's
-        assertEquals(listOf("a"), g[1].direct)
+        assertEquals(listOf("Eng", "Platform", "Design", "No team"), g.map { it.name })
+        assertEquals(listOf(0, 1, 0, 0), g.map { it.depth })
+        assertEquals(listOf("a", "b"), g[1].direct)
+        assertEquals(listOf("a", "b"), g[0].all) // the team's own people plus its subteam's
+        assertEquals(listOf("a"), g[0].direct)
         assertEquals(listOf("d"), g[3].direct)
     }
 

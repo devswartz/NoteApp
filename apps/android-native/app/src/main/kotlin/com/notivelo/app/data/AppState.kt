@@ -102,6 +102,8 @@ data class AppState(
     val lastQuickAddWs: String? = null,
     /** The task views' workspace chips (empty: all workspaces). */
     val taskWorkspaces: Set<String> = emptySet(),
+    /** Your own chips from before a saved view set its workspaces, put back when you leave it (the web's `prevWorkspaces`); null: untouched. */
+    val ownTaskWorkspaces: Set<String>? = null,
     /** The search palette's workspace chips (empty: all workspaces). */
     val searchWorkspaces: Set<String> = emptySet(),
     /** Each task's workspace name and audience. */
@@ -163,8 +165,8 @@ data class AppState(
     val tasksCalendar: Boolean = false,
     val calendar: CalendarState = CalendarState(),
     /** How the task views are filtered, sorted and grouped (kept while the app runs). */
-    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
-    /** Saved views above workspaces (yours, and the shared ones of the selected workspaces), and the one All tasks was opened from. */
+    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today),
+    /** Saved views above workspaces (yours, and the shared ones of the selected workspaces), and the one that is open. */
     val savedViews: List<com.notivelo.core.SavedViewInfo> = emptyList(),
     val openViewId: String? = null,
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */

@@ -138,12 +138,12 @@ class TaskOrder(
     val order: List<String>,
     /** The sort the Sort menu shows ticked. */
     val sort: TaskSort,
-    /** The Sort menu's choices for this view (All tasks: every sort; the day lists: Due date and Manual). */
-    val choices: List<TaskSort>,
     /** A drop or a Move up / down: the new order (the view switches to Manual). */
     val save: (List<String>) -> Unit,
     /** A Sort menu pick. */
     val pickSort: (TaskSort) -> Unit,
+    /** Reset view: back to how the saved view (or the list) opens; null when nothing is changed. */
+    val reset: (() -> Unit)?,
 )
 
 /** You may change a saved view: the core says (your own, or a shared one as owner or admin of its workspace). */
@@ -157,36 +157,40 @@ fun rememberTaskOrder(state: AppState, actions: ShellActions): TaskOrder {
     val canSave = view != null && state.canChangeView(view)
     val key = if (view != null) ManualOrder.viewKey(view.id) else ManualOrder.builtInKey(state.workspaceId, list)
     val dev = ui.manualOrders[key]
-    val all = list == TaskList.All
-    val on = if (all) state.taskView.sort == TaskSort.Manual else dev?.on == true
+    val v = state.taskView
+    // A built-in view left sorted Manual on this device is sorted Manual again when it opens.
+    val kept = view == null && dev?.on == true && v.sort == TaskSort.Due
+    val sort = if (kept) TaskSort.Manual else v.sort
     val order = when {
-        view != null && canSave -> state.taskView.order
-        view != null -> dev?.order ?: state.taskView.order
+        view != null && canSave -> v.order
+        view != null -> dev?.order ?: v.order
         else -> dev?.order.orEmpty()
     }
-    // A built-in All tasks left sorted Manual reopens sorted Manual.
-    LaunchedEffect(key) {
-        if (all && view == null && dev?.on == true && state.taskView.sort != TaskSort.Manual) actions.setTaskView(state.taskView.copy(sort = TaskSort.Manual))
+    LaunchedEffect(key, kept) {
+        if (kept) actions.setTaskView(v.copy(sort = TaskSort.Manual))
     }
-    val v = state.taskView
+    // What Reset view goes back to: the opened saved view, else the list as it starts.
+    val opened = state.savedViews.firstOrNull { it.id == state.openViewId && ViewQuery.baseOf(it.queryJson) == list }
+    val start = opened?.let { ViewQuery.decode(it.queryJson) } ?: TaskView.of(list)
     return TaskOrder(
-        on = on,
+        on = sort == TaskSort.Manual,
         order = order,
-        sort = if (all) v.sort else if (on) TaskSort.Manual else TaskSort.Due,
-        choices = if (all) TaskSort.entries else listOf(TaskSort.Due, TaskSort.Manual),
+        sort = sort,
         save = { next ->
-            when {
-                view != null && canSave -> actions.saveViewOrder(view.id, next)
-                else -> {
-                    ui.setManualOrder(key, true, next)
-                    if (all && v.sort != TaskSort.Manual) actions.setTaskView(v.copy(sort = TaskSort.Manual))
-                }
+            if (view != null && canSave) actions.saveViewOrder(view.id, next)
+            else {
+                ui.setManualOrder(key, true, next)
+                if (v.sort != TaskSort.Manual) actions.setTaskView(v.copy(sort = TaskSort.Manual))
             }
         },
         pickSort = { s ->
-            if (all) actions.setTaskView(v.copy(sort = s))
-            if (!all || view == null) ui.setManualOrder(key, s == TaskSort.Manual, dev?.order ?: order)
+            actions.setTaskView(v.copy(sort = s))
+            if (view == null || !canSave) ui.setManualOrder(key, s == TaskSort.Manual, dev?.order ?: order)
         },
+        reset = if (ViewQuery.same(v.copy(sort = sort), start)) null else ({
+            if (view == null) ui.setManualOrder(key, false, dev?.order ?: order)
+            actions.setTaskView(start)
+        }),
     )
 }
 

@@ -119,11 +119,11 @@ fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit,
     }
 }
 
-/** Teams in display order: each team followed by its subteams (the web's `orderedTeams`, by name: the core has no positions). */
+/** Teams in display order: each team followed by its subteams (the web's `orderedTeams`), in the order given: the server sends them by position. */
 fun orderedTeams(teams: List<TaskTeam>): List<TaskTeam> {
     val ids = teams.map { it.id }.toSet()
-    val top = teams.filter { it.parentId == null || it.parentId !in ids }.sortedBy { it.name.lowercase() }
-    return top.flatMap { t -> listOf(t) + teams.filter { it.parentId == t.id }.sortedBy { it.name.lowercase() } }
+    val top = teams.filter { it.parentId == null || it.parentId !in ids }
+    return top.flatMap { t -> listOf(t) + teams.filter { it.parentId == t.id } }
 }
 
 @Composable

@@ -112,7 +112,7 @@ fun Modifier.rightRule(color: Color): Modifier = drawBehind {
 @Composable
 fun SecondaryButton(
     label: String,
-    iconRes: Int,
+    iconRes: Int?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     textSize: Float = 13f,
@@ -129,7 +129,7 @@ fun SecondaryButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        LIcon(iconRes, 14.dp, p.text)
+        if (iconRes != null) LIcon(iconRes, 14.dp, p.text)
         WText(label, textSize, p.text, weight = 500, lineHeight = 1f)
     }
 }

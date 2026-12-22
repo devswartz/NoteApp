@@ -149,6 +149,20 @@ class FakeBackend : Backend {
     val subtasks = mutableListOf<String>()
 
     override fun taskDetails(workspaceId: String): List<TaskDetail> = details
+    var savedViews = listOf<com.notivelo.core.SavedViewInfo>()
+    override fun savedViews(workspaceIds: List<String>) = savedViews
+    val savedQueries = mutableListOf<String>()
+    override fun createSavedView(
+        name: String, queryJson: String, workspaceIds: List<String>,
+        presentation: com.notivelo.core.SavedViewPresentation, calendarMode: com.notivelo.core.SavedViewCalendarMode?,
+    ): com.notivelo.core.SavedViewInfo {
+        savedQueries += queryJson
+        return savedView("new-${savedQueries.size}", queryJson)
+    }
+    override fun updateSavedView(id: String, changes: com.notivelo.core.SavedViewChanges): com.notivelo.core.SavedViewInfo {
+        savedQueries += changes.queryJson!!
+        return savedView(id, changes.queryJson!!)
+    }
     override fun teams(workspaceId: String): List<TaskTeam> = teams
     override fun tags(workspaceId: String): List<TaskTag> = tags
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = "first:$from"
@@ -165,9 +179,15 @@ class FakeBackend : Backend {
         failDelete?.let { throw it }
     }
 
+    /** A new task is in the lists from then on, with its full record (made by the signed-in user). */
+    private fun keep(t: Task) {
+        tasks = tasks + t
+        details = details + com.notivelo.app.tasks.TaskFixtures.detail(t, createdBy = "u1")
+    }
+
     override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task {
         quickAdds += "$text|$today|$dueDate"
-        return tasks.firstOrNull()?.copy(id = "new-${quickAdds.size}", title = text, dueDate = dueDate) ?: error("no task to copy")
+        return tasks.firstOrNull()?.copy(id = "new-${quickAdds.size}", title = text, dueDate = dueDate)?.also(::keep) ?: error("no task to copy")
     }
 
     val subtaskAssignees = mutableListOf<String?>()
@@ -175,7 +195,7 @@ class FakeBackend : Backend {
     override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task {
         subtasks += "$parentId|$text"
         subtaskAssignees += parentAssigneeId
-        return tasks.first().copy(id = "sub-${subtasks.size}", title = text, parentId = parentId, assigneeId = parentAssigneeId)
+        return tasks.first().copy(id = "sub-${subtasks.size}", title = text, parentId = parentId, assigneeId = parentAssigneeId).also(::keep)
     }
 
     val openedPages = mutableListOf<String>()
@@ -362,4 +382,11 @@ fun detailOf(t: Task, team: String? = null, recurrence: TaskRecurrence? = null) 
     createdBy = "u1", completedBy = null, pageId = t.pageId, parentId = t.parentId, teamId = team, tagIds = t.tagIds,
     checklistDone = t.checklistDone, checklistTotal = t.checklistTotal, completedAt = t.completedAt, createdAt = t.createdAt,
     updatedAt = t.updatedAt, locked = t.locked,
+)
+
+/** A personal saved view of every workspace, shown as a list. */
+fun savedView(id: String, query: String) = com.notivelo.core.SavedViewInfo(
+    id = id, ownerId = "u1", sharedWorkspaceId = null, allWorkspaces = true, workspaceIds = emptyList(), scopeGone = false,
+    presentation = com.notivelo.core.SavedViewPresentation.LIST, calendarMode = null, name = id, queryJson = query, position = 0.0,
+    createdAt = "", updatedAt = "", canEdit = true,
 )

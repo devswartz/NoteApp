@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,9 +80,22 @@ fun rememberBuckets(state: AppState): TaskBuckets {
     val today = LocalToday.current
     return remember(state.tasks, state.details, state.user, today, state.taskWorkspaces) {
         val chips = state.taskWorkspaces
-        TaskBuckets(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault()) { state.details[it.id]?.createdBy }
+        TaskBuckets(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.user?.id, today) { state.details[it.id]?.createdBy }
     }
 }
+
+/** The clock's zone (the look scenes': UTC). */
+internal fun AppState.zone(): ZoneId = if (preview) ZoneId.of("UTC") else ZoneId.systemDefault()
+
+/** What the view on screen shows (ViewContents.kt), in its manual order when it is sorted so. */
+@Composable
+internal fun rememberViewContents(state: AppState, ctx: TaskContext, order: TaskOrder): ViewContents =
+    remember(state.tasks, state.taskView, ctx, state.taskList, state.everyone, order.sort, order.order, state.taskModel.supported) {
+        ViewContents.of(
+            state.tasks, state.taskList, state.taskView.copy(sort = order.sort), ctx, state.zone(), state.everyone, order.order,
+            fold = state.taskModel.supported,
+        )
+    }
 
 /** Today, My Tasks, Upcoming and All tasks (LOOK.md 4.10; the Apple app's `TasksScreen`). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -101,30 +115,25 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     val ctx = taskContext(state)
     val view = state.taskView
     val today = LocalToday.current
-    // Manual order (ManualOrder.kt): Today, Upcoming and My Tasks keep their groups; within each the rows follow the order.
+    // Manual order (ManualOrder.kt): the groups stay; within each the rows follow the order.
     val order = rememberTaskOrder(state, actions)
-    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone, order.on, order.order) {
-        val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault()) { ctx.details[it.id]?.createdBy }
-        val blocks = when {
-            list == TaskList.All || list == TaskList.Team -> emptyList()
-            list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
-            else -> TaskView.fromGroups(shown.groups(list, state.everyone))
-        }
-        if (!order.on) blocks else blocks.map { b -> b.withTasks(ManualOrder.apply(b.tasks, order.order)) }
+    val contents = rememberViewContents(state, ctx, order)
+    val narrowed = view.q.isNotBlank() || ViewContents.conditions(view, list, state.everyone).activeFilters.isNotEmpty()
+    // Today by date keeps today's group (with "Add task") while only overdue tasks are left.
+    val groups = remember(contents, list, view.group, today) {
+        val b = contents.blocks
+        if (list != TaskList.Today || view.group != TaskGrouping.Due || b.isEmpty() || b.any { it.date == today.toString() }) b
+        else b + TaskBlock(today.toString(), "Today · " + Due.fmt(today, "EEE d MMM"), false, today.toString(), true, emptyList())
     }
+    // "Completed · N" under the list: closed each time a view opens.
+    var doneOpen by rememberSaveable(list, state.openViewId) { mutableStateOf(false) }
+    // The finished rows on screen: a page of them, then "Load more" (every row of a busy month at once would hold the phone up).
+    var doneLimit by rememberSaveable(list, state.openViewId) { mutableStateOf(ViewContents.COMPLETED_PAGE) }
     // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
     LaunchedEffect(Unit) { actions.taskModel.check() }
     // The rows this view shows (the select bar's Select all and All).
-    val visible = remember(groups, state.tasks, view, ctx, list) {
-        when (list) {
-            TaskList.All -> {
-                val open = if (view.status == TaskStatusFilter.Done) emptyList() else view.filter(state.tasks.filter { !it.done }, ctx, includeSearch = true)
-                val done = if (view.status == TaskStatusFilter.Open) emptyList() else view.filter(state.tasks.filter { it.done }, ctx, includeSearch = true)
-                (open + done).map { it.id }
-            }
-            TaskList.Team -> view.filter(state.tasks.filter { !it.done }, ctx).map { it.id }
-            else -> groups.flatMap { g -> g.tasks.map { it.id } }
-        }
+    val visible = remember(contents, view.status, doneOpen, doneLimit) {
+        contents.ids + (if (view.status == TaskStatusFilter.Open && !doneOpen) emptyList() else contents.completed.orEmpty().take(doneLimit).map { it.id })
     }
     // "Select tasks" mode and picked rows: back ends them (Done on the bar too).
     if (LocalOnBackPressedDispatcherOwner.current != null) {
@@ -139,20 +148,6 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
         TasksHead(state, actions, phone)
         if (list != TaskList.All) {
             if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
-        }
-        // Phones: once a day list is in manual order, its Sort (Due date / Manual) shows, to go back to dates.
-        if (phone && order.on && list != TaskList.All && list != TaskList.Team) {
-            Box(Modifier.padding(top = 12.dp)) {
-                SelectChip("Sort", order.sort.label, order.choices.map { it.label }) { i -> order.pickSort(order.choices[i]) }
-            }
-        }
-        if (phone && list == TaskList.My) {
-            val choices = listOf(TaskGrouping.Due, TaskGrouping.Note, TaskGrouping.Priority)
-            Box(Modifier.padding(top = 12.dp)) {
-                com.notivelo.app.ui.calendar.Segmented(listOf("By date", "By page", "By priority"), choices.indexOf(view.myGroup).coerceAtLeast(0)) { i ->
-                    actions.setTaskView(view.copy(myGroup = choices[i]))
-                }
-            }
         }
         if (phone) {
             if (list == TaskList.Upcoming) {
@@ -175,26 +170,33 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
         }
         if (list == TaskList.Today) {
-            val zone = if (state.preview) ZoneId.of("UTC") else ZoneId.systemDefault()
             val stats = remember(state.tasks, state.details, state.user, today) {
-                Productivity.of(state.tasks, state.user?.id, today, zone) { t -> state.details[t.id]?.completedBy ?: t.assigneeId }
+                Productivity.of(state, today, state.zone())
             }
             StatsCard(stats, buckets.list(TaskList.Today).size, Modifier.padding(top = if (phone) 12.dp else 20.dp))
         }
-        if (list == TaskList.All) {
-            AllTasksBody(state, actions, phone, ctx)
-        } else if (list == TaskList.Team) {
-            TeamTasks(state, actions, phone, ctx)
-        } else if (groups.isEmpty() || groups.all { it.tasks.isEmpty() }) {
-            if (list == TaskList.Today && view.activeFilters.isEmpty()) {
-                Column(Modifier.padding(top = 20.dp)) {
-                    GroupHeading("Today · " + Due.fmt(today, "EEE d MMM"), null, false)
-                    if (canAddTasks(state)) AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(today.toString()) }
+        TaskSearchHead(state, actions, phone, ctx, contents, order)
+        val top = if (list == TaskList.All) 14.dp else 20.dp
+        if (view.status != TaskStatusFilter.Done) {
+            if (list == TaskList.Team) {
+                TeamTasks(state, actions, phone, contents, order)
+            } else if (contents.blocks.isEmpty()) {
+                if (list == TaskList.Today && !narrowed) {
+                    Column(Modifier.padding(top = 20.dp)) {
+                        GroupHeading("Today · " + Due.fmt(today, "EEE d MMM"), null, false)
+                        if (canAddTasks(state)) AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(today.toString()) }
+                    }
                 }
+                EmptyState(if (narrowed) TaskList.All else list, phone, Modifier.padding(top = if (list == TaskList.Today && !narrowed) 36.dp else 20.dp))
+            } else {
+                TaskBlocks(groups, state, actions, phone, Modifier.padding(top = top), order)
             }
-            EmptyState(list, phone, Modifier.padding(top = if (list == TaskList.Today) 36.dp else 20.dp))
-        } else {
-            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp), order)
+        }
+        contents.completed?.let { done ->
+            CompletedSection(
+                done, state, actions, phone, doneOpen, { doneOpen = !doneOpen }, doneLimit, { doneLimit += ViewContents.COMPLETED_PAGE },
+                Modifier.padding(top = if (view.status == TaskStatusFilter.Done) top else 22.dp),
+            )
         }
     }
     BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter), visible)
@@ -212,9 +214,9 @@ internal fun TasksHead(state: AppState, actions: ShellActions, phone: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.weight(1f).height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
         PresentationToggle(state.tasksCalendar) { actions.showTasksAs(it) }
-        TasksMoreMenu(state, actions)
+        TasksMoreMenu(state, actions, phone)
     }
-    WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
+    WText(list.subtitleFor(state.workspaces.size), 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
     WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
     state.currentView()?.takeIf { it.scopeGone }?.let { v -> ScopeGoneBanner(state, actions, v, Modifier.padding(top = 12.dp)) }
 }
@@ -387,12 +389,17 @@ private fun Stat(n: String, label: String) {
     }
 }
 
-/** The Tasks view's ⋯ (right of the title): "Select tasks" (in the mode: "Done selecting") first, then Print tasks. */
+/**
+ * The Tasks view's ⋯ (right of the title; the web's phone menu): "Select tasks" (in the mode: "Done selecting"), on phones Group by and
+ * Sort (tablets have them in the ribbon), Completed, Reset view, Print tasks.
+ */
 @Composable
-private fun TasksMoreMenu(state: AppState, actions: ShellActions) {
+private fun TasksMoreMenu(state: AppState, actions: ShellActions, phone: Boolean) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
-    val print = rememberTaskPrinter(state)
+    val print = rememberTaskPrinter(state, actions)
+    val order = rememberTaskOrder(state, actions)
+    val v = state.taskView
     Box {
         Box(Modifier.size(44.dp).testTag("tasks-more").tappable { open = true }, contentAlignment = Alignment.Center) { LIcon(Ic.ellipsis, 18.dp, p.text2) }
         Menu(open, { open = false }) {
@@ -405,6 +412,24 @@ private fun TasksMoreMenu(state: AppState, actions: ShellActions) {
                 MenuRow("Select tasks", false, icon = Ic.squareCheckBig) {
                     open = false
                     actions.startTaskSelect()
+                }
+            }
+            val line: @Composable () -> Unit = { Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border)) }
+            val label: @Composable (String) -> Unit = { WText(it, 12f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), weight = 600, lineHeight = 1.3f) }
+            line()
+            if (phone) {
+                label("Group by")
+                for (g in TaskGrouping.entries) MenuRow(g.label, g == v.group, icon = if (g == v.group) Ic.check else null) { actions.setTaskView(v.copy(group = g)) }
+                line()
+                label("Sort")
+                for (s in TaskSort.entries) MenuRow(s.label, s == order.sort, icon = if (s == order.sort) Ic.check else null) { order.pickSort(s) }
+                line()
+            }
+            MenuRow("Completed", v.showCompleted, icon = if (v.showCompleted) Ic.check else null) { actions.setTaskView(v.copy(showCompleted = !v.showCompleted)) }
+            order.reset?.let { reset ->
+                MenuRow("Reset view", false, icon = Ic.rotateCcw) {
+                    open = false
+                    reset()
                 }
             }
             MenuRow("Print tasks", false, icon = Ic.printer) {

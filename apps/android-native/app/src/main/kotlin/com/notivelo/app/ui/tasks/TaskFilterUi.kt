@@ -44,7 +44,7 @@ import com.notivelo.app.ui.tappable
 fun taskContext(state: AppState): TaskContext {
     val today = LocalToday.current
     return remember(state.user, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces, state.workspaces) {
-        TaskContext(state.user?.id, today, state.details, state.scopeTeams(), state.tree, state.scopeMembers(), state.scopeTags(), state.taskWorkspaces)
+        TaskContext(state.user?.id, today, state.details, state.scopeTeams(), state.tree, state.scopeMembers(), state.scopeTags(), state.taskWorkspaces, state.workspaces.map { it.id to it.name })
     }
 }
 
@@ -169,8 +169,8 @@ fun MoreFiltersMenu(state: AppState, actions: ShellActions, expanded: Boolean, o
 }
 
 /**
- * The Tasks ribbon's Organise and Filter groups (`SectionRibbons.tsx`): Group (All tasks, My Tasks), Sort (All tasks), Status
- * (All tasks), Assignee (not My Tasks), Tags, Team, Priority, More filters, Clear filters. [button] draws a ribbon button.
+ * The Tasks ribbon's Organise and Filter groups (`SectionRibbons.tsx`): Group, Sort, Completed, Status,
+ * Assignee (not where the list is yours anyway), Tags, Team, Priority, More filters, Clear filters. [button] draws a ribbon button.
  */
 @Composable
 fun TaskRibbonFilters(
@@ -184,34 +184,28 @@ fun TaskRibbonFilters(
     var open by remember { mutableStateOf<String?>(null) }
     val dismiss = { open = null }
     Box {
-        button(Ic.layers, list == TaskList.My || list == TaskList.All, false, true) { open = "group" }
+        button(Ic.layers, true, false, true) { open = "group" }
         Menu(open == "group", dismiss) {
-            val choices = if (list == TaskList.My) listOf(TaskGrouping.Due, TaskGrouping.Note, TaskGrouping.Priority) else TaskGrouping.entries
-            val current = if (list == TaskList.My) v.myGroup else v.group
-            for (g in choices) MenuRow(if (list == TaskList.My && g == TaskGrouping.Due) "Date" else g.label, g == current, icon = if (g == current) Ic.check else null) {
-                actions.setTaskView(if (list == TaskList.My) v.copy(myGroup = g) else v.copy(group = g))
+            for (g in TaskGrouping.entries) MenuRow(g.label, g == v.group, icon = if (g == v.group) Ic.check else null) {
+                actions.setTaskView(v.copy(group = g))
                 dismiss()
             }
         }
     }
     Box {
-        // All tasks: every sort; Today, Upcoming and My Tasks: Due date or Manual (ManualOrder.kt).
         val order = rememberTaskOrder(state, actions)
-        button(Ic.arrowUpDown, list != TaskList.Team, false, true) { open = "sort" }
+        button(Ic.arrowUpDown, true, false, true) { open = "sort" }
         Menu(open == "sort", dismiss) {
-            for (s in order.choices) MenuRow(s.label, s == order.sort, icon = if (s == order.sort) Ic.check else null) {
+            for (s in TaskSort.entries) MenuRow(s.label, s == order.sort, icon = if (s == order.sort) Ic.check else null) {
                 order.pickSort(s)
                 dismiss()
             }
         }
     }
+    button(Ic.circleCheck, true, v.showCompleted, false) { actions.setTaskView(v.copy(showCompleted = !v.showCompleted)) }
     separator()
     for (kind in listOf(FilterKind.Status, FilterKind.Assignee, FilterKind.Tags, FilterKind.Team, FilterKind.Priority)) {
-        val enabled = when (kind) {
-            FilterKind.Status -> list == TaskList.All
-            FilterKind.Assignee -> list != TaskList.My && list != TaskList.Today
-            else -> true
-        }
+        val enabled = kind != FilterKind.Assignee || !ViewContents.ownOnly(list, state.everyone)
         Box {
             button(kind.icon(), enabled, v.isOn(kind), true) { open = kind.name }
             FilterMenu(kind, state, actions, open == kind.name, dismiss)
@@ -235,13 +229,7 @@ fun TaskFilterBar(state: AppState, actions: ShellActions, modifier: Modifier = M
     val ctx = taskContext(state)
     val list = state.taskList
     val v = state.taskView
-    val kinds = FilterKind.entries.filter {
-        when (it) {
-            FilterKind.Status -> list == TaskList.All
-            FilterKind.Assignee -> list != TaskList.My && list != TaskList.Today
-            else -> true
-        }
-    }
+    val kinds = FilterKind.entries.filter { it != FilterKind.Assignee || !ViewContents.ownOnly(list, state.everyone) }
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             var adding by remember { mutableStateOf(false) }
@@ -316,11 +304,11 @@ fun TaskFilterLine(state: AppState, actions: ShellActions, modifier: Modifier = 
     val p = pal()
     val ctx = taskContext(state)
     val v = state.taskView
-    val on = v.activeFilters
+    val on = ViewContents.conditions(v, state.taskList, state.everyone).activeKinds
     if (on.isEmpty()) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WText(on.joinToString(" · ") { v.summary(it, ctx) }, 13f, p.textMuted, Modifier.weight(1f, fill = false), lineHeight = 1.4f, maxLines = 2)
-        Box(Modifier.height(24.dp).tappable { actions.setTaskView(v.clearedAll().copy(status = v.status)) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(24.dp).tappable { actions.setTaskView(v.clearedAll()) }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             WText("Clear", 13f, p.text2, weight = 500, lineHeight = 1f)
         }
     }

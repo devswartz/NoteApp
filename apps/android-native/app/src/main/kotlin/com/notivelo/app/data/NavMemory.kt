@@ -2,6 +2,9 @@ package com.notivelo.app.data
 
 import com.notivelo.app.ui.tasks.Json
 import com.notivelo.app.ui.tasks.TaskGrouping
+import com.notivelo.app.ui.tasks.TaskSort
+import com.notivelo.app.ui.tasks.TaskStatusFilter
+import com.notivelo.app.ui.tasks.TaskView
 import com.notivelo.app.ui.tasks.ViewQuery
 import com.notivelo.core.PageMeta
 
@@ -21,10 +24,11 @@ data class NavMemory(
     val taskList: TaskList = TaskList.Today,
     val everyone: Boolean = false,
     val openViewId: String? = null,
-    /** The Tasks view's conditions, sort and group as a saved-view query (ViewQuery), and My Tasks' grouping. */
+    /** The Tasks view's conditions, sort, group and Completed as a saved-view query (ViewQuery). */
     val view: String? = null,
-    val myGroup: TaskGrouping = TaskGrouping.Due,
     val taskWorkspaces: List<String> = emptyList(),
+    /** Your own workspace chips while a saved view's are on; null: the chips are yours. */
+    val ownTaskWorkspaces: List<String>? = null,
     /** Tasks shown as a calendar, and its week or month (the old Calendar tab reads as Tasks shown as a calendar). */
     val calendar: Boolean = false,
     val calendarWeek: Boolean = false,
@@ -33,7 +37,7 @@ data class NavMemory(
 ) {
     fun encode(): String = Json.write(
         linkedMapOf(
-            "v" to 1.0,
+            "v" to VERSION,
             "user" to user,
             "tab" to tab.name,
             "notebookId" to notebookId,
@@ -44,8 +48,8 @@ data class NavMemory(
             "everyone" to everyone,
             "openViewId" to openViewId,
             "view" to view,
-            "myGroup" to myGroup.key,
             "taskWorkspaces" to taskWorkspaces,
+            "ownTaskWorkspaces" to ownTaskWorkspaces,
             "calendar" to calendar,
             "calendarWeek" to calendarWeek,
             "lastPages" to lastPages,
@@ -54,15 +58,15 @@ data class NavMemory(
 
     /** The main area and the Tasks view put back (before the tree is there; the Notes place needs it, see [applyNotes]). */
     fun applyTasks(s: AppState): AppState {
-        val base = view?.let { ViewQuery.decode(it, s.taskView) } ?: s.taskView
         return s.copy(
             // Search is a palette over the main area, not a place to come back to.
             tab = if (tab == Tab.Search) Tab.Notes else tab,
             taskList = taskList,
             everyone = everyone,
             openViewId = openViewId,
-            taskView = base.copy(myGroup = myGroup),
+            taskView = view?.let(ViewQuery::decode) ?: TaskView.of(taskList),
             taskWorkspaces = taskWorkspaces.toSet(),
+            ownTaskWorkspaces = ownTaskWorkspaces?.toSet(),
             tasksCalendar = calendar,
             calendar = s.calendar.copy(mode = if (calendarWeek) CalendarMode.Week else CalendarMode.Month),
             lastPages = s.lastPages + lastPages,
@@ -88,6 +92,25 @@ data class NavMemory(
     }
 
     companion object {
+        /** 2: the Tasks view is stored with its list, and sort, group, search and Completed are every list's. */
+        private const val VERSION = 2.0
+
+        /**
+         * The Tasks view as version 1 stored it. Status, search, sort and group were All tasks' only, whatever list was open, so another
+         * list keeps its conditions and starts with its own grouping; My Tasks keeps By page and By priority ([myGroup]; By date was how
+         * it always started).
+         */
+        private fun fromV1(view: String?, list: TaskList, myGroup: String?): String? {
+            if (list == TaskList.All) return view
+            val start = TaskView.of(list)
+            val group = TaskGrouping.entries.firstOrNull { it.key == myGroup }
+                ?.takeIf { list == TaskList.My && (it == TaskGrouping.Note || it == TaskGrouping.Priority) } ?: start.group
+            val old = view?.let(ViewQuery::decode) ?: start
+            return ViewQuery.encode(
+                old.copy(status = TaskStatusFilter.Open, showCompleted = false, q = "", sort = TaskSort.Due, order = emptyList(), group = group), list,
+            )
+        }
+
         /** At most this many notebooks remember their last page. */
         const val MAX_NOTEBOOKS = 300
 
@@ -101,9 +124,9 @@ data class NavMemory(
             taskList = s.taskList,
             everyone = s.everyone,
             openViewId = s.openViewId,
-            view = ViewQuery.encode(s.taskView),
-            myGroup = s.taskView.myGroup,
+            view = ViewQuery.encode(s.taskView, s.taskList),
             taskWorkspaces = s.taskWorkspaces.sorted(),
+            ownTaskWorkspaces = s.ownTaskWorkspaces?.sorted(),
             calendar = s.tasksCalendar,
             calendarWeek = s.calendar.mode == CalendarMode.Week,
             lastPages = s.lastPages,
@@ -113,6 +136,9 @@ data class NavMemory(
         fun decode(text: String?): NavMemory? {
             val root = text?.let { Json.parse(it) } as? Map<*, *> ?: return null
             fun str(k: String) = (root[k] as? String)?.takeIf { it.isNotEmpty() && it.length <= 200 }
+            val v1 = (root["v"] as? Double ?: 1.0) < VERSION
+            val list = TaskList.entries.firstOrNull { it.name == root["taskList"] } ?: TaskList.Today
+            val view = root["view"] as? String
             val pages = (root["lastPages"] as? Map<*, *>).orEmpty().entries
                 .mapNotNull { (k, v) -> if (k is String && v is String) k to v else null }
                 .takeLast(MAX_NOTEBOOKS).toMap(LinkedHashMap<String, String>())
@@ -124,12 +150,13 @@ data class NavMemory(
                 phoneNotebookId = str("phoneNotebookId"),
                 sectionId = str("sectionId"),
                 pageId = str("pageId"),
-                taskList = TaskList.entries.firstOrNull { it.name == root["taskList"] } ?: TaskList.Today,
+                taskList = list,
                 everyone = root["everyone"] == true,
-                openViewId = str("openViewId"),
-                view = root["view"] as? String,
-                myGroup = TaskGrouping.entries.firstOrNull { it.key == root["myGroup"] } ?: TaskGrouping.Due,
+                // Version 1 kept it after leaving the saved view for another list.
+                openViewId = str("openViewId")?.takeIf { !v1 || list == TaskList.All },
+                view = if (v1) fromV1(view, list, root["myGroup"] as? String) else view,
                 taskWorkspaces = (root["taskWorkspaces"] as? List<*>).orEmpty().filterIsInstance<String>().take(50),
+                ownTaskWorkspaces = (root["ownTaskWorkspaces"] as? List<*>)?.filterIsInstance<String>()?.take(50),
                 calendar = root["calendar"] == true || root["tab"] == "Calendar",
                 calendarWeek = root["calendarWeek"] == true,
                 lastPages = pages,

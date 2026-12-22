@@ -104,9 +104,9 @@ fun ColumnScope.TaskMenuRows(state: AppState, actions: ShellActions, pageId: Str
         TaskMenuEntry("completed", 6, "Show completed tasks", Ic.eye, enabled = pageId != null, checked = !hidden) { if (pageId != null) shellUi.setHideDone(pageId, !hidden) },
         TaskMenuEntry("open", 7, "Open in Tasks", Ic.listTodo, enabled = pageId != null) {
             if (pageId != null) {
-                actions.setTaskView(state.taskView.copy(pages = setOf(pageId)))
                 actions.goTasks()
                 actions.selectTaskList(TaskList.All)
+                actions.setTaskView(com.notivelo.app.ui.tasks.TaskView.of(TaskList.All).copy(pages = setOf(pageId)))
             }
         },
     )

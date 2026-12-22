@@ -112,10 +112,10 @@ class TaskEditTest {
     }
 
     @Test
-    fun teamsListWithTheirSubteamsAfterThem() {
+    fun teamsKeepTheWorkspacesOrderWithSubteamsAfterTheirTeam() {
         fun team(id: String, name: String, parent: String? = null) = TaskTeam(id, name, "#0ea5e9", parent, emptyList())
         val teams = listOf(team("c", "Core", "b"), team("b", "Beta"), team("a", "Alpha"), team("z", "Zed", "gone"))
-        assertEquals(listOf("a", "b", "c", "z"), orderedTeams(teams).map { it.id })
+        assertEquals(listOf("b", "c", "a", "z"), orderedTeams(teams).map { it.id })
         assertEquals("Beta › Core", TaskEdit.teamLabel(teams[0], teams))
         assertEquals("Alpha", TaskEdit.teamLabel(teams[2], teams))
     }

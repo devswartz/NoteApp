@@ -71,6 +71,7 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun tasks_undo() = shot("tasks-undo")
     // No web reference yet (inline row menus and "Select tasks" on the Tasks screen, 2026-12-09): compare by eye.
     @Test fun tasks_due_menu() = shot("tasks-due-menu")
+    @Test fun tasks_completed() = shot("tasks-completed")
     @Test fun tasks_select() = shot("tasks-select")
     @Test fun tasks_select_picked() = shot("tasks-select-picked")
 }
