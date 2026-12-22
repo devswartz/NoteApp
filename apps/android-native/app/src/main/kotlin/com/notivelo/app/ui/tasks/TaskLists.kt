@@ -43,6 +43,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.WebType
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.LocalToday
+import com.notivelo.app.ui.SecondaryButton
 import com.notivelo.app.ui.tablet.Menu
 import com.notivelo.app.ui.tablet.MenuRow
 import com.notivelo.app.ui.tappable
@@ -249,13 +250,17 @@ fun TaskSearchHead(state: AppState, actions: ShellActions, phone: Boolean, ctx: 
 /**
  * A view's finished tasks (`CompletedView.tsx`), by the day they were finished. From the Completed toggle they fold under "Completed · N"
  * at the end of the list (closed until tapped); with Status All they stand under a plain heading, with Status Completed they are the list.
+ * The latest [limit] are drawn, the rest after "Load more".
  */
 @Composable
-fun CompletedSection(done: List<Task>, state: AppState, actions: ShellActions, phone: Boolean, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun CompletedSection(
+    done: List<Task>, state: AppState, actions: ShellActions, phone: Boolean, open: Boolean, onToggle: () -> Unit,
+    limit: Int, onMore: () -> Unit, modifier: Modifier = Modifier,
+) {
     val p = pal()
     val v = state.taskView
     val today = LocalToday.current
-    val days = remember(done, today, state.preview) { ViewContents.byDay(done, today, state.zone()) }
+    val days = remember(done, limit, today, state.preview) { ViewContents.byDay(done.take(limit), today, state.zone()) }
     val folds = v.status == TaskStatusFilter.Open
     Column(modifier.fillMaxWidth().testTag("completed-list"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (folds) {
@@ -276,6 +281,7 @@ fun CompletedSection(done: List<Task>, state: AppState, actions: ShellActions, p
             GroupHeading(title, null, false)
             for (t in rows) TaskRow(t, state, actions, phone, today)
         }
+        if (done.size > limit) SecondaryButton("Load more", null, onMore, Modifier.testTag("completed-more"))
         if (done.isEmpty() && folds) WText("Nothing completed yet.", 13f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), lineHeight = 1.4f)
         if (done.isEmpty() && v.status == TaskStatusFilter.Done) {
             val narrowed = v.q.isNotBlank() || ViewContents.conditions(v, state.taskList, state.everyone).activeFilters.isNotEmpty()

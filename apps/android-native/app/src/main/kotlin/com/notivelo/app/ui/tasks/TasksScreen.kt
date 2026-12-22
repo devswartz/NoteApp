@@ -127,11 +127,13 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     }
     // "Completed · N" under the list: closed each time a view opens.
     var doneOpen by rememberSaveable(list, state.openViewId) { mutableStateOf(false) }
+    // The finished rows on screen: a page of them, then "Load more" (every row of a busy month at once would hold the phone up).
+    var doneLimit by rememberSaveable(list, state.openViewId) { mutableStateOf(ViewContents.COMPLETED_PAGE) }
     // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
     LaunchedEffect(Unit) { actions.taskModel.check() }
     // The rows this view shows (the select bar's Select all and All).
-    val visible = remember(contents, view.status, doneOpen) {
-        contents.ids + (if (view.status == TaskStatusFilter.Open && !doneOpen) emptyList() else contents.completed.orEmpty().map { it.id })
+    val visible = remember(contents, view.status, doneOpen, doneLimit) {
+        contents.ids + (if (view.status == TaskStatusFilter.Open && !doneOpen) emptyList() else contents.completed.orEmpty().take(doneLimit).map { it.id })
     }
     // "Select tasks" mode and picked rows: back ends them (Done on the bar too).
     if (LocalOnBackPressedDispatcherOwner.current != null) {
@@ -191,7 +193,10 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
         }
         contents.completed?.let { done ->
-            CompletedSection(done, state, actions, phone, doneOpen, { doneOpen = !doneOpen }, Modifier.padding(top = if (view.status == TaskStatusFilter.Done) top else 22.dp))
+            CompletedSection(
+                done, state, actions, phone, doneOpen, { doneOpen = !doneOpen }, doneLimit, { doneLimit += ViewContents.COMPLETED_PAGE },
+                Modifier.padding(top = if (view.status == TaskStatusFilter.Done) top else 22.dp),
+            )
         }
     }
     BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter), visible)

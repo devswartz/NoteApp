@@ -63,6 +63,9 @@ class ViewContents(
             null
         }
 
+        /** Finished rows drawn at a time (the web's page of finished tasks). */
+        const val COMPLETED_PAGE = 100
+
         /** Finished tasks (latest first) under the day they were finished: Today, Yesterday, else its date. */
         fun byDay(done: List<Task>, today: LocalDate, zone: ZoneId): List<Pair<String, List<Task>>> =
             done.groupBy { completedOn(it, zone) }.map { (d, rows) ->
