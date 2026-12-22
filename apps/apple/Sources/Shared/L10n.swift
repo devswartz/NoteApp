@@ -383,6 +383,7 @@ enum L10n {
     static func signInWithCore(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
     }
+    static var singleInstanceUnreachable: String { NSLocalizedString("singleInstance.unreachable", value: "Notivelo is already running, but its window can't be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.", comment: "") }
     static var spellIgnore: String { NSLocalizedString("spell.ignore", value: "Ignore", comment: "") }
     static var spellLearn: String { NSLocalizedString("spell.learn", value: "Learn Spelling", comment: "") }
     static func tagEditorActions(name: CustomStringConvertible) -> String {
