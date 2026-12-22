@@ -5,7 +5,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ## v1.5.115
 
 ### Fixed
-- Docs on phones: the floating + button no longer covers part of an open document; it is back when you leave the document.
+- Docs on phones: the floating + button no longer covers part of an open document; it is back when you leave the document (#449).
 
 ## v1.5.114
 
