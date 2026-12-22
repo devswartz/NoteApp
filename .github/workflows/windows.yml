@@ -15,7 +15,7 @@ name: Windows native
 # Every job starts with scripts/ci/check-windows-runner.ps1 (fails fast with the list of missing tools).
 # Triggers: manual runs (gh workflow run windows.yml --ref <branch> [...]) and workflow_call (a release workflow) only. Never a
 # branch push or pull request (homepc is Devon's own PC). The FlaUI UI tests (`windows-uitest`) run by hand (run_ui_tests,
-# default on) or as the gate of the Store-submission build (store_package=true: needs [windows-uitest, bdd]).
+# default off) or as the gate of the Store-submission build (store_package=true: needs [windows-uitest, bdd]).
 on:
   workflow_dispatch:
     inputs:
@@ -39,6 +39,10 @@ on:
         description: 'ONLY remove a Notivelo copy a CI smoke test left on homepc (CI-only folder + CI marker; never the release AppId). Runs no other job'
         type: boolean
         default: false
+      ui_tests_only:
+        description: 'Required with run_ui_tests: one UI test class (e.g. SingleInstanceTests; no builds, screenshots or app logs), or "all" for the whole suite, which types and presses shortcuts: nobody may be using the PC. Ignored with store_package'
+        type: string
+        default: ''
       run_ui_tests:
         description: 'Run the slow FlaUI UI tests (windows-uitest, needs the notivelo-win-ui runner). Always on with store_package (release gate)'
         type: boolean
@@ -50,7 +54,7 @@ permissions:
 
 concurrency:
   # The Store-submission run has its own group so it never cancels (or is cancelled by) the test builds of the same branch.
-  group: windows-native-${{ github.ref }}-${{ inputs.cleanup_ci_leftovers && 'cleanup' || inputs.store_package && 'store' || inputs.store_shots && 'shots' || 'test' }}
+  group: windows-native-${{ github.ref }}-${{ inputs.cleanup_ci_leftovers && 'cleanup' || inputs.store_package && 'store' || inputs.store_shots && 'shots' || (inputs.run_ui_tests && inputs.ui_tests_only != 'all') && 'ui' || 'test' }}
   cancel-in-progress: true
 
 env:
@@ -67,7 +71,7 @@ jobs:
   # x64 and arm64 (cross-compiled on x64) on homepc. The installers, signing and the installer smoke test are in `windows-installer`.
   windows:
     name: windows ${{ matrix.arch }} (build${{ matrix.arch == 'x64' && ', unit tests' || '' }}, portable, MSIX)
-    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots && !inputs.cleanup_ci_leftovers }}
+    if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots && !inputs.cleanup_ci_leftovers && !(inputs.run_ui_tests && inputs.ui_tests_only != 'all') }} # one UI test class: no builds (windows-installer needs this job, so it is skipped too)
     strategy:
       fail-fast: false
       max-parallel: 1 # one runner; the two builds share the cargo target dir cache
@@ -606,7 +610,7 @@ jobs:
 
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
-    # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default on) or for the
+    # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default off) or for the
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
@@ -618,9 +622,20 @@ jobs:
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
+      # "all" (always for the Store gate) or one test class. Anything else, also empty, fails in the first step: it never means "all".
+      UI_ONLY: ${{ inputs.store_package && 'all' || inputs.ui_tests_only }}
+      NOTIVELO_UITEST_NO_SHOTS: ${{ !(inputs.store_package || inputs.ui_tests_only == 'all') && '1' || '' }}
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:
+      - name: Which tests
+        shell: powershell
+        run: |
+          if ($env:UI_ONLY -notmatch '^[A-Za-z0-9_]+$') {
+            Write-Host '::error::ui_tests_only must be one UI test class (e.g. SingleInstanceTests) or "all" for the whole suite'
+            exit 1
+          }
+          "UI tests: $env:UI_ONLY"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -652,7 +667,19 @@ jobs:
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
           -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
 
+      # The tests type, click and press system-wide shortcuts (Ctrl+Alt+N): a real Notivelo that is open would get them.
+      # SingleInstanceTests uses no keys, mouse or clipboard: the only class that may run next to one.
+      - name: No other Notivelo may be open
+        if: ${{ env.UI_ONLY != 'SingleInstanceTests' }}
+        shell: powershell
+        run: |
+          if (Get-Process Notivelo -ErrorAction SilentlyContinue) {
+            Write-Host "::error::Notivelo is open on this PC. The UI tests would type into it. Quit it from its tray icon and run this again (nothing was closed)."
+            exit 1
+          }
+
       - name: Desktop info
+        if: ${{ env.UI_ONLY == 'all' }}
         shell: powershell  # Windows PowerShell: the self-hosted PCs have no pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms
@@ -663,31 +690,39 @@ jobs:
           (Get-Service TabletInputService -ErrorAction SilentlyContinue | Out-String)
 
       - name: UI tests
+        if: ${{ env.UI_ONLY == 'all' }}
         timeout-minutes: 25
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
+      - name: UI tests (only the named class)
+        if: ${{ env.UI_ONLY != 'all' }}
+        timeout-minutes: 10
+        run: |
+          dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName~Notivelo.Windows.UiTests.$UI_ONLY." --logger "console;verbosity=normal" | tee ui-only.log
+          grep -Eq "Passed: +[1-9]|Passed!" ui-only.log || { echo "::error::no test ran"; exit 1; }
+
       # Screenshots of every screen (1180x820, light and hybrid) from the offline sample data, for the look comparison. Never fails the job.
       - name: Look screenshots
-        if: always()
+        if: ${{ always() && env.UI_ONLY == 'all' }}
         continue-on-error: true
         timeout-minutes: 10
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build --filter "FullyQualifiedName~LookShots" --logger "console;verbosity=normal"
 
       - name: Collect app logs
-        if: always()
+        if: ${{ always() && env.UI_ONLY == 'all' }}
         run: |
           mkdir -p uitest-shots
           # RUNNER_TEMP only (the harness gives the app under test that folder as TEMP), never the PC user's own %TEMP%.
           cp "$(cygpath -u "$RUNNER_TEMP")"/notivelo-*.log uitest-shots/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: uitest-screenshots
           path: uitest-shots/
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: windows-look-screenshots
           path: look-shots/

@@ -100,14 +100,16 @@ internal sealed class AppHost : IDisposable
     private readonly UIA3Automation _auto;
     public Window Window { get; }
     public string TaskLog { get; }
+    /// <summary>This launch's own data folder (NOTIVELO_DATA_DIR), removed at the end: a real Notivelo on the PC keeps its data to itself.</summary>
+    public string DataDir { get; }
     public Box A { get; }
     /// <summary>The element that has the keyboard focus now.</summary>
     public AutomationElement? Focused => _auto.FocusedElement();
     public Box B { get; }
 
-    private AppHost(Application app, UIA3Automation auto, Window w, string log)
+    private AppHost(Application app, UIA3Automation auto, Window w, string log, string dataDir)
     {
-        _app = app; _auto = auto; Window = w; TaskLog = log; A = new Box(this, "a"); B = new Box(this, "b");
+        _app = app; _auto = auto; Window = w; TaskLog = log; DataDir = dataDir; A = new Box(this, "a"); B = new Box(this, "b");
     }
 
     /// <summary>Another top-level window of the app by title (the quick-capture window), or null while it is hidden or not made yet.</summary>
@@ -137,9 +139,11 @@ internal sealed class AppHost : IDisposable
         var exe = ExePath();
         var log = Path.Combine(RunTemp, "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!, Arguments = args ?? "" };
+        var dataDir = Path.Combine(RunTemp, "notivelo-uitest-data-" + Guid.NewGuid().ToString("N"));
         psi.Environment["TEMP"] = RunTemp;
         psi.Environment["TMP"] = RunTemp;
         psi.Environment["NOTIVELO_SOURCE"] = "offline";
+        psi.Environment["NOTIVELO_DATA_DIR"] = dataDir;
         psi.Environment["NOTIVELO_OFFLINE_LOG"] = log;
         psi.Environment["NOTIVELO_TRACE"] = "1";
         if (env is not null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
@@ -148,7 +152,7 @@ internal sealed class AppHost : IDisposable
         Window w;
         try { w = app.GetMainWindow(auto, TimeSpan.FromSeconds(60)); }
         catch { try { app.Kill(); } catch { } throw; }
-        var host = new AppHost(app, auto, w, log);
+        var host = new AppHost(app, auto, w, log, dataDir);
         if (width is { } ww && height is { } hh)
         {
             try { w.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal); } catch { }
@@ -195,8 +199,10 @@ internal sealed class AppHost : IDisposable
     /// <summary>The app's process id (the BDD runtime's restart checks the old process is gone).</summary>
     public int ProcessId => _app.ProcessId;
 
+    /// <summary>A picture of the app's own windows (never the desktop). None with NOTIVELO_UITEST_NO_SHOTS set (a run of one test class, which uploads nothing).</summary>
     public void Shot(string name)
     {
+        if (Environment.GetEnvironmentVariable("NOTIVELO_UITEST_NO_SHOTS") is { Length: > 0 }) return;
         try { Directory.CreateDirectory(ScreenshotDir); Picture(Path.Combine(ScreenshotDir, name + ".png")); } catch { }
     }
 
@@ -208,8 +214,9 @@ internal sealed class AppHost : IDisposable
 
     public void Dispose()
     {
-        try { _app.Kill(); } catch { }
+        try { _app.Kill(); } catch { }   // the process this launch started, by its id; never by name
         try { _auto.Dispose(); } catch { }
+        for (var i = 0; i < 20 && Directory.Exists(DataDir); i++) try { Directory.Delete(DataDir, true); } catch { Thread.Sleep(100); }
     }
 
     /// <summary>Run a test body against a fresh app; a failure leaves a picture of the app.</summary>
