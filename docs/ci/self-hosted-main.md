@@ -185,6 +185,8 @@ the Windows host is awake.
 - The actions install .NET 8, Node 22 and Rust 1.99.1.
 - notivelo-win-ui: the runner is started in the logged-in user session (not as a service), the desktop is unlocked, and
   the resolution is at least 1440×900 (1920×1080 preferred).
+- Windows UI jobs run on real PCs and the repository is public: they upload test result files only, never screenshots or
+  anything from %TEMP% (bdd.yml, "Test results to upload"). To see a failure, look on the PC or reproduce it elsewhere.
 
 ## Disk budget (the Mac)
 
