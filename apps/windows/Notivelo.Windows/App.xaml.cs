@@ -108,17 +108,21 @@ public partial class App : Application
             {
                 case Platform.InstanceRole.First: return true;
                 case Platform.InstanceRole.Unreachable:
-                    MessageBox(IntPtr.Zero, Notivelo.Windows.Text.L10n.SingleInstanceUnreachable, "Notivelo", 0x00010030);   // MB_ICONWARNING | MB_SETFOREGROUND
+                    TellUnreachable();
                     return false;
             }
             Platform.SingleInstance.AllowForeground(hwnd);
             if (sharing) { }   // the item is sent by HandleShareAsync once it is read
             else if (link is null) PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero);
             else SendData(hwnd, LinkData, link);
+            if (!sharing && !Platform.SingleInstance.WaitShown(hwnd, TimeSpan.FromSeconds(5))) TellUnreachable();
             return false;
         }
         catch (Exception) { return true; }
     }
+
+    private static void TellUnreachable() =>
+        MessageBox(IntPtr.Zero, Notivelo.Windows.Text.L10n.SingleInstanceUnreachable, "Notivelo", 0x00010030);   // MB_ICONWARNING | MB_SETFOREGROUND
 
     /// <summary>The notivelo:// link this launch was given: a protocol activation (the package registers the scheme) or, outside the package, a command-line argument.</summary>
     private static string? ActivationLink()

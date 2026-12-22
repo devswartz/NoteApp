@@ -20,14 +20,17 @@ public sealed class SingleInstance
     public const string MainExe = "Notivelo.exe";
 
     private readonly string _name;
-    private readonly bool _acceptUnmarked;
+    private readonly string? _unmarkedTitle, _unmarkedExe;
     private Mutex? _mutex;
 
     /// <param name="testName">Null for the real app. The tests give their own name, so they never see, or wake, the Notivelo of whoever uses the PC.</param>
-    public SingleInstance(string? testName = null)
+    /// <param name="testTitle">With <paramref name="testExe"/>: the title and program a test's "version from before the mark" has. Without them a test instance finds marked windows only.</param>
+    public SingleInstance(string? testName = null, string? testTitle = null, string? testExe = null)
     {
-        _name = string.IsNullOrEmpty(testName) ? "Notivelo.Main" : "Notivelo.Main." + testName;
-        _acceptUnmarked = string.IsNullOrEmpty(testName);
+        var real = string.IsNullOrEmpty(testName);
+        _name = real ? "Notivelo.Main" : "Notivelo.Main." + testName;
+        _unmarkedTitle = real ? MainTitle : testTitle;
+        _unmarkedExe = real ? MainExe : testExe;
     }
 
     /// <summary>Take the name, or find the copy that has it. That copy may still be starting (no window yet) or be on its way out (the name comes free), so both are tried until <paramref name="wait"/> is over. <paramref name="running"/> is its window, for <see cref="InstanceRole.Second"/>.</summary>
@@ -63,14 +66,14 @@ public sealed class SingleInstance
             if (marked || cls == MainWindowClass) all.Add(new InstanceWindow(h, marked, cls, TitleOf(h), ExeOf(h)));
             return true;
         }, IntPtr.Zero);
-        return Pick(all, _acceptUnmarked)?.Handle ?? IntPtr.Zero;
+        return Pick(all, _unmarkedTitle, _unmarkedExe)?.Handle ?? IntPtr.Zero;
     }
 
-    /// <summary>The marked window; else, for a running version from before the mark, the WinUI window with the app's title that belongs to a Notivelo.exe.</summary>
-    public static InstanceWindow? Pick(IReadOnlyList<InstanceWindow> windows, bool acceptUnmarked) =>
+    /// <summary>The marked window; else, for a running version from before the mark, the WinUI window with the app's title that belongs to the app's program.</summary>
+    public static InstanceWindow? Pick(IReadOnlyList<InstanceWindow> windows, string? unmarkedTitle, string? unmarkedExe) =>
         windows.FirstOrDefault(w => w.Marked)
-        ?? (acceptUnmarked
-            ? windows.FirstOrDefault(w => w.Class == MainWindowClass && w.Title == MainTitle && string.Equals(Path.GetFileName(w.Exe), MainExe, StringComparison.OrdinalIgnoreCase))
+        ?? (unmarkedTitle is not null && unmarkedExe is not null
+            ? windows.FirstOrDefault(w => w.Class == MainWindowClass && w.Title == unmarkedTitle && string.Equals(Path.GetFileName(w.Exe), unmarkedExe, StringComparison.OrdinalIgnoreCase))
             : null);
 
     /// <summary>Let the running copy come to the front: Windows allows that only to the program the user just started, which is this one.</summary>
@@ -78,6 +81,18 @@ public sealed class SingleInstance
     {
         GetWindowThreadProcessId(hwnd, out var pid);
         AllowSetForegroundWindow(pid);
+    }
+
+    /// <summary>Whether the window is on screen (not hidden, not minimised) before <paramref name="wait"/> is over.</summary>
+    public static bool WaitShown(IntPtr hwnd, TimeSpan wait)
+    {
+        var until = DateTime.UtcNow + wait;
+        while (!IsWindowVisible(hwnd) || IsIconic(hwnd))
+        {
+            if (DateTime.UtcNow >= until) return false;
+            Thread.Sleep(50);
+        }
+        return true;
     }
 
     /// <summary>Whether the window's thread handles messages (a hung app would swallow the request).</summary>
@@ -109,6 +124,8 @@ public sealed class SingleInstance
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint pid);
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

@@ -11,15 +11,15 @@ public class SingleInstanceTests
     private static InstanceWindow Win(int h, bool marked = false, string cls = SingleInstance.MainWindowClass, string title = "Notivelo", string exe = @"C:\Apps\Notivelo\Notivelo.exe") => new(h, marked, cls, title, exe);
 
     [Fact]
-    public void The_marked_window_wins() => Assert.Equal(2, SingleInstance.Pick(new[] { Win(1), Win(2, marked: true, title: "x") }, true)!.Handle);
+    public void The_marked_window_wins() => Assert.Equal(2, SingleInstance.Pick(new[] { Win(1), Win(2, marked: true, title: "x") }, SingleInstance.MainTitle, SingleInstance.MainExe)!.Handle);
 
     [Fact]
     public void A_running_version_from_before_the_mark_is_found_by_class_title_and_program() =>
-        Assert.Equal(4, SingleInstance.Pick(new[] { Win(1, cls: "Windows.Internal.Shell.TabProxyWindow", exe: @"C:\Windows\explorer.exe"), Win(2, exe: @"C:\Other\App.exe"), Win(3, title: "Quick Capture"), Win(4) }, true)!.Handle);
+        Assert.Equal(4, SingleInstance.Pick(new[] { Win(1, cls: "Windows.Internal.Shell.TabProxyWindow", exe: @"C:\Windows\explorer.exe"), Win(2, exe: @"C:\Other\App.exe"), Win(3, title: "Quick Capture"), Win(4) }, SingleInstance.MainTitle, SingleInstance.MainExe)!.Handle);
 
     [Fact]
     public void Nothing_matches_by_title_alone() =>
-        Assert.Null(SingleInstance.Pick(new[] { Win(1, cls: "CabinetWClass", exe: @"C:\Windows\explorer.exe"), Win(2, exe: "") }, true));
+        Assert.Null(SingleInstance.Pick(new[] { Win(1, cls: "CabinetWClass", exe: @"C:\Windows\explorer.exe"), Win(2, exe: "") }, SingleInstance.MainTitle, SingleInstance.MainExe));
 
     [WindowsFact]
     public void The_hidden_main_window_is_found_behind_another_window_with_the_same_title()
@@ -39,6 +39,28 @@ public class SingleInstanceTests
             Assert.Equal(IntPtr.Zero, single.Find());
         }
         finally { DestroyWindow(decoy); DestroyWindow(main); }
+    }
+
+    /// <summary>The running copy may be an older version (seen: 1.5.74 in the tray when the Store's 1.5.101 was opened), which never marks its window.</summary>
+    [WindowsFact]
+    public void The_hidden_window_of_a_version_without_the_mark_is_found_behind_another_window_with_the_same_title()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        var title = "Notivelo " + name;
+        RegisterWinUIClass();
+        var old = Create(title, SingleInstance.MainWindowClass);
+        var decoy = Create(title);
+        using var held = new Mutex(true, @"Local\Notivelo.Main." + name, out _);   // the old version holds the name
+        try
+        {
+            Assert.Equal(decoy, FindWindow(null, title));
+            var second = new SingleInstance(name, title, Path.GetFileName(Environment.ProcessPath!));
+            Assert.Equal(InstanceRole.Second, second.Acquire(TimeSpan.Zero, out var found));
+            Assert.Equal(old, found);
+            Assert.False(SingleInstance.WaitShown(found, TimeSpan.FromMilliseconds(100)));   // nobody showed it: the launch says so
+            Assert.Equal(IntPtr.Zero, new SingleInstance(name, title, "Other.exe").Find());
+        }
+        finally { DestroyWindow(decoy); DestroyWindow(old); }
     }
 
     [WindowsFact]
@@ -79,13 +101,29 @@ public class SingleInstanceTests
         finally { DestroyWindow(main); GC.KeepAlive(first); }
     }
 
-    private static IntPtr Create(string title)
+    private static WndProc? _proc;   // kept alive for the class
+
+    /// <summary>A plain window class with the name WinUI gives its windows.</summary>
+    private static void RegisterWinUIClass()
     {
-        var h = CreateWindowEx(0, "Static", title, 0, 0, 0, 10, 10, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (_proc is not null) return;
+        _proc = DefWindowProc;
+        var c = new WndClass { Proc = Marshal.GetFunctionPointerForDelegate(_proc), Instance = GetModuleHandle(null), ClassName = SingleInstance.MainWindowClass };
+        Assert.NotEqual(0, RegisterClass(ref c));
+    }
+
+    private static IntPtr Create(string title, string cls = "Static")
+    {
+        var h = CreateWindowEx(0, cls, title, 0, 0, 0, 10, 10, IntPtr.Zero, IntPtr.Zero, cls == "Static" ? IntPtr.Zero : GetModuleHandle(null), IntPtr.Zero);
         Assert.NotEqual(IntPtr.Zero, h);
         return h;
     }
 
+    private delegate IntPtr WndProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WndClass { public uint Style; public IntPtr Proc; public int ClassExtra, WindowExtra; public IntPtr Instance, Icon, Cursor, Background; public string? MenuName; public string ClassName; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClassW")] private static extern ushort RegisterClass(ref WndClass c);
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] private static extern IntPtr DefWindowProc(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetModuleHandleW")] private static extern IntPtr GetModuleHandle(string? name);
     [StructLayout(LayoutKind.Sequential)] private struct Msg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public int X, Y; public uint Private; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW")] private static extern IntPtr CreateWindowEx(uint ex, string cls, string title, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr h);
