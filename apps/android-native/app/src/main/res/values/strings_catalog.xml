@@ -309,6 +309,7 @@
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
     <string name="signIn_withCore">Sign in with %1$s</string>
+    <string name="singleInstance_unreachable" formatted="false">Notivelo is already running, but its window can\'t be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.</string>
     <string name="spell_ignore" formatted="false">Ignore</string>
     <string name="spell_learn" formatted="false">Learn Spelling</string>
     <string name="tagEditor_actions">Actions for %1$s</string>
