@@ -87,13 +87,17 @@ public partial class App : Application
             if (item is not null) window.OfferShare(item);
             return;
         }
+        var reached = false;
         try
         {
             var hwnd = Instance.Find();
-            if (item is not null && hwnd != IntPtr.Zero) SendData(hwnd, ShareData, Notivelo.Windows.Text.ShareRules.ToWire(item));
+            if (hwnd != IntPtr.Zero)
+                reached = item is null ? PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero)   // nothing in it that can be saved: the app comes forward, as it does when it was not running
+                    : SendData(hwnd, ShareData, Notivelo.Windows.Text.ShareRules.ToWire(item));
         }
         catch (Exception) { }
         try { share.ShareOperation.ReportCompleted(); } catch (Exception) { }   // only once the running app has the item
+        if (!reached) TellUnreachable();   // the item was not saved: never end as if it was
         Environment.Exit(0);
     }
 
@@ -104,19 +108,23 @@ public partial class App : Application
         if (TestMode && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(TestInstanceVariable))) return true;
         try
         {
-            switch (Instance.Acquire(TimeSpan.FromSeconds(10), out var hwnd))
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (true)
             {
-                case Platform.InstanceRole.First: return true;
-                case Platform.InstanceRole.Unreachable:
-                    TellUnreachable();
-                    return false;
+                var role = Instance.Acquire(until - DateTime.UtcNow, out var hwnd);
+                if (role == Platform.InstanceRole.First) return true;
+                if (role == Platform.InstanceRole.Second) Platform.SingleInstance.AllowForeground(hwnd);
+                if (sharing) return false;   // HandleShareAsync sends the item once it is read, and tells the user when it cannot
+                if (role == Platform.InstanceRole.Second)
+                {
+                    if (link is null) PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero);
+                    else SendData(hwnd, LinkData, link);
+                    if (Platform.SingleInstance.WaitShown(hwnd, TimeSpan.FromSeconds(5))) return false;
+                    if (!Platform.SingleInstance.Exists(hwnd)) continue;   // that copy was quitting: take over from it
+                }
+                TellUnreachable();
+                return false;
             }
-            Platform.SingleInstance.AllowForeground(hwnd);
-            if (sharing) { }   // the item is sent by HandleShareAsync once it is read
-            else if (link is null) PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero);
-            else SendData(hwnd, LinkData, link);
-            if (!sharing && !Platform.SingleInstance.WaitShown(hwnd, TimeSpan.FromSeconds(5))) TellUnreachable();
-            return false;
         }
         catch (Exception) { return true; }
     }
@@ -149,7 +157,8 @@ public partial class App : Application
 
     private struct CopyData { public IntPtr Id; public int Size; public IntPtr Data; }
 
-    private static void SendData(IntPtr hwnd, int id, string text)
+    /// <summary>Hand text to the running app; whether it took it.</summary>
+    private static bool SendData(IntPtr hwnd, int id, string text)
     {
         var bytes = System.Text.Encoding.Unicode.GetBytes(text);
         var buf = Marshal.AllocHGlobal(bytes.Length);
@@ -158,7 +167,7 @@ public partial class App : Application
         {
             Marshal.Copy(bytes, 0, buf, bytes.Length);
             Marshal.StructureToPtr(new CopyData { Id = (IntPtr)id, Size = bytes.Length, Data = buf }, p, false);
-            SendMessage(hwnd, 0x004A, IntPtr.Zero, p);
+            return SendMessage(hwnd, 0x004A, IntPtr.Zero, p) != IntPtr.Zero;
         }
         finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(buf); }
     }

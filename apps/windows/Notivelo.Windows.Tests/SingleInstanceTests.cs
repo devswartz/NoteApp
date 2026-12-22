@@ -35,7 +35,7 @@ public class SingleInstanceTests
             single.Mark(main);
             Assert.Equal(decoy, FindWindow(null, title));   // what the app did before: the wrong window
             Assert.Equal(main, single.Find());
-            single.Unmark(main);
+            single.MarkLeaving(main);
             Assert.Equal(IntPtr.Zero, single.Find());
         }
         finally { DestroyWindow(decoy); DestroyWindow(main); }
@@ -61,6 +61,38 @@ public class SingleInstanceTests
             Assert.Equal(IntPtr.Zero, new SingleInstance(name, title, "Other.exe").Find());
         }
         finally { DestroyWindow(decoy); DestroyWindow(old); }
+    }
+
+    /// <summary>Quit, then opened again at once: the closing window must not pass for that of an older version, or the launch waits for it and then says Notivelo cannot be reached.</summary>
+    [WindowsFact]
+    public void The_window_of_a_copy_that_is_quitting_is_not_taken_for_an_older_version()
+    {
+        var name = Guid.NewGuid().ToString("N");
+        var title = "Notivelo " + name;
+        RegisterWinUIClass();
+        var main = Create(title, SingleInstance.MainWindowClass);
+        try
+        {
+            var single = new SingleInstance(name, title, Path.GetFileName(Environment.ProcessPath!));
+            Assert.Equal(main, single.Find());
+            single.Mark(main);
+            Assert.Equal(main, single.Find());
+            single.MarkLeaving(main);
+            Assert.Equal(IntPtr.Zero, single.Find());
+        }
+        finally { DestroyWindow(main); }
+    }
+
+    [WindowsFact]
+    public void Waiting_for_a_window_that_is_gone_ends_at_once()
+    {
+        var gone = Create("Notivelo " + Guid.NewGuid().ToString("N"));
+        Assert.True(SingleInstance.Exists(gone));
+        DestroyWindow(gone);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(SingleInstance.WaitShown(gone, TimeSpan.FromSeconds(30)));
+        Assert.False(SingleInstance.Exists(gone));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10));
     }
 
     [WindowsFact]

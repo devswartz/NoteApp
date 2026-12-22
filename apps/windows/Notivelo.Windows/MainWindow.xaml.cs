@@ -306,7 +306,7 @@ public sealed partial class MainWindow : Window
 
     private void Cleanup()
     {
-        try { App.Instance.Unmark(WindowNative.GetWindowHandle(this)); } catch (Exception) { }
+        try { App.Instance.MarkLeaving(WindowNative.GetWindowHandle(this)); } catch (Exception) { }
         try { _hotkeys?.Unregister(); } catch (Exception) { }
         try { _tray?.Dispose(); } catch (Exception) { }
         try { TextPdf.DeleteTemp(); } catch (Exception) { }   // the print job's temp HTML

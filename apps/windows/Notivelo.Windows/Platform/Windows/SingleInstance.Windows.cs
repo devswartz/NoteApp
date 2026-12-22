@@ -53,7 +53,10 @@ public sealed class SingleInstance
     /// <summary>Mark the main window, so later launches find it.</summary>
     public void Mark(IntPtr hwnd) => SetProp(hwnd, _name, 1);
 
-    public void Unmark(IntPtr hwnd) => RemoveProp(hwnd, _name);
+    /// <summary>This copy is quitting: its window is no longer one to hand over to. The mark is changed, not removed: without one the window would pass for that of a version from before the mark.</summary>
+    public void MarkLeaving(IntPtr hwnd) => SetProp(hwnd, _name, Leaving);
+
+    private const int Leaving = 2;
 
     /// <summary>The running copy's main window, visible or not, or zero.</summary>
     public IntPtr Find()
@@ -61,7 +64,9 @@ public sealed class SingleInstance
         var all = new List<InstanceWindow>();
         EnumWindows((h, _) =>
         {
-            var marked = GetProp(h, _name) != IntPtr.Zero;
+            var mark = GetProp(h, _name);
+            if (mark == Leaving) return true;
+            var marked = mark != IntPtr.Zero;
             var cls = ClassOf(h);
             if (marked || cls == MainWindowClass) all.Add(new InstanceWindow(h, marked, cls, TitleOf(h), ExeOf(h)));
             return true;
@@ -83,13 +88,16 @@ public sealed class SingleInstance
         AllowSetForegroundWindow(pid);
     }
 
-    /// <summary>Whether the window is on screen (not hidden, not minimised) before <paramref name="wait"/> is over.</summary>
+    /// <summary>Whether the window still exists. When it is gone, the copy it belonged to was quitting and the name comes free.</summary>
+    public static bool Exists(IntPtr hwnd) => IsWindow(hwnd);
+
+    /// <summary>Whether the window is on screen (not hidden, not minimised) before <paramref name="wait"/> is over; false at once when it is gone.</summary>
     public static bool WaitShown(IntPtr hwnd, TimeSpan wait)
     {
         var until = DateTime.UtcNow + wait;
         while (!IsWindowVisible(hwnd) || IsIconic(hwnd))
         {
-            if (DateTime.UtcNow >= until) return false;
+            if (DateTime.UtcNow >= until || !IsWindow(hwnd)) return false;
             Thread.Sleep(50);
         }
         return true;
@@ -120,7 +128,7 @@ public sealed class SingleInstance
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hwnd, string name);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr RemoveProp(IntPtr hwnd, string name);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);

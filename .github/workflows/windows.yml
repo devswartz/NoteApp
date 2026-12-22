@@ -15,7 +15,7 @@ name: Windows native
 # Every job starts with scripts/ci/check-windows-runner.ps1 (fails fast with the list of missing tools).
 # Triggers: manual runs (gh workflow run windows.yml --ref <branch> [...]) and workflow_call (a release workflow) only. Never a
 # branch push or pull request (homepc is Devon's own PC). The FlaUI UI tests (`windows-uitest`) run by hand (run_ui_tests,
-# default on) or as the gate of the Store-submission build (store_package=true: needs [windows-uitest, bdd]).
+# default off) or as the gate of the Store-submission build (store_package=true: needs [windows-uitest, bdd]).
 on:
   workflow_dispatch:
     inputs:
@@ -610,7 +610,7 @@ jobs:
 
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
-    # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default on) or for the
+    # Slow suite: never on a push (not even [testflight]) or a pull request. Only by hand (run_ui_tests, default off) or for the
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
