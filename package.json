@@ -1,7 +1,7 @@
 {
   "name": "noteapp",
   "private": true,
-  "version": "1.5.113",
+  "version": "1.5.114",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
@@ -40,7 +40,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@pdf-lib/fontkit": "^1.1.1",
     "@resvg/resvg-js": "^2.6.2",
-    "@suite-app/docs-web": "file:vendor/suite/suite-app-docs-web-0.1.17.tgz",
+    "@suite-app/docs-web": "file:vendor/suite/suite-app-docs-web-0.1.18.tgz",
     "@suite-app/files-web": "file:vendor/suite/suite-app-files-web-0.6.0.tgz",
     "@suite-app/sheets-web": "file:vendor/suite/suite-app-sheets-web-0.1.13.tgz",
     "@suite-app/slides-web": "file:vendor/suite/suite-app-slides-web-0.1.7.tgz",
