@@ -277,7 +277,7 @@ fn open_store(path: &Path) -> Option<Arc<Store>> {
         let _ = std::fs::create_dir_all(dir);
     }
     Store::open_safely(path)
-        .or_else(|_| Store::open_in_memory())
+        .or_else(|e| Store::open_in_memory_instead(&e))
         .ok()
         .map(Arc::new)
 }
@@ -683,7 +683,8 @@ impl Core {
 
     /// The workspace list as last stored on this device, or none (local, instant).
     pub fn cached_workspaces(&self) -> Option<Vec<Workspace>> {
-        let ws = self.store.as_ref()?.workspaces().ok()??;
+        let store = self.store.as_ref().filter(|s| !s.account_in_doubt())?;
+        let ws = store.workspaces().ok()??;
         Some(ws.into_iter().map(workspace).collect())
     }
 

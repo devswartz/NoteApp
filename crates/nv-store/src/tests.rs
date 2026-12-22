@@ -108,6 +108,12 @@ fn task(id: &str, locked: bool) -> Task {
     }
 }
 
+thread_local! {
+    /// How long this thread's stores wait for a lock.
+    pub(crate) static BUSY: std::cell::Cell<std::time::Duration> =
+        const { std::cell::Cell::new(std::time::Duration::from_millis(300)) };
+}
+
 #[test]
 fn empty_store_has_nothing() {
     let s = Store::open_in_memory().unwrap();
@@ -413,6 +419,206 @@ fn a_damaged_file_is_set_aside_with_its_log_until_sign_out() {
     assert_eq!(dir.damaged().len(), 2);
     s.clear().unwrap();
     assert_eq!(dir.damaged().len(), 0);
+}
+
+/// Hold the main file so that `open_safely` can't use it, as another process would.
+fn lock_main(dir: &TempDir) -> Connection {
+    let lock = Connection::open(dir.db()).unwrap();
+    lock.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    lock
+}
+
+fn holds(path: &Path, text: &[u8]) -> bool {
+    ["", "-wal"].iter().any(|ext| {
+        std::fs::read(format!("{}{ext}", path.display()))
+            .is_ok_and(|b| b.windows(text.len()).any(|w| w == text))
+    })
+}
+
+#[test]
+fn signing_out_while_the_file_is_busy_clears_it_when_it_opens_again() {
+    let dir = TempDir::new("signout-busy");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"signed-out edit");
+    let lock = lock_main(&dir);
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    s.clear().unwrap();
+    drop(s);
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(s.account().unwrap(), None);
+    assert_eq!(s.workspaces().unwrap(), None);
+    assert_eq!(count(&s, "outbox"), 0);
+    assert!(!holds(&dir.db(), b"signed-out edit"));
+    // Only once: what is stored after a new sign-in stays.
+    queue_changes(&s, "u1", b"new");
+    drop(s);
+    assert_eq!(edits(&Store::open_safely(dir.db()).unwrap()), [b"new"]);
+}
+
+#[test]
+fn signing_out_beside_the_file_clears_the_file_too() {
+    let dir = TempDir::new("signout-beside");
+    queue_changes(&Store::open(dir.db()).unwrap(), "u1", b"signed-out edit");
+    let lock = lock_main(&dir);
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    s.clear().unwrap();
+    assert!(!holds(&dir.db(), b"signed-out edit"));
+}
+
+#[test]
+fn signing_out_leaves_no_edits_or_damaged_copies_beside_the_file() {
+    let dir = TempDir::new("signout-files");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    // Queued by another process of the app that couldn't use the main file.
+    queue_changes(
+        &Store::open(dir.beside()).unwrap(),
+        "u1",
+        b"signed-out edit",
+    );
+    let copy = PathBuf::from(format!("{}.damaged-1", dir.beside().display()));
+    std::fs::write(copy, b"old").unwrap();
+    s.clear().unwrap();
+    assert!(!dir.beside().exists());
+    assert_eq!(dir.damaged(), Vec::<PathBuf>::new());
+    drop(s);
+    assert_eq!(count(&Store::open_safely(dir.db()).unwrap(), "outbox"), 0);
+}
+
+#[test]
+fn signing_out_keeps_another_accounts_edits_beside_the_file() {
+    let dir = TempDir::new("signout-other");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    queue_changes(&Store::open(dir.beside()).unwrap(), "u2", b"theirs");
+    s.clear().unwrap();
+    // Their own sign-in brings them back, without another start of the app.
+    s.set_account("u2").unwrap();
+    assert_eq!(edits(&s), [b"theirs"]);
+    assert!(!dir.beside().exists());
+}
+
+#[test]
+fn edits_left_by_a_signed_out_account_are_dropped_and_newer_ones_kept() {
+    let dir = TempDir::new("signout-side-busy");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    let beside = Store::open(dir.beside()).unwrap();
+    queue_changes(&beside, "u1", b"before");
+    drop(beside);
+    let lock = Connection::open(dir.beside()).unwrap();
+    lock.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))
+        .unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    s.clear().unwrap();
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop((lock, s));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let beside = Store::open(dir.beside()).unwrap();
+    beside.queue_updates("p1", &[b"after".to_vec()]).unwrap();
+    drop(beside);
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"after"]);
+    assert_eq!(count(&s, "task_ops"), 0);
+    assert!(!dir.beside().exists());
+}
+
+/// Someone else signed in while the main file was busy: until the core knows who it is, the
+/// main file's data is not to be shown, on later starts too.
+#[test]
+fn a_newer_sign_in_beside_the_file_puts_its_account_in_doubt() {
+    let dir = TempDir::new("doubt");
+    Store::open(dir.db()).unwrap().set_account("u1").unwrap();
+    Store::open(dir.beside())
+        .unwrap()
+        .set_account("u2")
+        .unwrap();
+    for _ in 0..2 {
+        assert!(Store::open_safely(dir.db()).unwrap().account_in_doubt());
+        assert!(!dir.beside().exists());
+    }
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    assert!(!s.account_in_doubt());
+}
+
+/// A removed file another process still writes to would take that process's edits with it. (On
+/// Windows an open file can't be removed anyway.)
+#[test]
+fn a_file_another_process_still_uses_is_emptied_but_kept() {
+    let dir = TempDir::new("in-use");
+    Store::open(dir.db()).unwrap().set_account("u1").unwrap();
+    let other = Store::open(dir.beside()).unwrap();
+    queue_changes(&other, "u1", b"one");
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"one"]);
+    assert!(dir.beside().exists());
+    assert!(other
+        .queue_updates("p1", &[b"two".to_vec()])
+        .unwrap()
+        .is_some());
+    drop((s, other));
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert_eq!(edits(&s), [b"one".to_vec(), b"two".to_vec()]);
+    assert!(!dir.beside().exists());
+}
+
+#[test]
+fn a_damaged_file_beside_the_main_one_is_set_aside() {
+    let dir = TempDir::new("beside-damaged");
+    Store::open(dir.db()).unwrap();
+    std::fs::write(dir.beside(), [0xAB; 4096]).unwrap();
+    drop(Store::open_safely(dir.db()).unwrap());
+    assert!(!dir.beside().exists());
+    assert_eq!(
+        dir.damaged().len(),
+        1,
+        "kept, its edits may be saved by hand"
+    );
+    assert_eq!(Store::open_safely(dir.db()).unwrap().last_error(), None);
+}
+
+#[test]
+fn damaged_copies_do_not_pile_up() {
+    let dir = TempDir::new("pile");
+    for i in 0..12u8 {
+        std::fs::write(dir.db(), [0xA0 + i; 4096]).unwrap();
+        drop(Store::open_safely(dir.db()).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let kept = dir.damaged();
+    assert_eq!(kept.len(), files::MAX_SET_ASIDE);
+    // The first one (most likely to hold edits) and the newest.
+    assert_eq!(std::fs::read(&kept[0]).unwrap()[0], 0xA0);
+    assert_eq!(std::fs::read(kept.last().unwrap()).unwrap()[0], 0xA0 + 11);
+}
+
+#[test]
+fn two_processes_can_create_the_database_at_once() {
+    for _ in 0..10 {
+        let dir = TempDir::new("create");
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|t| {
+            for _ in 0..4 {
+                t.spawn(|| {
+                    // Four creations in a row can take longer than the short wait on a busy disk.
+                    BUSY.set(super::BUSY_TIMEOUT);
+                    start.wait();
+                    let s = Store::open_safely(dir.db()).unwrap();
+                    assert_eq!(s.last_error(), None);
+                });
+            }
+        });
+        assert!(!dir.beside().exists());
+    }
 }
 
 /// Apps already released delete a database newer than schema 5 under the name the apps pass in.

@@ -43,12 +43,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nv_api::{
     BatchAction, NewTask, Notebook, PageMeta, PlaceTo, Section, Task, TrashedPage, Tree, Workspace,
 };
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -332,11 +332,22 @@ pub struct Store {
     last_error: Mutex<Option<String>>,
     /// The database file; None in memory.
     path: Option<PathBuf>,
+    /// The file the app named (`open_safely`); `path` is another one when that can't be used.
+    main: Option<PathBuf>,
 }
 
-/// How long to wait for another process that has the file locked (short in this crate's tests).
-const BUSY_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
+/// How long to wait for another process that has the file locked.
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(not(test))]
+fn busy_timeout() -> std::time::Duration {
+    BUSY_TIMEOUT
+}
+/// Short in this crate's tests, except where one asks for the real time.
+#[cfg(test)]
+fn busy_timeout() -> std::time::Duration {
+    tests::BUSY.get()
+}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -617,7 +628,13 @@ fn migrate(conn: &mut Connection) -> Result<()> {
     if found == SCHEMA_VERSION {
         return Ok(());
     }
-    let tx = conn.transaction()?;
+    // Another process may be creating or upgrading it too: wait for that, then look again.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let found = schema_version(&tx)?;
+    if found >= SCHEMA_VERSION {
+        drop(tx);
+        return migrate(conn);
+    }
     for step in &UPGRADES[found as usize..SCHEMA_VERSION as usize] {
         step(&tx)?;
     }
@@ -644,9 +661,17 @@ impl Store {
         }
         let conn = Connection::open(path)?;
         // Before the first statement: another process may be using the file.
-        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.busy_timeout(busy_timeout())?;
         // WAL: readers don't wait for a writer. Returns the new mode as a row.
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        // SQLite doesn't wait by itself here while another process creates the file.
+        let end = Instant::now() + busy_timeout();
+        while let Err(e) = conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())) {
+            let e = StoreError::from(e);
+            if !files::is_busy(&e) || Instant::now() >= end {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let mut store = Store::setup(conn)?;
         store.path = Some(path.to_path_buf());
         Ok(store)
@@ -659,12 +684,13 @@ impl Store {
 
     fn setup(mut conn: Connection) -> Result<Store> {
         conn.pragma_update(None, "secure_delete", "ON")?;
-        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.busy_timeout(busy_timeout())?;
         migrate(&mut conn)?;
         Ok(Store {
             conn: Mutex::new(conn),
             last_error: Mutex::new(None),
             path: None,
+            main: None,
         })
     }
 
@@ -715,11 +741,20 @@ impl Store {
     pub fn set_account(&self, user_id: &str) -> Result<bool> {
         let current = self.account()?;
         if current.as_deref() == Some(user_id) {
+            if self.account_in_doubt() {
+                self.write(|tx| {
+                    tx.execute("DELETE FROM meta WHERE key = ?1", [files::NEWER_SIGN_IN])?;
+                    Ok(())
+                })?;
+            }
             return Ok(false);
         }
         let cleared = current.is_some();
         if cleared {
-            self.clear()?;
+            self.clear_rows(None)?;
+            if let Some(path) = &self.path {
+                files::remove_set_aside(path);
+            }
         }
         self.write(|tx| {
             tx.execute(
@@ -728,7 +763,28 @@ impl Store {
             )?;
             Ok(())
         })?;
+        // This user's changes may wait in a file used while this one couldn't be opened.
+        if let Some(main) = self
+            .main
+            .as_ref()
+            .filter(|m| self.path.as_ref() == Some(*m))
+        {
+            self.adopt_all(main);
+        }
         Ok(cleared)
+    }
+
+    /// Someone else signed in after `account` did, while this file couldn't be used. Until
+    /// `set_account` says who it is now, don't show what is stored.
+    pub fn account_in_doubt(&self) -> bool {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM meta WHERE key = ?1",
+                [files::NEWER_SIGN_IN],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|r| r.is_some())
     }
 
     /// A small value the core keeps for the account (`app:<name>`, e.g. the last Catch up
@@ -1185,6 +1241,21 @@ impl Store {
     /// Delete everything (sign-out), damaged files set aside earlier included: they hold the
     /// account's text too. The schema stays; so does nothing else.
     pub fn clear(&self) -> Result<()> {
+        let account = self.account()?;
+        // The app's other files first (files.rs). One that can't be opened now is cleared later.
+        let all = match &self.main {
+            Some(main) => self.clear_other_files(main, account.as_deref()),
+            None => true,
+        };
+        self.clear_rows(account.as_deref().filter(|_| !all))?;
+        if let Some(path) = &self.path {
+            files::remove_set_aside(path);
+        }
+        Ok(())
+    }
+
+    /// Empty this database; `note_sign_out`: the account to clear from another file later.
+    fn clear_rows(&self, note_sign_out: Option<&str>) -> Result<()> {
         self.write(|tx| {
             tx.execute_batch(
                 "DELETE FROM workspaces;
@@ -1197,17 +1268,20 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';",
+                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces', 'newer_sign_in') OR key LIKE 'app:%';",
             )?;
+            if let Some(account) = note_sign_out {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    [format!("signed_out:{account}"), now_ms().to_string()],
+                )?;
+            }
             Ok(())
         })?;
         // Push the deletions out of the write-ahead log too (no-op for an in-memory store).
         let _ = self
             .conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        if let Some(path) = &self.path {
-            files::remove_set_aside(path);
-        }
         Ok(())
     }
 }

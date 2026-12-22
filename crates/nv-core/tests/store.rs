@@ -350,3 +350,30 @@ fn a_newer_builds_database_is_never_deleted() {
     let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
     assert_eq!(core.unsent_pages(), ["p1"]);
 }
+
+/// The last user of this device worked beside a busy file that still has another user's data.
+#[test]
+fn an_offline_start_never_shows_or_sends_another_users_data() {
+    let dir = TempDir::new("offline-other");
+    {
+        let s = Script::default();
+        let core = signed_in(&s, &dir);
+        s.reply(200, workspaces());
+        core.workspaces().unwrap();
+    }
+    let user = |id: &str| User {
+        id: id.into(),
+        email: "b@b.c".into(),
+        name: "Bo".into(),
+        color: "#123456".into(),
+        email_verified: true,
+    };
+    let s = Script::default();
+    let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
+    core.resume_offline("ref".into(), user("u1"));
+    assert!(core.cached_workspaces().is_some(), "the same user's stays");
+    drop(core);
+    let core = Core::with_transport(SERVER, Box::new(s.clone()), Some(dir.db()));
+    core.resume_offline("ref".into(), user("u2"));
+    assert_eq!(core.cached_workspaces(), None);
+}
