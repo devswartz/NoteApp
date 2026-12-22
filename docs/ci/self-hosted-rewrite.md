@@ -56,7 +56,7 @@ workflow sees the caller's `github.event_name`):
 
 | Workflow | Job | Guard |
 |---|---|---|
-| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` (default **off**) or `store_package` |
+| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` (default **off**; `ui_tests_only` must name one test class, or `all`) or `store_package` |
 | `windows.yml` | `windows-store-shots` | `github.event_name == 'workflow_dispatch'` and `store_shots` (default off) |
 | `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms **names** windows (`all`, the default, now means web + apple + android, also in the summary) |
 | `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms `windows` or `both` (default now **`apple`**) |

@@ -86,10 +86,17 @@ internal static class AppSettings
     private static readonly object Gate = new();
     private static Data? _data;
 
+    /// <summary>The app's local data (settings, the offline store, WebView2's profile). A test mode (NOTIVELO_SOURCE set) can be given its own folder with NOTIVELO_DATA_DIR, so a UI test never touches the
+    /// data of a real Notivelo on the same PC; the real app ignores it.</summary>
     public static string Folder
     {
         get
         {
+            if (Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 } && Environment.GetEnvironmentVariable("NOTIVELO_DATA_DIR") is { Length: > 0 } test)
+            {
+                Directory.CreateDirectory(test);
+                return test;
+            }
 #if NV_LINUX
             var dir = Notivelo.Linux.LinuxPaths.DataDir;   // $XDG_DATA_HOME/notivelo, the same folder as the rest of the Linux app
 #else

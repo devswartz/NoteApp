@@ -58,7 +58,7 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 | | `apple` (iPad/iPhone + Mac build over the prebuilt core; TestFlight upload) | `rewrite/native`; other branches only with `[apple]` (PRs: none, push only) | runs at once and uploads; **no gate** (was: `needs: checks`, skipped unless it passed) | runs after `checks` whatever its result (ordering only); uploads only with `testflight` | – |
 | `windows.yml` | `windows` (x64 self-hosted / arm64 hosted: build, unit tests, portable, MSIX) | x64 always; arm64 on `rewrite/native`, PRs into `main`, `[packages]` | runs (it is a push) | runs (not with `store_package`/`store_shots`) | – |
 | | `windows-installer` (installers, test-signed MSIX, smoke test) | as arm64 | as `windows` | as `windows` | – |
-| | `windows-uitest` (FlaUI UI tests + LookShots, hosted) | never | **never** (was: always) | if `run_ui_tests` (default on) | always with `store_package=true` |
+| | `windows-uitest` (FlaUI UI tests + LookShots) | never | **never** (was: always) | if `run_ui_tests` (default **off**), with `ui_tests_only` = one test class or `all` | always with `store_package=true` |
 | | `bdd` (calls `bdd.yml`, platforms `windows`) | never | never | `store_package=true` only | gate of `windows-store` |
 | | `windows-store` (Store-submission package) | never | never | `store_package=true` only | `needs: [windows-uitest, bdd]`: not built unless the UI tests and the BDD scenarios passed |
 | | `windows-store-shots` (Store screenshots) | never | never | `store_shots=true` only (a deliverable, not a test) | – |
@@ -98,9 +98,10 @@ gh workflow run apple-native.yml --ref <branch> -f testflight=true        # Test
 # Apple, the store-release suite against a given native commit, from main (no upload):
 gh workflow run apple-release.yml --ref main -f version=1.5.99 -f native_ref=<sha> -f run_ui_tests=true -f upload=false
 
-# Windows: FlaUI UI tests (default on), build only, or the Store package (UI tests first, then the package)
+# Windows: build only (default), one FlaUI UI test class, the whole FlaUI suite (nobody may be using the PC), or the Store package (UI tests first, then the package)
 gh workflow run windows.yml --ref <branch>
-gh workflow run windows.yml --ref <branch> -f run_ui_tests=false
+gh workflow run windows.yml --ref <branch> -f run_ui_tests=true -f ui_tests_only=SingleInstanceTests
+gh workflow run windows.yml --ref <branch> -f run_ui_tests=true -f ui_tests_only=all
 gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0
 
 # Android: look shots + emulator UI tests (default on), or build only
