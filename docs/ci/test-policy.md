@@ -107,7 +107,10 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
 The shared plain-English scenarios (`features/*.feature`, docs/testing/bdd.md) run on web, Windows, Mac, iPad and Android
 from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; never on push or pull request; GitHub-hosted
 runners only). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
-known gap, n/a and flaky (passed on retry) do not.
+known gap, n/a and flaky (passed on retry) do not. One exception: the Windows job runs only on a manual BDD dispatch (it
+takes over a real PC's screen; the `notivelo-win-ui` label is added by hand for approved sessions). When it is skipped, the
+summary reports Windows as skipped, not tested, and does not fail for it (`scripts/ci/bdd-summary.sh`; check it with
+`bash scripts/ci/bdd-summary-test.sh`). A Windows job that did run fails the summary as any other.
 
 - **Prod gate (`release.yml`)**: job `bdd` next to `e2e` (both `needs: plan`), `platforms: web`, `web_ref` = the release
   commit, `ui_suites: false`. `promote` has `needs: [plan, e2e, bdd]`, so nothing is promoted or tagged unless both pass
@@ -118,12 +121,11 @@ known gap, n/a and flaky (passed on retry) do not.
   server-only release runs none. A failed BDD, or one whose platform runner never came, makes its bdd jobs red and
   `start windows build` / `start apple build` add a `⚠️` warning; the builds, TestFlight upload, installers and the
   GitHub release go ahead. One exception: a Microsoft Store submission is only made when the Windows BDD passed (the
-  installers are built without it). The Apple build still starts after the Apple BDD (one Apple job at a time on the
+  installers are built without it). In a release the Windows job is skipped, so `bdd windows` is green with "skipped", and no
+  Store submission is made: `start windows build` reads the call's `windows_result` output, not just its success. The Apple build still starts after the Apple BDD (one Apple job at a time on the
   Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and a separate job,
   `Apple build results`, follows the Apple build to TestFlight afterwards (the release runner is a single runner, so
-  `start apple build` can only run once `follow, publish, record` has let go of it). Note: under `workflow_call` bdd.yml's Windows
-  (FlaUI) job is skipped (no `notivelo-win-ui` runner), so `bdd windows` always reports "no results" until that runner
-  exists. Prod never waits on any of this. Android (the Capacitor wrapper) is retired and not released.
+  `start apple build` can only run once `follow, publish, record` has let go of it). Prod never waits on any of this. Android (the Capacitor wrapper) is retired and not released.
 - **Store release (`apple-release.yml`)**: job `bdd` (`platforms: apple`, same commit as `checks`) after `checks` (one Apple
   job at a time), when `submit` or `run_ui_tests`; `build` has `needs: [source, checks, bdd]` and runs on a store release
   only if both succeeded. On a store release Release results skips its own `bdd apple` and leaves the Apple BDD to this job.
