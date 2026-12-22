@@ -213,7 +213,6 @@ jobs:
           source "$RUNNER_TEMP/demo/ids.env"
           export NV_STORE_SERVER="http://127.0.0.1:$PORT" NV_STORE_PASSWORD="$DEMO_PASSWORD" NV_STORE_PAGES="$P_BRIEF,$P_STRUCTURE,$P_CHECKLIST"
           dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName~StoreShots" --logger "console;verbosity=normal" || true
-          cat "$STORE_SHOTS/store-log.txt" || true
           kill "$(cat "$RUNNER_TEMP/demo/server.pid")" 2>/dev/null || true
           cp "$RUNNER_TEMP/demo/server.log" "$STORE_SHOTS/" || true
           ls "$STORE_SHOTS"/*.png
@@ -224,6 +223,8 @@ jobs:
         run: |
           bash scripts/ci/public-evidence.sh evidence/store-shots store-shots
           bash scripts/ci/public-evidence.sh evidence/uitest-shots uitest-shots
+          # the job log is public too: only the redacted copy is printed
+          cat evidence/store-shots/store-log.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

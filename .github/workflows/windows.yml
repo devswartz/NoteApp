@@ -801,7 +801,6 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.Drawing
-          if (Test-Path look-shots/look-log.txt) { "--- look-log.txt"; Get-Content look-shots/look-log.txt }
           "--- all shots"
           Get-ChildItem look-shots -Filter *.png | ForEach-Object { $i = [System.Drawing.Image]::FromFile($_.FullName); "{0} {1}x{2}" -f $_.Name, $i.Width, $i.Height; $i.Dispose() }
           # numbered, in the order of the listing (docs/store/windows-listing.md section 7); missing ones are skipped with a warning
@@ -860,7 +859,10 @@ jobs:
       # Every hybrid shot of the run (to pick others), short-lived.
       - name: Collect the evidence to upload
         if: always()
-        run: bash scripts/ci/public-evidence.sh evidence/look look-shots
+        run: |
+          bash scripts/ci/public-evidence.sh evidence/look look-shots
+          # the job log is public too: only the redacted copy is printed
+          cat evidence/look/look-log.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
