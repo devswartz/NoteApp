@@ -619,7 +619,7 @@ jobs:
     # (Shift-selection never applied, Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit
     # (docs/ci/local-runners.md): a risk on homepc too (docs/ci/self-hosted-rewrite.md).
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
-    timeout-minutes: 60
+    timeout-minutes: 80   # the steps below at their limits, plus the builds
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
@@ -692,7 +692,7 @@ jobs:
 
       - name: UI tests
         if: ${{ env.UI_ONLY == 'all' }}
-        timeout-minutes: 25
+        timeout-minutes: 45   # homepc needs more than 25 (2026-12-22: cut off while still running tests)
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
       - name: UI tests (only the named class)
@@ -706,7 +706,7 @@ jobs:
       - name: Look screenshots
         if: ${{ always() && env.UI_ONLY == 'all' }}
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build --filter "FullyQualifiedName~LookShots" --logger "console;verbosity=normal"
 
       # App logs from RUNNER_TEMP only (the harness gives the app under test that folder as TEMP), never the PC user's own %TEMP%. Only the
