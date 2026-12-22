@@ -1,0 +1,23 @@
+name: Apple iPad probe (temporary)
+on:
+  push:
+    branches: ['casa/f11740f1-apple-ui-tests-robust-on']
+    paths: ['scripts/ci/apple-ipad-probe.sh']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/apple-xcode.sh
+      - run: bash scripts/ci/apple-ipad-probe.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: ${{ runner.temp }}/probe/
+          retention-days: 3
