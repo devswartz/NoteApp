@@ -46,6 +46,34 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+// The phone tab bar's + (quick add task) would sit on top of the page of an open document.
+test('at 390x844 an open document has no floating + button; the list and Notes still do', async ({ page, context, request }) => {
+  const u = await createUser(request, 'Docs Fab');
+  await signInContext(context, u);
+  await standInDocs(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fab = page.locator('.tabbar').getByRole('button', { name: 'Add task' });
+
+  await page.goto(`/w/${u.wsId}/docs`);
+  const item = page.locator('.suite-module').getByText('Long document').first();
+  await expect(item).toBeVisible();
+  await expect(fab).toBeVisible();
+
+  await item.click();
+  await expect(page).toHaveURL(new RegExp(`/docs/doc/${DOC}$`));
+  await expect(page.locator('.suite-module .ProseMirror[contenteditable="true"]').first()).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('open-doc.png') });
+  await expect(fab).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/docs$`));
+  await expect(fab).toBeVisible();
+
+  await page.locator('.tabbar .tab').filter({ hasText: /^Notes$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/w/${u.wsId}/notes`));
+  await expect(fab).toBeVisible();
+});
+
 for (const size of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },

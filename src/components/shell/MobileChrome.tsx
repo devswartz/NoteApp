@@ -13,6 +13,7 @@ import { useOpenedView } from '../../pages/tasks/savedViews.ts';
 import { TasksTopBar } from '../../pages/tasks/TasksTopBar.tsx';
 import { useUnified } from '../../store/unified.ts';
 import { useModuleLinks } from '../../modules/ModuleNav.tsx';
+import { isOpenDoc } from '../../modules/registry.ts';
 
 const VIEW_TITLES: Record<string, string> = {
   today: 'Today',
@@ -165,8 +166,9 @@ export function MobileTabBar({ wsId }: { wsId: string }) {
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const paletteOpen = useStore((s) => s.paletteOpen);
   const { pathname } = useLocation();
-  // Not on Settings, and not on a page: there the task sheet and inline tasks sit where the button would.
-  const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname);
+  // Not on Settings, and not on a page: there the task sheet and inline tasks sit where the button would. Not on an
+  // open Doc either: it would cover the document.
+  const showFab = canEdit && !pathname.endsWith('/settings') && !/\/p\//.test(pathname) && !isOpenDoc(pathname);
   // The same views as the desktop rail (Notes · Tasks · the suite modules the server has · Search; Calendar is inside
   // Tasks); each view reopens where you last were in it.
   const current = viewOf(pathname);
