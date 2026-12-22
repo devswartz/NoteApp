@@ -50,16 +50,14 @@ public class TaskViewContractTests
         var ctx = Context(today, zone);
         var query = c.GetProperty("view");
         var json = query.GetRawText();
-        var view = query.TryGetProperty("base", out var b) ? b.GetString() switch { "today" => TaskViewKind.Today, "upcoming" => TaskViewKind.Upcoming, "my" => TaskViewKind.MyTasks, _ => TaskViewKind.All } : TaskViewKind.All;
+        var view = SavedViewRules.BaseOf(json);
         var s = SavedViewRules.FromQueryJson(json);
-        // Saved views open on All tasks here; for the other views only the group they open with is filled in.
-        if (view != TaskViewKind.All && !query.TryGetProperty("group", out _)) s.Group = TaskViewState.Defaults(view).Group;
 
         var open = view == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>()
             : TaskViewLogic.Filter(TaskViewLogic.Base(view, facts, ctx), TaskViewLogic.LockedFilters(view, s), ctx);
         var groups = TaskViewLogic.Grouped(open, s.Group, s.Sort, ctx, perDay: view == TaskViewKind.Upcoming, manualOrder: SavedViewRules.OrderOf(json));
         var listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
-        var rows = groups.Select(g => (Name: Name(g, s.Group, today), Ids: g.Tasks.Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, listed)).Select(t => t.Id).ToList())).Where(g => g.Ids.Count > 0);
+        var rows = groups.Select(g => (Name: Name(g, s.Group), Ids: g.Tasks.Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, listed)).Select(t => t.Id).ToList())).Where(g => g.Ids.Count > 0);
         var done = s.ShowCompleted || s.Status != TaskStatusFilter.Open ? TaskViewLogic.Completed(view, facts, s, ctx).Select(t => t.Item.Id) : null;
         var counts = TaskViewLogic.Counts(facts, ctx); var stats = TaskViewLogic.Stats(facts, ctx);
         return Text(today.ToString("yyyy-MM-dd"), rows.Select(g => g.Name + ": " + Ids(g.Ids)), done, TaskViewLogic.Base(TaskViewKind.MyTasks, facts, ctx).Select(t => t.Item.Id),
@@ -67,9 +65,9 @@ public class TaskViewContractTests
     }
 
     /// <summary>The group's name as the cases write it.</summary>
-    private static string Name(TaskGroup g, TaskGrouping by, DateOnly today) =>
+    private static string Name(TaskGroup g, TaskGrouping by) =>
         by == TaskGrouping.None ? "all" : g.IsOverdue ? "overdue" : by == TaskGrouping.Place ? g.Workspace + " / " + g.Title : g.Key!.StartsWith('~') ? "none"
-        : g.Key == "0today" ? today.ToString("yyyy-MM-dd") : by is TaskGrouping.Due or TaskGrouping.Priority ? g.Key : g.Title;
+        : by is TaskGrouping.Due or TaskGrouping.Priority ? g.Key : g.Title;
 
     private static string? Str(JsonElement e, string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
@@ -92,7 +90,7 @@ public class TaskViewContractTests
     {
         var w = File.GetProperty("world");
         List<JsonElement> List(string key) => w.GetProperty(key).EnumerateArray().ToList();
-        var pages = List("pages"); var sections = List("sections"); var teams = List("teams");
+        var pages = List("pages"); var sections = List("sections"); var teams = List("teams").OrderBy(t => t.GetProperty("position").GetDouble()).ThenBy(t => Str(t, "name"), StringComparer.Ordinal).ToList();   // as the server lists them
         Section Sec(JsonElement s) => new(Str(s, "id")!, Str(s, "name")!, "", pages.Where(p => Str(p, "sectionId") == Str(s, "id")).Select(p => new PageSummary(Str(p, "id")!, Str(p, "title")!, 0)).ToList(),
             sections.Where(x => Str(x, "parentId") == Str(s, "id")).Select(Sec).ToList());
         var tree = new TreeIndex(List("notebooks").Select(n => new Notebook(Str(n, "id")!, Str(n, "name")!, "", "", false, sections.Where(s => Str(s, "notebookId") == Str(n, "id") && Str(s, "parentId") is null).Select(Sec).ToList())));

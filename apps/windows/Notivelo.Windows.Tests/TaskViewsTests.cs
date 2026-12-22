@@ -109,13 +109,13 @@ public class TaskViewsTests
     }
 
     [Fact]
-    public void Groups_by_due_in_the_lists_own_buckets_or_one_per_day()
+    public void Groups_by_due_have_overdue_a_group_per_day_and_no_date()
     {
         var open = All.Where(t => !t.Done).ToList();
         var g = TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx);
-        Assert.Equal(new[] { "Overdue", "Today · Tue 24 Nov", "Later", "No date" }, g.Select(x => x.Title).ToArray());
+        Assert.Equal(new[] { "Overdue", "Today · Tue 24 Nov", "Thursday", "Thu 10 Dec", "No date" }, g.Select(x => x.Title).ToArray());
         Assert.True(g[0].IsOverdue);
-        Assert.Equal(new[] { 1, 1, 2, 1 }, g.Select(x => x.Count).ToArray());
+        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, g.Select(x => x.Count).ToArray());
         var days = TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx, perDay: true);
         Assert.Equal(new[] { "Overdue", "Today · Tue 24 Nov", "Thu 26 Nov", "Thu 10 Dec", "No date" }, days.Select(x => x.Title).ToArray());
     }
@@ -129,7 +129,7 @@ public class TaskViewsTests
         Assert.Equal(new GroupAdds(SetsDue: true, DueDate: "2026-11-24"), days[1].Adds);
         Assert.Equal(new GroupAdds(SetsDue: true, DueDate: "2026-11-26"), days[2].Adds);
         Assert.Equal(new GroupAdds(SetsDue: true), days[^1].Adds);                      // No date: the task gets none
-        Assert.Equal(new GroupAdds(), TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx).Single(g => g.Title == "Later").Adds);
+        Assert.Equal(new GroupAdds(SetsDue: true, DueDate: "2026-12-10"), TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx).Single(g => g.Title == "Thu 10 Dec").Adds);
         var who = TaskViewLogic.Grouped(open, TaskGrouping.Assignee, TaskSort.Due, Ctx);
         Assert.Equal(new GroupAdds(SetsAssignee: true, AssigneeId: "u2"), who.Single(g => g.Title == "Sam Rivera").Adds);
         Assert.Equal(new GroupAdds(SetsAssignee: true), who.Single(g => g.Title == "Unassigned").Adds);
@@ -145,7 +145,7 @@ public class TaskViewsTests
         var who = TaskViewLogic.Grouped(open, TaskGrouping.Assignee, TaskSort.Due, Ctx);
         Assert.Equal(new[] { "Demo User", "Sam Rivera", "Unassigned" }, who.Select(x => x.Title).ToArray());
         var team = TaskViewLogic.Grouped(open, TaskGrouping.Team, TaskSort.Due, Ctx);
-        Assert.Equal(new[] { "Design", "Engineering › Web", "No team" }, team.Select(x => x.Title).ToArray());
+        Assert.Equal(new[] { "Engineering › Web", "Design", "No team" }, team.Select(x => x.Title).ToArray());
         var page = TaskViewLogic.Grouped(open, TaskGrouping.Page, TaskSort.Due, Ctx);
         Assert.Equal(new[] { "Roadmap", "Untitled", "Not on a page" }, page.Select(x => x.Title).ToArray());
         var pri = TaskViewLogic.Grouped(open, TaskGrouping.Priority, TaskSort.Due, Ctx);
@@ -183,19 +183,50 @@ public class TaskViewsTests
     }
 
     [Fact]
-    public void The_state_round_trips_through_json_and_knows_when_it_is_default()
+    public void The_state_round_trips_through_json()
     {
         var s = new TaskViewState();
-        Assert.True(s.IsDefault);
+        Assert.False(s.AnyFilter);
         s.Assignee.Add("me"); s.Priority.Add(1); s.Sort = TaskSort.Priority; s.Group = TaskGrouping.Team; s.Q = "x"; s.Due = TaskDueFilter.Week; s.TeamByTeam = true; s.TeamFocus = "u2";
         var back = TaskViewState.FromJson(s.ToJson());
         Assert.Equal(new[] { "assignee", "priority", "due" }, back.ActiveKinds.ToArray());
         Assert.Equal(TaskSort.Priority, back.Sort); Assert.Equal(TaskGrouping.Team, back.Group); Assert.Equal("x", back.Q); Assert.True(back.TeamByTeam); Assert.Equal("u2", back.TeamFocus);
-        Assert.False(back.IsDefault);
         back.ClearAll();
         Assert.False(back.AnyFilter);
-        Assert.True(TaskViewState.FromJson("not json").IsDefault);
-        Assert.True(TaskViewState.FromJson(null).IsDefault);
+        Assert.True(TaskViewState.SameSetup(new TaskViewState(), TaskViewState.FromJson("not json")));
+        Assert.True(TaskViewState.SameSetup(new TaskViewState(), TaskViewState.FromJson(null)));
+    }
+
+    [Fact]
+    public void A_view_opens_grouped_as_on_the_web_and_an_older_stored_default_moves_along()
+    {
+        Assert.Equal(TaskGrouping.None, TaskViewState.Defaults(TaskViewKind.All).Group);
+        Assert.Equal(TaskGrouping.Assignee, TaskViewState.Defaults(TaskViewKind.Team).Group);
+        Assert.Equal(TaskGrouping.Place, TaskViewState.Defaults(TaskViewKind.MyTasks).Group);
+        Assert.Equal(TaskGrouping.Due, TaskViewState.Defaults(TaskViewKind.Today).Group);
+        string Old(int v, TaskGrouping g) => System.Text.Json.JsonSerializer.Serialize(new TaskViewState { V = v, Group = g });
+        Assert.Equal(TaskGrouping.None, TaskViewState.Stored(TaskViewKind.All, Old(2, TaskGrouping.Due)).Group);       // the old default
+        Assert.Equal(TaskGrouping.Team, TaskViewState.Stored(TaskViewKind.All, Old(2, TaskGrouping.Team)).Group);      // picked
+        Assert.Equal(TaskGrouping.Due, TaskViewState.Stored(TaskViewKind.All, Old(3, TaskGrouping.Due)).Group);        // picked since
+        Assert.Equal(TaskGrouping.Due, TaskViewState.Stored(TaskViewKind.Today, Old(2, TaskGrouping.Due)).Group);
+        Assert.Equal(TaskGrouping.Place, TaskViewState.Stored(TaskViewKind.MyTasks, Old(2, TaskGrouping.Place)).Group);
+    }
+
+    [Fact]
+    public void A_saved_view_opens_on_its_base_and_keeps_it()
+    {
+        Assert.Equal(TaskViewKind.Upcoming, SavedViewRules.BaseOf("{\"base\":\"upcoming\"}"));
+        Assert.Equal(TaskViewKind.MyTasks, SavedViewRules.BaseOf("{\"base\":\"my\"}"));
+        foreach (var json in new[] { "{\"base\":\"team\"}", "{\"base\":\"all\"}", "{\"base\":\"mars\"}", "{\"base\":3}", "{}", "nonsense", null }) Assert.Equal(TaskViewKind.All, SavedViewRules.BaseOf(json));
+        foreach (var key in new[] { "today", "upcoming", "my", "team", "all" }) Assert.Equal(key, SavedViewRules.BaseKeyOf(SavedViewRules.ToSaveJson(new TaskViewState(), null, key)));
+        // no group stored: the one its base opens with
+        Assert.Equal(TaskGrouping.Place, SavedViewRules.FromQueryJson("{\"base\":\"my\"}").Group);
+        Assert.Equal(TaskGrouping.Assignee, SavedViewRules.FromQueryJson("{\"base\":\"team\"}").Group);
+        Assert.Equal(TaskGrouping.None, SavedViewRules.FromQueryJson("{\"base\":\"today\",\"group\":\"none\"}").Group);
+        // the page filter is part of a view, also "is not"
+        var s = new TaskViewState { PageNot = true }; s.Pages.Add("p1");
+        var back = SavedViewRules.FromQueryJson(SavedViewRules.ToSaveJson(s));
+        Assert.True(back.PageNot); Assert.Equal(new[] { "p1" }, back.Pages.ToArray());
     }
 
     [Fact]
