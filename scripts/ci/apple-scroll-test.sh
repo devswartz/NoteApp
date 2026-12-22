@@ -6,13 +6,17 @@
 # against the .xctestrun file it wrote, once per simulator.
 # Why: run 49632812727 spent the iPhone's whole 20-minute limit compiling the app again in its own derived data
 # (** BUILD INTERRUPTED **, no test ran), then the 35-minute step limit cut the iPad off. The local script is unchanged.
-#   bash scripts/ci/apple-scroll-test.sh <derived data dir of the build-for-testing> <output prefix>
+#   bash scripts/ci/apple-scroll-test.sh <derived data dir of the build-for-testing> <output prefix> [iphone|ipad]
+# Without the third argument both legs run. apple-checks.yml runs them as two steps and uploads the iPhone's logs in between:
+# a job whose runner loses contact (run 51181139727) leaves no log, only the step states and the artifacts uploaded before.
 # Writes <prefix>-scroll-<iphone|ipad>.log and screenshots to <prefix>-shots (TEST_RUNNER_SHOT_DIR, WelcomeSheetTests).
 # Limit per try: NV_SCROLL_LIMIT seconds (default 1800; tests only, the boot and settle wait are counted separately).
 # The iPad leg is non-blocking for one known fault of the Intel Mac only (see "iPad on the Intel Mac" below).
 set -uo pipefail
 DD="${1:?derived data dir}"
 OUTP="${2:?output prefix}"
+LEG="${3:-both}"
+case "$LEG" in both|iphone|ipad) ;; *) echo "::error::unknown leg: $LEG (iphone, ipad or nothing)"; exit 1 ;; esac
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LIMIT="${NV_SCROLL_LIMIT:-1800}"
 START_LIMIT="${NV_SCROLL_START_LIMIT:-480}"   # seconds until the first test must have started (else one retry)
@@ -131,6 +135,11 @@ boot_ready() {
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
 
+# One line about the Mac itself, before each leg: a later boot time or a new panic report shows that it restarted.
+host_state() {
+  echo "host: $(date -u '+%H:%M:%SZ'), booted $(sysctl -n kern.boottime | sed 's/.*} //'), load $(sysctl -n vm.loadavg), kernel panic reports of the last day: $(find /Library/Logs/DiagnosticReports -name '*.panic' -mtime -1 2>/dev/null | wc -l | tr -d ' ')"
+}
+
 fail=0
 run() {
   local label="$1"; shift
@@ -139,6 +148,7 @@ run() {
   udid="${dev%%|*}"
   log="$OUTP-scroll-$label.log"
   echo "== $label: ${dev#*|} ($udid)"
+  host_state
   # Start watchdog: in run 49685748210 the iPad's xcodebuild printed nothing after the destination check for 30 minutes
   # ("Testing started" never came). If no test has started within START_LIMIT, stop it, reboot the simulator and try once
   # more, with the same limit. One retry too when the test runner is killed while it starts (a slow, fresh simulator).
@@ -223,9 +233,11 @@ run() {
   xcrun simctl shutdown "$udid" || true
 }
 
-PREFIX=iPhone
-run iphone "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12"
-if [ -n "$ONLY" ]; then exit $fail; fi
+if [ "$LEG" != ipad ]; then
+  PREFIX=iPhone
+  run iphone "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12"
+fi
+if [ -n "$ONLY" ] || [ "$LEG" = iphone ]; then exit $fail; fi
 PREFIX=iPad
 run ipad "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad (10th generation)" "iPad Air (5th generation)"
 exit $fail
