@@ -887,6 +887,21 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     private static DateOnly? Due(N.Task t) => t.DueDate is { } d && DateOnly.TryParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var v) ? v : null;
 
+    private (N.Task[] Of, Dictionary<string, string> Titles)? _titles;
+
+    /// <summary>A task's title, looked up in an index of the current list (rebuilt when the list is replaced): every subtask row asks for its parent's.</summary>
+    private string? TitleOf(string id)
+    {
+        var now = _tasks;
+        if (_titles is not { } x || !ReferenceEquals(x.Of, now))
+        {
+            var titles = new Dictionary<string, string>(now.Length);
+            foreach (var t in now) titles.TryAdd(t.Id, t.Title);
+            _titles = x = (now, titles);
+        }
+        return x.Titles.GetValueOrDefault(id);
+    }
+
     private TaskItem ToItem(N.Task t, DateOnly today)
     {
         var due = Due(t);
@@ -900,7 +915,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, full?.Recurrence is not null, string.IsNullOrEmpty(page) ? null : page, team,
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
             UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
-            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
+            t.ParentId, t.ParentId is { } pid ? TitleOf(pid) : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId,
             t.Description.Length > 0, HasReminder(t.Id, full), t.DueTime, t.TagIds.ToList());
     }
 

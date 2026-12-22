@@ -452,7 +452,19 @@ public static class TaskViewLogic
             blocks[k].Tasks.Add(t.Item);
         }
         var today = Day(ctx.Today);
-        var teams = TaskLogic.Order(ctx.Teams);
+        // teams of the same name in several workspaces are one group (design §4): the first team listed with that label names it
+        var teams = TaskLogic.Order(ctx.Teams).ToList();
+        var teamGroup = new Dictionary<string, int>();
+        if (key == TaskGrouping.Team)
+        {
+            var byLabel = new Dictionary<string, int>();
+            for (var i = 0; i < teams.Count; i++)
+            {
+                var label = TasksAcrossRules.NameKey(teams[i].Label);
+                byLabel.TryAdd(label, i);
+                teamGroup.TryAdd(teams[i].Id, byLabel[label]);
+            }
+        }
         foreach (var t in items)
         {
             switch (key)
@@ -473,10 +485,7 @@ public static class TaskViewLogic
                     Add(t.Priority.ToString(Inv), t.Priority >= 4 ? "No priority" : "Priority " + t.Priority, t);
                     break;
                 case TaskGrouping.Team:
-                    // teams of the same name in several workspaces are one group (design §4): the first team listed with that label names it
-                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var at and >= 0
-                        && teams.ToList().FindIndex(x => TasksAcrossRules.NameKey(x.Label) == TasksAcrossRules.NameKey(teams[at].Label)) is var i and >= 0)
-                        Add("t" + i.ToString("D5", Inv), teams[i].Label, t, adds: new GroupAdds(TeamId: teams[i].Id));
+                    if (t.TeamId is { } id && teamGroup.TryGetValue(id, out var at)) Add("t" + at.ToString("D5", Inv), teams[at].Label, t, adds: new GroupAdds(TeamId: teams[at].Id));
                     else Add("~", "No team", t);
                     break;
                 case TaskGrouping.Page:
