@@ -73,7 +73,7 @@ public sealed class SingleInstance
     public static InstanceWindow? Pick(IReadOnlyList<InstanceWindow> windows, string? unmarkedTitle, string? unmarkedExe) =>
         windows.FirstOrDefault(w => w.Marked)
         ?? (unmarkedTitle is not null && unmarkedExe is not null
-            ? windows.FirstOrDefault(w => w.Class == MainWindowClass && w.Title == unmarkedTitle && string.Equals(Path.GetFileName(w.Exe), unmarkedExe, StringComparison.OrdinalIgnoreCase))
+            ? windows.FirstOrDefault(w => w.Class == MainWindowClass && w.Title == unmarkedTitle && w.Exe.EndsWith("\\" + unmarkedExe, StringComparison.OrdinalIgnoreCase))
             : null);
 
     /// <summary>Let the running copy come to the front: Windows allows that only to the program the user just started, which is this one.</summary>
