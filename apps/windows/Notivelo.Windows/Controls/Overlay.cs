@@ -17,6 +17,7 @@ internal sealed class OverlayHost : Grid
         public Action? Closed { get; init; }
         public OverlayHost Host { get; init; } = null!;
         public void Close() => Host.Remove(this);
+        public bool IsOpen => Host._layers.Contains(this);
     }
 
     private readonly List<Layer> _layers = new();

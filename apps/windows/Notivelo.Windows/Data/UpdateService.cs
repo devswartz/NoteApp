@@ -26,28 +26,29 @@ internal static class UpdateService
         catch (Exception) { return false; }
     }
 
-    /// <summary>Whether to look for updates at all: not the Store package, not a dev/unset version, not a test or screenshot mode.</summary>
-    public static bool Enabled =>
-        string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"))
-        && Environment.GetEnvironmentVariable("NOTIVELO_NO_UPDATE") is not { Length: > 0 }
-        && !UpdateRules.IsDevVersion(CurrentVersion) && !IsStorePackage();
+    /// <summary>Whether to look for updates at all (<see cref="UpdateRules.MayUpdate"/>).</summary>
+    public static bool Enabled { get; } = UpdateRules.MayUpdate(IsStorePackage(), Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"),
+        Environment.GetEnvironmentVariable("NOTIVELO_NO_UPDATE"), CurrentVersion);
 
-    /// <summary>The newer installer this machine is offered, or null (nothing newer, no native entry, the feed down: all quiet).</summary>
-    public static async Task<UpdateOffer?> CheckAsync()
+    /// <summary>The newer installer this machine is offered, if any (nothing newer, no native entry, the feed down: all quiet).</summary>
+    public static async Task<UpdateCheck> CheckAsync()
     {
+        if (!Enabled) return default;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var json = await Http.GetStringAsync(UpdateRules.FeedUrl, cts.Token);
-            if (json.Length > 1_000_000) return null;
-            return UpdateRules.Pick(json, UpdateRules.Arch(RuntimeInformation.ProcessArchitecture), CurrentVersion);
+            if (json.Length > 1_000_000) return default;
+            return new(true, UpdateRules.Pick(json, UpdateRules.Arch(RuntimeInformation.ProcessArchitecture), CurrentVersion));
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return default; }
     }
 
-    /// <summary>Download, verify and start the installer. Returns an error sentence, or null once the installer is running (the caller then quits the app so the installer can replace it).</summary>
-    public static async Task<string?> InstallAsync(UpdateOffer offer)
+    /// <summary>Download, verify and start the installer. Returns an error sentence, or null once the installer is running (the caller then quits the app so the installer can replace it).
+    /// The installer closes the app, so it is not started when <paramref name="stillWanted"/> says the question was closed during the download.</summary>
+    public static async Task<string?> InstallAsync(UpdateOffer offer, Func<bool> stillWanted)
     {
+        if (!Enabled) return "This copy of Notivelo is updated by the Microsoft Store.";
         byte[] data;
         try
         {
@@ -72,16 +73,7 @@ internal static class UpdateService
         // nothing is written to disk, let alone run, before the signature matches
         if (!UpdateRules.VerifyOffer(data, offer, UpdateRules.PublicKey, CurrentVersion)) return "The update could not be verified, so it was not installed.";
 
-        try
-        {
-            var dir = Path.Combine(Path.GetTempPath(), "Notivelo-update-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
-            var path = Path.Combine(dir, UpdateRules.FileName(offer.Version, offer.Kind));
-            await File.WriteAllBytesAsync(path, data);
-            var (file, args, shell) = UpdateRules.InstallCommand(path, offer.Kind);
-            Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = shell });
-            return null;
-        }
-        catch (Exception) { return "The update could not be started."; }
+        return await UpdateRules.RunInstallerAsync(data, offer, Path.Combine(Path.GetTempPath(), "Notivelo-update-" + Guid.NewGuid().ToString("N")), stillWanted,
+            (file, args, shell) => Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = shell }));
     }
 }
