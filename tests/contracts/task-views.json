@@ -138,8 +138,57 @@
         "completed": null,
         "mine": ["given-to-me","mine-unassigned","gave-to-myself"],
         "counts": {"today":0,"upcoming":0,"my":3,"left":0,"doneToday":0,"streak":0}
-      },
-      "differs": {"server":"applies the stored assignee filter on My tasks (and Today, Upcoming) too"}
+      }
+    },
+    {
+      "id": "saved-view-on-today",
+      "rule": "A saved view based on Today keeps that start (mine, due by today) with its own sort and grouping.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"today","filters":{},"sort":"title","group":"none"},
+      "tasks": [
+        {"id":"sam-late","dueDate":"2026-03-10","assigneeId":"u-sam","createdBy":"u-me","assignedBy":"u-me","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"mine-b","title":"Book hall","dueDate":"2026-03-11","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"mine-a","title":"Ask Bo","dueDate":"2026-03-09","assigneeId":"u-me","createdBy":"u-sam","assignedBy":"u-sam","createdAt":"2026-03-02T09:02:00.000Z"},
+        {"id":"nobody-of-sam","dueDate":"2026-03-11","createdBy":"u-sam","createdAt":"2026-03-02T09:03:00.000Z"},
+        {"id":"mine-tomorrow","dueDate":"2026-03-12","createdAt":"2026-03-02T09:04:00.000Z"},
+        {"id":"mine-undated","createdAt":"2026-03-02T09:05:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"all","ids":["mine-a","mine-b"]}
+        ],
+        "completed": null,
+        "mine": ["mine-b","mine-a","mine-tomorrow","mine-undated"],
+        "counts": {"today":2,"upcoming":1,"my":4,"left":2,"doneToday":0,"streak":0}
+      }
+    },
+    {
+      "id": "saved-view-on-team",
+      "rule": "A saved view based on Team: everybody's tasks, grouped by person unless it says otherwise.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"team","filters":{}},
+      "tasks": [
+        {"id":"sam-late","dueDate":"2026-03-10","assigneeId":"u-sam","createdBy":"u-me","assignedBy":"u-me","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"mine-b","title":"Book hall","dueDate":"2026-03-11","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"mine-a","title":"Ask Bo","dueDate":"2026-03-09","assigneeId":"u-me","createdBy":"u-sam","assignedBy":"u-sam","createdAt":"2026-03-02T09:02:00.000Z"},
+        {"id":"nobody-of-sam","dueDate":"2026-03-11","createdBy":"u-sam","createdAt":"2026-03-02T09:03:00.000Z"},
+        {"id":"mine-tomorrow","dueDate":"2026-03-12","createdAt":"2026-03-02T09:04:00.000Z"},
+        {"id":"mine-undated","createdAt":"2026-03-02T09:05:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"Alex Reed","ids":["mine-a"]},
+          {"key":"Sam Lee","ids":["sam-late"]},
+          {"key":"none","ids":["mine-b","nobody-of-sam","mine-tomorrow","mine-undated"]}
+        ],
+        "completed": null,
+        "mine": ["mine-b","mine-a","mine-tomorrow","mine-undated"],
+        "counts": {"today":2,"upcoming":1,"my":4,"left":2,"doneToday":0,"streak":0}
+      }
     },
     {
       "id": "assignee-me",
@@ -581,8 +630,7 @@
         "completed": ["done-1100-undated","done-0010"],
         "mine": ["open"],
         "counts": {"today":1,"upcoming":0,"my":1,"left":1,"doneToday":2,"streak":2}
-      },
-      "differs": {"server":"takes finished tasks due by today, not the ones finished today"}
+      }
     },
     {
       "id": "completed-upcoming",
@@ -671,6 +719,27 @@
         "completed": null,
         "mine": ["left","left-late"],
         "counts": {"today":2,"upcoming":0,"my":2,"left":2,"doneToday":2,"streak":3}
+      }
+    },
+    {
+      "id": "done-by-nobody-known",
+      "rule": "A finished task counts as done by me only when it says I finished it, even if it is mine.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"my","filters":{},"group":"none","showCompleted":true},
+      "tasks": [
+        {"id":"mine-finisher-unknown","status":"done","assigneeId":"u-me","completedAt":"2026-03-11T15:00:00.000Z","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"mine-finished-by-sam","status":"done","completedAt":"2026-03-11T14:00:00.000Z","completedBy":"u-sam","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"open","createdAt":"2026-03-02T09:02:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"all","ids":["open"]}
+        ],
+        "completed": ["mine-finisher-unknown","mine-finished-by-sam"],
+        "mine": ["open"],
+        "counts": {"today":0,"upcoming":0,"my":1,"left":0,"doneToday":0,"streak":0}
       }
     },
     {
@@ -1265,6 +1334,32 @@
       }
     },
     {
+      "id": "section-not",
+      "rule": "Not in this section (nor the sections inside it): everything else, standalone tasks too.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"all","filters":{"sectionId":{"values":["sec-plans"],"not":true}}},
+      "tasks": [
+        {"id":"roof","workspaceId":"ws-garden","pageId":"pg-roof","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"standalone-late","dueDate":"2026-03-01","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"garden-standalone","workspaceId":"ws-garden","createdAt":"2026-03-02T09:02:00.000Z"},
+        {"id":"regatta-p4-timed","pageId":"pg-regatta","dueDate":"2026-03-11","dueTime":"08:00","createdAt":"2026-03-02T09:03:00.000Z"},
+        {"id":"regatta-p1","pageId":"pg-regatta","dueDate":"2026-03-11","priority":1,"createdAt":"2026-03-02T09:04:00.000Z"},
+        {"id":"banners","pageId":"pg-banners","createdAt":"2026-03-02T09:05:00.000Z"},
+        {"id":"untitled","pageId":"pg-untitled","createdAt":"2026-03-02T09:06:00.000Z"},
+        {"id":"hidden-page","pageId":"pg-not-shared","createdAt":"2026-03-02T09:07:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"all","ids":["standalone-late","roof","garden-standalone","untitled","hidden-page"]}
+        ],
+        "completed": null,
+        "mine": ["roof","standalone-late","garden-standalone","regatta-p4-timed","regatta-p1","banners","untitled","hidden-page"],
+        "counts": {"today":3,"upcoming":0,"my":8,"left":3,"doneToday":0,"streak":0}
+      }
+    },
+    {
       "id": "page-not",
       "rule": "Not on this page: everything else, standalone tasks too.",
       "now": "2026-03-11T17:00:00Z",
@@ -1284,6 +1379,32 @@
         "today": "2026-03-11",
         "groups": [
           {"key":"all","ids":["standalone-late","roof","garden-standalone","banners","untitled","hidden-page"]}
+        ],
+        "completed": null,
+        "mine": ["roof","standalone-late","garden-standalone","regatta-p4-timed","regatta-p1","banners","untitled","hidden-page"],
+        "counts": {"today":3,"upcoming":0,"my":8,"left":3,"doneToday":0,"streak":0}
+      }
+    },
+    {
+      "id": "page-filter",
+      "rule": "On this page: its tasks only.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"all","filters":{"pageId":{"values":["pg-regatta"],"not":false}}},
+      "tasks": [
+        {"id":"roof","workspaceId":"ws-garden","pageId":"pg-roof","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"standalone-late","dueDate":"2026-03-01","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"garden-standalone","workspaceId":"ws-garden","createdAt":"2026-03-02T09:02:00.000Z"},
+        {"id":"regatta-p4-timed","pageId":"pg-regatta","dueDate":"2026-03-11","dueTime":"08:00","createdAt":"2026-03-02T09:03:00.000Z"},
+        {"id":"regatta-p1","pageId":"pg-regatta","dueDate":"2026-03-11","priority":1,"createdAt":"2026-03-02T09:04:00.000Z"},
+        {"id":"banners","pageId":"pg-banners","createdAt":"2026-03-02T09:05:00.000Z"},
+        {"id":"untitled","pageId":"pg-untitled","createdAt":"2026-03-02T09:06:00.000Z"},
+        {"id":"hidden-page","pageId":"pg-not-shared","createdAt":"2026-03-02T09:07:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"all","ids":["regatta-p4-timed","regatta-p1"]}
         ],
         "completed": null,
         "mine": ["roof","standalone-late","garden-standalone","regatta-p4-timed","regatta-p1","banners","untitled","hidden-page"],
