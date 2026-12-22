@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import WS from 'ws';
 import crypto from 'node:crypto';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { untouched } from './helpers/untouched.ts';
 
 type Who = 'anon' | 'stranger' | 'viewer' | 'member' | 'private' | 'pageshare' | 'pageedit';
 const WHO: Who[] = ['anon', 'stranger', 'viewer', 'member', 'private', 'pageshare', 'pageedit'];
@@ -177,37 +178,8 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
   return { shared: { ...shared, request }, priv: { ...priv, request } };
 }
 
-/**
- * A counter that moves whenever a row is inserted, updated or deleted in this process's database (any table, by any
- * code, committed or rolled back). Only equality means anything.
- * Not seen: TRUNCATE on Postgres (its statistics skip it; no server code uses it), and a write that a request leaves
- * for after its response, if it lands between this count and the next request. It counts from the next cell on.
- */
-async function writeCount(): Promise<string> {
-  const { db } = await import('../server/db.ts');
-  if (process.env.DB_DRIVER !== 'postgres') return String((db.prepare('SELECT total_changes() AS n').get() as { n: number }).n);
-  // Each test process has its own schema, so its table statistics count only its own writes. Postgres reports a
-  // session's counts with a delay unless told to flush them, which it then does as this statement ends.
-  db.prepare('SELECT pg_stat_force_next_flush()').get();
-  const r = db.prepare('SELECT CAST(SUM(n_tup_ins + n_tup_upd + n_tup_del) AS TEXT) AS n FROM pg_stat_user_tables WHERE schemaname = current_schema()').get() as { n: string | null };
-  assert.ok(r.n && r.n !== '0', 'Postgres table statistics are on (track_counts): without them a used fixture would look untouched');
-  return r.n;
-}
-
-let last: { fx: { shared: Fx; priv: Fx }; writes: string } | undefined;
-/**
- * The last fixture if the database is still exactly as it was when that fixture was finished, else a new one.
- * Building one takes dozens of requests, and most cells (reads, refusals) write nothing. This asks the database rather
- * than trusting the method or the status, so a GET that records something, a refusal that writes anyway and a
- * background write all cost a new fixture instead of leaking into the next cell.
- */
-async function untouchedFixture(): Promise<{ shared: Fx; priv: Fx }> {
-  if (!last || last.writes !== (await writeCount())) {
-    const fx = await fixture();
-    last = { fx, writes: await writeCount() };
-  }
-  return last.fx;
-}
+/** The last fixture while nothing has written to the database since it was built (most cells are reads and refusals), else a new one. */
+const untouchedFixture = untouched(fixture);
 
 type Expect = Partial<Record<Who, number>>;
 interface Row {
