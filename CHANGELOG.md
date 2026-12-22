@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.116
+
+### Fixed
+- Sheets and Slides on phones: the floating + button no longer covers an open workbook or presentation; it is back when you leave (#PR).
+
 ## v1.5.115
 
 ### Fixed
