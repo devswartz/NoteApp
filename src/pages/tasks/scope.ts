@@ -1,7 +1,7 @@
 // Tasks across workspaces (docs/rewrite/tasks-workspaces-calendar.md §4): the pure rules every Tasks control follows
 // once the list spans several workspaces. "Selected" = the workspaces in the task filter ([] = every membership).
 // No store or platform imports, so tests/tasksScope.test.ts loads it.
-import type { Filters, Pick } from '../../lib/taskViews.ts';
+import { teamLabel, type Filters, type Pick } from '../../lib/taskViews.ts';
 
 /** The workspaces the task list shows: the filter's (those the user is still in), or all of them. */
 export function selectedWorkspaces(filter: readonly string[], all: readonly string[]): string[] {
@@ -63,9 +63,15 @@ export function expandByName(ids: readonly string[], items: readonly Named[]): s
   return [...out];
 }
 
-/** The filters as they match across workspaces: tag and team picks widened to every id with the same name. */
-export function expandFilters(f: Filters, tags: readonly Named[], teams: readonly Named[]): Filters {
-  const pick = (p: Pick): Pick => (p.values.length ? { ...p, values: expandByName(p.values, teams) } : p);
+/** A team as names are compared: a subteam goes by its full label, so "Youth › Music" is never "Staff › Music". */
+export interface NamedTeam extends Named {
+  parentId?: string | null;
+}
+const byLabel = (teams: readonly NamedTeam[]): Named[] => teams.map((t) => ({ id: t.id, name: teamLabel(t, teams) }));
+
+/** The filters as they match across workspaces: tag picks widened to every id with the same name, team picks to every id with the same label. */
+export function expandFilters(f: Filters, tags: readonly Named[], teams: readonly NamedTeam[]): Filters {
+  const pick = (p: Pick): Pick => (p.values.length ? { ...p, values: expandByName(p.values, byLabel(teams)) } : p);
   if (!f.tagsAny.length && !f.tagsNone.length && !f.teamId.values.length) return f;
   return { ...f, tagsAny: expandByName(f.tagsAny, tags), tagsNone: expandByName(f.tagsNone, tags), teamId: pick(f.teamId) };
 }
@@ -76,7 +82,7 @@ export function toggleNamed(values: readonly string[], ids: readonly string[]): 
   return on ? values.filter((v) => !ids.includes(v)) : [...values, ...ids.filter((id) => !values.includes(id))];
 }
 
-/** The id a name has in one workspace (a group's team when adding a task there; bulk tagging), if it has one. */
+/** The id a name has in one workspace (bulk tagging; with labels, a group's team when adding a task there), if it has one. */
 export function idInWorkspace(name: string, items: readonly Named[]): string | undefined {
   const k = nameKey(name);
   return items.find((x) => nameKey(x.name) === k)?.id;
@@ -172,16 +178,16 @@ export function quickAddTarget(o: {
 }
 
 /**
- * A group's values carried into the workspace a task goes to: its team by name (none if that workspace has no team
- * of that name), its assignee only if they are a member there.
+ * A group's values carried into the workspace a task goes to: its team by its label (none if that workspace has no
+ * such team), its assignee only if they are a member there.
  */
 export function carryGroupValues(
   g: { teamName?: string | null; assigneeId?: string | null },
-  target: { teams: readonly Named[]; memberIds: readonly string[] },
+  target: { teams: readonly NamedTeam[]; memberIds: readonly string[] },
 ): { teamId?: string; assigneeId?: string | null } {
   const out: { teamId?: string; assigneeId?: string | null } = {};
   if (g.teamName) {
-    const id = idInWorkspace(g.teamName, target.teams);
+    const id = idInWorkspace(g.teamName, byLabel(target.teams));
     if (id) out.teamId = id;
   }
   if (g.assigneeId !== undefined) out.assigneeId = g.assigneeId === null || target.memberIds.includes(g.assigneeId) ? g.assigneeId : undefined;

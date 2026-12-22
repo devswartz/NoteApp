@@ -8,7 +8,8 @@ and Android apps each have their own copy of these rules; all of them run this o
 - A case is a clock (`now`, `zone`), a saved view's stored query (`view`) and tasks. Tasks list only what differs from
   `taskDefaults`; a task without a title is called by its id. People, workspaces, pages, teams and tags are in `world`.
 - `groups[].key`: `overdue`, a date, a priority, a person's name, a team's label, a page's title, `workspace / page`,
-  `none` (no date, nobody, no team, no page) or `all` (not grouped).
+  `none` (no date, nobody, no team, no page) or `all` (not grouped). Two groups may have the same key: people who share a
+  name (in the order of their ids) and pages of the same title (in the order of their first tasks).
 - `mine`: my open tasks. `counts`: the panel's counts, then Today's numbers (left, done today, streak).
 - `differs`: a platform known to answer differently, and why. Its runner fails once the difference is gone, so the note
   can't go stale.

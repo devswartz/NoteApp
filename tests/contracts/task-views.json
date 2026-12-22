@@ -26,7 +26,8 @@
       {"id":"pg-regatta","sectionId":"sec-plans","title":"Regatta"},
       {"id":"pg-banners","sectionId":"sec-plans-spring","title":"banners"},
       {"id":"pg-untitled","sectionId":"sec-ideas","title":""},
-      {"id":"pg-roof","sectionId":"sec-house","title":"Roof"}
+      {"id":"pg-roof","sectionId":"sec-house","title":"Roof"},
+      {"id":"pg-blank","sectionId":"sec-plans","title":""}
     ],
     "teams": [
       {"id":"tm-staff","workspaceId":"ws-harbour","name":"Staff","parentId":null,"position":1},
@@ -948,7 +949,7 @@
     },
     {
       "id": "subteam-filter",
-      "rule": "A subteam picked in the filter also matches a subteam of the same name under another team.",
+      "rule": "A subteam picked in the filter is that subteam only, not one of the same name under another team.",
       "now": "2026-03-11T17:00:00Z",
       "zone": "America/Chicago",
       "view": {"base":"all","filters":{"teamId":{"values":["tm-youth-music"],"not":false}}},
@@ -963,13 +964,12 @@
       "expect": {
         "today": "2026-03-11",
         "groups": [
-          {"key":"all","ids":["staff-music","youth-music"]}
+          {"key":"all","ids":["youth-music"]}
         ],
         "completed": null,
         "mine": ["garden-staff","staff-music","no-team","youth-music","staff","youth"],
         "counts": {"today":0,"upcoming":0,"my":6,"left":0,"doneToday":0,"streak":0}
-      },
-      "undecided": "The filter widens a pick by the bare name (Music), while grouping keeps \"Staff › Music\" and \"Youth › Music\" apart."
+      }
     },
     {
       "id": "team-groups",
@@ -1056,7 +1056,7 @@
     },
     {
       "id": "assignee-groups-same-name",
-      "rule": "Two people of the same name share one group.",
+      "rule": "Two people of the same name keep a group each, in the order of their ids.",
       "now": "2026-03-11T17:00:00Z",
       "zone": "America/Chicago",
       "view": {"base":"all","filters":{},"group":"assignee"},
@@ -1067,13 +1067,13 @@
       "expect": {
         "today": "2026-03-11",
         "groups": [
-          {"key":"Sam Lee","ids":["sam-2","sam"]}
+          {"key":"Sam Lee","ids":["sam"]},
+          {"key":"Sam Lee","ids":["sam-2"]}
         ],
         "completed": null,
         "mine": [],
         "counts": {"today":0,"upcoming":0,"my":0,"left":0,"doneToday":0,"streak":0}
-      },
-      "undecided": "The group's key is the name alone, so its picture and Add task belong to the first of the two."
+      }
     },
     {
       "id": "my-tasks-places",
@@ -1133,6 +1133,31 @@
         "completed": null,
         "mine": ["roof","standalone-late","garden-standalone","regatta-p4-timed","regatta-p1","banners","hidden-page"],
         "counts": {"today":3,"upcoming":0,"my":7,"left":3,"doneToday":0,"streak":0}
+      }
+    },
+    {
+      "id": "page-groups-untitled",
+      "rule": "An untitled page is listed as \"Untitled\", among the titles; several of them in the order of their first tasks.",
+      "now": "2026-03-11T17:00:00Z",
+      "zone": "America/Chicago",
+      "view": {"base":"all","filters":{},"group":"note"},
+      "tasks": [
+        {"id":"untitled-undated","pageId":"pg-blank","createdAt":"2026-03-02T09:00:00.000Z"},
+        {"id":"roof","workspaceId":"ws-garden","pageId":"pg-roof","createdAt":"2026-03-02T09:01:00.000Z"},
+        {"id":"untitled-due","pageId":"pg-untitled","dueDate":"2026-03-12","createdAt":"2026-03-02T09:02:00.000Z"},
+        {"id":"banners","pageId":"pg-banners","createdAt":"2026-03-02T09:03:00.000Z"}
+      ],
+      "expect": {
+        "today": "2026-03-11",
+        "groups": [
+          {"key":"banners","ids":["banners"]},
+          {"key":"Roof","ids":["roof"]},
+          {"key":"Untitled","ids":["untitled-due"]},
+          {"key":"Untitled","ids":["untitled-undated"]}
+        ],
+        "completed": null,
+        "mine": ["untitled-undated","roof","untitled-due","banners"],
+        "counts": {"today":0,"upcoming":1,"my":4,"left":0,"doneToday":0,"streak":0}
       }
     },
     {

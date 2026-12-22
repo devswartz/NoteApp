@@ -1,7 +1,8 @@
 // Does a task belong to a saved view? The server-side twin of the web's predicates (src/lib/taskViews.ts: isMine,
 // inBase, applyFilters), for the AI connector's list_tasks({view_id}) (docs/rewrite/tasks-workspaces-calendar.md §6).
 // Pure: the caller supplies tag and team names. Tags and teams match BY NAME (trimmed, case-insensitive) across the
-// view's workspaces (§4), so a view saved in one workspace finds the same-named tag or team in another.
+// view's workspaces (§4), so a view saved in one workspace finds the same-named tag or team in another. A subteam goes
+// by its full label ("Youth › Music"), so it never matches a "Music" under another team.
 //
 // Applied: base (today, upcoming, my, team, all), status (and showCompleted), assignee, assignedBy, priority, due,
 // source, pageId, team (+ subteams), tagsAny, tagsNone, q. Not applied (they need the page tree): notebookId and
@@ -90,7 +91,14 @@ export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) 
   const tagsNone = strings(f.tagsNone);
   const anyNames = names(tagsAny);
   const noneNames = names(tagsNone);
-  const teamNames = new Set(team.values.filter((v) => v !== 'none').map((id) => ctx.team(id)?.name).filter((n): n is string => !!n));
+  /** A team's label, and its parent's when subteams count. */
+  const teamLabels = (id: string, withParent: boolean): string[] => {
+    const own = ctx.team(id);
+    const parent = own?.parentId ? ctx.team(own.parentId) : undefined;
+    if (!own) return [];
+    return parent ? [`${parent.name} › ${own.name}`, ...(withParent ? [parent.name] : [])] : [own.name];
+  };
+  const pickedTeams = new Set(team.values.filter((v) => v !== 'none').flatMap((id) => teamLabels(id, false)));
   const teamNone = team.values.includes('none');
   // Any value matches (or, with "not", none does); no values: no condition.
   const matches = (p: FilterPick, test: (v: string) => boolean) => !p.values.length || p.values.some(test) !== p.not;
@@ -113,9 +121,7 @@ export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) 
     if (!matches(source, (v) => (v === 'notes' ? !!x.pageId : !x.pageId))) return false;
     if (!matches(page, (v) => x.pageId === v)) return false;
     if (team.values.length) {
-      const own = x.teamId ? ctx.team(x.teamId) : undefined;
-      const parent = own?.parentId && subteams ? ctx.team(own.parentId) : undefined;
-      const hit = (teamNone && !x.teamId) || (!!own && (teamNames.has(own.name) || (!!parent && teamNames.has(parent.name))));
+      const hit = x.teamId ? teamLabels(x.teamId, subteams).some((n) => pickedTeams.has(n)) : teamNone;
       if (hit === team.not) return false;
     }
     const tags = (x.tagIds ?? []).map((id) => ctx.tagName(id)).filter((n): n is string => !!n);

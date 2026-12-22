@@ -24,8 +24,8 @@ export interface Group {
   assigneeId?: string | null;
   /** Team the group represents (group by team): new tasks added inside it get this team. */
   teamId?: string | null;
-  /** Group by team across workspaces: the team's name (a task added in another workspace gets that workspace's team
-   * of the same name) and every id it has there. */
+  /** Group by team across workspaces: the team's label (a task added in another workspace gets that workspace's team
+   * of the same label) and every id it has there. */
   teamName?: string;
   teamIds?: string[];
   /** The workspace the group sits under (My Tasks, Group by workspace & page): a heading above its first group. */
@@ -171,10 +171,11 @@ export function groupBy(
   const sorted = sortTasks(list, sort);
   if (key === 'none') return [{ key: 'all', label: '', tasks: sorted }];
   if (key === 'place') return placeGroups(list, ctx.place ?? { workspaces: [], notebooks: ctx.tree.notebooks, sections: ctx.tree.sections, pages: ctx.tree.pages }, sort);
-  const map = new Map<string, Group>();
-  const add = (k: string, label: string, t: Task, extra: Partial<Group> = {}) => {
+  const map = new Map<string, Group & { order: string }>();
+  /** `order`: what the groups sort by, when that isn't the key itself. */
+  const add = (k: string, label: string, t: Task, extra: Partial<Group> = {}, order = k) => {
     let g = map.get(k);
-    if (!g) map.set(k, (g = { key: k, label, tasks: [], ...extra }));
+    if (!g) map.set(k, (g = { key: k, label, tasks: [], order, ...extra }));
     g.tasks.push(t);
   };
   const td = today();
@@ -186,8 +187,9 @@ export function groupBy(
         else add(t.dueDate, `${describeDue(t.dueDate)}${t.dueDate <= addDays(td, 1) ? ' · ' + longDate(t.dueDate) : ''}`, t, { dueDate: t.dueDate });
         break;
       case 'assignee': {
+        // One group per person: two people of the same name keep their own tasks (and Add task).
         const m = ctx.members.find((x) => x.id === t.assigneeId);
-        add(m ? `a${m.name}` : '~', m?.name ?? 'Unassigned', t, { assigneeId: m?.id ?? null });
+        add(m ? `a${m.id}` : '~', m?.name ?? 'Unassigned', t, { assigneeId: m?.id ?? null }, m?.name);
         break;
       }
       case 'priority':
@@ -203,17 +205,23 @@ export function groupBy(
         const label = teamLabel(team, ctx.teams!);
         const first = teamByLabel(label, ctx.teams!);
         const k = `t${String(teamOrder(first, ctx.teams!)).padStart(5, '0')}`;
-        add(k, label, t, { teamId: first.id, teamName: team.name, teamIds: teamIdsByLabel(label, ctx.teams!) });
+        add(k, label, t, { teamId: first.id, teamName: label, teamIds: teamIdsByLabel(label, ctx.teams!) });
         break;
       }
       case 'note': {
         const page = ctx.tree.pages.find((p) => p.id === t.pageId);
-        add(page ? `p${page.title}${page.id}` : '~', page ? page.title || 'Untitled' : 'Not on a page', t);
+        // An untitled page sorts by the name it shows.
+        const label = page ? page.title || 'Untitled' : 'Not on a page';
+        add(page ? `p${page.id}` : '~', label, t, {}, page ? label : undefined);
         break;
       }
     }
   }
-  return [...map.entries()].sort(([a], [b]) => groupKeyRank(a) - groupKeyRank(b) || a.localeCompare(b)).map(([, g]) => g);
+  // People of the same name: by id, so they never swap. Pages of the same title: in the order of their first tasks.
+  const tie = (a: Group, b: Group) => (key === 'assignee' ? (a.key < b.key ? -1 : 1) : 0);
+  return [...map.values()]
+    .sort((a, b) => groupKeyRank(a.key) - groupKeyRank(b.key) || a.order.localeCompare(b.order) || tie(a, b))
+    .map(({ order: _order, ...g }) => g);
 }
 
 /** Group keys starting with "!" sort first (Overdue), "~" last (No date, Unassigned, Not on a page). */
@@ -406,8 +414,11 @@ export function applyFilters(list: Task[], f: Filters, me: string, tree: Tree, t
   });
 }
 
+/** What a team's label is made of. */
+type TeamName = { id: string; name: string; parentId?: string | null };
+
 /** "Staff › Worship" for a subteam, the name for a team. */
-export function teamLabel(team: Team, teams: Team[]): string {
+export function teamLabel(team: TeamName, teams: readonly TeamName[]): string {
   const parent = team.parentId ? teams.find((x) => x.id === team.parentId) : undefined;
   return parent ? `${parent.name} › ${team.name}` : team.name;
 }
