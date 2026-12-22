@@ -134,6 +134,10 @@ jobs:
           probe='require("@playwright/test").chromium.launch().then(b => b.close())'
           node -e "$probe" || { echo "::error::Chromium does not launch on ${RUNNER_NAME:-?}: its system packages are missing (install once as root: npx playwright install-deps chromium)"; exit 1; }
 
+      # The Linux runners share a host network: each runner's servers get their own ports.
+      - name: Test ports for this runner
+        run: bash scripts/ci/e2e-ports.sh
+
       - run: npx playwright test --shard=${{ matrix.shard }}
 
       - name: Upload Playwright report
