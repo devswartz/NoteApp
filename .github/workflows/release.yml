@@ -63,7 +63,7 @@ env:
   IMAGE: ghcr.io/devswartz/noteapp
 
 jobs:
-  # Validate and decide. Writes nothing.
+  # Validate and decide. Writes one thing: the branch release-hold/vX.Y.Z (last step).
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
@@ -71,6 +71,8 @@ jobs:
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
+    permissions:
+      contents: write # the last step only
     outputs:
       sha: ${{ steps.v.outputs.sha }}
       short: ${{ steps.v.outputs.short }}
@@ -153,6 +155,26 @@ jobs:
           name: release-notes
           path: ${{ runner.temp }}/notes.md
           retention-days: 7
+
+      # So that job `tag` can still create the git tag if main's workflows change while this release runs. GitHub refuses
+      # GITHUB_TOKEN a new ref (403 "Resource not accessible by integration", whatever its contents permission) on a commit
+      # whose .github/workflows no branch head has: v1.5.118, after another pull request changed them on main. A branch on
+      # the release commit, made now while it is (normally) main's head, keeps them there. Made with GITHUB_TOKEN, so it
+      # starts no workflow. It outlives a failed run, for "Re-run failed jobs"; job `tag` prunes old ones.
+      - name: Hold the release commit on a branch
+        if: inputs.dry_run != true && steps.v.outputs.tag_exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          SHA: ${{ steps.v.outputs.sha }}
+        run: |
+          set -uo pipefail
+          ref="heads/release-hold/$TAG"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/$ref" --silent 2>/dev/null; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/$ref" -f sha="$SHA" -F force=true --silent
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/$ref" -f sha="$SHA" --silent
+          fi || echo "::warning::could not create release-hold/$TAG; the release goes on, but job 'tag and release' may be refused (docs/RELEASING.md, 'The tag step failed with 403')"
 
   # Release gate 1: the Playwright e2e suite for the release commit (docs/ci/test-policy.md). promote needs it, so a failed
   # suite stops the release before anything is tagged or promoted. Runs while main's CI is still publishing the image.
@@ -294,11 +316,20 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         # Created through the REST API, not `git push`: the checkout is shallow, so a push re-sends the commit's whole tree and
         # GitHub refuses it ("refusing to allow a GitHub App to create or update workflow ... without workflows permission")
-        # whenever a workflow file changed. GITHUB_TOKEN cannot be granted that permission; the API call needs none.
+        # whenever a workflow file changed. The API is refused too (403) when no branch head has the commit's workflow files:
+        # job `plan` holds them on release-hold/vX.Y.Z. GITHUB_TOKEN cannot be granted the Workflows permission.
         run: |
           set -euo pipefail
+          # A re-run of this job may find the tag already there (its plan output is from the first attempt).
+          if at=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -1 | cut -f1) && [ -n "$at" ]; then
+            if [ "$at" = "$SHA" ]; then echo "$TAG already exists on ${SHA::7}"; exit 0; fi
+            echo "::error::$TAG already exists on ${at::7}, not ${SHA::7}"; exit 1
+          fi
           obj=$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit --jq .sha)
-          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent
+          if ! gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent; then
+            echo "::error::could not create tag $TAG (prod is already promoted). With your own login: git push origin $SHA:refs/heads/release-hold/$TAG, then re-run the failed jobs of this run (docs/RELEASING.md)."
+            exit 1
+          fi
 
       # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
       # "Latest" after copying its downloads to https://downloads.notiveloapp.com (docs/DOWNLOADS.md), which the updaters and site
@@ -314,12 +345,22 @@ jobs:
           notes="$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists"; exit 0; fi
           if [ "$INSTALLERS" = true ]; then
-            gh release create "$TAG" --draft --title "$TAG" --notes-file "$notes" --target "$SHA"
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes-file "$notes" --target "$SHA"
             echo "Draft release $TAG created; the builds upload into it and job finish publishes it." >> "$GITHUB_STEP_SUMMARY"
           else
-            gh release create "$TAG" --title "$TAG" --notes-file "$notes" --target "$SHA" --latest=false
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes" --target "$SHA" --latest=false
             echo "Release $TAG published (no installers: not marked Latest, downloads unchanged)." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # Not this release's branch at once: the builds that follow may still create tags on the same commit (native-*).
+      - name: Prune old release-hold branches
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/release-hold/" --jq '.[].ref' | sort -V | head -n -5 |
+            while read -r ref; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/${ref}" --silent; echo "deleted $ref"; done
 
   # Prod pulls :prod itself (homelab noteapp-update@prod.timer). Informational: the release is done once promoted.
   verify:
