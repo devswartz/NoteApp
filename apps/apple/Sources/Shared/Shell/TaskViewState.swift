@@ -2,25 +2,37 @@ import NotiveloCore
 import Observation
 import SwiftUI
 
-/// How the task views are filtered, sorted and grouped (src/pages/tasks/taskViewState.ts and src/lib/taskViews.ts): one state
-/// for the ribbon (iPad, Mac) and the in-page controls (iPhone). Kept while the app runs; another workspace starts clean.
-/// Only the tasks the app already has are filtered here; "Completed" is the ones finished in the last 30 days the list carries.
+// How the task views are filtered, sorted and grouped (src/pages/tasks/taskViewState.ts): one state for the ribbon (iPad, Mac)
+// and the in-page controls (iPhone). Kept while the app runs; another workspace starts clean. What a view lists is in
+// TaskViewRules.swift; only the tasks the app already has are filtered ("Completed" is the ones finished in the last 30 days
+// the list carries).
 
-/// One group of tasks in a list: a heading and its rows.
-struct TaskBlock {
-    var key: String
-    var title: String
-    var overdue = false
-    /// The day the group stands for (new tasks added inside it get it).
-    var dueDate: String?
-    /// "Add task" shows under the group.
-    var canAdd = false
-    var tasks: [CoreTask]
-    /// The numbers after the heading (Group: Assignee / Team: "7 open · 2 overdue · 3 done this week").
-    var note: String? = nil
-    var noteDanger = false
-    /// My Tasks: the workspace the group belongs to (a heading above its first group).
-    var workspace: String? = nil
+typealias TaskBlock = TaskBlockOf<CoreTask>
+
+extension CoreTask: TaskFields {}
+extension TaskTeam: TeamFields {}
+
+extension SessionModel {
+    /// The task views' rules on what the app holds now.
+    var taskRules: TaskRules<CoreTask> {
+        TaskRules<CoreTask>(
+            me: shownUser?.id,
+            isDone: { self.isDone($0) },
+            createdBy: { self.details[$0.id]?.createdBy },
+            // The look data has no full tasks: whoever a task is assigned to finished it.
+            completedBy: { self.details[$0.id]?.completedBy ?? (self.preview ? $0.assigneeId : nil) },
+            teamId: { self.details[$0.id]?.teamId },
+            personName: { self.member($0)?.name },
+            workspaces: workspaces.map { (id: $0.id, name: $0.name) },
+            tags: allTags.map { (id: $0.id, name: $0.name) },
+            teams: shownTeams.map { TeamInfo(id: $0.id, name: $0.name, parentId: $0.parentId) },
+            places: {
+                guard let tree = self.shownTree else { return TaskPlaces() }
+                return TaskPlaces(notebooks: tree.notebooks.map { (id: $0.id, name: $0.name) },
+                                  sections: tree.sections.map { (id: $0.id, notebookId: $0.notebookId, parentId: $0.parentId) },
+                                  pages: tree.pages.map { (id: $0.id, sectionId: $0.sectionId, title: $0.title) })
+            })
+    }
 }
 
 @Observable
@@ -219,123 +231,12 @@ final class TaskViewState {
 
     // MARK: Filtering
 
-    /// `list` with the conditions applied (not Status: the caller picks open or done tasks first).
+    /// `all` with the conditions applied (not Status: the caller picks open or done tasks first); `opened`: the conditions the
+    /// view opened with (the "of m" of "9 of 21"). The workspace chips count either way.
     func filter(_ all: [CoreTask], session: SessionModel, includeSearch: Bool = true, opened useOpened: Bool = false) -> [CoreTask] {
-        if useOpened {
-            // The view as it opened (the "of m" of "9 of 21"): the opened conditions on a scratch state.
-            let scratch = TaskViewState()
-            scratch.base = base
-            opened.apply(to: scratch)
-            scratch.workspaces = workspaces
-            return scratch.filter(all, session: session, includeSearch: includeSearch)
-        }
-        let picked = workspaces
-        let list = picked.isEmpty ? all : all.filter { picked.contains($0.workspaceId) }
-        // Tags and teams match by name across the selected workspaces (a stored id stands for its name; §4).
-        let tagsAny = TaskNames.sameNamed(tags, in: session.scopeTags(picked), all: session.allTags)
-        let tagsNone = TaskNames.sameNamed(noTags, in: session.scopeTags(picked), all: session.allTags)
-        let teamPool = session.scopeTeams(picked)
-        let me = session.shownUser?.id
-        let today = SessionModel.todayString
-        let weekEnd = SessionModel.dayString(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())
-        let query = includeSearch ? q.trimmingCharacters(in: .whitespaces).lowercased() : ""
-        var scope: [String: Set<String>] = [:]
-        for id in teams where id != "none" {
-            var ids = TaskNames.sameNamedTeams([id], in: teamPool, all: session.shownTeams)
-            ids.insert(id)
-            if includeSubteams { for t in teamPool where t.parentId.map({ ids.contains($0) }) ?? false { ids.insert(t.id) } }
-            scope[id] = ids
-        }
-        var pageNotebook: [String: String] = [:]
-        // For each page, its section and the sections above it (a ticked section covers its subsections).
-        var pageSections: [String: Set<String>] = [:]
-        if !notebooks.isEmpty || !sections.isEmpty, let tree = session.shownTree {
-            let byId = Dictionary(tree.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for p in tree.pages {
-                pageNotebook[p.id] = byId[p.sectionId]?.notebookId
-                var chain: Set<String> = []
-                var at: String? = p.sectionId
-                while let id = at, chain.insert(id).inserted { at = byId[id]?.parentId }
-                pageSections[p.id] = chain
-            }
-        }
-        let notNotebook = negated.contains(.notebook), notSection = negated.contains(.section)
-        let notAssignee = negated.contains(.assignee), notAssignedBy = negated.contains(.assignedBy), notTeam = negated.contains(.team)
-        let notPriority = negated.contains(.priority), notSource = negated.contains(.source)
-        return list.filter { t in
-            if !query.isEmpty, !t.title.lowercased().contains(query), !t.description.lowercased().contains(query) { return false }
-            if !assignee.isEmpty && !lockedMe {
-                let hit = assignee.contains { v in
-                    switch v {
-                    case "me": return session.isMine(t)
-                    case "unassigned": return t.assigneeId == nil
-                    case "others": return t.assigneeId != nil && t.assigneeId != me
-                    default: return t.assigneeId == v
-                    }
-                }
-                if hit == notAssignee { return false }
-            }
-            if !assignedBy.isEmpty {
-                let hit = assignedBy.contains { v in
-                    guard let who = v == "me" ? me : v else { return false }
-                    return t.assignedBy == who
-                }
-                if hit == notAssignedBy { return false }
-            }
-            if !priority.isEmpty, priority.contains(Int(t.priority)) == notPriority { return false }
-            switch due {
-            case .any: break
-            case .overdue: guard let d = t.dueDate, d < today else { return false }
-            case .today: guard let d = t.dueDate, d <= today else { return false }
-            case .week: guard let d = t.dueDate, d <= weekEnd else { return false }
-            case .none: if t.dueDate != nil { return false }
-            }
-            if !source.isEmpty {
-                let hit = source.contains { $0 == "notes" ? t.pageId != nil : t.pageId == nil }
-                if hit == notSource { return false }
-            }
-            if !notebooks.isEmpty {
-                let nb = t.pageId.flatMap { pageNotebook[$0] }
-                let hit = nb.map { notebooks.contains($0) } ?? false
-                if hit == notNotebook { return false }
-            }
-            if !sections.isEmpty {
-                let chain = t.pageId.flatMap { pageSections[$0] } ?? []
-                let hit = sections.contains { chain.contains($0) }
-                if hit == notSection { return false }
-            }
-            if !pages.isEmpty, !(t.pageId.map { pages.contains($0) } ?? false) { return false }
-            if !tags.isEmpty, !t.tagIds.contains(where: { tagsAny.contains($0) }) { return false }
-            if !noTags.isEmpty, t.tagIds.contains(where: { tagsNone.contains($0) }) { return false }
-            if !teams.isEmpty {
-                let team = session.details[t.id]?.teamId
-                let hit = teams.contains { v in
-                    if v == "none" { return team == nil }
-                    guard let team else { return false }
-                    return scope[v]?.contains(team) ?? false
-                }
-                if hit == notTeam { return false }
-            }
-            return true
-        }
-    }
-
-    // MARK: Sorting and grouping
-
-    static func sorted(_ list: [CoreTask], by key: TaskSort, order: [String] = []) -> [CoreTask] {
-        if key == .manual { return TaskOrder.arrange(list, order) }
-        return list.sorted { a, b in
-            switch key {
-            case .due, .manual:
-                return (a.dueDate ?? "9999", a.dueTime ?? "99", a.priority, a.createdAt) < (b.dueDate ?? "9999", b.dueTime ?? "99", b.priority, b.createdAt)
-            case .priority:
-                return (a.priority, a.dueDate ?? "9999") < (b.priority, b.dueDate ?? "9999")
-            case .created:
-                return a.createdAt > b.createdAt
-            case .title:
-                return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
-            }
-        }
+        var q = useOpened ? opened : ViewQuery(self)
+        q.base = base
+        return session.taskRules.filter(all, q, workspaces: workspaces, includeSearch: includeSearch)
     }
 
     /// The heading of a day: "Today · Sat 21 Nov", "Tomorrow · Sun 22 Nov", a weekday, then "30 Nov".
@@ -346,104 +247,6 @@ final class TaskViewState {
         case 1: return "Tomorrow · " + Due.format(d, "EEE d MMM")
         case 2...6: return Due.format(d, "EEEE")
         default: return Due.format(d, "EEE d MMM")
-        }
-    }
-
-    /// `list` sorted, then grouped as the web's `groupBy`: Overdue first, "No date", "Unassigned", "No team" and "Not on a page" last.
-    static func grouped(_ list: [CoreTask], by key: TaskGrouping, sort: TaskSort, order: [String] = [], session: SessionModel) -> [TaskBlock] {
-        let items = sorted(list, by: sort, order: order)
-        if key == .none { return [TaskBlock(key: "all", title: "", tasks: items)] }
-        if key == .place { return placeGroups(list, sort: sort, order: order, session: session) }
-        var order: [String] = []
-        var blocks: [String: TaskBlock] = [:]
-        func add(_ k: String, _ title: String, _ t: CoreTask, overdue: Bool = false, due: String? = nil, canAdd: Bool = false) {
-            if blocks[k] == nil {
-                blocks[k] = TaskBlock(key: k, title: title, overdue: overdue, dueDate: due, canAdd: canAdd, tasks: [])
-                order.append(k)
-            }
-            blocks[k]?.tasks.append(t)
-        }
-        let today = SessionModel.todayString
-        // Team groups are by merged name (one "Design" group for the Design teams of several workspaces).
-        let merged = TaskNames.mergedTeams(session.shownTeams)
-        let teamOrder = orderedTeams(merged)
-        let teamName = Dictionary(session.shownTeams.map { ($0.id, TaskNames.key($0.name)) }, uniquingKeysWith: { a, _ in a })
-        for t in items {
-            switch key {
-            case .none:
-                break
-            case .due:
-                if let d = t.dueDate {
-                    if d < today { add("!overdue", "Overdue", t, overdue: true) } else { add(d, dayTitle(d), t, due: d, canAdd: true) }
-                } else {
-                    add("~none", "No date", t, canAdd: true)
-                }
-            case .assignee:
-                // By user id (ids are global), whatever workspace the person is a member of.
-                if let m = session.member(t.assigneeId) { add("a" + m.name + m.id, m.name, t) } else { add("~", "Unassigned", t) }
-            case .priority:
-                add(String(t.priority), t.priority == 4 ? "No priority" : "Priority \(t.priority)", t)
-            case .team:
-                if let id = session.details[t.id]?.teamId, let name = teamName[id],
-                   let i = teamOrder.firstIndex(where: { TaskNames.key($0.team.name) == name }) {
-                    add("t" + String(format: "%05d", i), teamLabel(teamOrder[i].team, merged), t)
-                } else {
-                    add("~", "No team", t)
-                }
-            case .place:
-                break
-            case .note:
-                if let id = t.pageId, let page = session.shownTree?.pages.first(where: { $0.id == id }) {
-                    add("p" + page.title + page.id, page.title.isEmpty ? "Untitled" : page.title, t)
-                } else {
-                    add("~", "Not on a page", t)
-                }
-            }
-        }
-        func rank(_ k: String) -> Int { k.hasPrefix("!") ? 0 : k.hasPrefix("~") ? 2 : 1 }
-        return order.sorted { a, b in rank(a) != rank(b) ? rank(a) < rank(b) : a < b }.compactMap { blocks[$0] }
-    }
-
-    /// My Tasks: by workspace (in the account's order), then notebook > page by name, tasks on no page last in each workspace
-    /// ("Standalone"). Inside a group: due date (undated last), then priority, unless another sort is picked.
-    static func placeGroups(_ list: [CoreTask], sort: TaskSort, order: [String], session: SessionModel) -> [TaskBlock] {
-        let tree = session.shownTree
-        let pages = Dictionary((tree?.pages ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let sectionNb = Dictionary((tree?.sections ?? []).map { ($0.id, $0.notebookId) }, uniquingKeysWith: { a, _ in a })
-        let nbName = Dictionary((tree?.notebooks ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let wsList = session.workspaces
-        let wsRank = Dictionary(wsList.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let wsName = Dictionary(wsList.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        var blocks: [String: TaskBlock] = [:]
-        var ranks: [String: (Int, String, Int, String)] = [:]
-        for t in list {
-            let page = t.pageId.flatMap { pages[$0] }
-            let nb = page.flatMap { sectionNb[$0.sectionId] }.flatMap { nbName[$0] }
-            let pageKey = page?.id ?? (t.pageId != nil ? "~page" : "~none")
-            let key = t.workspaceId + ":" + pageKey
-            if blocks[key] == nil {
-                var title = t.pageId != nil ? "Other pages" : "Standalone"
-                if let page {
-                    let name = page.title.isEmpty ? "Untitled" : page.title
-                    title = nb.map { $0 + " \u{203A} " + name } ?? name
-                }
-                ranks[key] = (wsRank[t.workspaceId] ?? 1_000_000, t.workspaceId, page != nil ? 0 : (t.pageId != nil ? 1 : 2), title.lowercased())
-                blocks[key] = TaskBlock(key: key, title: title, tasks: [], workspace: wsName[t.workspaceId] ?? "Shared with you")
-            }
-            blocks[key]?.tasks.append(t)
-        }
-        let keys = blocks.keys.sorted { a, b in
-            let x = ranks[a]!, y = ranks[b]!
-            return x != y ? x < y : a < b
-        }
-        return keys.compactMap { k -> TaskBlock? in
-            guard var b = blocks[k] else { return nil }
-            if sort == .due {
-                b.tasks.sort { a, c in (a.dueDate ?? "9999", a.priority, a.dueTime ?? "99", a.createdAt) < (c.dueDate ?? "9999", c.priority, c.dueTime ?? "99", c.createdAt) }
-            } else {
-                b.tasks = sorted(b.tasks, by: sort, order: order)
-            }
-            return b
         }
     }
 
@@ -498,16 +301,4 @@ final class TaskViewState {
         }
         return values
     }
-}
-
-extension SessionModel {
-    /// Mine (the web's `isMine`): assigned to me, or nobody's and made by me (when the full copy says who made it).
-    func isMine(_ t: CoreTask) -> Bool {
-        guard let me = shownUser?.id else { return false }
-        if let a = t.assigneeId { return a == me }
-        return details[t.id]?.createdBy == me
-    }
-
-    /// A task's team, once the full tasks are read (`taskDetails`): the list carries no team.
-    func teamId(of task: CoreTask) -> String? { details[task.id]?.teamId }
 }

@@ -40,28 +40,6 @@ final class TaskOrder {
         d.set(Array(manual), forKey: Self.manualKey)
     }
 
-    // MARK: Arranging
-
-    /// `list` in `order`: the tasks in it first, by their place; the rest after, by due date.
-    static func arrange(_ list: [CoreTask], _ order: [String]) -> [CoreTask] {
-        guard !order.isEmpty else { return TaskViewState.sorted(list, by: .due) }
-        var rank: [String: Int] = [:]
-        for (i, id) in order.enumerated() where rank[id] == nil { rank[id] = i }
-        let placed = list.filter { rank[$0.id] != nil }.sorted { (rank[$0.id] ?? 0) < (rank[$1.id] ?? 0) }
-        return placed + TaskViewState.sorted(list.filter { rank[$0.id] == nil }, by: .due)
-    }
-
-    /// The groups with their rows in manual order, when Manual is the sort.
-    func arranged(_ blocks: [TaskBlock], list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) -> [TaskBlock] {
-        guard isOn(list, shell, session) else { return blocks }
-        let o = order(for: list, shell, session)
-        return blocks.map { b in
-            var b = b
-            b.tasks = Self.arrange(b.tasks, o)
-            return b
-        }
-    }
-
     // MARK: Where it is kept
 
     private func baseKey(_ list: Shell.TaskList, _ session: SessionModel) -> String { "ws:\(session.workspaceId ?? "-"):\(list.rawValue)" }
