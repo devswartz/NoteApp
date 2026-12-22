@@ -1,8 +1,10 @@
 // Permission matrix: every REST route × every role (plus a stranger), and
-// private-notebook visibility. Each cell runs against fresh resources.
+// private-notebook visibility. Each cell runs against resources nothing has touched: a fixture is reused only while the
+// database has not changed since it was built (helpers/untouched.ts), so no cell sees another's writes.
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
+import { untouched } from './helpers/untouched.ts';
 
 type Who = 'owner' | 'admin' | 'member' | 'viewer' | 'stranger';
 const WHO: Who[] = ['owner', 'admin', 'member', 'viewer', 'stranger'];
@@ -10,10 +12,12 @@ const RANK: Record<Who, number> = { stranger: -1, viewer: 0, member: 1, admin: 2
 
 let app: TestApp;
 let people: Record<Who, TestUser>;
+let target: TestUser; // a plain member others can act on; signed up once, a member of every fixture's own workspace
 before(async () => {
   app = await startTestApp();
-  const [owner, admin, member, viewer, stranger] = await Promise.all(WHO.map((w) => app.signUp(`P-${w}`)));
+  const [owner, admin, member, viewer, stranger, t] = await Promise.all([...WHO.map((w) => `P-${w}`), 'Target'].map((n) => app.signUp(n)));
   people = { owner, admin, member, viewer, stranger };
+  target = t;
 });
 after(() => app.close());
 
@@ -23,7 +27,6 @@ interface Fx {
   sectionId: string;
   pageId: string;
   taskId: string;
-  target: TestUser; // a plain member others can act on
 }
 
 let fxSeq = 0;
@@ -32,15 +35,15 @@ async function fixture(): Promise<Fx> {
   const wsId = (await app.call('POST', '/workspaces', o, { name: `WS ${++fxSeq}` })).data.id;
   for (const w of ['admin', 'member', 'viewer'] as const)
     assert.equal((await app.call('POST', `/workspaces/${wsId}/members`, o, { email: people[w].user.email, role: w })).status, 200);
-  const target = await app.signUp(`Target${fxSeq}`);
   await app.call('POST', `/workspaces/${wsId}/members`, o, { email: target.user.email, role: 'member' });
   const notebookId = (await app.call('POST', `/workspaces/${wsId}/notebooks`, o, { name: 'NB' })).data.id;
   const sectionId = (await app.call('POST', `/notebooks/${notebookId}/sections`, o, { name: 'Sec' })).data.id;
   const pageId = (await app.call('POST', `/sections/${sectionId}/pages`, o, { title: 'Pg' })).data.id;
   const taskId = (await app.call('POST', `/workspaces/${wsId}/tasks`, o, { title: 'T', pageId })).data.id;
   await app.call('POST', `/workspaces/${wsId}/members`, o, { email: `pending-${fxSeq}@example.com`, role: 'member' });
-  return { wsId, notebookId, sectionId, pageId, taskId, target };
+  return { wsId, notebookId, sectionId, pageId, taskId };
 }
+const untouchedFixture = untouched(fixture);
 
 interface Op {
   name: string;
@@ -71,8 +74,8 @@ const OPS: Op[] = [
   { name: 'POST invite', min: 'admin', run: (f, t) => app.call('POST', `/workspaces/${f.wsId}/members`, t, { email: `new-${Math.random()}@example.com` }) },
   { name: 'POST resend invite', min: 'admin', run: (f, t) => app.call('POST', `/workspaces/${f.wsId}/invites/pending-${fxSeq}%40example.com/resend`, t) },
   { name: 'DELETE invite', min: 'admin', run: (f, t) => app.call('DELETE', `/workspaces/${f.wsId}/invites/pending-${fxSeq}%40example.com`, t) },
-  { name: 'PATCH member role', min: 'admin', run: (f, t) => app.call('PATCH', `/workspaces/${f.wsId}/members/${f.target.user.id}`, t, { role: 'viewer' }) },
-  { name: 'DELETE member', min: 'admin', run: (f, t) => app.call('DELETE', `/workspaces/${f.wsId}/members/${f.target.user.id}`, t) },
+  { name: 'PATCH member role', min: 'admin', run: (f, t) => app.call('PATCH', `/workspaces/${f.wsId}/members/${target.user.id}`, t, { role: 'viewer' }) },
+  { name: 'DELETE member', min: 'admin', run: (f, t) => app.call('DELETE', `/workspaces/${f.wsId}/members/${target.user.id}`, t) },
   { name: 'DELETE workspace', min: 'owner', run: (f, t) => app.call('DELETE', `/workspaces/${f.wsId}`, t) },
 ];
 
@@ -80,7 +83,7 @@ for (const op of OPS) {
   test(`matrix: ${op.name} needs ${op.min}`, async () => {
     const results: string[] = [];
     for (const who of WHO) {
-      const f = await fixture();
+      const f = await untouchedFixture();
       const { status } = await op.run(f, people[who].token);
       const expected = who === 'stranger' ? 404 : RANK[who] >= RANK[op.min] ? 200 : 403;
       results.push(`${who}:${status}`);
@@ -91,15 +94,15 @@ for (const op of OPS) {
 
 test('everyone may leave a workspace (DELETE themselves), except the last owner', async () => {
   for (const who of ['admin', 'member', 'viewer'] as const) {
-    const f = await fixture();
+    const f = await untouchedFixture();
     assert.equal((await app.call('DELETE', `/workspaces/${f.wsId}/members/${people[who].user.id}`, people[who].token)).status, 200, who);
   }
-  const f = await fixture();
+  const f = await untouchedFixture();
   assert.equal((await app.call('DELETE', `/workspaces/${f.wsId}/members/${people.owner.user.id}`, people.owner.token)).status, 400);
 });
 
 test('admins cannot change or remove owners; owners can', async () => {
-  const f = await fixture();
+  const f = await untouchedFixture();
   const ownerId = people.owner.user.id;
   assert.equal((await app.call('PATCH', `/workspaces/${f.wsId}/members/${ownerId}`, people.admin.token, { role: 'member' })).status, 403);
   assert.equal((await app.call('DELETE', `/workspaces/${f.wsId}/members/${ownerId}`, people.admin.token)).status, 403);
@@ -108,7 +111,7 @@ test('admins cannot change or remove owners; owners can', async () => {
 });
 
 test('private notebooks: only the creator and people it is shared with see it, its pages and its tasks', async () => {
-  const f = await fixture();
+  const f = await untouchedFixture();
   const m = people.member;
   // The member creates a private notebook with a page and a task in it.
   const nb = (await app.call('POST', `/workspaces/${f.wsId}/notebooks`, m.token, { name: 'Secret', visibility: 'private' })).data.id;
