@@ -205,7 +205,7 @@ jobs:
       # The same files as `npm test` (package.json). --test-shard splits by FILE, and tests/authz-audit.test.ts alone is far
       # longer than any other file, so it is left out of the file shards and split by test name instead. It took ~15 minutes
       # on Postgres (PR #392's first run), ~4 per shard, when every cell built its own fixture; since it reuses untouched
-      # fixtures a slice takes about an eighth of that (measured locally, 2026-12-22).
+      # fixtures a slice takes about a seventh of that (measured locally, 2026-12-22).
       - name: Test suite on Postgres (shard ${{ matrix.shard }})
         env:
           AUTHZ: ${{ matrix.authz }}
