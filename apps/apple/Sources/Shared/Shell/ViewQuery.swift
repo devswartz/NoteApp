@@ -84,9 +84,14 @@ struct ViewQuery: Equatable {
     init(json: String) {
         guard let data = json.data(using: .utf8), let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         let f = root["filters"] as? [String: Any] ?? [:]
+        // As the web reads them (`normalizeFilters`): one string is one value ("any": off); in a list anything that isn't a
+        // string is left out and the rest kept.
+        func strings(_ value: Any?) -> [String] {
+            ((value as? [Any]) ?? []).compactMap { $0 as? String }.filter { $0.utf16.count <= 200 }
+        }
         func pick(_ key: String) -> [String] {
-            if let s = f[key] as? String { return s == "any" ? [] : [s] }
-            return ((f[key] as? [String: Any])?["values"] as? [String]) ?? []
+            if let s = f[key] as? String { return s == "any" || s.utf16.count > 200 ? [] : [s] }
+            return Array(strings((f[key] as? [String: Any])?["values"]).prefix(50))
         }
         assignee = Set(pick("assignee"))
         assignedBy = Set(pick("assignedBy"))
@@ -100,20 +105,26 @@ struct ViewQuery: Equatable {
                                                   ("notebookId", .notebook), ("sectionId", .section), ("pageId", .page)]
         for (key, kind) in picks
         where ((f[key] as? [String: Any])?["not"] as? Bool) == true && hasValues(kind) { negated.insert(kind) }
-        tags = Set((f["tagsAny"] as? [String]) ?? [])
-        noTags = Set((f["tagsNone"] as? [String]) ?? [])
+        tags = Set(strings(f["tagsAny"]).prefix(50))
+        noTags = Set(strings(f["tagsNone"]).prefix(50))
         if let b = f["includeSubteams"] as? Bool { includeSubteams = b }
         if let s = f["q"] as? String, s.count <= 200 { q = s.trimmingCharacters(in: .whitespaces) }
         if let s = f["due"] as? String, let d = TaskDueFilter(rawValue: s) { due = d }
-        if let s = f["status"] as? String, let d = TaskStatusFilter(rawValue: s) { status = d }
+        if let s = f["status"] as? String, let d = TaskStatusFilter(rawValue: s) {
+            status = d
+        } else if [root["view"], f["view"], f["base"], f["from"]].contains(where: { ($0 as? String) == "completed" }) {
+            // Saved before Status existed, from the old Completed view.
+            status = .done
+        }
         if let s = root["sort"] as? String, let d = TaskSort(rawValue: s) { sort = d }
         if let s = root["base"] as? String, let b = TaskListKind(rawValue: s) { base = b }
-        if let s = root["group"] as? String, let d = TaskGrouping(rawValue: s) {
-            group = d
-        } else if base != .all {
+        // No group stored: the base's own; one this app doesn't know: none.
+        if let stored = root["group"] {
+            group = (stored as? String).flatMap { TaskGrouping(rawValue: $0) } ?? TaskGrouping.none
+        } else {
             group = base.defaultGroup
         }
-        if let o = root["order"] as? [String] { order = Array(o.prefix(ViewQuery.orderLimit)) }
+        if let o = root["order"] as? [Any] { order = Array(o.compactMap { $0 as? String }.prefix(ViewQuery.orderLimit)) }
         showCompleted = (root["showCompleted"] as? Bool) == true
         // Views from before the Completed toggle: Status "All" is the toggle.
         if status == .any {
