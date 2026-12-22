@@ -32,10 +32,11 @@ internal static partial class ReminderToasts
         }
     }
 
-    /// <summary>Listen for taps on the toasts (needs package identity; an unpackaged run is quietly without).</summary>
+    /// <summary>Listen for taps on the toasts. Not in the test modes (NOTIVELO_SOURCE set): outside a package Windows writes this registration to the user's registry,
+    /// and a UI test must leave nothing on the PC.</summary>
     public static void RegisterActivation()
     {
-        if (_registered) return;
+        if (_registered || Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 }) return;
         _registered = true;
         try { RegisterPlatformActivation((argument, input) => Activated?.Invoke(ReminderRules.ParseArguments(argument), input)); }
         catch (Exception) { }

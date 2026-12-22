@@ -56,7 +56,7 @@ workflow sees the caller's `github.event_name`):
 
 | Workflow | Job | Guard |
 |---|---|---|
-| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` (default **off**) or `store_package` |
+| `windows.yml` | `windows-uitest` | `github.event_name == 'workflow_dispatch'` and `run_ui_tests` (default **off**; `ui_tests_only` must name one test class, or `all`) or `store_package` |
 | `windows.yml` | `windows-store-shots` | `github.event_name == 'workflow_dispatch'` and `store_shots` (default off) |
 | `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms **names** windows (`all`, the default, now means web + apple + android, also in the summary) |
 | `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms `windows` or `both` (default now **`apple`**) |
@@ -232,6 +232,9 @@ hand when it matters.
 - The four runners share one user and `$HOME`, so every Linux cargo job first runs `scripts/ci/linux-cargo-home.sh`, which
   gives each runner its own `CARGO_HOME` (`~/.cargo-runners/<runner>`, rustup proxies linked from `~/.cargo/bin`). Without it,
   `Swatinem/rust-cache` on one runner deleted `~/.cargo/registry/src` while another runner compiled from it.
+- The four runners also share the host's network, so a job that starts the test servers (`ci.yml` e2e shards, `bdd.yml`
+  web) first runs `scripts/ci/e2e-ports.sh`: each runner gets its own block of ports, from the letter its name ends with
+  (4317 + 10 x (a=0, b=1, ...); `E2E_PORT`, `BDD_PORT`). A new runner on this host needs a name ending in an unused letter.
 - Enough disk for Docker images. `ci.yml` and `publish.yml` prune images older than 24 h and build cache older than 7 days.
 
 ### Mac (buildmac2014: `notivelo-mac` = buildmac2014-ui, `notivelo-mac-build` = ghrunner; they share one small disk)
