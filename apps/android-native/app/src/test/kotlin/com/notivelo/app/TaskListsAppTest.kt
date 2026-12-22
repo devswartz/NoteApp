@@ -105,6 +105,25 @@ class TaskListsAppTest {
         assertEquals(0, doneToday(vm))
     }
 
+    /** A task just added has its full record without waiting for the next sync, so ticking it counts and who made it is known. */
+    private fun addedThenTicked(newId: String, add: (AppViewModel) -> Unit) {
+        val vm = tickable()
+        add(vm)
+        assertEquals("u1", vm.state.value.details[newId]?.createdBy)
+        vm.toggleTask(newId)
+        assertEquals("u1", vm.state.value.details[newId]?.completedBy)
+    }
+
+    @Test
+    fun aQuickTaskTickedRightAwayIsDoneToday() = addedThenTicked("new-1") { it.addQuickTask("Call") }
+
+    @Test
+    fun aSubtaskTickedRightAwayIsDoneToday() = addedThenTicked("sub-1") { it.addSubtask("a", "Call") }
+
+    @Test
+    fun aTaskFromTheAddSheetTickedRightAwayIsDoneToday() =
+        addedThenTicked("new-1") { it.addQuickTaskWith("Call", null, com.notivelo.app.ui.tasks.QuickExtras(), false) }
+
     @Test
     fun aRefusedReopenKeepsWhoTickedIt() {
         backend.tasks = listOf(TaskFixtures.task("a", done = true, completedAt = "2026-11-21T10:00:00Z"))

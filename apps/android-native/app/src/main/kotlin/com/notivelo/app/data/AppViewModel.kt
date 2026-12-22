@@ -897,7 +897,8 @@ class AppViewModel(
                     )
                 }
                 setTasks { list -> list + made }
-                extras.changesFor(made)?.let { updateTask(made.id, it) }
+                // Saving the group's values brings the full record; without any, read it (who made it, its team: what is mine, Done today).
+                extras.changesFor(made)?.let { updateTask(made.id, it) } ?: refreshTasks()
                 loadTaskExtras(ws)
             } catch (e: BackendError) {
                 _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }
@@ -1202,6 +1203,7 @@ class AppViewModel(
                 // A quick-add line; no @person: the parent's assignee (the web's Subtasks).
                 val made = blocking { backend.createSubtask(ws, parentId, parent.pageId, title.trim(), today().toString(), me, parent.assigneeId) }
                 setTasks { list -> list + made }
+                refreshTasks()
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not add the subtask.") }
             }
@@ -1368,6 +1370,7 @@ class AppViewModel(
                 val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, pageId) }
                 _state.update { it.copy(quickAdd = null) }
                 setTasks { list -> list + made }
+                refreshTasks()
                 loadTaskExtras(ws)
             } catch (e: BackendError) {
                 _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }

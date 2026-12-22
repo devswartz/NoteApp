@@ -179,9 +179,15 @@ class FakeBackend : Backend {
         failDelete?.let { throw it }
     }
 
+    /** A new task is in the lists from then on, with its full record (made by the signed-in user). */
+    private fun keep(t: Task) {
+        tasks = tasks + t
+        details = details + com.notivelo.app.tasks.TaskFixtures.detail(t, createdBy = "u1")
+    }
+
     override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task {
         quickAdds += "$text|$today|$dueDate"
-        return tasks.firstOrNull()?.copy(id = "new-${quickAdds.size}", title = text, dueDate = dueDate) ?: error("no task to copy")
+        return tasks.firstOrNull()?.copy(id = "new-${quickAdds.size}", title = text, dueDate = dueDate)?.also(::keep) ?: error("no task to copy")
     }
 
     val subtaskAssignees = mutableListOf<String?>()
@@ -189,7 +195,7 @@ class FakeBackend : Backend {
     override fun createSubtask(workspaceId: String, parentId: String, pageId: String?, text: String, today: String, meId: String, parentAssigneeId: String?): Task {
         subtasks += "$parentId|$text"
         subtaskAssignees += parentAssigneeId
-        return tasks.first().copy(id = "sub-${subtasks.size}", title = text, parentId = parentId, assigneeId = parentAssigneeId)
+        return tasks.first().copy(id = "sub-${subtasks.size}", title = text, parentId = parentId, assigneeId = parentAssigneeId).also(::keep)
     }
 
     val openedPages = mutableListOf<String>()
