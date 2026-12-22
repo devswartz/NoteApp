@@ -14,6 +14,13 @@ Only a manual **Store submit** run (an older tag) falls back, when a section is 
 
 Newest version first.
 
+## v1.5.117
+
+- Fixed: Notivelo could seem not to open on Windows when it was already running in the tray. Opening it again now brings its window back.
+- Sharing to Notivelo tells you when the item could not be handed over.
+- After moving a page to another section, the page list stays where you were.
+- Other fixes and polish.
+
 ## v1.5.102
 
 - Tags: manage your tags in Settings (rename, recolour, delete, with task counts), pick tags on tasks, and see them on tasks in your pages.
