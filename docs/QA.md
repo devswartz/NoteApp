@@ -18,6 +18,7 @@ E2E_PORT=4500 npm run test:e2e           # pick other ports (uses E2E_PORT, +1 a
 - The browser runs in UTC (`timezoneId`), so "today" in tests matches `isoDay()` in `helpers.ts`.
 - On failure, a trace and a screenshot land in `test-results/`; in CI the HTML report is uploaded as the `playwright-report` artifact.
 - CI: the `e2e` job in `.github/workflows/ci.yml` runs `npx playwright test` after `check`; `publish` waits for it.
+- CI ports: the Linux runners share a host network, so every job that starts these servers first runs `scripts/ci/e2e-ports.sh`, which sets `E2E_PORT` (and `BDD_PORT`) from the runner's name: 4317 + 10 x (a=0, b=1, ...). Never write a port number into a spec, helper or workflow; follow `E2E_PORT`.
 
 ## Writing tests
 

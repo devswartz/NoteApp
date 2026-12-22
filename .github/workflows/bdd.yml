@@ -120,6 +120,7 @@ jobs:
             features/
             scripts/bdd/
             tests/bdd/web/
+            scripts/ci/e2e-ports.sh
             package-lock.json
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -130,6 +131,13 @@ jobs:
       - name: BDD kit packages
         run: bash .bdd/scripts/bdd/ci-deps.sh .bdd
       - run: npm ci
+
+      # The Linux runners share a host network: both suites below get this runner's own ports. From .bdd/ because web_ref
+      # (main by default) need not have the script.
+      - name: Test ports for this runner
+        run: |
+          if [ -f .bdd/scripts/ci/e2e-ports.sh ]; then bash .bdd/scripts/ci/e2e-ports.sh
+          else echo "::warning::scripts/ci/e2e-ports.sh not in features_ref; using the default ports"; fi
 
       # main has its own driver (tests/bdd/web/steps.ts, runtime.ts) and playwright.bdd.config.ts; a web_ref without
       # them (an older main, rewrite/native's fork) gets the kit's minimal runtime and config (every scenario pending).
