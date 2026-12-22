@@ -16,6 +16,31 @@ public class RunRulesTests
     private static int[] Shown(params ShotWindow[] all) => RunRules.InPicture(all, App, Desktop).Select(w => (int)w.Handle).ToArray();
 
     [Fact]
+    public void The_arrow_and_editing_keys_are_extended_the_others_are_not()
+    {
+        // PageUp, PageDown, End, Home, Left, Up, Right, Down, Insert, Delete
+        Assert.All(new ushort[] { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E }, vk => Assert.True(RunRules.IsExtendedKey(vk)));
+        // Backspace, Tab, Enter, Shift, Control, Alt, Escape, Space, A, number-pad 7
+        Assert.All(new ushort[] { 0x08, 0x09, 0x0D, 0x10, 0x11, 0x12, 0x1B, 0x20, 0x41, 0x67 }, vk => Assert.False(RunRules.IsExtendedKey(vk)));
+    }
+
+    [Fact]
+    public void A_popup_keeps_its_clear_margin_and_GDI_pixels_become_opaque()
+    {
+        int[] pixels = { 0, unchecked((int)0x40000000), unchecked((int)0xFF203040), 0x00102030 };
+        RunRules.PopupAlpha(pixels);
+        Assert.Equal(new[] { 0, unchecked((int)0x40000000), unchecked((int)0xFF203040), unchecked((int)0xFF102030) }, pixels);
+    }
+
+    [Fact]
+    public void A_popup_that_reports_no_alpha_at_all_is_opaque()
+    {
+        int[] pixels = { 0, 0x00102030 };
+        RunRules.PopupAlpha(pixels);
+        Assert.Equal(new[] { unchecked((int)0xFF000000), unchecked((int)0xFF102030) }, pixels);
+    }
+
+    [Fact]
     public void Only_the_started_process_is_in_the_picture_also_when_another_window_lies_on_top() =>
         Assert.Equal(new[] { 2, 4 }, Shown(Win(1, pid: 7), Win(2, frame: new Rectangle(50, 50, 100, 200)), Win(3, pid: 8), Win(4)));
 

@@ -167,7 +167,7 @@ internal sealed class AppHost : IDisposable
         var app = Application.Launch(psi);
         var auto = new UIA3Automation();
         Window w;
-        try { w = app.GetMainWindow(auto, TimeSpan.FromSeconds(60)); }
+        try { w = MainWindow(app, auto, TimeSpan.FromSeconds(60)); }
         catch
         {
             // no main window: whatever the process does show (its "could not start" message box), then nothing of it stays
@@ -203,6 +203,18 @@ internal sealed class AppHost : IDisposable
         return host;
     }
 
+    /// <summary>The main window within <paramref name="limit"/>. UIA itself can time out while the app is still starting on a busy PC ("UIA Timeout"):
+    /// that is asked again, for as long as the app runs and the limit lasts.</summary>
+    private static Window MainWindow(Application app, UIA3Automation auto, TimeSpan limit)
+    {
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            try { return app.GetMainWindow(auto, limit - sw.Elapsed); }
+            catch (Exception e) when (e is TimeoutException or COMException && sw.Elapsed < limit && !app.HasExited) { Thread.Sleep(500); }
+        }
+    }
+
     public static T Wait<T>(Func<T?> f, string what, int ms = 30000) where T : class
     {
         var sw = Stopwatch.StartNew();
@@ -216,8 +228,8 @@ internal sealed class AppHost : IDisposable
 
     // ---- keys ----
     public void Type(string text) { Keyboard.Type(text); Thread.Sleep(150); }
-    public void Press(FlaUI.Core.WindowsAPI.VirtualKeyShort k, int times = 1) { for (var i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(80); } }
-    public void Chord(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys) { Keyboard.TypeSimultaneously(keys); Thread.Sleep(150); }
+    public void Press(FlaUI.Core.WindowsAPI.VirtualKeyShort k, int times = 1) { for (var i = 0; i < times; i++) { Keys.Type(k); Thread.Sleep(80); } }
+    public void Chord(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys) { Keys.TypeSimultaneously(keys); Thread.Sleep(150); }
 
     public static string ScreenshotDir => Environment.GetEnvironmentVariable("UITEST_SHOTS") is { Length: > 0 } d ? d : Path.Combine(UserTemp, "uitest-shots");
 

@@ -75,9 +75,9 @@ public static class Steps
             var app = w.RequireApp();
             app.Click("page-title");
             BddApp.Until(() => app.TryFind("page-title-edit") is { } e && e.Properties.HasKeyboardFocus.ValueOrDefault, "the page title to be editable");
-            Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
+            Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
             Keyboard.Type(a[0]);
-            Keyboard.Type(VirtualKeyShort.RETURN);
+            Keys.Type(VirtualKeyShort.RETURN);
             BddApp.Until(() => app.PageTitle == a[0], "the page title to read " + a[0], () => "title " + (app.PageTitle ?? "(editing)"));
         },
         ["page.rename_in_list"] = (w, a) =>
@@ -89,9 +89,9 @@ public static class Steps
             var menu = app.OpenMenu();
             BddApp.Click(BddApp.Until(() => BddApp.MenuItem(menu, "Rename"), "Rename in the page's menu"));
             BddApp.Until(() => app.TryFind("prompt-input") is { } e && e.Properties.HasKeyboardFocus.ValueOrDefault, "the Rename field to have the keyboard");
-            Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
+            Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A);
             Keyboard.Type(a[1]);
-            Keyboard.Type(VirtualKeyShort.RETURN);
+            Keys.Type(VirtualKeyShort.RETURN);
             BddApp.Until(() => PageRow(app, a[1]) is not null, "the renamed page \"" + a[1] + "\" in the page list", () => string.Join(", ", PageRows(app).Select(BddApp.Name)));
         },
         ["page.open_menu"] = (w, _) =>
@@ -156,11 +156,11 @@ public static class Steps
             var id = BddApp.Id(box)["box-box-".Length..];
             ClickLineEnd(app, box, 0);
             BddApp.Until(() => Caret(app)?.StartsWith(id + ":") == true, "the caret in the box", () => CaretSeen(app));
-            Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
+            Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
             BddApp.Until(() => Caret(app) == id + ":1:0", "the caret at the start of the box", () => CaretSeen(app));
             for (var i = 1; i < n; i++)
             {
-                Keyboard.Type(VirtualKeyShort.DOWN);
+                Keys.Type(VirtualKeyShort.DOWN);
                 var want = id + ":" + (i + 1) + ":0";
                 BddApp.Until(() => Caret(app) == want, "the caret at the start of line " + (i + 1), () => CaretSeen(app));
             }
@@ -200,7 +200,7 @@ public static class Steps
             var app = w.RequireApp();
             for (var i = 0; i < 4 && !NoCaret(app); i++)
             {
-                Keyboard.Type(VirtualKeyShort.ESCAPE);
+                Keys.Type(VirtualKeyShort.ESCAPE);
                 try { BddApp.Until(() => NoCaret(app), "no caret", ms: 1500); } catch (TimeoutException) { }
             }
             BddApp.Until(() => NoCaret(app), "no text box with the caret", () => app.PageState);
@@ -552,13 +552,13 @@ public static class Steps
         };
         switch (key)
         {
-            case "Shift+Tab": Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB); break;
-            case "Mod+Z": Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_Z); break;
-            case "Mod+Shift+Z": Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_Z); break;
-            case "Mod+A": Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A); break;
+            case "Shift+Tab": Keys.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB); break;
+            case "Mod+Z": Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_Z); break;
+            case "Mod+Shift+Z": Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_Z); break;
+            case "Mod+A": Keys.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_A); break;
             default:
                 if (!map.TryGetValue(key, out var k)) throw new ArgumentException("unknown key " + key);
-                Keyboard.Type(k);
+                Keys.Type(k);
                 break;
         }
     }

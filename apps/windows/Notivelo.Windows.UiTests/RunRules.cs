@@ -23,6 +23,21 @@ internal static class RunRules
         return (shown.FirstOrDefault(w => w.Handle == frameOf) ?? throw new InvalidOperationException("the app's main window is not showing (hidden, minimised or closed)")).Frame;
     }
 
+    /// <summary>The virtual keys that are "extended" on a keyboard (the arrow and editing block, the right-hand modifiers...): sent without that flag
+    /// they count as the number pad's keys (see Keys).</summary>
+    public static bool IsExtendedKey(ushort vk) => vk is (>= 0x21 and <= 0x28) or 0x2C or 0x2D or 0x2E or (>= 0x5B and <= 0x5D) or 0x6F or 0x90 or 0xA3 or 0xA5;
+
+    /// <summary>What a popup window drew of itself, as 0xAARRGGBB with premultiplied alpha, made ready to lay over the windows under it. A menu's window
+    /// is larger than the menu (room for its shadow) and that margin is fully transparent: taken as opaque it is a black frame. A window that gave no
+    /// alpha at all is opaque; in one that did, a pixel with colour but no alpha (drawn by GDI) is opaque too, and only an untouched one stays clear.</summary>
+    public static void PopupAlpha(int[] pixels)
+    {
+        const int Opaque = unchecked((int)0xFF000000);
+        var hasAlpha = Array.Exists(pixels, p => (p & Opaque) != 0);
+        for (var i = 0; i < pixels.Length; i++)
+            if (!hasAlpha || ((pixels[i] & Opaque) == 0 && pixels[i] != 0)) pixels[i] |= Opaque;
+    }
+
     /// <summary>Why the app must not be started like this, or null when it may. The sample modes never sign in. Every other value of NOTIVELO_SOURCE is the real app
     /// on a server: that has to be a server on this PC (the demo server) and a data folder of the run's own, or it could open the PC user's account.</summary>
     public static string? Refusal(string? source, string? server, string? dataDir)

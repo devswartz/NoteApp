@@ -20,11 +20,19 @@ internal static class WindowShot
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public int Size, Width, Height; public short Planes, BitCount; public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant; }
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect rect, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
 
     private const uint PwRenderFullContent = 2;          // includes what is drawn with DirectComposition (WinUI)
     private const int DwmExtendedFrameBounds = 9, DwmCloaked = 14;
+    private const int GwlStyle = -16, WsCaption = 0x00C00000;
 
     /// <summary>A PNG of the process's windows. With <paramref name="frameOf"/> the picture is that window's visible frame (the menus and popups
     /// that lie over it are in it); without, it is large enough for every window of the process. Hidden and minimised windows are left out, and so is
@@ -82,16 +90,38 @@ internal static class WindowShot
         if (SendMessageTimeout(hwnd, 0 /* WM_NULL */, default, default, 2 /* SMTO_ABORTIFHUNG */, 3000, out _) == default) return false;
         if (!GetWindowRect(hwnd, out var r) || r.Right <= r.Left || r.Bottom <= r.Top) return false;
         var whole = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-        using var own = new Bitmap(whole.Width, whole.Height, PixelFormat.Format32bppRgb);
-        using (var g = Graphics.FromImage(own))
-        {
-            var hdc = g.GetHdc();
-            try { if (!PrintWindow(hwnd, hdc, PwRenderFullContent)) return false; }
-            finally { g.ReleaseHdc(hdc); }
-        }
+        // a window with a title bar is opaque, whatever alpha it reports; menus and popups (no title bar) are clear around what they show
+        var popup = (GetWindowLong(hwnd, GwlStyle) & WsCaption) != WsCaption;
+        if (PrintToPixels(hwnd, whole.Width, whole.Height) is not { } pixels) return false;
+        if (popup) RunRules.PopupAlpha(pixels);
+        using var own = new Bitmap(whole.Width, whole.Height, popup ? PixelFormat.Format32bppPArgb : PixelFormat.Format32bppRgb);
+        var data = own.LockBits(new Rectangle(0, 0, whole.Width, whole.Height), ImageLockMode.WriteOnly, own.PixelFormat);
+        try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }   // 32 bits a pixel: the rows have no padding
+        finally { own.UnlockBits(data); }
         canvasGraphics.DrawImage(own,
             new Rectangle(frame.X - canvas.X, frame.Y - canvas.Y, frame.Width, frame.Height),
             new Rectangle(frame.X - whole.X, frame.Y - whole.Y, frame.Width, frame.Height), GraphicsUnit.Pixel);
         return true;
+    }
+
+    /// <summary>The window's own drawing as 0xAARRGGBB, top row first, or null when it can't draw. Into a bitmap of our own that starts all zero,
+    /// which keeps the alpha (a GDI+ Graphics' device context does not).</summary>
+    private static int[]? PrintToPixels(IntPtr hwnd, int width, int height)
+    {
+        var info = new BitmapInfo { Size = Marshal.SizeOf<BitmapInfo>(), Width = width, Height = -height, Planes = 1, BitCount = 32 };
+        var bitmap = CreateDIBSection(default, ref info, 0, out var bits, default, 0);
+        if (bitmap == default) return null;
+        var hdc = CreateCompatibleDC(default);
+        try
+        {
+            var before = SelectObject(hdc, bitmap);
+            var drawn = PrintWindow(hwnd, hdc, PwRenderFullContent);
+            SelectObject(hdc, before);
+            if (!drawn) return null;
+            var pixels = new int[width * height];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            return pixels;
+        }
+        finally { DeleteDC(hdc); DeleteObject(bitmap); }
     }
 }
