@@ -163,8 +163,8 @@ data class AppState(
     val tasksCalendar: Boolean = false,
     val calendar: CalendarState = CalendarState(),
     /** How the task views are filtered, sorted and grouped (kept while the app runs). */
-    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
-    /** Saved views above workspaces (yours, and the shared ones of the selected workspaces), and the one All tasks was opened from. */
+    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView.of(TaskList.Today),
+    /** Saved views above workspaces (yours, and the shared ones of the selected workspaces), and the one that is open. */
     val savedViews: List<com.notivelo.core.SavedViewInfo> = emptyList(),
     val openViewId: String? = null,
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */

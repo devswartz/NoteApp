@@ -688,7 +688,12 @@ class AppViewModel(
     }
 
     override fun selectTaskList(list: TaskList) {
-        _state.update { it.copy(tab = Tab.Tasks, taskList = list, settings = null) }
+        _state.update {
+            val same = it.taskList == list && it.openViewId == null
+            // Another list (or leaving a saved view) starts as that list does: a saved view's conditions, sort and grouping stay behind.
+            if (same) it.copy(tab = Tab.Tasks, settings = null)
+            else it.copy(tab = Tab.Tasks, settings = null, taskList = list, openViewId = null, taskView = com.notivelo.app.ui.tasks.TaskView.of(list))
+        }
     }
 
     override fun setEveryone(everyone: Boolean) {
@@ -988,12 +993,12 @@ class AppViewModel(
     override fun openSavedView(id: String) {
         val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
         _state.update {
-            // A view opens with its workspaces (a view whose workspaces are gone keeps the chips; the screen asks to pick again),
+            // A view opens on its own list (Today, My Tasks, ...) and with its workspaces (a view whose workspaces are gone keeps the chips; the screen asks to pick again),
             // as a list or a calendar (week or month).
             val scope = TasksAcross.filterOf(v, it.workspaces)
             it.copy(
-                tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null, selection = emptySet(),
-                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView),
+                tab = Tab.Tasks, taskList = com.notivelo.app.ui.tasks.ViewQuery.baseOf(v.queryJson), openViewId = id, everyone = false, settings = null, membersScreen = null, selection = emptySet(),
+                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson),
                 taskWorkspaces = scope ?: it.taskWorkspaces,
                 tasksCalendar = v.presentation == com.notivelo.core.SavedViewPresentation.CALENDAR,
                 calendar = if (v.presentation == com.notivelo.core.SavedViewPresentation.CALENDAR) it.calendar.copy(mode = with(TasksAcross) { v.calendarMode.toMode() }) else it.calendar,
@@ -1009,7 +1014,7 @@ class AppViewModel(
     override fun saveView(name: String, shareIn: String?) {
         val s = _state.value
         if (name.isBlank()) return
-        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView, s.taskList)
         val scope = TasksAcross.scopeOf(s.taskWorkspaces, s.workspaces)
         viewModelScope.launch {
             try {
@@ -1020,7 +1025,7 @@ class AppViewModel(
                 val view = made
                 _state.update {
                     it.copy(
-                        savedViews = it.savedViews.filter { v -> v.id != view.id } + view, openViewId = view.id, tab = Tab.Tasks, taskList = TaskList.All,
+                        savedViews = it.savedViews.filter { v -> v.id != view.id } + view, openViewId = view.id, tab = Tab.Tasks, taskList = s.taskList, taskView = s.taskView,
                         taskWorkspaces = TasksAcross.filterOf(view, it.workspaces) ?: it.taskWorkspaces,
                     )
                 }
@@ -1033,7 +1038,7 @@ class AppViewModel(
     override fun updateSavedView(id: String) {
         val s = _state.value
         val v = s.savedViews.firstOrNull { it.id == id } ?: return
-        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView, com.notivelo.app.ui.tasks.ViewQuery.baseOf(v.queryJson))
         // What is on screen: the query, the workspaces (personal views only; a shared one's is its workspace), list or calendar.
         val changes = com.notivelo.core.SavedViewChanges(
             queryJson = query,
