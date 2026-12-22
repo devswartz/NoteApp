@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks scripts/ci/bdd-summary.sh: a skipped Windows job is neutral, and every real failure still fails.
-#   bash scripts/ci/bdd-summary-test.sh      (needs node; no packages)
+#   bash scripts/ci/bdd-summary-test.sh      (needs node and the BDD kit packages: scripts/bdd/ci-deps.sh)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)

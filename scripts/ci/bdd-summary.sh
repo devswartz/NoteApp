@@ -24,11 +24,11 @@ note='⏭️ windows: skipped, not tested (the Windows BDD job runs only on a ma
 echo "::notice::Windows BDD skipped: it runs only on a manual BDD run"
 
 code=0
+mkdir -p "$out"
 if [ -n "$rest" ]; then
   node "$script" "$out" --platforms "$rest" "$@" || code=$?
   text=$'\n'"$note"
 else
-  mkdir -p "$out"
   rm -f "$out/summary.md"
   text="## BDD: not run"$'\n\n'"$note"
 fi
