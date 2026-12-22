@@ -19,7 +19,7 @@ import AppKit
 final class TaskOrder {
     static let shared = TaskOrder()
     /// The most ids a stored order keeps (as the server).
-    static let limit = 1500
+    static let limit = ViewQuery.orderLimit
     private static let ordersKey = "noteapp.taskOrder"
     private static let manualKey = "noteapp.taskOrderManual"
 
