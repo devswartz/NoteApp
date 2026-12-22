@@ -4,7 +4,8 @@ using Xunit;
 
 namespace Notivelo.Windows.UiTests;
 
-/// <summary>"The app does not open": it was closed to the tray, another program had a window called "Notivelo", and every new launch ended without showing anything.</summary>
+/// <summary>"The app does not open": it was closed to the tray, another program had a window called "Notivelo", and every new launch ended without showing anything.
+/// Safe next to a real Notivelo: its own instance name and data folder, no keys, mouse or clipboard, and only the processes it started are ended.</summary>
 public class SingleInstanceTests
 {
     [Theory]
@@ -29,6 +30,7 @@ public class SingleInstanceTests
 
             var psi = new ProcessStartInfo(AppHost.ExePath()) { UseShellExecute = false, Arguments = link ?? "" };
             psi.Environment["NOTIVELO_SOURCE"] = "offline";
+            psi.Environment["NOTIVELO_DATA_DIR"] = h.DataDir;
             foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
             using var second = Process.Start(psi)!;
             try
