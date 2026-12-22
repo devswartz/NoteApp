@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manual App Store signing with STORED certificates and profiles (docs/APPLE-SIGNING-CI.md). Nothing here talks to Apple's
+# Manual App Store signing with STORED certificates and profiles (docs/APPLE-SIGNING-CI.md on rewrite/native). Nothing here talks to Apple's
 # provisioning service: no -allowProvisioningUpdates, so no run can create a certificate or a profile. Used by apple-native.yml
 # (rewrite/native) and apple-release.yml (main).
 #
@@ -38,9 +38,13 @@ case "$cmd" in
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
     security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
     echo "SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+    # The chain only validates with Apple's intermediate in a keychain of the search list; self-hosted Macs may lack it.
+    intermediates="$(dirname "$0")/apple-intermediates.sh"
+    if [ -f "$intermediates" ]; then bash "$intermediates" "$KEYCHAIN" AppleWWDRCAG3; fi
     # Subjects and serials only (public); a missing identity stops here rather than in the export.
     security find-identity -v -p codesigning "$KEYCHAIN" | grep -q '"Apple Distribution: ' \
-      || { echo "::error::no valid Apple Distribution identity in the imported .p12 (expired or revoked?)"; exit 1; }
+      || { security find-identity -p codesigning "$KEYCHAIN" || true # with the reason, e.g. CSSMERR_TP_NOT_TRUSTED
+           echo "::error::no valid Apple Distribution identity in the imported .p12 (expired or revoked?)"; exit 1; }
     for cn in "Apple Distribution" "3rd Party Mac Developer Installer"; do
       security find-certificate -a -c "$cn" -p "$KEYCHAIN" 2>/dev/null | openssl x509 -noout -subject -serial -enddate 2>/dev/null \
         | sed 's/^/  /' || true
