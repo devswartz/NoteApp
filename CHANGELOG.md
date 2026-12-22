@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.117
+
+### Fixed
+- Windows: opening Notivelo again now always brings back the app that is already running, also when it was closed to the tray. If that is not possible, Notivelo says so instead of not opening (#451).
+- Windows: sharing to Notivelo now tells you when the item could not be handed over (#451).
+- Windows: after moving the open page to another section, the page list stays on the section you were in (#439).
+
 ## v1.5.116
 
 ### Fixed
