@@ -1,13 +1,14 @@
 // Does a task belong to a saved view? The server-side twin of the web's predicates (src/lib/taskViews.ts: isMine,
 // inBase, applyFilters), for the AI connector's list_tasks({view_id}) (docs/rewrite/tasks-workspaces-calendar.md §6).
-// Pure: the caller supplies tag and team names. Tags and teams match BY NAME (trimmed, case-insensitive) across the
+// Pure: the caller supplies tag and team names and where pages are. Tags and teams match BY NAME (trimmed, case-insensitive) across the
 // view's workspaces (§4), so a view saved in one workspace finds the same-named tag or team in another. A subteam goes
 // by its full label ("Youth › Music"), so it never matches a "Music" under another team.
 //
-// Applied: base (today, upcoming, my, team, all), status (and showCompleted), assignee, assignedBy, priority, due,
-// source, pageId, team (+ subteams), tagsAny, tagsNone, q. Not applied (they need the page tree): notebookId and
-// sectionId; viewFilterGaps names them so callers can say so.
+// Applied: base (today, upcoming, my, team, all), status (and showCompleted), assignee (not on today, upcoming and my:
+// those are mine already), assignedBy, priority, due, source, notebookId, sectionId (+ the sections inside), pageId,
+// team (+ subteams), tagsAny, tagsNone, q.
 import { addDays, today } from './dates.ts';
+import { todayIn } from './recurrence.ts';
 import type { Task, TaskViewQuery } from './types.ts';
 
 /** Upcoming covers tomorrow through this many days ahead (as src/lib/taskViews.ts). */
@@ -16,9 +17,12 @@ export const UPCOMING_DAYS = 14;
 /** Assigned to me, or unassigned tasks I created (personal to-dos). */
 export const isMine = (t: Pick<Task, 'assigneeId' | 'createdBy'>, me: string) => t.assigneeId === me || (!t.assigneeId && t.createdBy === me);
 
-/** A built-in view's starting set: Today / Upcoming / My Tasks are mine (by date); All tasks and Team are everything. */
-export function inBase(base: string, me: string, t = today()): (x: Task) => boolean {
-  if (base === 'today') return (x) => isMine(x, me) && !!x.dueDate && x.dueDate <= t;
+/**
+ * A built-in view's starting set: Today / Upcoming / My Tasks are mine (by date); All tasks and Team are everything.
+ * A finished task is on Today when it was finished today, whenever it was due.
+ */
+export function inBase(base: string, me: string, t: string, dayOf: (at: string) => string): (x: Task) => boolean {
+  if (base === 'today') return (x) => isMine(x, me) && (x.status === 'done' ? !!x.completedAt && dayOf(x.completedAt) === t : !!x.dueDate && x.dueDate <= t);
   if (base === 'upcoming') {
     const last = addDays(t, UPCOMING_DAYS);
     return (x) => isMine(x, me) && !!x.dueDate && x.dueDate > t && x.dueDate <= last;
@@ -51,10 +55,10 @@ export function viewStatus(q: TaskViewQuery): 'open' | 'done' | 'any' {
   return status === 'open' && q.showCompleted ? 'any' : status;
 }
 
-/** Filters in the view this matcher can't apply. */
-export function viewFilterGaps(q: TaskViewQuery): string[] {
+/** Does the view filter by notebook or section (so the caller must look up where the pages are)? */
+export function viewNeedsPlaces(q: TaskViewQuery): boolean {
   const f = (q.filters ?? {}) as Record<string, unknown>;
-  return ['notebookId', 'sectionId'].filter((k) => pickOf(f[k]).values.length);
+  return [f.notebookId, f.sectionId].some((p) => pickOf(p).values.length > 0);
 }
 
 export interface ViewMatchContext {
@@ -63,8 +67,10 @@ export interface ViewMatchContext {
   tagName: (id: string) => string | undefined;
   /** Lower-cased, trimmed name of a team id, and its parent team's id. */
   team: (id: string) => { name: string; parentId: string | null } | undefined;
-  /** Today (YYYY-MM-DD) in the user's zone; defaults to the server's. */
-  today?: string;
+  /** A page's notebook, and its section with the sections around it; undefined when the user can't see the page. */
+  place: (pageId: string) => { notebookId: string; sectionIds: string[] } | undefined;
+  /** The user's IANA time zone: what "today" is, and on which day a task was finished. Default: the server's. */
+  zone?: string;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -72,16 +78,19 @@ const norm = (s: string) => s.trim().toLowerCase();
 /** A predicate for the view's base and filters. */
 export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) => boolean {
   const f = (q.filters ?? {}) as Record<string, unknown>;
-  const t = ctx.today ?? today();
-  const me = ctx.me;
-  const base = inBase(typeof q.base === 'string' ? q.base : 'all', me, t);
+  const { me, zone } = ctx;
+  const t = zone ? todayIn(zone) : today();
+  const baseId = typeof q.base === 'string' ? q.base : 'all';
+  const base = inBase(baseId, me, t, (at) => (zone ? todayIn(zone, new Date(at)) : today(new Date(at))));
   const status = viewStatus(q);
   const text = typeof f.q === 'string' ? norm(f.q) : '';
-  const assignee = pickOf(f.assignee);
+  const assignee = baseId === 'today' || baseId === 'upcoming' || baseId === 'my' ? pickOf(undefined) : pickOf(f.assignee);
   const assignedBy = pickOf(f.assignedBy);
   assignedBy.values = assignedBy.values.map((v) => (v === 'me' ? me : v));
   const priority = pickOf(f.priority);
   const source = pickOf(f.source);
+  const notebook = pickOf(f.notebookId);
+  const section = pickOf(f.sectionId);
   const page = pickOf(f.pageId);
   const team = pickOf(f.teamId);
   const subteams = f.includeSubteams !== false;
@@ -119,6 +128,9 @@ export function viewMatcher(q: TaskViewQuery, ctx: ViewMatchContext): (x: Task) 
     if (due === 'week' && !(x.dueDate && x.dueDate <= addDays(t, 7))) return false;
     if (due === 'none' && x.dueDate) return false;
     if (!matches(source, (v) => (v === 'notes' ? !!x.pageId : !x.pageId))) return false;
+    const place = x.pageId ? ctx.place(x.pageId) : undefined;
+    if (!matches(notebook, (v) => place?.notebookId === v)) return false;
+    if (!matches(section, (v) => !!place?.sectionIds.includes(v))) return false;
     if (!matches(page, (v) => x.pageId === v)) return false;
     if (team.values.length) {
       const hit = x.teamId ? teamLabels(x.teamId, subteams).some((n) => pickedTeams.has(n)) : teamNone;

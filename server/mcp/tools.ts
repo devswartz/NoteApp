@@ -32,7 +32,9 @@ import { log } from '../log.ts';
 import { BOXES_KEY, DEFAULT_FIELD, FIRST_BOX, FIRST_BOX_ID, boxField, boxGeoms, fragmentIsEmpty, newBoxMap, readingOrder, type BoxGeom } from '../../shared/pageDoc.ts';
 import type { Priority, SavedTaskView, Task, TaskPatch } from '../../shared/types.ts';
 import { listSavedViews } from '../savedViews.ts';
-import { matchName, viewFilterGaps, viewMatcher, viewStatus } from '../../shared/taskViewMatch.ts';
+import { getSettings } from '../data/reminders/repo.ts';
+import { sectionAncestry } from '../../shared/sections.ts';
+import { matchName, viewMatcher, viewNeedsPlaces, viewStatus } from '../../shared/taskViewMatch.ts';
 import type { PMNode as PMNodeJson, Todo } from '../onenoteHtml.ts';
 import { appendBlocks, capText, estimateBoxHeight, fillTasks, pageBoxes, prepareContent, READ_DEFAULT_CHARS, type Format } from './content.ts';
 import { APP_NAME } from '../../shared/config.ts';
@@ -544,6 +546,18 @@ export const listTasks = async (ctx: McpCtx, f0: TaskFilter) => {
   return withAccountScope<unknown>(ctx.userId, (db) => (view ? listViewTasksIn(db, ctx, f, view) : listTasksIn(db, ctx, f)));
 };
 
+/** Where these pages are, for notebook and section filters: only unlocked pages in notebooks the user can see. */
+async function pagePlaces(db: Db, wsIds: string[], userId: string, pageIds: string[]) {
+  const sections = await repo.sectionLinksIn(db, wsIds, userId);
+  const bySection = new Map(sections.map((s) => [s.id, s]));
+  const places = new Map<string, { notebookId: string; sectionIds: string[] }>();
+  for (const p of await repo.unlockedPageSections(db, pageIds)) {
+    const s = bySection.get(p.sectionId);
+    if (s) places.set(p.id, { notebookId: s.notebookId, sectionIds: sectionAncestry(sections, s.id).map((x) => x.id) });
+  }
+  return places;
+}
+
 async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTaskView) {
   const mine = await myWorkspaceIds(db, ctx.userId);
   let wsIds = view.workspaces === 'all' ? mine : view.workspaces.filter((w) => mine.includes(w));
@@ -562,26 +576,26 @@ async function listViewTasksIn(db: Db, ctx: McpCtx, f: TaskFilter, view: SavedTa
   const ids = await repo.taskIds(db, { wsIds, userId: ctx.userId, pageId: f.pageId, status, assignedToMe: f.assignedToMe, completedAfter: f.completedAfter, completedBefore: f.completedBefore, limit: VIEW_SCAN + 1, offset: 0 });
   const tags = new Map((await repo.tagNamesIn(db, mine)).map((t) => [t.id, matchName(t.name)]));
   const teams = new Map((await repo.teamsIn(db, mine)).map((t) => [t.id, { name: matchName(t.name), parentId: t.parent_id }]));
+  const candidates: Task[] = [];
+  for (const id of ids.slice(0, VIEW_SCAN)) {
+    const t = await tasksRepo.getTask(db, id);
+    if (t) candidates.push(t);
+  }
+  const places = viewNeedsPlaces(view.query) ? await pagePlaces(db, wsIds, ctx.userId, [...new Set(candidates.flatMap((t) => t.pageId ?? []))]) : undefined;
   const match = viewMatcher(
     // The status asked for wins over the view's own.
     f.status ? { ...view.query, showCompleted: false, filters: { ...view.query.filters, status: f.status === 'all' ? 'any' : f.status } } : view.query,
-    { me: ctx.userId, tagName: (id) => tags.get(id), team: (id) => teams.get(id) },
+    { me: ctx.userId, tagName: (id) => tags.get(id), team: (id) => teams.get(id), place: (id) => places?.get(id), zone: (await getSettings(db, ctx.userId)).timeZone },
   );
-  const hits: Task[] = [];
-  for (const id of ids.slice(0, VIEW_SCAN)) {
-    const t = await tasksRepo.getTask(db, id);
-    if (t && match(t)) hits.push(t);
-  }
+  const hits = candidates.filter(match);
   const page = hits.slice(f.offset, f.offset + f.limit);
   const tasks: TaskOut[] = [];
   for (const t of page) tasks.push(await taskOut(db, t, ctx.userId));
-  const gaps = viewFilterGaps(view.query);
   return {
     view: { id: view.id, name: view.name, workspaces: view.workspaces, presentation: view.presentation },
     tasks,
     next_offset: f.offset + f.limit < hits.length ? f.offset + f.limit : null,
     ...(ids.length > VIEW_SCAN ? { note: `Only the first ${VIEW_SCAN} tasks were checked against the view; narrow it with workspace_id or status.` } : {}),
-    ...(gaps.length ? { not_applied: gaps } : {}),
   };
 }
 

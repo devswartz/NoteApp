@@ -992,6 +992,51 @@ test('saved views: list_task_views lists them across workspaces; list_tasks with
   assert.ok((await json(t, 'list_tasks', {})).tasks.length >= 5);
 });
 
+test('list_tasks with view_id: notebook and section filters, and "finished today" by the user\'s own day', async () => {
+  const u = await app.signUp('Viewplaces');
+  const t = tokenFor(u);
+  const { db } = await import('../server/db.ts');
+  // Not the first notebook: its welcome page has tasks of its own.
+  const nb = (await app.call('POST', `/workspaces/${u.wsId}/notebooks`, u.token, { name: 'Places' })).data.id as string;
+  const mkSection = async (name: string, parentId?: string) => (await app.call('POST', `/notebooks/${nb}/sections`, u.token, { name, parentId })).data.id as string;
+  const outer = await mkSection('Outer');
+  const inner = await mkSection('Inner', outer);
+  const aside = await mkSection('Aside');
+  const page = async (section_id: string, title: string) => (await json(t, 'create_page', { section_id, title })).page_id as string;
+  const mk = async (title: string, extra: Record<string, unknown> = {}) => (await app.call('POST', `/workspaces/${u.wsId}/tasks`, u.token, { title, ...extra })).data.id as string;
+  await mk('outer', { pageId: await page(outer, 'P outer') });
+  await mk('inner', { pageId: await page(inner, 'P inner') });
+  await mk('aside', { pageId: await page(aside, 'P aside') });
+  const lockedPage = await page(outer, 'P locked');
+  await mk('locked', { pageId: lockedPage });
+  db.prepare('UPDATE pages SET locked_by = ? WHERE id = ?').run(u.user.id, lockedPage);
+  await mk('loose');
+  const titles = async (query: Record<string, unknown>) => {
+    const v = (await app.call('POST', '/saved-views', u.token, { name: 'V', query, workspaces: 'all', presentation: 'list' })).data;
+    const r = await json(t, 'list_tasks', { view_id: v.id, limit: 100 });
+    assert.equal('not_applied' in r, false);
+    return r.tasks.map((x: { title: string }) => x.title).sort();
+  };
+  const all = (filters: Record<string, unknown>) => titles({ base: 'all', sort: 'due', group: 'none', filters });
+  assert.deepEqual(await all({ sectionId: { values: [outer], not: false } }), ['inner', 'outer']);
+  const rest = await all({ sectionId: { values: [outer], not: true } });
+  assert.deepEqual(['aside', 'inner', 'locked', 'loose', 'outer'].filter((x) => rest.includes(x)), ['aside', 'loose']);
+  assert.deepEqual(await all({ notebookId: { values: [nb], not: false } }), ['aside', 'inner', 'outer']);
+
+  // Just after and just before the user's midnight. Their day differs from the server's at one of the two at any hour.
+  const zone = 'Pacific/Kiritimati'; // UTC+14, no daylight saving
+  await app.call('PATCH', '/notifications/settings', u.token, { timeZone: zone });
+  const H = 3_600_000;
+  const midnight = Math.floor((Date.now() + 14 * H) / (24 * H)) * 24 * H - 14 * H;
+  for (const [title, at] of [['after midnight', midnight + 60_000], ['before midnight', midnight - 60_000]] as const) {
+    const id = await mk(title);
+    await app.call('PATCH', `/tasks/${id}`, u.token, { status: 'done' });
+    db.prepare('UPDATE tasks SET completed_at = ? WHERE id = ?').run(new Date(at).toISOString(), id);
+  }
+  const finished = await titles({ base: 'today', sort: 'due', group: 'due', showCompleted: true, filters: {} });
+  assert.deepEqual(finished.filter((x: string) => x.endsWith('midnight')), ['after midnight']);
+});
+
 test('ADR-082: a read-only core token does not list write tools and steps up in the core scope names; an own token lists them', async () => {
   const u = await app.signUp('CoreScoped');
   const t = `tok-core-${++seq}`;
