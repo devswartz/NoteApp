@@ -28,6 +28,7 @@ on:
       - 'features/**'
       - 'scripts/bdd/**'
       - 'tests/bdd-kit/**'
+      - 'scripts/ci/public-evidence*'
       - 'tests/bdd/**'
       - 'package-lock.json'
   pull_request:
@@ -44,6 +45,7 @@ on:
       - 'features/**'
       - 'scripts/bdd/**'
       - 'tests/bdd-kit/**'
+      - 'scripts/ci/public-evidence*'
       - 'tests/bdd/**'
       - 'package-lock.json'
   workflow_dispatch:
@@ -103,3 +105,5 @@ jobs:
         run: node scripts/bdd/lint.mjs
       - name: BDD kit tests
         run: node --test "tests/bdd-kit/*.test.mjs"
+      - name: What test evidence may leave a runner (scripts/ci/public-evidence.sh)
+        run: bash scripts/ci/public-evidence-test.sh

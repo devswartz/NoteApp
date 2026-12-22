@@ -593,7 +593,8 @@ jobs:
 
   # The input checks that used to be a manual list: FlaUI (UIA3) drives the real app with real keys and the mouse. The app is built
   # unpackaged (no MSIX identity needed) and started in its offline test mode (NOTIVELO_SOURCE=offline: no server, a fixed page of
-  # boxes over local documents). Needs the runner's interactive desktop. That is a real PC and the artifacts are public: pictures are of the app's own windows only (UiTests/WindowShot.cs) and logs come from RUNNER_TEMP. Screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
+  # boxes over local documents). Needs the runner's interactive desktop. That is a real PC and the artifacts are public: pictures are of
+  # the app's own windows only (UiTests/WindowShot.cs) and text goes through scripts/ci/public-evidence.sh. Screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
   # The shared BDD scenarios on Windows (docs/testing/bdd.md), a gate of the Store-submission build only (windows-store needs it).
   # On homepc (notivelo-win-ui); no pull_request trigger reaches it (store_package is a dispatch input), so no fork code runs here.
   bdd:
@@ -684,7 +685,7 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds) primary=$($_.Primary)" }
-          "session: $env:SESSIONNAME; user: $env:USERNAME"
+          "session: $env:SESSIONNAME"
           "ctfmon: " + ((Get-Process ctfmon -ErrorAction SilentlyContinue | Measure-Object).Count)
           "languages: " + ((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ",")
           (Get-Service TabletInputService -ErrorAction SilentlyContinue | Out-String)
@@ -708,24 +709,25 @@ jobs:
         timeout-minutes: 10
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build --filter "FullyQualifiedName~LookShots" --logger "console;verbosity=normal"
 
-      - name: Collect app logs
+      # App logs from RUNNER_TEMP only (the harness gives the app under test that folder as TEMP), never the PC user's own %TEMP%. Only the
+      # copies in evidence/ are uploaded: pictures, and text without the account's and the computer's names.
+      - name: Collect the evidence to upload
         if: ${{ always() && env.UI_ONLY == 'all' }}
         run: |
-          mkdir -p uitest-shots
-          # RUNNER_TEMP only (the harness gives the app under test that folder as TEMP), never the PC user's own %TEMP%.
-          cp "$(cygpath -u "$RUNNER_TEMP")"/notivelo-*.log uitest-shots/ 2>/dev/null || true
+          bash scripts/ci/public-evidence.sh evidence/uitest uitest-shots "$(cygpath -u "$RUNNER_TEMP")"/notivelo-*.log
+          bash scripts/ci/public-evidence.sh evidence/look look-shots
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: uitest-screenshots
-          path: uitest-shots/
+          path: evidence/uitest/
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: windows-look-screenshots
-          path: look-shots/
+          path: evidence/look/
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep the cargo target dir (self-hosted)
@@ -856,11 +858,14 @@ jobs:
           retention-days: 5
 
       # Every hybrid shot of the run (to pick others), short-lived.
+      - name: Collect the evidence to upload
+        if: always()
+        run: bash scripts/ci/public-evidence.sh evidence/look look-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: notivelo-windows-store-screenshots-all
-          path: look-shots/
+          path: evidence/look/
           if-no-files-found: ignore
           retention-days: 3
 

@@ -218,13 +218,17 @@ jobs:
           cp "$RUNNER_TEMP/demo/server.log" "$STORE_SHOTS/" || true
           ls "$STORE_SHOTS"/*.png
 
+      # Public artifacts from a real PC: pictures, and text without the account's and the computer's names.
+      - name: Collect the evidence to upload
+        if: always()
+        run: |
+          bash scripts/ci/public-evidence.sh evidence/store-shots store-shots
+          bash scripts/ci/public-evidence.sh evidence/uitest-shots uitest-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: store-screenshots-windows
-          path: |
-            store-shots/
-            uitest-shots/
+          path: evidence/
           if-no-files-found: warn
           retention-days: 7
 
