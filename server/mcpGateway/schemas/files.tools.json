@@ -1,6 +1,6 @@
 {
   "app": "files",
-  "version": "suite-files@f9a5bc0",
+  "version": "suite-files@359d893",
   "tools": [
     {
       "name": "files_list_workspaces",
@@ -191,6 +191,11 @@
             "maxLength": 80,
             "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
           },
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id, as listed by files_list_workspaces."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -264,7 +269,7 @@
           "workspace": {
             "type": "string",
             "format": "uuid",
-            "description": "Workspace id (from files_list_workspaces)."
+            "description": "Workspace id, as listed by files_list_workspaces."
           },
           "limit": {
             "type": "integer",
@@ -339,6 +344,11 @@
             "maxLength": 80,
             "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
           },
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id, as listed by files_list_workspaces."
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -372,7 +382,7 @@
           "workspace": {
             "type": "string",
             "format": "uuid",
-            "description": "Workspace id (from files_list_workspaces)."
+            "description": "Workspace id, as listed by files_list_workspaces."
           },
           "item": {
             "type": "string",
@@ -412,7 +422,7 @@
           "workspace": {
             "type": "string",
             "format": "uuid",
-            "description": "Workspace id (from files_list_workspaces)."
+            "description": "Workspace id, as listed by files_list_workspaces."
           }
         }
       },
@@ -457,7 +467,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -532,7 +542,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -561,6 +571,11 @@
             "maxLength": 80,
             "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
           },
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id, as listed by files_list_workspaces."
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -575,7 +590,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -629,7 +644,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -674,7 +689,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -719,7 +734,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -759,7 +774,7 @@
           "workspace": {
             "type": "string",
             "format": "uuid",
-            "description": "Workspace id (from files_list_workspaces)."
+            "description": "Workspace id, as listed by files_list_workspaces."
           },
           "starred": {
             "type": "boolean"
@@ -768,7 +783,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
@@ -797,6 +812,11 @@
             "maxLength": 80,
             "description": "Item id, or objref:files:file:<id> / objref:files:folder:<id>."
           },
+          "workspace": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Workspace id, as listed by files_list_workspaces."
+          },
           "version": {
             "type": "integer",
             "minimum": 1,
@@ -806,7 +826,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional. Retrying with the same key returns the first result instead of repeating the change (24 h)."
+            "description": "Optional. Identifies one change for 24 h. A retry with the same key and the same input returns the first result with replayed: true; the same key with different input is a conflict error."
           }
         }
       },
