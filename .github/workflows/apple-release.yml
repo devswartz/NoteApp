@@ -10,13 +10,11 @@
 # Native source, as desktop.yml picks it for Windows: the run's own commit once it has apps/apple/project.yml (rewrite/native
 # merged into main); otherwise the native_ref input, else the repository variable NATIVE_APPLE_REF, else rewrite/native.
 #
-# Signing (unchanged from apple-native.yml's TestFlight uploads, docs/audit/certificate-creation.md): Xcode automatic signing
-# with the App Store Connect API key; the iOS archive is signed with the ONE imported development certificate (secrets
-# APPLE_DEV_CERTIFICATE*, N7HU9J9R49), so Xcode creates none; the Mac archive is unsigned (then ad hoc), as in apple-native.yml,
-# because its Development profile would need a registered Mac; the app-store-connect exports re-sign both with the team's
-# cloud-managed Apple Distribution certificate. Nothing here revokes or deletes a certificate or profile: the only Apple
-# certificate call is the read-only list (`ios-revoke-ci-certs.mjs snapshot`), and the run stops before the archive when the
-# reusable certificate is no longer in the account, so Xcode never gets to create one.
+# Signing: manual, with STORED certificates and profiles only (scripts/ci/apple-manual-signing.sh, the script apple-native.yml uses;
+# background: docs/APPLE-SIGNING-CI.md on rewrite/native). Both archives are built unsigned and signed ad hoc with their entitlements;
+# the exports sign with the Apple Distribution certificate (APPLE_MAS_APP_CERTIFICATE), the Mac installer certificate and the four
+# App Store profiles (APPLE_IOS_*_APPSTORE_PROFILE, APPLE_MAS_PROVISION_PROFILE). No -allowProvisioningUpdates and no development
+# certificate, so no run can create, revoke or delete anything in the shared Apple account; the API key only uploads.
 #
 # Compiled with SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE: the store build has no "Native preview" footer, no hidden server
 # switch and no Mac self-updater (apps/apple, docs/store/apple-native-cutover.md).
@@ -225,6 +223,35 @@ jobs:
           test -f apps/apple/project.yml || { echo "::error::$REF has no apps/apple/project.yml"; exit 1; }
           echo "native Apple source: $REF @ $sha, version $VER" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Before the long build, so a certificate or profile problem stops the run within a minute.
+      - name: Signing certificates, profiles and export options
+        if: env.HAS_ASC == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_P12: ${{ secrets.APPLE_MAS_APP_CERTIFICATE }}
+          DIST_P12_PASSWORD: ${{ secrets.APPLE_MAS_APP_CERTIFICATE_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_MAS_INSTALLER_CERTIFICATE }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_MAS_INSTALLER_CERTIFICATE_PASSWORD }}
+          APPLE_IOS_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_APPSTORE_PROFILE }}
+          APPLE_IOS_SHARE_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_SHARE_APPSTORE_PROFILE }}
+          APPLE_IOS_WIDGET_APPSTORE_PROFILE: ${{ secrets.APPLE_IOS_WIDGET_APPSTORE_PROFILE }}
+          APPLE_MAS_PROVISION_PROFILE: ${{ secrets.APPLE_MAS_PROVISION_PROFILE }}
+        run: |
+          SIGN="$RUNNER_TEMP/release-scripts/ci/apple-manual-signing.sh"
+          bash "$SIGN" keychain
+          IOS_PROFILES=()
+          for v in APPLE_IOS_APPSTORE_PROFILE APPLE_IOS_SHARE_APPSTORE_PROFILE APPLE_IOS_WIDGET_APPSTORE_PROFILE; do
+            pair="$(bash "$SIGN" profile "$v")"
+            IOS_PROFILES+=("$pair")
+          done
+          MAC_PROFILE="$(bash "$SIGN" profile APPLE_MAS_PROVISION_PROFILE)"
+          internal=$([ "$INTERNAL_ONLY" = true ] && echo true || echo false)
+          for dest in export upload; do
+            bash "$SIGN" options "$RUNNER_TEMP/ExportOptions-ios-$dest.plist" "$dest" "$internal" "${IOS_PROFILES[@]}"
+            bash "$SIGN" options "$RUNNER_TEMP/ExportOptions-mac-$dest.plist" "$dest" "$internal" --installer "$MAC_PROFILE"
+          done
+          echo "TestFlight internal only: $internal"
+
       - name: Xcode
         run: |
           # Self-hosted Mac (no sudo, xcode-select untouched): this job's Xcode via DEVELOPER_DIR. Homebrew is /usr/local (Intel).
@@ -306,94 +333,6 @@ jobs:
           echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
           echo "Version ${{ steps.src.outputs.version }}, build $build" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The ONE reusable development certificate (docs/audit/certificate-creation.md), exactly as apple-native.yml.
-      - name: Import the reusable development certificate
-        if: env.HAS_ASC == 'true'
-        env:
-          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
-          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
-        run: |
-          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
-            echo "::error::APPLE_DEV_CERTIFICATE is not set. Release builds never let Xcode create a development certificate; see docs/audit/certificate-creation.md."
-            exit 1
-          fi
-          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
-          KEYCHAIN_PASSWORD="$(uuidgen)"
-          # Persistent self-hosted Mac (the GUI user's own keychains): remember the search list, put back by the cleanup step.
-          security list-keychains -d user | tr -d '" ' | grep -v '^$' > "$RUNNER_TEMP/keychains-before.txt"
-          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-          rc=0
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > "$RUNNER_TEMP/partition.log" 2>&1 || rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::error::set-key-partition-list failed (exit $rc) on $KEYCHAIN"
-            echo "user keychain search list:"; security list-keychains -d user
-            echo "default keychain:"; security default-keychain -d user
-            echo "keychain info:"; security show-keychain-info "$KEYCHAIN" 2>&1 || true
-            echo "whoami: $(id -un), session: $(launchctl managername 2>&1 || true)"
-            grep -i -E "error|denied|interaction|SecKey|status" "$RUNNER_TEMP/partition.log" | head -5 || true
-            exit 1
-          fi
-          rm -f "$RUNNER_TEMP/devcert.p12"
-          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
-          bash "$RUNNER_TEMP/release-scripts/ci/apple-intermediates.sh" "$KEYCHAIN" AppleWWDRCAG3
-          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
-          if [ -z "$IDENTITY" ]; then echo "::error::No valid development identity in APPLE_DEV_CERTIFICATE (expired or revoked?)"; exit 1; fi
-          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
-          if [ -z "$SERIAL" ]; then echo "::error::Could not read the serial of the imported certificate"; exit 1; fi
-          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          echo "::notice::Reusing the imported development certificate; Xcode will not create one."
-
-      - name: Record the certificates before the archive
-        if: env.HAS_ASC == 'true'
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/ios-revoke-ci-certs.mjs snapshot "$RUNNER_TEMP/certs-before.json"
-
-      # The imported certificate only stops Xcode from creating one if Apple still knows it: a certificate revoked in the
-      # account still looks valid in the runner's keychain. So check the allow-listed id (vars.APPLE_DEV_CERTIFICATE_SERIAL,
-      # "<id> <serial>") against the snapshot, and stop BEFORE the archive if it is gone: a release never mints certificates.
-      - name: The reusable development certificate is still in the account
-        if: env.HAS_ASC == 'true'
-        env:
-          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
-        run: |
-          id="${APPLE_DEV_CERTIFICATE_SERIAL%% *}"
-          [ -n "$id" ] || { echo "::error::vars.APPLE_DEV_CERTIFICATE_SERIAL is not set (docs/audit/certificate-creation.md)"; exit 1; }
-          if ! node -e 'const b=require(process.argv[1]); process.exit(b.ids.includes(process.argv[2]) ? 0 : 1)' "$RUNNER_TEMP/certs-before.json" "$id"; then
-            echo "::error::The reusable development certificate $id is no longer in the Apple account (revoked or expired), so Xcode would create a new one. Not archiving. Make a replacement with apple-dev-cert.yml (docs/audit/certificate-creation.md)."
-            exit 1
-          fi
-          echo "Development certificate $id is in the account."
-
-      - name: Export options
-        if: env.HAS_ASC == 'true'
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          internal=$([ "$INTERNAL_ONLY" = true ] && echo true || echo false)
-          for dest in export upload; do
-            cat > "$RUNNER_TEMP/ExportOptions-$dest.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>$dest</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-            <key>testFlightInternalTestingOnly</key><$internal/>
-          </dict></plist>
-          PLIST
-          done
-          echo "TestFlight internal only: $internal"
-
       - name: iPhone/iPad archive, check and upload
         id: ios
         if: env.HAS_ASC == 'true'
@@ -407,14 +346,18 @@ jobs:
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s' "$ASC_KEY_P8" > "$KEY"
           trap 'rm -f "$KEY"' EXIT
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          AUTH=(-authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Archived unsigned, then signed ad hoc with each target's entitlements; the export signs for real and keeps them.
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" -derivedDataPath "$RUNNER_TEMP/dd-ios" \
-            "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
             MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE archive | tail -n 60
+          bash "$RUNNER_TEMP/release-scripts/ci/apple-manual-signing.sh" adhoc "$RUNNER_TEMP/Notivelo.xcarchive" Sources/iOS/Notivelo.entitlements \
+            ShareExtension=Extensions/ShareExtension/ShareExtension.entitlements \
+            TodayWidget=Extensions/TodayWidget/TodayWidget.entitlements
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-ios-export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40
           rm -rf "$RUNNER_TEMP/ipa" && mkdir "$RUNNER_TEMP/ipa" && unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
           APP="$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)"
           plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
@@ -431,7 +374,7 @@ jobs:
           done
           if [ "$UPLOAD" = true ]; then
             xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
-              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" "${AUTH[@]}" | tail -n 40
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-ios-upload.plist" -exportPath "$RUNNER_TEMP/upload" "${AUTH[@]}" | tail -n 40
             echo "uploaded=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Uploaded Notivelo iOS $MARKETING_VERSION ($BUILD_NUMBER) to App Store Connect."
           fi
@@ -449,12 +392,12 @@ jobs:
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s' "$ASC_KEY_P8" > "$KEY"
           trap 'rm -f "$KEY"' EXIT
-          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          AUTH=(-authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           # Archived UNSIGNED, then signed ad hoc with the app's entitlements, exactly as apple-native.yml's Mac TestFlight
           # uploads: with the push entitlement, the automatic Development signing of an archive needs a Mac App Development
           # profile, which Apple only makes for a team with a registered Mac ("Your team has no devices from which to generate a
-          # provisioning profile", v1.5.71). The export below signs for real (cloud-managed Apple Distribution, Mac App Store
-          # profile) and keeps these entitlements (aps-environment becomes production).
+          # provisioning profile", v1.5.71). The export below signs for real (Apple Distribution, Mac App Store
+          # profile, both stored) and keeps these entitlements (aps-environment becomes production).
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" -derivedDataPath "$RUNNER_TEMP/dd-mac" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
@@ -467,7 +410,7 @@ jobs:
           codesign --force --sign - --options runtime --entitlements Sources/macOS/NotiveloMac.entitlements "$ARCHIVED_APP"
           rm -rf "$RUNNER_TEMP/export-mac"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export-mac" "${AUTH[@]}" | tail -n 40
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac-export.plist" -exportPath "$RUNNER_TEMP/export-mac" "${AUTH[@]}" | tail -n 40
           PKG="$(ls "$RUNNER_TEMP"/export-mac/*.pkg | head -1)"
           pkgutil --check-signature "$PKG" | head -n 6 || true
           rm -rf "$RUNNER_TEMP/pkg-expanded" && pkgutil --expand-full "$PKG" "$RUNNER_TEMP/pkg-expanded"
@@ -487,21 +430,17 @@ jobs:
           fi
           if [ "$UPLOAD" = true ]; then
             xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
-              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload-mac" "${AUTH[@]}" | tail -n 40
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac-upload.plist" -exportPath "$RUNNER_TEMP/upload-mac" "${AUTH[@]}" | tail -n 40
             echo "uploaded=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Uploaded Notivelo macOS $MARKETING_VERSION ($BUILD_NUMBER) to App Store Connect."
           fi
 
-      # NO revoke step (2026-12-08): every development certificate of the team disappeared and the cause is being investigated.
-      # This workflow never revokes or deletes certificates or profiles; it only reads the list (snapshot) and stops before
-      # the archive when the reusable certificate is missing (above).
-      - name: Remove the development certificate keychain
+      - name: Remove the signing keychain, profiles and key
         if: always()
         run: |
-          # The user's keychain search list as before the job (the login keychain stays the default throughout).
-          if [ -s "$RUNNER_TEMP/keychains-before.txt" ]; then security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains-before.txt"); fi
-          if [ -n "${DEV_KEYCHAIN:-}" ]; then security delete-keychain "$DEV_KEYCHAIN" || true; fi
-          rm -f "$RUNNER_TEMP/keychains-before.txt" "$RUNNER_TEMP/devcert.p12" "$RUNNER_TEMP"/AuthKey_*.p8
+          S="$RUNNER_TEMP/release-scripts/ci/apple-manual-signing.sh"
+          if [ -f "$S" ]; then bash "$S" cleanup; fi
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8
 
       - name: Recent App Store Connect builds
         if: always() && env.HAS_ASC == 'true'
