@@ -1,5 +1,6 @@
 #!/bin/bash
 # TEMPORARY probe (removed before merge): which iPad simulator / setting survives boot on the Intel Mac.
+
 set -uo pipefail
 REPORTS="$HOME/Library/Logs/DiagnosticReports"
 STAMP="${RUNNER_TEMP:-/tmp}/probe.stamp"

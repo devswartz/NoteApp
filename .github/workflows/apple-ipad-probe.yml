@@ -9,6 +9,8 @@ jobs:
   probe:
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
     timeout-minutes: 75
+    env:
+      NV_XCODE_VERSION: '26.3'
     steps:
       - uses: actions/checkout@v4
         with:
