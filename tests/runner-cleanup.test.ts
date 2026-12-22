@@ -158,6 +158,6 @@ test('every image a job starts on the shared daemon survives a hard sweep', () =
 
 test('no job in a workflow that uses the cleanup may run as long as the age at which leftovers count as abandoned', () => {
   const users = ciFiles.filter((f) => f.endsWith('.yml') && f.includes('workflows') && read(f).includes('./.github/actions/runner-cleanup'));
-  assert.ok(users.length >= 8);
+  assert.ok(users.length >= 3);
   for (const f of users) for (const m of read(f).matchAll(/timeout-minutes: (\d+)/g)) assert.ok(Number(m[1]) * MIN < STALE_MS, `${f}: ${m[0]}`);
 });

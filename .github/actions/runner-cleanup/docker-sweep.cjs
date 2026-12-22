@@ -21,7 +21,7 @@ const CI_CONTAINER = /^(buildx_buildkit_|nv-pg-tls-|site-smoke-)/;
 /** Images our jobs build and remove themselves; left behind only when the job was killed. */
 const CI_IMAGE = /^(noteapp:ci-|site-test[:-]|ghcr\.io\/devswartz\/notivelo-site:)/;
 /** Images jobs pull and then start: kept even when the disk fills, so none disappears between a job's pull and its start. */
-const KEEP_IMAGE = /(^|\/)(postgres|ubuntu|moby\/buildkit):/;
+const KEEP_IMAGE = /(^|\/)(postgres|ubuntu|python|moby\/buildkit):/;
 
 const lines = (s) => (s || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 /** Docker's zero time ("0001-01-01…") and anything unreadable become null. */

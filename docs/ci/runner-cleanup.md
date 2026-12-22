@@ -35,7 +35,7 @@ itself refuses whatever is in use. There is no lock to leave behind: a sweep tha
 | Volumes | unused and anonymous, after 10 min (Postgres service data: the runner leaves one per job); unused builder state after 3 h |
 | Networks | `github_network_*` without containers, after 3 h |
 | Images | untagged, or a job's own (`noteapp:ci-*`, `site-test*`, `notivelo-site`), 3 h after they were last tagged |
-| Images, disk ≥ 70 % | every unused one last tagged 3 h ago, except those jobs start (postgres, ubuntu, buildkit) |
+| Images, disk ≥ 70 % | every unused one last tagged 3 h ago, except those jobs start (postgres, ubuntu, python, buildkit) |
 | Daemon build cache | `builder prune`: unused for 24 h and beyond 8 GB; disk ≥ 70 %: unused for 1 h and beyond 2 GB |
 
 3 h is longer than any job that uses the cleanup may run. At 85 % after a sweep the job gets a warning annotation.
@@ -49,4 +49,4 @@ would remove, or gets a timeout of 3 h or more.
 
 A scheduled job on the host has the same race if it runs `docker image prune` or `docker system prune`, at any filter. Use the same
 sweep: `node .github/actions/runner-cleanup/docker-sweep.cjs --ci-host` (needs only Node 20, `docker-sweep.cjs` and `host.cjs`), or stop
-all runners first.
+all runners first. Setup: docs/ci-runners.md, "Backstop".
