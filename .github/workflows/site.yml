@@ -71,6 +71,9 @@ jobs:
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
+          # The login goes to a per-job config (wiped with RUNNER_TEMP), never ~/.docker: logging out there would hit other runners' pushes.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          mkdir -p "$DOCKER_CONFIG"
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           if [ "${{ github.ref_type }}" = "tag" ]; then
             tags="${{ github.ref_name }} prod"
@@ -83,7 +86,7 @@ jobs:
       - name: Docker cleanup
         if: always()
         run: |
-          docker logout ghcr.io >/dev/null 2>&1 || true
+          DOCKER_CONFIG="$RUNNER_TEMP/docker-config" docker logout ghcr.io >/dev/null 2>&1 || true
           docker rm -f "$SMOKE" >/dev/null 2>&1 || true
           docker image rm -f "$TEST_IMAGE" >/dev/null 2>&1 || true
           # Only the tags this run made in "Publish": another ref's run may be pushing the others from the same Docker host.
