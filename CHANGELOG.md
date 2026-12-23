@@ -4,8 +4,9 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 
 ## v1.5.119
 
-### Changed
-- TODO: what changed, for users (#PR).
+### Fixed
+- Signing out no longer deletes changes that haven't been sent yet. Notivelo sends them first; if it can't (for example offline), it tells you how many there are and asks. They are kept on the device and sent when you sign in again with the same account; another account on the device never sees them (#481).
+- Being signed out by the server, or a sign-in that can't be renewed for a moment, no longer removes your notes from the device: sign in again and go on where you were (#481).
 
 ## v1.5.118
 
