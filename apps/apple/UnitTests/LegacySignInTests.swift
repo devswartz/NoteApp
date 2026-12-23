@@ -80,6 +80,11 @@ final class LegacySignInTests: XCTestCase {
     /// Plants the item the way KeychainSwift (inside @aparajita/capacitor-secure-storage 8) writes it: generic password, no
     /// service, account = prefix + key, raw UTF-8, afterFirstUnlockThisDeviceOnly.
     private func plantCapacitorItem(_ token: String) throws {
+        #if os(macOS)
+        // On a Mac this is the signed-in user's login keychain (the build Mac's), where the search would also see a real
+        // Tauri item. The Capacitor item only exists on iOS: these two tests run on the simulator.
+        throw XCTSkip("iOS only: would use the Mac user's login keychain")
+        #else
         let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrAccount as String: capacitorAccount,
                                    kSecValueData as String: Data(token.utf8),
@@ -90,6 +95,7 @@ final class LegacySignInTests: XCTestCase {
             throw XCTSkip("No keychain in this hostless test bundle (\(status)); the flow tests above still ran.")
         }
         XCTAssertEqual(status, errSecSuccess)
+        #endif
     }
 
     func testAPlantedCapacitorItemIsFoundForkedAndDeleted() throws {

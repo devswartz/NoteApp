@@ -230,7 +230,8 @@ jobs:
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
       - name: iPad typing screenshots
-        if: env.SHOTS == 'true'
+        # Also after a failed scroll leg (the iPad's fails on the Intel Mac while its shader compiler crashes).
+        if: ${{ !cancelled() && env.SHOTS == 'true' && steps.scroll_iphone.outcome != 'skipped' }}
         continue-on-error: true
         timeout-minutes: 45 # a first simulator boot on the Intel Mac takes about 26 min
         run: |

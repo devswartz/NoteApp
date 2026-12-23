@@ -5,7 +5,7 @@ name: Apple native
 # nothing here: the one self-hosted Mac). No screenshot or UI test runs on a push. The core comes prebuilt (job `core`, reusable
 # apple-core.yml, keyed by crates/, Cargo.*, the toolchain; docs/ci/apple-core-prebuilt.md), so only Swift is compiled here.
 # TestFlight is the fast dev-testing loop: a [testflight] push (or a manual run with testflight ticked) is the build gate + the
-# upload ONLY (unit tests: rust.yml and the other fast workflows). It never runs the slow suites and never waits for them.
+# upload ONLY (unit tests: job `apple` runs the Swift ones; Rust etc. in rust.yml and the other fast workflows). It never runs the slow suites and never waits for them.
 # The slow job `checks` (reusable apple-checks.yml: XCUITests incl. the scroll test; Mac screenshots, look side-by-sides, iPad typing
 # shots; about 30-115 min) runs ONLY on demand: a manual run (workflow_dispatch) with run_ui_tests ticked (the default) and
 # testflight NOT ticked. Untick `looks` for the UI tests alone (scripts/ci/apple-scroll-test.sh, about 30 min, no Mac build or screenshots).
@@ -51,7 +51,7 @@ on:
         default: true
   push:
     branches: ['rewrite/**']
-    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', '.github/workflows/apple-core.yml', 'scripts/ios-revoke-ci-certs.mjs', 'scripts/ci/apple-manual-signing.sh', 'scripts/ci/apple-signing.sh']
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', '.github/workflows/apple-core.yml', 'scripts/ios-revoke-ci-certs.mjs', 'scripts/ci/apple-manual-signing.sh', 'scripts/ci/apple-signing.sh', 'scripts/ci/apple-unit-test.sh', 'scripts/ci/apple-scroll-test.sh', 'scripts/ci/apple-scroll-test-test.sh', 'tests/contracts/task-views.json']
 
 permissions:
   contents: read
@@ -104,6 +104,8 @@ jobs:
           ASC_KEY_P8: ''
         run: |
           bash -n scripts/ci/apple-manual-signing.sh
+          # The scroll test's verdicts, with stand-in tools (no simulator): a leg where no test ran is not a pass.
+          bash scripts/ci/apple-scroll-test-test.sh
           node --check scripts/ios-revoke-ci-certs.mjs
           for ARGS in "revoke /nonexistent /nonexistent" "revoke" "bogus"; do
             OUT="$(node scripts/ios-revoke-ci-certs.mjs $ARGS)"
@@ -172,6 +174,12 @@ jobs:
 
       - name: XcodeGen
         run: cd apps/apple && xcodegen generate
+
+      # The Swift unit tests (apps/apple/UnitTests), as a macOS bundle on this Mac: no simulator, no UI test. Before the app
+      # builds and every signing / upload step, so a failing test stops the job and nothing reaches TestFlight.
+      - name: Swift unit tests
+        timeout-minutes: 20
+        run: bash scripts/ci/apple-unit-test.sh "$RUNNER_TEMP/dd-unit"
 
       # Version 1.99.<run> keeps prototypes apart from real releases (1.5.x, 1.6 …).
       # Build number "<mobile.yml's latest run>.<this run>": mobile.yml uploads github.run_number as the build number, so ours is

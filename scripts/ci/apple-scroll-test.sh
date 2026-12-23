@@ -11,7 +11,7 @@
 # a job whose runner loses contact (run 51181139727) leaves no log, only the step states and the artifacts uploaded before.
 # Writes <prefix>-scroll-<iphone|ipad>.log and screenshots to <prefix>-shots (TEST_RUNNER_SHOT_DIR, WelcomeSheetTests).
 # Limit per try: NV_SCROLL_LIMIT seconds (default 1800; tests only, the boot and settle wait are counted separately).
-# The iPad leg is non-blocking for one known fault of the Intel Mac only (see "iPad on the Intel Mac" below).
+# A leg passes only when its tests ran: no passed test case = failed, whatever the reason (scripts/ci/apple-scroll-test-test.sh).
 set -uo pipefail
 DD="${1:?derived data dir}"
 OUTP="${2:?output prefix}"
@@ -204,24 +204,33 @@ run() {
   done
   # iPad on the Intel Mac: the Intel Iris driver crashes compiling the iOS 26.3 system shaders, so SpringBoard cannot launch
   # apps (probe of 2026-12-22: iPad A16, iPad mini A17 Pro and iPad Air 11-inch M4, first boot, warm boot and with Reduce
-  # Transparency/Motion all the same; 26.3 is the only runtime). The leg still runs every time (it passes when the Mac lets
-  # it) and is non-blocking ONLY with all of: x86_64, new shader compiler crash reports during this leg, not one UI test case
-  # passed, and no unit test failed. Anything else fails the job as before.
+  # Transparency/Motion all the same; 26.3 is the only runtime). That is named as such, and it still fails: no iPad test ran,
+  # so the leg has not passed. Only with: x86_64, new shader compiler crash reports during this leg, not one UI test case
+  # passed, and no unit test failed.
   if [ "$rc" != ok ] && [ "$label" = ipad ] && [ "$(uname -m)" = x86_64 ] && [ "$(compiler_reports "$stamp")" -gt 0 ] \
      && ! grep -qsE "Test [Cc]ase '.*NotiveloUITests.*' passed|Test [Cc]ase '.*NotiveloUnitTests.*' failed" "$log" "$OUTP-scroll-$label-attempt1.log"; then
     tail -n 40 "$log"
-    echo "::warning title=iPad UI tests did NOT run (known infrastructure fault)::On this Intel Mac the GPU driver crashes compiling the iPad simulator's system shaders (MTLCompilerService), so no iPad UI test passed or failed. Not blocking; the iPhone leg is."
-    summary "- **$label (${dev#*|}): UI tests did NOT run** - known infrastructure fault of this Intel Mac (MTLCompilerService crashes compiling system shaders, $(compiler_reports "$stamp") crash reports; no UI test case passed). Not blocking."
+    echo "::error title=iPad UI tests did NOT run (known infrastructure fault)::On this Intel Mac the GPU driver crashes compiling the iPad simulator's system shaders (MTLCompilerService), so no iPad UI test passed or failed. This is not a pass."
+    summary "- **$label (${dev#*|}): NOT PASSED - UI tests did NOT run** - known infrastructure fault of this Intel Mac (MTLCompilerService crashes compiling system shaders, $(compiler_reports "$stamp") crash reports; no UI test case passed)."
     simctl 180 shutdown "$udid" || true
+    fail=1
     return
   fi
+  # xcodebuild can exit 0 with nothing run (no test matched, all skipped): that is not a pass either.
+  if [ "$rc" = ok ] && ! grep -qE "Test [Cc]ase '.*' passed" "$log"; then rc=empty; fi
   case "$rc" in
     ok)
-      grep -E "Test Case.*(passed|failed)" "$log" | head
-      grep -cE "Test Case.*passed" "$log" | sed "s/^/$label: test cases passed: /"
+      grep -E "Test [Cc]ase.*(passed|failed)" "$log" | head
+      grep -cE "Test [Cc]ase.*passed" "$log" | sed "s/^/$label: test cases passed: /"
       grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
       echo "UI tests ok on the $label (${waited}s)"
-      summary "- $label (${dev#*|}): UI and unit tests passed, $(grep -E "Test Case.*passed" "$log" | grep -c NotiveloUITests) UI test case passes"
+      summary "- $label (${dev#*|}): UI and unit tests passed, $(grep -E "Test [Cc]ase.*passed" "$log" | grep -c NotiveloUITests) UI test case passes"
+      ;;
+    empty)
+      tail -n 40 "$log"
+      echo "::error::no test ran on the $label: xcodebuild succeeded without one passed test case"
+      summary "- **$label (${dev#*|}): NOT PASSED - no test ran**"
+      fail=1
       ;;
     nostart)
       tail -n 40 "$log"
@@ -245,6 +254,10 @@ run() {
 if [ "$LEG" != ipad ]; then
   PREFIX=iPhone
   run iphone "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12"
+fi
+if [ -n "$ONLY" ] && [ "$LEG" != iphone ]; then
+  echo "::warning title=iPad leg skipped::[only ...] in the commit message runs the iPhone only; no iPad test ran."
+  summary "- **iPad: SKIPPED (not passed)** - [only ...] runs the iPhone only; no iPad test ran."
 fi
 if [ -n "$ONLY" ] || [ "$LEG" = iphone ]; then exit $fail; fi
 PREFIX=iPad

@@ -204,11 +204,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.uitests
         TARGETED_DEVICE_FAMILY: "1,2"
 
-  # Unit tests of pure logic (no app host): the sources they test are compiled into the bundle. Run by scripts/scroll-test.sh in CI.
+  # Unit tests of pure logic (no app host): the sources they test are compiled into the bundle. The iOS bundle runs with the
+  # on-demand UI tests (scroll-test.sh, on a simulator).
   NotiveloUnitTests:
     type: bundle.unit-test
     platform: iOS
-    sources:
+    # Shared with NotiveloMacUnitTests below (a new test's source is added once).
+    sources: &unitTestSources
       - path: UnitTests
       - path: Sources/Shared/ZoomPolicy.swift
       - path: Sources/Shared/Editor/LineHit.swift
@@ -230,6 +232,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.unittests
         TARGETED_DEVICE_FAMILY: "1,2"
+
+  # The same unit tests as a macOS bundle: run on the build Mac itself (no simulator) on every build and before a TestFlight
+  # upload (.github/workflows/apple-native.yml, scripts/ci/apple-unit-test.sh).
+  NotiveloMacUnitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: *unitTestSources
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.macunittests
 
   # The shared BDD scenarios (features/*.feature, docs/testing/bdd.md section 8): one XCUITest per scenario, generated into
   # BddTests/Generated/ by scripts/bdd/gen.mjs before xcodegen runs. iPad (this target) and Mac (NotiveloMacBddTests) share the
@@ -348,6 +361,14 @@ schemes:
         NotiveloMac: all
     archive:
       config: Release
+  NotiveloMacUnitTests:
+    build:
+      targets:
+        NotiveloMacUnitTests: [test]
+    test:
+      config: Debug
+      targets:
+        - NotiveloMacUnitTests
   # The BDD scenarios (docs/testing/bdd.md): iPad simulator and Mac. Debug only.
   NotiveloBdd:
     build:
