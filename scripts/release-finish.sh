@@ -5,6 +5,7 @@
 #
 # Environment (from release.yml): GH_TOKEN, GH_REPO, TAG, NATIVE_SHA, PLAN_WINDOWS / PLAN_APPLE / PLAN_ANDROID,
 # STORE_WINDOWS / STORE_APPLE (true|false), RUN_DESKTOP / RUN_APPLE / RUN_MOBILE (run ids, empty = not started),
+# STORE_BLOCKED (true: the Windows BDD gate stopped the planned Microsoft Store submission),
 # RUN_RELEASE (the Release run: its promote and verify jobs are the web row), PREV_LATEST (the tag that was Latest before), TIMEOUT_MIN (default 300),
 # START_WAIT_MIN (default 15: how long a planned build without a run id is looked for), APPLE_START_WAIT_MIN (default 180:
 # the Apple build starts only after the Apple BDD, which may first wait for a sleeping Mac),
@@ -227,7 +228,16 @@ else
   row "Windows" "⏭️ not built" "unchanged since its last release"
 fi
 if [ "${STORE_WINDOWS:-false}" = true ]; then
-  row "Microsoft Store" "$(mark "$(job desktop 'Microsoft Store submission.*')")" "committed and followed to PreProcessing (see the Desktop run's summary)"
+  # A planned submission that didn't succeed is a failure (❌ turns the run red), whatever the reason: a skipped or missing
+  # job (the gate, a failed Store package) must not pass as installers only.
+  store_result=$(job desktop 'Microsoft Store submission.*')
+  if [ "$store_result" = success ]; then
+    row "Microsoft Store" "$(mark success)" "committed and followed to PreProcessing (see the Desktop run's summary)"
+  elif [ "${STORE_BLOCKED:-}" = true ]; then
+    row "Microsoft Store" "❌ not submitted" "the Windows BDD gate did not pass (job bdd windows); re-run the failed jobs after fixing it"
+  else
+    row "Microsoft Store" "❌ not submitted" "submission job: ${store_result:-still running}; see the Desktop run, re-run its failed jobs, then these $(link desktop)"
+  fi
 else
   row "Microsoft Store" "⏭️ not submitted" "$([ "${STORE:-false}" = true ] && echo 'unchanged since its last Store submission' || echo 'not a store release')"
 fi

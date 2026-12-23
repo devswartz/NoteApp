@@ -67,7 +67,14 @@ store releases (every few days, or for an important fix). On a store release:
 - **App Store (iOS + Mac)**: `apple-release.yml` uploads the native builds and then submits both versions for review
   (`store-submit.yml`), released automatically after approval. See `docs/STORE_RELEASES.md`.
 - **Microsoft Store**: `desktop.yml` builds the Store MSIX and `microsoft-store.yml` makes the submission and **commits** it
-  (sends it to certification), following it to PreProcessing. A failure shows in the run summary.
+  (sends it to certification), following it to PreProcessing. **Only after the Windows BDD passed**: when Windows builds,
+  **Release results** runs `bdd windows` (the app's UI scenarios) first. That needs an online runner labelled
+  `notivelo-win-ui` in a logged-in, unlocked session (`docs/ci/self-hosted-main.md`), and it takes over that PC's screen;
+  add the label before the release. Without one the job stays queued, and so do the Windows installers, until a runner
+  takes it or GitHub cancels it (24 hours). If the BDD does not pass, or the submission fails or never runs, the installers
+  are still built but **Release results fails** and its Microsoft Store row says `❌ not submitted`. To recover: fix the
+  cause, then re-run the failed jobs of that run (this repeats the BDD and builds the installers again), or, if only the
+  submission itself failed, the failed jobs of the Desktop run first.
 - **What's New** for each store is every CHANGELOG section since that store's last submission (tag `store-<target>-vX.Y.Z`),
   combined (same headings merged, duplicates dropped) and cut to the store's limit (App Store 4000, Microsoft Store 1500
   characters; `scripts/store-whats-new.mjs --since`). A `## vX.Y.Z` section in `docs/store/whats-new.md` wins when there is one.
@@ -89,12 +96,13 @@ waits for one; those run after the promote, in **Release results**.
 2. **e2e** and **bdd** (the release gates, in parallel): the Playwright suite (`e2e.yml`, four shards) and the shared BDD
    scenarios on **web only** (`bdd.yml`, `platforms: web`), both on the release commit, in parallel with the wait below.
    Nothing after them runs unless both pass (`docs/ci/test-policy.md`).
-3. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
-   copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt:
-   prod runs exactly the image staging ran.
-4. **tag and release**: creates the annotated git tag (REST API) and the GitHub release with the CHANGELOG section as
-   notes: a **draft** when Windows builds (it uploads into it), otherwise published at once, not marked Latest. It keeps
-   the five newest `release-hold/*` branches and deletes older ones.
+3. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), creates the
+   annotated git tag `vX.Y.Z` (REST API, `scripts/ci/release-tag.sh`), and only then copies the image tag to `:vX.Y.Z` and
+   `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt: prod runs exactly the image staging ran. A tag
+   that cannot be created fails the job **before prod moves**.
+4. **GitHub release**: the release with the CHANGELOG section as notes: a **draft** when Windows builds (it uploads into
+   it), otherwise published at once, not marked Latest. It keeps the five newest `release-hold/*` branches and deletes older
+   ones. If it fails, prod is out and tagged: re-run the failed jobs.
 5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
 6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan, so
    this run ends minutes after the promote and the next release isn't held up by native work.
@@ -102,14 +110,13 @@ waits for one; those run after the promote, in **Release results**.
 **Release results** (`release-finish.yml`), after the promote:
 
 1. **native BDD, per changed platform** (`bdd windows`, `bdd apple`; each its own `bdd.yml` call, in
-   parallel): only for the targets the plan builds, so a **server-only release runs no native BDD at all**. Not `bdd apple`
-   on an Apple store release: `apple-release.yml` (`submit=true`) runs the Apple BDD itself against the commit it uploads and
-   gates its build on it.
-2. **start builds, per platform** (`start windows build`, `start apple build`): each waits only for
-   its own BDD. Passed: dispatches `desktop.yml` / `apple-release.yml` on the tag, pinned to the native
-   commit (with the store inputs on a store release). **Failed: that platform's build, TestFlight upload and store submission
-   are not started**; the job fails with an `::error::` and a `❌ … BDD failed` line in the run summary, so the Release
-   results run ends red. Other platforms go on; prod is already out.
+   parallel): only for the targets the plan builds, so a **server-only release runs no native BDD at all**. `bdd windows`
+   tests something only on a Store release (above); otherwise its Windows job is skipped. Not `bdd apple` on an Apple store
+   release: `apple-release.yml` (`submit=true`) runs the Apple BDD itself against the commit it uploads and gates its build
+   on it.
+2. **start builds, per platform** (`start windows build`, `start apple build`): each waits only for its own BDD, then
+   dispatches `desktop.yml` / `apple-release.yml` on the tag, pinned to the native commit (with the store inputs on a store
+   release). The BDD reports, it gates nothing (`docs/ci/test-policy.md`), except the Microsoft Store submission above.
 3. **follow, publish, record** (`scripts/release-finish.sh`) follows the builds for up to 5 hours; once the installers are in, copies its downloads to
    **https://downloads.notiveloapp.com** and then **publishes the release as Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
    Latest release first, so downloads and the updater always see a full set); records the `native-*`/`store-*` tags; and adds
@@ -128,15 +135,16 @@ if the next plan should compare against it).
 `GITHUB_TOKEN` can never hold the Workflows permission, and GitHub limits what it may tag without it:
 
 - A `git push` from the shallow checkout re-sends the commit's tree and is refused ("refusing to allow a GitHub App to
-  create or update workflow ... without workflows permission"). That is why job *tag and release* uses the API.
+  create or update workflow ... without workflows permission"). That is why the tag is created through the API.
 - **The API needs the permission too** (403 "Resource not accessible by integration", with `contents: write` granted) when
   no branch head in the repository has the release commit's `.github/workflows`. This happens when a pull request that
   changes a workflow is merged while the release runs (v1.5.118). Job *plan* prevents it with the branch
   `release-hold/vX.Y.Z`, which keeps those files on a branch head.
 
-If job *tag and release* still fails this way (the branch could not be created because the commit's workflows had already
-left every branch head, or somebody deleted it), prod is already released and only the tag and GitHub release are missing.
-Create the branch with your own login, then re-run the failed jobs:
+If the step **Push git tag** of job *promote* still fails this way (the branch could not be created because the commit's
+workflows had already left every branch head, or somebody deleted it), the run is red and **prod is unchanged**: nothing
+was promoted, and no native build was started. Create the branch with your own login, then re-run the failed jobs, which
+tags, promotes and goes on:
 
 ```sh
 git fetch origin main
@@ -191,7 +199,8 @@ to `latest/` directly, and `notiveloapp.com/download/<file>` redirects there, so
 is no longer needed. Releases without installers are never Latest, so they don't change the downloads.
 
 Re-running: the workflow can be run again for the same commit (an existing tag on that commit is fine; the image is
-re-promoted). A release whose `promote` failed left nothing behind.
+re-promoted). A release whose `promote` failed did not move prod, but may have left the git tag `vX.Y.Z` (made just
+before the image tags move). A re-run for the same commit accepts it; to release another commit, bump the version.
 
 ### Fallback: tag by hand
 The old way still works and is the fallback if the Release workflow can't run:

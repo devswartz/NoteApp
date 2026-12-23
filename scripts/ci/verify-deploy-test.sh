@@ -66,7 +66,7 @@ case_begin 'exact build: green' pass "$W"
 case_run
 
 case_begin 'newer main commit containing the build: green' pass "$B"
-commit "$B"; compare "$W" "$B" ahead; compare "$B" main behind
+commit "$B"; compare "$W" "$B" ahead; compare "$B" main ahead
 case_run
 
 case_begin 'newer main commit, identical to main: green' pass "$B"
@@ -74,19 +74,23 @@ commit "$B"; compare "$W" "$B" ahead; compare "$B" main identical
 case_run
 
 case_begin 'older main commit: red' fail "$C"
-commit "$C"; compare "$W" "$C" behind; compare "$C" main behind
+commit "$C"; compare "$W" "$C" behind; compare "$C" main ahead
 case_run
 
 case_begin 'unrelated commit: red' fail "$D"
-commit "$D"; compare "$W" "$D" diverged; compare "$D" main behind
+commit "$D"; compare "$W" "$D" diverged; compare "$D" main ahead
 case_run
 
 case_begin 'newer commit that is not on main (feature branch): red' fail "$B"
 commit "$B"; compare "$W" "$B" ahead; compare "$B" main diverged
 case_run
 
+case_begin 'newer commit ahead of main (contains it, not in it): red' fail "$B"
+commit "$B"; compare "$W" "$B" ahead; compare "$B" main behind
+case_run
+
 case_begin 'newer commit the API cannot resolve: red' fail "$B"
-compare "$W" "$B" ahead; compare "$B" main behind
+compare "$W" "$B" ahead; compare "$B" main ahead
 case_run
 
 case_begin 'newer commit, compare fails: red' fail "$B"
@@ -100,11 +104,11 @@ case_begin 'staging runs a build that is not a commit (dev): red' fail dev
 case_run
 
 case_begin 'staging never deploys (still an older build): red' fail "$C"
-commit "$C"; compare "$W" "$C" behind; compare "$C" main behind
+commit "$C"; compare "$W" "$C" behind; compare "$C" main ahead
 case_run
 
 case_begin 'staging catches up after a blip: green' pass "$C DOWN $W"
-commit "$C"; compare "$W" "$C" behind; compare "$C" main behind
+commit "$C"; compare "$W" "$C" behind; compare "$C" main ahead
 case_run
 
 if [ "$fails" = 0 ]; then echo 'all verify-deploy checks passed'; else echo 'verify-deploy checks FAILED'; fi

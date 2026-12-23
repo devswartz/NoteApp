@@ -44,7 +44,7 @@ own version of this page with the same rule.
 | | `publish` → `verify deploy` | runs (`:staging`) | — | — | tag: `:prod`, only if e2e passed |
 | `e2e.yml` (new) | `e2e shard 1/4…4/4`, `e2e` | — | — | runs | called by `release.yml` (`promote` needs it) and by `ci.yml` on a tag |
 | `release.yml` | `plan` → `e2e` + `bdd` (web) → `promote` → `tag` → `verify prod` / `finish` (hands over) | — | — | it **is** the release run | `promote` needs `[plan, e2e, bdd]` |
-| `release-finish.yml` | `bdd windows` / `bdd apple` → `start windows build` / `start apple build` → `follow, publish, record` | — | — | runs (follow only, or with `start`) | dispatched by `release.yml` after the promote; native BDD reports, it gates nothing (only a Microsoft Store submission needs a passed Windows BDD) |
+| `release-finish.yml` | `bdd windows` / `bdd apple` → `start windows build` / `start apple build` → `follow, publish, record` | — | — | runs (follow only, or with `start`) | dispatched by `release.yml` after the promote; native BDD reports, it gates nothing (only a Microsoft Store submission needs a passed Windows BDD, run here on Store releases) |
 | `bdd.yml` (reusable) | `web`, `windows`, `apple`, `android`, `summary` | — | — | runs (`platforms`, `suite`) | called by `release.yml` (web), `release-finish.yml` (windows, apple) and `apple-release.yml` on a store release |
 | `flow-ci.yml` | `check` | push to `feat/flow` | — | runs | — |
 | | `e2e-flow` (Playwright Flow spec + screenshots) | **— (was: every push to `feat/flow`)** | — | runs | — |
@@ -107,8 +107,9 @@ gh run watch "$(gh run list --workflow e2e.yml --limit 1 --json databaseId -q '.
 The shared plain-English scenarios (`features/*.feature`, docs/testing/bdd.md) run on web, Windows, Mac, iPad and Android
 from one reusable workflow, `bdd.yml` (`workflow_dispatch` and `workflow_call`; never on push or pull request; GitHub-hosted
 runners only). Only its `summary` job decides: a failed scenario, or a platform that produced no results, fails it; pending,
-known gap, n/a and flaky (passed on retry) do not. One exception: the Windows job runs only on a manual BDD dispatch (it
-takes over a real PC's screen; the `notivelo-win-ui` label is added by hand for approved sessions). When it is skipped, the
+known gap, n/a and flaky (passed on retry) do not. One exception: the Windows job runs only on a manual BDD dispatch and on
+a Microsoft Store release (`windows_in_release`; it takes over a real PC's screen, and the `notivelo-win-ui` label is added
+by hand for approved sessions). When it is skipped, the
 summary reports Windows as skipped, not tested, and does not fail for it (`scripts/ci/bdd-summary.sh`; check it with
 `bash scripts/ci/bdd-summary-test.sh`). A Windows job that did run fails the summary as any other.
 
@@ -121,8 +122,10 @@ summary reports Windows as skipped, not tested, and does not fail for it (`scrip
   server-only release runs none. A failed BDD, or one whose platform runner never came, makes its bdd jobs red and
   `start windows build` / `start apple build` add a `⚠️` warning; the builds, TestFlight upload, installers and the
   GitHub release go ahead. One exception: a Microsoft Store submission is only made when the Windows BDD passed (the
-  installers are built without it). In a release the Windows job is skipped, so `bdd windows` is green with "skipped", and no
-  Store submission is made: `start windows build` reads the call's `windows_result` output, not just its success. The Apple build still starts after the Apple BDD (one Apple job at a time on the
+  installers are built without it). The Windows job runs in a release only when a Store submission is planned (it needs a
+  `notivelo-win-ui` runner; the installers then start after it); otherwise `bdd windows` is green with "skipped". A planned
+  submission that the BDD blocks, or that fails, turns Release results red. `start windows build` reads the call's
+  `windows_result` output, not just its success. The Apple build still starts after the Apple BDD (one Apple job at a time on the
   Mac), but `follow, publish, record` doesn't wait for it: it publishes once the Windows build is in, and a separate job,
   `Apple build results`, follows the Apple build to TestFlight afterwards (the release runner is a single runner, so
   `start apple build` can only run once `follow, publish, record` has let go of it). Prod never waits on any of this. Android (the Capacitor wrapper) is retired and not released.
