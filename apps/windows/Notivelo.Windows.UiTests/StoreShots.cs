@@ -71,17 +71,12 @@ public class StoreShots
             if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else e.Click();
         }
         void Settle(int ms = 600) => Thread.Sleep(ms);
-        var pictured = false;
         void Snap(string name)
         {
-            // An empty spot under the sidebar's rows: a pointer left on a button it clicked keeps that button's tooltip in the picture. Not before the
-            // first picture: nothing was clicked yet, and until a picture has made this process DPI-aware the move lands elsewhere (on the pane resizer).
-            if (pictured)
-            {
-                var at = w.BoundingRectangle;
-                Mouse.MoveTo(at.Left + 180, at.Top + 600);   // moved, not set: what the pointer leaves has to see it go
-            }
-            pictured = true;
+            // Past the window's bottom right corner: a pointer over the window (left by a click here, or resting there since before the run) keeps a
+            // tooltip or a lit pane resizer in the picture. Moved, not set, so that what it leaves sees it go.
+            var at = w.BoundingRectangle;
+            Mouse.MoveTo(at.Right + 100, at.Bottom + 100);
             Settle(1200);
             try
             {
