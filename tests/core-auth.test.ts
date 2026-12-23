@@ -114,7 +114,8 @@ test('linking: a verified core email links the existing password account; an unv
   const row = db.prepare('SELECT external_sub, external_linked_at FROM users WHERE id = ?').get(pw.user.id) as { external_sub: string; external_linked_at: string };
   assert.equal(row.external_sub, acct.sub);
   assert.ok(row.external_linked_at);
-  // The password still works too (AUTH_MODE=both).
+  // The password and the sessions still work too (AUTH_MODE=both): this account had proven its mailbox.
+  assert.equal((await app.call('GET', '/me', pw.token)).status, 200);
   assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
 
   const other = await app.signUp('Una');
@@ -127,6 +128,38 @@ test('linking: a verified core email links the existing password account; an unv
   const impostor = core.addAccount({ email: pw.user.email });
   const r = await webLogin(impostor.sub);
   assert.equal(r.finalUrl, `${PUBLIC}/login?error=account_link_conflict`);
+});
+
+test('linking onto an account that never verified its email ends its earlier password, sessions and reset links', async () => {
+  const { signResetToken } = await import('../server/auth.ts');
+  const squat = await app.signUp('Squatter');
+  const id = squat.user.id;
+  const login = await app.call('POST', '/auth/login', undefined, { email: squat.user.email, password: 'password123' });
+  db.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?').run(id); // no SMTP in tests: sign-ups start verified
+  const hashOf = () => (db.prepare('SELECT password_hash FROM users WHERE id = ?').get(id) as { password_hash: string }).password_hash;
+  const before = hashOf();
+  const reset = signResetToken(id, before);
+  assert.equal((await app.call('GET', '/me', squat.token)).status, 200);
+
+  const acct = core.addAccount({ email: squat.user.email });
+  const { b } = await webLogin(acct.email);
+  const me = await cookieCall(b, 'GET', '/me');
+  assert.equal(me.data.id, id, 'the mailbox owner has the account');
+  assert.equal(me.data.emailVerified, true);
+
+  assert.notEqual(hashOf(), before);
+  assert.equal((await app.call('POST', '/auth/login', undefined, { email: squat.user.email, password: 'password123' })).status, 401, 'old password');
+  assert.equal((await app.call('POST', '/auth/refresh', undefined, { refreshToken: login.data.refreshToken })).status, 401, 'old session');
+  for (const t of [squat.token, login.data.accessToken]) assert.equal((await app.call('GET', '/me', t)).status, 401, 'old access token');
+  assert.equal((await app.call('POST', '/auth/reset', undefined, { token: reset, password: 'password456' })).status, 400, 'old reset link');
+  // It has no usable password, so deleting the account is confirmed with the core.
+  assert.equal(await (await import('../server/identity/accountDelete.ts')).deleteConfirmMethod(id), 'reauth');
+  // The owner can still set a password of their own by email, and those tokens work.
+  await new Promise((r) => setTimeout(r, 1100)); // iat is in whole seconds
+  assert.equal((await app.call('POST', '/auth/reset', undefined, { token: signResetToken(id, hashOf()), password: 'password789' })).status, 200);
+  const again = await app.call('POST', '/auth/login', undefined, { email: squat.user.email, password: 'password789' });
+  assert.equal(again.status, 200);
+  assert.equal((await app.call('GET', '/me', again.data.accessToken)).status, 200);
 });
 
 test('native: core access token on REST after linking with the ID token; WS connect, re-auth and back-channel logout', async () => {

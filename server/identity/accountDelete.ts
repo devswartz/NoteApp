@@ -44,7 +44,8 @@ export async function deleteConfirmMethod(userId: string): Promise<DeleteConfirm
   if (!localEnabled()) return 'reauth';
   const u = await withAccountScope(userId, (db) => repo.coreLinkOf(db, userId));
   // Created by a core sign-in: linked in the same insert as the account (server/identity/users.ts resolveCoreUser).
-  return u?.external_sub && u.external_linked_at && u.external_linked_at === u.created_at ? 'reauth' : 'password';
+  // Or never verified before it was linked: the link replaced its password with an unusable one.
+  return u?.external_sub && u.external_linked_at && (u.external_linked_at === u.created_at || u.external_linked_at === u.email_verified_at) ? 'reauth' : 'password';
 }
 
 const nowS = () => Math.floor(Date.now() / 1000);

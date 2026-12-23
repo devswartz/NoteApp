@@ -15,18 +15,19 @@ export async function userIdForSub(exec: Db, sub: string): Promise<string | null
 /**
  * How an account relates to the core, for account deletion's confirmation method (server/identity/accountDelete.ts):
  * an account created by a core sign-in (resolveCoreUser) is linked in the same insert, so external_linked_at equals
- * created_at; an existing password account linked later has a later external_linked_at.
+ * created_at; an existing password account linked later has a later external_linked_at. An account that was never
+ * verified before it was linked lost its password then: linkUser sets email_verified_at to external_linked_at.
  */
 export async function coreLinkOf(
   exec: Db,
   userId: string,
-): Promise<{ external_sub: string | null; external_linked_at: string | null; created_at: string } | undefined> {
-  return first(exec, 'SELECT external_sub, external_linked_at, created_at FROM users WHERE id = ?', [userId]);
+): Promise<{ external_sub: string | null; external_linked_at: string | null; created_at: string; email_verified_at: string | null } | undefined> {
+  return first(exec, 'SELECT external_sub, external_linked_at, created_at, email_verified_at FROM users WHERE id = ?', [userId]);
 }
 
 /** By email (users.email is COLLATE NOCASE: case-insensitive on SQLite; citext on Postgres). */
-export async function userLinkByEmail(exec: Db, email: string): Promise<{ id: string; external_sub: string | null } | undefined> {
-  return first(exec, 'SELECT id, external_sub FROM users WHERE email = ?', [email]);
+export async function userLinkByEmail(exec: Db, email: string): Promise<{ id: string; external_sub: string | null; email_verified_at: string | null } | undefined> {
+  return first(exec, 'SELECT id, external_sub, email_verified_at FROM users WHERE email = ?', [email]);
 }
 
 /** Link `sub` to an unlinked account. True when it linked (false: someone linked it meanwhile). */

@@ -3,14 +3,20 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { PASSWORD, api, expectWorkspaceInPicker, uniqueEmail } from './helpers.ts';
 
-// In ADMIN_EMAILS on the verify-email server, so it starts verified (see playwright.config.ts).
+// In ADMIN_EMAILS on the verify-email server, an instance admin once it has confirmed its mailbox (see playwright.config.ts).
 const ADMIN = 'feedback-admin@e2e.test';
 
 async function adminToken(request: APIRequestContext) {
   let res = await request.post('/api/auth/register', { data: { name: 'Feedback Admin', email: ADMIN, password: PASSWORD } });
   if (res.status() === 409) res = await request.post('/api/auth/login', { data: { email: ADMIN, password: PASSWORD } });
   expect(res.ok(), await res.text()).toBe(true);
-  return ((await res.json()) as { accessToken: string }).accessToken;
+  const s = (await res.json()) as { accessToken: string; user: { emailVerified: boolean } };
+  if (!s.user.emailVerified) {
+    const token = new URL(await confirmationLink(request, ADMIN)).searchParams.get('token');
+    const v = await request.post('/api/auth/verify-email', { data: { token } });
+    expect(v.ok(), await v.text()).toBe(true);
+  }
+  return s.accessToken;
 }
 
 async function confirmationLink(request: APIRequestContext, email: string) {

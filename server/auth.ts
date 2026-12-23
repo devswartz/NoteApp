@@ -313,10 +313,23 @@ export async function pruneRefreshTokens() {
   await withSystemScope('housekeeping', (db) => sessions.pruneRefreshTokens(db, now(), cutoff));
 }
 
+/**
+ * An access token from before a core sign-in was linked onto this account while its email was unverified: whoever held
+ * it never proved the mailbox, so it ends with the link (server/identity/users.ts resolveCoreUser) instead of living
+ * on until it expires. linkUser sets both times to the same instant only in that case; an account created by a core
+ * sign-in has them equal to created_at and had no earlier tokens. `iat` is in whole seconds, so the link's own second
+ * is refused too.
+ */
+async function endedByLink(db: Db, userId: string, iat: number | undefined): Promise<boolean> {
+  const t = await users.accountTimes(db, userId);
+  if (!t?.external_linked_at || t.external_linked_at !== t.email_verified_at || t.external_linked_at === t.created_at) return false;
+  return (iat ?? 0) <= Math.floor(Date.parse(t.external_linked_at) / 1000);
+}
+
 /** Verify an access token. `expiresAt` (ms) lets long-lived sockets close when it lapses. */
 export async function verifyAccessToken(token: string | undefined | null): Promise<{ user: User; expiresAt: number; sid: string | null } | null> {
   if (!token) return null;
-  let p: { sub: string; typ?: string; exp: number; sid?: unknown };
+  let p: { sub: string; typ?: string; iat?: number; exp: number; sid?: unknown };
   try {
     p = jwt.verify(token, SECRET) as typeof p;
   } catch {
@@ -325,7 +338,7 @@ export async function verifyAccessToken(token: string | undefined | null): Promi
   if (p.typ !== 'access') return null;
   let user: User | null;
   try {
-    user = await getUser(p.sub);
+    user = await withAccountScope(p.sub, async (db) => ((await endedByLink(db, p.sub, p.iat)) ? null : getUser(p.sub, db)));
   } catch {
     return null; // as before: any failure reads as "not signed in"
   }
