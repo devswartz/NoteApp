@@ -12,7 +12,7 @@
 #   INTERVAL            seconds between checks, default 15
 # Accepted: the server reports WANT_SHA (first 7 characters), or a commit C that
 #   - contains WANT_SHA (compare WANT_SHA...C is "ahead"), and
-#   - is on main (compare C...main is "behind" or "identical").
+#   - is on main (compare C...main is "ahead" or "identical": the comparison says where main is relative to C).
 # Anything else (older, unrelated, a branch build, unreachable server, a commit the API cannot resolve) keeps waiting and,
 # at the last attempt, fails.
 set -uo pipefail
@@ -54,7 +54,7 @@ newer_on_main() {
   body=$(api_get "compare/$full...main") || return 1
   status=$(printf '%s' "$body" | json_string status)
   case $status in
-    behind|identical) return 0 ;;
+    ahead|identical) return 0 ;;
     *) return 1 ;;
   esac
 }

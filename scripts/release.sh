@@ -45,6 +45,13 @@ else
 fi
 
 echo "Releasing ${sha:0:7} (targets=$targets, store=$store)"
+# A Store release with Windows changes submits to the Microsoft Store only after the Windows BDD passed, which runs in the
+# release on a runner labelled notivelo-win-ui (docs/RELEASING.md, "Store releases").
+if [ "$store" = true ] && ui=$(gh api "repos/{owner}/{repo}/actions/runners" --paginate \
+     -q '.runners[] | select(.status == "online" and any(.labels[]; .name == "notivelo-win-ui")) | .name' 2>/dev/null) && [ -z "$ui" ]; then
+  echo "WARNING: no online runner has the label notivelo-win-ui. If Windows changed, its installers and Microsoft Store" >&2
+  echo "  submission wait for the Windows BDD until one does (GitHub cancels the queued job after 24 hours)." >&2
+fi
 before=$(gh run list --workflow release.yml --limit 1 --json databaseId -q '.[0].databaseId // 0')
 gh workflow run release.yml --ref main -f sha="$sha" -f targets="$targets" -f store="$store"
 for _ in $(seq 1 30); do

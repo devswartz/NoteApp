@@ -6,8 +6,8 @@
 # PROD PATH (this run, ~8-10 minutes): the web/server gates for the release commit (the Playwright e2e suite, e2e.yml, and
 # the web BDD scenarios; docs/ci/test-policy.md: they don't run on ordinary pushes or pull requests) run while main's CI
 # is still publishing the image; only if they pass is the image main's CI already built and checked (:sha-<short>, the
-# same digest as :staging) promoted to :vX.Y.Z and :prod. Nothing is rebuilt. Then it tags the commit, writes the GitHub
-# release from CHANGELOG.md and hands over. Nothing native is on this path: prod never waits for a Mac, Windows or Android
+# same digest as :staging) tagged in git and then promoted to :vX.Y.Z and :prod. Nothing is rebuilt. Then it writes the
+# GitHub release from CHANGELOG.md and hands over. Nothing native is on this path: prod never waits for a Mac, Windows or Android
 # runner.
 #
 # APPS (release-finish.yml, "Release vX.Y.Z results", after the promote): only the targets that changed
@@ -156,11 +156,11 @@ jobs:
           path: ${{ runner.temp }}/notes.md
           retention-days: 7
 
-      # So that job `tag` can still create the git tag if main's workflows change while this release runs. GitHub refuses
+      # So that job `promote` can still create the git tag if main's workflows change while this release runs. GitHub refuses
       # GITHUB_TOKEN a new ref (403 "Resource not accessible by integration", whatever its contents permission) on a commit
       # whose .github/workflows no branch head has: v1.5.118, after another pull request changed them on main. A branch on
       # the release commit, made now while it is (normally) main's head, keeps them there. Made with GITHUB_TOKEN, so it
-      # starts no workflow. It outlives a failed run, for "Re-run failed jobs"; job `tag` prunes old ones.
+      # starts no workflow. It outlives a failed run, for "Re-run failed jobs"; job `tag` (GitHub release) prunes old ones.
       - name: Hold the release commit on a branch
         if: inputs.dry_run != true && steps.v.outputs.tag_exists != 'true'
         env:
@@ -174,7 +174,7 @@ jobs:
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/$ref" -f sha="$SHA" -F force=true --silent
           else
             gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/$ref" -f sha="$SHA" --silent
-          fi || echo "::warning::could not create release-hold/$TAG; the release goes on, but job 'tag and release' may be refused (docs/RELEASING.md, 'The tag step failed with 403')"
+          fi || echo "::warning::could not create release-hold/$TAG; the release goes on, but pushing the git tag may be refused, which stops it before prod (docs/RELEASING.md, 'The tag step failed with 403')"
 
   # Release gate 1: the Playwright e2e suite for the release commit (docs/ci/test-policy.md). promote needs it, so a failed
   # suite stops the release before anything is tagged or promoted. Runs while main's CI is still publishing the image.
@@ -215,10 +215,15 @@ jobs:
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 55 # the CI wait below is up to 45 min
     permissions:
-      contents: read
+      contents: write # the git tag, pushed before the image tags move
       packages: write
       actions: read
     steps:
+      # The workflow's own commit, for scripts/ci/release-tag.sh (the release commit may be older than the script).
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+
       # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
       - uses: imjasonh/setup-crane@v0.4
 
@@ -261,6 +266,17 @@ jobs:
             sleep 20
           done
 
+      # BEFORE prod moves: a refused tag (the 403 of v1.5.118) then stops the release with prod unchanged, instead of
+      # leaving prod live with no tag, release or native builds. The tag is pushed with GITHUB_TOKEN, so it starts no
+      # tag-triggered workflow. Safe to repeat: "Re-run failed jobs" finds the tag already there.
+      - name: Push git tag ${{ needs.plan.outputs.tag }}
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: bash scripts/ci/release-tag.sh
+
       - name: Tag ${{ needs.plan.outputs.tag }} and prod
         if: inputs.dry_run != true
         env:
@@ -287,9 +303,10 @@ jobs:
           want=$(crane digest "$SRC"); prod=$(crane digest "$IMAGE:prod")
           echo "### Dry run: would promote \`$SRC\` ($want) to \`:$TAG\` and \`:prod\` (now $prod); nothing moved" >> "$GITHUB_STEP_SUMMARY"
 
-  # Git tag + GitHub release. The tag is pushed with GITHUB_TOKEN, so it starts no tag-triggered workflow.
+  # GitHub release (the git tag was pushed by job promote). If this job fails, prod is out and tagged: "Re-run failed
+  # jobs" creates the release and hands over to the native builds.
   tag:
-    name: tag and release
+    name: GitHub release
     needs: [plan, promote]
     if: inputs.dry_run != true
     # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
@@ -307,29 +324,6 @@ jobs:
         with:
           name: release-notes
           path: ${{ runner.temp }}
-
-      - name: Push ${{ needs.plan.outputs.tag }}
-        if: needs.plan.outputs.tag_exists != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        # Created through the REST API, not `git push`: the checkout is shallow, so a push re-sends the commit's whole tree and
-        # GitHub refuses it ("refusing to allow a GitHub App to create or update workflow ... without workflows permission")
-        # whenever a workflow file changed. The API is refused too (403) when no branch head has the commit's workflow files:
-        # job `plan` holds them on release-hold/vX.Y.Z. GITHUB_TOKEN cannot be granted the Workflows permission.
-        run: |
-          set -euo pipefail
-          # A re-run of this job may find the tag already there (its plan output is from the first attempt).
-          if at=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -1 | cut -f1) && [ -n "$at" ]; then
-            if [ "$at" = "$SHA" ]; then echo "$TAG already exists on ${SHA::7}"; exit 0; fi
-            echo "::error::$TAG already exists on ${at::7}, not ${SHA::7}"; exit 1
-          fi
-          obj=$(gh api -X POST "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$TAG" -f message="$TAG" -f object="$SHA" -f type=commit --jq .sha)
-          if ! gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent; then
-            echo "::error::could not create tag $TAG (prod is already promoted). With your own login: git push origin $SHA:refs/heads/release-hold/$TAG, then re-run the failed jobs of this run (docs/RELEASING.md)."
-            exit 1
-          fi
 
       # Releases with installers (Windows or Android): a DRAFT that Desktop and Mobile upload into; job finish publishes it as
       # "Latest" after copying its downloads to https://downloads.notiveloapp.com (docs/DOWNLOADS.md), which the updaters and site

@@ -143,9 +143,14 @@ jobs:
       # The verify-deploy gate's script, against a fake curl (verify-deploy job runs the real one).
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/ci
+          sparse-checkout: scripts
       - name: verify-deploy script tests
         run: bash scripts/ci/verify-deploy-test.sh
+      # The release's git tag step and the Store row of the release results, against a fake gh.
+      - name: release script tests
+        run: |
+          bash scripts/ci/release-tag-test.sh
+          bash scripts/ci/release-store-test.sh
 
   # The same unit/API suite on Postgres (DB_DRIVER=postgres: the better-sqlite3-compatible layer in
   # server/platform/db/pg/), plus the Postgres cutover tooling (docs/design/postgres-cutover-runbook.md):

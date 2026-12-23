@@ -8,7 +8,7 @@ name: BDD
 # generates one test per scenario (scripts/bdd/gen.mjs), runs them, and uploads bdd-out/<platform>/ as artifact
 # bdd-<platform> whatever happened (Windows: the test result files only, no screenshots or logs). Only the summary job decides pass or fail (scripts/bdd/summary.mjs): a failed scenario,
 # a failed existing UI suite (ui_suites) or a platform without results fails it; pending, known gap, n/a and flaky never do.
-# The Windows job is skipped outside a manual BDD run: the summary reports that as skipped (scripts/ci/bdd-summary.sh).
+# The Windows job is skipped outside a manual BDD run and a Microsoft Store release: the summary reports that as skipped (scripts/ci/bdd-summary.sh).
 #
 # Drivers (phase 2): web = Playwright against the Node server (tests/bdd/web, server/bddFixture.ts on main);
 #   windows = FlaUI (apps/windows/Notivelo.Windows.UiTests/Bdd); apple = XCUITest targets NotiveloBddTests (iPad) and
@@ -72,13 +72,17 @@ on:
       features_ref:
         type: string
         default: ''
+      windows_in_release:
+        type: boolean
+        default: false # release-finish.yml on a Microsoft Store release only: the gate of the Store submission
+        description: 'Run the Windows job although this is not a manual BDD run (takes over the notivelo-win-ui PC)'
       summary_artifact:
         type: string
         default: bdd-summary # a caller that calls bdd.yml more than once per run gives each call its own name
         description: 'Name of the summary artifact'
     outputs:
       windows_result:
-        description: "The Windows job's own result (skipped outside a manual BDD run): a successful call doesn't mean Windows was tested"
+        description: "The Windows job's own result (skipped outside a manual BDD run or a Store release): a successful call doesn't mean Windows was tested"
         value: ${{ jobs.summary.outputs.windows_result }}
 
 permissions:
@@ -215,9 +219,10 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    # Manual BDD runs only (github.workflow is the caller's name inside workflow_call, so releases never start it): it takes over
-    # a real PC's screen, so the notivelo-win-ui label is added by hand, for approved sessions only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'BDD' && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
+    # Manual BDD runs (github.workflow is the caller's name inside workflow_call) and Microsoft Store releases
+    # (windows_in_release): it takes over a real PC's screen, so the notivelo-win-ui label is added by hand, for approved
+    # sessions only. Without a runner carrying it the job stays queued.
+    if: ${{ (inputs.windows_in_release || (github.event_name == 'workflow_dispatch' && github.workflow == 'BDD')) && ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',windows,')) }}
     # Self-hosted with an interactive desktop (label notivelo-win-ui: runner started in a logged-in, unlocked session).
     # Known risk: the earlier notivelo-win PCs failed FlaUI modifier/hotkey input (docs/ci/self-hosted-main.md).
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
