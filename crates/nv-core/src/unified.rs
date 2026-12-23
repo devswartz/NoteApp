@@ -648,6 +648,9 @@ impl Core {
             return Ok(out);
         };
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+        if force {
+            let _ = store.retry_refused(false);
+        }
         let p = self.push_locked()?;
         let offline = |p: PushReport, mut out: AccountSyncSummary| {
             out.summary = self.summary(p, None);

@@ -37,7 +37,7 @@ public static class OfflineRules
         return i >= 0 && i + 2 < refused.Length ? refused[(i + 2)..].Trim() : refused.Trim();
     }
 
-    /// <summary>The toast when the server refused changes made offline (they were dropped and the workspace read again).</summary>
+    /// <summary>The toast when the server refused changes made offline (the core keeps them on this device and reads the workspace again).</summary>
     public static string? RefusedNotice(IReadOnlyList<string> refused)
     {
         if (refused.Count == 0) return null;

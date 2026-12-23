@@ -73,9 +73,9 @@ class OfflineSyncTest {
     @Test
     fun refusedChangesSayTheFirstReason() {
         assertNull(OfflineSync.refusedNotice(emptyList()))
-        assertEquals("A change could not be saved and was undone: Section not found", OfflineSync.refusedNotice(listOf("page lp: Section not found")))
-        assertEquals("A change could not be saved and was undone: Nope (and 1 more)", OfflineSync.refusedNotice(listOf("section s: Nope", "page p: x")))
-        assertEquals("A change could not be saved and was undone.", OfflineSync.refusedNotice(listOf("odd")))
+        assertEquals("A change could not be synced and is kept on this device: Section not found", OfflineSync.refusedNotice(listOf("page lp: Section not found")))
+        assertEquals("A change could not be synced and is kept on this device: Nope (and 1 more)", OfflineSync.refusedNotice(listOf("section s: Nope", "page p: x")))
+        assertEquals("A change could not be synced and is kept on this device.", OfflineSync.refusedNotice(listOf("odd")))
     }
 
     @Test
@@ -154,7 +154,7 @@ class OfflineSyncTest {
         val vm = model()
         backend.syncResults = mutableListOf(SyncResult(refused = listOf("page lp: Section not found")))
         vm.syncNow()
-        assertEquals("A change could not be saved and was undone: Section not found", vm.state.value.notice)
+        assertEquals("A change could not be synced and is kept on this device: Section not found", vm.state.value.notice)
     }
 
     @Test

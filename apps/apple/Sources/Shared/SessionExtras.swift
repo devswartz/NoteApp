@@ -31,7 +31,7 @@ extension SessionModel {
                 self.pendingCount = Int(pending.total)
                 done(.success(value))
             case let .failure(e):
-                // A write the server refused for good was dropped and the workspace refetched: show the stored trees again.
+                // A write the server refused at once is not kept and the workspace was refetched: show the stored trees again.
                 if let trees = self.local({ $0.uwCachedTrees(list) }), !trees.isEmpty { self.setTrees(trees) }
                 done(.failure(e))
             }

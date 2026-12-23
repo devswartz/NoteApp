@@ -1,6 +1,6 @@
 //! Task writes through the Core against a scripted transport: create with the client's id,
 //! rename, delete (with subtasks) and restore, as the web app does; offline writes queued in the
-//! store and sent in order; refusals dropped; the locked-page rule; and `page_tasks`, the
+//! store and sent in order; refusals kept; the locked-page rule; and `page_tasks`, the
 //! editor's `TaskCallbacks` over the Core.
 
 use std::collections::VecDeque;
@@ -313,7 +313,7 @@ fn offline_writes_are_queued_and_sent_in_order() {
 }
 
 #[test]
-fn a_refused_queued_write_is_dropped_and_waiting_ones_overlay_the_list() {
+fn a_refused_queued_write_is_kept_and_waiting_ones_overlay_the_list() {
     let dir = TempDir::new("refused");
     let s = Script::default();
     let core = core(&s, &dir, json!([]));
@@ -328,15 +328,30 @@ fn a_refused_queued_write_is_dropped_and_waiting_ones_overlay_the_list() {
     s.fail(1).fail(3);
     assert_eq!(core.tasks("w1".into()).unwrap().len(), 2);
 
-    // The server is back but refuses the first: dropped, noted, removed from the store. The
-    // second is sent; the list the server sends is laid over with nothing left waiting.
+    // The server is back but refuses the first: noted, kept with its task, not sent again by
+    // itself. The second is sent.
     s.reply(400, json!({ "error": "Invalid page" }))
         .reply(200, task(B, "Two", "open", None))
         .reply(200, json!([task(B, "Two", "open", None)]));
     let list = core.tasks("w1".into()).unwrap();
-    assert_eq!(list.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), [B]);
+    assert_eq!(
+        list.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        [B, A]
+    );
     assert!(core.task_error().unwrap().contains("Invalid page"));
-    assert_eq!(core.unsent_task_changes(), 0);
+    let kept = core.refused_changes();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        (kept[0].kind.as_str(), kept[0].title.as_str()),
+        ("task", "One")
+    );
+    s.reply(200, json!([task(B, "Two", "open", None)]));
+    assert_eq!(core.tasks("w1".into()).unwrap().len(), 2);
+    assert!(s.done());
+    // Given up: gone here, and nothing is asked of the server.
+    core.delete_task(A.into()).unwrap();
+    assert!(core.refused_changes().is_empty());
+    assert_eq!(titles(&core), [(B.to_string(), "Two".to_string())]);
 
     // Waiting writes are laid over a list read while they still can't be sent (a 5xx keeps
     // them): the server's list lacks the new task, the stored one has it.

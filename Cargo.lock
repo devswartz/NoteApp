@@ -806,6 +806,7 @@ dependencies = [
  "nv-store",
  "rustls",
  "rustls-platform-verifier",
+ "serde",
  "serde_json",
  "tungstenite",
  "yrs",

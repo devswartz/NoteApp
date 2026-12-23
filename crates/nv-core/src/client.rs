@@ -279,7 +279,12 @@ fn open_store(path: &Path) -> Option<Arc<Store>> {
     Store::open_safely(path)
         .or_else(|e| Store::open_in_memory_instead(&e))
         .ok()
-        .map(Arc::new)
+        .map(|s| {
+            // Creates the server refused: once more each time the app starts (the reason may be
+            // gone, and a create can't overwrite anything).
+            let _ = s.retry_refused(true);
+            Arc::new(s)
+        })
 }
 
 /// The session as the live pages' threads see it.
