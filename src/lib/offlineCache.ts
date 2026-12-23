@@ -1,6 +1,8 @@
 // Small IndexedDB key-value cache for data shown read-only while offline
 // (workspaces, tree, tasks, members). Every call fails soft: no IndexedDB, a
 // full disk or a private window just means no offline copy.
+import { clearUnsynced, isUnsynced, PAGE_DB_PREFIX, unsyncedOf } from './unsynced.ts';
+
 const DB = 'noteapp-cache';
 const STORE = 'kv';
 
@@ -55,14 +57,17 @@ export function isNetworkError(e: unknown): boolean {
  * Remove everything this device keeps for the signed-in user: the read-only
  * data cache, cached note documents (y-indexeddb) and cached uploaded files
  * (Cache Storage). Each step runs even if another fails. The app shell cache
- * holds no user data and stays.
+ * holds no user data and stays, and so do page copies with edits the server
+ * doesn't have yet (./unsynced.ts), except those of `discardFor` (an account
+ * that no longer exists).
  */
-export async function clearLocalUserData(): Promise<void> {
+export async function clearLocalUserData(discardFor?: string): Promise<void> {
+  if (discardFor) for (const { dbName } of unsyncedOf(discardFor)) clearUnsynced(dbName);
   await Promise.allSettled([
     offlineCache.clear(),
     (async () => {
       const dbs = await indexedDB.databases?.();
-      for (const d of dbs ?? []) if (d.name?.startsWith('noteapp-page-')) indexedDB.deleteDatabase(d.name);
+      for (const d of dbs ?? []) if (d.name?.startsWith(PAGE_DB_PREFIX) && !isUnsynced(d.name)) indexedDB.deleteDatabase(d.name);
     })(),
     (async () => {
       if (typeof caches === 'undefined') return;

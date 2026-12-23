@@ -23,6 +23,7 @@ import { docToMarkdown } from './collabExport.ts';
 import { CommentMark } from './collabComments.ts';
 import { renderCaret } from './collabFollow.ts';
 import { cacheOpened, mayCache } from '../lib/pageCache.ts';
+import { clearUnsynced, isUnsynced, markUncached, markUnsynced, pageDbName } from '../lib/unsynced.ts';
 import { useStore } from '../store/state.ts';
 
 export type SyncStatus = 'connecting' | 'live' | 'offline';
@@ -70,8 +71,10 @@ export function useCollab(pageId: string, user: User, cb: Callbacks): CollabSess
   useEffect(() => {
     // Local cache for offline reading/editing; merges when the socket reconnects. Never for a locked page
     // (src/lib/pageCache.ts): it is dropped, and this cache closed, when the page gets locked.
-    const idb = mayCache(pageId) ? new IndexeddbPersistence(`noteapp-page-${pageId}`, doc) : null;
+    const dbName = pageDbName(pageId, user.id);
+    const idb = mayCache(pageId) ? new IndexeddbPersistence(dbName, doc) : null;
     let idbOpen = !!idb;
+    let idbLoaded = !idb;
     const closeIdb = () => {
       if (!idbOpen) return;
       idbOpen = false;
@@ -80,7 +83,10 @@ export function useCollab(pageId: string, user: User, cb: Callbacks): CollabSess
     const unregister = idb ? cacheOpened(pageId, useStore.getState().wsId, closeIdb) : () => {};
     if (!idb) queueMicrotask(() => setSynced(true)); // nothing local to wait for
     let connected = false;
-    let dirty = false; // local edits the server may not have persisted yet
+    // Local edits the server may not have persisted yet, including those of an earlier visit (src/lib/unsynced.ts).
+    let dirty = !!idb && isUnsynced(dbName);
+    // The server ignores edits from someone who may only view (PageView keeps the answer here).
+    const viewOnly = () => platform.kv.get(`noteapp.canEdit.${user.id}.${pageId}`) === '0';
     let timer: ReturnType<typeof setTimeout> | null = null;
     let reported: SaveState | null = null;
     // Only on change: this runs on every keystroke, and re-rendering the page header each time is costly.
@@ -99,8 +105,10 @@ export function useCollab(pageId: string, user: User, cb: Callbacks): CollabSess
           timer = setTimeout(check, 200);
           return;
         }
-        if (connected && provider.synced) {
+        if (connected && provider.synced && idbLoaded) {
           dirty = false;
+          markUncached(pageId, false);
+          if (idbOpen && !viewOnly()) clearUnsynced(dbName);
           report();
         }
       }, SERVER_SAVE_DELAY_MS);
@@ -124,10 +132,18 @@ export function useCollab(pageId: string, user: User, cb: Callbacks): CollabSess
     const onUpdate = (_u: Uint8Array, origin: unknown) => {
       if (origin === provider || origin === idb) return; // remote or cached, not a local edit
       dirty = true;
+      if (!viewOnly()) {
+        if (idbOpen) markUnsynced(dbName, pageId, user.id);
+        else markUncached(pageId, true);
+      }
       report();
       if (connected) settle();
     };
-    idb?.once('synced', () => setSynced(true));
+    idb?.once('synced', () => {
+      idbLoaded = true;
+      setSynced(true);
+      if (dirty && connected) settle();
+    });
     provider.on('status', onStatusEv);
     provider.on('sync', onSync);
     doc.on('update', onUpdate);
@@ -178,6 +194,7 @@ export function useCollab(pageId: string, user: User, cb: Callbacks): CollabSess
       clearTimeout(healthy);
       clearTimeout(retry);
       if (timer) clearTimeout(timer);
+      markUncached(pageId, false);
       doc.off('update', onUpdate);
       provider.awareness.off('change', onAwareness);
       provider.destroy();
@@ -257,6 +274,7 @@ async function discardAndReload(doc: Y.Doc) {
   });
   if (!ok) return;
   const idb = idbFor.get(doc);
+  if (idb) clearUnsynced(idb.name);
   void (idb ? idb.clearData() : Promise.resolve()).finally(() => location.reload());
 }
 

@@ -230,7 +230,7 @@ function ProfileSection() {
             <div className="setting-title">Sign out</div>
             <div className="muted small">Sign out of {APP_NAME} on this device.</div>
           </div>
-          <Button icon={<LogOut size={15} />} onClick={() => void signOut().then(() => navigate('/login'))}>
+          <Button icon={<LogOut size={15} />} onClick={() => void signOut().then((out) => out && navigate('/login'))}>
             Sign out
           </Button>
         </div>

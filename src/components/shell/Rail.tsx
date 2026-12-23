@@ -234,7 +234,7 @@ export function UserMenu({ wsId, full }: { wsId: string; full?: boolean }) {
           </MenuItem>
         )}
         <MenuSeparator />
-        <MenuItem icon={<LogOut size={15} />} onSelect={() => void signOut().then(() => navigate('/login'))}>
+        <MenuItem icon={<LogOut size={15} />} onSelect={() => void signOut().then((out) => out && navigate('/login'))}>
           Sign out
         </MenuItem>
       </div>

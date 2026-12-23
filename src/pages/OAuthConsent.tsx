@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { ApiError, get, post } from '../api.ts';
 import { signOut, useStore } from '../store.ts';
+import { DialogHost } from '../components/shell/dialogs.tsx';
 import { platform } from '../platform/index.ts';
 import { Button } from '../components/ui.tsx';
 import { APP_NAME } from '../../shared/config.ts';
@@ -75,6 +76,7 @@ export function OAuthConsent() {
 
   return (
     <div className="auth">
+      <DialogHost /> {/* signing out may ask about unsent edits; the app shell isn’t mounted here */}
       <div className="auth-card oauth-card">
         <div className="auth-logo">
           <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
