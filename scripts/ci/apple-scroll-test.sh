@@ -41,27 +41,34 @@ if [ -n "$ONLY" ]; then
   echo "only: ${TESTS[*]} (iPhone only)"
 fi
 
+# Every simctl call is bounded: on a wedged simulator `simctl terminate` never returned and the step sat for 90 minutes
+# until its timeout, with no test run (run 51193272255). macOS has no `timeout`; the command is killed with SIGKILL.
+limit() {
+  perl -e '$t = shift; $p = fork; die "fork: $!" unless defined $p; if (!$p) { exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill 9, $p; waitpid $p, 0; exit 124 }; alarm $t; waitpid $p, 0; exit($? ? (($? >> 8) || 128) : 0)' "$@"
+}
+simctl() { local s="$1"; shift; limit "$s" xcrun simctl "$@"; }   # simctl <seconds> <arguments...>
+
 PREFIX=iPhone
 pick() {
   local json u n rt
-  json="$(xcrun simctl list devices available -j)"
+  json="$(simctl 120 list devices available -j)"
   for n in "$@"; do
     u="$(echo "$json" | jq -r --arg n "$n" '[.devices[][] | select(.name == $n)][0].udid // empty')"
     if [ -n "$u" ]; then echo "$u|$n"; return 0; fi
   done
-  rt="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')"
+  rt="$(simctl 120 list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')"
   for n in "$@"; do
-    if u="$(xcrun simctl create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
+    if u="$(simctl 300 create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
   done
   u="$(echo "$json" | jq -r --arg p "$PREFIX" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.isAvailable != false and (.name | startswith($p)))][0].udid // empty')"
   n="$(echo "$json" | jq -r --arg u "$u" '[.devices[][] | select(.udid == $u)][0].name // empty')"
   if [ -n "$u" ]; then echo "$u|$n"; return 0; fi
-  n="$(xcrun simctl list devicetypes -j | jq -r --arg p "$PREFIX" '[.devicetypes[] | select(.name | startswith($p))][0].name // empty')"
-  if [ -n "$n" ] && u="$(xcrun simctl create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
+  n="$(simctl 120 list devicetypes -j | jq -r --arg p "$PREFIX" '[.devicetypes[] | select(.name | startswith($p))][0].name // empty')"
+  if [ -n "$n" ] && u="$(simctl 300 create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
   return 1
 }
 
-limit() { local s="$1"; shift; perl -e 'alarm shift; exec @ARGV' "$s" "$@"; }   # macOS has no `timeout`
 
 # MTLCompilerService crash reports written since the file $1 was touched.
 compiler_reports() { find "$HOME/Library/Logs/DiagnosticReports" -name '*MTLCompilerService*.ips' -newer "$1" 2>/dev/null | wc -l | tr -d ' '; }
@@ -74,10 +81,10 @@ diagnose() {
   mins=$(( (SECONDS - ${4:-0}) / 60 + 2 ))
   local q='(process == "testmanagerd" AND eventMessage CONTAINS[c] "requesting automation mode") OR eventMessage CONTAINS "Compiler encountered" OR eventMessage CONTAINS "XCTRunner Initialization"'
   host="$(limit 180 /usr/bin/log show --last "${mins}m" --style compact --predicate "$q" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' | grep -vE ' log\[[0-9]+' | tail -n 60)"
-  sim="$(limit 180 xcrun simctl spawn "$udid" log show --last "${mins}m" --style compact --predicate "$q" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' | grep -vE ' log\[[0-9]+' | tail -n 60)"
+  sim="$(simctl 180 spawn "$udid" log show --last "${mins}m" --style compact --predicate "$q" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' | grep -vE ' log\[[0-9]+' | tail -n 60)"
   n="$(compiler_reports "$stamp")"
   {
-    echo "== booted simulators"; xcrun simctl list devices booted 2>&1 | head -n 20
+    echo "== booted simulators"; simctl 60 list devices booted 2>&1 | head -n 20
     echo "== load"; sysctl -n vm.loadavg
     echo "== test processes"; ps -axo pid,etime,stat,comm | grep -E "testmanagerd|xcodebuild|XCTRunner|Notivelo|simctl" | grep -v grep
     echo "== new MTLCompilerService crash reports: $n"
@@ -110,16 +117,17 @@ diagnose() {
 # 8 min, continues anyway) and a system app launches. The app killed at startup on a fresh simulator was run 51138909639.
 boot_ready() {
   local label="$1" udid="$2" state="" i s=$SECONDS load max
-  xcrun simctl shutdown all || true
-  xcrun simctl boot "$udid" 2>&1 || true
-  for i in $(seq 1 300); do
-    state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+  simctl 180 shutdown all || true
+  simctl 600 boot "$udid" 2>&1 || true
+  while [ $((SECONDS - s)) -lt 900 ]; do
+    state="$(simctl 60 list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
     [ "$state" = Booted ] && break
     sleep 3
   done
   echo "boot state of the $label simulator: $state (after about $((SECONDS - s)) s)"
   [ "$state" = Booted ] || return 1
-  limit 600 xcrun simctl bootstatus "$udid" > /dev/null 2>&1 || echo "::warning::$label: bootstatus did not finish within 10 minutes; continuing"
+  simctl 600 bootstatus "$udid" > /dev/null 2>&1 || echo "::warning::$label: bootstatus did not finish within 10 minutes; continuing"
+  echo "$label: waiting for the host to settle (after $((SECONDS - s)) s)"
   max="${NV_SETTLE_LOAD:-$(( $(sysctl -n hw.ncpu) * 2 ))}"
   for i in $(seq 1 48); do
     load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
@@ -127,9 +135,10 @@ boot_ready() {
     sleep 10
   done
   # Warm up: a launched system app means the launch services are up.
-  limit 120 xcrun simctl launch "$udid" com.apple.Preferences > /dev/null 2>&1 || echo "::warning::$label: Settings did not launch in the warm-up"
+  echo "$label: warm-up launch of Settings (after $((SECONDS - s)) s, load $load)"
+  simctl 120 launch "$udid" com.apple.Preferences > /dev/null 2>&1 || echo "::warning::$label: Settings did not launch in the warm-up"
   sleep 10
-  xcrun simctl terminate "$udid" com.apple.Preferences > /dev/null 2>&1 || true
+  simctl 60 terminate "$udid" com.apple.Preferences > /dev/null 2>&1 || true
   echo "$label simulator ready after $((SECONDS - s)) s (load $load, settle limit $max)"
 }
 
@@ -203,7 +212,7 @@ run() {
     tail -n 40 "$log"
     echo "::warning title=iPad UI tests did NOT run (known infrastructure fault)::On this Intel Mac the GPU driver crashes compiling the iPad simulator's system shaders (MTLCompilerService), so no iPad UI test passed or failed. Not blocking; the iPhone leg is."
     summary "- **$label (${dev#*|}): UI tests did NOT run** - known infrastructure fault of this Intel Mac (MTLCompilerService crashes compiling system shaders, $(compiler_reports "$stamp") crash reports; no UI test case passed). Not blocking."
-    xcrun simctl shutdown "$udid" || true
+    simctl 180 shutdown "$udid" || true
     return
   fi
   case "$rc" in
@@ -230,7 +239,7 @@ run() {
       fail=1
       ;;
   esac
-  xcrun simctl shutdown "$udid" || true
+  simctl 180 shutdown "$udid" || true
 }
 
 if [ "$LEG" != ipad ]; then
