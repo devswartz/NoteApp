@@ -834,7 +834,7 @@ struct VersionHistoryCard: View {
         return live
     }
 
-    private var canRestore: Bool { live != nil && session.workspace?.role != "viewer" }
+    private var canRestore: Bool { live != nil && session.canEdit(page: pageId) }
 
     private static func when(_ iso: String) -> String {
         Due.instant(iso).map { Due.format($0, "d MMM yyyy, HH:mm") } ?? iso

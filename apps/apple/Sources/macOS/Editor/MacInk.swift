@@ -237,6 +237,11 @@ final class MacInkController: NSObject, InkSessionView {
     /// A pen tool was chosen: no box is being edited then.
     var onInking: (() -> Void)?
 
+    /// False on a page that can only be viewed: it takes no ink.
+    var drawingAllowed = true {
+        didSet { if drawingAllowed != oldValue { session.drawingAllowed = drawingAllowed; updateMode() } }
+    }
+
     weak var host: PageEditHost? {
         didSet {
             session.host = host

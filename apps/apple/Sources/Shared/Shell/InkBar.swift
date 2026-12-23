@@ -27,10 +27,18 @@ struct DrawDoneButton: View {
 /// The Draw button at the right of the page ribbon (iPad and Mac): opens and closes the ink bar.
 struct DrawToggle: View {
     let m: RibbonMetrics
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
     private let ink = InkTool.shared
 
+    /// A page that can only be viewed takes no ink.
+    private var canDraw: Bool {
+        guard case let .page(id) = shell.route else { return true }
+        return session.canEdit(page: id)
+    }
+
     var body: some View {
-        RibbonButton(icon: "pen", m: m, help: "Draw", pressed: ink.barOpen) { ink.toggleBar() }
+        RibbonButton(icon: "pen", m: m, help: "Draw", enabled: canDraw, pressed: ink.barOpen) { ink.toggleBar() }
             .accessibilityLabel("Draw")
             .accessibilityIdentifier("ink-draw")
     }
