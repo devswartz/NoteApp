@@ -23,6 +23,24 @@ public class RebuildTwiceTests
         Assert.False(Process.GetProcessById(h.ProcessId).HasExited);
     }
 
+    /// <summary>The tasks as a calendar: the calendar is kept across builds (TasksView.Across.cs, CalendarBody).</summary>
+    [Fact]
+    public void The_tasks_calendar_built_again_in_the_frame_it_loads_in_keeps_its_calendar()
+    {
+        using var h = AppHost.Launch(Env());
+        FlaUI.Core.AutomationElements.AutomationElement Find(string id) => AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId(id)), id);
+        void Press(string id) { var e = Find(id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else e.Click(); }
+        Press("rail-tasks");
+        Press("tasks-show-calendar");
+        Find("calendar-grid");
+        // away and back: the view loads again with the calendar it kept
+        Press("rail-notes");
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("calendar-grid")) is null ? "gone" : null, "the calendar to go");
+        Press("rail-tasks");
+        Find("calendar-grid");
+        Assert.False(Process.GetProcessById(h.ProcessId).HasExited);
+    }
+
     [Fact]
     public void The_sign_in_screen_built_again_in_the_frame_it_loads_in_keeps_its_fields()
     {

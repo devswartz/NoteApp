@@ -505,21 +505,30 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public bool CanEditBoxes(string pageId) => LivePageOf(pageId) is not null && _info?.Kind == N.PageKind.Canvas && PageEditable(pageId);
 
-    /// <summary>Whether this person may edit the page (the web's canEdit): not a workspace viewer, and the page's notebook isn't View only for them
-    /// (Mac audit #2: viewers got an editable canvas).</summary>
+    /// <summary>Whether this person may edit the page (the web's canEdit, <see cref="PageRights"/>): by the page's own notebook and workspace, or by its share
+    /// when it is only shared with them (Mac audit #2: viewers got an editable canvas).</summary>
     private bool PageEditable(string pageId)
     {
-        if (WorkspaceRole == "viewer") return false;
-        var meta = _tree?.Pages.FirstOrDefault(p => p.Id == pageId);
-        var sec = meta is null ? null : _tree!.Sections.FirstOrDefault(s => s.Id == meta.SectionId);
-        var nb = sec is null ? null : _tree!.Notebooks.FirstOrDefault(n => n.Id == sec.NotebookId);
-        return nb is null || AccessOf(nb, WorkspaceRole ?? "member").Role != GrantLevel.View;
+        var (inTree, notebook) = (false, false);
+        foreach (var (ws, tree) in _trees)
+        {
+            if (tree.Pages.FirstOrDefault(p => p.Id == pageId) is not { } meta) continue;
+            var role = _workspaces.FirstOrDefault(w => w.Id == ws)?.Role ?? "member";
+            var sec = tree.Sections.FirstOrDefault(s => s.Id == meta.SectionId);
+            var nb = sec is null ? null : tree.Notebooks.FirstOrDefault(n => n.Id == sec.NotebookId);
+            (inTree, notebook) = (true, role != "viewer" && (nb is null || AccessOf(nb, role).Role != GrantLevel.View));
+            break;
+        }
+        var trashed = _openTrashed && pageId == _openId || IsTrashedPage(pageId);
+        return PageRights.CanEdit(trashed, inTree, notebook, _shared.FirstOrDefault(s => s.Id == pageId)?.CanEdit);
     }
+
+    public bool CanEditPage(string pageId) => PageEditable(pageId);
 
     /// <summary>One box call on the open page, then show the page as it is (the call is a local edit of the page document).</summary>
     private bool BoxCall(string pageId, Action<N.LivePage> call)
     {
-        if (LivePageOf(pageId) is not { } live) return false;
+        if (LivePageOf(pageId) is not { } live || !PageEditable(pageId)) return false;
         try { call(live); _info = live.Info(); Raise(); return true; }
         catch (Exception e) { System.Diagnostics.Debug.WriteLine("box call: " + e.Message); return false; }
     }
@@ -571,7 +580,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public int MaxPrintoutPages { get { try { return (int)N.NvCore.MaxPrintoutPages(); } catch (Exception) { return 50; } } }
 
-    public bool CanInsertPrintout(string pageId) => LivePageOf(pageId) is not null;
+    public bool CanInsertPrintout(string pageId) => LivePageOf(pageId) is not null && PageEditable(pageId);
 
     public async Task<string?> InsertPrintout(string pageId, string file, string name, IReadOnlyList<PrintoutSheetIn> sheets, double below)
     {
@@ -588,11 +597,11 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     }
 
     // ink writes: the core's calls on the open live page (Apple's InkSession); no Changed is raised, the page reads InkOf again
-    public bool CanInk(string pageId) => LivePageOf(pageId) is not null;
+    public bool CanInk(string pageId) => LivePageOf(pageId) is not null && PageEditable(pageId);
 
     private bool InkCall(string pageId, Action<N.LivePage> call)
     {
-        if (LivePageOf(pageId) is not { } live) return false;
+        if (LivePageOf(pageId) is not { } live || !PageEditable(pageId)) return false;
         try { call(live); return true; }
         catch (Exception e) { System.Diagnostics.Debug.WriteLine("ink call: " + e.Message); return false; }
     }
@@ -858,7 +867,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             if (_shared.FirstOrDefault(s => s.Id == pageId) is not { } sh) return null;
             return new NotePage(pageId, sh.Title.Length == 0 ? "Untitled" : sh.Title, sh.SharedBy is null ? "Shared with you" : "Shared by " + sh.SharedBy, sh.WorkspaceName, "#6366f1", Array.Empty<string>(),
                 ParseColour(settings?.Color), ParseRules(settings?.Rules), boxes, 0, OpenCommentCount(pageId), live ? _state : PageState.Connecting, live ? _stateMessage : null,
-                false, sh.Icon, sh.CanEdit);
+                false, sh.Icon, PageEditable(pageId));
         }
         var sec = _tree!.Sections.FirstOrDefault(s => s.Id == meta.SectionId);
         var path = new List<string>();
@@ -941,13 +950,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     /// <summary>The tasks this person can see, subtasks too (task model). Which of them get a row of their own is TaskViewLogic.OwnRows': an undated subtask folds under
     /// its parent when that is listed.</summary>
-    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || NoteTasks.Supported) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
+    private IEnumerable<N.Task> Visible() => ListedTasks.Of(_tasks, NoteTasks.Supported, _taskWs);
     /// <summary>The web's isMine: assigned to me, or unassigned and created by me.</summary>
     private IEnumerable<N.Task> Mine() => Visible().Where(t => TaskViewLogic.IsMine(t.AssigneeId, _details.GetValueOrDefault(t.Id)?.CreatedBy, _user.Id));
 
     // ---- images and attachments: the core's upload_file / file_url / download_file (online only; each runs on the core's call queue, off the UI thread) ----
 
-    public bool CanUpload(string pageId) => _wsId is not null && LivePageOf(pageId) is not null;
+    public bool CanUpload(string pageId) => _wsId is not null && LivePageOf(pageId) is not null && PageEditable(pageId);
 
     public async Task<MediaResult<UploadedMedia>> UploadFile(string pageId, string name, byte[] data)
     {
@@ -1218,7 +1227,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var (label, tone) = DueText(Due(t), Today());
         var page = t.PageId is null ? null : AnyPage(t.PageId)?.Title;
         _details.TryGetValue(id, out var full);
-        var subs = _tasks.Where(x => x.ParentId == id && !x.Locked).Select(x => new SubtaskInfo(x.Id, x.Title, x.Done, x.Priority)).ToList();
+        var subs = _tasks.Where(x => x.ParentId == id).Select(x => new SubtaskInfo(x.Id, x.Title, x.Done, x.Priority)).ToList();
         var parent = t.ParentId is null ? null : _tasks.FirstOrDefault(x => x.Id == t.ParentId)?.Title;
         var role = Workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role;
         return new TaskDetailItem(t.Id, t.Title, t.Description, t.Done, t.Priority, t.DueDate, label, tone, t.AssigneeId, NameOf(t.AssigneeId),

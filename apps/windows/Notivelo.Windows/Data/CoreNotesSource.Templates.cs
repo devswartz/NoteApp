@@ -56,6 +56,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<TemplateApplied> ApplyTemplate(string pageId, TemplateItem t)
     {
+        if (!PageEditable(pageId)) return new TemplateApplied("You can only view this page.");
         if (LivePageOf(pageId) is not { } live) return new TemplateApplied("Wait until the page has loaded.");
         try
         {

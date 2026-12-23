@@ -443,7 +443,7 @@ internal sealed partial class TreeActions
     /// viewer's notebooks are View). Viewers aren't offered New page, Rename, Duplicate, Move, Delete or drags (Mac audit 53).</summary>
     internal bool CanEditNotebook(string? notebookId) =>
         S.CanEditTree && (S.Notebooks.FirstOrDefault(n => n.Id == notebookId)?.Role ?? GrantLevel.Manage) != GrantLevel.View;
-    internal bool CanEditPage(string pageId) => SectionOfPage(pageId) is { } sec ? CanEditNotebook(NotebookOf(sec)) : S.CanEditTree;
+    internal bool CanEditPage(string pageId) => S.CanEditPage(pageId) && (SectionOfPage(pageId) is not { } sec || CanEditNotebook(NotebookOf(sec)));
     internal string? ParentOf(string sectionId) => Sections().FirstOrDefault(x => x.S.Id == sectionId).ParentId;
     internal string? SectionOfPage(string pageId) => Sections().FirstOrDefault(x => x.S.Pages.Any(p => p.Id == pageId)).S?.Id;
 
