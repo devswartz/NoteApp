@@ -5,7 +5,7 @@ Status: tooling built on `feat/core-org-import-n1` (not released). Spec: Church 
 v0.4.1 §7, §7.1–7.3, §13.3 (imports as built), §14.2 (batch release); core-prod runbook §17 "Imports". N0 (migration
 039, flag, `notivelo-core` service token) is a separate branch: `feat/core-org-authority-n0`.
 
-**Who runs it:** Homelab (ops) on CT115 for the Notivelo side, UPB/ops on CT120 for the core side. Never from a
+**Who runs it:** Homelab (ops) on the app container for the Notivelo side, UPB/ops on the core server for the core side. Never from a
 developer PC, never against prod from CI.
 
 ## What the tool does
@@ -103,17 +103,17 @@ run refuses while any is left (`--allow-ambiguous` imports them as team; use it 
 
 | Where | What |
 |---|---|
-| CT115 `/opt/noteapp/core-import-tool/` | the tool (`cli.ts` and siblings), from this branch at a pinned commit, mounted read-only at `/app/scripts/core-import` (not in the image yet) |
-| CT115 `/opt/noteapp/prod/core-n1/` (owner 1000, 0700), `/work` in the container | `plan.json` (**emails**), `plan-v2.json`… after overrides, `receipts/receipt-dry-run-*.json`, `receipts/receipt-real-*.json`, `backups/org_workspaces-backup-*.json`, `diff.json`, `op-token` or `core-import.key` (only during the run, then deleted) |
-| CT115 `/opt/noteapp/prod/core-n1/users.json` (0600, uid 1000) | the account top-up file (**emails, bcrypt hashes**); handed to CT120 `/srv/core/import/users.json` root-to-root, deleted on both hosts after the real core import |
-| CT115 `/mnt/noteapp-backups/prod/core-n1-<date>/` | `notivelo-pre-n1.dump` (pg_dump), a copy of the receipts and the `org_workspaces` backup after the run |
-| CT120 `/srv/core/import/` (0600) | `core-pre-n1.dump` is ops' choice of place for the core dump; the receipts copied next to the v1.1 and v1.8 receipts (spec §7 N1) |
+| the app container `/opt/noteapp/core-import-tool/` | the tool (`cli.ts` and siblings), from this branch at a pinned commit, mounted read-only at `/app/scripts/core-import` (not in the image yet) |
+| the app container `/opt/noteapp/prod/core-n1/` (owner 1000, 0700), `/work` in the container | `plan.json` (**emails**), `plan-v2.json`… after overrides, `receipts/receipt-dry-run-*.json`, `receipts/receipt-real-*.json`, `backups/org_workspaces-backup-*.json`, `diff.json`, `op-token` or `core-import.key` (only during the run, then deleted) |
+| the app container `/opt/noteapp/prod/core-n1/users.json` (0600, uid 1000) | the account top-up file (**emails, bcrypt hashes**); handed to the core server `<core-import-dir>/users.json` root-to-root, deleted on both hosts after the real core import |
+| the app container `<backup-dir>/prod/core-n1-<date>/` | `notivelo-pre-n1.dump` (pg_dump), a copy of the receipts and the `org_workspaces` backup after the run |
+| the core server `<core-import-dir>/` (0600) | `core-pre-n1.dump` is ops' choice of place for the core dump; the receipts copied next to the v1.1 and v1.8 receipts (spec §7 N1) |
 
 Delete `plan*.json` after N1's exit criteria are met (it is the only file with emails); keep receipts and backups.
 
 ## Steps
 
-All Notivelo commands on CT115 as root, in `/opt/noteapp/prod`, with this shell set up once:
+All Notivelo commands on the app container as root, in `/opt/noteapp/prod`, with this shell set up once:
 
 ```bash
 cd /opt/noteapp/prod
@@ -123,7 +123,7 @@ curl -fsSL "https://codeload.github.com/devswartz/NoteApp/tar.gz/$SHA" \
   | tar -xz --strip-components=3 -C /opt/noteapp/core-import-tool "NoteApp-$SHA/scripts/core-import"
 ls /opt/noteapp/core-import-tool        # cli.ts core-client.ts db.ts diff.ts files.ts load-mapping.ts plan.ts run.ts summary.ts
 mkdir -p core-n1/receipts core-n1/backups && chown -R 1000:1000 core-n1 && chmod 700 core-n1
-N1() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url \
+N1() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/<db-url-file> \
   -v /opt/noteapp/core-import-tool:/app/scripts/core-import:ro -v /opt/noteapp/prod/core-n1:/work \
   app node --import tsx scripts/core-import/cli.ts "$@" </dev/null; }
 ```
@@ -135,15 +135,15 @@ reached over `CORE_INTERNAL_URL` with the public Host, as the server does; `--co
 ### 1. Backups (both databases, before any real call)
 
 ```bash
-BK=/mnt/noteapp-backups/prod/core-n1-$(date +%Y%m%d); mkdir -p $BK
-pg_dump -Fc -n notivelo -d "$(head -1 /etc/notivelo/pg-prod.url)" -f $BK/notivelo-pre-n1.dump && ls -l $BK
+BK=<backup-dir>/prod/core-n1-$(date +%Y%m%d); mkdir -p $BK
+pg_dump -Fc -n notivelo -d "$(head -1 /etc/notivelo/<db-url-file>)" -f $BK/notivelo-pre-n1.dump && ls -l $BK
 ```
-On the core side (ops, as runbook §17 step 1): `pg_dump -Fc core > /srv/core/import/core-pre-n1.dump` on pg-prod (or
+On the core side (ops, as runbook §17 step 1): `pg_dump -Fc core > <core-import-dir>/core-pre-n1.dump` on the database host (or
 wherever the core dumps go; the host's root disk is fine). Both must exist before step 5. Verify every dump with
 `pg_restore -l <dump> >/dev/null && echo ok`.
 
-If the backup DAS is offline: write the dumps to CT115's local disk instead (`BK=/opt/noteapp/prod/core-n1/backups`,
-root, files 0600), verify them with `pg_restore -l`, and copy them to the DAS when it is back.
+If the backup volume is offline: write the dumps to the app container's local disk instead (`BK=/opt/noteapp/prod/core-n1/backups`,
+root, files 0600), verify them with `pg_restore -l`, and copy them to the backup volume when it is back.
 
 **Restore prerequisites** (a restore test passed: Notivelo 74/74 tables, core 38/38). For a real recovery into a fresh
 database, create these first, then `pg_restore`:
@@ -159,7 +159,7 @@ N1 export-accounts --out /work/users.json
 ```
 Prints counts only, e.g. `users N: with password …, without password …`, `exported M (already linked with sub = id …,
 never linked …), skipped K: <reason> n, …` and `never linked (external_sub empty): exported …, skipped …`. Send those
-lines to the Notivelo manager. Then the file goes **root-to-root** to CT120 `/srv/core/import/users.json` (uid 1000,
+lines to the Notivelo manager. Then the file goes **root-to-root** to the core server `<core-import-dir>/users.json` (uid 1000,
 0600), never through chat; UPB runs `core-admin import /run/core/import/users.json --dry-run --allow-existing
 --receipt …`, then the same without `--dry-run`, then deletes `users.json` on **both** hosts.
 
@@ -243,7 +243,7 @@ N1 import --plan /work/plan.json --receipts /work/receipts --dry-run-receipt /wo
   --key-file /work/core-import.key --client-id core-import --kid <kid>
 N1 summary --plan /work/plan.json --receipt /work/receipts/receipt-real-<time>.json
 ```
-Pass: exit 0, `CLEAN`. Re-running is safe (everything `exists_same`). Then on CT120:
+Pass: exit 0, `CLEAN`. Re-running is safe (everything `exists_same`). Then on the core server:
 `$DC run --rm core-admin orgs check-owners` → `without_owner: 0`.
 Do **not** run `core-admin orgs release` (invitation e-mails) as part of N1: that is the batch release, on the owner's
 word (owner question 12).
@@ -277,7 +277,7 @@ N1 diff --out /work/diff.json
 ```bash
 cp -a core-n1/receipts core-n1/backups core-n1/diff.json $BK/
 ```
-Copy the two receipts to CT120 `/srv/core/import/` (0600). Delete `core-n1/core-import.key` / `core-n1/op-token`
+Copy the two receipts to the core server `<core-import-dir>/` (0600). Delete `core-n1/core-import.key` / `core-n1/op-token`
 now; delete `core-n1/plan*.json` once N1's exit criteria are confirmed.
 
 ## Rollback

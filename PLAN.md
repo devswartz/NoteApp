@@ -67,7 +67,7 @@ Reminder worker (in-process scheduler) → Web Push / email (SMTP) / APNs+FCM (P
 
 ## 4. Hosting (homelab)
 
-- **Where:** a dedicated Proxmox LXC running Docker Compose with `app` (Node: API, collab server, static web build, reminder worker) and `backup` (Litestream or a nightly SQLite `.backup` plus a file-sync job).
+- **Where:** a dedicated Linux container running Docker Compose with `app` (Node: API, collab server, static web build, reminder worker) and `backup` (Litestream or a nightly SQLite `.backup` plus a file-sync job).
 - **Ingress:** Cloudflare Tunnel → `app.notiveloapp.com` (production) and `staging.notiveloapp.com` (staging). WebSockets go through the tunnel. The app port is never exposed to the internet directly. Cloudflare Access stays **off** for these hostnames, because the mobile and desktop apps must reach the API directly; the app does its own auth.
 - **Environments:** `staging` deploys automatically from `main`; `prod` deploys from tagged releases.
 - **Backups:** continuous SQLite replication with Litestream, or a nightly snapshot, plus the attachments directory, copied off the box. Restore is tested once before launch.

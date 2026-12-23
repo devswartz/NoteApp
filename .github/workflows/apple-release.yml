@@ -81,7 +81,7 @@ defaults:
     shell: bash
 
 env:
-  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  # Xcode on the self-hosted Mac (the Mac UI runner, label xcode-26); /Applications/Xcode.app if this path is missing.
   XCODE_APP: /Applications/Xcode_26.3.app
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / rust.yml on the native branch
   BUNDLE_ID: com.devswartz.notivelo
@@ -179,7 +179,7 @@ jobs:
           free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
           echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
           if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
-            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            echo "::error::Only ${free_gb:-unknown} GB free on the build Mac's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
             exit 1
           fi
 

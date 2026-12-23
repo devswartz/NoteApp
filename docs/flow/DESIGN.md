@@ -407,7 +407,7 @@ a stub in `src/flow/api.ts` returning fixtures typed by `shared/flow.ts`.
 Shared touch points (`shared/types.ts`, `src/store/events.ts`, `package-lock.json`) are one-line or owned by one side; merge order:
 backend first, then frontend rebased on it.
 
-**Running tests:** `npm ci && npm run typecheck && npm test` (node:test via `tsx`, in-memory SQLite). On the Work PC don't run them
+**Running tests:** `npm ci && npm run typecheck && npm test` (node:test via `tsx`, in-memory SQLite). On the development PC don't run them
 (native `better-sqlite3` build + endpoint protection); CI runs them. `CI` (`.github/workflows/ci.yml`) triggers on **pull_request**
 and on push to `main`/tags only, so a plain push to `feat/flow` runs nothing: CI needs a (draft) PR against main, which needs the
 manager's/Devon's OK. Don't add `feat/**` to its push trigger: the `publish` job runs on any push.

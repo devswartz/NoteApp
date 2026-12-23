@@ -89,7 +89,7 @@ permissions:
   contents: read
 
 env:
-  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  # Xcode on the self-hosted Mac (the Mac UI runner, label xcode-26); /Applications/Xcode.app if this path is missing.
   XCODE_APP: /Applications/Xcode_26.3.app
   # Inputs are empty on any other event; these fall back to the defaults above.
   PLATFORMS: ${{ inputs.platforms || 'all' }}
@@ -242,7 +242,7 @@ jobs:
         with:
           path: ci-check
           sparse-checkout: scripts/ci
-      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      # First check of the job: everything missing on the Windows runner PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         shell: pwsh
         run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,sac -RustToolchain none
@@ -284,11 +284,11 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: windows-uitest
       # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
-      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
+      # failed on the Windows runner PC 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
         uses: actions/cache@v4
@@ -385,7 +385,7 @@ jobs:
           free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
           echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
           if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
-            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            echo "::error::Only ${free_gb:-unknown} GB free on the build Mac's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
             exit 1
           fi
 
@@ -438,7 +438,7 @@ jobs:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: apple-native
           cache-on-failure: true
@@ -583,7 +583,7 @@ jobs:
     if: ${{ (inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',android,') }}
     runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
-    # One emulator at a time on VM132 (shared slot with rewrite/ci-self-hosted: keep this exact group name).
+    # One emulator at a time on the Linux runner VM (shared slot with rewrite/ci-self-hosted: keep this exact group name).
     concurrency:
       group: nv-android-emulator
       cancel-in-progress: false
@@ -591,7 +591,7 @@ jobs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
       NV_ABIS: 'x86_64'
-      # Bounded Gradle/Kotlin memory: VM132 is shared by four runners (OOM with parallel Gradle + emulator).
+      # Bounded Gradle/Kotlin memory: the Linux runner VM is shared by four runners (OOM with parallel Gradle + emulator).
       GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
     steps:
       - uses: actions/checkout@v4
@@ -638,7 +638,7 @@ jobs:
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: android-native-x86_64
       - uses: actions/setup-java@v4

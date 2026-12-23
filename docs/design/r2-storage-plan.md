@@ -99,7 +99,7 @@ Consequences for this plan:
 
 ## 3. Current prod usage
 
-The Work PC can't reach the homelab: its SSH gateway allows other sites, not Notivelo. Nothing was measured from
+The development PC can't reach the homelab: it has no route to the Notivelo host. Nothing was measured from
 here. The read-only commands for the homelab executor are in **Appendix A**. They report sizes and counts only: no
 file names, ids or users. Fill in the table once they have run:
 
@@ -413,7 +413,7 @@ find data/files -type f | wc -l
 find data/files -type f -printf '%s\n' | sort -n | tail -10 | awk '{printf "%.1f MB\n", $1/1048576}'
 
 # 3. Database figures (read-only session)
-PGURL="$(cat /etc/notivelo/pg-prod.url)"
+PGURL="$(cat /etc/notivelo/<db-url-file>)"
 psql "$PGURL" -v ON_ERROR_STOP=1 -X -A -F ' | ' <<'SQL'
 SET default_transaction_read_only = on;
 SET search_path = notivelo;
@@ -434,7 +434,7 @@ SELECT 'uploads last 30 days', count(*), pg_size_pretty(coalesce(sum(size),0)::b
 SQL
 
 # 4. Backup sizes
-ls -l /mnt/noteapp-backups/prod/daily/ | tail -3 | awk '{print $5}'
+ls -l <backup-dir>/prod/daily/ | tail -3 | awk '{print $5}'
 ```
 
 ### Suite apps (run on their host, in each app's deploy directory)

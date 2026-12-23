@@ -307,9 +307,9 @@ test('config: off by default; on needs the core, client and kid; asks <app>:writ
     MCP_GATEWAY_CLIENT_ID: 'notivelo-mcp-gateway-staging',
     MCP_GATEWAY_KEY_ID: 'nmg-stg-2026-12',
     MCP_GATEWAY_RESOURCE_DOCS: RES('docs'),
-    MCP_GATEWAY_URL_DOCS: 'http://192.168.12.68:8087/mcp',
+    MCP_GATEWAY_URL_DOCS: 'http://10.0.0.68:8087/mcp',
     MCP_GATEWAY_RESOURCE_SHEETS: RES('sheets'),
-    MCP_GATEWAY_URL_SHEETS: 'http://192.168.12.68:8089/mcp',
+    MCP_GATEWAY_URL_SHEETS: 'http://10.0.0.68:8089/mcp',
   };
   assert.equal(G.gatewayConfig({ ...base, MCP_GATEWAY: undefined }), null);
   assert.equal(G.gatewayProblem({ ...base, MCP_GATEWAY: 'off' }), 'off');
@@ -319,8 +319,8 @@ test('config: off by default; on needs the core, client and kid; asks <app>:writ
   assert.deepEqual(
     c.apps.map((a) => [a.id, a.resource, a.url]),
     [
-      ['docs', RES('docs'), 'http://192.168.12.68:8087/mcp'],
-      ['sheets', RES('sheets'), 'http://192.168.12.68:8089/mcp'],
+      ['docs', RES('docs'), 'http://10.0.0.68:8087/mcp'],
+      ['sheets', RES('sheets'), 'http://10.0.0.68:8089/mcp'],
     ],
   );
   assert.equal(c.scope, 'docs:write sheets:write');
@@ -331,7 +331,7 @@ test('config: off by default; on needs the core, client and kid; asks <app>:writ
     { MCP_GATEWAY_RESOURCE_DOCS: 'https://app.notiveloapp.com/mcp' },
     { MCP_GATEWAY_RESOURCE_DOCS: 'https://staging.notiveloapp.com/mcp' },
     { MCP_GATEWAY_RESOURCE_DOCS: `${RES('docs')}/` },
-    { MCP_GATEWAY_URL_DOCS: 'ftp://192.168.12.68/mcp' },
+    { MCP_GATEWAY_URL_DOCS: 'ftp://10.0.0.68/mcp' },
   ]) {
     assert.deepEqual(
       G.gatewayConfig({ ...base, ...bad })!.apps.map((a) => a.id),

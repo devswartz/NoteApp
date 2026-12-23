@@ -68,5 +68,5 @@ If email or push settings are missing, the app still starts and logs a warning; 
 - These and the auth rate limits (`server/ratelimit.ts`) are in-memory, per process, and reset on restart. `RATE_LIMIT=off` disables them all: **for local testing only, never on a real environment**.
 
 ## Backups
-- **Prod** runs on Postgres (pg-prod CT119, database `productivity`, schema `notivelo`, since 2026-12-09). Two backups: the pg-prod host dump (nightly 02:30, `/mnt/storage/proxmox-backups/pg-prod/`, kept 14 days) and CT115's `noteapp_backup.sh` (04:20: `pg_dump -Fc -n notivelo` plus `files/`, `/mnt/noteapp-backups/prod/daily/`, kept 14 daily / 8 weekly). Restore steps: `docs/design/postgres-cutover-runbook.md`, *Backups and restore*.
+- **Prod** runs on Postgres (the production database host, database `<database>`, schema `notivelo`, since 2026-12-09). Two backups: the database host dump (nightly, `<db-backup-dir>/`, kept 14 days) and the app container's `noteapp_backup.sh` (`pg_dump -Fc -n notivelo` plus `files/`, `<backup-dir>/prod/daily/`, kept 14 daily / 8 weekly). Restore steps: `docs/design/postgres-cutover-runbook.md`, *Backups and restore*.
 - **Staging** still runs on SQLite. Its DB is backed up with `sqlite3 .backup` or Litestream (never by copying the file while the app is running), together with `/data/files/`, to a destination off the box.

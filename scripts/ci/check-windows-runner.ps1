@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  First step of every Windows job on the self-hosted runner (Devon's Home PC, labels notivelo-win-release for the desktop.yml builds, notivelo-win-ui for UI jobs):
+  First step of every Windows job on the self-hosted runner (the Windows runner PC, labels notivelo-win-release for the desktop.yml builds, notivelo-win-ui for UI jobs):
   checks that the machine has what the job needs, prints EVERYTHING that is missing, and fails.
 
 .DESCRIPTION
-  Nothing is installed here. Fix a failure on the PC with scripts\ci\homepc-tools.ps1 (if the branch has it) or by hand.
-  The list follows homepc-tools.ps1 (rewrite/native: Git, VS 2022 Build Tools, Rust 1.99.1, .NET 8, node, gh).
+  Nothing is installed here. Fix a failure on the PC with scripts\ci\windows-runner-tools.ps1 (if the branch has it) or by hand.
+  The list follows windows-runner-tools.ps1 (rewrite/native: Git, VS 2022 Build Tools, Rust 1.99.1, .NET 8, node, gh).
 
   Checks (-Need picks them; default = all except 'inno'):
     git       Git for Windows, `git config --global core.longpaths` = true
@@ -92,7 +92,7 @@ if (Want 'sdk') {
 if (Want 'rust') {
   if (-not (Has 'rustup')) {
     # A service runner may not have the user's cargo bin on PATH: look in the usual places and add it for the job.
-    $cands = @((Join-Path $env:USERPROFILE '.cargo\bin'), 'C:\Users\devsw\.cargo\bin', "$env:CARGO_HOME\bin",'C:\cargo\bin', 'C:\Rust\.cargo\bin') + @(Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName '.cargo\bin' })
+    $cands = @((Join-Path $env:USERPROFILE '.cargo\bin'), "$env:CARGO_HOME\bin",'C:\cargo\bin', 'C:\Rust\.cargo\bin') + @(Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName '.cargo\bin' })
     Write-Host "rustup not on PATH (USERPROFILE=$env:USERPROFILE, CARGO_HOME=$env:CARGO_HOME, user=$env:USERNAME); looked in: $($cands -join '; ')"
     $cb = $cands | Where-Object { Test-Path (Join-Path $_ 'rustup.exe') } | Select-Object -First 1
     if ($cb) {

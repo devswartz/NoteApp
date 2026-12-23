@@ -46,7 +46,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  # Xcode on the self-hosted Mac (the Mac UI runner, label xcode-26); /Applications/Xcode.app if this path is missing.
   XCODE_APP: /Applications/Xcode_26.3.app
   # Release builds are locked to https://app.notiveloapp.com (src/platform/serverUrl.ts); these two only
   # matter for an internal build with the hidden server switch.
@@ -68,7 +68,7 @@ jobs:
     env:
       HAS_FIREBASE: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON != '' }}
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      # Bounded Gradle/Kotlin memory: VM132 is shared by four runners (OOM with parallel Gradle + emulator).
+      # Bounded Gradle/Kotlin memory: the Linux runner VM is shared by four runners (OOM with parallel Gradle + emulator).
       GRADLE_OPTS: '"-Dorg.gradle.jvmargs=-Xmx2g -XX:MaxMetaspaceSize=512m" -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvmargs=-Xmx1g'
     steps:
       - uses: actions/checkout@v4
@@ -181,7 +181,7 @@ jobs:
           free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
           echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
           if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
-            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            echo "::error::Only ${free_gb:-unknown} GB free on the build Mac's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
             exit 1
           fi
 

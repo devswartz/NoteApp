@@ -349,7 +349,7 @@ Only the printed public JWK goes to UPB (core `clients.json` `appKeys`, client `
 Run on the Notivelo host / in the app container (`docker exec` into it; the CLIs use the server's env). Steps 1–5 are
 [core-org-import.md](core-org-import.md); every command prints counts and ids only.
 
-1. **Backups**: `pg_dump` of Notivelo's database and of the core's database (CT120), kept until N4. Note the times.
+1. **Backups**: `pg_dump` of Notivelo's database and of the core's database (the core server), kept until N4. Note the times.
 2. **Deploy this release with the flag `local`** (`WORKSPACE_AUTHORITY` unset or `local`). Migrations 039 and 040 apply
    (additive) and the image carries the import tool and the key generator. Nothing changes for users. (This comes
    before the import because `load-mapping` needs migration 039 and the tool runs from the image.)

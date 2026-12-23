@@ -72,7 +72,7 @@ permissions:
   contents: write # create the draft release and upload assets
 
 env:
-  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  # Xcode on the self-hosted Mac (the Mac UI runner, label xcode-26); /Applications/Xcode.app if this path is missing.
   XCODE_APP: /Applications/Xcode_26.3.app
   # Release tag: the pushed tag, or desktop-<run> for a manual run.
   TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('desktop-{0}', github.run_number) }}
@@ -98,7 +98,7 @@ jobs:
       matrix:
         include:
           - name: macOS (universal)
-            # Self-hosted only (private repo, Actions at $0): the Intel Mac runner (buildmac2014-ui), docs/ci/self-hosted-main.md.
+            # Self-hosted only (private repo, Actions at $0): the Intel Mac runner (the Mac UI runner), docs/ci/self-hosted-main.md.
             runner: [self-hosted, macOS, notivelo-mac, xcode-26]
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin
@@ -123,13 +123,13 @@ jobs:
           free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
           echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
           if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
-            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            echo "::error::Only ${free_gb:-unknown} GB free on the build Mac's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
             exit 1
           fi
 
       - uses: actions/checkout@v4
 
-      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      # First check of the job: everything missing on the Windows runner PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         if: runner.os == 'Windows'
         shell: pwsh
@@ -162,7 +162,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           workspaces: apps/desktop/src-tauri -> target
 
@@ -306,7 +306,7 @@ jobs:
         with:
           path: ci-check
           sparse-checkout: scripts/ci
-      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      # First check of the job: everything missing on the Windows runner PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         shell: pwsh
         run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,signtool,inno,sac -RustToolchain none
@@ -359,12 +359,12 @@ jobs:
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: windows
 
       # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
-      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
+      # failed on the Windows runner PC 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
 
       - uses: actions/setup-node@v4
         with:
@@ -399,7 +399,7 @@ jobs:
       - name: Find Inno Setup
         shell: pwsh
         run: |
-          # Self-hosted notivelo-win-release: Inno Setup 6 is installed once on the host (machine-wide or per user, as on homepc); the
+          # Self-hosted notivelo-win-release: Inno Setup 6 is installed once on the host (machine-wide or per user, as on the Windows runner PC); the
           # job installs nothing (the runner check above lists it when missing). Same lookup as windows.yml.
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction Stop).Source }
@@ -546,7 +546,7 @@ jobs:
         with:
           path: ci-check
           sparse-checkout: scripts/ci
-      # First check of the job: everything missing on Devon's Home PC is listed at once (docs/ci/self-hosted-main.md).
+      # First check of the job: everything missing on the Windows runner PC is listed at once (docs/ci/self-hosted-main.md).
       - name: Check the Windows runner
         shell: pwsh
         run: ./ci-check/scripts/ci/check-windows-runner.ps1 -Need git,vs,sdk,rust,dotnet,node,makeappx,signtool,sac -RustToolchain none
@@ -598,12 +598,12 @@ jobs:
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: windows
 
       # No setup-dotnet on self-hosted Windows: it installs into C:\Program Files\dotnet (no write access for the runner user,
-      # failed on homepc 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
+      # failed on the Windows runner PC 2026-12-15). The installed .NET 8 SDK is required by the runner check above (as windows.yml on rewrite).
 
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
