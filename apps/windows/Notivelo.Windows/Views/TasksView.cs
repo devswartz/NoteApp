@@ -25,6 +25,7 @@ internal sealed partial class TasksView : ThemedControl
         // a pending cut or the server's task model draws the rows again (task model)
         Loaded += (_, _) => NoteTasks.Changed += OnNoteTasks;
         Unloaded += (_, _) => NoteTasks.Changed -= OnNoteTasks;
+        if (Kept.TwiceHook) Loaded += (_, _) => { Rebuild(); Rebuild(); };
     }
 
     private void OnNoteTasks() { if (_list is not null) FillList(); }

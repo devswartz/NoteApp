@@ -103,7 +103,7 @@ internal static class Kept
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, Panel> Holders = new();
 
-    /// <summary>Test hook (NOTIVELO_REBUILD_TWICE=1, with a NOTIVELO_SOURCE test mode only): the page and the sign-in screens build themselves again in the frame they load in.</summary>
+    /// <summary>Test hook (NOTIVELO_REBUILD_TWICE=1, with a NOTIVELO_SOURCE test mode only): the page, the tasks and the sign-in screens build themselves again in the frame they load in.</summary>
     public static readonly bool TwiceHook = Environment.GetEnvironmentVariable("NOTIVELO_REBUILD_TWICE") == "1" && Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 };
 
     /// <summary>Put <paramref name="el"/> in <paramref name="panel"/>, out of the panel that has it now.</summary>

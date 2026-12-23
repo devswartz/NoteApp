@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.notivelo.app.ui.pages.canEditPage
+import com.notivelo.app.ui.pages.viewOnlyNotice
 import com.notivelo.app.ui.tasks.canEditTask
 
 /** Typing in the search palette waits this long before asking the core. */
@@ -1225,10 +1227,7 @@ class AppViewModel(
     /** The page on screen that a new task goes on (the web's `openQuickAdd({ pageId })`): none off Notes, or on a page you only view. */
     private fun quickAddPage(s: AppState): String? {
         if (s.tab != Tab.Notes || s.settings != null || s.membersScreen != null) return null
-        val page = s.pageId?.let { id -> s.tree?.pages?.firstOrNull { it.id == id } } ?: return null
-        val notebook = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId
-        if (s.workspaceNamed(s.workspaceOfPage(page.id))?.role == "viewer" || !s.canEdit(notebook)) return null
-        return page.id
+        return s.pageId?.takeIf { id -> s.tree?.pages?.any { it.id == id } == true && s.canEditPage(id) }
     }
 
     override fun closeQuickAdd() {
@@ -1712,7 +1711,7 @@ class AppViewModel(
             while (isActive && _state.value.pageId == id && handle === h) {
                 val view = _state.value.page
                 if (view?.status == PageStatus.Synced && !announced) {
-                    val canEdit = _state.value.workspace?.role != "viewer" && _state.value.tree?.pages?.firstOrNull { it.id == id }?.let { p -> _state.value.tree?.sections?.firstOrNull { it.id == p.sectionId }?.notebookId }.let { _state.value.canEdit(it) }
+                    val canEdit = _state.value.canEditPage(id)
                     blocking { try { h.announcePresence(canEdit) } catch (e: Exception) { } }
                     announced = true
                 } else if (view?.status != PageStatus.Synced) {
@@ -1757,14 +1756,10 @@ class AppViewModel(
 
     // Editing a box: a core session on it (others' edits come into it, its edits go into the page)
 
-    /** The open page's notebook was given to you with View only (unified workspaces): no editing; says so once per tap. */
-    private fun viewOnly(): Boolean {
-        val s = _state.value
-        val page = s.tree?.pages?.firstOrNull { it.id == s.pageId } ?: return false
-        val nb = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId ?: return false
-        // a workspace viewer can't edit either (Mac audit #2)
-        if (s.workspace?.role != "viewer" && s.canEdit(nb)) return false
-        _state.update { it.copy(notice = if (s.workspace?.role == "viewer") "You can only view this workspace." else "You can view this notebook but not edit it.") }
+    /** You can only view the page (the open one): its workspace, its notebook or its share gives no editing; says so once per tap. */
+    private fun viewOnly(pageId: String? = _state.value.pageId): Boolean {
+        val words = _state.value.viewOnlyNotice(pageId) ?: return false
+        _state.update { it.copy(notice = words) }
         return true
     }
 
@@ -1875,6 +1870,7 @@ class AppViewModel(
     }
 
     private fun pageMetaWrite(id: String, failure: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta, call: () -> Unit) {
+        if (viewOnly(id)) return
         val ws = _state.value.workspaceId ?: return
         _state.update { s ->
             val tree = s.tree ?: return@update s
@@ -1917,6 +1913,10 @@ class AppViewModel(
     }
 
     override fun versions(op: com.notivelo.app.ui.page.VersionOp) {
+        if (op is com.notivelo.app.ui.page.VersionOp.Restore && viewOnly()) {
+            com.notivelo.app.ui.page.PageVersions.failed(op)
+            return
+        }
         val h = handle
         viewModelScope.launch {
             try {
@@ -1969,6 +1969,7 @@ class AppViewModel(
     }
 
     override fun moveBlockToBox(targetBoxId: String, from: Int, locate: (TextEngine) -> Pair<Int, Boolean>?) {
+        if (viewOnly()) return
         val s = _state.value
         val pid = s.pageId ?: return
         val h = handle ?: return
@@ -2163,6 +2164,7 @@ class AppViewModel(
     private class TemplateFill(val json: String, val kind: String, val title: String, val icon: String?)
 
     private fun startFromTemplate(name: String, content: () -> TemplateFill) {
+        if (viewOnly()) return
         val pid = _state.value.pageId ?: return
         val h = handle ?: return
         if (templateBusy) return
@@ -2219,7 +2221,6 @@ class AppViewModel(
     }
 
     override fun pasteBoxes(x: Double?, y: Double?) {
-        if (viewOnly()) return
         val json = BoxClipboard.current() ?: return
         val cut = BoxClipboard.isCut(json)
         boxWrite("Could not paste the boxes.") { h ->
@@ -2229,7 +2230,7 @@ class AppViewModel(
     }
 
     override fun duplicateBoxes(ids: List<String>) {
-        if (ids.isEmpty() || viewOnly()) return
+        if (ids.isEmpty()) return
         boxWrite("Could not duplicate the boxes.") { h ->
             val json = h.boxesJson(ids)
             h.pasteBoxes(json, null, null, cloneClipTasks(json))
@@ -2238,7 +2239,7 @@ class AppViewModel(
 
     /** The boxes go, and their tasks to the Trash with them (the web's deleteTasksRemovedFromPage; Mac audit #4). */
     override fun deleteBoxes(ids: List<String>) {
-        if (ids.isEmpty() || viewOnly()) return
+        if (ids.isEmpty()) return
         var taskIds: List<String> = emptyList()
         boxWrite("Could not delete the boxes.") { h ->
             taskIds = try { BoxClipboard.taskIdsOf(h.boxesJson(ids)) } catch (e: Exception) { emptyList() }
@@ -2281,6 +2282,7 @@ class AppViewModel(
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {
+        if (viewOnly()) return
         val pid = _state.value.pageId ?: return
         val h = handle ?: return
         viewModelScope.launch {
@@ -2379,6 +2381,8 @@ class AppViewModel(
     // Draw mode: the pen bar, and the page's ink writes (one core call per gesture, so one undo step each)
 
     override fun toggleDraw() {
+        // Closing it always works; it opens only on a page you can edit.
+        if (!_state.value.ink.open && viewOnly()) return
         stopEditing()
         _state.update { it.copy(ink = it.ink.copy(open = !it.ink.open), page = it.page?.copy(inkPick = InkPick.None)) }
     }
@@ -2408,7 +2412,7 @@ class AppViewModel(
 
     override fun inkApply(op: InkOp) {
         val ids = _state.value.page?.inkPick?.ids.orEmpty()
-        if (ids.isEmpty()) return
+        if (ids.isEmpty() || viewOnly()) return
         inkPickCall("Could not change the strokes.", true) { it.inkApply(ids, op) }
     }
 

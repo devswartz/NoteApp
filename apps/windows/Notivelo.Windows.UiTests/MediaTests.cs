@@ -193,7 +193,7 @@ public class MediaTests
             h.A.WaitMedia("files", v => v == name, "the file card");
             var r = h.A.Bounds;
             Mouse.DoubleClick(new Point(r.Left + 200, r.Top + 26));
-            var log = Path.Combine(Path.GetTempPath(), "notivelo-text.log");
+            var log = Path.Combine(AppHost.RunTemp, "notivelo-text.log");
             AppHost.Wait(() => File.Exists(log) && ReadShared(log).Contains(name) ? "x" : null, "the file written to the temp folder", 15000);
         }
         catch { h.Shot(nameof(Double_click_opens_a_file_card_from_a_temp_copy)); throw; }

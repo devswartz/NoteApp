@@ -28,7 +28,7 @@ rustup_bin=""
 if [ -x "$home/.cargo/bin/rustup$exe" ]; then rustup_bin="$home/.cargo/bin"
 elif r=$(command -v rustup 2>/dev/null) && [ -n "$r" ]; then rustup_bin=$(dirname "$r")
 fi
-[ -n "$rustup_bin" ] || die "rustup is not installed for $(id -un 2>/dev/null || echo this user) (looked in $home/.cargo/bin and PATH); install it once per user (homelab)"
+[ -n "$rustup_bin" ] || die "rustup is not installed for the runner user (looked in ~/.cargo/bin and PATH); install it once per user (homelab)"
 case "$(cd "$work/.." && pwd)/" in "$rustup_bin"/*) die "the runner work dir is inside the user's cargo bin dir";; esac
 
 root="$(cd "$work/.." && pwd)/_nv-rust"
@@ -38,7 +38,8 @@ topath "$rustup_bin" >> "$GITHUB_PATH"
 topath "$root/cargo/bin" >> "$GITHUB_PATH"
 echo "CARGO_HOME=$(topath "$root/cargo")" >> "$GITHUB_ENV"
 echo "RUSTUP_HOME=$(topath "$root/rustup")" >> "$GITHUB_ENV"
-echo "runner ${RUNNER_NAME:-?}: CARGO_HOME=$(topath "$root/cargo") RUSTUP_HOME=$(topath "$root/rustup") rustup=$(topath "$rustup_bin")/rustup$exe" >&2
+# the public log: no runner (computer) name and no rustup path (it is under the profile, so holds the account name)
+echo "CARGO_HOME=$(topath "$root/cargo") RUSTUP_HOME=$(topath "$root/rustup") (rustup: the runner user's own)" >&2
 if [ "${1:-}" = "--export" ]; then
   printf 'export CARGO_HOME=%q RUSTUP_HOME=%q PATH=%q
 ' "$(topath "$root/cargo")" "$(topath "$root/rustup")" "$root/cargo/bin:$rustup_bin:$PATH"

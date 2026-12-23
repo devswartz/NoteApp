@@ -74,7 +74,7 @@ object CalendarGrid {
 
     /** What the calendar shows: open tasks, [mine] only unless [everyone]; and the dated ones by day (earliest, then priority). */
     fun scope(tasks: List<Task>, everyone: Boolean, mine: (Task) -> Boolean): List<Task> =
-        tasks.filter { !it.done && !it.locked && (everyone || mine(it)) }
+        tasks.filter { !it.done && (everyone || mine(it)) }
 
     fun byDay(tasks: List<Task>): Map<String, List<Task>> = tasks.filter { it.dueDate != null }.sortedWith(order).groupBy { it.dueDate!! }
 
@@ -108,7 +108,7 @@ object CalendarGrid {
         }
         val inScope = { t: Task ->
             val team = details[t.id]?.teamId
-            !t.locked && (state.everyone || isMine(t, me, details[t.id]?.createdBy)) &&
+            (state.everyone || isMine(t, me, details[t.id]?.createdBy)) &&
                 (state.tags.isEmpty() || t.tagIds.any { it in state.tags }) &&
                 (state.team == null || (if (state.team == NO_TEAM) team == null else team != null && scope!!.contains(team)))
         }

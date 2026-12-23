@@ -53,9 +53,9 @@ class TaskBucketsTest {
     }
 
     @Test
-    fun allTasksHaveNoCountAndHideLockedAndDone() {
+    fun allTasksHaveNoCountAndHideDoneButNotLocked() {
         val b = buckets(task("a"), task("b", assignee = "sam"), task("c", done = true), task("d", locked = true))
-        assertEquals(listOf("a", "b"), b.list(TaskList.All).map { it.id })
+        assertEquals(listOf("a", "b", "d"), b.list(TaskList.All).map { it.id })
         assertEquals(0, b.count(TaskList.All))
     }
 

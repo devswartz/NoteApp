@@ -10,7 +10,6 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
 using FlaUI.Core.Input;
 
 namespace Notivelo.Windows.UiTests.Bdd;
@@ -105,16 +104,7 @@ internal sealed class BddApp : IDisposable
         try { Directory.Delete(_stateDir, true); } catch { }
     }
 
-    public void Screenshot(string path)
-    {
-        try { Capture.Screen().ToFile(path); } catch { }
-        try
-        {
-            var log = Path.Combine(Path.GetTempPath(), "notivelo-text.log");
-            if (File.Exists(log)) File.WriteAllLines(path + ".log", File.ReadAllLines(log).TakeLast(150));
-        }
-        catch { }
-    }
+    public void Screenshot(string path) => Host.Evidence(path);
 
     // ---- waiting ----
 

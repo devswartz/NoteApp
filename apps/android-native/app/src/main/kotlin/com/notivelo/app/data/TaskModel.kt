@@ -83,7 +83,7 @@ object Due {
 }
 
 /**
- * The task lists' contents and counts, as the web's Tasks views (`inBase`, `baseCount`): only open tasks the viewer can see;
+ * The task lists' contents and counts, as the web's Tasks views (`inBase`, `baseCount`): only open tasks, with those on locked pages (their text withheld);
  * Today = [meId]'s and due today or earlier; Upcoming = [meId]'s and due from tomorrow to 14 days on (overdue and today are
  * Today's); My Tasks = [meId]'s; All = everything open.
  */
@@ -94,7 +94,7 @@ class TaskBuckets(
     /** Who made a task (its details): an unassigned task is its maker's. No default, so that no caller forgets it. */
     private val createdBy: (Task) -> String?,
 ) {
-    private val open = tasks.filter { !it.done && !it.locked }
+    private val open = tasks.filter { !it.done }
     private val mine = open.filter { CalendarGrid.isMine(it, meId, createdBy(it)) }
 
     val overdue: Int get() = mine.count { (Due.days(it.dueDate, today) ?: 0) < 0 && it.dueDate != null }

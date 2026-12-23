@@ -31,15 +31,15 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $missing = New-Object System.Collections.Generic.List[string]
-function Ok([string]$m) { Write-Host "ok:      $m" }
-function Miss([string]$m) { Write-Host "MISSING: $m"; $missing.Add($m) }
+# The job log is public and a path under the profile holds the account name: never print one as it is.
+function Hide([string]$m) { if ($env:USERPROFILE) { $m -ireplace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%' } else { $m } }
+function Ok([string]$m) { Write-Host "ok:      $(Hide $m)" }
+function Miss([string]$m) { Write-Host "MISSING: $(Hide $m)"; $missing.Add((Hide $m)) }
 function Has([string]$cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
 # The cargo bin of the runner user (rustup installs there; a service's PATH may not have it yet).
 $cargoBin = Join-Path $env:USERPROFILE '.cargo\bin'
 if ((Test-Path $cargoBin) -and ($env:Path -notlike "*$cargoBin*")) { $env:Path = "$cargoBin;$env:Path" }
-
-Write-Host "runner: $env:RUNNER_NAME  user: $env:USERNAME  host: $env:COMPUTERNAME"
 
 # ---- Git long paths ----
 if (Has git) {
@@ -146,9 +146,9 @@ else { Miss "Smart App Control OFF (HKLM\SYSTEM\CurrentControlSet\Control\CI\Pol
 
 if ($missing.Count) {
   $list = ($missing | ForEach-Object { "  - $_" }) -join "`n"
-  Write-Host "::error::the Windows runner $env:RUNNER_NAME is missing $($missing.Count) thing(s) (install once, elevated: scripts\ci\windows-runner-tools.ps1; docs/ci/self-hosted-rewrite.md):"
+  Write-Host "::error::the Windows runner is missing $($missing.Count) thing(s) (install once, elevated: scripts\ci\windows-runner-tools.ps1; docs/ci/self-hosted-rewrite.md):"
   Write-Host $list
-  if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "### Windows runner $env:RUNNER_NAME is missing:`n$list`n") }
+  if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "### The Windows runner is missing:`n$list`n") }
   exit 1
 }
 Write-Host 'the Windows runner has everything this job needs'

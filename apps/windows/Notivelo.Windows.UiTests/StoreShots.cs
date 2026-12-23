@@ -1,7 +1,7 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
+using FlaUI.Core.Input;
 using System.Drawing;
-using System.Runtime.InteropServices;
+using System.Drawing.Imaging;
 using Xunit;
 using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
@@ -14,14 +14,23 @@ namespace Notivelo.Windows.UiTests;
 /// Never fails on a screen it can't open: that is written to store-log.txt and skipped.</summary>
 public class StoreShots
 {
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Rect rect, int size);
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-
-    private static string Dir => Environment.GetEnvironmentVariable("STORE_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "store-shots");
+    private static string Dir => Environment.GetEnvironmentVariable("STORE_SHOTS") is { Length: > 0 } d ? d : Path.Combine(AppHost.UserTemp, "store-shots");
 
     private static void Log(string line)
     {
         try { Directory.CreateDirectory(Dir); File.AppendAllText(Path.Combine(Dir, "store-log.txt"), line + Environment.NewLine); } catch { }
+    }
+
+    /// <summary>The window's 1 px border is drawn by Windows, not by the window, so its own picture has a black line there: cut to 1600x900 inside it.</summary>
+    private static void TrimBorder(string file)
+    {
+        Bitmap inside;
+        using (var whole = new Bitmap(file))
+        {
+            if (whole.Width < 1600 || whole.Height < 900) return;
+            inside = whole.Clone(new Rectangle((whole.Width - 1600) / 2, 0, 1600, 900), whole.PixelFormat);
+        }
+        using (inside) inside.Save(file, ImageFormat.Png);
     }
 
     [Fact]
@@ -43,6 +52,9 @@ public class StoreShots
             ["NOTIVELO_PAGE"] = "Kickoff meeting",
             ["NV_SHOT_X"] = "-8",
         };
+        // checked here too, so that it fails the test: a launch that fails is only logged below
+        Assert.Null(RunRules.Refusal(env["NOTIVELO_SOURCE"], server, "the harness's own"));
+        Mouse.Position = new Point(32000, 32000);   // the screen's far corner: a window that opens under a resting pointer lights up what is there
         AppHost host;
         // outer 1616x908: the visible frame is 1600 wide and 900 high (31 of it the title bar), at x = 0 (the 8 px invisible border off screen)
         try { host = AppHost.Launch(env, 1616, 908, readyWhen: h => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("rail-tasks")) is not null); }
@@ -62,14 +74,17 @@ public class StoreShots
         void Settle(int ms = 600) => Thread.Sleep(ms);
         void Snap(string name)
         {
+            // Past the window's bottom right corner: a pointer over the window (left by a click here, or resting there since before the run) keeps a
+            // tooltip or a lit pane resizer in the picture. Moved, not set, so that what it leaves sees it go.
+            var at = w.BoundingRectangle;
+            Mouse.MoveTo(at.Right + 100, at.Bottom + 100);
             Settle(1200);
             try
             {
                 Directory.CreateDirectory(Dir);
                 var file = Path.Combine(Dir, $"{name}.png");
-                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
-                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
-                else Capture.Element(w).ToFile(file);
+                h.PictureOfWindow(file);
+                TrimBorder(file);
                 using var img = Image.FromFile(file);
                 Log($"{name}.png {img.Width}x{img.Height}");
             }

@@ -15,7 +15,7 @@ internal sealed partial class CoreNotesSource
     public async Task<string?> SetPageSetting(string pageId, string kind, string value)
     {
         var trashed = _openTrashed && pageId == _openId;
-        var refusal = PageSettingsRules.Refusal(trashed, WorkspaceRole != "viewer", LivePageOf(pageId) is not null);
+        var refusal = PageSettingsRules.Refusal(trashed, PageEditable(pageId), LivePageOf(pageId) is not null);
         if (refusal is not null) return refusal;
         if (PageSettingsRules.Patch(kind, value) is not { } patch) return "Not a setting of the page.";
         var (color, rules) = patch;

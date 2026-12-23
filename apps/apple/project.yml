@@ -224,6 +224,7 @@ targets:
       - path: Sources/Shared/Shell/TaskViewTypes.swift
       - path: Sources/Shared/Shell/ViewQuery.swift
       - path: Sources/Shared/Shell/TaskViewRules.swift
+      - path: Sources/Shared/Shell/PageRights.swift
       # The task-view cases every app runs (tests/contracts/README.md).
       - path: ../../tests/contracts/task-views.json
         buildPhase: resources

@@ -2,6 +2,8 @@
 
 Progress, requests and handover for the **apple** workstream (`apps/apple/`, `.github/workflows/apple-native.yml`, `docs/rewrite/PARITY.md`). Newest first. Since 2026-11-21 this file replaces apple's lines in `docs/rewrite/STATUS.md`.
 
+**Page rights and locked tasks as on the web, 2026-12-23**, branch `casa/7ad808a0-native-permission-parity`. One rule for who may edit a page (`Shell/PageRights.swift`): the page's own workspace role and notebook role decide; only a page outside this person's notebooks goes by its share (the server's `pageAccessUnlocked`). It gates the canvas, ink (Draw is disabled), page colour and rule lines, icon, templates, comments and restoring a version. Tasks on locked pages are now listed and counted, as "Locked task" (the core has already taken their words out); their rows stay inert. Tests: `PageRightsTests`, the shared task-view cases rerun with every task locked.
+
 ## Multi-page move (2026-12-15, rewrite/multi-page-move, compiled only)
 
 Mac: Cmd/Ctrl-click toggles a page in the page list or tree, Shift-click selects a range; dragging a picked page drags all (payload `pages:<id>,…`, count badge on the preview). iPad/iPhone: "Select" on the page list (or "Select pages" in a row menu) turns on select mode, a tap toggles, then the long-press drag as for one page (badge in `TreeDragPreview`). Drop on a section (also nested) or before/after a page: `queueMovePage` once per page inside one tree change, list order kept; the core has no batch call. The toast has Undo (puts each page back), there is no Cmd-Z as single moves have none either. BDD: `features/pages-multi-select.feature` (Mac runs, iPad pending). Web twin: casa/multi-page-move (`POST /pages/move`). Code: `PageSelection.swift`, `TreeDrop.swift`.

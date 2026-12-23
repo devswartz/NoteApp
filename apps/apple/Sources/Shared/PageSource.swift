@@ -355,7 +355,7 @@ final class LivePageModel: PageSource {
         guard let live, let session else { return }
         presenceToken += 1
         let token = presenceToken
-        let canEdit = session.workspace?.role != "viewer"
+        let canEdit = session.canEdit(page: pageId)
         editQueue.async { live.announcePresence(canEdit: canEdit) }
         pollPresence(token, generation)
     }

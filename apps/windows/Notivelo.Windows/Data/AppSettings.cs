@@ -86,13 +86,19 @@ internal static class AppSettings
     private static readonly object Gate = new();
     private static Data? _data;
 
+    /// <summary>NOTIVELO_DATA_DIR in a test mode (NOTIVELO_SOURCE set), else null. With it nothing of the PC user's Notivelo is read or written: the folder is the
+    /// test's (<see cref="Folder"/>) and the Credential Locker is left alone (CredentialStore).</summary>
+    public static string? TestFolder => TestFolderFor(Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"), Environment.GetEnvironmentVariable("NOTIVELO_DATA_DIR"));
+
+    internal static string? TestFolderFor(string? source, string? dir) => !string.IsNullOrEmpty(source) && !string.IsNullOrEmpty(dir) ? dir : null;
+
     /// <summary>The app's local data (settings, the offline store, WebView2's profile). A test mode (NOTIVELO_SOURCE set) can be given its own folder with NOTIVELO_DATA_DIR, so a UI test never touches the
     /// data of a real Notivelo on the same PC; the real app ignores it.</summary>
     public static string Folder
     {
         get
         {
-            if (Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 } && Environment.GetEnvironmentVariable("NOTIVELO_DATA_DIR") is { Length: > 0 } test)
+            if (TestFolder is { } test)
             {
                 Directory.CreateDirectory(test);
                 return test;

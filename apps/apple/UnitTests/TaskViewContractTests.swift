@@ -5,7 +5,12 @@ import XCTest
 final class TaskViewContractTests: XCTestCase {
     private typealias Object = [String: Any]
 
-    func testEverySharedCaseMatchesTheWeb() throws {
+    func testEverySharedCaseMatchesTheWeb() throws { try runCases(locked: false) }
+
+    /// The web lists, groups and counts a locked page's tasks like any others (the core has already taken their words out).
+    func testTasksOnLockedPagesAreListedAndCountedAlike() throws { try runCases(locked: true) }
+
+    private func runCases(locked: Bool) throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "task-views", withExtension: "json"), "task-views.json is not in the test bundle")
         let file = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Object)
         let world = try XCTUnwrap(file["world"] as? Object)
@@ -18,7 +23,7 @@ final class TaskViewContractTests: XCTestCase {
         for c in cases where c["undecided"] == nil {
             let id = try XCTUnwrap(c["id"] as? String)
             let expected = try Self.expected(c, id)
-            let actual = try Self.answer(c, id, world, defaults)
+            let actual = try Self.answer(c, id, world, defaults, locked: locked)
             if (c["differs"] as? Object)?["apple"] != nil {
                 XCTAssertNotEqual(expected, actual, "Apple matches the web now: take \"differs.apple\" out of \(id).")
             } else if expected != actual {
@@ -54,12 +59,12 @@ final class TaskViewContractTests: XCTestCase {
     }
 
     /// What the app shows for a case, put together as the task views do (`TaskViewModel`, `TaskBuckets`).
-    private static func answer(_ c: Object, _ id: String, _ world: Object, _ defaults: Object) throws -> String {
+    private static func answer(_ c: Object, _ id: String, _ world: Object, _ defaults: Object, locked: Bool) throws -> String {
         let now = try XCTUnwrap(TaskClock.instant(try XCTUnwrap(c["now"] as? String, id)), id)
         let zone = try XCTUnwrap(TimeZone(identifier: try XCTUnwrap(c["zone"] as? String, id)), id)
         let view = try JSONSerialization.data(withJSONObject: try XCTUnwrap(c["view"] as? Object, id))
         let q = ViewQuery(json: String(decoding: view, as: UTF8.self))
-        let tasks = try XCTUnwrap(c["tasks"] as? [Object], id).map { ContractTask(defaults.merging($0) { _, own in own }) }
+        let tasks = try XCTUnwrap(c["tasks"] as? [Object], id).map { ContractTask(defaults.merging($0) { _, own in own }, locked: locked) }
         let rules = Self.rules(world, TaskClock(now: now, zone: zone))
 
         let blocks = rules.blocks(q, rules.filter(rules.starting(q.base, tasks), q))
@@ -116,9 +121,10 @@ private struct ContractTask: TaskFields {
     let done: Bool
     let dueDate, dueTime, assigneeId, assignedBy, createdBy, completedBy, completedAt, pageId, parentId, teamId: String?
     let tagIds: [String]
-    let locked = false
+    let locked: Bool
 
-    init(_ o: [String: Any]) {
+    init(_ o: [String: Any], locked: Bool) {
+        self.locked = locked
         func text(_ key: String) -> String? { o[key] as? String }
         id = text("id") ?? ""
         workspaceId = text("workspaceId") ?? ""

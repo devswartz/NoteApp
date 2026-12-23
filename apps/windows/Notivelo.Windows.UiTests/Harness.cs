@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.UIA3;
@@ -119,6 +119,27 @@ internal sealed class AppHost : IDisposable
         try { return _app.GetAllTopLevelWindows(_auto).FirstOrDefault(w => w.Title == title); } catch (Exception) { return null; }
     }
 
+    /// <summary>The PC user's own %TEMP%: only the pictures' default folders are there (a run by hand, to look at afterwards).</summary>
+    public static string UserTemp { get; } = Path.GetTempPath();
+
+    /// <summary>This run's own temporary folder: the runner's (emptied after each job), else a new one that is removed when the run ends. It is TEMP for this
+    /// process and all it starts, so the tests' files and the app's notivelo-*.log never go into, and are never read from, the PC user's own %TEMP%
+    /// (where their real Notivelo writes too).</summary>
+    public static string RunTemp { get; } = Directory.CreateDirectory(Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 } r
+        ? r : Path.Combine(UserTemp, "notivelo-uitest-" + Guid.NewGuid().ToString("N"))).FullName;
+
+#pragma warning disable CA2255   // a module initializer in a test assembly: it has to come before any test's Path.GetTempPath()
+    [ModuleInitializer]
+    internal static void UseRunTemp()
+    {
+        var own = RunTemp;
+        Environment.SetEnvironmentVariable("TEMP", own);
+        Environment.SetEnvironmentVariable("TMP", own);
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is { Length: > 0 }) return;   // the runner empties its own
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { Directory.Delete(own, true); } catch { } };
+    }
+#pragma warning restore CA2255
+
     public static string ExePath()
     {
         if (Environment.GetEnvironmentVariable("NOTIVELO_EXE") is { Length: > 0 } e) return e;
@@ -133,19 +154,29 @@ internal sealed class AppHost : IDisposable
     public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null, Func<AppHost, bool>? readyWhen = null)
     {
         var exe = ExePath();
-        var log = Path.Combine(Path.GetTempPath(), "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
+        var log = Path.Combine(RunTemp, "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!, Arguments = args ?? "" };
-        var dataDir = Path.Combine(Path.GetTempPath(), "notivelo-uitest-data-" + Guid.NewGuid().ToString("N"));
+        var dataDir = Path.Combine(RunTemp, "notivelo-uitest-data-" + Guid.NewGuid().ToString("N"));
         psi.Environment["NOTIVELO_SOURCE"] = "offline";
         psi.Environment["NOTIVELO_DATA_DIR"] = dataDir;
         psi.Environment["NOTIVELO_OFFLINE_LOG"] = log;
         psi.Environment["NOTIVELO_TRACE"] = "1";
         if (env is not null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
+        if (RunRules.Refusal(psi.Environment["NOTIVELO_SOURCE"], psi.Environment.TryGetValue("NOTIVELO_SERVER", out var server) ? server : null, psi.Environment["NOTIVELO_DATA_DIR"]) is { } why)
+            throw new InvalidOperationException("the app was not started: " + why);
         var app = Application.Launch(psi);
         var auto = new UIA3Automation();
         Window w;
-        try { w = app.GetMainWindow(auto, TimeSpan.FromSeconds(60)); }
-        catch { try { app.Kill(); } catch { } throw; }
+        try { w = MainWindow(app, auto, TimeSpan.FromSeconds(60)); }
+        catch
+        {
+            // no main window: whatever the process does show (its "could not start" message box), then nothing of it stays
+            if (ShotsOn) Evidence(app.ProcessId, Path.Combine(ScreenshotDir, "launch.png"));
+            try { app.Kill(); } catch { }
+            try { auto.Dispose(); } catch { }
+            DeleteFolder(dataDir);
+            throw;
+        }
         var host = new AppHost(app, auto, w, log, dataDir);
         if (width is { } ww && height is { } hh)
         {
@@ -172,6 +203,18 @@ internal sealed class AppHost : IDisposable
         return host;
     }
 
+    /// <summary>The main window within <paramref name="limit"/>. UIA itself can time out while the app is still starting on a busy PC ("UIA Timeout"):
+    /// that is asked again, for as long as the app runs and the limit lasts.</summary>
+    private static Window MainWindow(Application app, UIA3Automation auto, TimeSpan limit)
+    {
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            try { return app.GetMainWindow(auto, limit - sw.Elapsed); }
+            catch (Exception e) when (e is TimeoutException or COMException && sw.Elapsed < limit && !app.HasExited) { Thread.Sleep(500); }
+        }
+    }
+
     public static T Wait<T>(Func<T?> f, string what, int ms = 30000) where T : class
     {
         var sw = Stopwatch.StartNew();
@@ -185,29 +228,56 @@ internal sealed class AppHost : IDisposable
 
     // ---- keys ----
     public void Type(string text) { Keyboard.Type(text); Thread.Sleep(150); }
-    public void Press(FlaUI.Core.WindowsAPI.VirtualKeyShort k, int times = 1) { for (var i = 0; i < times; i++) { Keyboard.Type(k); Thread.Sleep(80); } }
-    public void Chord(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys) { Keyboard.TypeSimultaneously(keys); Thread.Sleep(150); }
+    public void Press(FlaUI.Core.WindowsAPI.VirtualKeyShort k, int times = 1) { for (var i = 0; i < times; i++) { Keys.Type(k); Thread.Sleep(80); } }
+    public void Chord(params FlaUI.Core.WindowsAPI.VirtualKeyShort[] keys) { Keys.TypeSimultaneously(keys); Thread.Sleep(150); }
 
-    public static string ScreenshotDir => Environment.GetEnvironmentVariable("UITEST_SHOTS") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "uitest-shots");
+    public static string ScreenshotDir => Environment.GetEnvironmentVariable("UITEST_SHOTS") is { Length: > 0 } d ? d : Path.Combine(UserTemp, "uitest-shots");
 
     /// <summary>The app's process id (the BDD runtime's restart checks the old process is gone).</summary>
     public int ProcessId => _app.ProcessId;
 
-    /// <summary>A picture of the whole desktop. Not with NOTIVELO_UITEST_NO_SHOTS set: on somebody's own PC it would show their windows, and CI uploads it.</summary>
+    /// <summary>A picture of the app's own windows (never the desktop). None with NOTIVELO_UITEST_NO_SHOTS set (a run of one test class, which uploads nothing).</summary>
     public void Shot(string name)
     {
-        if (Environment.GetEnvironmentVariable("NOTIVELO_UITEST_NO_SHOTS") is { Length: > 0 }) return;
-        try { Directory.CreateDirectory(ScreenshotDir); Capture.Screen().ToFile(Path.Combine(ScreenshotDir, name + ".png")); } catch { }
+        if (ShotsOn) Evidence(_app.ProcessId, Path.Combine(ScreenshotDir, name + ".png"));
     }
+
+    private static bool ShotsOn => Environment.GetEnvironmentVariable("NOTIVELO_UITEST_NO_SHOTS") is not { Length: > 0 };
+
+    /// <summary>What a failure leaves: the picture <paramref name="path"/> and, as <c>path.log</c>, why there is no picture (if so) and the end of the app's own log.</summary>
+    public void Evidence(string path) => Evidence(_app.ProcessId, path);
+
+    private static void Evidence(int processId, string path)
+    {
+        var lines = new List<string>();
+        try { Directory.CreateDirectory(Path.GetDirectoryName(path)!); WindowShot.Save(processId, path); }
+        catch (Exception e) { lines.Add("no picture: " + e.Message); }
+        try
+        {
+            using var log = new StreamReader(new FileStream(Path.Combine(RunTemp, "notivelo-text.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            lines.AddRange(log.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).TakeLast(150));
+        }
+        catch { }
+        try { if (lines.Count > 0) File.WriteAllLines(path + ".log", lines); } catch { }
+    }
+
+    /// <summary>A PNG of the main window's visible frame, with the app's menus and popups that lie over it.</summary>
+    public void PictureOfWindow(string path) => WindowShot.Save(_app.ProcessId, path, Window.Properties.NativeWindowHandle.Value);
 
     public void Dispose()
     {
         try { _app.Kill(); } catch { }   // the process this launch started, by its id; never by name
         try { _auto.Dispose(); } catch { }
-        for (var i = 0; i < 20 && Directory.Exists(DataDir); i++) try { Directory.Delete(DataDir, true); } catch { Thread.Sleep(100); }
+        DeleteFolder(DataDir);
     }
 
-    /// <summary>Run a test body against a fresh app; a failure leaves a screenshot of the desktop.</summary>
+    /// <summary>The files are free a moment after the app has ended.</summary>
+    private static void DeleteFolder(string dir)
+    {
+        for (var i = 0; i < 20 && Directory.Exists(dir); i++) try { Directory.Delete(dir, true); } catch { Thread.Sleep(100); }
+    }
+
+    /// <summary>Run a test body against a fresh app; a failure leaves a picture of the app.</summary>
     public static void Run(string name, Action<AppHost> body, string? args = null)
     {
         using var host = Launch(args: args);

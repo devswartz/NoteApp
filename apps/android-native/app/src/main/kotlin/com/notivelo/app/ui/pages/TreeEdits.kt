@@ -314,6 +314,18 @@ fun com.notivelo.app.data.AppState.canEditNotebook(notebookId: String?): Boolean
 fun com.notivelo.app.data.AppState.canEditSection(sectionId: String?): Boolean =
     canEditNotebook(tree?.sections?.firstOrNull { it.id == sectionId }?.notebookId)
 
-/** [canEditNotebook] for the notebook a page is in. */
-fun com.notivelo.app.data.AppState.canEditPage(pageId: String?): Boolean =
-    canEditSection(tree?.pages?.firstOrNull { it.id == pageId }?.sectionId)
+/** You can change a page: [canEditNotebook] for one in your notebooks, the share for one only shared with you ([com.notivelo.app.data.PageRights]). */
+fun com.notivelo.app.data.AppState.canEditPage(pageId: String?): Boolean {
+    if (preview) return true
+    val page = tree?.pages?.firstOrNull { it.id == pageId }
+    return com.notivelo.app.data.PageRights.canEdit(page != null, canEditSection(page?.sectionId), extras.shared.firstOrNull { it.id == pageId }?.canEdit)
+}
+
+/** What a refused change says; null when you can edit the page, or it is not known here (yet). */
+fun com.notivelo.app.data.AppState.viewOnlyNotice(pageId: String?): String? {
+    if (pageId == null || canEditPage(pageId)) return null
+    if (tree?.pages?.any { it.id == pageId } == true) {
+        return if (workspaceNamed(workspaceOfPage(pageId))?.role == "viewer") "You can only view this workspace." else "You can view this notebook but not edit it."
+    }
+    return if (extras.shared.any { it.id == pageId }) "You can only view this page." else null
+}

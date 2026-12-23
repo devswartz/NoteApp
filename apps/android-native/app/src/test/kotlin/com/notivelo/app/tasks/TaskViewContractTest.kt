@@ -30,8 +30,20 @@ class TaskViewContractTest {
     private val world = file.getJSONObject("world")
     private val me = world.getString("me")
 
+    /** Every task of the cases is on a locked page: the server withholds its text, and the lists still have it. */
+    private var locked = false
+
     @Test
-    fun `lists tasks as the web does`() {
+    fun `lists tasks as the web does`() = run()
+
+    /** The web's lists, groups and counts never look at a task's lock, so the same cases with every task locked have the same answers. */
+    @Test
+    fun `lists tasks on locked pages as the web does`() {
+        locked = true
+        run()
+    }
+
+    private fun run() {
         val wrong = mutableListOf<String>()
         var ran = 0
         for (c in objects(file.getJSONArray("cases"))) {
@@ -103,7 +115,7 @@ class TaskViewContractTest {
             priority = from("priority").getInt("priority").toUByte(), dueDate = s("dueDate"), dueTime = s("dueTime"), recurrence = null, reminderAt = s("reminderAt"),
             assigneeId = s("assigneeId"), assignedBy = s("assignedBy"), createdBy = s("createdBy")!!, completedBy = s("completedBy"), pageId = s("pageId"), parentId = s("parentId"),
             teamId = s("teamId"), tagIds = strings(from("tagIds").getJSONArray("tagIds")), checklistDone = null, checklistTotal = null, completedAt = s("completedAt"),
-            createdAt = s("createdAt")!!, updatedAt = s("createdAt")!!, locked = false,
+            createdAt = s("createdAt")!!, updatedAt = s("createdAt")!!, locked = locked,
         )
     }
 
