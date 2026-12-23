@@ -99,6 +99,7 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.LocalToday
 import com.notivelo.app.ui.hairline
+import com.notivelo.app.ui.pages.canEditPage
 import com.notivelo.app.ui.relativeTime
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.edit.EditingBox
@@ -139,8 +140,10 @@ fun PageScreen(
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
         val drawOk = info != null && !state.preview
-        if (drawOk && state.ink.open) InkBar(state.ink, p, actions::setInk, actions::toggleDraw, pick = view?.inkPick ?: InkPick.None, onOp = actions::inkApply)
-        val inkNow = if (drawOk) state.ink else state.ink.copy(open = false)
+        // A page you can only view (its workspace, notebook or share) opens read-only: no typing, title, icon, drawing or templates.
+        val canType = state.canEditPage(meta.id)
+        if (drawOk && canType && state.ink.open) InkBar(state.ink, p, actions::setInk, actions::toggleDraw, pick = view?.inkPick ?: InkPick.None, onOp = actions::inkApply)
+        val inkNow = if (drawOk && canType) state.ink else state.ink.copy(open = false)
         val today = LocalToday.current
         val media = LocalMedia.current
         val tm = state.taskModel
@@ -193,15 +196,12 @@ fun PageScreen(
             EditContext(view?.editing, choices, state.members, info, view?.pictures.orEmpty(), info?.boxes.orEmpty())
         }
         val ruled = BoxGeom.ruled(info?.settings?.rules)
-        // People who can only view the page see no "Type '/' for commands…" in empty boxes (Mac audit #84).
-        val notebookId = index.section(meta.sectionId)?.let { index.notebookOf(it) }?.id
-        val canType = state.workspace?.role != "viewer" && state.canEdit(notebookId)
         // Selected boxes (BoxSelection.kt): per page; editing a box or a change that removes boxes updates it.
         val selection = remember(meta.id) { BoxSelection() }
         LaunchedEffect(info?.boxes) { selection.keepOnly(info?.boxes.orEmpty().map { it.id }.toSet()) }
         LaunchedEffect(view?.editing?.boxId) { if (view?.editing != null) selection.clear() }
         // "Start with a template, or just type" on a new, empty live page (Templates.kt).
-        val showPicker = drawOk && !meta.locked && info != null && PageTemplates.pageIsEmpty(info.boxes, info.content)
+        val showPicker = drawOk && canType && !meta.locked && info != null && PageTemplates.pageIsEmpty(info.boxes, info.content)
         val picker: (@Composable () -> Unit)? = if (showPicker) {
             { TemplatePicker(state.workspaceId, meta.sectionId, state.tree?.sections.orEmpty(), page, actions) }
         } else {
@@ -234,8 +234,7 @@ fun PageScreen(
         if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
         }
         // Page options › Version history (VersionHistory.kt).
-        val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
-        VersionHistoryDialog(env, state.members, drawOk && role != "viewer", p, actions)
+        VersionHistoryDialog(env, state.members, drawOk && canType, p, actions)
         PageExportEffect()
         PageExportPdfEffect()
         // "Linked from N pages" (Backlinks.kt): live pages only.
@@ -305,7 +304,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             // Phones show it only when something is up (nothing when saved).
             PresenceStack(people, 3, p, following = following, onFollow = actions::follow)
             if (!state.preview && save != SaveState.Saved) SaveIndicator(save, p)
-            if (state.page?.info != null && !state.preview) {
+            if (state.page?.info != null && !state.preview && state.canEditPage(meta.id)) {
                 Box(Modifier.testTag("page-draw").size(32.dp).tappable { actions.toggleDraw() }, contentAlignment = Alignment.Center) {
                     LIcon(Ic.pen, 18.dp, if (state.ink.open) p.accent else p.text2)
                 }
@@ -374,8 +373,9 @@ private fun IconWithBadge(icon: Int, badge: Int, p: Palette, modifier: Modifier 
 private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, modifier: Modifier = Modifier, firstBox: String? = null) {
     val icon = meta.icon?.takeIf { it.isNotEmpty() }
     val titleSize = if (phone) 28f else 36f
-    // A live page (the box selection is offered only there) lets you rename it and change its icon (PageTitle.kt).
-    val editable = LocalBoxSelection.current != null && !meta.locked
+    // A live page (the box selection is offered only there) you can edit lets you rename it and change its icon (PageTitle.kt).
+    val canType = LocalCanType.current
+    val editable = LocalBoxSelection.current != null && canType && !meta.locked
     val actions = LocalPageActions.current
     var titleFocused by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf(false) }
@@ -391,8 +391,8 @@ private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, 
                     Text(icon, fontSize = size.sp, lineHeight = (size * 1.1f).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                 }
             } else {
-                // "Add icon": always on phones; on tablets (no hover) while the title is being edited.
-                val showAdd = phone || (editable && (titleFocused || picker))
+                // "Add icon": always on phones (not on a page you can only view); on tablets (no hover) while the title is being edited.
+                val showAdd = (phone && canType) || (editable && (titleFocused || picker))
                 Row(
                     Modifier.height((if (phone) 44 else 28).dp).then(if (editable) Modifier.tappable { picker = !picker } else Modifier).testTag("page-add-icon"),
                     verticalAlignment = Alignment.CenterVertically,

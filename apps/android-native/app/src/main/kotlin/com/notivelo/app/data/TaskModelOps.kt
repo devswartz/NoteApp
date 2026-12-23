@@ -145,7 +145,7 @@ object TaskModelRules {
      * then done, oldest first within each.
      */
     fun subtasksUnder(all: List<Task>, parentId: String): List<Task> =
-        all.filter { it.parentId == parentId && !it.locked }
+        all.filter { it.parentId == parentId }
             .sortedWith(compareBy<Task>({ if (it.done) 2 else if (it.dueDate != null) 0 else 1 }, { it.dueDate.orEmpty() }, { it.createdAt }))
 }
 

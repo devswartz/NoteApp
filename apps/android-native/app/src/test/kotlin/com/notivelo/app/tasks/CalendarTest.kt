@@ -86,8 +86,8 @@ class CalendarTest {
     }
 
     @Test
-    fun lockedTasksAreLeftOut() {
-        assertTrue(visible(listOf(task("l", 0, locked = true))).byDay.isEmpty())
+    fun lockedTasksAreOnTheirDayAsOnTheWeb() {
+        assertEquals(listOf("l"), visible(listOf(task("l", 0, locked = true))).byDay[day(0)]!!.map { it.id })
     }
 
     @Test

@@ -56,6 +56,7 @@ import com.notivelo.app.look.parseHex
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.LocalToday
 import com.notivelo.app.ui.hairline
+import com.notivelo.app.ui.pages.canEditPage
 import com.notivelo.app.ui.relativeTime
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.ui.tasks.TaskRow
@@ -105,7 +106,7 @@ fun PageSidePanel(state: AppState, meta: PageMeta, phone: Boolean, p: Palette, a
         Column(
             Modifier.fillMaxWidth().then(if (phone) Modifier.heightIn(max = 420.dp) else Modifier.weight(1f)).verticalScroll(scroll),
         ) {
-            if (which == "tasks") PageTasksBody(state, meta, phone, p, actions) else CommentsBody(state, p, actions)
+            if (which == "tasks") PageTasksBody(state, meta, phone, p, actions) else CommentsBody(state, meta.id, p, actions)
         }
     }
 }
@@ -149,9 +150,10 @@ private fun PageTasksBody(state: AppState, meta: PageMeta, phone: Boolean, p: Pa
 // Comments -------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun CommentsBody(state: AppState, p: Palette, actions: ShellActions) {
+private fun CommentsBody(state: AppState, pageId: String, p: Palette, actions: ShellActions) {
     val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
-    val canComment = role != "viewer"
+    // Starting, answering and resolving threads needs an editable page, as on the web (the server refuses the rest).
+    val canComment = state.canEditPage(pageId)
     val isAdmin = role == "owner" || role == "admin"
     val pending = PageComments.pending
     val open = PageComments.threads.filter { !it.resolved }

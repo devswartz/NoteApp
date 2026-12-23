@@ -46,7 +46,7 @@ class ViewContents(
             val from = ctx.today.plusDays(1).toString()
             val to = ctx.today.plusDays(TaskBuckets.UPCOMING_DAYS.toLong()).toString()
             val done = tasks.filter { t ->
-                t.done && !t.locked && t.completedAt != null && when (list) {
+                t.done && t.completedAt != null && when (list) {
                     TaskList.Today -> mine(t) && completedOn(t, zone) == ctx.today
                     TaskList.Upcoming -> (everyone || mine(t)) && t.dueDate?.let { it in from..to } == true
                     TaskList.My -> mine(t)
