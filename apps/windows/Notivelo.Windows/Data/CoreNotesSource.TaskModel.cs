@@ -75,7 +75,7 @@ internal sealed partial class CoreNotesSource
     {
         var today = Today();
         // the web's subtasksUnder: every subtask, finished ones too; dated first, then undated, finished last; by due date, then oldest first
-        return _tasks.Where(t => t.ParentId == parentId && !t.Locked)
+        return _tasks.Where(t => t.ParentId == parentId)
             .OrderBy(t => t.Done ? 2 : t.DueDate is not null ? 0 : 1).ThenBy(t => t.DueDate ?? "", StringComparer.Ordinal).ThenBy(t => t.CreatedAt, StringComparer.Ordinal)
             .Select(t => ToItem(t, today)).ToList();
     }

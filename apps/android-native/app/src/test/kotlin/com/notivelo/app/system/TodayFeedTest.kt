@@ -31,9 +31,9 @@ class TodayFeedTest {
     @Test fun `lists my open tasks due today or overdue, by date then time`() {
         val s = TodayFeed.build(tasks, "me", "w1", appLock = false, today = today) { null }
         assertTrue(s.signedIn)
-        assertEquals(4, s.total)
-        assertEquals(listOf("overdue", "early", "later", "allDay"), s.items.map { it.id })
-        assertEquals(listOf(true, false, false, false), s.items.map { it.overdue })
+        assertEquals(5, s.total)
+        assertEquals(listOf("overdue", "early", "later", "allDay", "locked"), s.items.map { it.id })
+        assertEquals(listOf(true, false, false, false, false), s.items.map { it.overdue })
         assertEquals("notivelo://w/w1/tasks/today", s.path)
         assertEquals("notivelo://w/w1/tasks/today?task=early", s.items[1].path)
     }
@@ -47,7 +47,7 @@ class TodayFeedTest {
 
     @Test fun `the app lock shows a count only`() {
         val s = TodayFeed.build(tasks, "me", "w1", appLock = true, today = today) { null }
-        assertEquals(4, s.total)
+        assertEquals(5, s.total)
         assertTrue(s.items.isEmpty())
         assertEquals("🔒 Locked", TodayFeed.emptyText(s))
     }

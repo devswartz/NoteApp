@@ -15,20 +15,16 @@ extension SessionModel {
         return !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
     }
 
-    /// Whether this page's canvas may be edited (the web's `canEdit` from `GET /pages/:id`): the workspace role and the page's
-    /// notebook role, or a page share's own rights. Viewers get a read-only canvas (audit #2).
+    /// Whether this page may be edited (the web's `canEdit` from `GET /pages/:id`): typing, drawing, comments, page settings,
+    /// restoring a version. The page's own workspace and notebook decide; only a page outside them goes by its share (`PageRights`).
     func canEdit(page id: String) -> Bool {
         if preview { return true }
-        let shared = sharedPages.first { $0.id == id }
-        guard let meta = tree?.pages.first(where: { $0.id == id }) else {
-            // Not in the open tree: a page shared with you, else the open workspace decides.
-            if let shared { return shared.canEdit }
-            return workspace != nil && workspace?.role != "viewer"
-        }
-        let notebook = tree?.sections.first { $0.id == meta.sectionId }?.notebookId
+        let meta = tree?.pages.first { $0.id == id }
+        let notebook = meta.flatMap { m in tree?.sections.first { $0.id == m.sectionId }?.notebookId }
         let ws = notebook.flatMap { notebookWorkspace[$0] }.flatMap { w in workspaces.first { $0.id == w } } ?? workspace
-        let viaTree = ws != nil && ws?.role != "viewer" && role(notebook: notebook) != .view
-        return viaTree || (shared?.canEdit ?? false)
+        return PageRights.canEdit(inTree: meta != nil,
+                                  notebookEditable: ws != nil && ws?.role != "viewer" && role(notebook: notebook) != .view,
+                                  shareCanEdit: sharedPages.first { $0.id == id }?.canEdit)
     }
 
     /// Whether this task can be ticked and edited: its own workspace's role and its notebook's grants (`Core.taskPermissions`,
@@ -289,8 +285,8 @@ extension Shell {
     /// A page's icon (an emoji, nil clears it): core's `setPageIcon`; the tree comes back with it, so the sidebar row and the
     /// page's own icon row follow. The web's `setPageIcon` (src/pages/PageView.tsx).
     func setPageIcon(_ id: String, _ icon: String?, _ session: SessionModel) {
-        guard session.canEditTree || session.preview else {
-            say("You can only view this workspace.")
+        guard session.canEdit(page: id) else {
+            say("You can only view this page.")
             return
         }
         if session.preview {

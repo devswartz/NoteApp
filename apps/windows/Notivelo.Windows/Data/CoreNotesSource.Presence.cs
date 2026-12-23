@@ -21,7 +21,7 @@ internal sealed partial class CoreNotesSource
         {
             try
             {
-                var canEdit = WorkspaceRole != "viewer";
+                var canEdit = _openId is { } open && PageEditable(open);
                 var announce = DateTime.UtcNow - announcedAt > TimeSpan.FromSeconds(3);
                 var (states, cursors) = await Task.Run(() =>
                 {

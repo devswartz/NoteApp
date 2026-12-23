@@ -37,6 +37,7 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.tappable
 import com.notivelo.app.ui.pages.canEditNotebook
+import com.notivelo.app.ui.pages.canEditPage
 
 /** Ribbon sizes by window width (src/styles/toolbar.css, `RibbonMetrics` in the Apple app): up to 1023 dp the smallest buttons. */
 class RibbonMetrics(width: Dp) {
@@ -183,18 +184,19 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
         if (pageId != null && !state.preview) { close -> TaskMenuRows(state, actions, pageId, hints = true, close = close) } else null
     NoteEditGroups(m, editing != null, EditorFocus.active ?: editing?.engine?.render()?.active, taskMenu) { file -> actions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
     RbSeparator(m)
+    val canEditPage = live && state.canEditPage(pageId)
     if (live) {
         // Draw (the web's ink bar): the pen bar opens under the ribbon. Not in the look scenes, which have no live page.
-        RbButton(Ic.pen, m, pressed = state.ink.open) { actions.toggleDraw() }
+        RbButton(Ic.pen, m, pressed = state.ink.open && canEditPage, enabled = canEditPage) { actions.toggleDraw() }
         RbSeparator(m)
     }
-    if (live) {
+    if (canEditPage) {
         // Page colour and rule lines (ui/page/PageSettingsMenus.kt): written to the live page.
         val settings = state.page?.info?.settings
         PageSettingsButtons(m, settings?.color ?: "none", settings?.rules ?: "none") { c, r -> actions.setPageSettings(c, r) }
     } else {
-        RbButton(Ic.paintBucket, m, enabled = !missing) { onNotYet("Page colour") }
-        RbButton(Ic.rows3, m, enabled = !missing) { onNotYet("Rule lines") }
+        RbButton(Ic.paintBucket, m, enabled = !missing && !live) { onNotYet("Page colour") }
+        RbButton(Ic.rows3, m, enabled = !missing && !live) { onNotYet("Rule lines") }
     }
     val pageActions = com.notivelo.app.edit.LocalPageActions.current.pages
     RbButton(Ic.printer, m, enabled = state.pageId != null) { state.pageId?.let { pageActions.printNode(com.notivelo.app.ui.pages.NodeKind.Page, it, true) } }

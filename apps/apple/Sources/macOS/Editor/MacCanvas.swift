@@ -839,6 +839,7 @@ final class MacCanvasView: NSView {
         didSet {
             guard canEdit != oldValue else { return }
             if !canEdit { stopEditing(); if selected != nil { select(nil) } }
+            ink.drawingAllowed = canEdit
             for view in boxViews.values { view.resizable = writeHost != nil }
             publishAddBox()
             window?.invalidateCursorRects(for: surface)

@@ -45,7 +45,7 @@ internal sealed partial class CoreNotesSource
 
     // ---- comments ----
 
-    public bool CanComment(string pageId) => WorkspaceRole != "viewer";
+    public bool CanComment(string pageId) => PageEditable(pageId);
 
     private CommentThreadInfo Map(N.CommentThread t) => new(
         t.Id, t.Quote, t.Resolved,
@@ -105,7 +105,7 @@ internal sealed partial class CoreNotesSource
 
     // ---- version history ----
 
-    public bool CanRestoreVersion(string pageId) => WorkspaceRole != "viewer" && LivePageOf(pageId) is not null;
+    public bool CanRestoreVersion(string pageId) => LivePageOf(pageId) is not null && PageEditable(pageId);
 
     public Task<PageToolResult<IReadOnlyList<VersionInfo>>> LoadVersions(string pageId) => Tool<IReadOnlyList<VersionInfo>>(async () =>
     {

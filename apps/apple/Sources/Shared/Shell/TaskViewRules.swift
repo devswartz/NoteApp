@@ -166,8 +166,8 @@ struct TaskRules<T: TaskFields> {
         return createdBy(t) == me
     }
 
-    /// The tasks the lists can show as open (a locked page's are left out).
-    func open(_ tasks: [T]) -> [T] { tasks.filter { !isDone($0) && !$0.locked } }
+    /// The tasks the lists can show as open (a locked page's too: the core sends them as "Locked task", as the web lists them).
+    func open(_ tasks: [T]) -> [T] { tasks.filter { !isDone($0) } }
 
     /// The days Upcoming covers: tomorrow through 14 days ahead.
     static var upcomingDays: ClosedRange<Int> { 1...14 }
@@ -208,7 +208,7 @@ struct TaskRules<T: TaskFields> {
         let today = clock.today
         let last = clock.day(plus: Self.upcomingDays.upperBound)
         let fitting = tasks.filter { t in
-            guard isDone(t), !t.locked else { return false }
+            guard isDone(t) else { return false }
             switch q.base {
             case .today: return isMine(t) && t.completedAt.flatMap { clock.day(ofInstant: $0) } == today
             case .upcoming: return isMine(t) && (t.dueDate.map { $0 > today && $0 <= last } ?? false)
@@ -479,7 +479,7 @@ struct TaskRules<T: TaskFields> {
         }
         let weekAgo = clock.now.addingTimeInterval(-7 * 86400)
         var open = 0, overdue = 0, done = 0
-        for t in tasks where !t.locked && counted(t) {
+        for t in tasks where counted(t) {
             if !isDone(t) {
                 open += 1
                 if let d = t.dueDate, d < clock.today { overdue += 1 }

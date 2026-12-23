@@ -105,7 +105,7 @@ struct TaskCalendarBody: View {
         }
         var d = CalData()
         var seen: Set<String> = []
-        for t in shown where !t.locked && seen.insert(t.id).inserted {
+        for t in shown where seen.insert(t.id).inserted {
             if let day = t.dueDate {
                 d.byDay[day, default: []].append(t)
             } else if !session.isDone(t) {
@@ -438,7 +438,7 @@ struct CalendarMiniMonth: View {
         let month = shown.isEmpty ? first(cursor) : shown
         let monthIndex = CalDates.month(month)
         let today = SessionModel.todayString
-        let busy = Set(session.scopedTasks(tv.workspaces).filter { !session.isDone($0) && !$0.locked }.compactMap { $0.dueDate })
+        let busy = Set(session.scopedTasks(tv.workspaces).filter { !session.isDone($0) }.compactMap { $0.dueDate })
         let narrow = ["M", "T", "W", "T", "F", "S", "S"]
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 2) {

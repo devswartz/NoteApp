@@ -241,7 +241,7 @@ struct PageScreen: View {
         if InkTool.shared.barOpen { return false }
         let typed = editHost?.fill.hasContent ?? [:]
         if LookData.state == "templates" { return snapshot.isBlank(typed: typed) }
-        guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }
+        guard !session.preview, let live, meta != nil, session.canEdit(page: pageId), live.savesBoxes, live.state == .live else { return false }
         return snapshot.isBlank(typed: typed)
     }
 
@@ -348,10 +348,10 @@ struct PageScreen: View {
             // "Add icon" above the title: for a page of the tree that can be edited (the look states keep their own).
             // The web's `canEdit` (audit #2): a viewer, a View only notebook or a view-only page share gets a read-only canvas.
             let pageEditable = sample != nil || session.canEdit(page: pageId)
-            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && (!session.preview || Bdd.on) && session.canEditTree && (editHost?.savesBoxes ?? false)
+            let canEditIcon = pageEditable && meta != nil && sample == nil && LookData.state == nil && (!session.preview || Bdd.on) && (editHost?.savesBoxes ?? false)
             let onIcon: ((CGRect) -> Void)? = canEditIcon ? { iconTapped($0) } : nil
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
-            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && (!session.preview || Bdd.on) && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
+            let onTaskToggle: ((String) -> Void)? = pageEditable && editHost?.savesBoxes == true && (!session.preview || Bdd.on) ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,

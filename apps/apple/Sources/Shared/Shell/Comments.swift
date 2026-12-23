@@ -262,7 +262,7 @@ struct CommentsPanel: View {
 
     var body: some View {
         let p = palette
-        let canComment = !session.preview && session.workspace?.role != "viewer"
+        let canComment = !session.preview && (model.pageId.map { session.canEdit(page: $0) } ?? false)
         let shape = UnevenRoundedRectangle(cornerRadii: .init(topLeading: phone ? 16 : 0, bottomLeading: 0, bottomTrailing: 0, topTrailing: phone ? 16 : 0), style: .continuous)
         VStack(spacing: 0) {
             if phone {

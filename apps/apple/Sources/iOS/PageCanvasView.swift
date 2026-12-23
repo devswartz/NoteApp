@@ -478,7 +478,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         relayout()
         refreshPictureBoxes()
-        ink.drawingAllowed = !stacked
+        ink.drawingAllowed = !stacked && canEdit
         if needsInk {
             needsInk = false
             ink.reload()
@@ -1803,6 +1803,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         didSet {
             guard canEdit != oldValue else { return }
             if !canEdit { stopEditing(); if selected != nil { select(nil) } }
+            ink.drawingAllowed = !stacked && canEdit
             setNeedsLayout()
             publishAddBox()
         }

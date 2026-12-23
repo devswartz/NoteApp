@@ -109,6 +109,8 @@ public interface INotesSource
     // ---- parity B: tree actions (the core's create/rename/move/delete/trash calls; each refreshes the tree), search, task detail ----
     /// <summary>The tree can be changed (a signed-in core source, or the sample).</summary>
     bool CanEditTree => false;
+    /// <summary>Whether this person may edit the page: its notebook's role, or its share when it is only shared with them (the web's canEdit).</summary>
+    bool CanEditPage(string pageId) => CanEditTree;
     Task<TreeResult> CreateNotebook(string name) => Task.FromResult(new TreeResult(Error: "Not available."));
     Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Task.FromResult(new TreeResult(Error: "Not available."));
     /// <summary>A notebook from a starting structure (the web's createNotebookFromTemplate), made with the calls above: the notebook and its colour, the first section (the "General" one every

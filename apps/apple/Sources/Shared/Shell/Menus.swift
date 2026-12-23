@@ -805,7 +805,7 @@ struct MenuLayer: View {
                 .padding(.top, 2).padding(.horizontal, 4).padding(.bottom, 6)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 4), count: 4), spacing: 4) {
                 ForEach(names, id: \.self) { name in
-                    Button { shell.setPageSettings(color: name, what: "Changing the page colour") } label: {
+                    Button { shell.setPageSettings(color: name, what: "Changing the page colour", session) } label: {
                         ZStack {
                             RoundedRectangle(cornerRadius: 7, style: .continuous).fill(page.tinted(name).bg.color)
                             if name == "none" {
@@ -834,7 +834,7 @@ struct MenuLayer: View {
             let current = shell.pageSettings?.rules
             let ink = { (i: Int) -> Color in current == items[i].0.lowercased() ? p.accent.color : p.text.color }
             ForEach(0..<items.count, id: \.self) { i in
-                Button { shell.setPageSettings(rules: items[i].0.lowercased(), what: "Changing rule lines") } label: {
+                Button { shell.setPageSettings(rules: items[i].0.lowercased(), what: "Changing rule lines", session) } label: {
                     HStack(spacing: 8) {
                         if let icon = items[i].1 { Icon(icon, 16, ink(i)) } else { Color.clear.frame(width: 16, height: 16) }
                         Text(items[i].0).font(.web(14)).foregroundStyle(ink(i))

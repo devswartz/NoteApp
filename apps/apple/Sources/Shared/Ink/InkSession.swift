@@ -137,7 +137,7 @@ final class InkSession {
     var notify: ((String) -> Void)?
     /// Paste a picture from the system clipboard at a page point (the canvas makes a box there and uploads it).
     var pasteImage: ((CGPoint) -> Void)?
-    /// Phones show ink read-only.
+    /// Phones show ink read-only, and so does a page that can only be viewed.
     var drawingAllowed = true
     private let tool = InkTool.shared
     private var strokes: [String: InkStrokeInfo] = [:]

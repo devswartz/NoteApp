@@ -21,6 +21,7 @@ import com.notivelo.app.edit.RibbonMenuItem
 import com.notivelo.app.look.Ic
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
+import com.notivelo.app.ui.pages.canEditPage
 import com.notivelo.app.ui.palette.LocalShellUi
 import com.notivelo.core.TaskClipOp
 import com.notivelo.core.TaskPlace
@@ -62,7 +63,7 @@ fun ColumnScope.TaskMenuRows(state: AppState, actions: ShellActions, pageId: Str
     var moving by remember { mutableStateOf<List<String>?>(null) }
     val focused = EditorFocus.editing
     val task = current?.let { id -> state.tasks.firstOrNull { it.id == id } }
-    val canEdit = !state.preview && (pageId == null || state.canEdit(state.tree?.pages?.firstOrNull { it.id == pageId }?.sectionId?.let { s -> state.tree?.sections?.firstOrNull { it.id == s }?.notebookId }))
+    val canEdit = !state.preview && (pageId == null || state.canEditPage(pageId))
     val editable = canEdit && task?.locked != true
     val picked = model.picks(pageId)
     val selectMode = model.selectMode(pageId)

@@ -9,10 +9,14 @@ extension Shell {
     /// What the open page has now (nil while none is open live: the corpus preview).
     var pageSettings: PageSettings? { openLive?.info?.settings }
 
-    func setPageSettings(color: String? = nil, rules: String? = nil, what: String) {
+    func setPageSettings(color: String? = nil, rules: String? = nil, what: String, _ session: SessionModel) {
         menu = nil
         guard let live = openLive else {
             notYet(what)
+            return
+        }
+        guard session.canEdit(page: live.pageId) else {
+            say("You can only view this page.")
             return
         }
         live.boxCall({ _ = try $0.setPageSettings(color: color, rules: rules) }) { [weak self] error in

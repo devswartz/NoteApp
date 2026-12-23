@@ -29,7 +29,7 @@ class TaskModelRulesTest {
             sub("soon", "p", due = 1),
             TaskFixtures.task("x", locked = true).copy(parentId = "p"),
         )
-        assertEquals(listOf("soon", "late", "u", "d"), TaskModelRules.subtasksUnder(rows, "p").map { it.id })
+        assertEquals(listOf("soon", "late", "u", "x", "d"), TaskModelRules.subtasksUnder(rows, "p").map { it.id })
     }
 
     @Test
