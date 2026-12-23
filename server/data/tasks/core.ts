@@ -321,7 +321,7 @@ export function* checkCreate(userId: string, workspaceId: string, input: TaskPat
   yield* checkAssignee(input.assigneeId, workspaceId, pageId, member);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function* createTask(userId: string, workspaceId: string, input: TaskPatch & { title: string; id?: string }): Q<Task> {
   const member = yield* mustCreate(workspaceId, userId, input);

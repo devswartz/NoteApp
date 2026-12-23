@@ -53,6 +53,14 @@ export const pageMeta = (exec: Db, id: string) =>
 export const hasPendingTemplate = async (exec: Db, id: string, userId: string) =>
   !!(await first(exec, 'SELECT 1 FROM pages WHERE id = ? AND created_by = ? AND pending_template_id IS NOT NULL', [id, userId]));
 
+/** The template a page its creator just made still has to be filled from, if any. */
+export const pendingTemplate = async (exec: Db, id: string, userId: string) =>
+  (await first<{ id: string; name: string }>(
+    exec,
+    'SELECT t.id, t.name FROM pages p JOIN templates t ON t.id = p.pending_template_id WHERE p.id = ? AND p.created_by = ?',
+    [id, userId],
+  )) ?? null;
+
 export const setKind = (exec: Db, id: string, kind: string, ts: string, userId: string) =>
   run(exec, 'UPDATE pages SET kind = ?, updated_at = ?, updated_by = ? WHERE id = ?', [kind, ts, userId, id]);
 
