@@ -139,7 +139,8 @@ public class Left5Tests
         OpenAllTasks(h);
         Assert.Equal("done=0", Status(h, "task-circle-t-notes"));
         Press(h, "task-circle-t-notes");
-        AppHost.Wait(() => Status(h, "task-circle-t-notes") == "done=1" ? "x" : null, "the task done");
+        Assert.True(Gone(h, "task-row-t-notes", 5000), "the finished task left the open list, as on the web");
+        WaitLog(h, "task t-notes done");
         FindName(h, "Task completed");
         Press(h, "toast-undo");
         AppHost.Wait(() => Status(h, "task-circle-t-notes") == "done=0" ? "x" : null, "Undo reopened it");
