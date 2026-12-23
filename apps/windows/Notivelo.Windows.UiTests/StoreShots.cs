@@ -75,7 +75,7 @@ public class StoreShots
         {
             // an empty spot under the sidebar's rows: a pointer left on a button it clicked keeps that button's tooltip in the picture
             var at = w.BoundingRectangle;
-            Mouse.Position = new Point(at.Left + 180, at.Top + 600);
+            Mouse.MoveTo(at.Left + 180, at.Top + 600);   // moved, not set: what the pointer leaves (a pane resizer lit up) has to see it go
             Settle(1200);
             try
             {
