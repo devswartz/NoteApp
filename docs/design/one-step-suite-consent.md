@@ -131,7 +131,7 @@ On **Allow**:
 |---|---|
 | `MCP_GATEWAY_ONE_STEP` | `off` (default, also unset or unknown), `two-screen` (`on` too: today's Core), or `single` (core-v1.16.4 delegated consent, PAR). Needs the gateway itself on (`MCP_GATEWAY=on` + its config). |
 
-Prod stays unset until the joint staging smoke test with Core passes and Devon OKs it (env changes for CT115 go
+Prod stays unset until the joint staging smoke test with Core passes and Devon OKs it (env changes for the app container go
 through UPB). Staging: `MCP_GATEWAY_ONE_STEP=single` once Core staging runs v1.16.4.
 
 ## What the user sees, today's Core vs after the Core change

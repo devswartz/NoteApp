@@ -9,17 +9,17 @@ windows and android-native, are not covered here.)
 
 | Labels | Machine | Used for |
 |---|---|---|
-| `[self-hosted, Linux, X64, notivelo-linux]` | homelab VM132 (`homelab-linux-1`) | everything that is not Apple or Windows |
+| `[self-hosted, Linux, X64, notivelo-linux]` | homelab Linux VM | everything that is not Apple or Windows |
 | `[self-hosted, Linux, X64, notivelo-linux, kvm]` | a notivelo-linux runner with `/dev/kvm` | Android emulator (BDD android) |
-| `[self-hosted, macOS, notivelo-mac, xcode-26]` | `buildmac2014-ui` (Intel, macOS 15, Xcode 26.3, GUI user `devonswartzentruber`) | Apple archive/sign/upload, XCUITest/BDD, Mac builds |
+| `[self-hosted, macOS, notivelo-mac, xcode-26]` | the Mac UI runner (Intel, macOS 15, Xcode 26.3, GUI user `<gui-user>`) | Apple archive/sign/upload, XCUITest/BDD, Mac builds |
 | `[self-hosted, macOS, notivelo-mac-build]` | Mac build runner | Rust core prebuild only (no job on main uses it today) |
-| `[self-hosted, Windows, X64, notivelo-win-release]` | the Home PC only (a fixed label; the PC sleeps) | Windows release builds: installers and the Store package (desktop.yml) |
+| `[self-hosted, Windows, X64, notivelo-win-release]` | the Windows runner PC only (a fixed label; the PC sleeps) | Windows release builds: installers and the Store package (desktop.yml) |
 | `[self-hosted, Windows, X64, notivelo-win]` | whichever Windows PC is not in use (the Homelab project moves the label) | other Windows jobs; none on `main` today |
 | `[self-hosted, Windows, X64, notivelo-win-ui]` | Windows host with an interactive, unlocked desktop | FlaUI UI tests and screenshots |
 
 **One label for the non-emulator Linux jobs: repository variable `NV_LINUX_LABEL`.** Every Linux job except the emulator
 ones (label `kvm`) asks for `[self-hosted, Linux, X64, <NV_LINUX_LABEL>]`, default `notivelo-linux` when the variable is
-unset. Once the homelab's `notivelo-light` runners are online (VM132 at 12 vCPU, 2026-12-17 plan), move every such job there
+unset. Once the homelab's `notivelo-light` runners are online (the Linux runner VM at 12 vCPU, 2026-12-17 plan), move every such job there
 without a pull request, and back the same way:
 
     gh variable set NV_LINUX_LABEL --repo devswartz/NoteApp --body notivelo-light
@@ -33,7 +33,7 @@ the `NV_LINUX_LABEL` runners (and back), without a pull request:
 
 **Set to `true` on 2026-12-17** (Devon accepts main CI at about 11.5 min). Pushes to main and tags now run ci.yml and publish.yml on the `NV_LINUX_LABEL` runners.
 
-**Release runner: label `notivelo-release`** (CT133, `gh-release-ct133`; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
+**Release runner: label `notivelo-release`** (the release runner host, the release runner; outbound 443 only; node 20, gh, jq, git, curl; no Docker).
 Its job-started hook refuses any job that is not this repo, on main or a `v*` tag, from release.yml or release-finish.yml.
 release.yml's plan, promote, tag, verify and finish jobs and all of release-finish.yml's own jobs run there; the gates (e2e.yml,
 bdd.yml web) take their runner type from repo variable `NV_RELEASE_GATES_HOSTED` (`true` = GitHub-hosted, now set; unset or `false` = the `NV_LINUX_LABEL` runners; measured 2026-12-17: e2e 7-9 min self-hosted vs 4m17s hosted, so it stays `true`). Back to GitHub-hosted without a pull request:
@@ -108,7 +108,7 @@ the Windows host is awake.
   - Playwright's system libraries are installed once on the host. Jobs only download the browser (`npx playwright install chromium`).
   - If Chromium will not launch, the job fails and tells you to install the libraries once.
   - BDD android checks that `/dev/kvm` is usable and no longer rewrites udev rules with sudo.
-  - **One emulator at a time**: the BDD android job (the only one that boots an emulator on main) has job-level `concurrency: { group: nv-android-emulator, cancel-in-progress: false }`; rewrite/ci-self-hosted uses the same group name, so both branches share one slot on VM132. Caveat: GitHub keeps only ONE pending job per group, so when a newer job queues behind a running one, the older pending job is cancelled (replaced). Re-dispatch the cancelled one after the running emulator job ends.
+  - **One emulator at a time**: the BDD android job (the only one that boots an emulator on main) has job-level `concurrency: { group: nv-android-emulator, cancel-in-progress: false }`; rewrite/ci-self-hosted uses the same group name, so both branches share one slot on the Linux runner VM. Caveat: GitHub keeps only ONE pending job per group, so when a newer job queues behind a running one, the older pending job is cancelled (replaced). Re-dispatch the cancelled one after the running emulator job ends.
   - Inno Setup is installed with choco only when ISCC.exe is missing.
 - **Apple**:
   - Xcode:
@@ -134,8 +134,8 @@ the Windows host is awake.
 - The runner user's own `~/.cargo` and `~/.rustup` are never written. Only the user's `rustup` binary is executed,
   from `~/.cargo/bin` or PATH. The script never installs rustup, so dtolnay never runs rustup-init (that would edit PATH).
 - `Swatinem/rust-cache` always runs with `cache-bin: false`. Its post step "Cleaning cargo/bin" deletes every file in
-  `CARGO_HOME/bin` that the job did not install. With `CARGO_HOME` = `C:\Users\devsw\.cargo` it deleted rustup.exe
-  and its proxies on homepc (Devon's PC): ci/self-hosted run 49579203622, job 152665625822, 2026-12-15.
+  `CARGO_HOME/bin` that the job did not install. With `CARGO_HOME` = `%USERPROFILE%\.cargo` it deleted rustup.exe
+  and its proxies on the Windows runner PC: ci/self-hosted run 49579203622, job 152665625822, 2026-12-15.
   dtolnay/rust-toolchain also ran `rustup default` there, which changes the user's default toolchain.
 - So the Windows runner check (`check-windows-runner.ps1 -RustToolchain none`) needs only rustup, not the
   user's toolchains or targets.
@@ -144,9 +144,9 @@ the Windows host is awake.
   `scripts/ci` of the run's own commit into `.nv-ci` and run `.nv-ci/scripts/ci/rust-home.sh`. The other ref may not
   have the script, and a later root checkout cleans `ci-check`.
 - No installs into system folders from a job. The self-hosted Windows jobs have no `actions/setup-dotnet`: it tried to
-  install .NET 8.0.x into `C:\Program Files\dotnet` and failed on homepc. They use the installed .NET 8 SDK
+  install .NET 8.0.x into `C:\Program Files\dotnet` and failed on the Windows runner PC. They use the installed .NET 8 SDK
   (`check-windows-runner.ps1 -Need dotnet`). Inno Setup is found machine-wide or per user
-  (`%LOCALAPPDATA%\Programs\Inno Setup 6`, as on homepc) and never installed with choco.
+  (`%LOCALAPPDATA%\Programs\Inno Setup 6`, as on the Windows runner PC) and never installed with choco.
 
 ## Software each runner needs (installed once, by hand)
 
@@ -164,7 +164,7 @@ the Windows host is awake.
 - Disk: Docker images and Rust/Gradle caches grow; every job's `runner-cleanup` step bounds them. Never run `docker image prune` or
   `docker system prune` while jobs run, not even with a filter: it breaks their pulls and loads (docs/ci/runner-cleanup.md).
 
-**notivelo-mac / xcode-26 (buildmac2014-ui)**
+**notivelo-mac / xcode-26 (the Mac UI runner)**
 - macOS 15.6 or newer (Xcode 26.3 needs it), with Xcode 26.3 at `/Applications/Xcode_26.3.app` or `/Applications/Xcode.app`.
   Accept the licence and run the first launch (`xcodebuild -runFirstLaunch`) once.
 - The one iOS 26.x simulator runtime that Xcode 26.3 ships (no extra runtimes: disk), with one iPhone and one iPad device; see Disk budget:
@@ -172,9 +172,7 @@ the Windows host is awake.
   - If none of those exist, they fall back to the first iPad or iPhone.
 - Homebrew in `/usr/local`, with `xcodegen` and `jq`.
 - rustup in the runner user's home (only the binary is used; toolchains and targets go to the per-runner `RUSTUP_HOME`, see Rust on self-hosted runners).
-- The runner runs as the GUI user, in a logged-in, unlocked session:
-  - XCUITest and BDD need UI automation permission (System Settings › Privacy › Accessibility/Automation for the runner).
-  - Turn off screen lock and sleep.
+- XCUITest and BDD need an interactive session and macOS UI-automation permission; host settings are kept outside this repository.
 - No signing identities need to be in the login keychain: every signing job imports its own.
 
 **notivelo-win-release / notivelo-win-ui (Windows 11 x64)**
@@ -182,7 +180,7 @@ the Windows host is awake.
 - Visual Studio 2022 Build Tools with the C++ workload and Windows 11 SDK (signtool, MSVC for Rust). WinAppSDK
   builds also need the Windows App SDK workload.
 - Inno Setup 6 at `C:\Program Files (x86)\Inno Setup 6` (or choco with admin rights).
-- Everything `scripts/ci/check-windows-runner.ps1` checks (table under "Windows = the Home PC"), incl. Smart App Control off.
+- Everything `scripts/ci/check-windows-runner.ps1` checks (table under "Windows = the Windows runner PC"), incl. Smart App Control off.
 - The actions install .NET 8, Node 22 and Rust 1.99.1.
 - notivelo-win-ui: the runner is started in the logged-in user session (not as a service), the desktop is unlocked, and
   the resolution is at least 1440×900 (1920×1080 preferred).
@@ -191,7 +189,7 @@ the Windows host is awake.
 
 ## Disk budget (the Mac)
 
-buildmac2014 (Intel 2014 Mac, macOS 15, Xcode 26.3) has a small disk that **two runners share**. Every macOS job
+The build Mac (an older Intel Mac, macOS 15, Xcode 26.3) has a small disk that **two runners share**. Every macOS job
 (apple-checks, apple-release build, bdd apple, mac-app-store, mobile ios, desktop macOS):
 
 - **First step: `Check free disk`.** `df -g` on the work volume (`RUNNER_TEMP`); below **20 GB** the job fails at once with
@@ -219,9 +217,9 @@ Private-repo artifact storage on GitHub Free is **500 MB**, so every `actions/up
 
 (Before: 14 or 30, or the 90-day default.) A step without `retention-days` should not be added.
 
-## Windows = the Home PC
+## Windows = the Windows runner PC
 
-The release builds run on Devon's Home PC (label `notivelo-win-release`; it sleeps). The label is fixed to that PC because
+The release builds run on the Windows runner PC (label `notivelo-win-release`; it sleeps). The label is fixed to that PC because
 it has the tools these builds need (PowerShell 7, the MSVC ARM64 tools); `notivelo-win` moves between PCs, so no
 release job may ask for it. Therefore **every Windows job runs
 only on a tag, a release, `workflow_dispatch` or `workflow_call`, never on push or pull request**:
@@ -250,7 +248,7 @@ installs nothing. It lists **everything** that is missing, then fails. `-Need` p
 
 What each job asks for: desktop `build` (Windows leg) git, vs (x64), node, rust (any), sac; windows-native git, vs, sdk, rust,
 dotnet, node, signtool, inno, sac; windows-store the same without inno, with makeappx; bdd windows git, vs, sdk, rust (x64),
-dotnet, node, sac. Fix a failure on the PC (scripts/ci/homepc-tools.ps1 on rewrite/native installs most of this) and re-run.
+dotnet, node, sac. Fix a failure on the PC (scripts/ci/windows-runner-tools.ps1 on rewrite/native installs most of this) and re-run.
 
 ## Not moved / open risks
 
@@ -262,7 +260,7 @@ dotnet, node, sac. Fix a failure on the PC (scripts/ci/homepc-tools.ps1 on rewri
 - **BDD windows**:
   - The earlier self-hosted Windows PCs failed FlaUI modifier/hotkey input, which is why it used to run on hosted runners.
   - On notivelo-win-ui this needs checking, and the BDD summary may show failures that come from the host, not the app.
-  - A sleeping Home PC blocks release runs that call BDD with `windows`.
+  - A sleeping the Windows runner PC blocks release runs that call BDD with `windows`.
 - **Apple on an Intel 2014 Mac with Xcode 26.3**:
   - Nothing has been run there yet.
   - apple-checks may be slower than its 150-minute timeout allows.

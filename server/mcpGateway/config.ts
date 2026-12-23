@@ -10,7 +10,7 @@
 //                               other id is left out: the core only allows these four resources for this client)
 //   MCP_GATEWAY_RESOURCE_<APP>  the app's resource indicator, e.g. https://docs-staging.notiveloapp.com/mcp (exact,
 //                               no trailing slash: it is the `aud` the app checks)
-//   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://192.168.12.68:8087/mcp
+//   MCP_GATEWAY_URL_<APP>       where Notivelo calls the app's /mcp over the LAN, e.g. http://suite.internal.example:8080/mcp
 //   MCP_GATEWAY_EXTRA_SCOPES    scopes added to the authorization request (e.g. offline_access if the core wants it)
 //   MCP_GATEWAY_STATIC_TOOLS    on | off (default off): list every app's tools for every caller from the checked-in
 //                               snapshots (server/mcpGateway/snapshot.ts), not only after a grant

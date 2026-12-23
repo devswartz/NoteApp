@@ -122,7 +122,7 @@ export function coreIssuer(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
- * CORE_INTERNAL_URL: optional private base URL for server-to-core calls (e.g. http://192.168.12.189:8080). Tokens
+ * CORE_INTERNAL_URL: optional private base URL for server-to-core calls (e.g. http://core.internal.example:8080). Tokens
  * are still validated against the issuer; browsers and apps still use the issuer. See backchannelFor in core.ts.
  */
 export function coreInternalUrl(env: NodeJS.ProcessEnv = process.env): string | null {

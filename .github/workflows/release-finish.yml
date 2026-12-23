@@ -60,7 +60,7 @@ env:
 jobs:
   state:
     name: Plan (${{ fromJSON(inputs.state).tag }})
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
@@ -146,14 +146,14 @@ jobs:
   # Start a platform's build on the tag (github.ref = refs/tags/vX.Y.Z, as with a tag push), pinned to the native commit,
   # whatever its BDD said (BDD reports, it doesn't gate). Only a Microsoft Store submission needs a passed Windows BDD; on a
   # Store release the installers therefore start after that BDD has finished (passed or not).
-  # Note: GitHub's timeout-minutes doesn't count time queued for a runner. A platform runner that is asleep (homepc, the
+  # Note: GitHub's timeout-minutes doesn't count time queued for a runner. A platform runner that is asleep (the Windows runner PC, the
   # Mac) leaves its job queued; nothing else here waits on those jobs except as bounded by release-finish.sh's
   # START_WAIT_MIN / TIMEOUT_MIN.
   start-windows:
     name: start windows build
     needs: [state, bdd-windows]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.windows == 'true' }}
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 10
@@ -208,7 +208,7 @@ jobs:
     name: start apple build
     needs: [state, bdd-apple]
     if: ${{ !cancelled() && needs.state.outputs.start == 'true' && needs.state.outputs.apple == 'true' }}
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 10
@@ -250,7 +250,7 @@ jobs:
     # leaves it to "Apple build results" (FOLLOW=no-apple) and publishes the installers without waiting for a Mac.
     needs: [state, start-windows]
     if: ${{ !cancelled() && needs.state.result == 'success' }}
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 320

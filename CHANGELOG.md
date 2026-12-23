@@ -393,7 +393,7 @@ No database migration.
 - **Postgres restart without `CREATE` on the database.** Startup and the cutover tool's `copy` skip `CREATE SCHEMA` when the schema already exists. Before, a restart without that grant crash-looped.
 
 ### Changed
-- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate. Backup folders (`$BK`, `$DRY`, `$RB`) now go on the DAS (`/mnt/noteapp-backups/prod/`). The 2026-12-09 cutover backup is in `cutover-20261209/`. Restoring a dump also needs `unaccent`, and there is a note on `docker image prune -f`.
+- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`<app-role>` keeps `CREATE` on the database), and an amended step-6 gate. Backup folders (`$BK`, `$DRY`, `$RB`) now go on the backup volume (`<backup-dir>/prod/`). The 2026-12-09 cutover backup is in `cutover-20261209/`. Restoring a dump also needs `unaccent`, and there is a note on `docker image prune -f`.
 
 ## v1.5.61
 
@@ -415,7 +415,7 @@ No database migration.
 - **Same order on SQLite and Postgres.** Lists with tied rows (tasks created or completed in the same millisecond, tags on a task, search hits, trashed pages, Flow layout and search, trash, teams, comments, notifications and others) now break ties on a unique key, so both databases, and every reload, show the same order. Tags on a task are listed by name. The cutover check found 46 such differences on prod data with v1.5.58; its CI rehearsal now seeds tied rows so it would catch them. Server-only, no database migration.
 
 ### Changed
-- **Postgres cutover runbook** matches the prod host: `docker-compose.yml`, image `${NOTEAPP_TAG:-prod}`, port 3100, the `./data` bind mount, `-T </dev/null` for piped `docker compose` commands, the pg-prod prerequisites already done, and the temporary `CREATE` grant for the check's scratch schema.
+- **Postgres cutover runbook** matches the prod host: `docker-compose.yml`, image `${NOTEAPP_TAG:-prod}`, port 3100, the `./data` bind mount, `-T </dev/null` for piped `docker compose` commands, the database host prerequisites already done, and the temporary `CREATE` grant for the check's scratch schema.
 
 ## v1.5.58
 

@@ -13,7 +13,7 @@ the core repo (`church-platform`). The template is the starter for Documents, Sp
 lists. It reuses shell/nav, workspaces/sharing, sync/Yjs, the presentation-engine seam, billing hooks, the MCP connector
 pattern, desktop/mobile shells, CI and deploy. It builds against the **core-v1.3** contract (Church Platform freezes it).
 
-Notivelo today: prod on Postgres (pg-prod, schema `notivelo`, role `notivelo_rt`, TLS verify-full) and on core OIDC
+Notivelo today: prod on Postgres (the database host, schema `notivelo`, role `<app-role>`, TLS verify-full) and on core OIDC
 (`AUTH_MODE=both`, issuer `https://id.notiveloapp.com`, clients `notivelo-web` confidential and `notivelo-native`
 public PKCE).
 
@@ -66,7 +66,7 @@ Web-and-server core of the template (WP0–WP11, excluding WP1): about **160 wh*
 
 ## 3. First demoable milestone: "hello app"
 
-**Goal:** `https://hello.notiveloapp.com` (proposed): sign in via `id.notiveloapp.com`, its own schema on pg-prod, a
+**Goal:** `https://hello.notiveloapp.com` (proposed): sign in via `id.notiveloapp.com`, its own schema on the database host, a
 workspace switcher (workspaces = the account's core orgs where the hello app is installed), and one page ("Hello,
 {name}, you are in {workspace}" plus a per-workspace note that saves to Postgres). Web only; no sync, no native.
 
@@ -95,7 +95,7 @@ ETA: about one worker-week of focused time once A1–A5 are answered; the critic
   consumes packages by workspace path.
 - Image: `ghcr.io/devswartz/suite-hello` (private). The homelab pull credentials need read access to it.
 
-### A2. pg-prod role and schema (mirrors Notivelo's `notivelo` / `notivelo_rt`)
+### A2. Database role and schema (mirrors Notivelo's `notivelo` / `<app-role>`)
 | Object | Name | Grants / settings |
 |---|---|---|
 | Schema | `suite_hello` | Owned by `suite_hello_owner` |
@@ -126,8 +126,8 @@ No native client for the milestone (later: `suite-hello-native`, public, PKCE, l
 
 ### A4. DNS, hostname, container slot
 - Hostname `hello.notiveloapp.com` (proposed; if the suite gets its own registrable domain under ADR-076, use that
-  instead and re-register A3). Cloudflare tunnel route on **CT102** (cloudflared) → CT115.
-- Container on **CT115** next to Notivelo: compose project `suite-hello-prod`, image `ghcr.io/devswartz/suite-hello:prod`,
+  instead and re-register A3). Cloudflare tunnel route on the tunnel container (cloudflared) → the app container.
+- Container on **the app container** next to Notivelo: compose project `suite-hello-prod`, image `ghcr.io/devswartz/suite-hello:prod`,
   container port 3001 published as **host port 3101** (`BIND_ADDR` 0.0.0.0 + the DOCKER-USER iptables rule, as Notivelo's
   prod). Port to be confirmed free by the homelab executor. Read-only mount `/etc/suite-hello`, no data volume needed
   (state is in Postgres). Update timer `suite-update@prod.timer` (copy of `noteapp-update@`).
@@ -212,10 +212,10 @@ None for the template. Only the two unmerged design branches above. No `suite` r
 11. **Domain.** Notivelo stays on `notiveloapp.com` (ADR-076 answer ⚠10): connector URL, OAuth redirects, service-worker
     origin and app links depend on it. A suite domain is a separate decision; changing it later means re-registering
     clients (A3).
-12. **Homelab access.** Agents cannot SSH to `pve-new` for Notivelo/CT115; provisioning (A2, A4) goes through the
+12. **Homelab access.** Agents have no shell access to the Notivelo host; provisioning (A2, A4) goes through the
     homelab's own Claude session with a written brief that Devon forwards.
 13. **CI quirks** copied from NoteApp: docs-only PRs skip check/e2e by a `changes` filter; push to main publishes
     `:staging`; release tags are pushed by `release.yml` with `GITHUB_TOKEN` (starts no workflow). Two rate-limit timing
-    tests fail on the Work PC only.
+    tests fail on the development PC only.
 14. **Licences.** Allow-list MIT/BSD/ISC/Apache-2.0/MPL-2.0; the kit's own licence is open (T6). Tiptap Pro and Univer
     Pro are out.

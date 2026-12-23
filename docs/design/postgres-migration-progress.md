@@ -158,7 +158,7 @@ opening its own scope. Optional-`exec` helpers (`getUser(id, exec?)`) open a sco
   test calls directly became async. List them in the PR.
 - Add an equivalence test only where cheap (a tricky query, a quirk you kept).
 - Run: `rm -rf data && npm test` (a stale `./data/noteapp.db` from an earlier run breaks `tests/mcp.test.ts`, which
-  imports server modules before the test app sets `DB_FILE`). On the Work PC the two password-flood timing tests in
+  imports server modules before the test app sets `DB_FILE`). On the development PC the two password-flood timing tests in
   `tests/ratelimit.test.ts`/`limits` fail on main too; CI is the judge. `npx tsc -p tsconfig.json --noEmit` must be clean.
 - e2e runs in CI on the PR.
 

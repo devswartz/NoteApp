@@ -136,10 +136,10 @@ unless all of this is set:
 | `MCP_GATEWAY_RESOURCE_SHEETS` | `https://sheets-staging.notiveloapp.com/mcp` | `https://sheets.notiveloapp.com/mcp` |
 | `MCP_GATEWAY_RESOURCE_SLIDES` | `https://slides-staging.notiveloapp.com/mcp` | `https://slides.notiveloapp.com/mcp` |
 | `MCP_GATEWAY_RESOURCE_FILES` | `https://files-staging.notiveloapp.com/mcp` | `https://files.notiveloapp.com/mcp` |
-| `MCP_GATEWAY_URL_FILES` | `http://192.168.12.68:8086/mcp` | per prod host |
-| `MCP_GATEWAY_URL_DOCS` | `http://192.168.12.68:8087/mcp` | per prod host |
-| `MCP_GATEWAY_URL_SLIDES` | `http://192.168.12.68:8088/mcp` | per prod host |
-| `MCP_GATEWAY_URL_SHEETS` | `http://192.168.12.68:8089/mcp` | per prod host |
+| `MCP_GATEWAY_URL_FILES` | `http://<suite-host>:<files-port>/mcp` | per prod host |
+| `MCP_GATEWAY_URL_DOCS` | `http://<suite-host>:<docs-port>/mcp` | per prod host |
+| `MCP_GATEWAY_URL_SLIDES` | `http://<suite-host>:<slides-port>/mcp` | per prod host |
+| `MCP_GATEWAY_URL_SHEETS` | `http://<suite-host>:<sheets-port>/mcp` | per prod host |
 | `MCP_GATEWAY_EXTRA_SCOPES` | unset | unset |
 | `MCP_GATEWAY_STATIC_TOOLS` | `on` to test the static listing | unset (off) until Devon's OK |
 | `MCP_GATEWAY_STATIC_LIVE` | `on` (with static tools): a full-access live list replaces the snapshot in the listing | unset (off) until Devon's OK |
@@ -154,12 +154,12 @@ are logged as `mcp gateway config`.
 ### Suite convention (confirmed by Suite, 2026-12-15)
 - Resource: staging `https://<app>-staging.notiveloapp.com/mcp`, prod `https://<app>.notiveloapp.com/mcp`, **no
   trailing slash** (it is the `aud` the app checks exactly). `<app>` ∈ files, docs, sheets, slides.
-- LAN URL: `http://192.168.12.68:<port>/mcp` **at the root** (files 8086, docs 8087, slides 8088, sheets 8089).
+- LAN URL: `http://<suite-host>:<port>/mcp` **at the root** (one port per app).
   **Never** `/x/<app>/mcp` (the combined path is not served).
 - Scopes: `<app>:read`, `<app>:write`. The gateway asks `<app>:write`; the user can lower it to read at consent.
-- Live on staging (2026-12-16): **Sheets** at `http://192.168.12.68:8089/mcp` (26 tools; 401 with WWW-Authenticate
+- Live on staging (2026-12-16): **Sheets** at `http://<suite-host>:<sheets-port>/mcp` (26 tools; 401 with WWW-Authenticate
   without a token): the first target of the staging test. **Slides**: code ready (suite main `85a5227`), not live
-  yet; will be `http://192.168.12.68:8088/mcp`, aud `https://slides-staging.notiveloapp.com/mcp`, 30 tools. Docs and
+  yet; will be `http://<suite-host>:<slides-port>/mcp`, aud `https://slides-staging.notiveloapp.com/mcp`, 30 tools. Docs and
   Files not yet. Configured apps that aren't up yet simply answer "can't be reached right now" (and contribute no
   tools to `tools/list`, except from their snapshot when `MCP_GATEWAY_STATIC_TOOLS` is on).
 
@@ -200,14 +200,13 @@ otherwise the header is absent (never `0`, never any other value). Apps show "vi
 Code: `endClientValue` and `callApp` in `server/mcpGateway/proxy.ts`; tests in `tests/mcp-gateway-end-client.test.ts`.
 
 ### LAN hop
-Plain http on the LAN carries bearer tokens. UPB should firewall ports 8086–8089 on 192.168.12.68 so that only
-Notivelo's container can reach them (or point `MCP_GATEWAY_URL_<APP>` at the public https URL). The apps' audit and
+Restrict the app ports so that only Notivelo can reach them, or point `MCP_GATEWAY_URL_<APP>` at the public https URL. The apps' audit and
 rate limits see `client_id` `notivelo-mcp-gateway-*` ("Notivelo AI connector"), not Claude or ChatGPT (the end client
 comes in `X-Notivelo-End-Client`, above); Notivelo's
 audit line has the end client.
 
 ## Key pair
-UPB generates the staging private key **on CT115** (it never leaves the box) with
+UPB generates the staging private key **on the app container** (it never leaves the box) with
 `node scripts/core-key-gen.mjs /etc/notivelo/notivelo-mcp-gateway.key --kid nmg-stg-2026-12`, which writes the PKCS#8
 PEM (mode 600) and prints only the public JWK. The key is Notivelo's own (never the notivelo-core or session.verify
 key), is never logged or returned, and never goes into git. Any earlier JWK for this kid is void.
@@ -233,12 +232,12 @@ No scopes on the client entry: the connector gets the resources' scopes through 
              "x": "fFxXs4fGot1U1KXePTzkbL_tnFfWgs-tKR1CN3LCtKI", "y": "9THh2rEEuS6uxtsUAm4HmcBs7WU7uLX7LEVIs1eItpY" } }
 ]
 ```
-(Public material only. If UPB regenerates the key on CT115, the JWK it prints replaces this one.) With
+(Public material only. If UPB regenerates the key on the app container, the JWK it prints replaces this one.) With
 `CORE_CONNECTORS=allowlist`, add `staging.notiveloapp.com` to `CORE_CONNECTOR_ALLOWLIST`. Confirm with
 `core-admin connectors list` that the four `-staging` resources match exactly (a mismatch shows as `invalid_target`).
 
 ## Staging test plan (synthetic accounts only; spec §10 step 5)
-Preconditions: core v1.16.3 on staging with the client above; the key on CT115; Notivelo staging with the env above
+Preconditions: core v1.16.3 on staging with the client above; the key on the app container; Notivelo staging with the env above
 and `MCP_GATEWAY=on`; at least one Suite app's `/mcp` live on the LAN (Sheets is first).
 1. `GET /api/mcp-gateway` (signed in) → `enabled: true`, `connected: false`, the four apps under `available`.
 2. In Claude (connector = `https://staging.notiveloapp.com/mcp`): `tools/list` shows Notivelo's tools plus

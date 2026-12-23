@@ -11,7 +11,7 @@ import { readSecretFile, sha256 } from './files.ts';
 export interface CoreTarget {
   /** The public /v1 base (= the core resource URI, no trailing slash), e.g. https://id.notiveloapp.com/v1. */
   api: string;
-  /** Optional private base for the same host (http://192.168.12.189:8080). */
+  /** Optional private base for the same host (http://core.internal.example:8080). */
   internal: string | null;
   /** Host header when going over `internal` (default: the public host). */
   internalHost?: string | null;

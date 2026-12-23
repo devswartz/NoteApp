@@ -9,7 +9,7 @@ name: Apple checks
 #   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
 #     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
 # The ref input is the native commit to test ('' = the caller's commit). Runs on the self-hosted Mac (labels notivelo-mac,
-# xcode-26: buildmac2014-ui, Intel, Xcode 26.3, docs/ci/self-hosted-main.md); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
+# xcode-26: the Mac UI runner, Intel, Xcode 26.3, docs/ci/self-hosted-main.md); no pull_request trigger, so fork code cannot reach it. One Apple job at a time: callers serialise it with
 # `needs:` (the other Apple job of the run waits for this one) and their run-level concurrency group.
 # BDD hook: the Apple scenarios of .github/workflows/bdd.yml go next to this job in each caller (`needs: [checks, bdd]`), not in here.
 on:
@@ -32,7 +32,7 @@ defaults:
     shell: bash
 
 env:
-  # Xcode on the self-hosted Mac (buildmac2014-ui, label xcode-26); /Applications/Xcode.app if this path is missing.
+  # Xcode on the self-hosted Mac (the Mac UI runner, label xcode-26); /Applications/Xcode.app if this path is missing.
   XCODE_APP: /Applications/Xcode_26.3.app
   RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / apple-release.yml / rust.yml
 
@@ -52,7 +52,7 @@ jobs:
           free_gb="$(df -g "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
           echo "Free disk on the work volume: ${free_gb} GB (minimum 20 GB)"
           if [ -z "$free_gb" ] || [ "$free_gb" -lt 20 ]; then
-            echo "::error::Only ${free_gb:-unknown} GB free on buildmac2014's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
+            echo "::error::Only ${free_gb:-unknown} GB free on the build Mac's work volume (need 20 GB; two runners share it). Clear old DerivedData, Xcode archives and the other runner's _work folders, then re-run."
             exit 1
           fi
 
@@ -85,7 +85,7 @@ jobs:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
+          # Never prune CARGO_HOME/bin (its post step deleted rustup on the Windows runner PC, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
           key: apple-native
 

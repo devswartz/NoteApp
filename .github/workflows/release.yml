@@ -67,7 +67,7 @@ jobs:
   plan:
     name: plan
     if: github.ref == 'refs/heads/main'
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
@@ -210,7 +210,7 @@ jobs:
   promote:
     name: promote image
     needs: [plan, e2e, bdd]
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 55 # the CI wait below is up to 45 min
@@ -309,7 +309,7 @@ jobs:
     name: GitHub release
     needs: [plan, promote]
     if: inputs.dry_run != true
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5
@@ -360,7 +360,7 @@ jobs:
   verify:
     name: verify prod
     needs: [plan, promote]
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 25
@@ -394,7 +394,7 @@ jobs:
     name: hand over to Release results
     needs: [plan, promote, tag]
     if: ${{ !cancelled() && inputs.dry_run != true && needs.plan.result == 'success' && needs.tag.result == 'success' }}
-    # The release runner (CT133, label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
+    # The release runner (label notivelo-release, job-started guard: this repo, main or v* tags, release.yml and
     # release-finish.yml only). Repo variable NV_RELEASE_HOSTED=true puts these jobs back on GitHub-hosted runners.
     runs-on: ${{ vars.NV_RELEASE_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64","notivelo-release"]') }}
     timeout-minutes: 5

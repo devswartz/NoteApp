@@ -91,7 +91,7 @@ Read this file, PLAN.md, docs/AGENT_GUIDE.md, DEPLOY_CONTRACT.md and LAUNCH_CHEC
 ## Decisions (settled with the user, 2026-11-05)
 - Scope and phases: see `PLAN.md` (approved).
 - Platforms: web + Tauri desktop + Capacitor mobile; no native SwiftUI.
-- Hosting: homelab, Proxmox LXC + Docker Compose, Cloudflare Tunnel, `app.notiveloapp.com` (prod) and `staging.notiveloapp.com` (staging).
+- Hosting: homelab, Linux container + Docker Compose, Cloudflare Tunnel, `app.notiveloapp.com` (prod) and `staging.notiveloapp.com` (staging).
 - Deploys are pull-based: CI → GHCR images, and the homelab pulls them. Contract: `docs/DEPLOY_CONTRACT.md`.
 - Email: AWS SES via SMTP. The user has an Apple Developer account (Phase 2/3).
 - App name: "NoteApp" for now; it will be renamed later, so keep the name in one constant/config.

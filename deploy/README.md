@@ -115,9 +115,9 @@ systemctl list-timers 'noteapp-update@*'    # NEXT should be under a minute away
 
 ## Notes
 - **Cloudflare Tunnel** must allow WebSocket upgrade (`/collab/*`, `/api/events`) and **Access must be off**.
-- **Backups, prod (Postgres since 2026-12-09):** the database is pg-prod CT119 (`192.168.12.188:5432`), database `productivity`, schema `notivelo`; the app reads its URL (TLS verify-full) from `/etc/notivelo/pg-prod.url`. Two copies are taken:
-  - pg-prod host dumps: `/mnt/storage/proxmox-backups/pg-prod/productivity-YYYYMMDD-HHMMSS.dump`, nightly at 02:30, kept 14 days, restore-tested weekly.
-  - CT115 `noteapp_backup.sh` (04:20): `pg_dump -Fc -n notivelo` plus the attachments in `files/`, archived to `/mnt/noteapp-backups/prod/daily/prod-*.tar.gz` (members `notivelo.dump` and `files/`). Retention 14 daily / 8 weekly.
+- **Backups, prod (Postgres since 2026-12-09):** the database is the production database host (`<db-host>:5432`), database `<database>`, schema `notivelo`; the app reads its URL (TLS verify-full) from `/etc/notivelo/<db-url-file>`. Two copies are taken:
+  - Database host dumps: `<db-backup-dir>/<database>-YYYYMMDD-HHMMSS.dump`, nightly, kept 14 days, restore-tested weekly.
+  - App container `noteapp_backup.sh`: `pg_dump -Fc -n notivelo` plus the attachments in `files/`, archived to `<backup-dir>/prod/daily/prod-*.tar.gz` (members `notivelo.dump` and `files/`). Retention 14 daily / 8 weekly.
   - Restore steps and the rollback-window rule: [postgres cutover runbook, Backups and restore](../docs/design/postgres-cutover-runbook.md#backups-and-restore).
 - **Backups, staging (still SQLite):** the DB is `/data/noteapp.db` (WAL mode) and attachments are in `/data/files/`. Use `sqlite3 .backup` or Litestream, never a plain file copy while running.
   One way to take a consistent copy from the host: `docker compose exec app node -e "new (require('better-sqlite3'))('/data/noteapp.db').backup('/data/backup.db').then(()=>console.log('ok'))"`, then copy `backup.db` off the volume.
@@ -125,4 +125,4 @@ systemctl list-timers 'noteapp-update@*'    # NEXT should be under a minute away
 
 ## Image pruning
 
-The update unit prunes dangling images older than **2 h** (`docker image prune -f --filter until=2h`). `:prod` and `:staging` are moved tags, so every build leaves a dangling image (about 0.3 GB each); a week of them filled CT115. Rollback re-pulls the `:sha` tag from ghcr, so nothing needed is lost.
+The update unit prunes dangling images older than **2 h** (`docker image prune -f --filter until=2h`). `:prod` and `:staging` are moved tags, so every build leaves a dangling image (about 0.3 GB each); a week of them filled the app container. Rollback re-pulls the `:sha` tag from ghcr, so nothing needed is lost.

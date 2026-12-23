@@ -76,7 +76,7 @@ export function resetCoreCache() {
 
 // ── Backchannel (CORE_INTERNAL_URL) ──
 //
-// The server may reach the core over a private address (e.g. http://192.168.12.189:8080) while the issuer, and so
+// The server may reach the core over a private address (e.g. http://core.internal.example:8080) while the issuer, and so
 // every token's `iss`, the browser redirects and the apps, stay on the public name (CORE_ISSUER). Server-to-core calls
 // (discovery, JWKS, token, revocation, userinfo, the /v1 app API) to a URL under the public issuer go to the internal
 // base instead, with the public Host (and X-Forwarded-Host/-Proto) so the core answers as itself; over https the TLS
