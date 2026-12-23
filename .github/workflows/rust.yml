@@ -70,11 +70,11 @@ jobs:
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
       - name: Per-runner CARGO_HOME
         run: bash scripts/ci/linux-cargo-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
           # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
@@ -94,17 +94,17 @@ jobs:
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
       - name: Per-runner CARGO_HOME
         run: bash scripts/ci/linux-cargo-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
           # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
           cache-bin: false
           key: wasm
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
 

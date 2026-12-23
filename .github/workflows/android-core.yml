@@ -56,11 +56,11 @@ jobs:
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
       - name: Per-runner CARGO_HOME
         run: bash scripts/ci/linux-cargo-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
           # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
@@ -70,7 +70,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
@@ -129,10 +129,10 @@ jobs:
       # Per-runner CARGO_HOME: the Linux runners share one $HOME (scripts/ci/linux-cargo-home.sh).
       - name: Per-runner CARGO_HOME
         run: bash scripts/ci/linux-cargo-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
           # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
@@ -142,7 +142,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
