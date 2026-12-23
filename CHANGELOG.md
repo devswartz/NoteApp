@@ -9,6 +9,10 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - First sign-in with an organisation account: if someone had registered your email here without confirming it, their password and sign-ins stop working (#478).
 - Locked pages: duplicating a task from a locked page needs the page to be unlocked first (#479).
 
+### Fixed
+- Signing out in the web app sends unsent page edits first. If some can't be sent, it says how many and asks before signing out (#481).
+- If your sign-in ends on the web, Notivelo asks you to sign in again and keeps your unsent edits on the device (#481).
+
 ## v1.5.118
 
 ### Fixed
