@@ -254,6 +254,34 @@ test('content routes that change or copy the page refuse everyone else, and the 
   for (const [m, p, b] of writes.slice(0, 5)) assert.equal((await app.call(m, p, owner.token, b)).status, 404, `owner (locked): ${m} ${p}`);
 });
 
+test('duplicating a task off a locked page needs the unlock, wherever the copy goes', async () => {
+  const count = async () => ((await app.call('GET', `/workspaces/${ws}/tasks`, owner.token)).data as unknown[]).length;
+  const n = await count();
+  const tries: [string, unknown][] = [
+    ['/tasks/duplicate', { ids: [task], to: { workspaceId: ws } }],
+    ['/tasks/duplicate', { ids: [task] }],
+    ['/tasks/batch', { ids: [task], action: 'duplicate', to: { workspaceId: ws } }],
+  ];
+  for (const [p, body] of tries) {
+    for (const u of [owner, admin]) {
+      const r = await app.call('POST', p, u.token, body);
+      assert.equal(r.status, 404, `${u === owner ? 'owner (locked)' : 'admin'}: ${p}`);
+      assert.ok(!JSON.stringify(r.data).includes(TASK));
+    }
+  }
+  assert.equal(await count(), n, 'no copy was made');
+
+  assert.equal((await lockedNotes(owner, '/unlock', { password: LOCK_PW })).status, 200);
+  const ok = await app.call('POST', '/tasks/duplicate', owner.token, { ids: [task], to: { workspaceId: ws } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  const copy = ok.data.ids[task] as string;
+  assert.equal((ok.data.tasks as { id: string; title: string }[]).find((t) => t.id === copy)?.title, TASK, 'unlocked: copied');
+  // The later tests look for the task's text outside the page, so the copy goes for good, and the page is locked again.
+  const { db } = await import('../server/db.ts');
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(copy);
+  assert.equal((await lockedNotes(owner, '/lock')).status, 200);
+});
+
 test('collab: nobody else can connect; the owner only while unlocked, and relocking closes the socket', async () => {
   const other = collabClient(app, page, admin.token);
   await waitFor(() => other.closes.includes(4403), 3000, 'admin refused');
