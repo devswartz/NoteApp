@@ -14,6 +14,7 @@ import * as pages from '../data/pages/repo.ts';
 import * as versions from '../data/versions/repo.ts';
 import { backlinks } from '../data/pages/links.ts';
 import { nextPos, notebookVisibility, pagePositionsAt, positionAt } from '../data/tree/repo.ts';
+import { alreadyMade, clientId, createOnce } from '../data/tree/clientIds.ts';
 import { tasksOnPage } from '../data/workspaces/repo.ts';
 import { trashPage } from '../data/trash/repo.ts';
 import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate } from '../data/templates/repo.ts';
@@ -48,8 +49,12 @@ pageRoutes.post(
   '/sections/:id/pages',
   h(async (req) => {
     const sectionId = param(req, 'id');
+    // { id } (a UUID the client chose): a repeat answers the page the first try made (data/tree/clientIds.ts).
+    const given = clientId(req.body.id);
+    const made = async (id: string) => ({ id, pendingTemplate: await withAccountScope(req.user.id, (db) => pages.pendingTemplate(db, id, req.user.id)) });
+    if (given && (await alreadyMade('pages', given, req.user.id))) return made(given);
     const a = mustAccess(await withAccountScope(req.user.id, (db) => sectionAccess(db, sectionId, req.user.id)), true);
-    const id = newId();
+    const id = given ?? newId();
     const ts = now();
     const title = typeof req.body.title === 'string' ? clip(req.body.title, 300) : '';
     // Every page is a canvas of text boxes (docs/PLAN_CANVAS.md); a `kind` in the body is ignored.
@@ -62,11 +67,14 @@ pageRoutes.post(
       pendingTemplateFor(db, req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member')),
     );
     // The position and the insert were one synchronous run: one transaction.
-    await withOrgScope(a.workspaceId, (db) =>
-      inTx(db, async (tx) =>
-        pages.insertPage(tx, { id, sectionId, title, kind, position: await nextPos(tx, 'pages', 'section_id', sectionId), userId: req.user.id, ts, pendingTemplateId: pending?.id ?? null }),
+    const fresh = await createOnce('pages', given, req.user.id, () =>
+      withOrgScope(a.workspaceId, (db) =>
+        inTx(db, async (tx) =>
+          pages.insertPage(tx, { id, sectionId, title, kind, position: await nextPos(tx, 'pages', 'section_id', sectionId), userId: req.user.id, ts, pendingTemplateId: pending?.id ?? null }),
+        ),
       ),
     );
+    if (!fresh) return made(id);
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { id, pendingTemplate: pending ? { id: pending.id, name: pending.name } : null };
   }),

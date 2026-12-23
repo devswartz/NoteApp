@@ -6,6 +6,7 @@ import { atLeast, mustAccess, notebookAccess, requireRole, roleIn, sectionAccess
 import { inTx, value } from '../platform/db/index.ts';
 import { withAccountScope, withOrgScope, withSystemScope, withTwoOrgScope, type Db } from '../data/db.ts';
 import * as tree from '../data/tree/repo.ts';
+import { alreadyMade, clientId, createOnce, firstSection } from '../data/tree/clientIds.ts';
 import { makePrivate, shareWithWorkspace } from '../data/grants/repo.ts';
 import { publish } from '../events.ts';
 import { dropForeignPageShares } from '../workspaces.ts';
@@ -36,26 +37,33 @@ treeRoutes.get(
 
 treeRoutes.post(
   '/workspaces/:id/notebooks',
-  h((req) => {
+  h(async (req) => {
     const wsId = param(req, 'id');
-    return withOrgScope(wsId, async (db) => {
-      await requireRole(db, wsId, req.user.id, 'member');
-      const id = newId();
-      // Access comes from grants (migration 029); the notebooks_initial_grants trigger gives the creator Manage, and a
-      // 'shared' notebook a grant to the whole workspace. Clients from before unified workspaces send 'shared' (or
-      // nothing, which meant shared to them); new clients send 'private' and then share with the people they pick.
-      const visibility = req.body.visibility === 'private' ? 'private' : 'shared';
-      const name = str(req.body.name, 'Name', 100);
-      const color = validColor(req.body.color, pickColor);
-      // Every notebook starts with one section so there is somewhere to write.
-      const sectionId = newId();
-      await inTx(db, async (tx) => {
-        await tree.insertNotebook(tx, { id, workspaceId: wsId, name, color, visibility, createdBy: req.user.id, position: await tree.nextPos(tx, 'notebooks', 'workspace_id', wsId), createdAt: now() });
-        await tree.insertSection(tx, { id: sectionId, notebookId: id, parentId: null, name: 'General', color: pickColor(), position: 1, createdAt: now() });
-      });
-      publish({ type: 'tree', workspaceId: wsId });
-      return { id, sectionId };
-    });
+    // { id } (a UUID the client chose): a repeat answers the notebook the first try made (data/tree/clientIds.ts).
+    const given = clientId(req.body.id);
+    const made = async (id: string) => ({ id, sectionId: await withAccountScope(req.user.id, (db) => firstSection(db, id)) });
+    if (given && (await alreadyMade('notebooks', given, req.user.id))) return made(given);
+    const id = given ?? newId();
+    // Every notebook starts with one section so there is somewhere to write.
+    const sectionId = newId();
+    const fresh = await createOnce('notebooks', given, req.user.id, () =>
+      withOrgScope(wsId, async (db) => {
+        await requireRole(db, wsId, req.user.id, 'member');
+        // Access comes from grants (migration 029); the notebooks_initial_grants trigger gives the creator Manage, and a
+        // 'shared' notebook a grant to the whole workspace. Clients from before unified workspaces send 'shared' (or
+        // nothing, which meant shared to them); new clients send 'private' and then share with the people they pick.
+        const visibility = req.body.visibility === 'private' ? 'private' : 'shared';
+        const name = str(req.body.name, 'Name', 100);
+        const color = validColor(req.body.color, pickColor);
+        await inTx(db, async (tx) => {
+          await tree.insertNotebook(tx, { id, workspaceId: wsId, name, color, visibility, createdBy: req.user.id, position: await tree.nextPos(tx, 'notebooks', 'workspace_id', wsId), createdAt: now() });
+          await tree.insertSection(tx, { id: sectionId, notebookId: id, parentId: null, name: 'General', color: pickColor(), position: 1, createdAt: now() });
+        });
+      }),
+    );
+    if (!fresh) return made(id);
+    publish({ type: 'tree', workspaceId: wsId });
+    return { id, sectionId };
   }),
 );
 
@@ -112,19 +120,24 @@ treeRoutes.post(
   '/notebooks/:id/sections',
   h(async (req) => {
     const notebookId = param(req, 'id');
+    // { id }: a repeat answers the section the first try made (data/tree/clientIds.ts).
+    const given = clientId(req.body.id);
+    if (given && (await alreadyMade('sections', given, req.user.id))) return { id: given };
     const a = mustAccess(await withAccountScope(req.user.id, (db) => notebookAccess(db, notebookId, req.user.id)), true);
     // { parentId } makes it a subsection of that section (same notebook, at most MAX_SECTION_DEPTH levels).
     const parentId = typeof req.body.parentId === 'string' && req.body.parentId ? req.body.parentId : null;
-    const id = newId();
-    await withOrgScope(a.workspaceId, (db) =>
-      inTx(db, async (tx) => {
-        await tree.checkSectionParent(tx, null, notebookId, parentId);
-        const name = str(req.body.name, 'Name', 100);
-        const color = validColor(req.body.color, pickColor);
-        await tree.insertSection(tx, { id, notebookId, parentId, name, color, position: await tree.nextSectionPos(tx, notebookId, parentId), createdAt: now() });
-      }),
+    const id = given ?? newId();
+    const fresh = await createOnce('sections', given, req.user.id, () =>
+      withOrgScope(a.workspaceId, (db) =>
+        inTx(db, async (tx) => {
+          await tree.checkSectionParent(tx, null, notebookId, parentId);
+          const name = str(req.body.name, 'Name', 100);
+          const color = validColor(req.body.color, pickColor);
+          await tree.insertSection(tx, { id, notebookId, parentId, name, color, position: await tree.nextSectionPos(tx, notebookId, parentId), createdAt: now() });
+        }),
+      ),
     );
-    publish({ type: 'tree', workspaceId: a.workspaceId });
+    if (fresh) publish({ type: 'tree', workspaceId: a.workspaceId });
     return { id };
   }),
 );
