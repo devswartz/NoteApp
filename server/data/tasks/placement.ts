@@ -248,10 +248,13 @@ function* mustMoveFrom(userId: string, id: string): Q<Task> {
   return t;
 }
 
-/** Throws unless `userId` may see this task (a copy's source). */
+/**
+ * Throws unless `userId` may see this task (a copy's source). On a page they must be able to open it too, since the
+ * copy is read from there: taskVisible alone also passes the caller's own locked page that this sign-in hasn't unlocked.
+ */
 function* mustSee(userId: string, id: string): Q<Task> {
   const t = yield* getTask(id);
-  if (!t || !(yield* taskVisible(id, userId))) throw new HttpError(404, 'Task not found');
+  if (!t || !(yield* taskVisible(id, userId)) || (t.pageId && !(yield* pageAccess(t.pageId, userId)))) throw new HttpError(404, 'Task not found');
   if ((yield* first('SELECT 1 FROM tasks WHERE id = ? AND occurrence_of IS NOT NULL', [id]))) throw new HttpError(400, 'That is a completed occurrence of a recurring task');
   return t;
 }
