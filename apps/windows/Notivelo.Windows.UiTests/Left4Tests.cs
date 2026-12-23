@@ -130,7 +130,8 @@ public class Left4Tests
         Assert.Equal("selected=1", Status(h, "task-row-t-launch"));
         Assert.Equal("selected=1", Status(h, "task-row-t-welcome"));
         Press(h, "bulk-complete");
-        AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" && Status(h, "task-circle-t-welcome") == "done=1" ? "x" : null, "both tasks done");
+        Assert.True(Gone(h, "task-row-t-launch", 5000) && Gone(h, "task-row-t-welcome", 5000), "both finished tasks left the open list, as on the web");
+        WaitLog(h, "task t-launch done"); WaitLog(h, "task t-welcome done");
         Assert.Equal("done=0", Status(h, "task-circle-t-notes"));        // the third was not picked
         AppHost.Wait(() => NameOf(h, "bulk-count") == "Click tasks to select them" ? "x" : null, "the picks let go, Select tasks still on");
         Press(h, "toast-undo");
