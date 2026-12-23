@@ -313,7 +313,7 @@ Each driver is a `Steps` registry (step id → function), a runtime (section 9) 
 - Launch: `AppHost.Launch` with `NOTIVELO_SOURCE=bdd`, `NV_BDD_FIXTURES`, `NV_BDD_STATE_DIR`, `NV_BDD_PICKS`, window 1440×900. `AppHost` waits for boxes `a` and `b` today; BDD mode waits for `page-title` = "Welcome" instead (add a `readyWhen` parameter).
 - Waits: `AppHost.Wait` / `Box.WaitFor` (100 ms polling); every Then uses them with the 10 s step timeout.
 - Generated tests carry `[Trait("Category","bdd")]`. The existing CI filter becomes `FullyQualifiedName!~LookShots&Category!=bdd`. BDD runs `--filter Category=bdd`.
-- Runs on GitHub-hosted `windows-latest` (section 12), not on `notivelo-win`: on workpc, injected Shift and Ctrl+Alt+N failed (docs/ci/local-runners.md on `ci/local-runners`, 2026-12-11), and BDD needs both.
+- Runs on GitHub-hosted `windows-latest` (section 12), not on `notivelo-win`: on the development PC, injected Shift and Ctrl+Alt+N failed (docs/ci/local-runners.md on `ci/local-runners`, 2026-12-11), and BDD needs both.
 - Run: `node scripts/bdd/gen.mjs --platform windows --out apps/windows/Notivelo.Windows.UiTests/Bdd/Generated && dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter Category=bdd --logger "junit;LogFilePath=$BDD_OUT/windows/junit.xml"`.
 
 ### Mac and iPad: XCUITest, generated XCTest cases

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-runner CARGO_HOME on the Linux runners (homelab VM132: homelab-linux-1-a..d share one user and one $HOME).
+# Per-runner CARGO_HOME on the Linux runners (homelab Linux VM: Linux runners a-d share one user and one $HOME).
 # With one shared ~/.cargo, Swatinem/rust-cache on one runner restores and cleans ~/.cargo/registry (it deletes registry/src)
 # while cargo on another runner reads from it: builds failed with "file not found for module `error`" (serde_json) and
 # "could not parse/generate dep info" (rust.yml and android-native.yml, 2026-12-15). Each runner now gets its own

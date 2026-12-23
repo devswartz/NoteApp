@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Per-runner CARGO_HOME and RUSTUP_HOME on the self-hosted runners (homepc, buildmac2014, homelab VM132). Run before
+# Per-runner CARGO_HOME and RUSTUP_HOME on the self-hosted runners (the Windows runner PC, the build Mac, the Linux runner VM). Run before
 # dtolnay/rust-toolchain and Swatinem/rust-cache, in every self-hosted job that builds Rust.
 #
 # Why (docs/ci/self-hosted-rewrite.md, "Rust on self-hosted runners"): with CARGO_HOME = the user's real ~/.cargo, the post step of
-# Swatinem/rust-cache ("Cleaning cargo/bin") deleted rustup.exe and its proxies from Devon's C:\Users\devsw\.cargo\bin on homepc
+# Swatinem/rust-cache ("Cleaning cargo/bin") deleted rustup.exe and its proxies from the user's %USERPROFILE%\.cargo\bin on the Windows runner PC
 # (ci/self-hosted run 49579203622, 2026-12-15), and dtolnay/rust-toolchain runs `rustup default <toolchain>`, which changes the
 # user's own default toolchain. With both homes under the runner's work dir, a job only ever writes there:
 # toolchains, the registry, `cargo install` output and rust-cache all stay per runner; the user's ~/.cargo and ~/.rustup are untouched.

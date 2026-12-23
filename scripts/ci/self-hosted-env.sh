@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Toolchain setup for a Windows job on Devon's self-hosted runners (homepc / workpc, label notivelo-win;
+# Toolchain setup for a Windows job on the self-hosted runners (the Windows runner PC / the development PC, label notivelo-win;
 # docs/ci/local-runners.md). Used instead of the hosted-only setup actions (setup-dotnet, setup-node,
 # dtolnay/rust-toolchain, rust-cache), which install system-wide or change the user's defaults.
 #
@@ -31,7 +31,7 @@ case "${1:-}" in
     echo "cache: $(cygpath -w "$cache")"
 
     # .NET: whatever SDK is installed (>= 8; the hosted job also used the newest SDK on the image), plus the .NET 8 runtime for the tests.
-    command -v dotnet >/dev/null || die "dotnet is not installed (scripts/ci/homepc-tools.ps1)"
+    command -v dotnet >/dev/null || die "dotnet is not installed (scripts/ci/windows-runner-tools.ps1)"
     sdks=$(dotnet --list-sdks | tr -d '\r')
     echo "$sdks" | grep -Eq '^([89]|[1-9][0-9])\.' || die "no .NET SDK >= 8 (found: $sdks)"
     dotnet --list-runtimes | tr -d '\r' | grep -q '^Microsoft.NETCore.App 8\.' || die "the .NET 8 runtime is missing"
@@ -44,7 +44,7 @@ case "${1:-}" in
     echo "node: $(node --version)"
 
     # Rust: the pinned toolchain in this runner's own RUSTUP_HOME/CARGO_HOME (scripts/ci/rust-home.sh): Devon's real
-    # C:\Users\devsw\.cargo and .rustup are never written (rust-cache's post step deleted rustup.exe there, 2026-12-15).
+    # %USERPROFILE%\.cargo and .rustup are never written (rust-cache's post step deleted rustup.exe there, 2026-12-15).
     eval "$(bash "$(dirname "$0")/rust-home.sh" --export)"
     want="${RUST_TOOLCHAIN:?RUST_TOOLCHAIN not set}"
     if ! rustup run "$want" rustc --version >/dev/null 2>&1; then

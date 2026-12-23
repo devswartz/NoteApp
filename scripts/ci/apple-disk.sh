@@ -1,6 +1,6 @@
 #!/bin/bash
-# First step of every job on the self-hosted Macs: buildmac2014's disk is small (well under 150 GB) and shared by both runners
-# (ghrunner = notivelo-mac-build, buildmac2014-ui = notivelo-mac). Fails clearly when there is less than NV_MIN_FREE_GB
+# First step of every job on the self-hosted Macs: the build Mac's disk is small (well under 150 GB) and shared by both runners
+# (`<service-user>` = notivelo-mac-build, the Mac UI runner = notivelo-mac). Fails clearly when there is less than NV_MIN_FREE_GB
 # (default 20) free on the volume of the job's temp dir, and lists what usually takes the space.
 #   bash scripts/ci/apple-disk.sh [min GB]
 set -euo pipefail

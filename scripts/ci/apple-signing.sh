@@ -1,5 +1,5 @@
 #!/bin/bash
-# Signing on the self-hosted GUI Mac (buildmac2014-ui, user devonswartzentruber), per job, nothing left behind.
+# Signing on the self-hosted GUI Mac (the Mac UI runner, user `<gui-user>`), per job, nothing left behind.
 #   bash scripts/ci/apple-signing.sh setup     after apple-xcode.sh, before any archive
 #   bash scripts/ci/apple-signing.sh cleanup   last step, `if: always()`
 #

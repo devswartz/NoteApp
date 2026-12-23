@@ -2,7 +2,7 @@
 # Run from `shell: cmd` (works under any execution policy):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\self-hosted-bootstrap.ps1
 #
-# 1. Git Bash on PATH. Git for Windows can be a per-user install (workpc: %LOCALAPPDATA%\Programs\Git) with only git\cmd on PATH,
+# 1. Git Bash on PATH. Git for Windows can be a per-user install (the development PC: %LOCALAPPDATA%\Programs\Git) with only git\cmd on PATH,
 #    so `shell: bash` fails with "bash: command not found". Adds Git's bin folder (bash.exe) to GITHUB_PATH. Never System32\bash.exe (WSL).
 # 2. LF line endings in the checkout, like the hosted runners. Git for Windows defaults to core.autocrlf=true, which checks the
 #    .sh scripts out with CRLF and breaks them. Sets core.autocrlf=false in the runner's checkout only (repo-local config) and

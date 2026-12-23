@@ -4,7 +4,7 @@
 # installs into this runner's own RUSTUP_HOME (rustup must already be installed for the runner user; its homes are untouched), and
 # keeps the cargo target dir outside the checkout so checkout's clean keeps the incremental build.
 # Usage: bash scripts/ci/apple-rust.sh <cache-name>      (RUST_TOOLCHAIN from the workflow env)
-# Size cap (the 2014 Mac's disk is small): a target dir bigger than NV_TARGET_CAP_GB (default 15) is deleted before the build
+# Size cap (the older Mac's disk is small): a target dir bigger than NV_TARGET_CAP_GB (default 15) is deleted before the build
 # (the build is then cold), and so are this runner's other *-target dirs when all of them together exceed it twice.
 set -euo pipefail
 # Per-runner CARGO_HOME and RUSTUP_HOME (scripts/ci/rust-home.sh): the user's ~/.cargo and ~/.rustup are never written.

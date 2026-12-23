@@ -9,12 +9,12 @@ name: Windows native
 # Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
 # The app compiles the core's C# bindings and ships nv_core.dll, so the job first builds the core with
 # crates/nv-core/build-windows.sh (the same script as windows-core.yml). It runs on core changes too.
-# Runners (docs/ci/self-hosted-rewrite.md): self-hosted only, Devon's Home PC (homepc). Builds and packages on
+# Runners (docs/ci/self-hosted-rewrite.md): self-hosted only, the Windows runner PC. Builds and packages on
 # [self-hosted, Windows, X64, notivelo-win] (arm64 is cross-compiled on x64: the MSVC ARM64 tools are installed there); the FlaUI UI
 # tests and the Store screenshots on [self-hosted, Windows, X64, notivelo-win-ui] (the runner in the logged-in session).
 # Every job starts with scripts/ci/check-windows-runner.ps1 (fails fast with the list of missing tools).
 # Triggers: manual runs (gh workflow run windows.yml --ref <branch> [...]) and workflow_call (a release workflow) only. Never a
-# branch push or pull request (homepc is Devon's own PC). The FlaUI UI tests (`windows-uitest`) run by hand (run_ui_tests,
+# branch push or pull request (the Windows runner PC is also a desktop in daily use). The FlaUI UI tests (`windows-uitest`) run by hand (run_ui_tests,
 # default off) or as the gate of the Store-submission build (store_package=true: needs [windows-uitest, bdd]).
 on:
   workflow_dispatch:
@@ -32,11 +32,11 @@ on:
         type: boolean
         default: false
       installer_smoke:
-        description: 'Installer smoke test on the runner (silent install/upgrade/uninstall of a CI-only variant: own AppId, folder and Start-menu group). Off by default: homepc is Devon''s own PC'
+        description: 'Installer smoke test on the runner (silent install/upgrade/uninstall of a CI-only variant: own AppId, folder and Start-menu group). Off by default: the Windows runner PC is also in daily use'
         type: boolean
         default: false
       cleanup_ci_leftovers:
-        description: 'ONLY remove a Notivelo copy a CI smoke test left on homepc (CI-only folder + CI marker; never the release AppId). Runs no other job'
+        description: 'ONLY remove a Notivelo copy a CI smoke test left on the Windows runner PC (CI-only folder + CI marker; never the release AppId). Runs no other job'
         type: boolean
         default: false
       ui_tests_only:
@@ -68,7 +68,7 @@ defaults:
     shell: bash
 
 jobs:
-  # x64 and arm64 (cross-compiled on x64) on homepc. The installers, signing and the installer smoke test are in `windows-installer`.
+  # x64 and arm64 (cross-compiled on x64) on the Windows runner PC. The installers, signing and the installer smoke test are in `windows-installer`.
   windows:
     name: windows ${{ matrix.arch }} (build${{ matrix.arch == 'x64' && ', unit tests' || '' }}, portable, MSIX)
     if: ${{ github.repository == 'devswartz/NoteApp' && !inputs.store_package && !inputs.store_shots && !inputs.cleanup_ci_leftovers && !(inputs.run_ui_tests && inputs.ui_tests_only != 'all') }} # one UI test class: no builds (windows-installer needs this job, so it is skipped too)
@@ -97,7 +97,7 @@ jobs:
           clean: true
           persist-credentials: false
 
-      # Self-hosted Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
+      # Self-hosted Windows (the Windows runner PC): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
       # then the per-user toolchain and caches (scripts/ci/self-hosted-env.sh: installs nothing system-wide).
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
@@ -190,7 +190,7 @@ jobs:
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save
 
-  # Installers, signing and the installer smoke test, on homepc (Inno Setup 6 installed once there: check-windows-runner.ps1 -Inno).
+  # Installers, signing and the installer smoke test, on the Windows runner PC (Inno Setup 6 installed once there: check-windows-runner.ps1 -Inno).
   # The smoke test installs and uninstalls Notivelo in the runner user's profile: it is SKIPPED when Notivelo is already installed
   # there or running (Devon's own copy is never touched). Uses the portable folders and packages of the `windows` jobs.
   windows-installer:
@@ -333,7 +333,7 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      # Installer smoke test: OFF by default (input installer_smoke). homepc is Devon's own desktop with Devon's real Notivelo, so the
+      # Installer smoke test: OFF by default (input installer_smoke). The Windows runner PC is also a desktop in daily use with Devon's real Notivelo, so the
       # test never runs the release setup there: the release setup has the shared AppId {8B4C2E1A-...} (a newer setup upgrades
       # whatever copy has it), the release folder %LOCALAPPDATA%\Programs\Notivelo and the Start-menu group "Notivelo".
       # Instead it builds a CI-only variant of the same script and the same x64 payload with its own identity: AppId
@@ -371,7 +371,7 @@ jobs:
             $iss = [regex]::Replace($iss, $k, $repl[$k].Replace('$', '$$'))
           }
           if ($iss -match '8B4C2E1A') { throw 'the release AppId is still in the CI variant' }
-          if ($iss -match '(?im)^\[(Registry|INI)\]|ChangesAssociations|ChangesEnvironment') { throw 'Notivelo.iss now writes registry/INI/associations: review the smoke test before running it on homepc' }
+          if ($iss -match '(?im)^\[(Registry|INI)\]|ChangesAssociations|ChangesEnvironment') { throw 'Notivelo.iss now writes registry/INI/associations: review the smoke test before running it on the Windows runner PC' }
           $ciIss = Join-Path (Resolve-Path apps\windows\installer) 'Notivelo-ci-smoke.iss'   # beside the original (compiler paths stay valid); removed below
           Set-Content -Encoding utf8 $ciIss $iss
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -542,7 +542,7 @@ jobs:
           clean: true
           persist-credentials: false
 
-      # Self-hosted Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
+      # Self-hosted Windows (the Windows runner PC): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
       # then the per-user toolchain and caches (scripts/ci/self-hosted-env.sh: installs nothing system-wide).
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
@@ -620,7 +620,7 @@ jobs:
   # boxes over local documents). Needs the runner's interactive desktop. That is a real PC and the artifacts are public: pictures are of
   # the app's own windows only (UiTests/WindowShot.cs) and text goes through scripts/ci/public-evidence.sh. Screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
   # The shared BDD scenarios on Windows (docs/testing/bdd.md), a gate of the Store-submission build only (windows-store needs it).
-  # On homepc (notivelo-win-ui); no pull_request trigger reaches it (store_package is a dispatch input), so no fork code runs here.
+  # On the Windows runner PC (notivelo-win-ui); no pull_request trigger reaches it (store_package is a dispatch input), so no fork code runs here.
   bdd:
     name: BDD (windows)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_package }}
@@ -639,9 +639,9 @@ jobs:
     # Store-submission build (store_package=true), whose windows-store job needs this one. docs/ci/test-policy.md.
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && !inputs.store_shots && !inputs.cleanup_ci_leftovers && (inputs.store_package || inputs.run_ui_tests) }}
-    # homepc, the runner in the logged-in session (notivelo-win-ui). On workpc (2026-12-11) 11 keyboard/clipboard/hotkey tests failed
+    # The Windows runner PC, the runner in the logged-in session (notivelo-win-ui). On the development PC (2026-12-11) 11 keyboard/clipboard/hotkey tests failed
     # (Shift-selection never applied, Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit
-    # (docs/ci/local-runners.md): a risk on homepc too (docs/ci/self-hosted-rewrite.md).
+    # (docs/ci/local-runners.md): a risk on the Windows runner PC too (docs/ci/self-hosted-rewrite.md).
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 80   # the steps below at their limits, plus the builds
     env:
@@ -674,7 +674,7 @@ jobs:
           clean: true
           persist-credentials: false
 
-      # Self-hosted Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
+      # Self-hosted Windows (the Windows runner PC): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
       # then the per-user toolchain and caches (scripts/ci/self-hosted-env.sh: installs nothing system-wide).
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
@@ -724,7 +724,7 @@ jobs:
 
       - name: UI tests
         if: ${{ env.UI_ONLY == 'all' }}
-        timeout-minutes: 45   # homepc needs more than 25 (2026-12-22: cut off while still running tests)
+        timeout-minutes: 45   # the Windows runner PC needs more than 25 (2026-12-22: cut off while still running tests)
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
       - name: UI tests (only the named class)
@@ -771,7 +771,7 @@ jobs:
   # made from the app icon. Only PNGs are produced and uploaded; sizes are printed and checked. docs/store/windows-listing.md section 7.
   windows-store-shots:
     name: windows Store screenshots (1920x1000, hybrid, sample data)
-    # Manual only (notivelo-win-ui = homepc in Devon's logged-in session; docs/ci/self-hosted-rewrite.md): a workflow_call from
+    # Manual only (notivelo-win-ui = the Windows runner PC in a logged-in session; docs/ci/self-hosted-rewrite.md): a workflow_call from
     # anything but a dispatch never reaches it.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.store_shots }}
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
@@ -797,7 +797,7 @@ jobs:
           clean: true
           persist-credentials: false
 
-      # Self-hosted Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
+      # Self-hosted Windows (the Windows runner PC): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing),
       # then the per-user toolchain and caches (scripts/ci/self-hosted-env.sh: installs nothing system-wide).
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         shell: cmd
@@ -915,7 +915,7 @@ jobs:
         if: always()
         run: bash scripts/ci/self-hosted-env.sh save
 
-  # One-off, dispatch only (manager-approved 2026-12-15): remove a Notivelo copy a CI smoke test left on homepc (Devon's own PC).
+  # One-off, dispatch only (manager-approved 2026-12-15): remove a Notivelo copy a CI smoke test left on the Windows runner PC.
   #   gh workflow run windows.yml --ref <branch> -f cleanup_ci_leftovers=true      (no other job runs)
   # 1. Logs every Notivelo uninstall entry: HKCU and HKLM, 64- and 32-bit views (key, DisplayName, DisplayVersion, InstallLocation,
   #    UninstallString).
@@ -925,7 +925,7 @@ jobs:
   #    entry or Start-menu shortcuts): that needs homelab by hand.
   # 4. Otherwise runs that entry's uninstaller silently, lists again and checks every other entry is unchanged.
   windows-ci-cleanup:
-    name: windows CI-leftover cleanup (homepc, dispatch only)
+    name: windows CI-leftover cleanup (the Windows runner PC, dispatch only)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.cleanup_ci_leftovers }}
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 10

@@ -8,7 +8,7 @@ name: Store screenshots
 # A push to rewrite/store-screenshots runs it only when the head commit message has [storeshots] (one Apple run at a time: check
 # `gh run list` for queued Apple runs first).
 # Runners (docs/ci/self-hosted-rewrite.md): apple on the self-hosted Mac [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3,
-# the store devices are made for this run and deleted after it); windows on Devon's Home PC [self-hosted, Windows, X64,
+# the store devices are made for this run and deleted after it); windows on the Windows runner PC [self-hosted, Windows, X64,
 # notivelo-win-ui] by hand only (never on a push), with its own demo-server port (4518) so it never meets a local server on 4417.
 # Artifacts: store-screenshots-apple (iphone-6.9/, iphone-6.3/, ipad-13/, mac/, sizes.txt), store-screenshots-windows.
 on:
@@ -77,7 +77,7 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen
-        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # Intel Mac (the build Mac): its simulators are x86_64, and xcodebuild hides them as destinations while the project
         # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
         # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
         run: |
@@ -91,7 +91,7 @@ jobs:
       - name: iPhone/iPad simulator build
         working-directory: apps/apple
         run: |
-          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
           # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
@@ -149,12 +149,12 @@ jobs:
 
   windows:
     name: windows (Microsoft Store, 1600x900)
-    # By hand only: never on a push (homepc is Devon's own PC).
+    # By hand only: never on a push (the Windows runner PC is also a desktop in daily use).
     if: ${{ github.repository == 'devswartz/NoteApp' && github.event_name == 'workflow_dispatch' && inputs.platforms != 'apple' }}
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 90
     env:
-      PORT: '4518' # not 4417: a local Notivelo server on homepc may use that
+      PORT: '4518' # not 4417: a local Notivelo server on the Windows runner PC may use that
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots

@@ -11,8 +11,8 @@ name: Apple core
 #
 # Reusable only (workflow_call): rust.yml calls it on Rust pushes and pull requests, apple-native.yml before its Apple job.
 # Where it runs (self-hosted only, no GitHub-hosted runner: docs/ci/self-hosted-rewrite.md):
-#   - key / publish: [self-hosted, Linux, X64, notivelo-linux] (homelab VM132);
-#   - build: [self-hosted, macOS, notivelo-mac-build] (buildmac2014, user ghrunner, LaunchDaemon; Xcode 26.3, x86_64 Rust host).
+#   - key / publish: [self-hosted, Linux, X64, notivelo-linux] (homelab Linux VM);
+#   - build: [self-hosted, macOS, notivelo-mac-build] (the build Mac, user `<service-user>`, LaunchDaemon; Xcode 26.3, x86_64 Rust host).
 # The old hosted macos-15 path and the apple-artifacts dispatch are gone. Never for a pull request from a fork (job `key` is
 # skipped, so nothing else runs).
 # Publishing needs contents: write from the caller; on a pull request (or a caller that grants read only) it builds and tests
@@ -113,11 +113,11 @@ jobs:
     name: build (${{ needs.key.outputs.key }})
     needs: key
     if: ${{ needs.key.outputs.published != 'true' }}
-    # buildmac2014 (ghrunner, LaunchDaemon): Rust prebuild only; the GUI Mac (notivelo-mac) does the app builds.
+    # The build Mac (`<service-user>`, LaunchDaemon): Rust prebuild only; the GUI Mac (notivelo-mac) does the app builds.
     runs-on: [self-hosted, macOS, notivelo-mac-build]
     permissions:
       contents: read # read the apple-core-prebuilt release with github.token (works when the repository is private)
-    timeout-minutes: 75 # buildmac2014 ~40 min cold, minutes when target/ is warm
+    timeout-minutes: 75 # the build Mac ~40 min cold, minutes when target/ is warm
     concurrency:
       group: apple-core-build-${{ needs.key.outputs.key }}
       cancel-in-progress: false
@@ -150,9 +150,9 @@ jobs:
       # The Mac: rustup must be installed for the runner user (docs/ci/apple-core-prebuilt.md); the pinned toolchain and
       # targets are added per user, the default toolchain is never changed. target/ lives outside the checkout (a symlink), so
       # checkout's clean keeps the incremental build: a warm build is minutes, not the ~40 min cold one.
-      # Also the disk check: the 2014 Mac's disk is small and shared by both runners, fails clearly below 20 GB free.
+      # Also the disk check: the older Mac's disk is small and shared by both runners, fails clearly below 20 GB free.
       # node writes third-party-notices.json (scripts/notices.mjs), which the apps bundle: a core without it breaks every app
-      # build that uses its key. buildmac2014 has no node of its own, so the job brings it (into the runner's tool cache).
+      # build that uses its key. The build Mac has no node of its own, so the job brings it (into the runner's tool cache).
       - uses: actions/setup-node@v4
         if: steps.pub.outputs.have != 'true'
         with:

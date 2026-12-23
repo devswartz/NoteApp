@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Checks the Windows runner (homepc, labels notivelo-win / notivelo-win-ui) before a build: fails fast with ONE list of
-  everything that is missing. Installs nothing and changes nothing (scripts/ci/homepc-tools.ps1 installs, once, elevated).
+  Checks the Windows runner (the Windows runner PC, labels notivelo-win / notivelo-win-ui) before a build: fails fast with ONE list of
+  everything that is missing. Installs nothing and changes nothing (scripts/ci/windows-runner-tools.ps1 installs, once, elevated).
 
 .DESCRIPTION
   Run right after checkout and the bootstrap, from `shell: cmd` (works under any execution policy):
@@ -119,7 +119,7 @@ if ($bgExe) {
   $out = (& $bgExe --version 2>$null | Out-String).Trim()
   if ($out -match [regex]::Escape($bgVer)) { Ok "uniffi-bindgen-cs $out ($bgExe)" }
   else { Miss "uniffi-bindgen-cs $BindgenTag (found '$out' at $bgExe)" }
-} else { Miss "uniffi-bindgen-cs $BindgenTag (scripts/ci/homepc-tools.ps1 -Only bindgen)" }
+} else { Miss "uniffi-bindgen-cs $BindgenTag (scripts/ci/windows-runner-tools.ps1 -Only bindgen)" }
 
 # ---- .NET ----
 if (Has dotnet) {
@@ -146,7 +146,7 @@ else { Miss "Smart App Control OFF (HKLM\SYSTEM\CurrentControlSet\Control\CI\Pol
 
 if ($missing.Count) {
   $list = ($missing | ForEach-Object { "  - $_" }) -join "`n"
-  Write-Host "::error::the Windows runner is missing $($missing.Count) thing(s) (install once, elevated: scripts\ci\homepc-tools.ps1; docs/ci/self-hosted-rewrite.md):"
+  Write-Host "::error::the Windows runner is missing $($missing.Count) thing(s) (install once, elevated: scripts\ci\windows-runner-tools.ps1; docs/ci/self-hosted-rewrite.md):"
   Write-Host $list
   if ($env:GITHUB_STEP_SUMMARY) { [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "### The Windows runner is missing:`n$list`n") }
   exit 1

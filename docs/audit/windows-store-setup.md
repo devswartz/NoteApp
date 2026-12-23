@@ -84,7 +84,7 @@ The server code is done (`server/reminders/wns.ts`, on `main`). It reads three e
 | `WNS_CLIENT_ID` | `6ec00bbb-87b2-4a4c-8ad3-a5e7fe074c45` | known, not set on the servers yet |
 | `WNS_CLIENT_SECRET` | a client secret of that Entra app registration | **does not exist yet**: Devon creates it |
 
-Where: `/opt/noteapp/staging/.env` and `/opt/noteapp/prod/.env` on the homelab app container (CT115, `deploy/README.md`), then restart the service. Those
+Where: `/opt/noteapp/staging/.env` and `/opt/noteapp/prod/.env` on the homelab app container (the app container, `deploy/README.md`), then restart the service. Those
 `.env` files are reached through the homelab's own Claude session (Devon forwards a brief), not from here. `deploy/.env.example` already lists the three
 names (commented out).
 

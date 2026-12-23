@@ -3,7 +3,7 @@
 # `sudo xcode-select -s /Applications/Xcode_<newest>.app`: no sudo, nothing system-wide is changed.
 #   - picks the Xcode whose version is $NV_XCODE_VERSION (workflow env, e.g. 26.3) and exports DEVELOPER_DIR for the job;
 #   - puts the Intel Homebrew (/usr/local/bin) and the runner user's cargo on PATH;
-#   - checks the free disk first (scripts/ci/apple-disk.sh: fails below 20 GB; buildmac2014's disk is small);
+#   - checks the free disk first (scripts/ci/apple-disk.sh: fails below 20 GB; the build Mac's disk is small);
 #   - checks the tools the Apple jobs use (installed once by hand, never per run: brew install node@22 jq xcodegen gh).
 # Usage: bash scripts/ci/apple-xcode.sh [tool ...]   (extra tools to require besides xcodebuild, git, node, jq, xcodegen)
 #        bash scripts/ci/apple-xcode.sh --core        (the core prebuild Mac: only xcodebuild, git, rustup)
