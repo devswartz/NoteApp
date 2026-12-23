@@ -42,6 +42,7 @@
     <Compile Include="..\Notivelo.Windows\Data\PrintContent.cs" Link="Data\PrintContent.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintPlan.cs" Link="Data\PrintPlan.cs" />
     <Compile Include="..\Notivelo.Windows\Data\OfflineRules.cs" Link="Data\OfflineRules.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\SignOutFlow.cs" Link="Data\SignOutFlow.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TauriCredential.cs" Link="Data\TauriCredential.cs" />
     <Compile Include="..\Notivelo.Windows\Data\SignInImport.cs" Link="Data\SignInImport.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TauriRescueRules.cs" Link="Data\TauriRescueRules.cs" />

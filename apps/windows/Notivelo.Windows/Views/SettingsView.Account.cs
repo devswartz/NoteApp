@@ -147,7 +147,7 @@ internal sealed partial class SettingsView
         {
             var out_ = Dialogs.Btn(_h(), "Sign out", false, id: "settings-signout");
             out_.Margin = new Thickness(0, 16, 0, 0);
-            out_.Click += (_, _) => _signOut();
+            out_.Click += (_, _) => { if (Host is { } h) SignOutDialog.Start(h.Overlay, _source.PrepareSignOut, _signOut); };
             p.Children.Add(out_);
         }
         return p;

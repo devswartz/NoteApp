@@ -313,6 +313,11 @@
   <data name="sidebar_switchNotebook" xml:space="preserve"><value>Switch notebook</value></data>
   <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
   <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
+  <data name="signOut_syncing" xml:space="preserve"><value>Syncing your changes…</value></data>
+  <data name="signOut_unsynced_confirm" xml:space="preserve"><value>Sign out</value></data>
+  <data name="signOut_unsynced_message" xml:space="preserve"><value>Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.</value></data>
+  <data name="signOut_unsynced_title" xml:space="preserve"><value>You have {0} unsynced changes</value></data>
+  <data name="signOut_unsynced_titleOne" xml:space="preserve"><value>You have 1 unsynced change</value></data>
   <data name="singleInstance_unreachable" xml:space="preserve"><value>Notivelo is already running, but its window can't be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.</value></data>
   <data name="spell_ignore" xml:space="preserve"><value>Ignore</value></data>
   <data name="spell_learn" xml:space="preserve"><value>Learn Spelling</value></data>

@@ -460,6 +460,11 @@
   "tagEditor.renameAction": "Rename…",
   "tagEditor.colourAction": "Colour",
   "tagEditor.actions": "Actions for {name}",
+  "signOut.syncing": "Syncing your changes…",
+  "signOut.unsynced.titleOne": "You have 1 unsynced change",
+  "signOut.unsynced.title": "You have {n} unsynced changes",
+  "signOut.unsynced.message": "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.",
+  "signOut.unsynced.confirm": "Sign out",
   "spell.ignore": "Ignore",
   "spell.learn": "Learn Spelling"
 }

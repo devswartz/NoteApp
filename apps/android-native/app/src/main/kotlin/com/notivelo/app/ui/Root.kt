@@ -129,6 +129,7 @@ fun NotiveloRoot(
         state.quickAdd?.let { q ->
             if (state.phase == Phase.SignedIn) com.notivelo.app.ui.tasks.QuickAddSheet(state, actions, q)
         }
+        if (state.phase == Phase.SignedIn) SignOutHost(state.signingOut, actions, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tablet) 72.dp else 132.dp))
         }
     }
 }

@@ -76,7 +76,7 @@ internal sealed class RailView : ThemedControl
             if (_signOut is not null)
             {
                 items.Add(MenuEntry.Sep());
-                items.Add(new MenuEntry("Sign out", "log-out", () => _signOut()));
+                items.Add(new MenuEntry("Sign out", "log-out", () => { if (Host is { } h) SignOutDialog.Start(h.Overlay, _source.PrepareSignOut, _signOut); }));
             }
             var tl = acct.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
             var h = items.Sum(i => i.Height) + 14;

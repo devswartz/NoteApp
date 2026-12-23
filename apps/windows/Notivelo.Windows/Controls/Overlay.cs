@@ -61,8 +61,8 @@ internal sealed class OverlayHost : Grid
 
     public void CloseAll() { foreach (var l in _layers.ToList()) Remove(l); }
 
-    /// <summary>A short notice at the bottom (a result such as "Restored to Corpus", or an error).</summary>
-    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null, string actionLabel = "Undo", (string Label, Action Run)? second = null, Brush? secondFg = null)
+    /// <summary>A short notice at the bottom (a result such as "Restored to Corpus", or an error). With <paramref name="until"/> it stays until that work ends.</summary>
+    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null, string actionLabel = "Undo", (string Label, Action Run)? second = null, Brush? secondFg = null, Task? until = null)
     {
         UIElement content = Ui.Text(text, 13, fg, 500);
         var t = new Border
@@ -96,7 +96,7 @@ internal sealed class OverlayHost : Grid
         _toasts.Children.Add(t);
         Visibility = Visibility.Visible;
         // a toast with two actions (the return summary) waits longer: it is read after coming back to the PC
-        _ = Task.Delay(undo is null ? 3200 : second is null ? 7000 : 20000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
+        _ = (until ?? Task.Delay(undo is null ? 3200 : second is null ? 7000 : 20000)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() =>
         {
             _toasts.Children.Remove(t);
             if (_layers.Count == 0 && _toasts.Children.Count == 0) Visibility = Visibility.Collapsed;

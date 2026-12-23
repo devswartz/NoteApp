@@ -364,6 +364,9 @@ class FakeBackend : Backend {
     }
 
     override fun pendingChanges(): Int = pending
+    /** What is left after signing out tried to send it; null: nothing could be sent. */
+    var leftAfterSync: Int? = null
+    override fun prepareSignOut(): Int = leftAfterSync ?: pending
     override fun isOffline(): Boolean = offline
     override fun isLocalNode(nodeId: String): Boolean = nodeId in localNodes
     override fun flushPageEdits(pageId: String): Boolean {

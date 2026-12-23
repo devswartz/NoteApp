@@ -383,6 +383,13 @@ enum L10n {
     static func signInWithCore(name: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
     }
+    static var signOutSyncing: String { NSLocalizedString("signOut.syncing", value: "Syncing your changes…", comment: "") }
+    static var signOutUnsyncedConfirm: String { NSLocalizedString("signOut.unsynced.confirm", value: "Sign out", comment: "") }
+    static var signOutUnsyncedMessage: String { NSLocalizedString("signOut.unsynced.message", value: "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.", comment: "") }
+    static func signOutUnsyncedTitle(n: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("signOut.unsynced.title", value: "You have %1$@ unsynced changes", comment: ""), n.description)
+    }
+    static var signOutUnsyncedTitleOne: String { NSLocalizedString("signOut.unsynced.titleOne", value: "You have 1 unsynced change", comment: "") }
     static var singleInstanceUnreachable: String { NSLocalizedString("singleInstance.unreachable", value: "Notivelo is already running, but its window can't be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.", comment: "") }
     static var spellIgnore: String { NSLocalizedString("spell.ignore", value: "Ignore", comment: "") }
     static var spellLearn: String { NSLocalizedString("spell.learn", value: "Learn Spelling", comment: "") }

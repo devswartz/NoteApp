@@ -4,6 +4,7 @@ import com.notivelo.app.data.AppState
 import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.Phase
+import com.notivelo.app.data.SigningOut
 import com.notivelo.app.data.openTaskCounts
 import com.notivelo.core.Task
 import com.notivelo.core.Tree
@@ -213,6 +214,39 @@ class AppViewModelTest {
         assertEquals(Phase.SignedOut, vm.state.value.phase)
         assertNull(vm.state.value.user)
         assertNull(vm.state.value.tree)
+    }
+
+    @Test
+    fun signOutWithUnsentChangesAsksFirst() {
+        store.refreshToken = "t"
+        backend.pending = 2
+        val vm = model()
+        vm.signOut()
+        assertEquals(SigningOut.Unsynced(2), vm.state.value.signingOut)
+        assertEquals(Phase.SignedIn, vm.state.value.phase)
+        assertFalse(backend.signedOut)
+
+        vm.cancelSignOut()
+        assertNull(vm.state.value.signingOut)
+        assertEquals(Phase.SignedIn, vm.state.value.phase)
+        assertFalse(backend.signedOut)
+
+        vm.signOut()
+        vm.confirmSignOut()
+        assertTrue(backend.signedOut)
+        assertEquals(Phase.SignedOut, vm.state.value.phase)
+        assertNull(vm.state.value.signingOut)
+    }
+
+    @Test
+    fun signOutDoesNotAskWhenTheChangesCouldBeSent() {
+        store.refreshToken = "t"
+        backend.pending = 2
+        backend.leftAfterSync = 0
+        val vm = model()
+        vm.signOut()
+        assertTrue(backend.signedOut)
+        assertEquals(Phase.SignedOut, vm.state.value.phase)
     }
 
     @Test

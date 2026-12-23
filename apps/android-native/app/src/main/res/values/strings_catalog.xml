@@ -309,6 +309,11 @@
     <string name="sidebar_switchNotebook" formatted="false">Switch notebook</string>
     <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
     <string name="signIn_withCore">Sign in with %1$s</string>
+    <string name="signOut_syncing" formatted="false">Syncing your changes…</string>
+    <string name="signOut_unsynced_confirm" formatted="false">Sign out</string>
+    <string name="signOut_unsynced_message" formatted="false">Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.</string>
+    <string name="signOut_unsynced_title">You have %1$s unsynced changes</string>
+    <string name="signOut_unsynced_titleOne" formatted="false">You have 1 unsynced change</string>
     <string name="singleInstance_unreachable" formatted="false">Notivelo is already running, but its window can\'t be opened. End Notivelo in Task Manager (or restart Windows), then open it again. Your notes are kept.</string>
     <string name="spell_ignore" formatted="false">Ignore</string>
     <string name="spell_learn" formatted="false">Learn Spelling</string>

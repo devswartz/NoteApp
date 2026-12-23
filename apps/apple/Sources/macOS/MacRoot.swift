@@ -22,6 +22,7 @@ struct MacRoot: View {
                 SignInScreen()
             }
         }
+        .overlay { SignOutLayer() }
         .frame(minWidth: 960, minHeight: 600)
         .ignoresSafeArea()
         .textFieldStyle(.plain)

@@ -171,6 +171,8 @@ public interface INotesSource
     bool IsOffline => false;
     /// <summary>M7: changes made on this device the server doesn't have yet (tree, tasks, page edits); the offline pill and the save status say how many.</summary>
     int PendingChanges => 0;
+    /// <summary>Before signing out: try to send what is waiting, for a few seconds at most, and answer how many changes are still unsent (null: signed out meanwhile).</summary>
+    Task<int?> PrepareSignOut() => Task.FromResult<int?>(PendingChanges);
     /// <summary>M7: send what is queued and pull the change feed now (<paramref name="everything"/>: a full refetch). A sentence for a toast, or null.</summary>
     Task<string?> SyncNow(bool everything) => Task.FromResult<string?>(null);
     /// <summary>M7: the open page was made offline and the sync gave it the server's id <c>(local, server)</c>: the shell's selection follows.</summary>

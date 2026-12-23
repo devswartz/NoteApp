@@ -10,13 +10,16 @@ struct NativeRoot: View {
     var body: some View {
         let scheme: ColorScheme? = theme.mode == .system ? nil : (theme.chrome.isDark ? .dark : .light)
         LookFrame {
-            if session.needsEmailCheck {
-                CheckEmailScreen()
-            } else if session.phase == .signedIn {
-                AppShell()
-            } else {
-                SignInScreen()
+            Group {
+                if session.needsEmailCheck {
+                    CheckEmailScreen()
+                } else if session.phase == .signedIn {
+                    AppShell()
+                } else {
+                    SignInScreen()
+                }
             }
+            .overlay { SignOutLayer() }
         }
         .preferredColorScheme(scheme)
     }
