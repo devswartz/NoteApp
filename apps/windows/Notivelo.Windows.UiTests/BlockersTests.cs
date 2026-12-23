@@ -35,7 +35,7 @@ public class BlockersTests
     private static AutomationElement? ByIdPrefix(AppHost h, string prefix) =>
         h.Window.FindAllDescendants().FirstOrDefault(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith(prefix, StringComparison.Ordinal));
 
-    /// <summary>A fresh app in a 1180 x 820 window (the look shots' size), so the pictures show the whole window; a failure leaves a desktop screenshot.</summary>
+    /// <summary>A fresh app in a 1180 x 820 window (the look shots' size), so the pictures show the whole window; a failure leaves a picture of the app.</summary>
     private static void Sized(string name, Action<AppHost> body)
     {
         using var host = AppHost.Launch(width: 1180, height: 820);
@@ -43,16 +43,11 @@ public class BlockersTests
         catch { host.Shot(name); throw; }
     }
 
-    /// <summary>A picture of the app window alone (not the whole desktop) in UITEST_SHOTS.</summary>
+    /// <summary>A picture of the app window in UITEST_SHOTS.</summary>
     private static void Snap(AppHost h, string name)
     {
-        try
-        {
-            Thread.Sleep(500);
-            Directory.CreateDirectory(AppHost.ScreenshotDir);
-            FlaUI.Core.Capturing.Capture.Element(h.Window).ToFile(Path.Combine(AppHost.ScreenshotDir, name + ".png"));
-        }
-        catch (Exception) { h.Shot(name); }
+        Thread.Sleep(500);
+        h.Shot(name);
     }
 
     private static void OpenTasks(AppHost h, string ribbon)

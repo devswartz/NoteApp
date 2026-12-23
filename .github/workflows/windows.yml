@@ -84,6 +84,14 @@ jobs:
     env:
       NV_TARGETS: ${{ matrix.target }}
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -192,6 +200,14 @@ jobs:
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 30
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -513,6 +529,14 @@ jobs:
     env:
       STORE_VERSION: ${{ inputs.store_version }}
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -593,7 +617,8 @@ jobs:
 
   # The input checks that used to be a manual list: FlaUI (UIA3) drives the real app with real keys and the mouse. The app is built
   # unpackaged (no MSIX identity needed) and started in its offline test mode (NOTIVELO_SOURCE=offline: no server, a fixed page of
-  # boxes over local documents). Needs the runner's interactive desktop; screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
+  # boxes over local documents). Needs the runner's interactive desktop. That is a real PC and the artifacts are public: pictures are of
+  # the app's own windows only (UiTests/WindowShot.cs) and text goes through scripts/ci/public-evidence.sh. Screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
   # The shared BDD scenarios on Windows (docs/testing/bdd.md), a gate of the Store-submission build only (windows-store needs it).
   # On homepc (notivelo-win-ui); no pull_request trigger reaches it (store_package is a dispatch input), so no fork code runs here.
   bdd:
@@ -618,7 +643,7 @@ jobs:
     # (Shift-selection never applied, Ctrl+Alt+N held by Devon's own Notivelo) and the suite overran the 25-min step limit
     # (docs/ci/local-runners.md): a risk on homepc too (docs/ci/self-hosted-rewrite.md).
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
-    timeout-minutes: 60
+    timeout-minutes: 80   # the steps below at their limits, plus the builds
     env:
       NV_TARGETS: x86_64-pc-windows-msvc
       NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
@@ -628,6 +653,14 @@ jobs:
       UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
       LOOK_SHOTS: ${{ github.workspace }}\look-shots
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - name: Which tests
         shell: powershell
         run: |
@@ -684,14 +717,14 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Windows.Forms
           [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds) primary=$($_.Primary)" }
-          "session: $env:SESSIONNAME; user: $env:USERNAME"
+          "session: $env:SESSIONNAME"
           "ctfmon: " + ((Get-Process ctfmon -ErrorAction SilentlyContinue | Measure-Object).Count)
           "languages: " + ((Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ",")
           (Get-Service TabletInputService -ErrorAction SilentlyContinue | Out-String)
 
       - name: UI tests
         if: ${{ env.UI_ONLY == 'all' }}
-        timeout-minutes: 25
+        timeout-minutes: 45   # homepc needs more than 25 (2026-12-22: cut off while still running tests)
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName!~LookShots&Category!=bdd" --logger "console;verbosity=normal"
 
       - name: UI tests (only the named class)
@@ -705,26 +738,28 @@ jobs:
       - name: Look screenshots
         if: ${{ always() && env.UI_ONLY == 'all' }}
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-build --filter "FullyQualifiedName~LookShots" --logger "console;verbosity=normal"
 
-      - name: Collect app logs
+      # App logs from RUNNER_TEMP only (the harness gives the app under test that folder as TEMP), never the PC user's own %TEMP%. Only the
+      # copies in evidence/ are uploaded: pictures, and text without the account's and the computer's names.
+      - name: Collect the evidence to upload
         if: ${{ always() && env.UI_ONLY == 'all' }}
         run: |
-          mkdir -p uitest-shots
-          cp "$TEMP"/notivelo-*.log uitest-shots/ 2>/dev/null || true
+          bash scripts/ci/public-evidence.sh evidence/uitest uitest-shots "$(cygpath -u "$RUNNER_TEMP")"/notivelo-*.log
+          bash scripts/ci/public-evidence.sh evidence/look look-shots
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: uitest-screenshots
-          path: uitest-shots/
+          path: evidence/uitest/
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@v4
         if: ${{ always() && env.UI_ONLY == 'all' }}
         with:
           name: windows-look-screenshots
-          path: look-shots/
+          path: evidence/look/
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep the cargo target dir (self-hosted)
@@ -749,6 +784,14 @@ jobs:
       NV_SHOT_CLIENT_W: '1920'
       NV_SHOT_CLIENT_H: '1000'
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - uses: actions/checkout@v4
         with:
           clean: true
@@ -798,7 +841,6 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.Drawing
-          if (Test-Path look-shots/look-log.txt) { "--- look-log.txt"; Get-Content look-shots/look-log.txt }
           "--- all shots"
           Get-ChildItem look-shots -Filter *.png | ForEach-Object { $i = [System.Drawing.Image]::FromFile($_.FullName); "{0} {1}x{2}" -f $_.Name, $i.Width, $i.Height; $i.Dispose() }
           # numbered, in the order of the listing (docs/store/windows-listing.md section 7); missing ones are skipped with a warning
@@ -855,11 +897,17 @@ jobs:
           retention-days: 5
 
       # Every hybrid shot of the run (to pick others), short-lived.
+      - name: Collect the evidence to upload
+        if: always()
+        run: |
+          bash scripts/ci/public-evidence.sh evidence/look look-shots
+          # the job log is public too: only the redacted copy is printed
+          cat evidence/look/look-log.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: notivelo-windows-store-screenshots-all
-          path: look-shots/
+          path: evidence/look/
           if-no-files-found: ignore
           retention-days: 3
 
@@ -882,6 +930,14 @@ jobs:
     runs-on: [self-hosted, Windows, X64, notivelo-win]
     timeout-minutes: 10
     steps:
+      # Public log: hide this PC's account and computer names before anything prints one (profile paths hold the account name).
+      # First step, inline: nothing is checked out yet. The repository owner is hidden too when a name is part of it, or
+      # the stars would give the name away.
+      - name: Mask account and computer names in the log
+        shell: cmd
+        run: |
+          @echo off
+          powershell -NoProfile -Command "$n = @($env:USERNAME, (Split-Path $env:USERPROFILE -Leaf), $env:COMPUTERNAME, [Net.Dns]::GetHostName(), $env:RUNNER_NAME) | Where-Object { $_ -and $_.Length -ge 3 }; $n += @($env:GITHUB_REPOSITORY_OWNER) | Where-Object { $o = $_; $n | Where-Object { $o -like ('*' + $_ + '*') } }; $n | ForEach-Object { $_; $_.ToLower(); $_.ToUpper() } | Select-Object -Unique | ForEach-Object { '::add-mask::' + $_ }"
       - name: Remove a CI-marked Notivelo leftover
         shell: powershell
         run: |

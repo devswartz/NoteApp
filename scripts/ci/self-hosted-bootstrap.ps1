@@ -11,14 +11,16 @@ $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'self-hosted') { throw 'self-hosted-bootstrap.ps1 is for self-hosted runners only' }
 
 $bash = Get-Command bash.exe -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\System32\\' } | Select-Object -First 1
+# The job log is public and a per-user Git install is under the profile (which holds the account name): hide that part.
+function Hide([string]$p) { if ($env:USERPROFILE) { $p -ireplace [regex]::Escape($env:USERPROFILE), '%USERPROFILE%' } else { $p } }
 if ($bash) {
-  "bash: $($bash.Source)"
+  "bash: $(Hide $bash.Source)"
 } else {
   $git = (Get-Command git.exe -ErrorAction Stop).Source            # ...\Git\cmd\git.exe
   $bin = Join-Path (Split-Path (Split-Path $git)) 'bin'             # ...\Git\bin
-  if (-not (Test-Path (Join-Path $bin 'bash.exe'))) { throw "Git Bash not found (looked in $bin, next to $git)" }
+  if (-not (Test-Path (Join-Path $bin 'bash.exe'))) { throw "Git Bash not found (looked in $(Hide $bin), next to $(Hide $git))" }
   [IO.File]::AppendAllText($env:GITHUB_PATH, "$bin`n")
-  "bash: $bin\bash.exe (added to PATH for this job)"
+  "bash: $(Hide "$bin\bash.exe") (added to PATH for this job)"
 }
 
 Push-Location $env:GITHUB_WORKSPACE
