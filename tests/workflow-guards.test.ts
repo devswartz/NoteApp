@@ -2,9 +2,11 @@
 // - A workflow that runs on pull_request must not give a fork's code a self-hosted runner: every such job carries the
 //   same-repository guard, or runs only on push or dispatch. (A fork can edit the workflow in its own pull request, so the
 //   repository setting "require approval for all external contributors" has to stay on as well.)
+// - A third-party action is pinned to a commit, with its version in a comment: a moved tag or branch upstream must not
+//   run in jobs that hold signing and store secrets. To update one, look up the new release's commit and change both.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const DIR = join(import.meta.dirname, '..', '.github', 'workflows');
@@ -40,4 +42,24 @@ test('no job of a pull_request workflow gives a fork a self-hosted runner', () =
   }
   assert.ok(seen > 0, 'no pull_request workflow found');
   assert.deepEqual(bad, [], `jobs without "${SAME_REPO}" in their if:`);
+});
+
+test('third-party actions are pinned to a commit, with the version in a comment', () => {
+  const ACTIONS = join(DIR, '..', 'actions');
+  const composite = (existsSync(ACTIONS) ? readdirSync(ACTIONS, { recursive: true }) : [])
+    .map(String)
+    .filter((f) => /action\.ya?ml$/.test(f))
+    .map((f) => ({ file: `actions/${f}`, text: readFileSync(join(ACTIONS, f), 'utf8') }));
+  const bad: string[] = [];
+  let seen = 0;
+  for (const { file, text } of [...workflows, ...composite]) {
+    for (const line of text.split(/\r?\n/)) {
+      const ref = /^\s*(?:- )?uses:\s*(\S+)/.exec(line)?.[1];
+      if (!ref || /^(\.\/|actions\/)/.test(ref)) continue; // our own, and GitHub's own actions
+      seen++;
+      if (!/@[0-9a-f]{40} # \S/.test(line)) bad.push(`${file}: ${ref}`);
+    }
+  }
+  assert.ok(seen > 0, 'no third-party action found');
+  assert.deepEqual(bad, []);
 });
