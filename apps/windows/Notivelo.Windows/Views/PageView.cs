@@ -23,6 +23,7 @@ internal sealed partial class PageView : ThemedControl
         _source = source;
         _saveTimer.Tick += (_, _) => PollSave();
         KeyDown += OnPageKey;
+        if (Kept.TwiceHook) Loaded += (_, _) => { Rebuild(); Rebuild(); };
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
         Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; BoxTextView.TabOut = TabOutOf; Current = this; ShowCarets(); HookNoteTasks(true); UndoStateChanged?.Invoke(); };
         Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; if (ReferenceEquals(BoxTextView.TabOut?.Target, this)) BoxTextView.TabOut = null; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
@@ -119,7 +120,7 @@ internal sealed partial class PageView : ThemedControl
         foreach (var v in _views.Values) { try { v.Release(); } catch { } }
         _views.Clear();
         MediaCache.Clear();
-        foreach (var f in _frames.Values) if (f.Parent is Panel fp) fp.Children.Remove(f);
+        foreach (var f in _frames.Values) Kept.Remove(f);
         _frames.Clear();
         _selectedBox = null; _picked.Clear();
         _viewsFor = null;
@@ -154,7 +155,7 @@ internal sealed partial class PageView : ThemedControl
                 SyncViews(page);
                 if (_surface is not null)
                     foreach (var box in page.Boxes)
-                        if (box.Field is not null && _views.ContainsKey(box.Field) && !_frames.ContainsKey(box.Field)) _surface.Children.Add(Box(box));
+                        if (box.Field is not null && _views.ContainsKey(box.Field) && !_frames.ContainsKey(box.Field)) Kept.Add(_surface, Box(box));
                 foreach (var v in _views.Values) v.OnPageChanged(tasksChanged);   // task lines are drawn again when a task changed
                 DrawPresence(); UpdateStrip(page); RefreshRail();
                 ApplyGeometry(page);
@@ -321,7 +322,7 @@ internal sealed partial class PageView : ThemedControl
         _firstBox = page.Boxes.FirstOrDefault();
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         _readOnlyBoxes.Clear();
-        foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); canvas.Children.Add(el); }
+        foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); Kept.Add(canvas, el); }
         QueuePushDown();
         canvas.Children.Add(NewHandle());
         canvas.Children.Add(NewDropLine());
@@ -689,7 +690,7 @@ internal sealed partial class PageView : ThemedControl
             _ = Task.Delay(6000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { var v = _views.Values.First(); var ok = v.Focus(Microsoft.UI.Xaml.FocusState.Programmatic); if (SelectHook is { } sh2) v.SetSelection(sh2.A, sh2.H); if (Environment.GetEnvironmentVariable("NOTIVELO_LINKEDITOR") is not null) v.ShowLinkEditor(); BoxTextView.Trace("focus hook " + ok); }));
         ShowCarets();
         RefreshPictureBoxes();
-        foreach (var gone in _views.Keys.Where(k => !wanted.Contains(k)).ToList()) { if (gone == _selectedBox) _selectedBox = null; _views[gone].Release(); _views.Remove(gone); if (_frames.Remove(gone, out var fr) && fr.Parent is Panel gp) gp.Children.Remove(fr); }
+        foreach (var gone in _views.Keys.Where(k => !wanted.Contains(k)).ToList()) { if (gone == _selectedBox) _selectedBox = null; _views[gone].Release(); _views.Remove(gone); if (_frames.Remove(gone, out var fr)) Kept.Remove(fr); }
     }
 
     /// <summary>The session's view of the task list. The core calls these on the session's thread with the session locked: they only note
@@ -741,7 +742,8 @@ internal sealed partial class PageView : ThemedControl
 
     private readonly List<(Border Border, CanvasBox Box)> _readOnlyBoxes = new();
 
-    private UIElement Box(CanvasBox box)
+    /// <summary>The element of a box; a session-backed one is kept across rebuilds, so it goes into the canvas with <see cref="Kept.Add"/>.</summary>
+    private FrameworkElement Box(CanvasBox box)
     {
         var width = BoxWidthOf(box);
         if (box.Field is not null && _views.TryGetValue(box.Field, out var view))
@@ -754,7 +756,7 @@ internal sealed partial class PageView : ThemedControl
                 _frames[box.Field] = frame;
                 frame.View.Host.SizeChanged += (_, _) => QueuePushDown();
             }
-            if (frame.Parent is Panel old) old.Children.Remove(frame);
+            Kept.Remove(frame);
             frame.Box = box;
             frame.SetPicture(box.Id is { } pid && _pictureBoxes.Contains(pid));
             view.OnPageChanged();
