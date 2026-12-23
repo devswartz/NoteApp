@@ -1,10 +1,13 @@
 // Email verification for new accounts.
 //
 // - A new account is unverified (users.email_verified_at NULL) unless it is a
-//   bootstrap account (the very first one, or an email in ADMIN_EMAILS) or the
-//   server can't send mail at all (no SMTP_HOST: dev, tests, a bare install),
-//   where verification would be impossible. Accounts that existed before
-//   migration 012 are backfilled as verified.
+//   bootstrap account (the very first one on the server) or the server can't
+//   send mail at all (no SMTP_HOST: dev, tests, a bare install), where
+//   verification would be impossible. An email in ADMIN_EMAILS may always sign
+//   up but must prove its mailbox like any other, the first account included:
+//   anyone can type an address, and this one makes an instance admin
+//   (server/admin.ts). Accounts that existed before migration 012 are
+//   backfilled as verified.
 // - The token is 32 random bytes; only its SHA-256 is stored (like refresh and
 //   invite tokens). One live token per user: a new request replaces the old one.
 //   Single use, valid for 24 hours.
@@ -69,8 +72,8 @@ export function verificationRequired(): boolean {
 /** Should a brand-new account start verified? Call inside the registration transaction, before inserting the user. */
 export async function startsVerified(exec: Db, email: string): Promise<boolean> {
   if (!verificationRequired()) return true;
-  if (!(await users.anyRealUser(exec))) return true; // the very first account bootstraps the server
-  return adminEmails().includes(email.toLowerCase());
+  if (adminEmails().includes(email.toLowerCase())) return false; // an instance admin always proves the mailbox
+  return !(await users.anyRealUser(exec)); // the very first account bootstraps the server
 }
 
 /** How long the emailed 6-digit code works, from the moment the email was sent. */
@@ -324,7 +327,7 @@ export function unverifiedAccountDays(): number {
 /**
  * Housekeeping: delete accounts that never confirmed their email within unverifiedAccountDays() of sign-up,
  * through deleteAccount() (so workspaces, files, sockets etc. follow its rules). Never touches verified accounts
- * (this covers bootstrap, ADMIN_EMAILS and no-SMTP accounts, which start verified), the stand-in user, or an
+ * (this covers bootstrap and no-SMTP accounts, which start verified), the stand-in user, or an
  * address in ADMIN_EMAILS. Sends no mail. At most `cap` per run, oldest first; one failure is logged (ids only) and
  * doesn't stop the rest. Idempotent, so it runs on every housekeeping pass (no persisted "last run" marker needed).
  * `nowMs` and `remove` are injectable for tests.

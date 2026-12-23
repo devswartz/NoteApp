@@ -10,6 +10,11 @@ export interface UserRow {
   email_verified_at: string | null;
 }
 
+/** When the account was made, verified and linked to a core sign-in (verifyAccessToken in server/auth.ts). */
+export async function accountTimes(exec: Db, id: string): Promise<{ created_at: string; email_verified_at: string | null; external_linked_at: string | null } | undefined> {
+  return exec.selectFrom('users').select(['created_at', 'email_verified_at', 'external_linked_at']).where('id', '=', id).executeTakeFirst();
+}
+
 /** The public fields of one account. */
 export async function findUser(exec: Db, id: string): Promise<UserRow | undefined> {
   return exec.selectFrom('users').select(['id', 'email', 'name', 'color', 'email_verified_at']).where('id', '=', id).executeTakeFirst();

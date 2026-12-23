@@ -111,7 +111,7 @@ Rollback: `docs/RELEASING.md` → *Roll back* (pin `NOTEAPP_TAG` to the previous
 
 Production stays `SIGNUP_MODE=invite` (the default) until you decide otherwise. With `SIGNUP_MODE=open`, new accounts must **confirm their email address** before they can use the app, so open sign-up only works properly with working outgoing mail. In order:
 
-- [ ] **Admin accounts exist first.** Sign up every address in `ADMIN_EMAILS` (they're auto-confirmed as bootstrap accounts) **before** switching to `open`, so nobody else can register one of those addresses first.
+- [ ] **Admin accounts exist first.** Sign up every address in `ADMIN_EMAILS` and open the confirmation email **before** switching to `open`. A listed address is an admin only once its mailbox is confirmed, so someone else registering it gets no admin access, but they would hold the address until you reset the password.
 - [ ] **SMTP works.** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` are set on prod and SES is out of the sandbox (or the test recipients are verified). Check with an invite or a password reset to an address you own: it arrives.
 - [ ] **`MAIL_FROM` is a verified sender**, named for the product (e.g. `Notivelo <no-reply@notiveloapp.com>`). If the provider rejects the sender, no confirmation email goes out and new people are stuck on "Check your email".
 - [ ] **`PUBLIC_URL` is the real origin**, because the confirmation link is `$PUBLIC_URL/verify-email?token=…`.

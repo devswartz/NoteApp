@@ -5,6 +5,9 @@ import { newId, now, pickColor } from '../db.ts';
 import { inTx } from '../platform/db/index.ts';
 import { withAccountScope, withOrgScope, withSystemScope, type Db } from '../data/db.ts';
 import * as repo from '../data/identity/repo.ts';
+import * as users from '../data/users/repo.ts';
+import * as verificationTokens from '../data/verification/repo.ts';
+import { revokeAllForUser } from '../auth.ts';
 import { HttpError } from '../http.ts';
 import { log } from '../log.ts';
 import { publish } from '../events.ts';
@@ -30,11 +33,15 @@ export function userIdForSub(sub: string, exec?: Db): Promise<string | null> {
   return exec ? repo.userIdForSub(exec, sub) : withSystemScope('sign-in', (db) => repo.userIdForSub(db, sub));
 }
 
+/** Real bcrypt of random bytes, so password sign-in simply never matches. */
+const unusablePassword = () => bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10);
+
 /**
  * Find, link or create the Notivelo account for a core identity:
  *   1. already linked by `sub`;
  *   2. else link the account with the same email, but only when the core says the email is verified and that
- *      account isn't linked to another `sub`;
+ *      account isn't linked to another `sub`. If that account never verified its email, whoever made it never
+ *      proved the mailbox: its password and sign-ins end with the link (see unusablePassword, revokeAllForUser);
  *   3. else create an account (a random, unusable password; verified when the core says so).
  * Returns the user id and what happened (for logs and tests).
  */
@@ -56,19 +63,28 @@ export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: strin
       throw new HttpError(403, 'Verify your email address with your sign-in provider, then try again.', ACCOUNT_NOT_LINKED);
     }
     const ts = now();
+    const unproven = byEmail.email_verified_at === null;
+    const newHash = unproven ? await unusablePassword() : null;
     const linked = await withSystemScope('sign-in', (db) =>
       inTx(db, async (tx) => {
         const ok = await repo.linkUser(tx, byEmail.id, id.sub, ts);
-        if (ok) await acceptPendingInvites(tx, byEmail.id, email, ts);
-        return ok;
+        if (!ok) return false;
+        if (newHash) {
+          // Also ends outstanding reset links (bound to the hash). Access tokens already handed out are refused by
+          // verifyAccessToken (server/auth.ts).
+          await users.setPasswordHash(tx, byEmail.id, newHash);
+          await revokeAllForUser(tx, byEmail.id);
+          await verificationTokens.deleteForUser(tx, byEmail.id);
+        }
+        await acceptPendingInvites(tx, byEmail.id, email, ts);
+        return true;
       }),
     );
     if (!linked) return { userId: (await userIdForSub(id.sub)) ?? byEmail.id, outcome: 'existing' };
-    log.info('core account linked', { userId: byEmail.id });
+    log.info('core account linked', { userId: byEmail.id, credentialsReset: unproven });
     return { userId: byEmail.id, outcome: 'linked' };
   }
-  // A new account. The password hash is real bcrypt of random bytes, so password sign-in simply never matches.
-  const hash = await bcrypt.hash(crypto.randomBytes(32).toString('base64url'), 10);
+  const hash = await unusablePassword();
   const userId = newId();
   const name = (id.name ?? '').trim().slice(0, 100) || email.split('@')[0];
   const ts = now();
