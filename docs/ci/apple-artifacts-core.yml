@@ -2,13 +2,13 @@
 # Not a workflow of NoteApp (it lives under docs/, so GitHub never runs it here). docs/ci/apple-core-prebuilt.md.
 #
 # NoteApp's apple-core.yml (repository variable NV_APPLE_CORE_VIA=apple-artifacts) sends repository_dispatch `nv-core-build`
-# with {sha, key, repo}; this job on buildmac2014 builds the NotiveloCore package for that commit, runs its Swift tests and
+# with {sha, key, repo}; this job on the build Mac builds the NotiveloCore package for that commit, runs its Swift tests and
 # uploads it to NoteApp's release `apple-core-prebuilt`, where NoteApp's job waits for it.
 #
 # Secrets of apple-artifacts:
 #   NOTEAPP_RELEASE_TOKEN  fine-grained token, repository devswartz/NoteApp only, Contents: Read and write
 #                          (checkout of a private NoteApp + release upload).
-# The runner (buildmac2014, labels self-hosted, macOS, notivelo-rust) needs: rustup for the runner user, node (notices), Xcode.
+# The runner (the build Mac, labels self-hosted, macOS, notivelo-rust) needs: rustup for the runner user, node (notices), Xcode.
 name: NoteApp core
 on:
   repository_dispatch:

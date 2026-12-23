@@ -9,7 +9,7 @@ name: Apple checks
 #   - apple-release.yml (main): job `checks` before `build` on STORE releases (submit=true) or by hand (run_ui_tests); `build`
 #     (archive, upload, then submit) needs it, so a failure uploads and submits nothing.
 # The ref input is the native commit to test ('' = the caller's commit). Runs on the self-hosted GUI Mac
-# [self-hosted, macOS, notivelo-mac, xcode-26] (buildmac2014-ui, Xcode $NV_XCODE_VERSION; docs/ci/self-hosted-rewrite.md); no
+# [self-hosted, macOS, notivelo-mac, xcode-26] (the Mac UI runner, Xcode $NV_XCODE_VERSION; docs/ci/self-hosted-rewrite.md); no
 # pull_request trigger in any caller, so fork code cannot reach it (the job also checks the event). One Apple job at a time:
 # the Mac runs one job at a time, callers serialise it with `needs:` and their run-level concurrency group.
 # Hygiene: derived data under $RUNNER_TEMP (per job), the typing-shots iPad is a per-run simulator (scripts/ci/apple-sim.sh),
@@ -43,7 +43,7 @@ jobs:
     name: checks (UI tests, look, scroll test, typing and Mac screenshots)
     if: ${{ github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    timeout-minutes: 440 # Intel 2014 Mac at most: builds ~15, Mac shots 30, look 70, scroll 120+120, typing 45, uploads/cleanup
+    timeout-minutes: 440 # older Intel Mac at most: builds ~15, Mac shots 30, look 70, scroll 120+120, typing 45, uploads/cleanup
     env:
       CHECKS: 'true'
       # 'false' = UI tests alone (no Mac build, no screenshots). Store releases always pass looks: true.
@@ -74,7 +74,7 @@ jobs:
         run: bash crates/nv-core/build-xcframework.sh
 
       - name: XcodeGen
-        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # Intel Mac (the build Mac): its simulators are x86_64, and xcodebuild hides them as destinations while the project
         # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
         # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
         run: |
@@ -87,7 +87,7 @@ jobs:
       - name: iPad/iPhone simulator build
         working-directory: apps/apple
         run: |
-          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
           # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.

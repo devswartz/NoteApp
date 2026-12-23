@@ -9,12 +9,12 @@ fallback. If a runner is offline, its jobs wait in the queue.
 
 | Work | Labels | Machine |
 |---|---|---|
-| Linux (web, Rust, licences, releases, Android builds, small jobs) | `[self-hosted, Linux, X64, notivelo-linux]` | homelab VM132 |
-| Android emulator (UI tests, BDD) | `[self-hosted, Linux, X64, notivelo-linux, kvm]` | VM132 with `/dev/kvm` |
-| Rust core prebuild for Apple (`apple-core.yml` `build`) | `[self-hosted, macOS, notivelo-mac-build]` | buildmac2014, user `ghrunner`, LaunchDaemon |
-| All other Apple work (TestFlight, checks, BDD, screenshots, Mac App Store, dev cert, legacy desktop/mobile) | `[self-hosted, macOS, notivelo-mac, xcode-26]` | buildmac2014-ui (GUI session) |
-| Windows builds | `[self-hosted, Windows, X64, notivelo-win]` | Devon's Home PC (`homepc`) only |
-| Windows UI (FlaUI, store screenshots, BDD) | `[self-hosted, Windows, X64, notivelo-win-ui]` | homepc, a runner in the logged-in session (homelab adds the label) |
+| Linux (web, Rust, licences, releases, Android builds, small jobs) | `[self-hosted, Linux, X64, notivelo-linux]` | homelab Linux VM |
+| Android emulator (UI tests, BDD) | `[self-hosted, Linux, X64, notivelo-linux, kvm]` | the Linux runner VM with `/dev/kvm` |
+| Rust core prebuild for Apple (`apple-core.yml` `build`) | `[self-hosted, macOS, notivelo-mac-build]` | the build Mac, user `<service-user>`, LaunchDaemon |
+| All other Apple work (TestFlight, checks, BDD, screenshots, Mac App Store, dev cert, legacy desktop/mobile) | `[self-hosted, macOS, notivelo-mac, xcode-26]` | the Mac UI runner (GUI session) |
+| Windows builds | `[self-hosted, Windows, X64, notivelo-win]` | the Windows runner PC only |
+| Windows UI (FlaUI, store screenshots, BDD) | `[self-hosted, Windows, X64, notivelo-win-ui]` | the Windows runner PC, a runner in the logged-in session (homelab adds the label) |
 
 ARM64 Windows builds are cross-compiled on x64, so there is no ARM64 runner.
 
@@ -50,7 +50,7 @@ Core changes are still checked on every push by `rust.yml` (Linux) and the Apple
 
 ## Windows UI jobs: manual only (manager decision, 2026-12-15)
 
-There is no `notivelo-win-ui` runner for now, because homepc is Devon's own desktop. Every job that needs it runs **only from
+There is no `notivelo-win-ui` runner for now, because the Windows runner PC is also a desktop in daily use. Every job that needs it runs **only from
 a `workflow_dispatch`** (directly, or through `workflow_call` from a caller that was itself dispatched, since a called
 workflow sees the caller's `github.event_name`):
 
@@ -61,7 +61,7 @@ workflow sees the caller's `github.event_name`):
 | `bdd.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms **names** windows (`all`, the default, now means web + apple + android, also in the summary) |
 | `store-screenshots.yml` | `windows` | `github.event_name == 'workflow_dispatch'` and platforms `windows` or `both` (default now **`apple`**) |
 
-They need homepc in a logged-in session with a runner labelled `notivelo-win-ui`; until then a manual run waits in the queue.
+They need the Windows runner PC in a logged-in session with a runner labelled `notivelo-win-ui`; until then a manual run waits in the queue.
 So every dispatch input that routes a job there defaults to off (manager, 2026-12-15): a dispatch with default inputs never
 queues a job nobody picks up. `store_package=true` still runs `windows-uitest` and `bdd` windows (the Store release gate):
 only start it once the runner exists.
@@ -80,7 +80,7 @@ workflow it has seen on a push or on the default branch), so a forced core check
 
 ## Apple checks on the Intel Mac: compile once
 
-`apple-checks.yml` (the slow `checks` job) ran out of time on buildmac2014-ui in run 49632812727: the scroll test compiled the
+`apple-checks.yml` (the slow `checks` job) ran out of time on the Mac UI runner in run 49632812727: the scroll test compiled the
 app and the test bundles a second time in its own derived data (`dd-uitest`), the iPhone hit its 20-minute limit while still
 compiling (`** BUILD INTERRUPTED **`), and the 35-minute step limit cut the iPad off. Now:
 
@@ -159,8 +159,8 @@ hand when it matters.
   workflow_call.
 - **Concurrency.** Every workflow has a concurrency group. Apple BDD jobs share `apple-bdd-self-hosted-mac` and the Rust core
   builds share `apple-core-build-<key>`.
-- **One Android emulator at a time (manager order, 2026-12-15).** All `notivelo-linux` runners (`homelab-linux-1-a` to `-d`)
-  share one host, VM132. On 2026-12-15 an emulator next to a Gradle build stalled ("detected a hanging thread 'QEMU2 main
+- **One Android emulator at a time (manager order, 2026-12-15).** All `notivelo-linux` runners (Linux runners a-d)
+  share one host, the Linux runner VM. On 2026-12-15 an emulator next to a Gradle build stalled ("detected a hanging thread 'QEMU2 main
   loop'") and the runner went offline. So every job that boots an emulator has the job-level
   `concurrency: { group: nv-android-emulator, cancel-in-progress: false }`. These jobs are android-native.yml `ui-tests` and
   bdd.yml `android`. main's `ci/self-hosted` uses the same group name, so emulator jobs from both branches queue behind each
@@ -169,8 +169,8 @@ hand when it matters.
   GitHub caveat: a concurrency group holds one running job and only **one pending** job. A newer pending job replaces, and
   so cancels, the older pending one. The running job is never cancelled. If three emulator jobs start together, the middle
   one is cancelled ("Canceling since a higher priority waiting request ... exists") and has to be re-run.
-- **Bounded Gradle memory on VM132 (manager order, 2026-12-15).** `homelab-linux-1-d` was OOM-killed when four parallel
-  Gradle and emulator jobs used 15.6 GB of 16 GB. VM132 now has 8 GB of swap and will grow to 22 GB after a restart. Homelab
+- **Bounded Gradle memory on the Linux runner VM (manager order, 2026-12-15).** One of the Linux runners was OOM-killed when four parallel
+  Gradle and emulator jobs used 15.6 GB of 16 GB. The Linux runner VM now has 8 GB of swap and will grow to 22 GB after a restart. Homelab
   restarts it when all four runners are idle, so a Linux job can be interrupted around then: re-run that job, it is not a
   failure. Every Android Gradle job sets `GRADLE_OPTS` in the workflow. These are android-core.yml and android-native.yml at
   workflow level, and bdd.yml `android` at job level:
@@ -187,16 +187,16 @@ hand when it matters.
   - A new Gradle job on these runners needs the same `GRADLE_OPTS` and `--no-daemon`.
 - **`Swatinem/rust-cache` always runs with `cache-bin: false` (2026-12-15).** With the default (`true`), its post step
   ("Cleaning cargo/bin") deletes every file in `CARGO_HOME/bin` except tools cargo-installed during the job. On a self-hosted
-  runner where CARGO_HOME is the user's real `~/.cargo`, that removes rustup and its proxies. homepc lost `rustup.exe` that way
-  at 15:53Z (ci/self-hosted run 49579203622, a Tauri job with dtolnay/rust-toolchain and rust-cache on `C:\Users\devsw\.cargo`).
+  runner where CARGO_HOME is the user's real `~/.cargo`, that removes rustup and its proxies. The Windows runner PC lost `rustup.exe` that way
+  at 15:53Z (ci/self-hosted run 49579203622, a Tauri job with dtolnay/rust-toolchain and rust-cache on `%USERPROFILE%\.cargo`).
   This branch's Windows jobs don't use rust-cache, and its Linux jobs use a per-runner CARGO_HOME with symlinked proxies; the
   setting is a second guard. Tools a job needs in `bin` (cargo-ndk) are cached on their own.
 - **Rust on Windows and the Mac never writes the user's `~/.cargo` or `~/.rustup` (2026-12-15).** `scripts/ci/rust-home.sh`
   (called by `self-hosted-env.sh` and `apple-rust.sh`, and by the macOS Rust steps of desktop.yml and mac-app-store.yml) sets
   `CARGO_HOME` and `RUSTUP_HOME` to `_work/_nv-rust/{cargo,rustup}` of the runner. It runs only the user's `rustup` binary and
   never installs rustup. Toolchain, targets (`rustup target add` in the build scripts), registry and `cargo install` output stay
-  per runner. On homepc that is Devon's own account. The first job per runner downloads the pinned toolchain once (about 0.5–1.5 GB
-  per runner; on the Mac, mind the 20 GB disk check). The Linux runners (one CI-only user on VM132) keep the shared `~/.rustup`
+  per runner. On the Windows runner PC the runner user is not a CI-only account. The first job per runner downloads the pinned toolchain once (about 0.5–1.5 GB
+  per runner; on the Mac, mind the 20 GB disk check). The Linux runners (one CI-only user on the Linux runner VM) keep the shared `~/.rustup`
   with a per-runner `CARGO_HOME` (`linux-cargo-home.sh`).
 - **The emulator's AVD stays on the host, not in the GitHub cache (2026-12-15).** On run 49568994039, `actions/cache`
   saved the 2.7 GB AVD snapshot at about 1.3 MB/s. The post step was still at 55 % after 18 minutes, and it held the
@@ -221,7 +221,7 @@ hand when it matters.
 
 ## Runner requirements
 
-### Linux (VM132, `notivelo-linux`)
+### Linux (the Linux runner VM, `notivelo-linux`)
 
 - The runner user is in the `docker` group, and in the `kvm` group on the runner with the `kvm` label.
 - Android SDK with platform-tools, the build tools and the NDK version from `apps/android-native` (`ANDROID_HOME` set).
@@ -239,7 +239,7 @@ hand when it matters.
   `.github/actions/runner-cleanup`, which removes old leftovers. Never run `docker image prune` or `docker system prune` while jobs
   run, not even with a filter: it breaks their pulls and loads (docs/ci/runner-cleanup.md).
 
-### Mac (buildmac2014: `notivelo-mac` = buildmac2014-ui, `notivelo-mac-build` = ghrunner; they share one small disk)
+### Mac (the build Mac: `notivelo-mac` = the Mac UI runner, `notivelo-mac-build` = `<service-user>`; they share one small disk)
 
 - Xcode 26.3 at `/Applications/Xcode_26.3.app` or `/Applications/Xcode.app` (`scripts/ci/apple-xcode.sh` finds it).
 - **One iOS simulator runtime**, the one Xcode 26.3 ships. `apple-sim.sh` picks the runtime that matches `xcrun --sdk
@@ -254,9 +254,9 @@ hand when it matters.
     and the build is cold. The other target dirs are deleted when together they pass twice the cap.
   - `scripts/ci/mac-runner-cleanup.sh` is the manual cleanup (Actions → Mac runner).
 
-### Windows (homepc, `notivelo-win` / `notivelo-win-ui`)
+### Windows (the Windows runner PC, `notivelo-win` / `notivelo-win-ui`)
 
-`scripts/ci/homepc-tools.ps1` installs the tools once, elevated. Every Windows job runs these steps first:
+`scripts/ci/windows-runner-tools.ps1` installs the tools once, elevated. Every Windows job runs these steps first:
 
 1. checkout (`clean: true`, `persist-credentials: false`)
 2. `scripts/ci/self-hosted-bootstrap.ps1` (Git Bash, LF checkout)
@@ -279,9 +279,9 @@ hand when it matters.
 | .NET 8 SDK and runtime, Node ≥ 22, `gh` | always |
 | **Smart App Control off**: `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy` `VerifiedAndReputablePolicyState` = 0 (or absent) | always |
 
-Other homepc rules:
+Other Windows runner PC rules:
 
-- homepc has no `pwsh`, so every PowerShell step uses `shell: powershell` (5.1).
+- The Windows runner PC has no `pwsh`, so every PowerShell step uses `shell: powershell` (5.1).
 - The screen resolution is only checked, never changed: 1600×960 or larger for store screenshots.
 - **Devon's own copy of Notivelo is never touched** (manager rule, 2026-12-15). The installer smoke test is OFF by default
   (`-f installer_smoke=true` turns it on). It never installs the release setup: that one shares the release AppId
@@ -292,12 +292,12 @@ Other homepc rules:
   `%LOCALAPPDATA%\Notivelo`, the real app's settings and offline store. A leftover is removed only when it carries the
   CI marker file and is the CI AppId's entry for the CI folder; anything else fails the step untouched. Store
   screenshots use the demo server port 4518, not 4417.
-- The UI jobs need a runner in Devon's logged-in session (`notivelo-win-ui`). Until homelab adds that label, they wait in the
+- The UI jobs need a runner in a logged-in session (`notivelo-win-ui`). Until homelab adds that label, they wait in the
   queue.
 
 ## Taken from other branches
 
-- `rewrite/mac-runner` (19f5f840) was merged: Apple BDD on buildmac2014-ui, `docs/ci/mac-runner.md`, `mac-runner.yml` and the
+- `rewrite/mac-runner` (19f5f840) was merged: Apple BDD on the Mac UI runner, `docs/ci/mac-runner.md`, `mac-runner.yml` and the
   `mac-runner-*` scripts.
 - `ci/local-runners` and the zero-minutes plan were used as references for `self-hosted-bootstrap.ps1` and
   `self-hosted-env.sh` (already on `rewrite/native`) and for the label scheme. No files were copied from them.
@@ -309,7 +309,7 @@ Other homepc rules:
 - **Nothing calls `windows.yml` or `windows-core.yml` automatically yet** (see Windows triggers above). The release workflow
   on `main` should call them.
 - The `docs/ci/test-policy.md` note that the Store MSIX is not gated by FlaUI is still true.
-- No workflow was run on this branch: the rule was no local builds or tests on the Work PC. Only the YAML parse, `bash -n`
+- No workflow was run on this branch: the rule was no local builds or tests on the development PC. Only the YAML parse, `bash -n`
   and the PowerShell parse were checked. The first real runs will show what is missing on each runner.
 
 ## Risks
@@ -317,20 +317,20 @@ Other homepc rules:
 - **Xcode 26.3 only.** TestFlight and App Store uploads are built with Xcode 26.3. Apple's yearly SDK minimum (expected
   spring 2027) will need a Mac that runs Xcode 27, or Xcode Cloud. Swift type-check timeouts that Xcode 27 tolerated may show
   up with 26.3.
-- **One Mac, one Windows PC.** Every Apple job queues on one Mac and every Windows job on homepc, so a release, BDD and
+- **One Mac, one Windows PC.** Every Apple job queues on one Mac and every Windows job on the Windows runner PC, so a release, BDD and
   screenshots wait on each other. The Apple BDD jobs share the concurrency group `apple-bdd-self-hosted-mac`.
 - **Cold builds.** DerivedData is per run and the target dirs are capped, so many Apple builds are cold (timeouts 90–180 min).
 - **The small Mac disk.** Both Mac runners share one disk. A full disk fails jobs clearly at the 20 GB check, but someone
   must clean up (`mac-runner-cleanup.sh`, old runtimes).
 - **`bdd.yml` apple** runs scripts from `NATIVE_REF` (the native commit under test). An older ref without
   `apple-sim.sh`/`apple-disk.sh` gets the older behaviour.
-- **FlaUI on homepc.** FlaUI hotkey tests failed on workpc when a user session was active. Expect the same on homepc.
+- **FlaUI on the Windows runner PC.** FlaUI hotkey tests failed on the development PC when a user session was active. Expect the same on the Windows runner PC.
 - **Installer smoke test** is opt-in (`installer_smoke`) and tests a CI-identity variant of the setup. Upgrading a real
-  release install is not covered on homepc.
+  release install is not covered on the Windows runner PC.
 - **500 MB of artifact storage.** Windows portable, MSIX and installer artifacts for x64 and arm64 are large. A full store
   release can come close even with 1 to 7 day retention.
 - **Store screenshots** (`scripts/store-assets/native/apple-shots.sh`) still create several "store <device>" iPhone and iPad
   simulators on the newest installed runtime, not the one-runtime choice of `apple-sim.sh`. The job deletes them afterwards.
   Aligning that script with `apple-sim.sh` is a follow-up.
-- **Linux runner tools.** `dtolnay/rust-toolchain`, `setup-java` and `setup-node` still run on VM132. They install per user
+- **Linux runner tools.** `dtolnay/rust-toolchain`, `setup-java` and `setup-node` still run on the Linux runner VM. They install per user
   or into the tool cache, but need internet access on every cold run.

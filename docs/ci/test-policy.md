@@ -28,7 +28,7 @@ Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight
   `apple-native-<ref>`. In `apple-release.yml` `checks` and `build` are serial too (`needs`), inside the `apple-release`
   concurrency group. For UI checks *and* a TestFlight upload of one commit, dispatch twice; the group queues the runs.
 - **Since `rewrite/ci-self-hosted` (2026-12-15) every job is self-hosted** (docs/ci/self-hosted-rewrite.md): Linux on
-  `notivelo-linux` (no `NV_RUNNER_LINUX` variable any more), Apple on buildmac2014 (Xcode 26.3), Windows on homepc only and
+  `notivelo-linux` (no `NV_RUNNER_LINUX` variable any more), Apple on the build Mac (Xcode 26.3), Windows on the Windows runner PC only and
   only through `workflow_dispatch`/`workflow_call` (no push or pull request). The two notes below describe the state before.
 - Self-hosted runners: unchanged. `windows` (x64) and `windows-core` run on `[self-hosted, Windows, notivelo-win]` only for
   `push`, `workflow_dispatch` and pull requests from branches of this repo; fork PRs get `windows-latest`; no
@@ -83,7 +83,7 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 | Workflow | Jobs | Triggers |
 |---|---|---|
 | `rust.yml` | `rust`, `ink-wasm` (self-hosted Linux), `apple` (calls `apple-core.yml`: builds + Swift-tests the core once per key, macOS only if the key is new) | PR + push (core paths), dispatch |
-| `windows-core.yml` | `windows`, `windows-package` (homepc) | dispatch, workflow_call only |
+| `windows-core.yml` | `windows`, `windows-package` (the Windows runner PC) | dispatch, workflow_call only |
 | `android-core.yml` | `android`, `jvm` | PR + push (core paths), dispatch |
 | `licences.yml` | `cargo-deny`, `i18n-native`, `bdd-lint` | PR + push (licence paths), push to `main`/`rewrite/native`, dispatch |
 | `rewrite.yml` | `editor-suite` | PR into `rewrite/**`, push (editor paths), dispatch |

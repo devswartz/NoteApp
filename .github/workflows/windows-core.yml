@@ -3,11 +3,11 @@ name: Windows core
 # The Rust core for Windows (docs/rewrite/PLAN.md M8): nv_core.dll for x64 and arm64 (ffi profile), the
 # uniffi-bindgen-cs C# bindings (uniffi 0.32), a Notivelo.Core project and NuGet package, and an xunit
 # smoke test on the page corpus. crates/nv-core/build-windows.sh makes the layout; it is the same
-# script to run by hand. Two jobs, both on Devon's Home PC (homepc, [self-hosted, Windows, X64, notivelo-win];
+# script to run by hand. Two jobs, both on the Windows runner PC ([self-hosted, Windows, X64, notivelo-win];
 # docs/ci/self-hosted-rewrite.md), each starting with scripts/ci/check-windows-runner.ps1:
 #   windows          x64 build + the C# smoke test.
 #   windows-package  x64 + arm64 (arm64 cross-compiled on x64) and the NuGet package layout (artifact NotiveloCoreWindows).
-# Manual runs and workflow_call only: never a branch push or pull request (homepc is Devon's own PC). Core changes are still
+# Manual runs and workflow_call only: never a branch push or pull request (the Windows runner PC is also a desktop in daily use). Core changes are still
 # checked on every push by rust.yml (Linux) and the Apple core build.
 on:
   workflow_dispatch:

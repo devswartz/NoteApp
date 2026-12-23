@@ -1,7 +1,7 @@
 name: Linux (Uno)
 
 # The Linux app (apps/linux/Notivelo.Linux, an Uno Platform Skia/X11 head that links the Windows app's C# sources) and its checks.
-# Self-hosted homelab Linux runners (notivelo-linux, VM132; private repo at $0, docs/ci/self-hosted-rewrite.md). The runners
+# Self-hosted homelab Linux runners (notivelo-linux, the Linux runner VM; private repo at $0, docs/ci/self-hosted-rewrite.md). The runners
 # allow no sudo or system installs, so the jobs that need system packages run in a throwaway container and apt-get there:
 # core in ubuntu:22.04 (the glibc baseline), app in ubuntu:26.04 (what ubuntu-latest is now; 24.04 has no ibus-anthy, so the IME phase failed), parity in python:3.12-slim.
 # Container jobs give the workspace back to the runner user at the end (root-owned files would break the next checkout).

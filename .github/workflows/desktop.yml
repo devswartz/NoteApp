@@ -11,7 +11,7 @@
 #   - APPLE_*              → Developer ID signed and notarised .app/.dmg
 #
 # Runners (self-hosted only, docs/ci/self-hosted-rewrite.md): macOS on [self-hosted, macOS, notivelo-mac, xcode-26] (Xcode 26.3
-# through DEVELOPER_DIR, no sudo, a per-run keychain removed in always()); Windows on Devon's Home PC
+# through DEVELOPER_DIR, no sudo, a per-run keychain removed in always()); Windows on the Windows runner PC
 # [self-hosted, Windows, X64, notivelo-win] after scripts/ci/check-windows-runner.ps1; the draft release on notivelo-linux.
 # Rust stable per user (never the default toolchain); the Tauri target dir is deleted after the job (cold build per tag).
 name: Desktop
@@ -80,7 +80,7 @@ jobs:
           clean: true
           persist-credentials: false
 
-      # Windows (homepc): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing).
+      # Windows (the Windows runner PC): Git Bash + LF checkout, then the toolchain check (fails fast with the list of what is missing).
       - name: Git Bash and LF checkout (self-hosted bootstrap)
         if: runner.os == 'Windows'
         shell: cmd

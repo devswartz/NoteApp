@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI version of apps/apple/scripts/scroll-test.sh for the slow self-hosted Intel Mac (buildmac2014-ui): the same tests
+# CI version of apps/apple/scripts/scroll-test.sh for the slow self-hosted Intel Mac (the Mac UI runner): the same tests
 # (NotiveloUITests + NotiveloUnitTests, "[only A,B]" in the head commit message as there) on an iPhone and an iPad simulator,
 # but WITHOUT compiling. apple-checks.yml builds the app and the test bundles once with `xcodebuild build-for-testing`
 # (step "iPad/iPhone simulator build", derived data $RUNNER_TEMP/dd-ios); this runs `xcodebuild test-without-building`

@@ -185,12 +185,12 @@ jobs:
 
   windows:
     name: windows (FlaUI)
-    # Manual only: notivelo-win-ui is homepc in Devon's logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
+    # Manual only: notivelo-win-ui is the Windows runner PC in a logged-in session (docs/ci/self-hosted-rewrite.md). A workflow_call reaches
     # it only when the caller itself was dispatched; nothing automatic waits on it (summary runs with always()).
     # Only when `windows` is named: `all` (the default) leaves it out, so a default dispatch never queues on a missing runner.
     if: ${{ github.event_name == 'workflow_dispatch' && contains(format(',{0},', inputs.platforms), ',windows,') }}
     # FlaUI needs an interactive desktop: the runner labelled notivelo-win-ui runs in a logged-in session (not a service).
-    # Modifier/hotkey input failed on workpc (Parsec/TeamViewer/Logi suspected): docs/ci/self-hosted-rewrite.md.
+    # Modifier/hotkey input failed on the development PC: docs/ci/self-hosted-rewrite.md.
     runs-on: [self-hosted, Windows, X64, notivelo-win-ui]
     timeout-minutes: 75
     outputs:
@@ -227,7 +227,7 @@ jobs:
       - name: LF line endings in .bdd
         run: |
           cd .bdd && git config --local core.autocrlf false && git rm -r --cached -q . && git reset --hard -q
-      # Fails fast with the list of what homepc is missing (scripts/ci/homepc-tools.ps1 installs it). From NATIVE_REF: an older
+      # Fails fast with the list of what the Windows runner PC is missing (scripts/ci/windows-runner-tools.ps1 installs it). From NATIVE_REF: an older
       # ref without the script skips it.
       - name: Check the Windows runner
         shell: cmd
@@ -309,7 +309,7 @@ jobs:
 
   apple:
     name: apple (mac + ipad)
-    # Only for this repo and never for a pull request (the Mac reaches personal data).
+    # Only for this repo and never for a pull request.
     if: ${{ ((inputs.platforms || 'all') == 'all' || contains(format(',{0},', inputs.platforms), ',apple,')) && github.repository == 'devswartz/NoteApp' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' }}
     # Always the dedicated test Mac (docs/ci/mac-runner.md); the hosted xcode-27 fallback is gone (inputs.runner is ignored).
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
@@ -377,7 +377,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           node --import tsx apps/apple/scripts/bdd-fixtures.ts .bdd/features/fixtures apps/apple/BDDFixtures
       - name: XcodeGen
-        # Intel Mac (buildmac2014): its simulators are x86_64, and xcodebuild hides them as destinations while the project
+        # Intel Mac (the build Mac): its simulators are x86_64, and xcodebuild hides them as destinations while the project
         # excludes x86_64 for the simulator, even with EXCLUDED_ARCHS= on the command line. So on an x86_64 host the
         # exclusion line is dropped from this checkout's project.yml before xcodegen (the file in git is unchanged).
         run: |
@@ -395,7 +395,7 @@ jobs:
           # A new simulator for this run (unique name nv-<run>-<attempt>-<n>, deleted at the end): the newest iPad Air 11-inch
           # that Xcode 26.3 has (as scripts/scroll-test.sh picks), else the next one.
           udid=""
-          # buildmac2014-ui (Xcode 26.3, iOS 26.3) has the iPad Air 11-inch (M4) but no (M3); the last entry is any iPad type.
+          # The Mac UI runner (Xcode 26.3, iOS 26.3) has the iPad Air 11-inch (M4) but no (M3); the last entry is any iPad type.
           for n in "iPad Air 11-inch (M4)" "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad Air (5th generation)"                    "$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPad")] | last | .name // empty')"; do
             [ -n "$n" ] || continue
             udid="$(bash scripts/ci/apple-sim.sh create "$n" 2>/dev/null)" && { echo "iPad: $n"; break; }
@@ -416,7 +416,7 @@ jobs:
         if: ${{ success() && env.APPLE_TARGETS != 'mac' }}
         working-directory: apps/apple
         run: |
-          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
           # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
@@ -436,7 +436,7 @@ jobs:
         working-directory: apps/apple
         run: |
           mkdir -p "$BDD_OUT/ipad"
-          # An Intel Mac (buildmac2014) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
+          # An Intel Mac (the build Mac) runs x86_64 simulators, but project.yml builds the simulator app arm64 only
           # (EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64), so xcodebuild finds no matching destination. On an x86_64 host the
           # exclusion is lifted here (the core's XCFramework has the x86_64 simulator slice); Apple silicon is unchanged.
           # A plain EXCLUDED_ARCHS= beats the project's conditional value; xcodebuild can't take [sdk=...] on the command line.
@@ -536,7 +536,7 @@ jobs:
     # The Linux runner with /dev/kvm usable by the runner user (kvm group, set up once; no sudo here).
     runs-on: [self-hosted, Linux, X64, notivelo-linux, kvm]
     timeout-minutes: 75
-    # One Android emulator at a time on the Linux host (all notivelo-linux runners share VM132): every job that boots an
+    # One Android emulator at a time on the Linux host (all notivelo-linux runners share the Linux runner VM): every job that boots an
     # emulator, in every workflow and on every branch, uses this exact group, so they queue behind each other. A group holds
     # ONE pending job: a newer pending one replaces (cancels) an older pending one (docs/ci/self-hosted-rewrite.md).
     concurrency:
@@ -545,7 +545,7 @@ jobs:
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     env:
-      # Bounded Gradle memory on the shared Linux host (VM132: 4 runners, 16 GB; homelab-linux-1-d was OOM-killed on 2026-12-15).
+      # Bounded Gradle memory on the shared Linux host (the Linux runner VM: 4 runners, 16 GB; one of the Linux runners was OOM-killed on 2026-12-15).
       # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
       # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
       GRADLE_OPTS: >-
@@ -596,7 +596,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
           cache-bin: false
           key: android-native-x86_64
       - uses: actions/setup-java@v4
@@ -648,7 +648,7 @@ jobs:
           adb kill-server 2>/dev/null || true
           pkill -u "$(id -u)" -f 'qemu-system-x86_64|emulator' 2>/dev/null || true
       # The AVD and its quick-boot snapshot stay on the host: the notivelo-linux runners share one user and one $HOME
-      # (VM132), so ~/.android/avd survives between jobs. actions/cache is not used here: saving the 2.7 GB snapshot ran at
+      # (the Linux runner VM), so ~/.android/avd survives between jobs. actions/cache is not used here: saving the 2.7 GB snapshot ran at
       # ~1.3 MB/s (~35 min in the post step, holding the nv-android-emulator group) and never completed. A marker file with
       # the AVD key says the local AVD is complete; a different key or a missing snapshot recreates it.
       - name: AVD on this host

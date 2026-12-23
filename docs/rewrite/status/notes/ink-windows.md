@@ -3,7 +3,7 @@
 Ink was not "not started": the app already drew and edited ink (`Views/InkBar.cs`, `InkOverlay.cs`, `InkLayer.cs`,
 `InkGeometry.cs`, `Data/InkTool.cs`, `SampleNotesSource.Ink.cs`; see windows.md 2026-11-24). This round added
 selection transforms through the ink model and fixed the UI tests that covered them. Built and tested by CI only
-(`windows.yml`); nothing was compiled or run on the Work PC.
+(`windows.yml`); nothing was compiled or run on the development PC.
 
 ## What the app does
 

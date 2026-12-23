@@ -14,20 +14,20 @@ The Rust core for Apple (the `NotiveloCore` Swift package: `nv_coreFFI.xcframewo
 | Piece | What it does |
 |---|---|
 | `scripts/ci/apple-core-key.sh` | Key `nvcore1-<20 hex>`: hash of `crates/`, `tests/corpus`, `Cargo.*`, `scripts/ci/apple-core.env` (toolchain 1.99.1) and the notices inputs. |
-| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (buildmac2014, only if not): builds and runs the Swift tests on the corpus; `publish` (Linux) uploads. |
+| `.github/workflows/apple-core.yml` (reusable) | `key` (Linux): is the key published? `build` (the build Mac, only if not): builds and runs the Swift tests on the corpus; `publish` (Linux) uploads. |
 | GitHub release `apple-core-prebuilt` | Prerelease, never "latest" (the updaters' `releases/latest/download/latest.json` is untouched). Assets `NotiveloCore-<key>.tar.gz` + `.sha256`. |
 | `scripts/ci/apple-core-fetch.sh [--wait S] [--check]` | Downloads through the GitHub API with a token (`NV_CORE_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`), so it works with a private repo. Exit 3 = not published. |
 | Callers | `rust.yml` (job `apple`), `apple-native.yml` (job `core`, then `apple` fetches), `apple-checks.yml`, `bdd.yml` (Apple), `store-screenshots.yml`, Xcode Cloud (`apps/apple/ci_scripts/ci_post_clone.sh`). If the download fails they build the core as before: never worse than today. |
 
 Where the core is built (since `rewrite/ci-self-hosted`, 2026-12-15; docs/ci/self-hosted-rewrite.md): no repository variable
 any more and no hosted fallback. `key` and `publish` run on `[self-hosted, Linux, X64, notivelo-linux]`, `build` on
-`[self-hosted, macOS, notivelo-mac-build]` (buildmac2014, user `ghrunner`; Xcode 26.3, target dir capped by `NV_TARGET_CAP_GB`).
+`[self-hosted, macOS, notivelo-mac-build]` (the build Mac, user `<service-user>`; Xcode 26.3, target dir capped by `NV_TARGET_CAP_GB`).
 The old variables `NV_RUNNER_APPLE_CORE` (it had to be `["self-hosted","macOS","notivelo-mac-build"]`, not `notivelo-mac`),
 `NV_RUNNER_LINUX`, `NV_APPLE_CORE_HOSTED` and `NV_APPLE_CORE_VIA` (the `apple-artifacts` dispatch) are no longer read; the
 tables below that mention them and hosted minutes are history.
 
 Xcode version: the XCFramework is static libraries + Swift sources, so any Xcode that builds the app can consume one built by
-`macos-15`'s default Xcode or buildmac2014's Xcode 26.3, as long as `swiftc` of the consumer is not older than the producer's
+`macos-15`'s default Xcode or the build Mac's Xcode 26.3, as long as `swiftc` of the consumer is not older than the producer's
 (Swift module interfaces are compiled from source on the consumer side; uniffi emits plain `.swift`). If a mismatch ever shows,
 add the Xcode major version to `scripts/ci/apple-core.env` (it is part of the key).
 
@@ -35,7 +35,7 @@ Proven on `ci/apple-core-test` (2026-12-14): `rust.yml` run 49341728718 computed
 `macos-15` build (macOS queue was full with the v1.5.88 Apple release); `xcode-cloud.yml list` (run 49341918323) authenticated
 against App Store Connect with the existing `ASC_*` secrets and found 0 Xcode Cloud products. Hosted `macos-15` (arm64) had no
 capacity that afternoon: the build job was cancelled after 15 min with "The job was not acquired by Runner of type hosted even
-after multiple attempts" (GitHub: "capacity constraints ... macOS arm64"). Another reason to build the core on buildmac2014;
+after multiple attempts" (GitHub: "capacity constraints ... macOS arm64"). Another reason to build the core on the build Mac;
 the app builds do not depend on it (they build the core themselves when it is missing).
 
 Then `macos-15-intel` (`NV_APPLE_CORE_HOSTED`) built, tested and published `nvcore1-f99cc4ae63f26b233125` in 39 min (run
@@ -72,9 +72,9 @@ $49.99, 250 h $99.99, 500 h $199.99, 1000 h $399.99 per month.
   generates the BDD tests and fixtures (`node`, `BDD_TAGS`), then `xcodegen generate`.
 - Schemes: `Notivelo` / `NotiveloMac` (build), `NotiveloBdd` / `NotiveloMacBdd` (BDD XCTest).
 
-### Devon's clicks (once; on buildmac2014, Xcode 26.3)
+### Devon's clicks (once; on the build Mac, Xcode 26.3)
 
-1. On buildmac2014: `cd apps/apple && xcodegen generate`, open `Notivelo.xcodeproj` in Xcode, sign in with the Apple ID of
+1. On the build Mac: `cd apps/apple && xcodegen generate`, open `Notivelo.xcodeproj` in Xcode, sign in with the Apple ID of
    team `APPLE_TEAM_ID` (Xcode → Settings → Accounts).
 2. Report navigator (⌘9) → **Cloud** → **Get Started** (or Product → Xcode Cloud → Create Workflow). Pick the product
    `Notivelo` (the existing iOS + Mac app record). Xcode proposes a default workflow: **edit before saving**:
@@ -129,7 +129,7 @@ until Xcode Cloud has passed a few times.
 | **Gates + on-demand: fits in 25 h** | | | **~18** |
 | Every `apple-native` push build (if moved too) | ~18 min | ~143 | ~43 → needs the 100 h tier ($49.99) |
 
-So: gates and on-demand suites on Xcode Cloud (free); per-push builds on buildmac2014 (free) or, with `[apple]` opt-in, few
+So: gates and on-demand suites on Xcode Cloud (free); per-push builds on the build Mac (free) or, with `[apple]` opt-in, few
 enough to stay on hosted macOS.
 
 ## 4. Inventory: every workflow, where it runs, where it could run
@@ -139,13 +139,13 @@ image, ×10 like `macos-15`; free while the repo is public).
 
 | Workflow (branch) | Runs on now | Runs/30 d, min/run | Cheapest place | Saving |
 |---|---|---|---|---|
-| `apple-native` (native) | `xcode-27` | 143 × 30.5 | buildmac2014 (`NV_RUNNER_*` after private) or hosted `macos-15` with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; buildmac2014 → 0. ~4,400 macOS min (×10 once private) → ~1,300 or 0 |
-| `apple-checks` / `bdd` Apple / `store-screenshots` | `xcode-27` | ~95 runs, 10–115 | Xcode Cloud (gates, ~13 h) and buildmac2014 (screenshots) | ~1,800 macOS min → 0 |
+| `apple-native` (native) | `xcode-27` | 143 × 30.5 | the build Mac (`NV_RUNNER_*` after private) or hosted `macos-15` with `[apple]` opt-in + prebuilt core | −12 min/run from the core; opt-in roughly halves runs; the build Mac → 0. ~4,400 macOS min (×10 once private) → ~1,300 or 0 |
+| `apple-checks` / `bdd` Apple / `store-screenshots` | `xcode-27` | ~95 runs, 10–115 | Xcode Cloud (gates, ~13 h) and the build Mac (screenshots) | ~1,800 macOS min → 0 |
 | `apple-release` (main) | `xcode-27` | 16 × 36 | `xcode-27` for archive+upload only, core prebuilt | −17 min/run (~270 min) |
 | `rust` (native+main) | ubuntu + `macos-15` | 93 × (1.5 + 2.2) | homelab Linux; macOS once per key | ~2,000 billed (macOS) + ~140 Linux |
-| `windows` (native) | self-hosted x64 + hosted arm64/installers | 108 × 9.9 hosted | `notivelo-win` (homepc) for all, after ARM64 build tools | ~2,100 raw → ~600 (packages set) → 0 (`NV_WIN_ARM64_SELF_HOSTED`) = up to ~4,200 billed |
+| `windows` (native) | self-hosted x64 + hosted arm64/installers | 108 × 9.9 hosted | `notivelo-win` (the Windows runner PC) for all, after ARM64 build tools | ~2,100 raw → ~600 (packages set) → 0 (`NV_WIN_ARM64_SELF_HOSTED`) = up to ~4,200 billed |
 | `windows-core` (native) | self-hosted + hosted package | 47 × 9.0 | package on native/main only; later `notivelo-win` | ~600 billed |
-| `bdd` Windows / `windows-uitest` / Store shots | `windows-latest` | dispatch/release | stay hosted (FlaUI needs an interactive desktop; failed on workpc) | – |
+| `bdd` Windows / `windows-uitest` / Store shots | `windows-latest` | dispatch/release | stay hosted (FlaUI needs an interactive desktop; failed on the development PC) | – |
 | `ci` (main, required checks) | ubuntu | 134 × 27.4 | homelab Linux runner (Docker) | ~3,700 |
 | `android-native`, `android-core` | ubuntu | 79 × 9.3, 42 × 13.3 | homelab Linux with the Android SDK/NDK | ~1,300 |
 | `desktop` (main, legacy Tauri) | windows + macos-15 on tags | 20 × (23.3 + 12.5) | retire with the native apps; meanwhile tags only | ~3,400 billed |
@@ -153,15 +153,15 @@ image, ×10 like `macos-15`; free while the repo is public).
 | `licences` | ubuntu | 145 × ~1 | paths + `rewrite/native`/`main` only; homelab | ~100 |
 | `release`, `release-finish`, `publish`, `site`, `microsoft-store` | ubuntu (mostly waiting) | 20–40 | homelab Linux | ~1,000 |
 
-Biggest wins in order: (1) `xcode-27` → prebuilt core + Xcode Cloud + buildmac2014; (2) a homelab Linux runner
-(`NV_RUNNER_LINUX`) for `ci`/`rust`/`licences`/`release*`, then Android; (3) Windows arm64 + packaging on homepc;
+Biggest wins in order: (1) `xcode-27` → prebuilt core + Xcode Cloud + the build Mac; (2) a homelab Linux runner
+(`NV_RUNNER_LINUX`) for `ci`/`rust`/`licences`/`release*`, then Android; (3) Windows arm64 + packaging on the Windows runner PC;
 (4) retire `desktop`/`mobile` builds once the native apps replace them.
 
 Main-only suggestions (not changed here, `main` is not this branch): `ci.yml` path filters for PRs that touch only
 `apps/`/`docs/` (keep the required check names by a skip job), and `NV_RUNNER_LINUX` in `ci.yml`, `release*.yml`.
 
-## 5. Homelab / buildmac2014 work
+## 5. Homelab / the build Mac work
 
-Listed for the homelab manager in `.casa-out/relay-homelab-apple-ci.md` (not committed): Rust + targets on buildmac2014, the
-`apple-artifacts` workflow (`docs/ci/apple-artifacts-core.yml`), a Linux runner, Windows ARM64 build tools on homepc, and which
+Listed for the homelab manager in `.casa-out/relay-homelab-apple-ci.md` (not committed): Rust + targets on the build Mac, the
+`apple-artifacts` workflow (`docs/ci/apple-artifacts-core.yml`), a Linux runner, Windows ARM64 build tools on the Windows runner PC, and which
 variables to set when.

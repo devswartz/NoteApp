@@ -9,7 +9,7 @@ You're setting up hosting on my homelab for **NoteApp**, a collaborative notes a
 The interface between the app and the homelab is fixed in the repo at `docs/DEPLOY_CONTRACT.md` (on the `main` branch). Read it first and follow it exactly: image names, port, `/data` volume, environment variables, health check and hostnames. If something in it won't work on the homelab, write the problem in your summary and tell me, rather than working around it on your own.
 
 ## Decisions already made
-- Hosting: a dedicated **Proxmox LXC** running **Docker Compose**.
+- Hosting: a dedicated **Linux container** running **Docker Compose**.
 - Two environments on that box: **staging** (`staging.notiveloapp.com`, follows the `:staging` image) and **production** (`app.notiveloapp.com`, follows the `:prod` image). Each gets its own `/data` volume and its own secrets.
 - Ingress: **Cloudflare Tunnel** to the container port. WebSockets must work. **Cloudflare Access must be off** for these two hostnames.
 - Deploys are **pull-based**: CI pushes images to GHCR, and the homelab pulls them itself. No inbound access to my network, and no homelab secrets stored in GitHub. Auto-update staging (e.g. a systemd timer every 5 minutes running `docker compose pull && docker compose up -d`, or Watchtower limited to these containers). Production updates when the `:prod` tag changes, on the **same timer** (not by hand): the apps update themselves on release, so prod must follow. CI checks this after each release (the `verify deploy` job).

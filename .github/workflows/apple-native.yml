@@ -21,7 +21,7 @@ name: Apple native
 # Never submits anything to App Review. Signing: docs/APPLE-SIGNING-CI.md (Mac: manual, stored certificate + profile; iOS: manual
 # once its stored App Store profiles exist, until then the imported development certificate, never a new one).
 # Runners (docs/ci/self-hosted-rewrite.md): `apple` on the self-hosted GUI Mac [self-hosted, macOS, notivelo-mac, xcode-26]
-# (buildmac2014-ui, Intel, macOS 15, Xcode $NV_XCODE_VERSION, user devonswartzentruber who owns the App Store Connect key);
+# (the Mac UI runner, Intel, macOS 15, Xcode $NV_XCODE_VERSION, user `<gui-user>`);
 # the core on [self-hosted, macOS, notivelo-mac-build] and Linux (apple-core.yml). No GitHub-hosted runner, no pull_request trigger.
 # On that Mac a temporary default keychain and the App Store Connect key in a temp file (scripts/ci/apple-signing.sh) are set up
 # first and removed in an always() step, next to apple-manual-signing.sh's own keychain and profiles. The one Mac runs one job
@@ -86,7 +86,7 @@ jobs:
     # pushes to rewrite/native and manual runs always build.
     if: ${{ !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]')) }}
     runs-on: [self-hosted, macOS, notivelo-mac, xcode-26]
-    timeout-minutes: 120 # Intel 2014 Mac: build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
+    timeout-minutes: 120 # older Intel Mac: build gate plus the optional TestFlight upload; the slow checks are the dispatch-only `checks` job
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
@@ -562,7 +562,7 @@ jobs:
       looks: ${{ inputs.looks }}
 
   # The prebuilt core for this commit (reusable apple-core.yml, docs/ci/apple-core-prebuilt.md): a few seconds on Linux when it is
-  # already published; otherwise built once on buildmac2014 (notivelo-mac-build) and published,
+  # already published; otherwise built once on the build Mac (notivelo-mac-build) and published,
   # so the `apple` job below only downloads it. `apple` and `checks` run whatever its result (they fall back to building the core).
   core:
     if: ${{ github.event_name != 'push' || github.ref == 'refs/heads/rewrite/native' || contains(github.event.head_commit.message, '[testflight]') || contains(github.event.head_commit.message, '[apple]') }}

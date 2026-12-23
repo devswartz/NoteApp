@@ -220,5 +220,5 @@ jobs:
           fi
           rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_DEST"
           rm -rf "$RUNNER_TEMP/nv-asc-mas" "$RUNNER_TEMP/out" "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP/embedded.provisionprofile" "$RUNNER_TEMP/profile.plist"
-          # The Tauri build output is large; the 2014 Mac's disk is small.
+          # The Tauri build output is large; the older Mac's disk is small.
           rm -rf apps/desktop/src-tauri/target || true

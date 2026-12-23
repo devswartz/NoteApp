@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  # Bounded Gradle memory on the shared Linux host (VM132: 4 runners, 16 GB; homelab-linux-1-d was OOM-killed on 2026-12-15).
+  # Bounded Gradle memory on the shared Linux host (the Linux runner VM: 4 runners, 16 GB; one of the Linux runners was OOM-killed on 2026-12-15).
   # Set here, not in gradle.properties, so local builds keep their settings. GRADLE_OPTS -D properties beat gradle.properties;
   # gradlew and the gradle launcher parse its quotes with xargs. Every Gradle call in CI and the app scripts uses --no-daemon.
   GRADLE_OPTS: >-
@@ -63,7 +63,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
           cache-bin: false
           key: android
       - uses: actions/setup-java@v4
@@ -135,7 +135,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune or cache CARGO_HOME/bin: on a self-hosted runner its post step deletes the rustup proxies there
-          # (homepc lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
+          # (the Windows runner PC lost rustup.exe that way on 2026-12-15, ci/self-hosted run 49579203622).
           cache-bin: false
           key: kotlin-jvm
       - uses: actions/setup-java@v4
