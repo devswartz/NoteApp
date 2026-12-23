@@ -3,7 +3,7 @@
 Decisions (Devon, 2026-12-12): *"Tests should only run on demand or on full releases - I want to keep development cycles fast."*
 Then: **TestFlight is the dev-testing loop and must stay fast**, so a TestFlight run is not a release gate.
 
-- **Ordinary pushes and pull requests** run only the fast checks: builds, unit tests (Rust, JVM, .NET, Swift build), the
+- **Ordinary pushes and pull requests** run only the fast checks: builds, unit tests (Rust, JVM, .NET, Swift), the
   corpus/editor suites, and the i18n and licence lint.
 - **TestFlight runs** (a push whose head commit message contains **`[testflight]`**, or `apple-native.yml` run by hand with
   `testflight` ticked) = **build + unit tests + upload only**. No slow suite runs on any platform, and the upload waits for
@@ -55,7 +55,7 @@ ticked. Path filters still apply: a workflow only starts if the push touches its
 | Workflow | Job | push / PR | TestFlight | dispatch (on demand) | store release (gate) |
 |---|---|---|---|---|---|
 | `apple-native.yml` | `checks` → `apple-checks.yml` (XCUITests incl. scroll test; with `looks`: Mac screenshots, look side-by-sides, iPad typing shots; 30–115 min) | never | **never** (was: always, and gated the upload) | if `run_ui_tests` (default on) and `testflight` off; `looks` (default on) adds the screenshots | – (the store gate is `apple-release.yml`) |
-| | `apple` (iPad/iPhone + Mac build over the prebuilt core; TestFlight upload) | `rewrite/native`; other branches only with `[apple]` (PRs: none, push only) | runs at once and uploads; **no gate** (was: `needs: checks`, skipped unless it passed) | runs after `checks` whatever its result (ordering only); uploads only with `testflight` | – |
+| | `apple` (Swift unit tests as a macOS bundle, iPad/iPhone + Mac build over the prebuilt core; TestFlight upload, only if all of that passed) | `rewrite/native`; other branches only with `[apple]` (PRs: none, push only) | runs at once and uploads; **no gate** (was: `needs: checks`, skipped unless it passed) | runs after `checks` whatever its result (ordering only); uploads only with `testflight` | – |
 | `windows.yml` | `windows` (x64 self-hosted / arm64 hosted: build, unit tests, portable, MSIX) | x64 always; arm64 on `rewrite/native`, PRs into `main`, `[packages]` | runs (it is a push) | runs (not with `store_package`/`store_shots`) | – |
 | | `windows-installer` (installers, test-signed MSIX, smoke test) | as arm64 | as `windows` | as `windows` | – |
 | | `windows-uitest` (FlaUI UI tests + LookShots) | never | **never** (was: always) | if `run_ui_tests` (default **off**), with `ui_tests_only` = one test class or `all` | always with `store_package=true` |

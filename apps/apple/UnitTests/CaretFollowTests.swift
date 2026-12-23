@@ -1,7 +1,13 @@
 import CoreGraphics
 import CoreText
-import UIKit
 import XCTest
+#if canImport(UIKit)
+import UIKit
+private typealias PlatformFont = UIFont
+#else
+import AppKit
+private typealias PlatformFont = NSFont
+#endif
 
 /// Typing in a task at the top of a long box keeps the page at the top (`CaretFollow`, compiled into this bundle on its own).
 final class CaretFollowTests: XCTestCase {
@@ -43,7 +49,7 @@ final class CaretFollowTests: XCTestCase {
 
     /// A click in a task title puts the caret at the nearest character boundary, not select-all.
     func testTitleCaretLandsWhereClicked() {
-        let font = UIFont.systemFont(ofSize: 16)
+        let font = PlatformFont.systemFont(ofSize: 16)
         let attrs: [NSAttributedString.Key: Any] = [.font: font]
         let title = "Buy milk"
         XCTAssertEqual(TitleCaret.offset(in: title, attributes: attrs, x: -5), 0)
