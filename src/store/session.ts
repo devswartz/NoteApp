@@ -1,15 +1,50 @@
 // Signing in and out.
-import { endSession, get, migrateToWebSession, migrationPending, post, refreshSession, startSession, takeEndSessionUrl } from '../api.ts';
+import { endSession, get, migrateToWebSession, migrationPending, post, refreshSession, setSessionUser, startSession, takeEndSessionUrl } from '../api.ts';
 import { emptyTree, set, useStore } from './state.ts';
 import { clearLocalUserData, isNetworkError, offlineCache } from '../lib/offlineCache.ts';
 import { LAST_USER_KEY } from './cache.ts';
-import { errorToast } from './toasts.ts';
+import { dismissToast, errorToast, toast } from './toasts.ts';
 import { loadWorkspaces } from './workspace.ts';
 import { connectEvents, disconnectEvents } from './events.ts';
 import { detectUnified, resetUnified } from './unified.ts';
 import { resetAccessRequests } from './accessRequests.ts';
 import type { AuthSession, User, Workspace } from '../../shared/types.ts';
 import { platform } from '../platform/index.ts';
+import { t } from '../i18n/index.ts';
+import { confirmDialog } from '../components/shell/dialogs.tsx';
+import { uncachedCount, unsyncedOf } from '../lib/unsynced.ts';
+import { stopSyncingUnsynced, syncUnsynced } from '../lib/unsyncedSync.ts';
+
+/** The account signed in on this device, for the other tabs (see the `storage` listener below). */
+const SIGNED_IN_KEY = 'noteapp.signedInUser';
+/** The session ended without a sign-out: the data is still here, but only signing in again opens it, also offline. */
+const SESSION_LOST_KEY = 'noteapp.sessionLost';
+/** How long a sign-out waits for unsent edits to reach the server before asking. */
+const SIGN_OUT_SYNC_MS = 8_000;
+
+/** This tab now shows `user`'s data. */
+function adopt(user: User) {
+  setSessionUser(user.id);
+  platform.kv.remove(SESSION_LOST_KEY);
+  platform.kv.set(SIGNED_IN_KEY, user.id);
+  if (lostToast !== undefined) dismissToast(lostToast);
+}
+
+/** Someone else's cached notes and files must not be there for `user`; edits they haven't sent are kept for them. */
+async function dropOthersData(user: User): Promise<boolean> {
+  const last = await offlineCache.get<User>(LAST_USER_KEY);
+  if (!last || last.id === user.id) return false;
+  await clearLocalUserData();
+  platform.kv.remove('noteapp.lastWs');
+  return true;
+}
+
+// Another tab signed in as someone else: this tab would go on with the previous account's pages on the new session.
+if (typeof window !== 'undefined')
+  window.addEventListener?.('storage', (e) => {
+    const me = useStore.getState().user?.id;
+    if (e.key === SIGNED_IN_KEY && e.newValue && me && e.newValue !== me) window.location.reload();
+  });
 
 /**
  * Restore a session from the stored refresh token. If the server can't be
@@ -21,14 +56,17 @@ export async function bootstrap(): Promise<boolean> {
   try {
     const s = await refreshSession();
     if (!s) {
-      // No session, or the server rejected the refresh token: forget this device's copy.
-      await clearLocalUserData();
+      // Never signed in here, or the server rejected the session. That is not a sign-out: this device's copy stays, for
+      // the same account to sign in again (a different one drops it, dropOthersData).
+      if (await offlineCache.get<User>(LAST_USER_KEY)) lostNotice();
       return false;
     }
     // AUTH_MODE=oidc and still on a local sign-in from before the cutover: move onto the web session now, while
     // nothing has been typed yet (src/api.ts migrateToWebSession). The page is leaving; give it time before going on.
     if (migrationPending() && (await migrateToWebSession('boot'))) await new Promise((r) => setTimeout(r, 15_000));
     user = s.user;
+    await dropOthersData(user);
+    adopt(user);
     void offlineCache.set(LAST_USER_KEY, user);
   } catch (e) {
     if (!isNetworkError(e)) {
@@ -36,8 +74,9 @@ export async function bootstrap(): Promise<boolean> {
       errorToast(e);
       return false;
     }
-    user = await offlineCache.get<User>(LAST_USER_KEY);
+    user = platform.kv.get(SESSION_LOST_KEY) ? null : await offlineCache.get<User>(LAST_USER_KEY);
     if (!user) return false;
+    setSessionUser(user.id);
     set({ online: false });
   }
   set({ user });
@@ -79,10 +118,10 @@ export async function signIn(mode: 'login' | 'register', body: Record<string, un
   const s = await post<AuthSession>(`/auth/${mode}`, body);
   // A different person signing in on this device must not inherit the previous
   // user's cached notes and files (they survive if that session ended without a
-  // sign-out, e.g. the server was down at startup).
-  const last = await offlineCache.get<User>(LAST_USER_KEY);
-  if (last && last.id !== s.user.id) await clearLocalUserData();
+  // sign-out, e.g. the server was down at startup or refused the session).
+  const other = await dropOthersData(s.user);
   await startSession(s);
+  adopt(s.user);
   await offlineCache.set(LAST_USER_KEY, s.user);
   // Load workspaces before publishing the user, so the first signed-in render
   // already knows where to route (the /login route then redirects to /).
@@ -91,26 +130,87 @@ export async function signIn(mode: 'login' | 'register', body: Record<string, un
     return;
   }
   const workspaces = await get<Workspace[]>('/workspaces');
-  resetUnified(!!last && last.id !== s.user.id);
+  resetUnified(other);
   resetAccessRequests();
   set({ user: s.user, workspaces });
   connectEvents();
   void detectUnified();
 }
 
-export async function signOut() {
+/** Back to signed out in memory; what is stored on the device is the caller's business. */
+function forgetSession() {
+  setSessionUser(null);
+  resetUnified(true);
+  resetAccessRequests();
+  set({ user: null, workspaces: [], wsId: null, tree: emptyTree, tasks: {}, members: [], treeLoaded: false, tasksLoaded: false });
+}
+
+let lostToast: number | undefined;
+function lostNotice() {
+  platform.kv.set(SESSION_LOST_KEY, '1');
+  toast(t('session.lost'), { sticky: true });
+  lostToast = useStore.getState().toasts.at(-1)?.id;
+}
+
+/** The server refused the session (expired, or ended from elsewhere). Everything on this device stays; sign in again. */
+export function sessionLost() {
+  if (!useStore.getState().user) return;
+  disconnectEvents();
+  stopSyncingUnsynced();
+  forgetSession();
+  lostNotice();
+}
+
+const unsentCount = (userId: string) => new Set(unsyncedOf(userId).map((c) => c.page)).size + uncachedCount();
+
+/** Try to send what is unsent, then ask if some of it still is. False: stay signed in. */
+async function readyToSignOut(userId: string, ask: boolean): Promise<boolean> {
+  if (!unsentCount(userId)) return true;
+  if (ask) toast(t('signOut.syncing'), { sticky: true });
+  const note = ask ? useStore.getState().toasts.at(-1)?.id : undefined;
   try {
+    await syncUnsynced(userId, { all: true, maxMs: SIGN_OUT_SYNC_MS });
+  } catch {
+    /* counted below */
+  } finally {
+    if (note !== undefined) dismissToast(note);
+  }
+  const n = unsentCount(userId);
+  if (!n || !ask) return true;
+  return confirmDialog({
+    title: n === 1 ? t('signOut.unsynced.titleOne') : t('signOut.unsynced.title', { n }),
+    message: uncachedCount() ? `${t('signOut.unsynced.message')} ${t('signOut.unsynced.locked')}` : t('signOut.unsynced.message'),
+    confirmLabel: t('signOut.unsynced.confirm'),
+  });
+}
+
+let signingOut: Promise<boolean> | null = null;
+/**
+ * Sign out and remove this account's data from the device. Unsent edits are sent first; any that can't be are kept for
+ * this account (src/lib/unsynced.ts) after asking. Resolves false when the user chose to stay signed in.
+ * `ask: false` keeps them without asking; `discard` drops them (the account was deleted).
+ */
+export function signOut(opts: { ask?: boolean; discard?: boolean } = {}): Promise<boolean> {
+  return (signingOut ??= doSignOut(opts).finally(() => (signingOut = null)));
+}
+
+async function doSignOut({ ask = true, discard = false }: { ask?: boolean; discard?: boolean }): Promise<boolean> {
+  const userId = useStore.getState().user?.id;
+  if (userId && !discard && !(await readyToSignOut(userId, ask))) return false;
+  try {
+    stopSyncingUnsynced();
     disconnectEvents();
     await endSession();
   } finally {
     // Always wipe this device's copy of the user's data, even if a step above failed.
-    await clearLocalUserData();
+    await clearLocalUserData(discard ? userId : undefined);
     platform.kv.remove('noteapp.lastWs');
-    resetUnified(true);
-    resetAccessRequests();
-    set({ user: null, workspaces: [], wsId: null, tree: emptyTree, tasks: {}, members: [], treeLoaded: false, tasksLoaded: false });
+    platform.kv.remove(SIGNED_IN_KEY);
+    platform.kv.remove(SESSION_LOST_KEY);
+    forgetSession();
     // Signed in through the Universal Core: end its session too (it comes back to /login).
     const end = takeEndSessionUrl();
     if (end) window.location.assign(end);
   }
+  return true;
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { bootstrap, errorToast, loadWorkspaces, markEmailUnverified, signOut, useStore } from './store.ts';
+import { bootstrap, errorToast, loadWorkspaces, markEmailUnverified, sessionLost, useStore } from './store.ts';
 import { fileUrl, post, setEmailUnverifiedHandler, setUnauthorizedHandler } from './api.ts';
 import { CheckEmail } from './pages/CheckEmail.tsx';
 import { VerifyEmail } from './pages/VerifyEmail.tsx';
@@ -41,7 +41,7 @@ export function App() {
   const user = useStore((s) => s.user);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => void signOut());
+    setUnauthorizedHandler(sessionLost);
     setEmailUnverifiedHandler(markEmailUnverified); // any API call answered 403 email_unverified
     bootstrap().finally(() => setReady(true));
   }, []);

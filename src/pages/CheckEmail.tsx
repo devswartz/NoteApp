@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, post } from '../api.ts';
 import { recheckEmailVerified, signOut, useStore } from '../store.ts';
+import { DialogHost } from '../components/shell/dialogs.tsx';
 import { APP_NAME } from '../../shared/config.ts';
 import { t } from '../i18n/index.ts';
 import { Button } from '../components/ui.tsx';
@@ -102,6 +103,7 @@ export function CheckEmail() {
 
   return (
     <div className="auth">
+      <DialogHost /> {/* signing out may ask about unsent edits; the app shell isn’t mounted here */}
       <div className="auth-card">
         <div className="auth-logo">
           <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />

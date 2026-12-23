@@ -91,7 +91,7 @@ export function DeleteAccountCard() {
       if (e instanceof ApiError && e.code === 'delete_reauth_required') setPreview((p) => (p ? { ...p, reauthValidUntil: null } : p));
       return;
     }
-    await signOut();
+    await signOut({ discard: true });
     navigate('/login');
     toast(t('account.delete.done', { app: APP_NAME }));
   };

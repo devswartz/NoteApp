@@ -1115,7 +1115,8 @@ async function loadAppBridge(): Promise<AppBridge> {
     post: (path, body) => api.post(path, body),
     del: (path, body) => api.api(path, { method: 'DELETE', json: body }),
     registerCommands: (cmds) => void shortcuts.registerCommands(cmds),
-    signOut: async () => (await import('../store/session.ts')).signOut(),
+    // Nothing asks here (the app is locked, or changes server): unsent edits are kept for this account.
+    signOut: async () => void (await (await import('../store/session.ts')).signOut({ ask: false })),
     apiBase: () => {
       const url = api.apiUrl('');
       return /^https?:\/\//.test(url) ? url.replace(/\/api$/, '') : null;
@@ -1163,7 +1164,7 @@ function workspaceReady(useStore: typeof import('../store/state.ts').useStore): 
 
 /**
  * Writes a new page's body into its local Yjs cache (the same IndexedDB
- * database NoteEditor opens: noteapp-page-<id>). The editor loads it when the
+ * database NoteEditor opens: src/lib/unsynced.ts pageDbName). The editor loads it when the
  * page opens and syncs it to the server like any offline edit.
  */
 async function seedPage(pageId: string, c: ShareContent) {
@@ -1181,7 +1182,11 @@ async function seedPage(pageId: string, c: ShareContent) {
   if (c.url) blocks.push(paragraph(c.url, { link: { href: c.url } }));
   if (!blocks.length) return;
   frag.insert(0, blocks);
-  const idb = new IndexeddbPersistence(`noteapp-page-${pageId}`, doc);
+  const userId = (await import('../store/state.ts')).useStore.getState().user?.id ?? '';
+  const { markUnsynced, pageDbName } = await import('../lib/unsynced.ts');
+  const dbName = pageDbName(pageId, userId);
+  markUnsynced(dbName, pageId, userId);
+  const idb = new IndexeddbPersistence(dbName, doc);
   await idb.whenSynced;
   await idb.destroy(); // closes the database; the stored update stays
   doc.destroy();

@@ -113,6 +113,12 @@ let access: { token: string; expiresAt: number } | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshing: Promise<AuthSession | null> | null = null;
 
+/** Whose data this tab shows; null when signed out. */
+let sessionUser: string | null = null;
+export function setSessionUser(id: string | null) {
+  sessionUser = id;
+}
+
 export function getAccessToken(): string | null {
   return access?.token ?? null;
 }
@@ -312,9 +318,17 @@ export function refreshSession(): Promise<AuthSession | null> {
     }
     await startSession(s);
     return s;
-  }).finally(() => {
-    refreshing = null;
-  });
+  })
+    .then((s) => {
+      if (!s || !sessionUser || s.user.id === sessionUser) return s;
+      // Someone else signed in in another tab: this one still shows the previous account, so start over as the new one.
+      access = null;
+      window.location.reload();
+      return new Promise<null>(() => {});
+    })
+    .finally(() => {
+      refreshing = null;
+    });
   return refreshing;
 }
 
@@ -477,7 +491,8 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   // The server just set a fresh CSRF cookie with this refusal: send the write again, once.
   if (res.status === 403 && data?.code === CSRF_TOKEN_CODE && retry && cookieSession) return api<T>(path, init, false);
   if (res.status === 401 && !isAuth && !path.startsWith('/auth/account')) {
-    if (retry && (await refreshSession().catch(() => null))) return api<T>(path, init, false);
+    // A refresh that couldn't be answered (offline, 5xx) throws from here: only a refused one means signed out.
+    if (retry && (await refreshSession())) return api<T>(path, init, false);
     onUnauthorized();
   }
   if (!res.ok) {

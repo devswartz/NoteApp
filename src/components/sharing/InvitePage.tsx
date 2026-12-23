@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, apiUrl, get, post, sameOriginApi } from '../../api.ts';
 import { loadWorkspaces, signOut, useStore } from '../../store.ts';
+import { DialogHost } from '../shell/dialogs.tsx';
 import { platform } from '../../platform/index.ts';
 import { APP_NAME } from '../../../shared/config.ts';
 import type { InviteInfo } from '../../../shared/types.ts';
@@ -128,6 +129,7 @@ export function InvitePage() {
 
   return (
     <div className="auth">
+      <DialogHost /> {/* signing out may ask about unsent edits; the app shell isn’t mounted here */}
       <div className="auth-card">
         <div className="auth-logo">
           <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
@@ -176,7 +178,7 @@ export function InvitePage() {
                 <button
                   className="btn btn-primary btn-lg invite-cta"
                   onClick={() => {
-                    void signOut().then(signInFirst);
+                    void signOut().then((out) => out && signInFirst());
                   }}
                 >
                   Switch account

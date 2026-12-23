@@ -2,7 +2,7 @@
 // import from here so call sites don't depend on that layout.
 export { useStore, type State, type Toast, type QuickAddDefaults } from './store/state.ts';
 export { toast, dismissToast, errorToast, errorMessage } from './store/toasts.ts';
-export { bootstrap, signIn, signOut, markEmailUnverified, recheckEmailVerified } from './store/session.ts';
+export { bootstrap, signIn, signOut, sessionLost, markEmailUnverified, recheckEmailVerified } from './store/session.ts';
 export { loadWorkspaces, selectWorkspace, loadTree, loadMembers, loadTags, loadTeams, memberById, canEditWorkspace } from './store/workspace.ts';
 export { loadTasks, newTaskId, createTask, updateTask, toggleTask, deleteTask, setForeignTasks } from './store/tasks.ts';
 export { ui } from './store/ui.ts';

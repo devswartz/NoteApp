@@ -379,5 +379,12 @@
   "tagEditor.deleteOne": "1 task loses this tag. The task stays.",
   "tagEditor.deleteMany": "{n} tasks lose this tag. The tasks stay.",
   "tagEditor.deleteConfirm": "Delete tag",
-  "tagEditor.deleted": "Tag deleted"
+  "tagEditor.deleted": "Tag deleted",
+  "session.lost": "You’ve been signed out. Sign in again to continue; everything on this device is still here.",
+  "signOut.syncing": "Syncing your changes…",
+  "signOut.unsynced.titleOne": "You have 1 unsynced change",
+  "signOut.unsynced.title": "You have {n} unsynced changes",
+  "signOut.unsynced.message": "Sign out anyway? They’ll be kept on this device and sent when you sign in again as this account.",
+  "signOut.unsynced.locked": "Changes on locked pages can’t be kept and will be lost.",
+  "signOut.unsynced.confirm": "Sign out"
 }

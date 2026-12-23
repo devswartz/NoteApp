@@ -19,6 +19,7 @@ import { toast } from './toasts.ts';
 import { accessRequestEvent } from './accessRequests.ts';
 import { applyServerWorkspaceOrder } from './workspaceOrder.ts';
 import { sidebar } from '../components/shell/sidebarState.ts';
+import { syncUnsynced } from '../lib/unsyncedSync.ts';
 
 let socket: WebSocket | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,6 +77,9 @@ async function open(first: boolean) {
   ws.onopen = () => {
     healthyTimer = setTimeout(() => (attempts = 0), HEALTHY_AFTER_MS);
     set({ online: true });
+    // Edits made offline on pages that aren't open now, or kept from before a sign-out (src/lib/unsynced.ts).
+    const me = st().user?.id;
+    if (me) void syncUnsynced(me);
   };
   ws.onclose = (e) => {
     if (healthyTimer) clearTimeout(healthyTimer);
