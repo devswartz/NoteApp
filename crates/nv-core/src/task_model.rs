@@ -487,22 +487,6 @@ fn subtasks_of(store: &Store, id: &str) -> Vec<nv_api::Task> {
         .collect()
 }
 
-/// A queued change the server refused for good: take its local effect back where that can be
-/// done (copies that will never exist). The next task list puts the rest right.
-pub(crate) fn undo_refused_locally(store: &Store, task_id: &str, op: &TaskOp) {
-    match op {
-        TaskOp::Create { .. } => {
-            let _ = store.remove_task(task_id);
-        }
-        TaskOp::Duplicate { copies, .. } => {
-            for (_, l) in copies {
-                let _ = store.remove_task(l);
-            }
-        }
-        _ => {}
-    }
-}
-
 /// The stored task, if any.
 fn stored(core: &Core, id: &str) -> Option<nv_api::Task> {
     core.store.as_ref()?.task(id).ok().flatten()

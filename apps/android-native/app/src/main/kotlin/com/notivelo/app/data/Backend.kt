@@ -518,7 +518,7 @@ data class SyncResult(
     val offline: Boolean = false,
     /** Changes still waiting to be sent. */
     val waiting: Int = 0,
-    /** Changes the server refused for good ("kind id: reason"); they were dropped and the workspace read again. */
+    /** Changes the server refused ("kind id: reason"); the core keeps them on this device and reads the workspace again. */
     val refused: List<String> = emptyList(),
     /** Nodes made offline that got the server's id: local → server. */
     val remapped: Map<String, String> = emptyMap(),

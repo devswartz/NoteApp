@@ -19,6 +19,12 @@ struct Db {
     no_feed: bool,
     gone: bool,
     refuse_writes: bool,
+    /// Creates take the client's id, and a repeat answers the node that is there (`clientIds`).
+    client_ids: bool,
+    /// The next this many writes are done, but their answer never arrives.
+    lose_answers: u32,
+    /// The next this many writes are done, and answered with something that isn't JSON.
+    garble_answers: u32,
     notebooks: Vec<Value>,
     sections: Vec<Value>,
     pages: Vec<Value>,
@@ -66,7 +72,17 @@ impl Db {
         }
         gone
     }
-    fn new_id(&mut self) -> String {
+    fn new_id(&mut self, body: &Value) -> String {
+        let sent = body["id"]
+            .as_str()
+            .expect("a create carries the client's id");
+        assert_eq!(sent.len(), 36);
+        if self.client_ids {
+            return sent.to_string();
+        }
+        self.server_id()
+    }
+    fn server_id(&mut self) -> String {
         self.next_id += 1;
         format!("srv-{}", self.next_id)
     }
@@ -150,7 +166,9 @@ impl Fake {
                           "emailVerified": true } })),
             ("POST", ["auth", "logout"]) => ok(json!({})),
             ("GET", ["health"]) => ok(json!({ "ok": true,
-                "features": if db.no_feed { json!([]) } else { json!(["changes"]) } })),
+                "features": if db.no_feed { json!([]) }
+                    else if db.client_ids { json!(["changes", "clientIds"]) }
+                    else { json!(["changes"]) } })),
             ("GET", ["workspaces", "w1", "tree"]) if !db.gone => ok(json!({
                 "notebooks": db.notebooks, "sections": db.sections, "pages": db.pages })),
             ("GET", ["workspaces", "w1", "tasks"]) if !db.gone => ok(json!(db.tasks)),
@@ -185,8 +203,12 @@ impl Fake {
                            "reconcile": false, "changes": changes }))
             }
             ("POST", ["workspaces", "w1", "notebooks"]) => {
-                let id = db.new_id();
-                let sid = db.new_id();
+                let id = db.new_id(&body);
+                if db.get("notebook", &id).is_some() {
+                    let sid = db.sections.iter().find(|s| s["notebookId"] == id.as_str());
+                    return ok(json!({ "id": id, "sectionId": sid.unwrap()["id"] }));
+                }
+                let sid = db.server_id();
                 db.upsert(
                     "notebook",
                     notebook(&id, body["name"].as_str().unwrap_or_default()),
@@ -196,7 +218,10 @@ impl Fake {
             }
             ("POST", ["notebooks", nb, "sections"]) => {
                 assert!(body.get("notebookId").is_none(), "the parent is in the URL");
-                let id = db.new_id();
+                let id = db.new_id(&body);
+                if db.get("section", &id).is_some() {
+                    return ok(json!({ "id": id }));
+                }
                 let nb = nb.to_string();
                 db.upsert(
                     "section",
@@ -209,7 +234,10 @@ impl Fake {
                 if db.get("section", s).is_none() {
                     return err(404, "Not found");
                 }
-                let id = db.new_id();
+                let id = db.new_id(&body);
+                if db.get("page", &id).is_some() {
+                    return ok(json!({ "id": id }));
+                }
                 let s = s.to_string();
                 db.upsert(
                     "page",
@@ -283,7 +311,23 @@ impl Transport for Fake {
             .as_deref()
             .map(|b| serde_json::from_str(b).unwrap())
             .unwrap_or(Value::Null);
-        self.handle(req.method, &path, body)
+        let answer = self.handle(req.method, &path, body);
+        let mut db = self.db();
+        if req.method != "GET" && !path.starts_with("/auth") && answer.is_ok() {
+            if db.lose_answers > 0 {
+                db.lose_answers -= 1;
+                return Err("connection reset".into());
+            }
+            if db.garble_answers > 0 {
+                db.garble_answers -= 1;
+                return Ok(Response {
+                    status: 200,
+                    body: "<html>proxy</html>".into(),
+                    request_id: None,
+                });
+            }
+        }
+        answer
     }
 }
 
@@ -555,7 +599,7 @@ fn online_queue_writes_answer_server_ids() {
 }
 
 #[test]
-fn a_refused_change_is_dropped_and_the_tree_put_right() {
+fn a_refused_change_is_told_and_the_tree_put_right() {
     let dir = TempDir::new("refused");
     let fake = Fake::new();
     let core = core(&fake, Some(&dir));
@@ -586,6 +630,150 @@ fn a_refused_change_is_dropped_and_the_tree_put_right() {
     assert!(s.refused[0].starts_with("page p1:"));
     assert!(s.resynced);
     assert_eq!(page_titles(&core)[0].2, "First");
+    // The rename is kept where the user can get it back.
+    let kept = core.refused_changes();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        (kept[0].kind.as_str(), kept[0].op.as_str()),
+        ("page", "update")
+    );
+    assert!(kept[0].reason.contains("Not allowed"));
+    assert_eq!(core.pending_changes().total, 1);
+    // Not sent again by itself; sent when asked.
+    fake.take();
+    let s = core.sync_workspace("w1".into()).unwrap();
+    assert_eq!((s.waiting, s.refused.len()), (0, 0));
+    assert!(fake.take().iter().all(|r| r.starts_with("GET")));
+    fake.db().refuse_writes = false;
+    assert_eq!(core.retry_refused_changes().unwrap().sent, 1);
+    core.sync_workspace("w1".into()).unwrap();
+    assert_eq!(page_titles(&core)[0].2, "Mine");
+    assert!(core.refused_changes().is_empty());
+}
+
+/// A page made offline, then refused by the server when it is back. Its local id.
+fn refused_page(fake: &Fake, core: &Core) -> String {
+    core.sync_workspace("w1".into()).unwrap();
+    fake.db().offline = true;
+    let id = core.queue_create_page("s1".into(), "Mine".into()).unwrap();
+    {
+        let mut db = fake.db();
+        db.offline = false;
+        db.refuse_writes = true;
+    }
+    let s = core.sync_workspace("w1".into()).unwrap();
+    assert_eq!(s.refused.len(), 1);
+    id
+}
+
+fn has_page(core: &Core, id: &str) -> bool {
+    page_titles(core).iter().any(|p| p.0 == id)
+}
+
+#[test]
+fn a_page_made_offline_and_refused_stays_until_the_server_takes_it() {
+    let dir = TempDir::new("refused-create");
+    let fake = Fake::new();
+    fake.db().client_ids = true;
+    let c = core(&fake, Some(&dir));
+    let id = refused_page(&fake, &c);
+    assert!(has_page(&c, &id));
+    assert_eq!(c.refused_changes()[0].title, "Mine");
+    c.resync_workspace("w1".into()).unwrap();
+    assert!(has_page(&c, &id), "also after a full fetch");
+    drop(c);
+    // Restarted, and allowed again: it goes through without being asked for.
+    let c = core(&fake, Some(&dir));
+    assert!(has_page(&c, &id));
+    fake.db().refuse_writes = false;
+    c.sync_workspace("w1".into()).unwrap();
+    assert_eq!(fake.page(&id).unwrap()["title"], "Mine");
+    assert_eq!(c.pending_changes().total, 0);
+    assert!(has_page(&c, &id));
+}
+
+#[test]
+fn a_refused_page_can_be_given_up_or_deleted() {
+    let dir = TempDir::new("discard");
+    let fake = Fake::new();
+    let core = core(&fake, Some(&dir));
+    let id = refused_page(&fake, &core);
+    let r = core.refused_changes().remove(0);
+    assert!(!core.discard_refused_change("task".into(), r.seq).unwrap());
+    assert!(core.discard_refused_change(r.kind.clone(), r.seq).unwrap());
+    assert!(!core.discard_refused_change(r.kind, r.seq).unwrap());
+    assert!(!has_page(&core, &id));
+    assert_eq!(core.pending_changes().total, 0);
+
+    fake.db().refuse_writes = false;
+    let id = refused_page(&fake, &core);
+    fake.take();
+    core.queue_delete_page(id.clone()).unwrap();
+    assert!(!has_page(&core, &id));
+    assert_eq!(core.pending_changes().total, 0);
+    assert!(fake.take().is_empty(), "the server never had it");
+}
+
+#[test]
+fn creates_whose_answer_is_lost_or_unreadable_make_one_node_each() {
+    for garble in [false, true] {
+        let dir = TempDir::new("lost-answer");
+        let fake = Fake::new();
+        fake.db().client_ids = true;
+        let core = core(&fake, Some(&dir));
+        core.sync_workspace("w1".into()).unwrap();
+        fake.db().offline = true;
+        let nb = core
+            .queue_create_notebook("w1".into(), "Trip".into(), String::new(), "shared".into())
+            .unwrap();
+        let sec = core
+            .queue_create_section(nb.clone(), None, "Plans".into(), String::new())
+            .unwrap();
+        let pg = core.queue_create_page(sec.clone(), "Day 1".into()).unwrap();
+        fake.db().offline = false;
+        // Each create is done once without this device hearing of it.
+        for _ in 0..3 {
+            {
+                let mut db = fake.db();
+                if garble {
+                    db.garble_answers = 1;
+                } else {
+                    db.lose_answers = 1;
+                }
+            }
+            core.sync_workspace("w1".into()).unwrap();
+        }
+        core.sync_workspace("w1".into()).unwrap();
+        assert_eq!(core.pending_changes().total, 0);
+        assert!(core.refused_changes().is_empty());
+        {
+            let db = fake.db();
+            assert_eq!(db.notebooks.len(), 2, "garble: {garble}");
+            // s1, s2, the new notebook's General, and Plans.
+            assert_eq!(db.sections.len(), 4);
+            assert_eq!(db.pages.len(), 2);
+        }
+        assert!(fake.page(&pg).is_some());
+        assert_eq!(page_titles(&core).len(), 2);
+        assert_eq!(core.cached_tree("w1".into()).unwrap().sections.len(), 4);
+    }
+}
+
+#[test]
+fn a_change_with_an_unreadable_answer_waits_and_is_told() {
+    let dir = TempDir::new("garbled");
+    let fake = Fake::new();
+    let core = core(&fake, Some(&dir));
+    core.sync_workspace("w1".into()).unwrap();
+    fake.db().garble_answers = 1;
+    core.queue_rename_page("p1".into(), "Mine".into()).unwrap();
+    assert_eq!(core.pending_changes().total, 1);
+    assert!(core.refused_changes().is_empty());
+    assert!(core.sync_error().unwrap().contains("not confirmed"));
+    assert_eq!(page_titles(&core)[0].2, "Mine");
+    core.sync_workspace("w1".into()).unwrap();
+    assert_eq!(core.pending_changes().total, 0);
+    assert_eq!(fake.page("p1").unwrap()["title"], "Mine");
 }
 
 #[test]

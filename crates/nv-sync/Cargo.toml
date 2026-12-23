@@ -17,7 +17,8 @@ rustls-platform-verifier = "0.7"
 # M7 local-first: the change-feed client keeps its cursor, data and queued changes in the store.
 nv-api = { path = "../nv-api" }
 nv-store = { path = "../nv-store" }
+serde = "1"
+serde_json = "1"
 
 [dev-dependencies]
 nv-model = { path = "../nv-model" }
-serde_json = "1"

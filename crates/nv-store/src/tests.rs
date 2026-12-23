@@ -1469,3 +1469,156 @@ fn a_workspace_gone_from_the_list_is_purged_with_its_queue_and_a_notice() {
     s.clear().unwrap();
     assert!(s.take_removed_workspaces().unwrap().is_empty());
 }
+
+/// A store with a tree (notebook n1, section s1, page p1) and task t1 on p1.
+fn stocked() -> Store {
+    let s = Store::open_in_memory().unwrap();
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    s.put_tasks("w1", &[task("t1", false)]).unwrap();
+    s
+}
+
+/// A section with a page in it, made here, and both creates queued. Their seqs.
+fn make_section_and_page(s: &Store) -> (i64, i64) {
+    let mut sec = tree(vec![]).sections.remove(0);
+    sec.id = "ls".into();
+    s.put_section("w1", &sec).unwrap();
+    let mut p = page("lp", false);
+    p.section_id = "ls".into();
+    s.put_page_meta("w1", &p).unwrap();
+    for (kind, id, body) in [
+        (
+            NodeKind::Section,
+            "ls",
+            serde_json::json!({"notebookId": "n1", "name": "General"}),
+        ),
+        (
+            NodeKind::Page,
+            "lp",
+            serde_json::json!({"sectionId": "ls", "title": "Page lp"}),
+        ),
+    ] {
+        s.queue_tree_op("w1", kind, id, &TreeOp::Create { body })
+            .unwrap();
+    }
+    let ops = s.tree_ops().unwrap();
+    (ops[0].seq, ops[1].seq)
+}
+
+fn node_ids(s: &Store) -> Vec<String> {
+    let t = s.tree("w1").unwrap().unwrap();
+    let mut v: Vec<String> = t.sections.into_iter().map(|s| s.id).collect();
+    v.extend(t.pages.into_iter().map(|p| p.id));
+    v
+}
+
+fn patch(title: &str) -> TaskOp {
+    TaskOp::Update {
+        patch: serde_json::json!({ "title": title }),
+    }
+}
+
+#[test]
+fn what_was_made_here_stays_when_refused_and_the_tree_is_replaced() {
+    let s = stocked();
+    let (sec, _) = make_section_and_page(&s);
+    s.queue_updates("lp", &[b"typed".to_vec()])
+        .unwrap()
+        .unwrap();
+    s.park_tree_op(sec, "Not allowed").unwrap();
+    assert_eq!(
+        s.tree_ops().unwrap()[0].refused.as_deref(),
+        Some("Not allowed")
+    );
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    assert_eq!(node_ids(&s), ["s1", "ls", "p1", "lp"]);
+    assert_eq!(s.queued_updates("lp").unwrap()[0].1, b"typed");
+}
+
+#[test]
+fn refused_changes_are_retried_on_request_and_creates_alone_at_start() {
+    let s = stocked();
+    let (sec, _) = make_section_and_page(&s);
+    s.queue_task_op("w1", "t1", None, &patch("Mine")).unwrap();
+    let t = s.task_ops().unwrap()[0].seq;
+    s.park_tree_op(sec, "no").unwrap();
+    s.park_task_op(t, "no").unwrap();
+    assert_eq!(s.retry_refused(true).unwrap(), 1);
+    assert!(s.tree_ops().unwrap()[0].refused.is_none());
+    assert!(s.task_ops().unwrap()[0].refused.is_some());
+    assert_eq!(s.retry_refused(false).unwrap(), 1);
+    assert!(s.task_ops().unwrap()[0].refused.is_none());
+    assert_eq!(s.retry_refused(false).unwrap(), 0);
+}
+
+#[test]
+fn a_new_edit_corrects_a_refused_create() {
+    let s = stocked();
+    let (_, pg) = make_section_and_page(&s);
+    s.park_tree_op(pg, "Title too long").unwrap();
+    let op = TreeOp::Update {
+        patch: serde_json::json!({"title": "Short"}),
+    };
+    s.queue_tree_op("w1", NodeKind::Page, "lp", &op).unwrap();
+    let ops = s.tree_ops().unwrap();
+    let create = ops.iter().find(|q| q.seq == pg).unwrap();
+    assert!(create.refused.is_none());
+    assert!(matches!(&create.op, TreeOp::Create { body }
+        if body["title"] == "Short" && body["sectionId"] == "ls"));
+}
+
+#[test]
+fn giving_up_a_refused_section_takes_what_was_made_in_it_and_nothing_else() {
+    let s = stocked();
+    let (sec, _) = make_section_and_page(&s);
+    s.queue_updates("lp", &[b"typed".to_vec()])
+        .unwrap()
+        .unwrap();
+    s.queue_updates("p1", &[b"other".to_vec()])
+        .unwrap()
+        .unwrap();
+    s.park_tree_op(sec, "no").unwrap();
+    assert!(!s.discard_refused_node("p1").unwrap(), "not a refused one");
+    assert!(s.discard_tree_op(sec).unwrap());
+    assert!(!s.discard_tree_op(sec).unwrap());
+    assert_eq!(node_ids(&s), ["s1", "p1"]);
+    assert!(s.tree_ops().unwrap().is_empty());
+    assert_eq!(s.queued_pages().unwrap(), ["p1"]);
+    assert_eq!(s.tasks("w1").unwrap().unwrap().len(), 1);
+}
+
+#[test]
+fn a_later_change_the_server_took_is_not_undone_by_a_retry() {
+    let s = stocked();
+    let op = TaskOp::Update {
+        patch: serde_json::json!({"title": "Old", "priority": 1}),
+    };
+    s.queue_task_op("w1", "t1", None, &op).unwrap();
+    let seq = s.task_ops().unwrap()[0].seq;
+    s.park_task_op(seq, "no").unwrap();
+    s.supersede_task("t1", None, &patch("New")).unwrap();
+    let ops = s.task_ops().unwrap();
+    assert!(matches!(&ops[0].op, TaskOp::Update { patch }
+        if patch.get("title").is_none() && patch["priority"] == 1));
+    s.supersede_task("t1", None, &TaskOp::Delete).unwrap();
+    assert!(s.task_ops().unwrap().is_empty());
+}
+
+#[test]
+fn refusing_a_change_asks_for_a_full_fetch_and_the_servers_record_wins() {
+    let s = stocked();
+    let server = (tree(vec![page("p1", false)]), [task("t1", false)]);
+    s.resync_workspace("w1", &server.0, &server.1, "e.5")
+        .unwrap();
+    s.queue_task_op("w1", "t1", None, &patch("Mine")).unwrap();
+    let mut mine = task("t1", false);
+    mine.title = "Mine".into();
+    s.put_task(&mine).unwrap();
+    let seq = s.task_ops().unwrap()[0].seq;
+    s.park_task_op(seq, "no").unwrap();
+    assert_eq!(s.feed_cursor("w1").unwrap(), None);
+    s.put_tasks("w1", &[task("t1", false)]).unwrap();
+    assert_eq!(s.task("t1").unwrap().unwrap().title, "Task t1");
+    assert_eq!(s.task_ops().unwrap().len(), 1);
+}

@@ -254,7 +254,7 @@ internal sealed partial class CoreNotesSource
         catch (Exception e)
         {
             NoteNetwork(e);
-            // refused for good: the core dropped it and read the workspace again; show the stored tree
+            // refused at once: the core did not keep it and read the workspace again; show the stored tree
             if (e is N.CoreException.Server) { await ReloadStored(ws, false); Raise(); }
             return new TreeResult(Error: ErrorText.Message(e));
         }

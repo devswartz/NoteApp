@@ -18,6 +18,8 @@
 //!   creates, edits and deletes made while the server couldn't be reached, in order, replayed by
 //!   the Core. A change to a task on a page is kept only when a stored tree shows the page
 //!   unlocked (its title is the user's text); `put_tree` drops those of pages now locked.
+//! - **Changes the server refused** stay queued, parked, until they are retried or given up; what
+//!   they made on this device stays too, over any refetch (`refused.rs`).
 //! - Tasks are stored as the server sent them, except **tasks on a page a stored tree shows
 //!   locked**: those are redacted before they are written (`redact_locked_task`: title "Locked
 //!   task", no text, no tags, `locked: true`, as the server's `redactTask` does). The server
@@ -277,6 +279,8 @@ pub struct QueuedTaskOp {
     pub workspace_id: String,
     pub task_id: String,
     pub op: TaskOp,
+    /// Why the server refused it; such a change is kept but not sent (`refused.rs`).
+    pub refused: Option<String>,
 }
 
 #[derive(Debug)]
@@ -442,6 +446,7 @@ fn redact_stored_tasks(tx: &Transaction, workspace_id: Option<&str>) -> Result<(
 }
 
 fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> {
+    let kept = refused::kept_nodes(tx, workspace_id)?;
     tx.execute("DELETE FROM nodes WHERE workspace_id = ?1", [workspace_id])?;
     let mut insert = tx.prepare(
         "INSERT OR REPLACE INTO nodes (kind, id, workspace_id, ord, locked, json)
@@ -490,6 +495,7 @@ fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> 
         ])?;
     }
     drop(insert);
+    kept.put_back(tx, workspace_id)?;
     // Documents stored before their page was in a tree now belong to this workspace.
     tx.execute(
         "UPDATE page_docs SET workspace_id = ?1 WHERE page_id IN
@@ -526,6 +532,7 @@ fn put_tree_in(tx: &Transaction, workspace_id: &str, tree: &Tree) -> Result<()> 
 }
 
 fn put_tasks_in(tx: &Transaction, workspace_id: &str, tasks: &[Task]) -> Result<()> {
+    let kept = refused::kept_tasks(tx, workspace_id)?;
     tx.execute("DELETE FROM tasks WHERE workspace_id = ?1", [workspace_id])?;
     let mut insert = tx.prepare(
         "INSERT OR REPLACE INTO tasks (workspace_id, id, ord, json) VALUES (?1, ?2, ?3, ?4)",
@@ -538,6 +545,7 @@ fn put_tasks_in(tx: &Transaction, workspace_id: &str, tasks: &[Task]) -> Result<
         insert.execute(params![workspace_id, t.id, i as i64, json])?;
     }
     drop(insert);
+    refused::put_back_tasks(tx, workspace_id, &kept, tasks.len())?;
     mark_stored(tx, "tasks", workspace_id)?;
     Ok(())
 }
@@ -1083,7 +1091,8 @@ impl Store {
 
     /// Keep a task change until the server has it; returns its key. A change to a task on a
     /// page (`page_id`) is refused (None, nothing kept) unless a stored tree shows that page
-    /// unlocked.
+    /// unlocked. A new edit of a task whose create the server refused also corrects that create
+    /// and lets it be sent again.
     pub fn queue_task_op(
         &self,
         workspace_id: &str,
@@ -1097,6 +1106,9 @@ impl Store {
                     return Ok(None);
                 }
             }
+            if let TaskOp::Update { patch } = op {
+                refused::correct_create(tx, None, task_id, patch)?;
+            }
             tx.execute(
                 "INSERT INTO task_ops (workspace_id, task_id, page_id, op, queued_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1106,28 +1118,33 @@ impl Store {
         })
     }
 
-    /// Every queued task change, oldest first. One that can't be read is left out.
+    /// Every queued task change, oldest first, refused ones too (`refused`). One that can't be
+    /// read is left out.
     pub fn task_ops(&self) -> Result<Vec<QueuedTaskOp>> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare("SELECT seq, workspace_id, task_id, op FROM task_ops ORDER BY seq")?;
+        let mut st = conn.prepare(
+            "SELECT seq, workspace_id, task_id, op, json_extract(op, '$._refused')
+             FROM task_ops ORDER BY seq",
+        )?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (seq, workspace_id, task_id, op) = row?;
+            let (seq, workspace_id, task_id, op, refused) = row?;
             if let Ok(op) = from_json(&op) {
                 out.push(QueuedTaskOp {
                     seq,
                     workspace_id,
                     task_id,
                     op,
+                    refused,
                 });
             }
         }
@@ -1140,7 +1157,7 @@ impl Store {
         self.write(|tx| Ok(tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])? > 0))
     }
 
-    /// The server has this task change (or refused it for good): forget it.
+    /// The server has this task change: forget it.
     pub fn unqueue_task_op(&self, seq: i64) -> Result<()> {
         self.write(|tx| {
             tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])?;
@@ -1384,6 +1401,7 @@ impl Store {
 
 mod feed;
 mod files;
+mod refused;
 pub use feed::{
     AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
     FeedPage, NodeKind, QueuedTreeOp, TreeOp,

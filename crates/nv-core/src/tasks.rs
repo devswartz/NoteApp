@@ -11,8 +11,9 @@
 //! kept in the store's queue (`nv_store::TaskOp`), applied to the stored tasks at once, and
 //! the call returns as if it had worked (with the task as it will be). Queued writes are sent,
 //! in order, by `send_task_changes()`, which `tasks()` and every task write call first. A queued
-//! write the server then refuses (4xx) is dropped and its message kept in `task_error()`; the
-//! next `tasks()` puts the stored list right. A write isn't queued (the call throws `Network`
+//! write the server then refuses (4xx) is kept apart, not sent again by itself, with its message
+//! in `task_error()` (`Core::refused_changes`); the next `tasks()` shows the server's task again,
+//! and a task made here stays. A write isn't queued (the call throws `Network`
 //! as before) without a store, for a task on a page the stored tree doesn't show unlocked, or
 //! for an edit of a task the store doesn't know.
 
@@ -22,8 +23,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nv_api::ApiError;
-use nv_store::{Store, TaskOp};
-use nv_sync::SentTask;
+use nv_store::{Store, TaskOp, TreeOp};
+use nv_sync::{PushReport, SentTask};
 use serde_json::{json, Value};
 
 use crate::client::task;
@@ -355,15 +356,6 @@ fn apply_locally(store: &Store, workspace_id: &str, task_id: &str, op: &TaskOp, 
     }
 }
 
-/// Whether the server's answer means the write can never succeed (drop it from the queue).
-fn refused(e: &ApiError) -> bool {
-    match e {
-        ApiError::Http { status, .. } => *status < 500,
-        ApiError::Decode(_) => true,
-        ApiError::Network(_) | ApiError::SignedOut => false,
-    }
-}
-
 /// The task a create or an edit answered with.
 fn sent_task(s: SentTask) -> Option<nv_api::Task> {
     match s {
@@ -491,11 +483,7 @@ impl Core {
         self.api.user().map(|u| u.id).unwrap_or_default()
     }
 
-    fn task_failed(&self, what: &str, e: &ApiError) {
-        self.task_failed_msg(format!("{what}: {e}"));
-    }
-
-    fn task_failed_msg(&self, msg: String) {
+    pub(crate) fn task_failed_msg(&self, msg: String) {
         eprintln!("[nv-core] task write refused: {msg}");
         *self.tasks.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
     }
@@ -510,54 +498,44 @@ impl Core {
         crate::task_model::send_task_op(&self.api, workspace_id, task_id, op)
     }
 
-    /// Send queued writes in order, with `order` held. Stops at the first one the server can't
-    /// be reached for; drops ones it refuses. Returns how many still wait.
-    fn send_queued(&self) -> Result<u32, CoreError> {
+    /// Send queued writes in order, with `order` held (tree changes first: a task may sit on a
+    /// page made offline). Stops when the server can't be reached; keeps those it refuses
+    /// (`feed.rs`).
+    fn send_queued(&self) -> Result<PushReport, CoreError> {
+        if self.tree_ops_queued(None) || self.task_changes_waiting() {
+            self.push_locked()
+        } else {
+            Ok(PushReport::default())
+        }
+    }
+
+    /// Whether a queued change must reach the server before `op` can: one to the same task, or one
+    /// that makes something `op` names (refused creates too: the server doesn't have it).
+    fn behind_queued(&self, task_id: &str, op: &TaskOp) -> bool {
         let Some(store) = &self.store else {
-            return Ok(0);
+            return false;
         };
-        // Tree changes queued offline go first (a task may sit on a page made offline): the
-        // feed's push sends them, then these, in one order (`feed.rs`).
-        if self.tree_ops_queued(None) {
-            let p = self.push_locked()?;
-            for r in &p.refused {
-                if r.starts_with("task ") {
-                    self.task_failed_msg(format!("queued change to {r}"));
+        let mut mine = op.ids();
+        mine.push(task_id.to_string());
+        let text = serde_json::to_string(op).unwrap_or_default();
+        let named = |id: &str| mine.iter().any(|m| m == id) || text.contains(&format!("\"{id}\""));
+        let tree = store.tree_ops().unwrap_or_default();
+        let tasks = store.task_ops().unwrap_or_default();
+        tree.iter()
+            .any(|q| matches!(q.op, TreeOp::Create { .. }) && named(&q.node_id))
+            || tasks.iter().any(|q| match &q.op {
+                TaskOp::Create { .. } => named(&q.task_id),
+                TaskOp::Duplicate { copies, .. } => copies.iter().any(|(_, c)| named(c)),
+                o => {
+                    q.refused.is_none()
+                        && (mine.contains(&q.task_id) || o.ids().iter().any(|i| mine.contains(i)))
                 }
-            }
-            return Ok(p.waiting);
-        }
-        // Read the queue again after each change: a sent duplicate renames local ids in the ones after it.
-        let mut left = store.task_ops().unwrap_or_default().len() as u32;
-        while let Some(q) = store.task_ops().unwrap_or_default().into_iter().next() {
-            match self.send_op(&q.workspace_id, &q.task_id, &q.op) {
-                Ok(sent) => {
-                    self.tasks.model.record_sent(&q.op, &sent);
-                    stored_sent(store, &q.task_id, sent);
-                }
-                Err(e) if refused(&e) => {
-                    self.task_failed(&format!("queued change to task {}", q.task_id), &e);
-                    crate::task_model::undo_refused_locally(store, &q.task_id, &q.op);
-                }
-                Err(e) => {
-                    return match CoreError::from(e) {
-                        CoreError::Network { .. } | CoreError::Server { .. } => Ok(left),
-                        e => Err(e),
-                    };
-                }
-            }
-            // A queue the store can't shorten would be sent forever: stop here.
-            if store.unqueue_task_op(q.seq).is_err() {
-                return Ok(left);
-            }
-            left = left.saturating_sub(1);
-        }
-        Ok(left)
+            })
     }
 
     /// One write: after the queue, straight to the server, or into the queue when the server
-    /// can't be reached (or earlier writes still wait). `page_id` is the task's page, for the
-    /// store's locked-page rule.
+    /// can't be reached (or earlier writes it depends on are still there). `page_id` is the task's
+    /// page, for the store's locked-page rule.
     pub(crate) fn task_write(
         &self,
         workspace_id: &str,
@@ -566,14 +544,30 @@ impl Core {
         op: TaskOp,
     ) -> Result<Wrote, CoreError> {
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-        let waiting = self.send_queued()? > 0;
-        let err = if waiting {
+        if let (TaskOp::Delete, Some(store)) = (&op, &self.store) {
+            // A task the server never took: nothing to delete there.
+            if store.discard_refused_task(task_id).unwrap_or(false) {
+                return Ok(Wrote::Sent(SentTask::Deleted));
+            }
+        }
+        let offline = self.send_queued()?.offline;
+        let behind = !offline && self.behind_queued(task_id, &op);
+        let err = if offline || behind {
             CoreError::Network {
                 message: "earlier task changes are still waiting".into(),
             }
         } else {
             match self.send_op(workspace_id, task_id, &op) {
-                Ok(t) => return Ok(Wrote::Sent(t)),
+                Ok(t) => {
+                    if let Some(store) = &self.store {
+                        let _ = store.supersede_task(task_id, None, &op);
+                    }
+                    return Ok(Wrote::Sent(t));
+                }
+                // The copies may be there: queued, they would be made again.
+                Err(e @ ApiError::Decode(_)) if matches!(op, TaskOp::Duplicate { .. }) => {
+                    return Err(CoreError::from(e));
+                }
                 Err(e) => CoreError::from(e),
             }
         };
@@ -583,6 +577,10 @@ impl Core {
         match store.queue_task_op(workspace_id, task_id, page_id, &op) {
             Ok(Some(_)) => {
                 apply_locally(store, workspace_id, task_id, &op, &self.user_id());
+                if behind {
+                    // An edit may have put a refused create right: try it now.
+                    self.send_queued()?;
+                }
                 Ok(Wrote::Queued)
             }
             _ => Err(err),
@@ -599,7 +597,9 @@ impl Core {
         let user = self.user_id();
         let mut any = false;
         for q in store.task_ops().unwrap_or_default() {
-            if q.workspace_id == workspace_id {
+            // One the server refused gives way to the server's record, except what it made.
+            let shown = q.refused.is_none() || matches!(q.op, TaskOp::Create { .. });
+            if q.workspace_id == workspace_id && shown {
                 apply_locally(store, workspace_id, &q.task_id, &q.op, &user);
                 any = true;
             }
@@ -701,6 +701,16 @@ impl Core {
             return self.edit_task_raw(&id, json!({ "status": "done" }));
         }
         Ok(t)
+    }
+}
+
+impl Core {
+    /// Whether task changes wait to be sent (those the server refused don't).
+    pub(crate) fn task_changes_waiting(&self) -> bool {
+        self.store
+            .as_ref()
+            .and_then(|s| s.task_ops().ok())
+            .is_some_and(|ops| ops.iter().any(|q| q.refused.is_none()))
     }
 }
 
@@ -865,13 +875,14 @@ impl Core {
 
     /// Send the task changes queued while offline, in order. Returns how many still wait (0:
     /// all sent); stops at the first one the server can't be reached for. Changes the server
-    /// refuses are dropped (`task_error`). `tasks()` and every task write call this first.
+    /// refuses are kept apart (`task_error`, `refused_changes`). `tasks()` and every task write call this first.
     pub fn send_task_changes(&self) -> Result<u32, CoreError> {
         let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-        self.send_queued()
+        Ok(self.send_queued()?.waiting)
     }
 
-    /// Task changes queued while offline, not yet sent (0 without a store).
+    /// Task changes on this device only: not yet sent, or refused by the server (0 without a
+    /// store).
     pub fn unsent_task_changes(&self) -> u32 {
         self.store
             .as_ref()

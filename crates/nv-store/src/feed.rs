@@ -9,8 +9,9 @@
 //!   rows and the cursor in the same transaction.
 //! - **Queued local changes win until they are sent**: a feed entry for a task with a queued
 //!   `TaskOp`, or a node with a queued `TreeOp`, is skipped (counted in `Applied::pending`). The
-//!   send itself makes a newer entry, which the next pull brings. When the server refuses a queued
-//!   change for good, the caller resyncs the workspace so the skipped state comes back.
+//!   send itself makes a newer entry, which the next pull brings. A change the server refused
+//!   (`refused.rs`) waits without holding the feed back, except that what it made here is never
+//!   removed by an entry.
 //! - **Locked pages**: a page entry with `locked: true` drops the page's stored document, queued
 //!   edits and queued task changes and redacts its stored tasks, as `mark_page_locked` does.
 //! - **Removes**: a notebook or section removes everything stored under it (sub-sections, pages,
@@ -23,6 +24,9 @@ use nv_api::{Notebook, PageMeta, Section, Task, Tree};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
+use crate::refused::{
+    correct_create, discard_parked_nodes, kept_tasks, made_here, put_back_tasks, Pending,
+};
 use crate::{
     from_json, now_ms, put_task_in, put_tasks_in, put_tree_in, redact_stored_tasks, remove_task_in,
     to_json, Result, Store,
@@ -151,6 +155,8 @@ pub struct QueuedTreeOp {
     pub kind: NodeKind,
     pub node_id: String,
     pub op: TreeOp,
+    /// Why the server refused it; such a change is kept but not sent (`refused.rs`).
+    pub refused: Option<String>,
 }
 
 /// Write one node row, keeping its place in the list (a new one goes last).
@@ -194,12 +200,14 @@ fn lock_page(tx: &Transaction, page_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Remove a notebook or section and everything stored under it; returns the pages removed.
-fn remove_subtree(
+/// Remove a notebook or section and everything stored under it, except the nodes in `keep`;
+/// returns the pages removed.
+pub(crate) fn remove_subtree(
     tx: &Transaction,
     workspace_id: &str,
     kind: &str,
     id: &str,
+    keep: &HashSet<String>,
 ) -> Result<Vec<String>> {
     // Sections under the notebook (all levels), or the section and its sub-sections.
     let seed = match kind {
@@ -234,13 +242,14 @@ fn remove_subtree(
             pages.push(p?);
         }
     }
+    pages.retain(|p| !keep.contains(p));
     for p in &pages {
         remove_page(tx, p)?;
     }
-    for s in &sections {
+    for s in sections.iter().filter(|s| !keep.contains(*s)) {
         tx.execute("DELETE FROM nodes WHERE kind = 'section' AND id = ?1", [s])?;
     }
-    if kind == "notebook" {
+    if kind == "notebook" && !keep.contains(id) {
         tx.execute(
             "DELETE FROM nodes WHERE kind = 'notebook' AND id = ?1",
             [id],
@@ -264,19 +273,6 @@ fn set_cursor(tx: &Transaction, workspace_id: &str, cursor: &str) -> Result<()> 
         params![workspace_id, cursor, now_ms()],
     )?;
     Ok(())
-}
-
-/// Ids with queued local changes: (tasks, nodes).
-fn pending_ids(tx: &Transaction) -> Result<(HashSet<String>, HashSet<String>)> {
-    let collect = |sql: &str| -> Result<HashSet<String>> {
-        let mut st = tx.prepare(sql)?;
-        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    };
-    Ok((
-        collect("SELECT DISTINCT task_id FROM task_ops")?,
-        collect("SELECT DISTINCT node_id FROM tree_ops")?,
-    ))
 }
 
 /// Apply one entry; false when it was ignored (unknown kind or op, unreadable data).
@@ -351,7 +347,9 @@ fn apply_entry(
             } else {
                 "section"
             };
-            let pages = remove_subtree(tx, workspace_id, kind, &e.id)?;
+            // What was made here and not sent yet stays, with the sections it is in.
+            let keep = made_here(tx, workspace_id)?;
+            let pages = remove_subtree(tx, workspace_id, kind, &e.id, &keep)?;
             out.pages.extend(pages.iter().cloned());
             out.removed_pages.extend(pages);
             out.tree_changed = true;
@@ -363,7 +361,14 @@ fn apply_entry(
             out.tree_changed = true;
         }
         (ChangeKind::Task, ChangeOp::Remove) => {
+            // Subtasks made here and not sent yet stay.
+            let kept = kept_tasks(tx, workspace_id)?;
             remove_task_in(tx, &e.id)?;
+            if !kept.is_empty() {
+                let last: i64 =
+                    tx.query_row("SELECT coalesce(max(ord), 0) FROM tasks", [], |r| r.get(0))?;
+                put_back_tasks(tx, workspace_id, &kept, last as usize + 1)?;
+            }
             out.tasks_changed = true;
         }
         _ => return Ok(false),
@@ -442,13 +447,14 @@ impl Store {
     /// in one transaction. Entries for records with queued local changes are skipped.
     pub fn apply_changes(&self, workspace_id: &str, page: &ChangesPage) -> Result<Applied> {
         self.write(|tx| {
-            let (tasks, nodes) = pending_ids(tx)?;
+            let (tasks, nodes) = (Pending::tasks(tx)?, Pending::nodes(tx)?);
             let mut out = Applied::default();
             for e in &page.changes {
+                let remove = e.op == ChangeOp::Remove;
                 let pending = match e.kind {
-                    ChangeKind::Task => tasks.contains(&e.id),
+                    ChangeKind::Task => tasks.skips(&e.id, remove, None),
                     ChangeKind::Other => false,
-                    _ => nodes.contains(&e.id),
+                    _ => nodes.skips(&e.id, remove, e.data.as_ref()),
                 };
                 if pending {
                     out.pending += 1;
@@ -530,7 +536,7 @@ impl Store {
     }
 
     /// Remove a stored node: a notebook or section with everything under it, or a page.
-    /// Returns the pages removed.
+    /// Returns the pages removed. Nodes in it whose create the server refused are given up too.
     pub fn remove_node(&self, kind: NodeKind, id: &str) -> Result<Vec<String>> {
         self.write(|tx| {
             let ws: Option<String> = tx
@@ -548,13 +554,28 @@ impl Store {
                     remove_page(tx, id)?;
                     Ok(vec![id.to_string()])
                 }
-                k => remove_subtree(tx, &ws, k.as_str(), id),
+                k => {
+                    let made: Vec<String> = made_here(tx, &ws)?.into_iter().collect();
+                    let pages = remove_subtree(tx, &ws, k.as_str(), id, &HashSet::new())?;
+                    let mut gone = Vec::new();
+                    for m in made {
+                        let left = tx
+                            .query_row("SELECT 1 FROM nodes WHERE id = ?1", [&m], |_| Ok(()))
+                            .optional()?;
+                        if left.is_none() {
+                            gone.push(m);
+                        }
+                    }
+                    discard_parked_nodes(tx, &gone)?;
+                    Ok(pages)
+                }
             }
         })
     }
 
     /// Keep a tree change until the server has it; returns its key. A change to a page a stored
-    /// tree shows locked is refused (None, nothing kept).
+    /// tree shows locked is refused (None, nothing kept). A new edit of a node whose create the
+    /// server refused also corrects that create and lets it be sent again.
     pub fn queue_tree_op(
         &self,
         workspace_id: &str,
@@ -566,6 +587,9 @@ impl Store {
             if kind == NodeKind::Page && crate::page_locked(tx, node_id)? {
                 return Ok(None);
             }
+            if let TreeOp::Update { patch } | TreeOp::Move { body: patch } = op {
+                correct_create(tx, Some(kind), node_id, patch)?;
+            }
             tx.execute(
                 "INSERT INTO tree_ops (workspace_id, kind, node_id, op, queued_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -575,11 +599,14 @@ impl Store {
         })
     }
 
-    /// Every queued tree change, oldest first. One that can't be read is left out.
+    /// Every queued tree change, oldest first, refused ones too (`refused`). One that can't be
+    /// read is left out.
     pub fn tree_ops(&self) -> Result<Vec<QueuedTreeOp>> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare("SELECT seq, workspace_id, kind, node_id, op FROM tree_ops ORDER BY seq")?;
+        let mut st = conn.prepare(
+            "SELECT seq, workspace_id, kind, node_id, op, json_extract(op, '$._refused')
+             FROM tree_ops ORDER BY seq",
+        )?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
@@ -587,11 +614,12 @@ impl Store {
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (seq, workspace_id, kind, node_id, op) = row?;
+            let (seq, workspace_id, kind, node_id, op, refused) = row?;
             if let (Some(kind), Ok(op)) = (NodeKind::parse(&kind), from_json(&op)) {
                 out.push(QueuedTreeOp {
                     seq,
@@ -599,13 +627,14 @@ impl Store {
                     kind,
                     node_id,
                     op,
+                    refused,
                 });
             }
         }
         Ok(out)
     }
 
-    /// The server has this tree change (or refused it for good): forget it.
+    /// The server has this tree change: forget it.
     pub fn unqueue_tree_op(&self, seq: i64) -> Result<()> {
         self.write(|tx| {
             tx.execute("DELETE FROM tree_ops WHERE seq = ?1", [seq])?;
@@ -667,7 +696,7 @@ impl Store {
 // everything stored for it; a notebook `upsert` also keeps its `myRole` / `onlyMe` in the
 // workspace's extras.
 
-const ACCOUNT_CURSOR: &str = "account_feed_cursor";
+pub(crate) const ACCOUNT_CURSOR: &str = "account_feed_cursor";
 const ACCOUNT_SYNCED: &str = "account_feed_synced_at";
 
 /// One page of `GET /api/changes` (shared/types.ts `FeedPage`).
@@ -820,7 +849,7 @@ impl Store {
     /// records with queued local changes are skipped (as `apply_changes`).
     pub fn apply_account_changes(&self, page: &FeedPage) -> Result<AccountApplied> {
         self.write(|tx| {
-            let (tasks, nodes) = pending_ids(tx)?;
+            let (tasks, nodes) = (Pending::tasks(tx)?, Pending::nodes(tx)?);
             let mut out = AccountApplied::default();
             for e in &page.changes {
                 let ws = e.workspace_id.as_str();
@@ -884,10 +913,11 @@ impl Store {
                     }
                     (FeedKind::Other, _) | (_, ChangeOp::Other) => out.applied.ignored += 1,
                     (kind, op) => {
+                        let remove = op == ChangeOp::Remove;
                         let pending = if kind == FeedKind::Task {
-                            tasks.contains(&e.id)
+                            tasks.skips(&e.id, remove, None)
                         } else {
-                            nodes.contains(&e.id)
+                            nodes.skips(&e.id, remove, e.data.as_ref())
                         };
                         if pending {
                             out.applied.pending += 1;
