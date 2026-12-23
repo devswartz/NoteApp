@@ -54,6 +54,7 @@ public class StoreShots
         };
         // checked here too, so that it fails the test: a launch that fails is only logged below
         Assert.Null(RunRules.Refusal(env["NOTIVELO_SOURCE"], server, "the harness's own"));
+        Mouse.Position = new Point(32000, 32000);   // the screen's far corner: a window that opens under a resting pointer lights up what is there
         AppHost host;
         // outer 1616x908: the visible frame is 1600 wide and 900 high (31 of it the title bar), at x = 0 (the 8 px invisible border off screen)
         try { host = AppHost.Launch(env, 1616, 908, readyWhen: h => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("rail-tasks")) is not null); }
