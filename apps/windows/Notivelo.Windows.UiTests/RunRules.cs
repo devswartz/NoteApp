@@ -28,14 +28,39 @@ internal static class RunRules
     public static bool IsExtendedKey(ushort vk) => vk is (>= 0x21 and <= 0x28) or 0x2C or 0x2D or 0x2E or (>= 0x5B and <= 0x5D) or 0x6F or 0x90 or 0xA3 or 0xA5;
 
     /// <summary>What a popup window drew of itself, as 0xAARRGGBB with premultiplied alpha, made ready to lay over the windows under it. A menu's window
-    /// is larger than the menu (room for its shadow) and that margin is fully transparent: taken as opaque it is a black frame. A window that gave no
-    /// alpha at all is opaque; in one that did, a pixel with colour but no alpha (drawn by GDI) is opaque too, and only an untouched one stays clear.</summary>
-    public static void PopupAlpha(int[] pixels)
+    /// is larger than the menu (room for its shadow) and that margin is fully transparent: taken as opaque it is a black frame. The margin is the pure black
+    /// (no alpha, or full alpha: PrintWindow gives either) reachable from the window's edge; a shadow's partial alpha is kept. A window that gave no alpha at
+    /// all is opaque inside the margin; in one that did, a pixel with colour but no alpha (drawn by GDI) is opaque too, and only an untouched one stays clear.</summary>
+    public static void PopupAlpha(int[] pixels, int width)
     {
         const int Opaque = unchecked((int)0xFF000000);
         var hasAlpha = Array.Exists(pixels, p => (p & Opaque) != 0);
+        var margin = Margin(pixels, width);
         for (var i = 0; i < pixels.Length; i++)
-            if (!hasAlpha || ((pixels[i] & Opaque) == 0 && pixels[i] != 0)) pixels[i] |= Opaque;
+            if (margin[i]) pixels[i] = 0;
+            else if (!hasAlpha || ((pixels[i] & Opaque) == 0 && pixels[i] != 0)) pixels[i] |= Opaque;
+    }
+
+    private static bool[] Margin(int[] pixels, int width)
+    {
+        var margin = new bool[pixels.Length];
+        var next = new Stack<int>();
+        void Visit(int i)
+        {
+            if (margin[i] || (pixels[i] != 0 && pixels[i] != unchecked((int)0xFF000000))) return;
+            margin[i] = true;
+            next.Push(i);
+        }
+        for (var i = 0; i < pixels.Length; i++)
+            if (i < width || i >= pixels.Length - width || i % width == 0 || i % width == width - 1) Visit(i);
+        while (next.TryPop(out var i))
+        {
+            if (i >= width) Visit(i - width);
+            if (i + width < pixels.Length) Visit(i + width);
+            if (i % width > 0) Visit(i - 1);
+            if (i % width < width - 1) Visit(i + 1);
+        }
+        return margin;
     }
 
     /// <summary>Why the app must not be started like this, or null when it may. The sample modes never sign in. Every other value of NOTIVELO_SOURCE is the real app

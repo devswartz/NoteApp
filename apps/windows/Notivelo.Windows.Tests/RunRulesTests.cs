@@ -28,16 +28,31 @@ public class RunRulesTests
     public void A_popup_keeps_its_clear_margin_and_GDI_pixels_become_opaque()
     {
         int[] pixels = { 0, unchecked((int)0x40000000), unchecked((int)0xFF203040), 0x00102030 };
-        RunRules.PopupAlpha(pixels);
+        RunRules.PopupAlpha(pixels, 4);
         Assert.Equal(new[] { 0, unchecked((int)0x40000000), unchecked((int)0xFF203040), unchecked((int)0xFF102030) }, pixels);
     }
 
     [Fact]
     public void A_popup_that_reports_no_alpha_at_all_is_opaque()
     {
-        int[] pixels = { 0, 0x00102030 };
-        RunRules.PopupAlpha(pixels);
-        Assert.Equal(new[] { unchecked((int)0xFF000000), unchecked((int)0xFF102030) }, pixels);
+        const int c = 0x00102030, o = unchecked((int)0xFF102030), black = unchecked((int)0xFF000000);
+        int[] pixels =
+        {
+            c, c, c,
+            c, 0, c,   // black inside what the popup shows is not margin
+            c, c, c,
+        };
+        RunRules.PopupAlpha(pixels, 3);
+        Assert.Equal(new[] { o, o, o, o, black, o, o, o, o }, pixels);
+    }
+
+    [Fact]
+    public void The_black_margin_of_a_popup_is_clear_with_and_without_alpha()
+    {
+        const int black = unchecked((int)0xFF000000), o = unchecked((int)0xFF102030);
+        int[] pixels = { black, black, black, black, 0, o, o, black };
+        RunRules.PopupAlpha(pixels, 4);
+        Assert.Equal(new[] { 0, 0, 0, 0, 0, o, o, 0 }, pixels);
     }
 
     [Fact]

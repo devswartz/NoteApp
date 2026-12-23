@@ -93,7 +93,7 @@ internal static class WindowShot
         // a window with a title bar is opaque, whatever alpha it reports; menus and popups (no title bar) are clear around what they show
         var popup = (GetWindowLong(hwnd, GwlStyle) & WsCaption) != WsCaption;
         if (PrintToPixels(hwnd, whole.Width, whole.Height) is not { } pixels) return false;
-        if (popup) RunRules.PopupAlpha(pixels);
+        if (popup) RunRules.PopupAlpha(pixels, whole.Width);
         using var own = new Bitmap(whole.Width, whole.Height, popup ? PixelFormat.Format32bppPArgb : PixelFormat.Format32bppRgb);
         var data = own.LockBits(new Rectangle(0, 0, whole.Width, whole.Height), ImageLockMode.WriteOnly, own.PixelFormat);
         try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }   // 32 bits a pixel: the rows have no padding

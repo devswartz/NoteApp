@@ -1,5 +1,7 @@
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Input;
 using System.Drawing;
+using System.Drawing.Imaging;
 using Xunit;
 using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
@@ -17,6 +19,18 @@ public class StoreShots
     private static void Log(string line)
     {
         try { Directory.CreateDirectory(Dir); File.AppendAllText(Path.Combine(Dir, "store-log.txt"), line + Environment.NewLine); } catch { }
+    }
+
+    /// <summary>The window's 1 px border is drawn by Windows, not by the window, so its own picture has a black line there: cut to 1600x900 inside it.</summary>
+    private static void TrimBorder(string file)
+    {
+        Bitmap inside;
+        using (var whole = new Bitmap(file))
+        {
+            if (whole.Width < 1600 || whole.Height < 900) return;
+            inside = whole.Clone(new Rectangle((whole.Width - 1600) / 2, 0, 1600, 900), whole.PixelFormat);
+        }
+        using (inside) inside.Save(file, ImageFormat.Png);
     }
 
     [Fact]
@@ -59,12 +73,16 @@ public class StoreShots
         void Settle(int ms = 600) => Thread.Sleep(ms);
         void Snap(string name)
         {
+            // an empty spot under the sidebar's rows: a pointer left on a button it clicked keeps that button's tooltip in the picture
+            var at = w.BoundingRectangle;
+            Mouse.Position = new Point(at.Left + 180, at.Top + 600);
             Settle(1200);
             try
             {
                 Directory.CreateDirectory(Dir);
                 var file = Path.Combine(Dir, $"{name}.png");
                 h.PictureOfWindow(file);
+                TrimBorder(file);
                 using var img = Image.FromFile(file);
                 Log($"{name}.png {img.Width}x{img.Height}");
             }
