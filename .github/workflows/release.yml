@@ -220,7 +220,7 @@ jobs:
       actions: read
     steps:
       # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
-      - uses: imjasonh/setup-crane@v0.4
+      - uses: imjasonh/setup-crane@31b88efe9de28ae0ffa220711af4b60be9435f6e # v0.4
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin

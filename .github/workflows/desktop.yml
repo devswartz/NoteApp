@@ -155,11 +155,12 @@ jobs:
       - name: Per-runner Rust homes
         shell: bash
         run: bash scripts/ci/rust-home.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
+          toolchain: stable
           targets: ${{ matrix.rust_targets }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
@@ -352,11 +353,11 @@ jobs:
       - name: Per-runner Rust homes
         shell: bash
         run: bash .nv-ci/scripts/ci/rust-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
@@ -476,7 +477,7 @@ jobs:
 
       - name: Sign the setup files (Azure Trusted Signing)
         if: steps.signcfg.outputs.mode == 'trusted-signing'
-        uses: azure/trusted-signing-action@v0.5.0
+        uses: azure/trusted-signing-action@07c81171dd46a04e1b9f382b6c693815828bbbf7 # v0.5.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -591,11 +592,11 @@ jobs:
       - name: Per-runner Rust homes
         shell: bash
         run: bash .nv-ci/scripts/ci/rust-home.sh
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (v1)
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Never prune CARGO_HOME/bin (its post step deleted rustup on homepc, 2026-12-15; docs/ci/self-hosted-main.md).
           cache-bin: false
