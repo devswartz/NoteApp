@@ -36,6 +36,7 @@ internal sealed class SignInView : UserControl
         AutomationProperties.SetAutomationId(_password, "signin-password"); AutomationProperties.SetName(_password, "Password");
         _password.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) Submit(); };
         Loaded += (_, _) => { Render(); DevAutoSignIn(); _session.LoadSignInOptions(); };
+        if (Kept.TwiceHook) Loaded += (_, _) => Render();
         ActualThemeChanged += (_, _) => Render();
         _session.Changed += OnChanged;
         Unloaded += (_, _) => _session.Changed -= OnChanged;
@@ -80,7 +81,7 @@ internal sealed class SignInView : UserControl
     private void Render()
     {
         ApplyInvite();
-        foreach (var f in new FrameworkElement[] { _name, _email, _password }) (f.Parent as Panel)?.Children.Remove(f);
+        foreach (var f in new FrameworkElement[] { _name, _email, _password }) Kept.Remove(f);
         var root = new Grid { Background = B("BgSubtle") };
         var col = new StackPanel { Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(16, 24, 16, 24), MaxWidth = 432 };
         col.Children.Add(Card());
@@ -193,11 +194,11 @@ internal sealed class SignInView : UserControl
         if (box is PasswordBox p) p.PasswordRevealMode = PasswordRevealMode.Hidden;
     }
 
-    private UIElement Field(string label, UIElement input)
+    private UIElement Field(string label, FrameworkElement input)
     {
         var sp = new StackPanel { Spacing = 6 };
         sp.Children.Add(Ui.Text(label, 13, B("Text"), 500));
-        sp.Children.Add(input);
+        Kept.Add(sp, input);
         return sp;
     }
 
