@@ -2,7 +2,7 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## v1.5.119
+## v1.5.120
 
 ### Security
 - Server administrators: an address listed as an administrator gets admin access only after its email is confirmed (#478).
