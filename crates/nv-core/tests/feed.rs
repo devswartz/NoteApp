@@ -25,6 +25,8 @@ struct Db {
     lose_answers: u32,
     /// The next this many writes are done, and answered with something that isn't JSON.
     garble_answers: u32,
+    /// Every refresh is answered 401.
+    rejects_session: bool,
     notebooks: Vec<Value>,
     sections: Vec<Value>,
     pages: Vec<Value>,
@@ -162,8 +164,9 @@ impl Fake {
         match (method, parts.as_slice()) {
             ("POST", ["auth", "login"]) => ok(json!({
                 "accessToken": "acc", "expiresIn": 900, "refreshToken": "ref",
-                "user": { "id": "u1", "email": "a@b.c", "name": "Ann", "color": "#123456",
+                "user": { "id": if body["email"] == "b@b.c" { "u2" } else { "u1" }, "email": "a@b.c", "name": "Ann", "color": "#123456",
                           "emailVerified": true } })),
+            ("POST", ["auth", "refresh"]) if db.rejects_session => err(401, "Unauthorized"),
             ("POST", ["auth", "logout"]) => ok(json!({})),
             ("GET", ["health"]) => ok(json!({ "ok": true,
                 "features": if db.no_feed { json!([]) }
@@ -829,4 +832,74 @@ fn without_a_store_writes_go_straight_to_the_server() {
         core.queue_rename_page("p1".into(), "x".into()),
         Err(CoreError::Network { .. })
     ));
+}
+
+#[test]
+fn signing_out_sends_what_it_can_and_keeps_the_rest_for_the_same_account() {
+    let dir = TempDir::new("signout-unsent");
+    let fake = Fake::new();
+    let core = core(&fake, Some(&dir));
+    core.sync_workspace("w1".into()).unwrap();
+    assert_eq!(core.clone().prepare_sign_out(2000).total, 0);
+
+    // Online again by the time of signing out: everything is sent first.
+    fake.db().offline = true;
+    core.queue_rename_page("p1".into(), "Renamed".into())
+        .unwrap();
+    fake.db().offline = false;
+    assert_eq!(core.clone().prepare_sign_out(2000).total, 0);
+    assert_eq!(fake.page("p1").unwrap()["title"], "Renamed");
+
+    // Offline: the changes can't be sent, and are kept.
+    fake.db().offline = true;
+    let local = core.queue_create_page("s1".into(), "Draft".into()).unwrap();
+    let t = core
+        .create_task("w1".into(), "On draft".into(), Some(local.clone()))
+        .unwrap();
+    assert_eq!(core.clone().prepare_sign_out(2000).total, 2);
+    core.sign_out();
+    assert_eq!(core.pending_changes().total, 0);
+
+    // Another account on the same device neither sees nor sends them.
+    fake.db().offline = false;
+    core.sign_in("b@b.c".into(), "pw".into()).unwrap();
+    assert_eq!(core.pending_changes().total, 0);
+    fake.take();
+    core.sync_workspace("w1".into()).unwrap();
+    assert!(fake.take().iter().all(|r| !r.starts_with("POST")));
+    core.sign_out();
+
+    // The same account signs in again: they are sent, once.
+    core.sign_in("a@b.c".into(), "pw".into()).unwrap();
+    assert_eq!(core.pending_changes().total, 2);
+    let s = core.sync_workspace("w1".into()).unwrap();
+    assert_eq!((s.sent, s.waiting), (2, 0));
+    let server_id = s.remapped[0].server_id.clone();
+    assert_eq!(fake.page(&server_id).unwrap()["title"], "Draft");
+    let task = fake.db().get("task", &t.id).cloned().unwrap();
+    assert_eq!(task["pageId"], server_id.as_str());
+    assert!(page_titles(&core).iter().any(|(id, ..)| *id == server_id));
+    core.sign_out();
+    core.sign_in("a@b.c".into(), "pw".into()).unwrap();
+    assert_eq!(core.pending_changes().total, 0);
+}
+
+/// A session the server no longer accepts isn't a sign-out: nothing on the device goes.
+#[test]
+fn a_rejected_session_keeps_unsent_changes() {
+    let dir = TempDir::new("rejected");
+    let fake = Fake::new();
+    let core = core(&fake, Some(&dir));
+    core.sync_workspace("w1".into()).unwrap();
+    fake.db().offline = true;
+    core.queue_rename_page("p1".into(), "Mine".into()).unwrap();
+    fake.db().offline = false;
+    fake.db().rejects_session = true;
+    let end = core.clone().resume_session("ref".into());
+    assert!(matches!(end, ResumeOutcome::SignedOut), "{end:?}");
+    assert_eq!(core.pending_changes().total, 1);
+    fake.db().rejects_session = false;
+    core.sign_in("a@b.c".into(), "pw".into()).unwrap();
+    core.sync_workspace("w1".into()).unwrap();
+    assert_eq!(fake.page("p1").unwrap()["title"], "Mine");
 }

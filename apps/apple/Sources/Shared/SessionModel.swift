@@ -65,6 +65,9 @@ final class SessionModel {
     /// Changes made on this device the server doesn't have yet (`Core.pendingChanges().total`): tree and task changes and pages
     /// with queued edits. The offline pill counts them.
     var pendingCount = 0
+    /// Signing out with changes the server doesn't have: sending them, then the question (`SignOutLayer`).
+    var signOutStep: SignOutStep?
+    @ObservationIgnored private var preparingSignOut = false
     /// One sync at a time (`syncNow`); a request while one runs runs once more after it.
     @ObservationIgnored var syncing = false
     @ObservationIgnored var syncAgain = false
@@ -495,7 +498,39 @@ final class SessionModel {
         call({ try $0.registerPushDevice(token: token, platform: "ios") }) { _ in }
     }
 
+    /// Sign out. Unsent changes are sent first, for a few seconds at most; when some are left the person is asked
+    /// ("You have N unsynced changes"). With nothing unsent this signs out at once.
     func signOut() {
+        guard !preview else { endSignIn(); return }
+        guard !preparingSignOut, signOutStep == nil else { return }
+        preparingSignOut = true
+        let core = self.core
+        DispatchQueue.main.asyncAfter(deadline: .now() + SignOutStep.noticeAfter) { [weak self] in
+            guard let self, self.preparingSignOut, core === self.core else { return }
+            self.signOutStep = .syncing
+        }
+        // Off the serial queue: a sync running there must not hold the question back.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let unsent = Int(core.prepareSignOut(maxMs: SignOutStep.syncMs).total)
+            DispatchQueue.main.async {
+                guard core === self.core else { return }   // the session ended meanwhile
+                self.preparingSignOut = false
+                self.signOutStep = SignOutStep.after(unsent: unsent)
+                if self.signOutStep == nil { self.endSignIn() }
+            }
+        }
+    }
+
+    func cancelSignOut() { signOutStep = nil }
+
+    /// "Sign out" in the question.
+    func confirmSignOut() {
+        guard case .unsynced? = signOutStep else { return }
+        endSignIn()
+    }
+
+    /// Signs out now. The core keeps what the server doesn't have for this account.
+    private func endSignIn() {
         if !preview {
             let core = self.core
             let pushToken = Push.token
@@ -565,6 +600,8 @@ final class SessionModel {
         taskPerms = [:]
         coreOffline = false
         pendingCount = 0
+        signOutStep = nil
+        preparingSignOut = false
         syncing = false
         syncAgain = false
         replaceCore(preview ? Core(serverUrl: serverURL) : Self.makeCore(serverURL))

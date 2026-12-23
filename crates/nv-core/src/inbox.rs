@@ -202,12 +202,12 @@ impl Core {
     }
 
     /// Delete the account for good, after re-entering the password. On success this signs out
-    /// the same way `sign_out` does (tokens dropped, on-device store cleared): the app returns
-    /// to its sign-in screen. A wrong password is `CoreError::Server` status 401, code
+    /// like `sign_out` (tokens dropped, on-device store cleared), but keeps no unsent changes: the
+    /// app returns to its sign-in screen. A wrong password is `CoreError::Server` status 401, code
     /// `wrong_password`, and nothing changes (stay signed in). Rate limited (429).
     pub fn delete_account(&self, password: String) -> Result<(), CoreError> {
         self.api.delete_account(&password)?;
-        self.sign_out();
+        self.end_session(false);
         Ok(())
     }
 }

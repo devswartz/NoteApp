@@ -745,7 +745,8 @@ impl Store {
     }
 
     /// Record who is signed in. When the store held another user's data, it is cleared first
-    /// (returns true then).
+    /// (returns true then); what that user hadn't sent waits for their next sign-in, and what this
+    /// one left unsent at a sign-out is queued again (`kept.rs`).
     pub fn set_account(&self, user_id: &str) -> Result<bool> {
         let current = self.account()?;
         if current.as_deref() == Some(user_id) {
@@ -755,10 +756,15 @@ impl Store {
                     Ok(())
                 })?;
             }
+            self.take_kept_or_note(user_id);
             return Ok(false);
         }
         let cleared = current.is_some();
-        if cleared {
+        if let Some(theirs) = &current {
+            // Even if they can't be kept: this user must not see or send them. `last_error` says so.
+            if let Err(e) = self.keep_queued(theirs) {
+                self.note_problem(format!("unsent changes couldn't be kept: {e}"));
+            }
             self.clear_rows(None)?;
             if let Some(path) = &self.path {
                 files::remove_set_aside(path);
@@ -779,7 +785,14 @@ impl Store {
         {
             self.adopt_all(main);
         }
+        self.take_kept_or_note(user_id);
         Ok(cleared)
+    }
+
+    fn take_kept_or_note(&self, user_id: &str) {
+        if let Err(e) = self.take_kept(user_id) {
+            self.note_problem(format!("kept changes not queued again yet: {e}"));
+        }
     }
 
     /// Someone else signed in after `account` did, while this file couldn't be used. Until
@@ -1255,16 +1268,37 @@ impl Store {
         })
     }
 
-    /// Delete everything (sign-out), damaged files set aside earlier included: they hold the
-    /// account's text too. The schema stays; so does nothing else.
+    /// Sign-out: `clear`, but changes the server hasn't seen are kept for the account and queued
+    /// again when it signs in (`kept.rs`). If they can't be kept, they stay in this database, still
+    /// the account's, and everything else goes.
+    pub fn sign_out(&self) -> Result<()> {
+        let account = self.account()?;
+        let kept = account.as_deref().map_or(Ok(()), |a| self.keep_queued(a));
+        if let Err(e) = kept {
+            self.note_problem(format!("unsent changes stay in the database: {e}"));
+            return self.delete_rows(COPIES);
+        }
+        self.clear_files(account.as_deref(), true)
+    }
+
+    /// Delete everything, changes the server hasn't seen included (the account was deleted), and
+    /// damaged files set aside earlier: they hold the account's text too. The schema stays; so does
+    /// nothing else.
     pub fn clear(&self) -> Result<()> {
         let account = self.account()?;
+        if let Some(account) = &account {
+            self.drop_kept(account);
+        }
+        self.clear_files(account.as_deref(), false)
+    }
+
+    fn clear_files(&self, account: Option<&str>, keep_unsent: bool) -> Result<()> {
         // The app's other files first (files.rs). One that can't be opened now is cleared later.
         let all = match &self.main {
-            Some(main) => self.clear_other_files(main, account.as_deref()),
+            Some(main) => self.clear_other_files(main, account, keep_unsent),
             None => true,
         };
-        self.clear_rows(account.as_deref().filter(|_| !all))?;
+        self.clear_rows(account.filter(|_| !all))?;
         if let Some(path) = &self.path {
             files::remove_set_aside(path);
         }
@@ -1274,18 +1308,12 @@ impl Store {
     /// Empty this database; `note_sign_out`: the account to clear from another file later.
     fn clear_rows(&self, note_sign_out: Option<&str>) -> Result<()> {
         self.write(|tx| {
+            tx.execute_batch(COPIES)?;
             tx.execute_batch(
-                "DELETE FROM workspaces;
-                 DELETE FROM nodes;
-                 DELETE FROM tasks;
-                 DELETE FROM page_docs;
-                 DELETE FROM outbox;
+                "DELETE FROM outbox;
                  DELETE FROM task_ops;
                  DELETE FROM tree_ops;
-                 DELETE FROM feed;
-                 DELETE FROM stored;
-                 DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces', 'newer_sign_in') OR key LIKE 'app:%';",
+                 DELETE FROM meta WHERE key IN ('account', 'newer_sign_in');",
             )?;
             if let Some(account) = note_sign_out {
                 tx.execute(
@@ -1295,13 +1323,34 @@ impl Store {
             }
             Ok(())
         })?;
-        // Push the deletions out of the write-ahead log too (no-op for an in-memory store).
+        self.fold_log();
+        Ok(())
+    }
+
+    fn delete_rows(&self, sql: &str) -> Result<()> {
+        self.write(|tx| Ok(tx.execute_batch(sql)?))?;
+        self.fold_log();
+        Ok(())
+    }
+
+    /// Push deletions out of the write-ahead log too (no-op for an in-memory store).
+    fn fold_log(&self) {
         let _ = self
             .conn()
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
-        Ok(())
     }
 }
+
+/// Deletes the stored copies of the server's data and what the app noted; not the queues.
+const COPIES: &str = "
+    DELETE FROM workspaces;
+    DELETE FROM nodes;
+    DELETE FROM tasks;
+    DELETE FROM page_docs;
+    DELETE FROM feed;
+    DELETE FROM stored;
+    DELETE FROM ws_extras;
+    DELETE FROM meta WHERE key IN ('account_feed_cursor', 'account_feed_synced_at', 'removed_workspaces') OR key LIKE 'app:%';";
 
 /// A workspace this device stopped storing because the server no longer lists it for this
 /// account (left, removed, or deleted): for the notice the apps show (`take_removed_workspaces`).
@@ -1401,6 +1450,7 @@ impl Store {
 
 mod feed;
 mod files;
+mod kept;
 mod refused;
 pub use feed::{
     AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,

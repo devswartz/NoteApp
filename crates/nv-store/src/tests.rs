@@ -256,7 +256,7 @@ fn queue_changes(s: &Store, account: &str, edit: &[u8]) {
     assert!(s.queue_updates("p1", &[edit.to_vec()]).unwrap().is_some());
     s.write(|tx| {
         tx.execute("INSERT INTO task_ops (workspace_id, task_id, op, queued_at) VALUES ('w1', 't1', '{\"op\":\"delete\"}', 1)", [])?;
-        tx.execute("INSERT INTO tree_ops (workspace_id, kind, node_id, op, queued_at) VALUES ('w1', 'page', 'p1', '{}', 1)", [])?;
+        tx.execute("INSERT INTO tree_ops (workspace_id, kind, node_id, op, queued_at) VALUES ('w1', 'page', 'p1', '{\"op\":\"update\",\"patch\":{}}', 1)", [])?;
         Ok(())
     })
     .unwrap();
@@ -454,10 +454,13 @@ fn signing_out_while_the_file_is_busy_clears_it_when_it_opens_again() {
     assert_eq!(s.workspaces().unwrap(), None);
     assert_eq!(count(&s, "outbox"), 0);
     assert!(!holds(&dir.db(), b"signed-out edit"));
-    // Only once: what is stored after a new sign-in stays.
+    // Only once: what is stored after a new sign-in stays, and so does the edit that waited for it.
     queue_changes(&s, "u1", b"new");
     drop(s);
-    assert_eq!(edits(&Store::open_safely(dir.db()).unwrap()), [b"new"]);
+    assert_eq!(
+        edits(&Store::open_safely(dir.db()).unwrap()),
+        [b"signed-out edit".to_vec(), b"new".to_vec()]
+    );
 }
 
 #[test]
@@ -507,7 +510,7 @@ fn signing_out_keeps_another_accounts_edits_beside_the_file() {
 }
 
 #[test]
-fn edits_left_by_a_signed_out_account_are_dropped_and_newer_ones_kept() {
+fn edits_left_by_a_signed_out_account_wait_for_its_sign_in_and_newer_ones_are_queued() {
     let dir = TempDir::new("signout-side-busy");
     let s = Store::open_safely(dir.db()).unwrap();
     s.set_account("u1").unwrap();
@@ -529,6 +532,9 @@ fn edits_left_by_a_signed_out_account_are_dropped_and_newer_ones_kept() {
     assert_eq!(edits(&s), [b"after"]);
     assert_eq!(count(&s, "task_ops"), 0);
     assert!(!dir.beside().exists());
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"after".to_vec(), b"before".to_vec()]);
+    assert_eq!(count(&s, "task_ops"), 1);
 }
 
 /// Someone else signed in while the main file was busy: until the core knows who it is, the
@@ -1621,4 +1627,170 @@ fn refusing_a_change_asks_for_a_full_fetch_and_the_servers_record_wins() {
     s.put_tasks("w1", &[task("t1", false)]).unwrap();
     assert_eq!(s.task("t1").unwrap().unwrap().title, "Task t1");
     assert_eq!(s.task_ops().unwrap().len(), 1);
+}
+
+/// The files that keep a signed-out account's unsent changes.
+fn kept_files(dir: &TempDir) -> usize {
+    std::fs::read_dir(&dir.0)
+        .unwrap()
+        .filter(|e| {
+            let name = e.as_ref().unwrap().file_name();
+            name.to_string_lossy().contains(".kept-")
+        })
+        .count()
+}
+
+#[test]
+fn unsent_changes_wait_for_the_same_account() {
+    let dir = TempDir::new("kept");
+    let s = Store::open_safely(dir.db()).unwrap();
+    queue_changes(&s, "u1", b"first");
+    s.queue_updates("p1", &[b"second".to_vec()]).unwrap();
+    s.sign_out().unwrap();
+    assert_eq!(s.account().unwrap(), None);
+    assert_eq!(s.workspaces().unwrap(), None);
+    assert!(edits(&s).is_empty());
+    assert!(!holds(&dir.db(), b"first"), "not in the shared file");
+    assert_eq!(kept_files(&dir), 1);
+
+    // Someone else signs in, works, and signs out with something unsent too.
+    s.set_account("u2").unwrap();
+    for table in ["outbox", "task_ops", "tree_ops"] {
+        assert_eq!(count(&s, table), 0, "{table}");
+    }
+    queue_changes(&s, "u2", b"theirs");
+    s.sign_out().unwrap();
+    drop(s);
+
+    // After a restart the first one is back.
+    let s = Store::open_safely(dir.db()).unwrap();
+    assert!(edits(&s).is_empty());
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"first".to_vec(), b"second".to_vec()]);
+    assert_eq!(count(&s, "task_ops"), 1);
+    assert_eq!(count(&s, "tree_ops"), 1);
+    assert_eq!(kept_files(&dir), 1, "only the other account's");
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s).len(), 2, "once");
+    // Another account signing in over it, without a sign-out, keeps them too.
+    s.set_account("u2").unwrap();
+    assert_eq!(edits(&s), [b"theirs"]);
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"first".to_vec(), b"second".to_vec()]);
+}
+
+#[test]
+fn refused_changes_are_kept_too_and_creates_are_tried_again() {
+    let dir = TempDir::new("kept-refused");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    s.put_tasks("w1", &[task("t1", false)]).unwrap();
+    let (_, pg) = make_section_and_page(&s);
+    s.queue_updates("lp", &[b"typed".to_vec()]).unwrap();
+    s.queue_task_op("w1", "t1", None, &patch("Mine")).unwrap();
+    s.park_tree_op(pg, "no").unwrap();
+    s.park_task_op(s.task_ops().unwrap()[0].seq, "no").unwrap();
+    s.sign_out().unwrap();
+    assert!(s.tree_ops().unwrap().is_empty());
+
+    s.set_account("u1").unwrap();
+    let ops = s.tree_ops().unwrap();
+    assert_eq!(ops.len(), 2);
+    assert!(ops.iter().all(|q| q.refused.is_none()));
+    let tasks = s.task_ops().unwrap();
+    assert_eq!(tasks[0].refused.as_deref(), Some("no"));
+    // The first full fetch doesn't know the new page: its text stays queued.
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.put_tree("w1", &tree(vec![page("p1", false)])).unwrap();
+    assert_eq!(s.queued_updates("lp").unwrap()[0].1, b"typed");
+}
+
+#[test]
+fn a_sign_out_with_nothing_unsent_leaves_no_file() {
+    let dir = TempDir::new("kept-none");
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    s.put_workspaces(&[workspace("w1")]).unwrap();
+    s.sign_out().unwrap();
+    assert_eq!(s.workspaces().unwrap(), None);
+    assert_eq!(kept_files(&dir), 0);
+}
+
+#[test]
+fn a_crash_between_keeping_and_clearing_queues_nothing_twice() {
+    let dir = TempDir::new("kept-crash");
+    let s = Store::open_safely(dir.db()).unwrap();
+    queue_changes(&s, "u1", b"edit");
+    s.keep_queued("u1").unwrap(); // sign-out stopped here
+    s.keep_queued("u1").unwrap();
+    drop(s);
+    let s = Store::open_safely(dir.db()).unwrap();
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"edit"]);
+    assert_eq!(count(&s, "task_ops"), 1);
+    assert_eq!(kept_files(&dir), 0);
+
+    // Taken back, sent, and stopped before the file was emptied: not sent again.
+    s.keep_queued("u1").unwrap();
+    let path = kept::kept_path(&dir.db(), "u1");
+    let copy = std::fs::read(&path).unwrap();
+    let open = Store::open(&path).unwrap(); // the file can't be deleted, so what was taken is noted
+    s.take_kept("u1").unwrap();
+    drop(open);
+    s.write(|tx| {
+        Ok(tx.execute_batch("DELETE FROM outbox; DELETE FROM task_ops; DELETE FROM tree_ops")?)
+    })
+    .unwrap();
+    for ext in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(files::with_suffix(&path, ext));
+    }
+    std::fs::write(&path, copy).unwrap();
+    s.set_account("u1").unwrap();
+    assert!(edits(&s).is_empty());
+}
+
+#[test]
+fn changes_that_cannot_be_kept_stay_until_their_account_or_another_signs_in() {
+    let dir = TempDir::new("kept-fails");
+    let s = Store::open_safely(dir.db()).unwrap();
+    queue_changes(&s, "u1", b"edit");
+    let in_the_way = kept::kept_path(&dir.db(), "u1");
+    std::fs::create_dir(&in_the_way).unwrap();
+    s.sign_out().unwrap();
+    assert_eq!(s.workspaces().unwrap(), None);
+    assert_eq!(edits(&s), [b"edit"]);
+    assert!(s.last_error().unwrap().contains("unsent changes"));
+    std::fs::remove_dir(&in_the_way).unwrap();
+    s.set_account("u2").unwrap();
+    assert!(edits(&s).is_empty());
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"edit"]);
+}
+
+#[test]
+fn clearing_drops_what_was_kept_for_the_account_only() {
+    let dir = TempDir::new("kept-deleted");
+    let s = Store::open_safely(dir.db()).unwrap();
+    queue_changes(&s, "u1", b"mine");
+    s.sign_out().unwrap();
+    queue_changes(&s, "u2", b"theirs");
+    s.keep_queued("u2").unwrap();
+    s.clear().unwrap();
+    s.set_account("u2").unwrap();
+    assert!(edits(&s).is_empty());
+    s.set_account("u1").unwrap();
+    assert_eq!(edits(&s), [b"mine"]);
+}
+
+#[test]
+fn kept_file_names_differ_per_account() {
+    let path = |a| kept::kept_path(Path::new("dir/notivelo-host.sqlite"), a);
+    assert_eq!(path("a-1"), Path::new("dir/notivelo-host.kept-a-1.sqlite"));
+    assert_eq!(
+        path("A/.."),
+        Path::new("dir/notivelo-host.kept-_41_2f_2e_2e.sqlite")
+    );
+    assert_ne!(path("a"), path("A"));
 }

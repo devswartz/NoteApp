@@ -222,7 +222,40 @@ class AppViewModel(
         }
     }
 
+    private var signOutJob: Job? = null
+
     override fun signOut() {
+        if (signOutJob?.isActive == true || _state.value.signingOut != null) return
+        val user = _state.value.user?.id
+        signOutJob = viewModelScope.launch {
+            val notice = launch {
+                delay(300)
+                _state.update { it.copy(signingOut = SigningOut.Syncing) }
+            }
+            val left = try {
+                blocking { backend.prepareSignOut() }
+            } finally {
+                notice.cancel()
+            }
+            _state.update { it.copy(signingOut = null) }
+            // The session ended meanwhile (or someone else signed in).
+            if (_state.value.phase != Phase.SignedIn || _state.value.user?.id != user) return@launch
+            if (left > 0) _state.update { it.copy(signingOut = SigningOut.Unsynced(left)) } else endSignIn()
+        }
+    }
+
+    override fun cancelSignOut() {
+        _state.update { it.copy(signingOut = null) }
+    }
+
+    override fun confirmSignOut() {
+        if (_state.value.signingOut !is SigningOut.Unsynced) return
+        cancelSignOut()
+        endSignIn()
+    }
+
+    /** Signs out now. The core keeps what the server doesn't have for this account. */
+    private fun endSignIn() {
         viewModelScope.launch {
             try {
                 blocking {

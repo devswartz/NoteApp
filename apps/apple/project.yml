@@ -219,6 +219,7 @@ targets:
       - path: Sources/Shared/LegacySignIn.swift
       - path: Sources/Shared/Editor/CaretFollow.swift
       - path: Sources/Shared/WelcomeGate.swift
+      - path: Sources/Shared/SignOutStep.swift
       - path: Sources/Shared/LegacyIDB.swift
       - path: Sources/Shared/Shell/TaskScopeRules.swift
       - path: Sources/Shared/Shell/TaskViewTypes.swift

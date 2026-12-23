@@ -432,6 +432,9 @@ interface Backend {
     fun isOffline(): Boolean = false
     fun pendingChanges(): Int = 0
 
+    /** Before [signOut]: try to send what is waiting, for a few seconds at most, and answer how many changes are still unsent (they are kept for this account). */
+    fun prepareSignOut(): Int = pendingChanges()
+
     /** The node was made offline and the server does not know it yet: don't open it live, share or lock it. */
     fun isLocalNode(nodeId: String): Boolean = false
 
@@ -1019,6 +1022,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resyncWorkspace(workspaceId: String): SyncResult = call { current().resyncWorkspace(workspaceId).toResult() }
     override fun isOffline(): Boolean = core?.isOffline() ?: false
     override fun pendingChanges(): Int = core?.pendingChanges()?.total?.toInt() ?: 0
+    override fun prepareSignOut(): Int = core?.prepareSignOut(8_000u)?.total?.toInt() ?: 0
     override fun isLocalNode(nodeId: String): Boolean = core?.isLocalNode(nodeId) ?: false
     override fun flushPageEdits(pageId: String): Boolean = call { current().flushPageEdits(pageId, 15_000u) }
     override fun treeAfterWrite(workspaceId: String): Tree = core?.cachedTree(workspaceId) ?: tree(workspaceId)

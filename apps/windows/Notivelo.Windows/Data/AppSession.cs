@@ -447,6 +447,16 @@ internal sealed partial class AppSession
         }
     }
 
+    /// <summary>Before <see cref="SignOut"/>: send what is waiting (a few seconds at most) and answer how many changes are still unsent; null when the session ended meanwhile.</summary>
+    public async Task<int?> PrepareSignOut()
+    {
+        if (Preview) return 0;
+        var core = _core;
+        var left = await Task.Run(() => (int)core.PrepareSignOut(SignOutFlow.SyncMs).Total);
+        return core == _core ? left : null;
+    }
+
+    /// <summary>Sign out now, without asking. The core keeps changes the server doesn't have for this account and sends them when it signs in again.</summary>
     public void SignOut()
     {
         var core = _core;

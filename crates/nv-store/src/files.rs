@@ -12,15 +12,17 @@
 //! When the main file opens again, changes queued in the file beside it are taken over
 //! (`adopt_queued`), each exactly once, and only for the same account.
 //!
-//! **Sign-out** (`Store::clear`) clears that account from every one of these files, except a newer
-//! app's. One that can't be opened then is cleared when it can: the sign-out is noted
-//! (`signed_out:<account>`) in the file that was in use.
+//! **Sign-out** (`Store::sign_out`) clears that account from every one of these files, except a
+//! newer app's. One that can't be opened then is cleared when it can: the sign-out is noted
+//! (`signed_out:<account>`) in the file that was in use. Changes the server hasn't seen move to the
+//! account's own file first (`kept.rs`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
 
+use super::kept::{copy_queues, keep};
 use super::{busy_timeout, now_ms, schema_version, Result, Store, StoreError, SCHEMA_VERSION};
 
 /// The file for `version` that only apps knowing that format open: `a.sqlite` → `a.v5.sqlite`.
@@ -39,7 +41,7 @@ fn family(main: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     std::iter::once(main.to_path_buf()).chain((1..=SCHEMA_VERSION).map(|v| format_path(main, v)))
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut p: OsString = path.as_os_str().to_owned();
     p.push(suffix);
     p.into()
@@ -66,7 +68,7 @@ pub(crate) fn peek_version(path: &Path) -> Result<Option<u32>> {
 }
 
 /// SQLite is sure the file is not a sound database. Every other error may pass.
-fn is_damaged(e: &StoreError) -> bool {
+pub(crate) fn is_damaged(e: &StoreError) -> bool {
     matches!(e, StoreError::Sqlite(e) if matches!(
         e.sqlite_error_code(),
         Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
@@ -85,7 +87,7 @@ pub(crate) const MAX_SET_ASIDE: usize = 4;
 
 /// Rename a damaged database out of the way. The write-ahead log goes first: SQLite would delete
 /// one it finds beside a new, empty database, and it can hold the newest edits.
-fn set_aside(path: &Path) -> std::io::Result<()> {
+pub(crate) fn set_aside(path: &Path) -> std::io::Result<()> {
     let aside = (now_ms()..)
         .map(|ms| with_suffix(path, &format!(".damaged-{ms}")))
         .find(|p| !p.exists())
@@ -138,7 +140,7 @@ pub(crate) fn remove_set_aside(path: &Path) {
 
 /// Delete the file of a database with nothing queued in it, unless another process has it open:
 /// where an open file can be deleted (not Windows), what that process queues next would be lost.
-fn remove_unused(store: Store, path: &Path) {
+pub(crate) fn remove_unused(store: Store, path: &Path) {
     let alone = {
         let conn = store.conn();
         // Leaving WAL mode only works for the sole connection.
@@ -177,12 +179,14 @@ fn forget_sign_out(conn: &Connection, account: &str) -> Result<()> {
     Ok(())
 }
 
-/// Whether changes queued after `at` wait in this database.
-fn queued_after(conn: &Connection, at: i64) -> Result<bool> {
+/// Whether changes queued after `after`, up to `upto`, wait in this database.
+pub(crate) fn queued_between(conn: &Connection, after: i64, upto: i64) -> Result<bool> {
     for (table, _) in QUEUES {
         if conn.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE queued_at > ?1)"),
-            [at],
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM {table} WHERE queued_at > ?1 AND queued_at <= ?2)"
+            ),
+            [after, upto],
             |r| r.get(0),
         )? {
             return Ok(true);
@@ -191,10 +195,46 @@ fn queued_after(conn: &Connection, at: i64) -> Result<bool> {
     Ok(false)
 }
 
+fn queued_after(conn: &Connection, at: i64) -> Result<bool> {
+    queued_between(conn, at, i64::MAX)
+}
+
+/// The last `seq` of each queue.
+pub(crate) fn last_queued(conn: &Connection) -> Result<[i64; 3]> {
+    let mut last = [0; 3];
+    for (last, (table, _)) in last.iter_mut().zip(QUEUES) {
+        *last = conn.query_row(
+            &format!("SELECT COALESCE(MAX(seq), 0) FROM {table}"),
+            [],
+            |r| r.get(0),
+        )?;
+    }
+    Ok(last)
+}
+
+/// How far another file's queues were taken over (`marker`: `adopted:<its store id>`).
+pub(crate) fn adopted(conn: &Connection, marker: &str) -> Result<[i64; 3]> {
+    Ok(conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [marker], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
+}
+
+pub(crate) fn set_adopted(conn: &Connection, marker: &str, upto: [i64; 3]) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![marker, super::to_json(&upto)?],
+    )?;
+    Ok(())
+}
+
 /// Set while a file beside this one belongs to an account that signed in later (its id).
 pub(crate) const NEWER_SIGN_IN: &str = "newer_sign_in";
 
-const STORE_ID: &str = "store_id";
+pub(crate) const STORE_ID: &str = "store_id";
 
 impl Store {
     /// The apps' way in: open the database at `path`, never deleting one that can't be used (see
@@ -213,7 +253,7 @@ impl Store {
         if is_damaged(&e) && set_aside(path).is_ok() {
             if let Ok(mut store) = Store::open(path) {
                 store.main = Some(path.to_path_buf());
-                store.note_open_problem(format!("{e}; the damaged file was kept"));
+                store.note_problem(format!("{e}; the damaged file was kept"));
                 store.adopt_all(path);
                 return Ok(store);
             }
@@ -230,7 +270,7 @@ impl Store {
             )?;
             Ok(())
         })?;
-        store.note_open_problem(format!("{e}; the file was left as it is, using another"));
+        store.note_problem(format!("{e}; the file was left as it is, using another"));
         Ok(store)
     }
 
@@ -238,11 +278,11 @@ impl Store {
     /// says so.
     pub fn open_in_memory_instead(e: &StoreError) -> Result<Store> {
         let store = Store::open_in_memory()?;
-        store.note_open_problem(format!("{e}; nothing is stored on this device"));
+        store.note_problem(format!("{e}; nothing is stored on this device"));
         Ok(store)
     }
 
-    fn note_open_problem(&self, text: String) {
+    pub(crate) fn note_problem(&self, text: String) {
         eprintln!("[nv-store] {text}");
         *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
     }
@@ -265,21 +305,32 @@ impl Store {
                 }
             };
             if let Err(e) = done {
-                self.note_open_problem(format!("queued changes not taken over yet: {e}"));
+                self.note_problem(format!("queued changes not taken over yet: {e}"));
             }
         }
     }
 
-    /// Sign-out: clear `account` from the app's other files too. False when one couldn't be
-    /// opened. A newer app's file and another account's are left alone.
-    pub(crate) fn clear_other_files(&self, main: &Path, account: Option<&str>) -> bool {
+    /// Sign-out: clear `account` from the app's other files too, keeping its unsent changes
+    /// (`keep_unsent`, see `kept.rs`). False when one couldn't be opened or its changes couldn't be
+    /// kept. A newer app's file and another account's are left alone.
+    pub(crate) fn clear_other_files(
+        &self,
+        main: &Path,
+        account: Option<&str>,
+        keep_unsent: bool,
+    ) -> bool {
         let mut all = true;
         for path in family(main) {
             if self.path.as_ref() != Some(&path) && path.exists() {
                 let done = match Store::open(&path) {
                     Ok(other) => match other.account() {
                         Ok(theirs) if theirs.is_some() && theirs.as_deref() != account => Ok(()),
-                        Ok(_) => other.clear_rows(None).map(|()| {
+                        Ok(theirs) => match theirs.filter(|_| keep_unsent) {
+                            Some(a) => keep(&other.conn(), main, &a, i64::MAX),
+                            None => Ok(()),
+                        }
+                        .and_then(|()| other.clear_rows(None))
+                        .map(|()| {
                             if path != main {
                                 remove_unused(other, &path);
                             }
@@ -306,10 +357,13 @@ impl Store {
         let mut theirs = other.conn();
         // Holds off another process that uses the file until it is empty.
         let source = theirs.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // This database's account signed out while it couldn't be opened: what it had goes now.
+        // This database's account signed out while it couldn't be opened: what it had goes now, its
+        // unsent changes to their own file.
         if let Some(mine) = self.account()? {
             if let Some(at) = signed_out_at(&source, &mine)? {
-                if !queued_after(&self.conn(), at)? {
+                let newer = queued_after(&self.conn(), at)?;
+                if !newer {
+                    self.keep_queued(&mine)?;
                     self.clear_rows(None)?;
                 }
                 forget_sign_out(&source, &mine)?;
@@ -327,19 +381,18 @@ impl Store {
                 })?;
             }
         }
-        // Changes from before a sign-out of their account that couldn't clear them are dropped.
+        // Changes from before a sign-out of their account that couldn't clear them wait for its next
+        // sign-in, like those the sign-out could reach.
         let since = match &account {
             Some(a) => signed_out_at(&self.conn(), a)?.unwrap_or(i64::MIN),
             None => i64::MIN,
         };
-        let last = |table: &str| {
-            source.query_row(
-                &format!("SELECT COALESCE(MAX(seq), 0) FROM {table}"),
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-        };
-        let upto = [last("outbox")?, last("task_ops")?, last("tree_ops")?];
+        if let (Some(a), Some(main)) = (&account, self.main.as_ref().or(self.path.as_ref())) {
+            if since != i64::MIN {
+                keep(&source, main, a, since)?;
+            }
+        }
+        let upto = last_queued(&source)?;
         if queued_after(&source, since)? {
             if account.is_none() || (mine.is_some() && mine != account) {
                 source.commit()?;
@@ -353,43 +406,15 @@ impl Store {
                 .unwrap_or_default();
             let marker = format!("adopted:{id}");
             self.write(|tx| {
-                let done: [i64; 3] = tx
-                    .query_row("SELECT value FROM meta WHERE key = ?1", [&marker], |r| {
-                        r.get::<_, String>(0)
-                    })
-                    .optional()?
-                    .and_then(|v| serde_json::from_str(&v).ok())
-                    .unwrap_or_default();
+                let done = adopted(tx, &marker)?;
                 if let Some(account) = &account {
                     tx.execute(
                         "INSERT OR IGNORE INTO meta (key, value) VALUES ('account', ?1)",
                         [account],
                     )?;
                 }
-                for ((table, columns), done) in QUEUES.iter().zip(done) {
-                    let n = columns.split(',').count();
-                    let mut read = source.prepare(&format!(
-                        "SELECT {columns} FROM {table} WHERE seq > ?1 AND queued_at > ?2 ORDER BY seq"
-                    ))?;
-                    let marks = vec!["?"; n].join(", ");
-                    let mut add =
-                        tx.prepare(&format!("INSERT INTO {table} ({columns}) VALUES ({marks})"))?;
-                    let mut rows = read.query([done, since])?;
-                    while let Some(row) = rows.next()? {
-                        let values = (0..n)
-                            .map(|i| row.get::<_, rusqlite::types::Value>(i))
-                            .collect::<rusqlite::Result<Vec<_>>>()?;
-                        add.execute(rusqlite::params_from_iter(values))?;
-                    }
-                }
-                tx.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
-                    params![
-                        marker,
-                        super::to_json(&[0, 1, 2].map(|i| upto[i].max(done[i])))?
-                    ],
-                )?;
-                Ok(())
+                copy_queues(&source, tx, done, (since, i64::MAX), false)?;
+                set_adopted(tx, &marker, [0, 1, 2].map(|i| upto[i].max(done[i])))
             })?;
         }
         for (table, _) in QUEUES {
@@ -407,7 +432,7 @@ impl Store {
 }
 
 /// The tables with changes the server has not confirmed, and their columns besides `seq`.
-const QUEUES: [(&str, &str); 3] = [
+pub(crate) const QUEUES: [(&str, &str); 3] = [
     ("outbox", "page_id, update_v1, queued_at"),
     ("task_ops", "workspace_id, task_id, page_id, op, queued_at"),
     ("tree_ops", "workspace_id, kind, node_id, op, queued_at"),

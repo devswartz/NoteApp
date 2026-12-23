@@ -17,6 +17,8 @@ internal sealed partial class CoreNotesSource
     /// <summary>Changes made on this device that the server doesn't have yet (tree, tasks, pages with edits), as last read.</summary>
     public int PendingChanges => _pendingTotal;
 
+    public Task<int?> PrepareSignOut() => _session.PrepareSignOut();
+
     /// <summary>The open page was made offline and is waiting for its server id: the shell switches its selection (<c>(local, server)</c>).</summary>
     public event Action<string, string>? PageIdRemapped;
 

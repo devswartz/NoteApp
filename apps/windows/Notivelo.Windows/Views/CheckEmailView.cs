@@ -18,6 +18,8 @@ internal sealed class CheckEmailView : UserControl
     private readonly AppSession _session;
     private readonly TextBox _code = new() { MaxLength = InviteRules.CodeLength, PlaceholderText = "123456", InputScope = new Microsoft.UI.Xaml.Input.InputScope { Names = { new Microsoft.UI.Xaml.Input.InputScopeName(Microsoft.UI.Xaml.Input.InputScopeNameValue.Number) } } };
     private Button? _confirm;
+    /// <summary>The sign-out question, over the card; it stays when the card is drawn again.</summary>
+    private readonly OverlayHost _overlay = new();
     private bool _checking, _sending, _confirming;
     private string? _info, _error;
     private int _cooldown;
@@ -56,6 +58,7 @@ internal sealed class CheckEmailView : UserControl
     private void Render()
     {
         Kept.Remove(_code);
+        Kept.Remove(_overlay);
         _joiningShown = _session.JoiningByInvite;
         var root = new Grid { Background = B("BgSubtle") };
         var col = new StackPanel { Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(16, 24, 16, 24), MaxWidth = 432 };
@@ -131,12 +134,13 @@ internal sealed class CheckEmailView : UserControl
         var wrong = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
         wrong.Children.Add(Ui.Text("Wrong address?", 12.5, B("TextMuted")));
         var so = AuthParts.Link(B, "Sign out", 12.5, "check-email-signout");
-        so.Click += (_, _) => _session.SignOut();
+        so.Click += (_, _) => SignOutDialog.Start(_overlay, _session.PrepareSignOut, _session.SignOut);
         wrong.Children.Add(so);
         card.Children.Add(wrong);
 
         col.Children.Add(AuthParts.Frame(B, card));
         root.Children.Add(col);
+        Kept.Add(root, _overlay);
         Content = root;
     }
 

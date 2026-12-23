@@ -76,6 +76,12 @@ data class QuickAddState(
 @Immutable
 data class SearchState(val query: String = "", val results: SearchResults? = null, val busy: Boolean = false, /** Page id → its workspace id (the hit's workspace label). */ val pageWorkspace: Map<String, String> = emptyMap())
 
+/** Where signing out with unsent changes stands: sending them, or asking about the ones that could not be sent. */
+sealed interface SigningOut {
+    data object Syncing : SigningOut
+    data class Unsynced(val count: Int) : SigningOut
+}
+
 /** Everything the screens show, in one value; [AppViewModel] is the only writer. */
 @Immutable
 data class AppState(
@@ -132,6 +138,8 @@ data class AppState(
     val page: PageView? = null,
     /** A short message for the toast (a refused task tick). */
     val notice: String? = null,
+    /** Signing out with changes the server doesn't have: sending them, then the question. */
+    val signingOut: SigningOut? = null,
     /** Workspaces dropped from the device (the server no longer lists them): the toast says each in turn after [notice]. */
     val removedWorkspaces: List<RemovedWorkspace> = emptyList(),
     /** A newer version of the app is out (row 66): the sticky toast offers it until closed. */
@@ -411,7 +419,12 @@ interface ShellActions {
     /** Try the server again now (the offline pill's Retry). */
     fun retryConnection() {}
 
+    /** Sign out: unsent changes are sent first; when some are left, [AppState.signingOut] asks. */
     fun signOut() {}
+
+    /** The question's answers: sign out anyway (the unsent changes stay on this device for this account), or stay. */
+    fun confirmSignOut() {}
+    fun cancelSignOut() {}
 
     /** Settings: open it (the drawer's user row, the account menu), show a section (null: the phone's list), leave it, and the phone's back (section to list to the app). */
     fun openSettings() {}

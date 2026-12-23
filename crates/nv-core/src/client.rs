@@ -28,7 +28,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nv_api::ApiError;
 use nv_model::yrs::{ReadTxn, StateVector, Transact};
@@ -568,6 +568,44 @@ impl Core {
     }
 }
 
+impl Core {
+    /// `sign_out`; `keep_unsent: false` drops what the server hasn't seen too (the account is gone).
+    pub(crate) fn end_session(&self, keep_unsent: bool) {
+        // A write on its way (from `prepare_sign_out`) leaves the queue when it is answered: keeping
+        // it as well would send it twice. Not for long, though: signing out must not hang.
+        let end = Instant::now() + Duration::from_secs(3);
+        let _one = loop {
+            match self.tasks.order.try_lock() {
+                Ok(one) => break Some(one),
+                Err(std::sync::TryLockError::Poisoned(e)) => break Some(e.into_inner()),
+                Err(_) if Instant::now() >= end => break None,
+                Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        self.api.logout();
+        self.tasks.clear();
+        self.feed.clear();
+        self.set_maybe_unlocked(false);
+        if let Some(s) = &self.store {
+            let _ = if keep_unsent { s.sign_out() } else { s.clear() };
+        }
+    }
+
+    /// Send queued tree and task changes, then page edits, until `end` or the server is unreachable.
+    fn send_waiting(&self, end: Instant) {
+        if self.push_changes().is_err() {
+            return;
+        }
+        for page in self.unsent_pages() {
+            let left = end.saturating_duration_since(Instant::now()).as_millis() as u32;
+            if left == 0 || self.is_offline() {
+                return;
+            }
+            let _ = self.flush_page_edits(page, left);
+        }
+    }
+}
+
 #[uniffi::export]
 impl Core {
     /// A core talking to `server_url`, e.g. `https://app.notiveloapp.com`, with no on-device
@@ -675,15 +713,31 @@ impl Core {
         self.api.user().map(user)
     }
 
-    /// Sign out here, revoke the session on the server, and clear the on-device store.
-    pub fn sign_out(&self) {
-        self.api.logout();
-        self.tasks.clear();
-        self.feed.clear();
-        self.set_maybe_unlocked(false);
-        if let Some(s) = &self.store {
-            let _ = s.clear();
+    /// Before `sign_out`: try to send what is waiting, for at most `max_ms`, and answer what still
+    /// isn't sent. When `total` isn't 0, warn before signing out ("You have N unsynced changes");
+    /// `sign_out` keeps them for this account. Returns at once when nothing is waiting. Blocks.
+    pub fn prepare_sign_out(self: Arc<Self>, max_ms: u32) -> crate::feed::PendingChanges {
+        let waiting = self.pending_changes();
+        if waiting.total == 0 {
+            return waiting;
         }
+        let end = Instant::now() + Duration::from_millis(max_ms as u64);
+        // On its own thread: a request may take longer than this may wait.
+        let (done, finished) = std::sync::mpsc::channel();
+        let core = self.clone();
+        std::thread::spawn(move || {
+            core.send_waiting(end);
+            let _ = done.send(());
+        });
+        let _ = finished.recv_timeout(end.saturating_duration_since(Instant::now()));
+        self.pending_changes()
+    }
+
+    /// Sign out here, revoke the session on the server, and clear the on-device store. Changes the
+    /// server hasn't seen are kept on this device for this account only, and are sent when it signs
+    /// in again.
+    pub fn sign_out(&self) {
+        self.end_session(true);
     }
 
     /// The workspace list as last stored on this device, or none (local, instant).
